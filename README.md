@@ -1,41 +1,50 @@
-# RIOT ROOTS · nativni projekt
+# RIOT ROOTS Foundry
 
-`foundry` je ulaz u level editor, a `riot-roots` ulaz u igru. U fazi N0 oba su minimalni konzolni programi koji ispisuju naziv, verziju i fazu iz zajedničke biblioteke `riot_core`. Nativni build samostalan je i radi bez mreže kad su razvojni alati dostupni. Susjedni repozitorij Kovnica potreban je samo za usporedbu s prototipom.
+Foundry is a native C++20 procedural level editor in development. Phase N1 opens a navigable metric scene with a reference foot plate, profile samples and two mounting points. The active Linux experiment uses SDL 3.4.2 and a build-time SPIR-V fragment shader. `riot_core` supplies the geometry, seed and camera functions. The `riot-roots` executable remains a minimal entry point.
 
-## Izgradnja na Linuxu
+## Build on Linux
 
-Iz ovog direktorija pokrenuti sljedeće naredbe s CMakeom i CTestom 3.22 ili novijim, Ninjom i C++20 prevoditeljem na PATH-u. Na ovom računalu Ninja i MinGW pribavljeni su u privremenom direktoriju. Put i postupak za ponavljanje navedeni su u [zapisniku provjere](docs/PROVJERA-N0.md).
+On this workstation the persistent SDK is already in `.local/`. From the Native checkout:
 
 ```sh
 cmake --preset linux
 cmake --build --preset linux
 ctest --preset linux
-./build/linux/foundry
-./build/linux/riot-roots
+cmake --build --preset linux --target check-format
+./build/linux-debug/foundry
 ```
 
-## Windows x64 iz Linuxa
+Middle-drag or use the arrows to pan. Scroll to zoom about the pointer. Home resets the view, F1 toggles help, and Esc closes the window. Hover over **Controls [F1]** for the same help. Use `--version` without a display, `--trace` for window and camera diagnostics, or `--capture frame.png` to save the actual displayed scene once. The application looks up the staged shader and PNG beside the executable, independent of the working directory.
 
-Predložak traži `x86_64-w64-mingw32-g++` ili `x86_64-w64-mingw32-g++-posix` na PATH-u. Odvojeni build direktorij zadržava vlastiti prevoditelj i ciljne biblioteke.
+### Fresh checkout and prerequisites
+
+On an Ubuntu 22.04 x86_64 desktop with GCC/G++ 11, CMake/CTest 3.22+, Git, curl, Bash, dpkg, APT package indexes, the LLVM 13 runtime and normal X11 desktop runtime libraries, run:
 
 ```sh
-cmake --preset windows-x64
-cmake --build --preset windows-x64
-file build/windows-x64/{foundry,riot-roots}.exe
-objdump -p build/windows-x64/foundry.exe
+./tools/bootstrap-linux.sh
 ```
 
-Za CTest s dostupnim Wineom zadati njegov izvršni program pri konfiguraciji. Na distribucijama koje nude samo ime `wine` upotrijebiti taj naziv ili apsolutnu putanju do Wine64. Bez emulatora cross-build i provjera PE zaglavlja rade samostalno.
+The bootstrap downloads the exact package versions in the lock file, verifies the upstream SDL archive SHA-256 and builds SDL into the checkout's ignored `.local/sdl`. It extracts tools and X11 SDK headers under `.local/tools` without installing system packages. Re-run when preparing another checkout. Network access is for provisioning only. Ordinary configure/build/test operations use local files. Keep the SDK when clearing `build/` or restarting. If a mirror retires a locked package, use a mirror or archive serving that version, or review and update the lock. [Package lock](tools/jammy-packages.lock) · [Dependency versions and licenses](docs/N1-VERIFICATION.md)
+
+An existing equivalent SDK can serve multiple checkouts. Put Ninja, glslangValidator and clang-format-13 on PATH, make their own runtime libraries visible, and configure with `cmake --preset linux -DCMAKE_PREFIX_PATH=/absolute/path/to/sdl`. System installations with SDL 3.4.2 CMake package metadata also work through normal CMake discovery. The SDL video build needs X11 or another desktop backend, and GPU support for the hardware experiment. On this machine SDL uses X11 under the Wayland desktop.
+
+### Verification
 
 ```sh
-cmake --preset windows-x64 -DCMAKE_CROSSCOMPILING_EMULATOR=wine64
-cmake --build --preset windows-x64
-ctest --preset windows-x64
+cmake --preset linux-release
+cmake --build --preset linux-release
+ctest --preset linux-release
+cmake --build --preset linux-release --target check-format
+node tools/metric-reference.mjs --check
+node tools/organic-reference.mjs A 37 > organic-A37.json
 ```
 
-## Razvoj
+Use Node 24 and the adjacent locked reference repository for the last two development commands. A reference checkout can also be passed as the final argument. On this machine the equivalent launcher is `ELECTRON_RUN_AS_NODE=1 /snap/code/current/usr/share/code/code`. Enable the live comparison in CTest with `-DRIOT_REFERENCE_NODE=/absolute/path/to/node` when configuring a Linux preset. The geometry tests read committed numeric vectors and run without Node, the reference repository, a graphics device or a display. Regenerate them using `--write` only after reviewing the reference source and fixture changes. The C++ tests run with checks enabled in both build types.
 
-- [Trajna pravila](AGENTS.md) obvezuju oba programa.
-- [Arhitektonska odluka](docs/ARHITEKTURA.md) određuje zajedničke sustave, odgovornosti mehanizama i fizike te pokuse za SDL3, SDL3 GPU, Dear ImGui i Box2D 3.x.
-- [Analiza i redoslijed prijenosa](docs/PRIJENOS.md) povezuju konkretne JS izvore, formate, materijale, korisničke postupke, rizike i kriterije usporedbe.
-- [Zapisnik N0](docs/PROVJERA-N0.md) navodi alate, stvarne rezultate i granice provjere.
+## Development documents
+
+- [Contributor rules and coding standards](AGENTS.md)
+- [Architecture and decision records](docs/ARCHITECTURE.md)
+- [Reference inventory, migration criteria and roadmap](docs/MIGRATION.md)
+- [N0 verification](docs/N0-VERIFICATION.md) and [N1 verification, screenshots and limits](docs/N1-VERIFICATION.md)
+- [Windows x64 verification policy and checklist](docs/WINDOWS-VERIFICATION.md)

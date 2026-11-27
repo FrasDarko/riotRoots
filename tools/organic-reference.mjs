@@ -14,7 +14,7 @@ async function read(path) {
 }
 const approved = JSON.parse(await read('provjere/odobrena-organika.json'));
 if (!Object.hasOwn(approved.hashes, example) || !approved.seeds.map(String).includes(seedText)) {
-    console.error('Uporaba: node tools/organic-reference.mjs A..I 7|37|144 [putanja-do-Kovnice]');
+    console.error('Usage: node tools/organic-reference.mjs A..I 7|37|144 [reference-directory]');
     process.exit(2);
 }
 
@@ -29,6 +29,6 @@ const output = api.generate(input);
 const rounded = JSON.stringify(output, (_, v) => typeof v === 'number' ? Number(v.toFixed(8)) : v);
 const sha256 = createHash('sha256').update(rounded).digest('hex');
 if (sha256 !== approved.hashes[example][seedText]) {
-    throw Error('Rezultat odstupa od odobrenog otiska za ' + example + '/' + seedText);
+    throw Error('Approved fingerprint mismatch for ' + example + '/' + seedText);
 }
 console.log(JSON.stringify({ revision, approvedRevision: approved.revision, example, sha256, input, output }));

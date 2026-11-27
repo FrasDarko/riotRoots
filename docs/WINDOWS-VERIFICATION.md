@@ -1,0 +1,15 @@
+# Windows x64 verification checklist
+
+Execute only upon explicit request. No Windows build, cross-build or Wine test was run during N1. The `windows-x64` preset and MinGW-w64 toolchain remain in the project. N0 evidence applies only to its console build. [Historical evidence](N0-VERIFICATION.md)
+
+| Status | Item | Evidence to collect |
+|---|---|---|
+| Verified in N0 | N0 Debug cross-link and Wine startup | Both console programs produced PE32+ x64 and passed 2/2 startup tests under Wine. |
+| Pending verification | N1 Debug and Release, C++20 and warnings | Build with a target-compatible SDL SDK. Check std::span, UTF-16, compiler/library version, FP behavior and no host libraries in the link. |
+| Pending verification | Dependencies, linker and DLLs | Record SDL 3.4.2 import library, runtime DLL, compiler runtime dependencies and PE architecture. Validate package on a clean system. |
+| Potential compatibility risk | Resources, paths and packaging | Run outside source/build working directories, with Unicode paths, spaces and case variants. Verify shader, PNG, base path and DLL discovery. Package exact case-sensitive resource names. Current Ninja layout stages assets beside each binary. |
+| Known limitation | Graphics and shader formats | N1 ships source plus build-produced SPIR-V. A Vulkan-capable Windows driver may support it; D3D12 needs compatible shader bytecode, bindings and creation settings. The host shader compiler must run on the build machine. |
+| Not verified | Physical adapter, driver and presentation | Record driver, device type, available shader formats, chosen backend, transparency, sprite sampling, resize, minimize/restore, multiple displays and clean shutdown. Distinguish hardware and software results. |
+| Pending verification | Input, window and DPI | Check focus loss during drag, keyboard shortcuts, wheel direction/anchor, fractional zoom, asymmetric pixel ratios and per-monitor DPI changes. |
+| Pending verification | Automated tests | Run seed and geometry vectors, camera and startup tests in both configurations. Compare all protected reference outputs when the corresponding code is ported. |
+| Not verified | Physical Windows execution | Open the packaged application from a different directory on a physical Windows x64 computer. Record screenshots, asset resolution and device evidence. Wine execution alone cannot settle these items. |

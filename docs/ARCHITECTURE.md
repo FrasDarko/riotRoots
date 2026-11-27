@@ -1,32 +1,34 @@
-# Arhitektonska odluka N0 · 27. studenoga 2026.
+# Native architecture and decision records
 
-Cijeli RIOT ROOTS razvija se kao nativni C++ projekt. C++20 je provjerena osnova na oba prevoditelja. Jedan CMake gradi zajedničku statičku biblioteku `riot_core` te `foundry` i `riot-roots`. U N0 biblioteka isporučuje samo identitet builda. Oba ulaza pozivaju upravo taj kod. Sljedeće odgovornosti određuju gdje će biti implementirane stvarne funkcije.
+## N0 · Common C++ project · accepted
 
-| Vlasnik | Podaci i odgovornost |
+One CMake project builds `foundry` and `riot-roots`. Each consumes the same C++ implementation wherever behavior overlaps. The editor owns commands, gestures, local overrides, history, selection, inspection and help. Authoring data carries stable identifiers, generator versions, seeds, metric measurements and explicit decisions. Derived geometry, collision descriptions, support evidence, visibility, shelter and render data can be regenerated. A roof that blocks rain, a wall that hides the background and a gameplay collision have distinct semantics.
+
+The shared library can grow to cover geometry, architecture, natural terrain, islands, vegetation, materials, light, rendering and, after engine review, physics and animation. The runtime determines season. Final engine integration awaits access to the existing source. [Migration plan](MIGRATION.md)
+
+### Responsibility of procedural mechanisms
+
+The design intent for a crankshaft, piston, connecting rod, gear or sprocket is procedural motion from phase, member dimensions, ratios and skeleton deformation. A gameplay-relevant suspended platform instead needs mass, inertia, gravity, two independently moving rope anchors, rest lengths, extension, tensile forces, damping and contact with the protagonist. Slack ropes cease pulling. A visual motor can respond to measured load. The project does not require a universal mechanical solver. Actual animation and physics APIs and their timing contracts are deferred.
+
+## N1 · Time and development priority · accepted
+
+Foundry is the exclusive development priority until the existing engine can be reviewed. The earlier proposal for fixed-step, synchronized gameplay physics and interpolation is superseded. No game clock, global progression, time direction or common subsystem rate is established. Monotonic editor time serves event handling, help delay and measurement. No procedural function reads a clock.
+
+## N1 · Metric and coordinate contract · accepted
+
+| Space | Units and conversion |
 |---|---|
-| Zajednički kod | Učitavanje i validacija verzioniranog JSON-a, metrički svijet, sjemena i identiteti, organska geometrija, arhitektura, prirodni teren, vegetacija, fizika, skeleton, animacija i mehanizmi. Ista implementacija materijala, svjetla i 2D prikaza za oba programa. Čisti generator može se testirati bez prozora ili GPU-a. |
-| Foundry | Autorski dokument, komande i Undo/Redo, alati za rutu, prostor i odabir, inspektor, lokalne korekcije, dijagnostički slojevi, tooltipovi i Zašto?. Prikaz odluke referencira ID stvarnog elementa. Playtest pokreće izoliranu instancu zajedničkog svijeta iz trenutačnog dokumenta. |
-| Igra | Ulaz protagonistice, pravila interakcije, napredovanje, AI i sezona. Zajedničkom sustavu vegetacije i prikazu predaje sezonsko stanje. Pregled sezone u editoru čita parametar playtest sesije. |
+| World and profile | Binary64 meters, +X right and +Y down. Profile X increases. An authored vertex and physical mount have the same position at every zoom, DPI and image resolution. |
+| Local module | Rotation in radians about the local origin, positive clockwise on screen. World X = origin X + cos(a) × x − sin(a) × y. World Y = origin Y + sin(a) × x + cos(a) × y. Socket ID is the JSON string pair of module ID and socket ID. |
+| Camera | Center in world meters. At unit zoom the viewport fits 16 × 10 m. Scale is zoom × min(drawable width / 16, drawable height / 10) pixels/m. Projection subtracts center, scales, then adds half the drawable extent. Unprojection reverses those steps. |
+| Window input | SDL mouse positions and relative motion arrive in window units. Multiply each axis by its measured drawable-to-window ratio. Cursor zoom preserves the pre-zoom world point by translating the camera after changing scale. |
+| Renderer and UI | World rendering uses top-left-origin physical pixels. SDL handles viewport-to-backend clip-space conventions. HUD coordinates use the reported display scale. Skip empty/minimized drawables. On resize, recompute projection from the new extent. |
+| Texture | Source pixels, normalized registration and metric extent are separate. The foot-plate PNG retains its alpha, bottom-center pivot and 2.1 × 0.42 m extent. Changing camera or viewport only reprojects the immutable demo scene. |
 
-Autorska namjera i verzije generatora daju izvedenu geometriju, dokaze oslanjanja, kolizijske opise i prikazne podatke. Renderer dodaje osvjetljenje i kameru. Promjena kamere treba dati nula novih izračuna geometrije. Rezervacija prolaza, zaklon od kiše, zaklanjanje pogleda i fizički kontakt imaju različite posljedice. To mora ostati vidljivo u modelu i u objašnjenjima. Gradilište, dosjed, gazište i iznimka za aktivno lebdenje nose dokaz svojeg podrijetla.
+## N1 · SDL platform and GPU experiment · under evaluation
 
-## Granica između animacije i fizike
+SDL3 owns window, events, pixel measurements, keyboard/mouse focus, cursor input and monotonic timing. The application waits for events or the pending tooltip deadline and redraws a static scene. Local RAII owners release resources, in order, while the window and device are still valid. The shared geometry library has no SDL dependency.
 
-| Primjer | Tko određuje gibanje | Što prelazi granicu |
-|---|---|---|
-| Klipni motor, radilica i klipnjača | Animacija iz faze vrtnje i dimenzija članova računa položaj zglobova. Skeleton deformira nacrtane dijelove. | Faza i brzina zajednički su svim vidljivim članovima. |
-| Zupčanici, lančanici i prijenosi | Omjeri zubaca, smjer i sinkronizirane faze određuju kutove i pomak lanca. | Mehanizam može očitati stvarno opterećenje i prilagoditi rad motora. Svaki zub, karika ili zupčanik zasebno bi povećao broj tijela bez doprinosa toj interakciji. |
-| Viseća platforma i dva elastična užeta | Fizički sustav integrira dinamičko tijelo s masom i inercijom pod gravitacijom. Svako uže ima svoj dosjed, pokretno sidrište, duljinu mirovanja, rastezanje, vlačnu silu i prigušenje. Olabavljeno uže prestaje vući. Kontakti s protagonisticom prenose težinu i impuls na platformu. | Animacija užeta čita položaje krajeva i napetost. Vizualni motor prima izmjereno opterećenje. Ako gameplay pogon pomiče sidrište, njegovo zadano gibanje ulazi u sljedeći fizički korak. |
+One SDL 2D draw path uses an explicit SDL GPU device, `SDL_CreateGPURenderer`, straight-alpha sprite blending, a custom texture shader and ordered depth layers. Linux device creation requests hardware Vulkan and SPIR-V. If device creation is unavailable, the same draws can use SDL's software preview, with a diagnostic and a visible backend label. Shader or resource failures on an acquired device report the actual error. Build-time glslang compiles GLSL 450 into SPIR-V; the distributed executable reads the compiled shader. The D3D12 route needs a compatible compiled shader (for example DXIL) and matching bindings. It has no implementation or verification commitment in N1. [SDL GPU renderer](https://wiki.libsdl.org/SDL3/SDL_CreateGPURenderer) · [SDL custom shader state](https://wiki.libsdl.org/SDL3/SDL_CreateGPURenderState)
 
-Fizika i kontroler napreduju fiksnim vremenskim korakom, slika uzorkuje njihovo stanje. Za ove odgovornosti dovoljne su pojedinačne funkcije mehanizama i zajednički fizički backend. Univerzalni mehanički solver je izvan projekta.
-
-## Pokusi koji prethode izboru biblioteka
-
-Odluka o svakoj biblioteci traži zabilježenu verziju, reproducibilan primjer, rezultate na ciljnom hardveru i poznata ograničenja. U N0 provjeren je alatni lanac. Sljedeći pokusi pripadaju budućim fazama.
-
-| Kandidat i uloga | Praktični pokus i dokaz prihvaćanja |
-|---|---|
-| SDL3, vodeći platformski sloj | Na Linuxu i fizičkom Windows x64 računalu otvoriti prozor, promijeniti veličinu i DPI, provjeriti miš, tipkovnicu, fokus i uredno zatvaranje. U metričkoj sceni isti klik nakon pretvorbe odabire isti element. |
-| SDL3 GPU, zajednički 2D renderer | Isti resursi, kamera i svjetlo u oba programa. Na stvarnim uređajima testirati kreiranje GPU uređaja, podržane formate shadera, alfu rupa, normalu, metričku dubinu, mjed, staklo i prednji plan. Usporediti izlaz s referentnim kadrom i odvojeno izmjeriti prijenos tekstura, trajanje kadra i p95 nakon lokalne izmjene. Zabilježiti driver i backend. [SDL GPU](https://wiki.libsdl.org/SDL3/CategoryGPU) |
-| Dear ImGui, samo sučelje Foundryja | S odabranim SDL platformskim i prikaznim backendom autor crta platformu i sobu, bira polje, čita Zašto?, poništava te sprema i otvara projekt. Provjeriti čitljivost na različitim DPI-jima, tooltip svake opcije i nedostupne radnje, pomoć na fokus te otvorenost platna za geste. Zabilježiti poteškoće autora. [Dear ImGui backends](https://github.com/ocornut/imgui/blob/master/docs/BACKENDS.md) |
-| Box2D 3.x, gameplay fizika | Na istom SI ulazu u playtestu i igri snimiti položaj i kut platforme, duljine i napetosti za mirovanje, asimetričan teret, skok, pomak jednog sidra i labavo uže. Tražiti opadanje oscilacija, izostanak potiska užeta i isti slijed kontakata pri različitim brzinama prikaza. Provjeriti svojstva konkretne verzije spoja za model užeta. [Box2D distance joint](https://box2d.org/documentation/group__distance__joint.html) |
+Before choosing a production renderer, compare matched source art, camera, zoom, alpha holes, normal/depth fields, brass, glass and foreground visibility. Measure transfer costs, time to preview and p95 after a local edit on representative target hardware. Dear ImGui remains a candidate for editor UI after a real authoring workflow test covering keyboard help, Why?, Undo and document reopening. Box2D 3.x remains a candidate after engine review and a two-rope load experiment. Neither is an N1 dependency. [GPU evidence](N1-VERIFICATION.md) · [Dear ImGui backends](https://github.com/ocornut/imgui/blob/master/docs/BACKENDS.md) · [Box2D distance joint](https://box2d.org/documentation/group__distance__joint.html)

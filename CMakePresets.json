@@ -1,36 +1,84 @@
 {
-  "version": 3,
-  "configurePresets": [
-    {
-      "name": "base",
-      "hidden": true,
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/${presetName}",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
-    },
-    { "name": "linux", "inherits": "base" },
-    {
-      "name": "windows-x64",
-      "inherits": "base",
-      "toolchainFile": "${sourceDir}/cmake/mingw-x64.cmake"
-    }
-  ],
-  "buildPresets": [
-    { "name": "linux", "configurePreset": "linux" },
-    { "name": "windows-x64", "configurePreset": "windows-x64" }
-  ],
-  "testPresets": [
-    {
-      "name": "linux",
-      "configurePreset": "linux",
-      "output": { "outputOnFailure": true },
-      "execution": { "noTestsAction": "error" }
-    },
-    {
-      "name": "windows-x64",
-      "configurePreset": "windows-x64",
-      "output": { "outputOnFailure": true },
-      "execution": { "noTestsAction": "error" }
-    }
-  ]
+    "version": 3,
+    "configurePresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+        {
+            "name": "linux",
+            "inherits": "base",
+            "binaryDir": "${sourceDir}/build/linux-debug",
+            "environment": {
+                "PATH": "${sourceDir}/.local/bin:${sourceDir}/.local/tools/usr/bin:$penv{PATH}"
+            },
+            "cacheVariables": {
+                "CMAKE_PREFIX_PATH": "${sourceDir}/.local/sdl"
+            }
+        },
+        {
+            "name": "windows-x64",
+            "inherits": "base",
+            "toolchainFile": "${sourceDir}/cmake/mingw-x64.cmake"
+        },
+        {
+            "name": "linux-release",
+            "inherits": "linux",
+            "binaryDir": "${sourceDir}/build/linux-release",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "linux",
+            "configurePreset": "linux"
+        },
+        {
+            "name": "windows-x64",
+            "configurePreset": "windows-x64"
+        },
+        {
+            "name": "linux-release",
+            "configurePreset": "linux-release"
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "linux",
+            "configurePreset": "linux",
+            "output": {
+                "outputOnFailure": true
+            },
+            "execution": {
+                "noTestsAction": "error"
+            }
+        },
+        {
+            "name": "windows-x64",
+            "configurePreset": "windows-x64",
+            "output": {
+                "outputOnFailure": true
+            },
+            "execution": {
+                "noTestsAction": "error"
+            }
+        },
+        {
+            "name": "linux-release",
+            "configurePreset": "linux-release",
+            "output": {
+                "outputOnFailure": true
+            },
+            "execution": {
+                "noTestsAction": "error"
+            }
+        }
+    ]
 }
