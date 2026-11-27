@@ -13,3 +13,7 @@ Execute only upon explicit request. No Windows build, cross-build or Wine test w
 | Pending verification | Input, window and DPI | Check focus loss during drag, keyboard shortcuts, wheel direction/anchor, fractional zoom, asymmetric pixel ratios and per-monitor DPI changes. |
 | Pending verification | Automated tests | Run seed and geometry vectors, camera and startup tests in both configurations. Compare all protected reference outputs when the corresponding code is ported. |
 | Not verified | Physical Windows execution | Open the packaged application from a different directory on a physical Windows x64 computer. Record screenshots, asset resolution and device evidence. Wine execution alone cannot settle these items. |
+
+### N2 pending checks
+
+With explicit authorization, build the renamed C++20 sources and run the native invariant, N1 metric and camera tests in Debug and Release. Run the sections, plan, full and extended oracle stages with a native Node development host and the locked Git objects. Require all 27 canonical hashes on that platform. Inspect binary64 libm results, uint32 wrap, UTF-16 ordering, Float32 tile writes and floating-point contraction if any comparison fails. Record the exact field, case, seed and coordinates. Test the lab's cases, seeds, overlays, draft reasons, pointer help and navigation at different display scales. Record the backend and actual device. N2 Linux verification did not exercise the Windows toolchain or Wine.
