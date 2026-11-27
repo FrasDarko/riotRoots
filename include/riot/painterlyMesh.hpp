@@ -1,0 +1,63 @@
+/// @file
+/// @brief Disposable metric draw data for the registered C material set. No SDL or editor dependency.
+#pragma once
+#include "riot/organic.hpp"
+#include <array>
+#include <filesystem>
+#include <map>
+
+namespace riot::paint {
+/// @brief Material slots in draw order. Glass and window springs have registered assets for later
+/// architecture.
+enum class Material { Steel, Brass, Deck, Band, Foot, Saddle, Rivet, Spring, Glass, Count };
+/// @brief Both/Along tile the source in metres. EndsFixed preserves caps and repeats the centre; None clamps.
+enum class Repeat { Both, Along, EndsFixed, None };
+/// @brief Pivot and bolt coordinates are fractions of the original image, with positive V down.
+struct Registration {
+    std::string id;
+    WorldPoint sizeM{}, pivot{}; ///< Physical image extent in metres and normalized mounting pivot.
+    std::array<int, 2> pixels{};
+    double capM{}, reliefM{}; ///< Fixed end length and height-map amplitude in metres.
+    Repeat repeat{};
+    organic::Ring bolts; ///< Registered rivet sockets in normalized top-left image coordinates.
+    std::map<std::string, std::string> maps;
+};
+/// @brief Registered C tables indexed by Material.
+using Catalog = std::array<Registration, static_cast<size_t>(Material::Count)>;
+/// @brief Read the staged UTF-8 JSON and check its version, slot identities and dimensions.
+/// @throws std::exception on missing or malformed registration data.
+Catalog loadCatalog(const std::filesystem::path& file);
+/// @brief Graphics diagnostics. The first mode is the normal editor material pass.
+enum class View { Lit, Silhouette, Coverage, Albedo, MetricUv, Normal, Height, Roughness, BrassMask, Count };
+/// @return English inspection label suitable for an editor or a capture caption.
+const char* viewName(View view);
+/// @brief One GPU vertex. Position is relative to the island origin in meters. U/V are source meters.
+struct Vertex {
+    float x, y, u, v;             ///< Island-relative position and material coordinates, both in metres.
+    float tx, ty;                 ///< World unit tangent for increasing longitudinal U, with +Y down.
+    float slope, weight;          ///< Machined height change per metre across the tangent, and paint opacity.
+    float capShift{}, capBlend{}; ///< Alternate U offset in metres and end-cap transition weight.
+};
+/// @brief Contiguous triangle list using one registered surface.
+struct Batch {
+    Material material;
+    std::uint32_t first, count;
+};
+/// @brief Source geometry and mask are immutable. The first maskCount vertices invert stencil parity.
+/// @details Remaining triangles are clipped to this stencil, including all fixtures and rim lands.
+struct Mesh {
+    WorldPoint origin{};
+    organic::Bounds bounds{};
+    std::vector<Vertex> vertices;
+    std::vector<Batch> batches;
+    std::uint32_t maskCount{};
+    double maskMs{}, uvMs{};
+};
+/// @brief Measure exact world bounds once for an immutable set of nonempty generated rings.
+organic::Bounds contourBounds(std::span<const organic::Ring> contours);
+/// @brief Prepare disposable metric triangles without changing the world, its graph or gameplay.
+/// @pre The input is validated generator output with implicitly closed contour rings and finite guides.
+/// @return An owned, camera-independent mesh. An unbuilt structure returns an empty mesh.
+Mesh prepareMesh(const organic::Structure& world, const Catalog& catalog,
+                 std::optional<organic::Bounds> measured = std::nullopt);
+} // namespace riot::paint

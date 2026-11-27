@@ -1,0 +1,167 @@
+#include "gpuResources.hpp"
+#include <algorithm>
+#include <bit>
+#include <cstring>
+#include <stdexcept>
+namespace riot::paint {
+void requireGpu(bool ok, const char* operation) {
+    if (!ok) {
+        throw std::runtime_error(std::string(operation) + ": " + SDL_GetError());
+    }
+}
+Shader loadShader(SDL_GPUDevice* device, const std::filesystem::path& path, SDL_GPUShaderStage stage,
+                  unsigned samples, unsigned uniforms) {
+    size_t size = 0;
+    std::unique_ptr<void, decltype(&SDL_free)> bytes(SDL_LoadFile(path.string().c_str(), &size), SDL_free);
+    requireGpu(bool(bytes), "Read casting shader");
+    SDL_GPUShaderCreateInfo info{};
+    info.code = static_cast<const Uint8*>(bytes.get());
+    info.code_size = size;
+    info.entrypoint = "main";
+    info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+    info.stage = stage;
+    info.num_samplers = samples;
+    info.num_uniform_buffers = uniforms;
+    Shader shader{SDL_CreateGPUShader(device, &info), {device}};
+    requireGpu(bool(shader), "Create casting shader");
+    return shader;
+}
+namespace {
+using Transfer = GpuOwner<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
+Transfer stage(SDL_GPUDevice* device, const void* data, Uint32 size) {
+    SDL_GPUTransferBufferCreateInfo info{};
+    info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    info.size = size;
+    Transfer transfer{SDL_CreateGPUTransferBuffer(device, &info), {device}};
+    requireGpu(bool(transfer), "Allocate transfer buffer");
+    auto* dst = SDL_MapGPUTransferBuffer(device, transfer.get(), false);
+    requireGpu(dst != nullptr, "Map upload buffer");
+    std::memcpy(dst, data, size);
+    SDL_UnmapGPUTransferBuffer(device, transfer.get());
+    return transfer;
+}
+using Image = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+Image decode(const std::filesystem::path& file, int w, int h) {
+    Image raw{SDL_LoadPNG(file.string().c_str()), SDL_DestroySurface};
+    requireGpu(bool(raw), "Decode registered PNG");
+    if (raw->w != w || raw->h != h) {
+        throw std::runtime_error("Map dimensions disagree with registration: " + file.string());
+    }
+    Image rgba{SDL_ConvertSurface(raw.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    requireGpu(bool(rgba), "Convert PNG layout");
+    return rgba;
+}
+Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Uint32 w, Uint32 h, bool srgb,
+                      size_t& allocated) {
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.width = w;
+    info.height = h;
+    info.layer_count_or_depth = 1;
+    info.num_levels = std::bit_width(std::max(w, h));
+    info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+    info.format = srgb ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    Texture texture{SDL_CreateGPUTexture(device, &info), {device}};
+    requireGpu(bool(texture), "Create registered material texture");
+    auto transfer = stage(device, bytes.data(), static_cast<Uint32>(bytes.size()));
+    auto* cmd = SDL_AcquireGPUCommandBuffer(device);
+    requireGpu(cmd != nullptr, "Acquire texture upload command");
+    auto* copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureTransferInfo source{transfer.get(), 0, w, h};
+    SDL_GPUTextureRegion target{};
+    target.texture = texture.get();
+    target.w = w;
+    target.h = h;
+    target.d = 1;
+    SDL_UploadToGPUTexture(copy, &source, &target, false);
+    SDL_EndGPUCopyPass(copy);
+    SDL_GenerateMipmapsForGPUTexture(cmd, texture.get());
+    requireGpu(SDL_SubmitGPUCommandBuffer(cmd), "Submit texture upload");
+    for (unsigned level = 0; level < info.num_levels; ++level) {
+        allocated += size_t(std::max(1u, w >> level)) * std::max(1u, h >> level) * 4;
+    }
+    return texture;
+}
+} // namespace
+Buffer uploadMesh(SDL_GPUDevice* device, std::span<const Vertex> vertices) {
+    if (vertices.size_bytes() > UINT32_MAX) {
+        throw std::length_error("Casting vertex buffer exceeds SDL limit");
+    }
+    const auto size = static_cast<Uint32>(vertices.size_bytes());
+    auto transfer = stage(device, vertices.data(), size);
+    SDL_GPUBufferCreateInfo info{};
+    info.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+    info.size = size;
+    Buffer buffer{SDL_CreateGPUBuffer(device, &info), {device}};
+    requireGpu(bool(buffer), "Create casting vertex buffer");
+    auto* cmd = SDL_AcquireGPUCommandBuffer(device);
+    requireGpu(cmd != nullptr, "Acquire mesh upload command");
+    auto* copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTransferBufferLocation source{transfer.get(), 0};
+    SDL_GPUBufferRegion dest{buffer.get(), 0, size};
+    SDL_UploadToGPUBuffer(copy, &source, &dest, false);
+    SDL_EndGPUCopyPass(copy);
+    requireGpu(SDL_SubmitGPUCommandBuffer(cmd), "Submit mesh upload");
+    return buffer;
+}
+SurfaceMaps loadMaps(SDL_GPUDevice* device, const std::filesystem::path& folder, const Registration& d,
+                     RenderStats& stats) {
+    auto start = SDL_GetTicksNS();
+    const auto [w, h] = d.pixels;
+    std::map<std::string, Image> maps;
+    for (const auto& [role, name] : d.maps) {
+        maps.emplace(role, decode(folder / name, w, h));
+    }
+    // Preserve the three normal components. Pigment alone uses sRGB decoding. Alpha in the
+    // second texture carries height and the last texture stores roughness and exposed brass.
+    std::vector<Uint8> color(size_t(w) * h * 4), detail(color.size()), response(color.size());
+    auto image = [&](const char* role) {
+        auto it = maps.find(role);
+        return it == maps.end() ? nullptr : it->second.get();
+    };
+    auto* pigment = image("albedo");
+    auto* normals = image("normal");
+    auto* height = image("height");
+    auto* rough = image("roughness");
+    auto* brass = image("brass-mask");
+    for (int y = 0; y < h; ++y) {
+        auto row = [&](SDL_Surface* s) {
+            return s ? static_cast<const Uint8*>(s->pixels) + size_t(y) * s->pitch : nullptr;
+        };
+        const auto* n = row(normals);
+        const auto* z = row(height);
+        const auto* r = row(rough);
+        const auto* m = row(brass);
+        std::memcpy(color.data() + size_t(y) * w * 4, row(pigment), size_t(w) * 4);
+        for (int x = 0; x < w; ++x) {
+            const auto k = (size_t(y) * w + x) * 4;
+            detail[k] = n ? n[x * 4] : 128;
+            detail[k + 1] = n ? n[x * 4 + 1] : 128;
+            detail[k + 2] = n ? n[x * 4 + 2] : 255;
+            detail[k + 3] = z ? z[x * 4] : 0;
+            response[k] = r ? r[x * 4] : 179;
+            response[k + 1] = m ? m[x * 4] : 0;
+            response[k + 3] = 255;
+        }
+    }
+    stats.decodeMs += double(SDL_GetTicksNS() - start) / 1e6;
+    start = SDL_GetTicksNS();
+    SurfaceMaps result;
+    result.albedo = uploadTexture(device, color, w, h, true, result.bytes);
+    result.relief = uploadTexture(device, detail, w, h, false, result.bytes);
+    result.response = uploadTexture(device, response, w, h, false, result.bytes);
+    SDL_GPUSamplerCreateInfo sampler{};
+    sampler.min_filter = sampler.mag_filter = SDL_GPU_FILTER_LINEAR;
+    sampler.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+    sampler.max_lod = 32;
+    sampler.address_mode_u = d.repeat == Repeat::Both || d.repeat == Repeat::Along
+                                 ? SDL_GPU_SAMPLERADDRESSMODE_REPEAT
+                                 : SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    sampler.address_mode_v = d.repeat == Repeat::Both ? SDL_GPU_SAMPLERADDRESSMODE_REPEAT
+                                                      : SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    result.sampler = {SDL_CreateGPUSampler(device, &sampler), {device}};
+    requireGpu(bool(result.sampler), "Create material sampler");
+    stats.uploadMs += double(SDL_GetTicksNS() - start) / 1e6;
+    return result;
+}
+} // namespace riot::paint

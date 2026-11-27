@@ -31,7 +31,19 @@ constexpr std::array buttons{
     Button{SDLK_N, "New N", "Start an empty metric level."},
     Button{SDLK_O, "Open O", "Enter a path to a version 3 Foundry document."},
     Button{SDLK_F2, "Save F2", "Write authored data and retained fields. Shift+F2 chooses a different path."},
-    Button{SDLK_F1, "Help F1", "Show shortcuts, tool instructions and camera controls."}};
+    Button{SDLK_F1, "Help F1", "Show shortcuts, tool instructions and camera controls."},
+    Button{SDLK_M, "View M",
+           "Cycle lit paint, silhouette, coverage by material, albedo, 0.1 m UV cells, world normals, "
+           "height, roughness and brass mask."},
+    Button{SDLK_L, "Light L", "Move the preview light between upper left, upper right and grazing left."},
+    Button{SDLK_G, "Guides G",
+           "Toggle construction guides (graph with Why?), deck lines, anchors and reserved spaces. Rejected "
+           "paths and active edits stay visible."},
+    Button{SDLK_H, "Relief H",
+           "Toggle normal and height map relief. Profile steps retain their machined slopes."}};
+constexpr std::array<std::array<float, 3>, 3> lights{
+    {{-.65f, -.61f, .55f}, {.65f, -.61f, .55f}, {-.93f, .17f, .32f}}};
+constexpr std::array lightNames{"upper left", "upper right", "grazing left"};
 constexpr int buttonWidth = 80, rowHeight = 26;
 int columns(const riot::Viewport& view, float scale) {
     return std::max(1, int(view.pixelWidth / scale) / buttonWidth);
@@ -165,6 +177,7 @@ void LevelEditor::accept(SDL_Window* window, riot::Camera& camera, const riot::V
     } else if (prompt == Prompt::Open) {
         auto loaded = riot::LevelDocument::load(input);
         session.replace(std::move(loaded));
+        deferredEdit = nullptr;
         file = input;
         selected.clear();
         fit(camera, view);
@@ -181,6 +194,29 @@ void LevelEditor::accept(SDL_Window* window, riot::Camera& camera, const riot::V
 }
 void LevelEditor::action(SDL_Keycode key, SDL_Window* window, riot::Camera& camera,
                          const riot::Viewport& view) {
+    // Inspection is transient: changing a light or a diagnostic during a gesture preserves its draft.
+    if (key == SDLK_M) {
+        appearance.view =
+            static_cast<riot::paint::View>((int(appearance.view) + 1) % int(riot::paint::View::Count));
+        message = riot::paint::viewName(appearance.view);
+        return;
+    }
+    if (key == SDLK_L) {
+        lightIndex = (lightIndex + 1) % lights.size();
+        appearance.light = lights[lightIndex];
+        message = std::string("Preview light: ") + lightNames[lightIndex];
+        return;
+    }
+    if (key == SDLK_G) {
+        overlays = !overlays;
+        message = overlays ? "Structural guides visible" : "Structural guides hidden";
+        return;
+    }
+    if (key == SDLK_H) {
+        appearance.relief = 1 - appearance.relief;
+        message = appearance.relief ? "Material relief enabled" : "Material relief disabled";
+        return;
+    }
     if (key == SDLK_RETURN && tool == Tool::Surface) {
         selected = session.addSurface(draft);
         editName = "draw";
@@ -256,6 +292,7 @@ void LevelEditor::action(SDL_Keycode key, SDL_Window* window, riot::Camera& came
     case SDLK_N:
         if (confirm("New")) {
             session.replace({});
+            deferredEdit = nullptr;
             selected.clear();
             file.clear();
             fit(camera, view);
@@ -410,17 +447,36 @@ bool LevelEditor::event(const SDL_Event& e, riot::Camera& camera, const riot::Vi
     }
 }
 void LevelEditor::presented(double frameMs, bool trace) {
+    if (editName) {
+        deferredEdit = renderStats.pending ? editName : nullptr;
+        deferredStart = editStart;
+    }
+    if (deferredEdit && !renderStats.pending && renderStats.visible &&
+        appearance.view == riot::paint::View::Lit) {
+        if (trace) {
+            SDL_Log("full_edit=%s total_ms=%.4f", deferredEdit,
+                    double(SDL_GetTicksNS() - deferredStart) / 1e6);
+        }
+        deferredEdit = nullptr;
+    }
     if (editName && trace) {
         const auto& s = session.stats();
         SDL_Log("edit=%s generated=%zu reused=%zu document_ms=%.4f dependency_ms=%.4f generation_ms=%.4f "
-                "union_ms=%.4f visualization_ms=%.4f total_ms=%.4f",
+                "union_ms=%.4f visualization_ms=%.4f total_ms=%.4f paint_ready=%d",
                 editName, s.generated, s.reused, session.documentMs(), s.dependencyMs, s.generationMs,
-                s.unionMs, frameMs, double(SDL_GetTicksNS() - editStart) / 1e6);
+                s.unionMs, frameMs, double(SDL_GetTicksNS() - editStart) / 1e6, !renderStats.pending);
+    }
+    if (trace && (editName || dragging || renderStats.mapUploads)) {
+        SDL_Log("material=%s mask_ms=%.4f uv_ms=%.4f decode_ms=%.4f upload_ms=%.4f submit_ms=%.4f "
+                "display_ms=%.4f builds=%zu reuse=%zu visible=%zu draws=%zu texture_uploads=%zu",
+                editName ? editName : (dragging ? "drag" : "maps"), renderStats.maskMs, renderStats.uvMs,
+                renderStats.decodeMs, renderStats.uploadMs, renderStats.frameMs, frameMs, renderStats.builds,
+                renderStats.reused, renderStats.visible, renderStats.draws, renderStats.mapUploads);
     }
     editName = nullptr;
 }
 void LevelEditor::draw(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view,
-                       float scale, riot::PixelPoint cursor) const {
+                       float scale, riot::PixelPoint cursor) {
     auto* renderer = graphics.drawTarget();
     color(renderer, {18, 27, 33, 255});
     checkSdl(SDL_RenderClear(renderer), "Clear canvas");
@@ -455,20 +511,50 @@ void LevelEditor::draw(Graphics& graphics, const riot::Camera& camera, const rio
     for (auto y = std::ceil(lo.y / grid) * grid; y <= hi.y; y += grid) {
         line({lo.x, y}, {hi.x, y});
     }
+    const auto& doc = session.document();
+    auto* painter = graphics.materialRenderer();
+    if (painter && doc.versions.assets == "slikarski-c-1") {
+        if (sceneRevision != session.currentRevision()) {
+            scene.clear();
+            scene.reserve(session.islands().assemblies().size());
+            for (const auto& [id, assembly] : session.islands().assemblies()) {
+                auto settings = doc.settings.find(id);
+                scene.push_back({assembly.world, settings != doc.settings.end() && settings->second.rear});
+            }
+            sceneRevision = session.currentRevision();
+        }
+        renderStats = painter->draw(scene, camera, view, appearance);
+    } else if (painter) {
+        // Unsupported retained asset versions are still editable without presenting another set as theirs.
+        scene.clear();
+        sceneRevision.reset();
+        renderStats = painter->draw({}, camera, view, appearance);
+        painter = nullptr;
+    }
     size_t built = 0;
     std::string decision = "Select a surface to inspect its support decision.";
     std::string bearings;
     for (const auto& [id, assembly] : session.islands().assemblies()) {
         const auto& world = *assembly.world;
         color(renderer, {110, 140, 142, 255});
-        fillSilhouette(renderer, world.contours, camera, view);
+        if (!painter) {
+            fillSilhouette(renderer, world.contours, camera, view);
+        }
+        if (overlays && why) {
+            color(renderer, {150, 174, 182, 255});
+            for (const auto& edge : world.graph.edges) {
+                pathLine(edge.points);
+            }
+        }
         built += world.built.size();
         for (size_t i = 0; i < world.decisions.size(); ++i) {
             const auto& d = world.decisions[i];
             const auto& path = world.gameplay[i];
             color(renderer,
                   d.rejection.empty() ? SDL_Color{143, 236, 181, 255} : SDL_Color{255, 147, 121, 255});
-            pathLine(path.points);
+            if (overlays || !d.rejection.empty()) {
+                pathLine(path.points);
+            }
             if (!d.rejection.empty()) {
                 auto at = camera.project(path.points.front(), view);
                 label(renderer, at.x, at.y + 7, reasonText(d.rejection));
@@ -487,20 +573,21 @@ void LevelEditor::draw(Graphics& graphics, const riot::Camera& camera, const rio
             }
         }
     }
-    const auto& doc = session.document();
-    color(renderer, {232, 191, 102, 255});
-    for (const auto& a : doc.authored.anchors) {
-        mark(a.position);
-    }
-    for (const auto& a : doc.moduleMounts()) {
-        mark(a.position);
-    }
-    for (const auto& bed : doc.beds) {
-        line({bed.left, bed.top}, {bed.right, bed.top});
-    }
-    color(renderer, {194, 138, 219, 255});
-    for (const auto& r : doc.authored.reservations) {
-        rect({r.bounds.left, r.bounds.top}, {r.bounds.right, r.bounds.bottom});
+    if (overlays) {
+        color(renderer, {232, 191, 102, 255});
+        for (const auto& a : doc.authored.anchors) {
+            mark(a.position);
+        }
+        for (const auto& a : doc.moduleMounts()) {
+            mark(a.position);
+        }
+        for (const auto& bed : doc.beds) {
+            line({bed.left, bed.top}, {bed.right, bed.top});
+        }
+        color(renderer, {194, 138, 219, 255});
+        for (const auto& r : doc.authored.reservations) {
+            rect({r.bounds.left, r.bounds.top}, {r.bounds.right, r.bounds.bottom});
+        }
     }
     if (tool == Tool::Reserve && dragging) {
         rect(origin, pointer);
@@ -544,10 +631,15 @@ void LevelEditor::draw(Graphics& graphics, const riot::Camera& camera, const rio
     panel(0, height - 42, width, 42);
     std::ostringstream gridLabel;
     gridLabel << grid;
-    const auto summary = std::string(session.dirty() ? "* " : "") +
-                         (file.empty() ? "Untitled" : file.filename().string()) + "  |  Seed " +
-                         std::to_string(doc.authored.seed) + "  |  Built " + std::to_string(built) + "/" +
-                         std::to_string(doc.authored.paths.size()) + "  |  Grid " + gridLabel.str() + " m";
+    const auto summary =
+        std::string(session.dirty() ? "* " : "") + (file.empty() ? "Untitled" : file.filename().string()) +
+        "  |  Seed " + std::to_string(doc.authored.seed) + "  |  Built " + std::to_string(built) + "/" +
+        std::to_string(doc.authored.paths.size()) + "  |  Grid " + gridLabel.str() + " m  |  " +
+        (painter ? (renderStats.pending ? std::string("Loading materials")
+                                        : std::string(riot::paint::viewName(appearance.view))) +
+                       " / " + lightNames[lightIndex]
+                 : (doc.versions.assets == "slikarski-c-1" ? "Software silhouette"
+                                                           : "Silhouette / unsupported material version"));
     label(renderer, 8, height - 34, summary.c_str());
     int hover = buttonAt(cursor, view, scale);
     auto textRows = [&](std::string text) {

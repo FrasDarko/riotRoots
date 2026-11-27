@@ -158,7 +158,7 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
             } else {
                 drawScene(graphics, scene, controls.camera, view, showHelp, hudScale);
             }
-            if (capturePath) {
+            if (capturePath && !(editor && editor->loadingMaterials())) {
                 foundry::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(
                     SDL_RenderReadPixels(graphics.drawTarget(), nullptr));
                 checkSdl(pixels != nullptr, "Read rendered frame");
@@ -176,12 +176,18 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
                         controls.camera.center.x, controls.camera.center.y, controls.camera.zoom,
                         double(SDL_GetTicksNS() - startNs) / 1.0e6);
             }
-            if (capturePath) {
+            if (capturePath && !(editor && editor->loadingMaterials())) {
                 break;
             }
         }
         SDL_Event event;
-        if (hoverPending && idleMs < 700) {
+        if (editor && editor->loadingMaterials() && drawable(view) &&
+            !(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
+            // Only the cold material transition schedules refreshes. Mouse and key input wake immediately.
+            if (!SDL_WaitEventTimeout(&event, 16)) {
+                continue;
+            }
+        } else if (hoverPending && idleMs < 700) {
             if (!SDL_WaitEventTimeout(&event, static_cast<Sint32>(700 - idleMs))) {
                 continue;
             }

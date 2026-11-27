@@ -12,12 +12,16 @@ public:
     /// @return True if the event was consumed. Unhandled navigation belongs to the shared camera.
     bool event(const SDL_Event& event, riot::Camera& camera, const riot::Viewport& view, float scale,
                SDL_Window* window);
-    /// @brief Render one snapshot without changing document, cache or history.
+    /// @brief Render one snapshot using the disposable renderer cache.
     void draw(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view, float scale,
-              riot::PixelPoint cursor) const;
+              riot::PixelPoint cursor);
     /// @return True when the event loop should present the committed edit before processing more input.
     bool pendingFrame() const {
         return editName != nullptr;
+    }
+    /// @return Whether a visible assembly still awaits its first fully textured frame.
+    bool loadingMaterials() const {
+        return renderStats.pending;
     }
     /// @brief Record edit-to-presentation latency from monotonic SDL ticks. frameMs includes submission.
     void presented(double frameMs, bool trace);
@@ -39,7 +43,14 @@ private:
     std::string message = "Choose Surface and click vertices from left to right.", input, confirmation;
     const char* editName = nullptr;
     Uint64 editStart{};
-    size_t fieldPage{};
+    size_t fieldPage{}, lightIndex{};
+    bool overlays = true;
+    riot::paint::Appearance appearance;
+    riot::paint::RenderStats renderStats;
+    std::optional<std::uint64_t> sceneRevision;
+    std::vector<riot::paint::Instance> scene;
+    Uint64 deferredStart{};
+    const char* deferredEdit = nullptr;
     void cancelGesture();
     void selectAt(riot::WorldPoint point, double tolerance);
     riot::organic::Ring preview() const;

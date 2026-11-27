@@ -21,3 +21,7 @@ With explicit authorization, build the renamed C++20 sources and run the native 
 ### N3A pending checks
 
 Provision the pinned header-only nlohmann_json 3.10.5 package for target CMake discovery. Exercise v3 save, overwrite and failure recovery on NTFS, Unicode file paths, UTF-8 text input, Ctrl shortcuts and fractional DPI hit tests. Test release after dragging outside the window and loss of focus. Reopen the recorded yard in a fresh process, run both levels of oracle comparison and verify unchanged independent islands. Record edit-to-present timing on the actual backend. Windows cross-compilation, Wine and physical Windows execution remain pending for N3A.
+
+### N3B pending checks
+
+On a Windows x64 hardware Vulkan adapter, package all three additional SPIR-V modules and the complete versioned material folder beside the executable. Check RGBA8 sRGB sampling, packed numerical channels, mip generation, stencil parity on D24/S8 or D32/S8, borrowing the GPU texture from the SDL compositor, and resize/minimize/device shutdown with queued commands. Run the headless registration test, the real pierced-casting proof and the front/rear, cold-upload and local-edit measurements. Reopen Switchback Yard at fractional DPI. Record the adapter, driver and GPU memory estimates. A D3D12 backend would require matching shader formats and binding validation. Windows and Wine execution are pending explicit authorization.

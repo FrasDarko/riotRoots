@@ -31,6 +31,10 @@ public:
     void markSaved() {
         savedRevision = revision;
     }
+    /// @return Stable session-local identity of the current authored snapshot, including restored history.
+    std::uint64_t currentRevision() const {
+        return revision;
+    }
     /// @return Whether the current revision differs from the last successful open or save.
     bool dirty() const {
         return savedRevision != revision;
@@ -57,6 +61,7 @@ private:
         riot::LevelDocument document;
         std::uint64_t revision;
     };
+    static void reserveSnapshot(std::vector<Snapshot>& history);
     void edit(const std::function<void(riot::LevelDocument&)>& operation);
     bool restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to);
     riot::LevelDocument current;

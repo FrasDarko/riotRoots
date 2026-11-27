@@ -1,0 +1,288 @@
+{
+  "version": "slikarski-c-1",
+  "materials": [
+    {
+      "id": "cast-steel",
+      "sizeM": [
+        1.2,
+        1.2
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "repeat": "both",
+      "capM": 0,
+      "boltsUV": [],
+      "masterPx": [
+        1254,
+        1254
+      ],
+      "reliefM": 0.003,
+      "maps": {
+        "albedo": "cast-steel.albedo.png",
+        "height": "cast-steel.height.png",
+        "normal": "cast-steel.normal.png"
+      }
+    },
+    {
+      "id": "brass-lip",
+      "sizeM": [
+        0.84,
+        0.15
+      ],
+      "pivot": [
+        0,
+        0
+      ],
+      "repeat": "along",
+      "capM": 0,
+      "boltsUV": [],
+      "masterPx": [
+        430,
+        77
+      ],
+      "reliefM": 0.028,
+      "maps": {
+        "albedo": "brass-lip.albedo.png",
+        "brass-mask": "brass-lip.brass-mask.png",
+        "height": "brass-lip.height.png",
+        "normal": "brass-lip.normal.png",
+        "roughness": "brass-lip.roughness.png"
+      }
+    },
+    {
+      "id": "deck-nose",
+      "sizeM": [
+        0.96,
+        0.24
+      ],
+      "pivot": [
+        0,
+        0
+      ],
+      "repeat": "along",
+      "capM": 0,
+      "boltsUV": [],
+      "masterPx": [
+        492,
+        123
+      ],
+      "reliefM": 0.028,
+      "maps": {
+        "albedo": "deck-nose.albedo.png",
+        "brass-mask": "deck-nose.brass-mask.png",
+        "height": "deck-nose.height.png",
+        "normal": "deck-nose.normal.png",
+        "roughness": "deck-nose.roughness.png"
+      }
+    },
+    {
+      "id": "shaft-band",
+      "sizeM": [
+        1.2,
+        0.56
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "repeat": "ends-fixed",
+      "capM": 0.24,
+      "boltsUV": [
+        [
+          0.1,
+          0.48
+        ],
+        [
+          0.32,
+          0.44
+        ],
+        [
+          0.65,
+          0.44
+        ],
+        [
+          0.91,
+          0.5
+        ]
+      ],
+      "masterPx": [
+        614,
+        287
+      ],
+      "reliefM": 0.028,
+      "maps": {
+        "albedo": "shaft-band.albedo.png",
+        "brass-mask": "shaft-band.brass-mask.png",
+        "height": "shaft-band.height.png",
+        "normal": "shaft-band.normal.png",
+        "roughness": "shaft-band.roughness.png"
+      }
+    },
+    {
+      "id": "foot-plate",
+      "sizeM": [
+        2.1,
+        0.62
+      ],
+      "pivot": [
+        0.5,
+        1
+      ],
+      "repeat": "ends-fixed",
+      "capM": 0.42,
+      "boltsUV": [
+        [
+          0.14,
+          0.37
+        ],
+        [
+          0.85,
+          0.37
+        ],
+        [
+          0.115,
+          0.72
+        ],
+        [
+          0.89,
+          0.72
+        ]
+      ],
+      "masterPx": [
+        1075,
+        317
+      ],
+      "reliefM": 0.028,
+      "maps": {
+        "albedo": "foot-plate.albedo.png",
+        "brass-mask": "foot-plate.brass-mask.png",
+        "height": "foot-plate.height.png",
+        "normal": "foot-plate.normal.png",
+        "roughness": "foot-plate.roughness.png"
+      }
+    },
+    {
+      "id": "fork-saddle",
+      "sizeM": [
+        1.05,
+        0.9
+      ],
+      "pivot": [
+        0.5,
+        0.84
+      ],
+      "repeat": "none",
+      "capM": 0,
+      "boltsUV": [
+        [
+          0.39,
+          0.69
+        ],
+        [
+          0.61,
+          0.69
+        ]
+      ],
+      "masterPx": [
+        538,
+        461
+      ],
+      "reliefM": 0.028,
+      "maps": {
+        "albedo": "fork-saddle.albedo.png",
+        "brass-mask": "fork-saddle.brass-mask.png",
+        "height": "fork-saddle.height.png",
+        "normal": "fork-saddle.normal.png",
+        "roughness": "fork-saddle.roughness.png"
+      }
+    },
+    {
+      "id": "rivet-head",
+      "sizeM": [
+        0.15,
+        0.15
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "repeat": "none",
+      "capM": 0,
+      "boltsUV": [
+        [
+          0.5,
+          0.5
+        ]
+      ],
+      "masterPx": [
+        77,
+        77
+      ],
+      "reliefM": 0.028,
+      "maps": {
+        "albedo": "rivet-head.albedo.png",
+        "brass-mask": "rivet-head.brass-mask.png",
+        "height": "rivet-head.height.png",
+        "normal": "rivet-head.normal.png",
+        "roughness": "rivet-head.roughness.png"
+      }
+    },
+    {
+      "id": "window-spring",
+      "sizeM": [
+        0.52,
+        0.46
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "repeat": "none",
+      "capM": 0,
+      "boltsUV": [
+        [
+          0.5,
+          0.53
+        ]
+      ],
+      "masterPx": [
+        266,
+        236
+      ],
+      "reliefM": 0.028,
+      "maps": {
+        "albedo": "window-spring.albedo.png",
+        "brass-mask": "window-spring.brass-mask.png",
+        "height": "window-spring.height.png",
+        "normal": "window-spring.normal.png",
+        "roughness": "window-spring.roughness.png"
+      }
+    },
+    {
+      "id": "glass-transmission",
+      "sizeM": [
+        0.9,
+        1.2
+      ],
+      "pivot": [
+        0,
+        0
+      ],
+      "repeat": "both",
+      "capM": 0,
+      "boltsUV": [],
+      "masterPx": [
+        461,
+        614
+      ],
+      "reliefM": 0.028,
+      "maps": {
+        "albedo": "glass-transmission.albedo.png",
+        "roughness": "glass-transmission.roughness.png",
+        "transmission": "glass-transmission.transmission.png"
+      }
+    }
+  ]
+}

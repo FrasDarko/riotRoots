@@ -1,6 +1,6 @@
 # RIOT ROOTS Foundry
 
-Foundry is a native C++20 procedural level editor in development. The default window opens an empty metric level. Draw surfaces, place real bearings and edit the resulting construction. Open an existing document with `--open path/to/level.foundry.json`. Use `--case A` through `--case I` for the N2 laboratory. Run with `--metric` to open the N1 profile and registered foot plate. The active Linux experiment uses SDL 3.4.2 and a build-time SPIR-V fragment shader. `riot_core` supplies the geometry, seed and camera functions. The `riot-roots` executable remains a minimal entry point.
+Foundry is a native C++20 procedural level editor in development. The default window opens an empty metric level. Draw surfaces, place real bearings and edit the resulting construction. Open an existing document with `--open path/to/level.foundry.json`. Use `--case A` through `--case I` for the N2 laboratory. Run with `--metric` to open the N1 profile and registered foot plate. The Linux editor paints the registered C material set using SDL 3.4.2, Vulkan and build-time SPIR-V shaders. The reusable `riot_render` library consumes immutable metric geometry. `riot_core` supplies the geometry, seed and camera functions. The `riot-roots` executable remains a minimal entry point.
 
 ## Build on Linux
 
@@ -25,6 +25,16 @@ Press **P** and click two or more vertices from left to right. Press **Enter** t
 ```
 
 The recorded level contains four surfaces, three explicit mounts and a protected reservation. The [N3A report](docs/N3A-VERIFICATION.md) includes the live recording, file compatibility, interactive timings and reconstruction checks.
+
+### Inspect painterly materials
+
+Open the recorded [Switchback Yard](docs/examples/switchback-yard.foundry.json) or draw a new supported surface. The default view paints both depth planes. **M** cycles through lit paint, silhouette, coverage, albedo, a 10 cm UV checker, world normals, height, roughness and the brass mask. **L** moves the preview light between upper left, upper right and grazing left. **H** toggles texture relief. **G** toggles construction guides. **W** identifies actual supports and shows their graph with guides enabled. These controls work during an edit and leave the authored file intact. A system without a hardware GPU can edit in the labeled silhouette view.
+
+```sh
+./build/linux-release/foundry --open docs/examples/switchback-yard.foundry.json
+```
+
+[Rendering evidence, side-by-side captures, recording and timings](docs/N3B-VERIFICATION.md)
 
 ### Inspect a reference case
 

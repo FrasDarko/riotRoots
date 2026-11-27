@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(riot_roots VERSION 0.4.0 LANGUAGES CXX)
+project(riot_roots VERSION 0.5.0 LANGUAGES CXX)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 function(riot_warnings target)
@@ -33,10 +33,29 @@ add_custom_command(OUTPUT "${asset_dir}/sprite.spv" "${asset_dir}/foot-plate.png
     DEPENDS shaders/sprite.frag assets/foot-plate.png VERBATIM)
 add_custom_target(foundry_assets DEPENDS "${asset_dir}/sprite.spv" "${asset_dir}/foot-plate.png")
 
+file(GLOB material_files CONFIGURE_DEPENDS assets/materials/*)
+foreach(shader casting.vert casting.frag parity.frag)
+    add_custom_command(OUTPUT "${asset_dir}/${shader}.spv"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${asset_dir}"
+        COMMAND "${GLSLANG_VALIDATOR}" -V "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}" -o "${asset_dir}/${shader}.spv"
+        DEPENDS "shaders/${shader}" VERBATIM)
+    list(APPEND painter_assets "${asset_dir}/${shader}.spv")
+endforeach()
+add_custom_command(OUTPUT "${asset_dir}/materials.stamp"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/materials" "${asset_dir}/materials"
+    COMMAND "${CMAKE_COMMAND}" -E touch "${asset_dir}/materials.stamp" DEPENDS ${material_files} VERBATIM)
+add_custom_target(painter_assets DEPENDS ${painter_assets} "${asset_dir}/materials.stamp")
+add_library(riot_render STATIC src/render/materials.cpp src/render/painterlyMesh.cpp
+    src/render/gpuResources.cpp src/render/painterlyRenderer.cpp)
+find_package(Threads REQUIRED)
+target_link_libraries(riot_render PUBLIC riot_core SDL3::SDL3 PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
+riot_warnings(riot_render)
+add_dependencies(riot_render painter_assets)
+
 add_executable(foundry apps/foundry.cpp apps/foundry/graphics.cpp apps/foundry/scene.cpp
     apps/foundry/lab.cpp apps/foundry/labCases.cpp apps/foundry/organicView.cpp
     apps/foundry/editSession.cpp apps/foundry/levelEditor.cpp)
-target_link_libraries(foundry PRIVATE riot_core SDL3::SDL3)
+target_link_libraries(foundry PRIVATE riot_render)
 add_dependencies(foundry foundry_assets)
 riot_warnings(foundry)
 add_executable(riot-roots apps/riotRoots.cpp)
@@ -53,7 +72,7 @@ include(CTest)
 find_program(CLANG_TIDY NAMES clang-tidy-13 clang-tidy)
 if(CLANG_TIDY AND NOT CMAKE_CROSSCOMPILING)
     set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-    set_target_properties(riot_core foundry riot-roots PROPERTIES EXPORT_COMPILE_COMMANDS ON)
+    set_target_properties(riot_core riot_render foundry riot-roots PROPERTIES EXPORT_COMPILE_COMMANDS ON)
     file(GLOB_RECURSE analysis_inputs CONFIGURE_DEPENDS src/*.cpp apps/*.cpp)
     if(BUILD_TESTING)
         file(GLOB test_analysis_inputs CONFIGURE_DEPENDS tests/*.cpp)
@@ -65,8 +84,17 @@ endif()
 if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR))
     add_test(NAME foundry.version COMMAND foundry --version)
     add_test(NAME riot-roots.startup COMMAND riot-roots)
-    set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${PROJECT_VERSION} [(]N3A[)]")
-    set_tests_properties(riot-roots.startup PROPERTIES PASS_REGULAR_EXPRESSION "^riot-roots ${PROJECT_VERSION} [(]N3A[)]")
+    set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${PROJECT_VERSION} [(]N3B[)]")
+    set_tests_properties(riot-roots.startup PROPERTIES PASS_REGULAR_EXPRESSION "^riot-roots ${PROJECT_VERSION} [(]N3B[)]")
+    add_executable(painter_tests tests/painterTests.cpp)
+    target_link_libraries(painter_tests PRIVATE riot_render)
+    riot_warnings(painter_tests)
+    add_test(NAME painter.metric-registration-and-reconstruction COMMAND painter_tests
+        "${asset_dir}/materials" "${CMAKE_CURRENT_BINARY_DIR}/painter-roundtrip.foundry.json")
+    add_executable(painter_probe tests/painterProbe.cpp apps/foundry/labCases.cpp apps/foundry/graphics.cpp)
+    target_link_libraries(painter_probe PRIVATE riot_render)
+    add_dependencies(painter_probe foundry_assets)
+    riot_warnings(painter_probe)
     add_executable(level_tests tests/levelEditorTests.cpp apps/foundry/editSession.cpp)
     target_link_libraries(level_tests PRIVATE riot_core nlohmann_json::nlohmann_json)
     riot_warnings(level_tests)

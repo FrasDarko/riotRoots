@@ -17,12 +17,21 @@ auto findSurface(riot::LevelDocument& doc, const riot::organic::Id& id) {
     return it;
 }
 } // namespace
+void EditSession::reserveSnapshot(std::vector<Snapshot>& history) {
+    // Reserve before publication for failure atomicity, and grow geometrically so a long editing session
+    // does not repeatedly move every older snapshot when adding a single command.
+    if (history.size() == history.capacity()) {
+        history.reserve(history.capacity() > history.max_size() / 2
+                            ? history.max_size()
+                            : std::max<size_t>(1, 2 * history.capacity()));
+    }
+}
 void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operation) {
     const auto start = Clock::now();
     auto next = current;
     operation(next);
     // Reserve history capacity before cache publication so a failed allocation cannot split the transaction.
-    past.reserve(past.size() + 1);
+    reserveSnapshot(past);
     modificationMs = elapsed(start);
     latest = cache.update(next);
     past.push_back({std::move(current), revision});
@@ -70,7 +79,7 @@ bool EditSession::restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to
         return false;
     }
     const auto start = Clock::now();
-    to.reserve(to.size() + 1);
+    reserveSnapshot(to);
     modificationMs = elapsed(start);
     latest = cache.update(from.back().document);
     to.push_back({std::move(current), revision});

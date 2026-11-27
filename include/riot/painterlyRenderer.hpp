@@ -1,0 +1,62 @@
+/// @file
+/// @brief Shared, window-thread SDL GPU renderer of immutable metric castings.
+#pragma once
+#include "riot/camera.hpp"
+#include "riot/painterlyMesh.hpp"
+#include <memory>
+struct SDL_GPUDevice;
+struct SDL_Renderer;
+namespace riot::paint {
+/// @brief One visible structural assembly. The optional rear plane is composited first.
+struct Instance {
+    std::shared_ptr<const organic::Structure> world;
+    bool rear{};
+};
+/// @brief Explicit preview controls. Direction points from the surface to the light, with +Y down and +Z out.
+struct Appearance {
+    View view = View::Lit;
+    std::array<float, 3> light{-.65f, -.61f, .55f};
+    float relief = 1;
+};
+/// @brief Last-frame CPU elapsed milliseconds. Byte counts are live allocation estimates without driver
+/// padding. Decode/upload costs from an asynchronous batch appear on its publication frame.
+struct RenderStats {
+    double maskMs{}, uvMs{};        ///< Exact parity preparation and metric surface/fixture preparation.
+    double decodeMs{}, uploadMs{};  ///< PNG decode plus channel packing, and CPU upload submission.
+    double frameMs{}, fenceMs{};    ///< Pass setup/submission plus compositor enqueue, and optional GPU wait.
+    bool pending{};                 ///< Visible geometry is temporarily silhouetted while required maps load.
+    size_t visible{}, mapUploads{}; ///< Visible island instances and newly published sampled textures.
+    size_t builds{}, reused{}, textureBytes{}, meshBytes{}, targetBytes{}, draws{};
+};
+/// @brief Owns disposable GPU objects on one borrowed SDL GPU device and renderer.
+/// @details Both SDL handles must outlive this object and refer to the same device. A live immutable world
+/// retains its visible vertex buffer. Cold offscreen geometry is evicted above the 64 MiB mesh budget.
+/// Replacing a world retires only that buffer. Material maps load once per
+/// catalog, and resizing replaces only viewport targets. All calls belong to the graphics thread.
+class PainterlyRenderer {
+public:
+    /// @brief Compile pipelines for a borrowed device and read the staged material registration.
+    /// @details Background loading uses one device-scoped worker for cold visible materials. Call draw
+    /// again while RenderStats::pending is set. Destruction joins outstanding work.
+    /// @pre The renderer is backed by this SDL GPU device and supports RGBA8 plus stencil targets.
+    /// @throws std::runtime_error if shaders, registered assets or device capabilities are unavailable.
+    PainterlyRenderer(SDL_GPUDevice* device, SDL_Renderer* renderer, const std::filesystem::path& assets,
+                      bool backgroundLoading = false);
+    ~PainterlyRenderer();
+    PainterlyRenderer(const PainterlyRenderer&) = delete;
+    PainterlyRenderer& operator=(const PainterlyRenderer&) = delete;
+    /// @brief Queue a transparent rear-to-front color pass followed by composition on the SDL renderer.
+    /// @param scene Immutable structures in stable order within each plane. Omitted structures retire.
+    /// @param camera Metric centre and positive zoom of the preview.
+    /// @param viewport Positive drawable pixel extent, independent of logical window coordinates.
+    /// @param appearance Inspection mode, nonzero world light direction and relief strength in [0,1].
+    /// @param synchronize Wait for the GPU pass only during explicit profiling or verification.
+    /// @return Stage timings and resource counts. Normal drawing performs no readback or fence wait.
+    RenderStats draw(std::span<const Instance> scene, const Camera& camera, const Viewport& viewport,
+                     const Appearance& appearance, bool synchronize = false);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+};
+} // namespace riot::paint

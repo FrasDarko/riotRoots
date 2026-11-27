@@ -67,6 +67,13 @@ Graphics::Graphics(SDL_Window* window) {
     checkSdl(sprite != nullptr, "Upload foot plate");
     checkSdl(SDL_SetTextureBlendMode(sprite.get(), SDL_BLENDMODE_BLEND), "Set sprite transparency");
 }
+riot::paint::PainterlyRenderer* Graphics::materialRenderer() {
+    if (device && !painter) {
+        painter = std::make_unique<riot::paint::PainterlyRenderer>(
+            device.get(), renderer.get(), std::filesystem::path(SDL_GetBasePath()) / "assets", true);
+    }
+    return painter.get();
+}
 void Graphics::drawPlate(const SDL_FRect& rectangle) const {
     if (spriteState) {
         checkSdl(SDL_SetGPURenderState(renderer.get(), spriteState.get()), "Bind sprite shader");

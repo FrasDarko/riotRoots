@@ -1,6 +1,7 @@
 /// @file
 /// @brief Exclusive SDL resource ownership and the N1 registered-sprite draw operation.
 #pragma once
+#include "riot/painterlyRenderer.hpp"
 #include <SDL3/SDL.h>
 #include <memory>
 #include <string>
@@ -26,6 +27,12 @@ public:
     SDL_Renderer* drawTarget() const {
         return renderer.get();
     }
+    /// @return Borrowed device for shared material passes, or null on the software inspection backend.
+    SDL_GPUDevice* gpuDevice() const {
+        return device.get();
+    }
+    /// @return Lazily created shared material pass, or null when using the software preview.
+    riot::paint::PainterlyRenderer* materialRenderer();
     /// @return Name of the selected backend, valid for the lifetime of this instance.
     const std::string& backendName() const {
         return backend;
@@ -50,5 +57,6 @@ private:
     SdlOwner<SDL_GPURenderState, SDL_DestroyGPURenderState> spriteState;
     SdlOwner<SDL_Texture, SDL_DestroyTexture> sprite;
     std::string backend;
+    std::unique_ptr<riot::paint::PainterlyRenderer> painter;
 };
 } // namespace foundry
