@@ -1,0 +1,443 @@
+#include "riot/levelDocument.hpp"
+#include <algorithm>
+#include <cmath>
+#include <codecvt>
+#include <fstream>
+#include <limits>
+#include <locale>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
+
+namespace riot {
+namespace {
+using Json = nlohmann::json;
+using organic::Id;
+void ensure(bool test, std::string message) {
+    if (!test) {
+        throw std::invalid_argument(std::move(message));
+    }
+}
+Id utf16(const std::string& text) {
+    return std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.from_bytes(text);
+}
+Id owner(const Json& object) {
+    return utf16(object.at("id").get<std::string>());
+}
+std::uint32_t seedValue(const Json& value) {
+    ensure(value.is_number_unsigned() && value.get<std::uint64_t>() <= UINT32_MAX,
+           "Seed must be an unsigned 32-bit integer");
+    return value.get<std::uint32_t>();
+}
+WorldPoint point(const Json& value) {
+    return {value.at("x").get<double>(), value.at("y").get<double>()};
+}
+organic::Bounds bounds(const Json& value) {
+    return {value.at("left"), value.at("right"), value.at("top"), value.at("bottom")};
+}
+const Json& array(const Json& object, const char* name) {
+    static const Json empty = Json::array();
+    if (!object.contains(name)) {
+        return empty;
+    }
+    const auto& result = object.at(name);
+    ensure(result.is_array(), std::string(name) + " must be an array");
+    return result;
+}
+bool activeReservation(const Json& value) {
+    const auto kind = value.at("kind").get<std::string>();
+    return kind == "GameplayClearance" || kind == "MechanismReservedSpace";
+}
+void collectOwners(const Json& object, std::set<Id>& ids) {
+    if (object.is_object() && object.contains("id") && object.at("id").is_string()) {
+        ids.insert(owner(object));
+    }
+    if (object.is_structured()) {
+        for (const auto& value : object) {
+            collectOwners(value, ids);
+        }
+    }
+}
+Json parseObject(std::string_view text) {
+    // Reject ambiguous input before the JSON DOM can replace an earlier property with the same name.
+    std::vector<std::set<std::string>> keys;
+    return Json::parse(text, [&](int, Json::parse_event_t event, Json& value) {
+        if (event == Json::parse_event_t::object_start) {
+            keys.emplace_back();
+        } else if (event == Json::parse_event_t::key) {
+            ensure(keys.back().insert(value.get<std::string>()).second, "Duplicate JSON property");
+        } else if (event == Json::parse_event_t::object_end) {
+            keys.pop_back();
+        }
+        return true;
+    });
+}
+// Inactive records keep both their contents and relative order. An active owner disappears only on deletion.
+template <class Records, class Active, class Update>
+void patchRecords(Json& object, const char* key, const Records& records, Active active, Update update) {
+    if (!object.contains(key) && records.empty()) {
+        return;
+    }
+    const auto& original = array(object, key);
+    std::map<Id, const Json*> originals;
+    for (const auto& item : original) {
+        if (active(item)) {
+            originals.emplace(owner(item), &item);
+        }
+    }
+    // Keep opaque records in their slots and emit active records in the current typed order.
+    // Original fields always follow their stable owner even when an API caller reorders the array.
+    Json output = Json::array();
+    auto next = records.begin();
+    auto append = [&] {
+        const auto found = originals.find(next->id);
+        Json value = found == originals.end() ? Json{{"id", idText(next->id)}} : *found->second;
+        update(value, *next);
+        output.push_back(std::move(value));
+        ++next;
+    };
+    for (const auto& item : original) {
+        if (!active(item)) {
+            output.push_back(item);
+        } else if (next != records.end()) {
+            append();
+        }
+    }
+    while (next != records.end()) {
+        append();
+    }
+    object[key] = std::move(output);
+}
+} // namespace
+std::string idText(const organic::Id& id) {
+    return std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.to_bytes(id);
+}
+organic::Id LevelDocument::allocateId(std::string_view prefix) {
+    auto used = [&](const Id& id) {
+        auto has = [&](const auto& group) {
+            return std::any_of(group.begin(), group.end(), [&](const auto& item) { return item.id == id; });
+        };
+        return retainedIds.contains(id) || has(authored.paths) || has(authored.anchors) ||
+               has(authored.reservations) || has(beds) || has(placedMounts);
+    };
+    for (;;) {
+        ensure(nextId < UINT64_MAX, "Object ID range exhausted");
+        auto id = utf16(std::string(prefix) + "-" + std::to_string(nextId++));
+        if (!used(id)) {
+            return id;
+        }
+    }
+}
+void LevelDocument::validate() const {
+    // The core owns the metric and identity checks. Its budget applies to each connected island.
+    organic::validateGeometry(authored, false);
+    std::set<Id> ids;
+    for (const auto& p : authored.paths) {
+        ids.insert(p.id);
+    }
+    for (const auto& [id, options] : settings) {
+        ensure(ids.contains(id) && options.roundingM >= 0 && options.roundingM <= 6 &&
+                   (!options.seed || *options.seed <= 999999),
+               "Invalid surface settings");
+    }
+    for (const auto& a : authored.anchors) {
+        ids.insert(a.id);
+    }
+    std::set<Id> reservations;
+    for (const auto& r : authored.reservations) {
+        ids.insert(r.id);
+        reservations.insert(r.id);
+        ensure(r.bounds.right - r.bounds.left >= minimumPointSpacingM &&
+                   r.bounds.bottom - r.bounds.top >= minimumPointSpacingM,
+               "Reserved space must be at least 0.025 m on each axis");
+    }
+    for (const auto& [id, layer] : reservationLayers) {
+        ensure(reservations.contains(id) && (layer == "gameplay" || layer == "background" ||
+                                             layer == "background-architecture" || layer == "foreground"),
+               "Invalid reservation owner or depth layer");
+    }
+    for (const auto& bed : beds) {
+        ensure(!bed.id.empty() && ids.insert(bed.id).second && std::abs(bed.left) < 1e6 &&
+                   std::abs(bed.right) < 1e6 && std::abs(bed.top) < 1e6 && bed.left < bed.right &&
+                   std::isfinite(bed.depth) && bed.depth > 0,
+               "Invalid or duplicate foundation bed");
+    }
+    for (const auto& m : placedMounts) {
+        ensure(!m.id.empty() && ids.insert(m.id).second && std::abs(m.position.x) < 1e6 &&
+                   std::abs(m.position.y) < 1e6,
+               "Invalid or duplicate module socket");
+    }
+}
+LevelDocument LevelDocument::parse(std::string_view json) {
+    const auto raw = parseObject(json);
+    ensure(raw.is_object(), "Expected a Foundry level object");
+    ensure(raw.at("version").is_number_integer() && raw.at("version") == GeneratorVersions::document,
+           "Unsupported level version (expected 3)");
+    ensure(raw.at("units") == "m", "Unsupported coordinate units (expected m)");
+    const auto& generation = raw.at("generation");
+    ensure(generation.at("structure") == std::string(GeneratorVersions::structure),
+           "Unsupported structural generator (expected 4.2)");
+    LevelDocument doc;
+    doc.versions.space = generation.at("space").get<std::string>();
+    doc.versions.assets = generation.at("assets").get<std::string>();
+    doc.versions.architecture = generation.value("architecture", std::string("none"));
+    doc.source = std::make_shared<const std::string>(json);
+    collectOwners(raw, doc.retainedIds);
+    doc.authored.seed = seedValue(generation.at("seed"));
+    if (raw.contains("nextObjectId")) {
+        ensure(raw.at("nextObjectId").is_number_unsigned(), "Invalid next object ID");
+        doc.nextId = raw.at("nextObjectId");
+    }
+    ensure(raw.contains("paths"), "Missing paths array");
+    const auto overrides = raw.value("elementOverrides", Json::object());
+    ensure(overrides.is_object(), "Invalid element override map");
+    for (auto it = overrides.begin(); it != overrides.end(); ++it) {
+        doc.retainedIds.insert(utf16(it.key()));
+    }
+    // The reference uses one owner namespace across authored records. Nested module sockets are
+    // local to their module and have composite IDs after placement.
+    std::set<Id> owners;
+    auto claim = [&](const Json& object, const char* key) {
+        for (const auto& item : array(object, key)) {
+            const auto id = owner(item);
+            ensure(!id.empty() && owners.insert(id).second, "Duplicate or empty authored owner");
+        }
+    };
+    for (const char* key : {"paths", "supportAnchors", "foundationBeds", "externalModules"}) {
+        claim(raw, key);
+    }
+    if (raw.contains("environment")) {
+        for (const char* key : {"solids", "areas", "reservations", "infill"}) {
+            claim(raw.at("environment"), key);
+        }
+    }
+    for (const auto& item : array(raw, "paths")) {
+        organic::Path path{owner(item), {}};
+        for (const auto& q : array(item, "points")) {
+            path.points.push_back(point(q));
+        }
+        auto& settings = doc.settings[path.id];
+        const auto depth = item.value("depth", std::string("front"));
+        ensure(depth == "front" || depth == "back", "Unsupported surface depth");
+        settings.rear = depth == "back";
+        settings.roundingM = item.value("rounding", 0.);
+        ensure(settings.roundingM >= 0 && settings.roundingM <= 6, "Invalid rounding radius");
+        if (item.contains("seed")) {
+            settings.seed = seedValue(item.at("seed"));
+        }
+        if (item.contains("anchorId")) {
+            settings.requiredAnchor = utf16(item.at("anchorId"));
+        }
+        if (overrides.contains(idText(path.id)) && overrides.at(idText(path.id)).contains("variant")) {
+            settings.variant = seedValue(overrides.at(idText(path.id)).at("variant"));
+        }
+        doc.authored.paths.push_back(std::move(path));
+    }
+    for (const auto& item : array(raw, "supportAnchors")) {
+        const auto kind = item.at("kind").get<std::string>();
+        if (kind == "exception") {
+            const auto justification = item.at("justification").get<std::string>();
+            ensure(justification.find_first_not_of(" \t\n\r") != std::string::npos,
+                   "Exceptional supports require a justification");
+            static_cast<void>(point(item));
+            doc.preservedFields.push_back("Exceptional supports");
+            continue;
+        }
+        ensure(kind == "mount" || kind == "foundation", "Unsupported anchor kind");
+        doc.authored.anchors.push_back({owner(item), point(item)});
+    }
+    for (const auto& item : array(raw, "foundationBeds")) {
+        doc.beds.push_back(
+            {owner(item), item.at("left"), item.at("right"), item.at("top"), item.at("depth")});
+    }
+    if (!array(raw, "externalModules").empty()) {
+        doc.preservedFields.push_back("externalModules (sockets active; artwork retained)");
+    }
+    for (const auto& item : array(raw, "externalModules")) {
+        ensure(!item.at("resource").get<std::string>().empty() && item.contains("anchors"),
+               "Expected module resource and socket array");
+        ModulePlacement module{owner(item), point(item.at("positionM")), item.at("rotationRad"), {}};
+        for (const auto& socket : array(item, "anchors")) {
+            module.sockets.push_back({owner(socket), point(socket)});
+        }
+        auto mounts = placedAnchors({}, std::span{&module, 1});
+        doc.placedMounts.insert(doc.placedMounts.end(), mounts.begin(), mounts.end());
+    }
+    const auto environment = raw.value("environment", Json::object());
+    ensure(environment.is_object(), "Invalid environment");
+    for (const auto& item : array(environment, "reservations")) {
+        if (!activeReservation(item)) {
+            doc.preservedFields.push_back("Other reservation kinds");
+            continue;
+        }
+        const auto id = owner(item);
+        doc.reservationLayers[id] = item.value("layer", std::string("gameplay"));
+        doc.authored.reservations.push_back({id, bounds(item.at("bounds"))});
+    }
+    // Inventory the remaining fields for the Why inspector. The immutable source retains their values.
+    for (auto it = environment.begin(); it != environment.end(); ++it) {
+        if (it.key() != "reservations" && !it.value().empty()) {
+            doc.preservedFields.push_back("environment." + it.key());
+        }
+    }
+    for (auto it = raw.begin(); it != raw.end(); ++it) {
+        static const std::set<std::string> interpreted{"version",        "units",          "generation",
+                                                       "paths",          "supportAnchors", "externalModules",
+                                                       "foundationBeds", "environment",    "nextObjectId"};
+        if (!interpreted.contains(it.key())) {
+            doc.preservedFields.push_back(it.key());
+        }
+    }
+    for (auto it = generation.begin(); it != generation.end(); ++it) {
+        if (it.key() != "seed" && it.key() != "structure") {
+            doc.preservedFields.push_back("generation." + it.key());
+        }
+    }
+    for (const auto& item : array(raw, "paths")) {
+        static const std::set<std::string> supported{"id",       "points", "name",    "depth",
+                                                     "rounding", "seed",   "anchorId"};
+        for (auto it = item.begin(); it != item.end(); ++it) {
+            if (!supported.contains(it.key())) {
+                doc.preservedFields.push_back("paths." + it.key());
+            }
+        }
+    }
+    std::sort(doc.preservedFields.begin(), doc.preservedFields.end());
+    doc.preservedFields.erase(std::unique(doc.preservedFields.begin(), doc.preservedFields.end()),
+                              doc.preservedFields.end());
+    doc.validate();
+    return doc;
+}
+std::string LevelDocument::serialize() const {
+    validate();
+    auto raw = source ? Json::parse(*source)
+                      : Json{{"version", GeneratorVersions::document},
+                             {"units", "m"},
+                             {"paths", Json::array()},
+                             {"foundationY", 0}};
+    auto& generation = raw["generation"];
+    generation["structure"] = std::string(GeneratorVersions::structure);
+    generation["assets"] = versions.assets;
+    generation["space"] = versions.space;
+    if (versions.architecture != "none" || generation.contains("architecture")) {
+        generation["architecture"] = versions.architecture;
+    }
+    generation["seed"] = authored.seed;
+    raw["nextObjectId"] = nextId;
+    patchRecords(
+        raw, "paths", authored.paths, [](const auto&) { return true; },
+        [&](Json& item, const organic::Path& path) {
+            if (!item.contains("name")) {
+                item["name"] = idText(path.id);
+            }
+            auto vertices = item.value("points", Json::array());
+            vertices.get_ref<Json::array_t&>().resize(path.points.size());
+            for (size_t i = 0; i < path.points.size(); ++i) {
+                vertices[i]["x"] = path.points[i].x;
+                vertices[i]["y"] = path.points[i].y;
+            }
+            item["points"] = std::move(vertices);
+            const auto it = settings.find(path.id);
+            const SurfaceSettings defaults{};
+            const auto& options = it == settings.end() ? defaults : it->second;
+            if (options.rear || item.contains("depth")) {
+                item["depth"] = options.rear ? "back" : "front";
+            }
+            if (options.roundingM || item.contains("rounding")) {
+                item["rounding"] = options.roundingM;
+            }
+            if (options.seed) {
+                item["seed"] = *options.seed;
+            } else {
+                item.erase("seed");
+            }
+            if (!options.requiredAnchor.empty()) {
+                item["anchorId"] = idText(options.requiredAnchor);
+            } else {
+                item.erase("anchorId");
+            }
+            const auto key = idText(path.id);
+            if (options.variant) {
+                raw["elementOverrides"][key]["variant"] = *options.variant;
+            } else if (raw.contains("elementOverrides") && raw.at("elementOverrides").contains(key)) {
+                auto& overrides = raw["elementOverrides"];
+                overrides[key].erase("variant");
+                if (overrides[key].empty()) {
+                    overrides.erase(key);
+                }
+            }
+        });
+    patchRecords(
+        raw, "supportAnchors", authored.anchors,
+        [](const Json& value) { return value.at("kind") != "exception"; },
+        [](Json& item, const Mount& a) {
+            if (!item.contains("kind")) {
+                item["kind"] = "mount";
+            }
+            item["x"] = a.position.x;
+            item["y"] = a.position.y;
+        });
+    patchRecords(
+        raw, "foundationBeds", beds, [](const Json&) { return true; },
+        [](Json& item, const FoundationBed& bed) {
+            item["left"] = bed.left;
+            item["right"] = bed.right;
+            item["top"] = bed.top;
+            item["depth"] = bed.depth;
+        });
+    if (!authored.reservations.empty() || raw.contains("environment")) {
+        patchRecords(raw["environment"], "reservations", authored.reservations, activeReservation,
+                     [&](Json& item, const organic::Reservation& r) {
+                         if (!item.contains("kind")) {
+                             item["kind"] = "GameplayClearance";
+                             item["layer"] = "gameplay";
+                         }
+                         const auto layer = reservationLayers.find(r.id);
+                         if (layer != reservationLayers.end() &&
+                             (layer->second != "gameplay" || item.contains("layer"))) {
+                             item["layer"] = layer->second;
+                         } else if (layer == reservationLayers.end() && item.contains("layer")) {
+                             item["layer"] = "gameplay";
+                         }
+                         auto& b = item["bounds"];
+                         b["left"] = r.bounds.left;
+                         b["right"] = r.bounds.right;
+                         b["top"] = r.bounds.top;
+                         b["bottom"] = r.bounds.bottom;
+                     });
+    }
+    return raw.dump(2) + "\n";
+}
+LevelDocument LevelDocument::load(const std::filesystem::path& path) {
+    std::ifstream stream(path, std::ios::binary);
+    ensure(bool(stream), "Cannot open level for reading");
+    std::string bytes(std::istreambuf_iterator<char>(stream), {});
+    ensure(!stream.bad(), "Failed to read level");
+    return parse(bytes);
+}
+void LevelDocument::save(const std::filesystem::path& path) const {
+    auto bytes = serialize();
+    // Reserve a unique sibling directory so concurrent saves cannot share a temporary file.
+    std::filesystem::path directory;
+    for (size_t index = 0;; ++index) {
+        directory = path;
+        directory += ".saving-" + std::to_string(index);
+        if (std::filesystem::create_directory(directory)) {
+            break;
+        }
+    }
+    struct Cleanup {
+        std::filesystem::path directory;
+        ~Cleanup() {
+            std::error_code ignored;
+            std::filesystem::remove(directory / "level", ignored);
+            std::filesystem::remove(directory, ignored);
+        }
+    } cleanup{directory};
+    const auto temporary = directory / "level";
+    std::ofstream stream(temporary, std::ios::binary);
+    stream.exceptions(std::ios::badbit | std::ios::failbit);
+    stream << bytes;
+    stream.close();
+    std::filesystem::rename(temporary, path);
+}
+} // namespace riot

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(riot_roots VERSION 0.3.0 LANGUAGES CXX)
+project(riot_roots VERSION 0.4.0 LANGUAGES CXX)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 function(riot_warnings target)
@@ -11,7 +11,10 @@ function(riot_warnings target)
 endfunction()
 
 add_library(riot_core STATIC src/buildInfo.cpp src/worldScale.cpp src/localSeed.cpp src/camera.cpp
-    src/organic/contours.cpp src/organic/planner.cpp src/organic/sections.cpp)
+    src/organic/contours.cpp src/organic/planner.cpp src/organic/sections.cpp
+    src/levelDocument.cpp src/constructionIslands.cpp)
+find_package(nlohmann_json 3.10.5 EXACT CONFIG REQUIRED HINTS "${CMAKE_CURRENT_SOURCE_DIR}/.local/tools/usr/lib/cmake/nlohmann_json")
+target_link_libraries(riot_core PRIVATE nlohmann_json::nlohmann_json)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(riot_core PRIVATE -ffp-contract=off)
 endif()
@@ -31,7 +34,8 @@ add_custom_command(OUTPUT "${asset_dir}/sprite.spv" "${asset_dir}/foot-plate.png
 add_custom_target(foundry_assets DEPENDS "${asset_dir}/sprite.spv" "${asset_dir}/foot-plate.png")
 
 add_executable(foundry apps/foundry.cpp apps/foundry/graphics.cpp apps/foundry/scene.cpp
-    apps/foundry/lab.cpp apps/foundry/labCases.cpp)
+    apps/foundry/lab.cpp apps/foundry/labCases.cpp apps/foundry/organicView.cpp
+    apps/foundry/editSession.cpp apps/foundry/levelEditor.cpp)
 target_link_libraries(foundry PRIVATE riot_core SDL3::SDL3)
 add_dependencies(foundry foundry_assets)
 riot_warnings(foundry)
@@ -61,8 +65,12 @@ endif()
 if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR))
     add_test(NAME foundry.version COMMAND foundry --version)
     add_test(NAME riot-roots.startup COMMAND riot-roots)
-    set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${PROJECT_VERSION} [(]N2[)]")
-    set_tests_properties(riot-roots.startup PROPERTIES PASS_REGULAR_EXPRESSION "^riot-roots ${PROJECT_VERSION} [(]N2[)]")
+    set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${PROJECT_VERSION} [(]N3A[)]")
+    set_tests_properties(riot-roots.startup PROPERTIES PASS_REGULAR_EXPRESSION "^riot-roots ${PROJECT_VERSION} [(]N3A[)]")
+    add_executable(level_tests tests/levelEditorTests.cpp apps/foundry/editSession.cpp)
+    target_link_libraries(level_tests PRIVATE riot_core nlohmann_json::nlohmann_json)
+    riot_warnings(level_tests)
+    add_test(NAME foundry.level-and-local-edits COMMAND level_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/levels" "${CMAKE_CURRENT_BINARY_DIR}/roundtrip.foundry.json")
     add_executable(metric_tests tests/metricTests.cpp)
     target_link_libraries(metric_tests PRIVATE riot_core)
     riot_warnings(metric_tests)
@@ -76,7 +84,7 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
     target_link_libraries(organic_probe PRIVATE riot_core)
     riot_warnings(organic_probe)
     if(RIOT_REFERENCE_NODE)
-        foreach(stage sections plan full extended)
+        foreach(stage sections plan full extended levels)
             add_test(NAME organic.reference-${stage} COMMAND "${RIOT_REFERENCE_NODE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/organic-parity.mjs" $<TARGET_FILE:organic_probe> "${stage}")
             set_tests_properties(organic.reference-${stage} PROPERTIES ENVIRONMENT "ELECTRON_RUN_AS_NODE=1")

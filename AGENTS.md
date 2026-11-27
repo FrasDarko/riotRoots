@@ -8,9 +8,11 @@
 - Defer engine, animation and physics integration to engine review. The game has multiple independently progressing time systems. Make no assumptions about clocks, rates, direction, synchronization, fixed steps, seasons or day/night. Only use technical monotonic time for editor work. Static generation depends exclusively on input, algorithm version and seed.
 - Preserve metric units, resolution independence, high-resolution source art, physical registration, declarative JSON, stable IDs, local regeneration and explicit version upgrades. Expose unresolved local edits. Vegetation is an independent procedural system. The gameplay runtime owns seasonal state.
 - Preserve canon, the protected 10/10 organic structure and all 27 approved results. Materials, backgrounds and architectural art await separate approval. Construction requires a valid support chain. Active hovering requires a canonically justified blue energy system.
-- Prioritize an intuitive Foundry: a large canvas, gameplay-first routes, automatic generation and optional local changes. Every control and each selectable option needs accurate contextual help accessible by pointer and keyboard. Explain unavailable actions. Update help whenever behavior changes. The future Why? inspector must cite actual procedural decisions and owners.
+- Prioritize an intuitive Foundry: a large canvas, gameplay-first routes, automatic generation and optional local changes. Every control and each selectable option needs accurate contextual help accessible by pointer and keyboard. Explain unavailable actions. Update help whenever behavior changes. The Why? inspector must cite actual procedural decisions and owners.
 - Use one CMake project and the shared core. C++20, CMake, Ninja and Linux are the active baseline. Build and test relevant Linux Debug changes, check formatting, run regressions and verify Release at phase completion. Maintain the Windows x64 configuration and [pending checks](docs/WINDOWS-VERIFICATION.md). Run Windows builds, Wine or Windows tests **only upon explicit request**.
 - Pin dependencies, record their licenses and keep third-party binaries, local SDKs and build products outside Git. Obtain approval before changing system packages. Stop at the requested phase.
+
+- Keep authored v3 JSON and editor history independent of derived geometry. Preserve unimplemented source fields on their original owners. Gate document or island changes with the saved-level and integrated oracle tests.
 
 ## Coding standards
 

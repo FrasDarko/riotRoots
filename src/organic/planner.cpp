@@ -37,7 +37,8 @@ bool touches(WorldPoint a, WorldPoint b) {
     // Joint contacts use an absolute micrometer tolerance in world space.
     return std::hypot(a.x - b.x, a.y - b.y) < 1e-6;
 }
-void validate(const Input& input) {
+} // namespace
+void validateGeometry(const Input& input, bool enforceGroupBudget) {
     auto valid = [](WorldPoint path) { return std::abs(path.x) < 1e6 && std::abs(path.y) < 1e6; };
     std::set<Id> ids;
     auto claim = [&](const Id& id) {
@@ -45,12 +46,13 @@ void validate(const Input& input) {
             throw std::invalid_argument("Expected a unique nonempty ID");
         }
     };
-    if (input.paths.size() > 80 || input.anchors.size() > 80 || input.reservations.size() > 80) {
+    if (enforceGroupBudget &&
+        (input.paths.size() > 80 || input.anchors.size() > 80 || input.reservations.size() > 80)) {
         throw std::invalid_argument("Organic group exceeds 80 items");
     }
     for (const auto& path : input.paths) {
         claim(path.id);
-        if (path.points.size() < 2 || path.points.size() > 256) {
+        if (path.points.size() < 2 || (enforceGroupBudget && path.points.size() > 256)) {
             throw std::invalid_argument("Invalid tread vertex count");
         }
         double minY = infinity, maxY = -infinity;
@@ -62,7 +64,7 @@ void validate(const Input& input) {
             minY = std::min(minY, point.y);
             maxY = std::max(maxY, point.y);
         }
-        if (path.points.back().x - path.points.front().x > 100 || maxY - minY > 100) {
+        if (enforceGroupBudget && (path.points.back().x - path.points.front().x > 100 || maxY - minY > 100)) {
             throw std::invalid_argument("Tread exceeds 100 meters");
         }
     }
@@ -81,6 +83,7 @@ void validate(const Input& input) {
         }
     }
 }
+namespace {
 // Wrap both avalanche multiplications at 32 bits, then map the unsigned result into [0,1).
 double noise(std::uint32_t seed, std::initializer_list<SeedKey> keys) {
     auto value = localSeed(seed, keys);
@@ -488,7 +491,7 @@ Structure StructuralPlanner::plan(const Input& input) {
         *times = {};
         start = Clock::now();
     }
-    validate(input);
+    validateGeometry(input);
     world.seed = input.seed;
     world.gameplay = input.paths;
     for (const auto& reservation : input.reservations) {

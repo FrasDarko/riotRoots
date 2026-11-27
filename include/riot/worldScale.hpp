@@ -19,6 +19,7 @@ inline constexpr double editorGridM = 0.25;
 struct WorldPoint {
     double x;
     double y;
+    bool operator==(const WorldPoint&) const = default;
 };
 
 /// @brief A requested X with an optional surface height. A missing height denotes an uncovered interval.
@@ -52,6 +53,7 @@ struct Mount {
     WorldPoint position;
     std::string kind = "mount";        ///< Organic generation requires an explicitly confirmed mount.
     std::u16string justification = {}; ///< Optional authored provenance preserved with the mount.
+    bool operator==(const Mount&) const = default;
 };
 /// @brief Static instance transform and owned sockets in the module's local frame.
 struct ModulePlacement {

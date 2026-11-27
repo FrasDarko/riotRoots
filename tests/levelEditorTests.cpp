@@ -1,0 +1,222 @@
+#include "../apps/foundry/editSession.hpp"
+#include "riot/camera.hpp"
+#include <algorithm>
+#include <cstdio>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
+namespace {
+using foundry::EditSession;
+using riot::LevelDocument;
+using Json = nlohmann::json;
+void require(bool ok, const char* message) {
+    if (!ok) {
+        throw std::runtime_error(message);
+    }
+}
+template <class Operation> void rejected(Operation operation) {
+    try {
+        operation();
+    } catch (const std::exception&) {
+        return;
+    }
+    throw std::runtime_error("Invalid document or edit accepted");
+}
+auto result(const EditSession& s, const riot::organic::Id& id) {
+    return s.islands().assemblies().at(id).world;
+}
+void reconstructed(const LevelDocument& doc) {
+    const auto bytes = doc.serialize();
+    auto reopened = LevelDocument::parse(bytes);
+    require(reopened.serialize() == bytes, "Serialized authored intent changed after reopening");
+    riot::ConstructionIslands original, restored;
+    original.update(doc);
+    restored.update(reopened);
+    require(original.assemblies().size() == restored.assemblies().size(), "Island count changed");
+    for (const auto& [id, a] : original.assemblies()) {
+        const auto& b = restored.assemblies().at(id);
+        require(a.input == b.input && a.required == b.required && *a.world == *b.world,
+                "Reconstruction changed geometry, graph or decisions");
+    }
+}
+void documents(const std::filesystem::path& dir) {
+    LevelDocument empty;
+    reconstructed(empty);
+    auto raw = Json::parse(empty.serialize());
+    auto invalid = [&](const char* key, Json value) {
+        auto broken = raw;
+        broken[key] = std::move(value);
+        rejected([&] { LevelDocument::parse(broken.dump()); });
+    };
+    invalid("version", 4);
+    invalid("version", 2);
+    invalid("units", "px");
+    invalid("paths", nullptr);
+    rejected([] { LevelDocument::parse("{"); });
+    rejected([] { LevelDocument::parse(R"({"version":3,"version":2})"); });
+    auto wrong = raw;
+    wrong["generation"]["structure"] = "4.1";
+    rejected([&] { LevelDocument::parse(wrong.dump()); });
+    auto doc = LevelDocument::load(dir / "workshop.json");
+    auto original = Json::parse(doc.serialize());
+    original["futureExtension"] = {{"id", "surface-1"}, {"value", 1}};
+    original["paths"][0]["points"][0]["socket"] = "retained";
+    original["architectureOverrides"] = {{"wall", "glass"}};
+    original["elementOverrides"]["Podest"] = {{"variant", 15}, {"future", true}};
+    original["externalModules"] =
+        Json::array({{{"id", "gantry"},
+                      {"resource", "test/gantry"},
+                      {"positionM", {{"x", 0}, {"y", 5}}},
+                      {"rotationRad", 0},
+                      {"anchors", Json::array({{{"id", "socket"}, {"x", 1}, {"y", 0}}})}}});
+    doc = LevelDocument::parse(original.dump());
+    require(doc.allocateId("surface") == u"surface-2", "Allocator collided with retained owner");
+    doc.authored.paths[0].points.front().y += .5;
+    doc.settings.at(u"Podest").variant = 80;
+    doc.settings.at(u"Podest").roundingM = .15;
+    doc.beds.front().top += .2;
+    auto saved = Json::parse(doc.serialize());
+    require(saved["futureExtension"] == original["futureExtension"] &&
+                saved["environment"] == original["environment"] &&
+                saved["architectureOverrides"] == original["architectureOverrides"] &&
+                saved["paths"][0]["points"][0]["socket"] == "retained" &&
+                saved["elementOverrides"]["Podest"]["future"] == true,
+            "Opaque legacy data lost");
+    require(saved["elementOverrides"]["Podest"]["variant"] == 80 &&
+                saved["foundationBeds"][0]["top"] == 5.2 && saved["paths"][0]["rounding"] == .15,
+            "Typed settings not persisted");
+    require(doc.moduleMounts().at(0).position == riot::WorldPoint{1, 5}, "Module socket misplaced");
+    reconstructed(doc);
+    std::reverse(doc.authored.paths.begin(), doc.authored.paths.end());
+    reconstructed(doc);
+    auto platform = LevelDocument::load(dir / "platform.json");
+    EditSession s;
+    s.replace(platform);
+    require(result(s, platform.authored.paths[0].id)->built.size() == 1,
+            "Confirmed bed failed to carry legacy platform");
+    platform.beds.clear();
+    s.replace(platform);
+    require(result(s, platform.authored.paths[0].id)->decisions.front().rejection == "no-anchor",
+            "Reference ground invented a foundation");
+    auto duplicate = original;
+    duplicate["paths"][1]["id"] = duplicate["paths"][0]["id"];
+    rejected([&] { LevelDocument::parse(duplicate.dump()); });
+}
+void sharedDependencies() {
+    LevelDocument doc;
+    doc.authored.paths = {{u"front", {{-2, 0}, {2, 0}}}, {u"rear", {{-2, 0}, {2, 0}}}};
+    doc.settings[u"rear"].rear = true;
+    riot::ConstructionIslands islands;
+    require(islands.update(doc).generated == 2, "Depth layers merged");
+    doc.authored.anchors.push_back({u"shared", {0, 5}});
+    require(islands.update(doc).generated == 2, "Shared physical mount missed a plane");
+    doc.authored.reservations.push_back({u"cut", {-1, 1, -1, 1}});
+    doc.reservationLayers[u"cut"] = "background";
+    require(islands.update(doc).reused == 1 && islands.assemblies().at(u"rear").world->built.empty(),
+            "Background reservation affected wrong planes");
+    doc.reservationLayers[u"cut"] = "gameplay";
+    require(islands.update(doc).generated == 1 && islands.assemblies().at(u"front").world->built.empty(),
+            "Gameplay reservation missed front plane");
+}
+void bearingIdentity() {
+    LevelDocument doc;
+    doc.authored.paths = {{u"deck", {{-1, 0}, {1, 0}}}};
+    doc.beds = {{u"bed", -2.5, 2.5, 5, 1}};
+    riot::ConstructionIslands islands;
+    islands.update(doc);
+    const auto id = islands.assemblies().at(u"deck").input.anchors.at(0).id;
+    doc.authored.anchors.push_back({id, {200, 5}});
+    islands.update(doc);
+    require(islands.assemblies().at(u"deck").world->built.empty(),
+            "Distant explicit owner aliased a derived bed station");
+    doc.authored.anchors.clear();
+    doc.beds = {{u"bed", -1000, 1000, 5, 1}};
+    doc.authored.paths.push_back({u"long draft", {{0, -2}, {900, -2}}});
+    islands.update(doc);
+    const auto& assembly = islands.assemblies().at(u"deck");
+    require(assembly.input.anchors.size() < 5 &&
+                assembly.world->decisions.back().rejection == "organic-range",
+            "Overlong profile exhausted the valid deck's bed station budget");
+}
+void edits(const std::filesystem::path& file) {
+    EditSession s;
+    auto left = s.addSurface({{-2, -1}, {1, -1}});
+    require(result(s, left)->decisions.front().rejection == "no-anchor", "Unsupported intent disappeared");
+    s.addAnchor({0, 5});
+    auto accepted = result(s, left);
+    require(accepted->built.size() == 1, "Mount did not commit a support");
+    auto right = s.addSurface({{23, 0}, {26, -.5}});
+    s.addAnchor({24, 5});
+    auto distant = result(s, right);
+    require(distant->built.size() == 1 && s.stats().generated == 1 && s.stats().reused == 1,
+            "Independent assembly not isolated");
+    s.reshape(left, {{-3, -2}, {1, -1}});
+    require(result(s, right) == distant, "Remote result replaced by endpoint edit");
+    auto moved = result(s, left);
+    s.reshape(left, {{-2, -1}, {2, 0}});
+    require(s.undo() && *result(s, left) == *moved, "Move undo changed full result");
+    require(s.redo() && s.undo(), "Redo or undo unavailable");
+    auto bridge = s.addSurface({{9, -2}, {11, -2}});
+    require(!s.redo(), "A new edit retained the abandoned redo branch");
+    require(s.islands().assemblies().size() == 1 && s.stats().generated == 1,
+            "Intervals failed to merge through a bridge");
+    s.erase(bridge);
+    require(s.islands().assemblies().size() == 2 && s.stats().generated == 2 && *result(s, right) == *distant,
+            "Disconnect failed to reconstruct independent islands");
+    s.reserve({-.2, .2, 1, 3});
+    require(s.stats().generated == 1 && s.stats().reused == 1, "Local reservation rebuilt remote island");
+    s.reserve({-2, 26, -1.5, -.5});
+    require(s.stats().generated == 2, "Spanning reservation did not invalidate both");
+    s.setSeed(91);
+    require(s.stats().generated == 2, "Global seed missed an island");
+    auto before = s.document().serialize();
+    rejected([&] { s.reshape(left, {{1, 0}, {0, 0}}); });
+    require(before == s.document().serialize(), "Failed edit changed document");
+    s.document().save(file);
+    s.markSaved();
+    auto savedWorld = result(s, right);
+    auto opened = LevelDocument::load(file);
+    require(opened.serialize() == before, "Disk save changed authored intent");
+    reconstructed(opened);
+    s.erase(right);
+    require(s.dirty() && s.undo() && !s.dirty() && *result(s, right) == *savedWorld,
+            "Deleting then undoing failed");
+    s.document().save(file);
+    s.replace(opened);
+    require(!s.undo() && !s.redo() && !s.dirty(), "Open retained old history");
+    const auto fixed = result(s, right);
+    riot::Viewport view{800, 600, 1600, 1200};
+    riot::Camera camera;
+    camera.pan({20, 30}, view);
+    camera.zoomAt({180, 90}, -3, view);
+    view = {700, 300, 700, 300};
+    camera.project({1, 2}, view);
+    require(result(s, right) == fixed, "Camera changed world");
+    auto scoped = s.document();
+    scoped.settings[left].requiredAnchor = u"missing";
+    s.replace(scoped);
+    require(result(s, left)->decisions.back().rejection == "missing-anchor", "Pinned mount ignored");
+    auto tooLong = s.addSurface({{200, 0}, {310, 0}});
+    require(result(s, tooLong)->decisions.front().rejection == "organic-range",
+            "Overlong authored intent hidden");
+}
+} // namespace
+int main(int argc, char** argv) {
+    try {
+        if (argc < 3) {
+            throw std::runtime_error("Expected fixture directory and output file");
+        }
+        documents(argv[1]);
+        edits(argv[2]);
+        sharedDependencies();
+        bearingIdentity();
+        for (int i = 3; i < argc; ++i) {
+            auto doc = LevelDocument::load(argv[i]);
+            reconstructed(doc);
+            std::printf("Reconstructed %s\n", argv[i]);
+        }
+        return 0;
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "%s\n", error.what());
+        return 1;
+    }
+}

@@ -15,15 +15,18 @@ using Ring = std::vector<WorldPoint>;
 struct Path {
     Id id;
     Ring points;
+    bool operator==(const Path&) const = default;
 };
 /// @brief Axis-aligned metric bounds. Left precedes right and top precedes bottom.
 struct Bounds {
     double left, right, top, bottom;
+    bool operator==(const Bounds&) const = default;
 };
 /// @brief Authored space that both the casting and its blend clearance must leave open.
 struct Reservation {
     Id id;
     Bounds bounds;
+    bool operator==(const Reservation&) const = default;
 };
 /// @brief Version 4.2 generation request. All three item groups share a unique, nonempty ID namespace.
 struct Input {
@@ -31,10 +34,12 @@ struct Input {
     std::vector<Path> paths;
     std::vector<Mount> anchors; ///< Explicit world mounts with the serialized kind "mount".
     std::vector<Reservation> reservations;
+    bool operator==(const Input&) const = default;
 };
 /// @brief A world point on the longitudinal guide of a casting.
 struct GuidePoint : WorldPoint {
     double s; ///< Cumulative arc length in meters from the first guide point.
+    bool operator==(const GuidePoint&) const = default;
 };
 /// @brief Geometry of one casting before the final material union.
 struct Part {
@@ -45,6 +50,7 @@ struct Part {
     std::vector<GuidePoint> guide;
     std::optional<double> neckY;             ///< World-space shoulder/column joint height, when applicable.
     static constexpr bool collision = false; ///< Gameplay uses the authored surfaces.
+    bool operator==(const Part&) const = default;
 };
 /// @brief Root, junction, seat or supported platform in the directed load graph.
 struct Node {
@@ -53,6 +59,7 @@ struct Node {
     WorldPoint position;
     int required{}; ///< Number of necessary incoming supports.
     Id anchorId;    ///< Authored physical mount for a root node.
+    bool operator==(const Node&) const = default;
 };
 /// @brief A directed support relation. Its open polyline starts at from and ends at to.
 struct Edge {
@@ -60,11 +67,13 @@ struct Edge {
     std::string kind;
     Id from, to;
     Ring points;
+    bool operator==(const Edge&) const = default;
 };
 /// @brief Owned nodes and edges in deterministic construction order.
 struct Graph {
     std::vector<Node> nodes;
     std::vector<Edge> edges;
+    bool operator==(const Graph&) const = default;
 };
 /// @brief Outcome for an authored path, including the evidence used by the lab.
 struct Decision {
@@ -74,6 +83,7 @@ struct Decision {
     int arches{};            ///< Number of paired arches in the accepted plan.
     int branches{};          ///< Number of committed arms, including each leg of a paired arch.
     int contacts{};          ///< Number of deck bearings. Both legs at a shared crown count as one bearing.
+    bool operator==(const Decision&) const = default;
 };
 /// @brief Complete derivation in reference traversal order, including unresolved authored intentions.
 struct Structure {
@@ -84,6 +94,7 @@ struct Structure {
     std::vector<Id> built;           ///< IDs of paths with validated support chains.
     std::vector<Decision> decisions; ///< One decision per entry in gameplay, in matching order.
     std::vector<Path> gameplay;      ///< Original point coordinates, including those of unsupported paths.
+    bool operator==(const Structure&) const = default;
 };
 /// @brief Optional monotonic elapsed milliseconds. Planning excludes measured section and graph work.
 struct Timings {
@@ -93,6 +104,8 @@ struct Timings {
     double unionMs{};    ///< Rasterizing castings and stitching their final boundary rings.
     double totalMs{};    ///< Elapsed time from generator entry through the completed contour union.
 };
+/// @brief Validate metric geometry and shared identities. Document adapters enforce the budget per island.
+void validateGeometry(const Input& input, bool enforceGroupBudget = true);
 /// @brief Generate the approved castings, support graph and final union from authored metric input.
 /// @param input Up to 80 items per group. Treads have 2–256 points, ≥0.025 m X spacing and ≤100 m
 /// horizontal and vertical spans. Each coordinate must be finite with magnitude below 1,000,000 m.

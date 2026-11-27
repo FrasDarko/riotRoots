@@ -1,4 +1,5 @@
 #include "foundry/lab.hpp"
+#include "foundry/levelEditor.hpp"
 #include "foundry/scene.hpp"
 #include "riot/buildInfo.hpp"
 
@@ -114,7 +115,7 @@ bool handleEvent(const SDL_Event& event, Controls& controls, const riot::Viewpor
     return true;
 }
 
-int run(const char* capturePath, bool trace, int example, unsigned seed) {
+int run(const char* capturePath, bool trace, int example, unsigned seed, const char* filename) {
     const VideoSession video;
     foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow(
         "RIOT ROOTS Foundry", 960, 600, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY));
@@ -124,6 +125,11 @@ int run(const char* capturePath, bool trace, int example, unsigned seed) {
     const foundry::Scene scene;
     Controls controls;
     std::optional<foundry::OrganicLab> lab;
+    std::optional<foundry::LevelEditor> editor;
+    if (example == -2) {
+        editor.emplace(filename);
+        editor->fit(controls.camera, measure(window.get()));
+    }
     if (example >= 0) {
         lab.emplace(example, seed);
         lab->fit(controls.camera, measure(window.get()));
@@ -144,7 +150,9 @@ int run(const char* capturePath, bool trace, int example, unsigned seed) {
         const bool showHelp = controls.help || (hoverPending && idleMs >= 700);
         if (drawable(view) && !(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
             const auto startNs = SDL_GetTicksNS();
-            if (lab) {
+            if (editor) {
+                editor->draw(graphics, controls.camera, view, hudScale, cursor);
+            } else if (lab) {
                 lab->draw(graphics, controls.camera, view, hudScale, showHelp,
                           controls.pointerInside ? lab->controlAt(cursor, hudScale) : 0);
             } else {
@@ -157,6 +165,9 @@ int run(const char* capturePath, bool trace, int example, unsigned seed) {
                 checkSdl(SDL_SavePNG(pixels.get(), capturePath), "Save captured frame");
             }
             checkSdl(SDL_RenderPresent(graphics.drawTarget()), "Present frame");
+            if (editor) {
+                editor->presented(double(SDL_GetTicksNS() - startNs) / 1e6, trace);
+            }
             if (trace || capturePath) {
                 SDL_Log("video=%s window=%dx%d pixels=%dx%d density=%.2f displayScale=%.2f focus=%d "
                         "center=(%.4f,%.4f) zoom=%.4f frame_ms=%.2f",
@@ -179,7 +190,15 @@ int run(const char* capturePath, bool trace, int example, unsigned seed) {
         }
         do {
             // Re-read drawable metrics after resize events before interpreting another input event.
-            running = handleEvent(event, controls, measure(window.get()), lab ? &*lab : nullptr, hudScale);
+            const auto currentView = measure(window.get());
+            if (editor && drawable(currentView) &&
+                editor->event(event, controls.camera, currentView, hudScale, window.get())) {
+                if (editor->pendingFrame()) {
+                    break;
+                }
+                continue;
+            }
+            running = handleEvent(event, controls, currentView, lab ? &*lab : nullptr, hudScale);
         } while (running && SDL_PollEvent(&event));
     }
     return 0;
@@ -192,12 +211,16 @@ int main(int argc, char** argv) {
     }
     const char* capture = nullptr;
     bool trace = false;
-    int example = 2;
+    int example = -2;
+    const char* filename = nullptr;
     unsigned seed = 37;
     for (int i = 1; i < argc; ++i) {
         const std::string_view option = argv[i];
         if (option == "--capture" && i + 1 < argc) {
             capture = argv[++i];
+        } else if (option == "--open" && i + 1 < argc) {
+            filename = argv[++i];
+            example = -2;
         } else if (option == "--trace") {
             trace = true;
         } else if (option == "--metric") {
@@ -210,14 +233,14 @@ int main(int argc, char** argv) {
                     std::string_view(argv[i + 1]) == "144")) {
             seed = unsigned(std::stoi(argv[++i]));
         } else {
-            std::fputs(
-                "Usage: foundry [--case A..I | --metric] [--seed 7|37|144] [--trace] [--capture image.png]\n",
-                stderr);
+            std::fputs("Usage: foundry [--open level.json | --case A..I | --metric] [--seed 7|37|144] "
+                       "[--trace] [--capture image.png]\n",
+                       stderr);
             return 2;
         }
     }
     try {
-        return run(capture, trace, example, seed);
+        return run(capture, trace, example, seed, filename);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Foundry: %s\n", error.what());
         return 1;

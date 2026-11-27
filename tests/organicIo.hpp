@@ -153,4 +153,22 @@ inline void json(const Decision& d) {
     }
     std::cout << '}';
 }
+/// @brief Write the complete approved output schema in canonical property and traversal order.
+inline void json(const Structure& world) {
+    std::cout << R"({"version":"4.2","units":"m","seed":)" << world.seed << R"(,"graph":{"nodes":)";
+    json(world.graph.nodes);
+    std::cout << R"(,"edges":)";
+    json(world.graph.edges);
+    std::cout << R"(},"parts":)";
+    json(world.parts);
+    std::cout << R"(,"contours":)";
+    json(world.contours);
+    std::cout << R"(,"built":)";
+    json(world.built);
+    std::cout << R"(,"decisions":)";
+    json(world.decisions);
+    std::cout << R"(,"gameplay":)";
+    json(world.gameplay);
+    std::cout << '}';
+}
 } // namespace probe

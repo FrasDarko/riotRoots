@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {writeFile} from 'node:fs/promises';
+import {readFile, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
@@ -23,9 +23,9 @@ const api = vm.runInNewContext(
     ';({examples:OrganicExamples,sections:OrganicSections,generate:OrganicFoundry.generate,validate:OrganicFoundry.validateGraph,blocked:OrganicSections.blocked,flatten:OrganicContours.flatten})');
 const approved = JSON.parse(await read('provjere/odobrena-organika.json'));
 const [binary, stage = 'full'] = process.argv.slice(2);
-if (!binary || !['sections', 'plan', 'full', 'extended', 'visual', 'bench'].includes(stage)) {
+if (!binary || !['sections', 'plan', 'full', 'extended', 'visual', 'bench', 'levels'].includes(stage)) {
     throw Error(
-        'Usage: node tools/organic-parity.mjs probe sections|plan|full|extended|bench|visual [output]');
+        'Usage: node tools/organic-parity.mjs probe sections|plan|full|extended|bench|visual|levels [output]');
 }
 const id = s => s.split('').map(c => c.charCodeAt(0).toString(16).padStart(4, '0')).join('');
 const path = p => [id(p.id), p.points.length, ...p.points.flatMap(q => [q.x, q.y])];
@@ -51,6 +51,40 @@ function compare(label, actual, expected) {
             throw Error(label + ' property order at ' + key);
         };
         mismatch(JSON.parse(left), JSON.parse(right), 'output');
+    }
+}
+if (stage === 'levels') {
+    const files = [
+        ...['world-scale', 'movement-profile', 'construction', 'spatial-input', 'level', 'structural',
+            'physics-world', 'building-frame', 'generator', 'spatial-analysis', 'spatial-sites',
+            'spatial-volumes', 'spatial-design', 'architecture', 'architecture-environment', 'organic-level']
+            .map(name => 'izvor/' + name + '.js'),
+        ...['contours', 'sections', 'generator', 'organization', 'buildings']
+            .map(name => 'eksperiment/organika/' + name + '.js'),
+        'eksperiment/interaktivno/cjeline.js'
+    ];
+    const legacy = vm.runInNewContext((await Promise.all(files.map(read))).join('\n') +
+        ';({validate, organicIntent, islands: ConstructionIslands, core: OrganicFoundry})');
+    const demo = JSON.parse(await readFile(new URL('../docs/examples/gantry-yard.foundry.json', import.meta.url)));
+    const rounded = structuredClone(demo);
+    rounded.paths[1].rounding = 0.5;
+    rounded.elementOverrides = {[rounded.paths[1].id]: {variant: 52}};
+    const rear = structuredClone(demo);
+    rear.paths[0].depth = 'back';
+    const cases = [
+        ['platform', JSON.parse(await read('prikazi/faza-4-6-1/01-platforma.foundry.json'))],
+        ['workshop', JSON.parse(await read('prikazi/faza-4-6-1/07-radionica.foundry.json'))],
+        ['recorded edits', demo], ['rounded local reroll', rounded], ['rear plane', rear]
+    ];
+    for (const [name, document] of cases) {
+        const actual = await native(['level', JSON.stringify(document)]);
+        const groups = legacy.islands.split(legacy.organicIntent(legacy.validate(structuredClone(document))));
+        const planner = legacy.islands.planner(legacy.core.generate);
+        assert.equal(Object.keys(actual).length, groups.length, name);
+        for (const group of groups) {
+            compare(name, actual[group.doc.paths[0].id], planner.prepare(group).world);
+        }
+        console.log(name, groups.length, 'complete island outputs matched');
     }
 }
 if (stage === 'sections') {

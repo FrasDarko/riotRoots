@@ -17,3 +17,7 @@ Execute only upon explicit request. No Windows build, cross-build or Wine test w
 ### N2 pending checks
 
 With explicit authorization, build the renamed C++20 sources and run the native invariant, N1 metric and camera tests in Debug and Release. Run the sections, plan, full and extended oracle stages with a native Node development host and the locked Git objects. Require all 27 canonical hashes on that platform. Inspect binary64 libm results, uint32 wrap, UTF-16 ordering, Float32 tile writes and floating-point contraction if any comparison fails. Record the exact field, case, seed and coordinates. Test the lab's cases, seeds, overlays, draft reasons, pointer help and navigation at different display scales. Record the backend and actual device. N2 Linux verification did not exercise the Windows toolchain or Wine.
+
+### N3A pending checks
+
+Provision the pinned header-only nlohmann_json 3.10.5 package for target CMake discovery. Exercise v3 save, overwrite and failure recovery on NTFS, Unicode file paths, UTF-8 text input, Ctrl shortcuts and fractional DPI hit tests. Test release after dragging outside the window and loss of focus. Reopen the recorded yard in a fresh process, run both levels of oracle comparison and verify unchanged independent islands. Record edit-to-present timing on the actual backend. Windows cross-compilation, Wine and physical Windows execution remain pending for N3A.

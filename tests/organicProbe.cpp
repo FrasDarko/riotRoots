@@ -1,5 +1,6 @@
 #include "../src/organic/planner.hpp"
 #include "organicIo.hpp"
+#include "riot/constructionIslands.hpp"
 using namespace probe;
 int main() {
     try {
@@ -7,7 +8,23 @@ int main() {
         std::cout << std::setprecision(17);
         std::string command;
         std::cin >> command;
-        if (command == "girder") {
+        if (command == "level") {
+            const std::string bytes(std::istreambuf_iterator<char>(std::cin), {});
+            riot::ConstructionIslands islands;
+            islands.update(riot::LevelDocument::parse(bytes));
+            std::cout << '{';
+            bool first = true;
+            for (const auto& [id, assembly] : islands.assemblies()) {
+                if (!first) {
+                    std::cout << ',';
+                }
+                first = false;
+                json(id);
+                std::cout << ':';
+                json(*assembly.world);
+            }
+            std::cout << '}';
+        } else if (command == "girder") {
             json(girder(path()));
         } else if (command == "column") {
             auto a = anchor();
@@ -63,21 +80,7 @@ int main() {
                 return 0;
             }
             auto world = command == "plan" ? planStructure(input) : generate(input);
-            std::cout << R"({"version":"4.2","units":"m","seed":)" << world.seed << R"(,"graph":{"nodes":)";
-            json(world.graph.nodes);
-            std::cout << R"(,"edges":)";
-            json(world.graph.edges);
-            std::cout << R"(},"parts":)";
-            json(world.parts);
-            std::cout << R"(,"contours":)";
-            json(world.contours);
-            std::cout << R"(,"built":)";
-            json(world.built);
-            std::cout << R"(,"decisions":)";
-            json(world.decisions);
-            std::cout << R"(,"gameplay":)";
-            json(world.gameplay);
-            std::cout << '}';
+            json(world);
         } else {
             throw std::invalid_argument("Unknown command");
         }
