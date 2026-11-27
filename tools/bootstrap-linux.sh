@@ -61,7 +61,7 @@ export CPLUS_INCLUDE_PATH="$sdk/tools/usr/include"
 cmake -S "$sdk/SDL3-3.4.2" -B "$sdk/sdl-build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$sdk/sdl" \
     -DCMAKE_INCLUDE_PATH="$sdk/tools/usr/include" -DCMAKE_LIBRARY_PATH="$lib_dir" \
-    -DSDL_X11=ON -DSDL_AUDIO=OFF -DSDL_CAMERA=OFF -DSDL_JOYSTICK=OFF \
+    -U HAVE_OPENGL -U HAVE_OPENGL_GLX -DSDL_OPENGL=ON -DSDL_X11=ON -DSDL_AUDIO=OFF -DSDL_CAMERA=OFF -DSDL_JOYSTICK=OFF \
     -DSDL_HAPTIC=OFF -DSDL_SENSOR=OFF -DSDL_TEST_LIBRARY=OFF
 cmake --build "$sdk/sdl-build" --parallel 3
 cmake --install "$sdk/sdl-build"

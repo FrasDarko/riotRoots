@@ -70,6 +70,7 @@ Use Node 24 and the adjacent locked reference repository for the last two develo
 ## Development documents
 
 - [Contributor rules](AGENTS.md), [coding standards](docs/CODING-STANDARDS.md) and [retrospective review](docs/CODE-QUALITY-REVIEW.md)
+- [N3C hardware backend comparison, reproducible stress tests and recommendation](docs/N3C-VERIFICATION.md)
 - [N3A editing workflow, verification and recording](docs/N3A-VERIFICATION.md)
 - [N2 tests, visual comparisons, performance and limitations](docs/N2-VERIFICATION.md)
 - [Architecture and decision records](docs/ARCHITECTURE.md)

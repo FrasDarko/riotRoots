@@ -30,6 +30,13 @@ struct SurfaceMaps {
     Sampler sampler;
     size_t bytes{};
 };
+/// @brief Row-major top-to-bottom RGBA8 maps with matching registered dimensions.
+/// @details Pigment is sRGB. Relief packs normal XYZ and height. Response packs roughness and metal.
+struct PackedMaps {
+    std::vector<Uint8> color, detail, response;
+};
+/// @brief Decode and validate immutable PNGs and pack their channels identically for native consumers.
+PackedMaps packMaps(const std::filesystem::path& folder, const Registration& definition);
 /// @brief Decode original maps, pack linear data channels, upload once and build mip chains on the GPU.
 SurfaceMaps loadMaps(SDL_GPUDevice* device, const std::filesystem::path& folder,
                      const Registration& definition, RenderStats& stats);

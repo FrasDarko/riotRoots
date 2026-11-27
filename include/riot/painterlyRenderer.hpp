@@ -11,6 +11,7 @@ namespace riot::paint {
 struct Instance {
     std::shared_ptr<const organic::Structure> world;
     bool rear{};
+    WorldPoint offset{}; ///< Render-only translation in metres, applied after local mesh preparation.
 };
 /// @brief Explicit preview controls. Direction points from the surface to the light, with +Y down and +Z out.
 struct Appearance {
@@ -24,9 +25,11 @@ struct RenderStats {
     double maskMs{}, uvMs{};        ///< Exact parity preparation and metric surface/fixture preparation.
     double decodeMs{}, uploadMs{};  ///< PNG decode plus channel packing, and CPU upload submission.
     double frameMs{}, fenceMs{};    ///< Pass setup/submission plus compositor enqueue, and optional GPU wait.
+    double encodeMs{}, submitMs{};  ///< Profiled acquisition/encoding and CPU fence-submission call.
     bool pending{};                 ///< Visible geometry is temporarily silhouetted while required maps load.
     size_t visible{}, mapUploads{}; ///< Visible island instances and newly published sampled textures.
     size_t builds{}, reused{}, textureBytes{}, meshBytes{}, targetBytes{}, draws{};
+    size_t vertices{}; ///< Submitted triangle-list vertices, including the parity mask.
 };
 /// @brief Owns disposable GPU objects on one borrowed SDL GPU device and renderer.
 /// @details Both SDL handles must outlive this object and refer to the same device. A live immutable world

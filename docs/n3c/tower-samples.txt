@@ -1,0 +1,1 @@
+85255 mask fan samples, 70350 material samples passing stencil

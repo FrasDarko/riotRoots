@@ -104,9 +104,7 @@ Buffer uploadMesh(SDL_GPUDevice* device, std::span<const Vertex> vertices) {
     requireGpu(SDL_SubmitGPUCommandBuffer(cmd), "Submit mesh upload");
     return buffer;
 }
-SurfaceMaps loadMaps(SDL_GPUDevice* device, const std::filesystem::path& folder, const Registration& d,
-                     RenderStats& stats) {
-    auto start = SDL_GetTicksNS();
+PackedMaps packMaps(const std::filesystem::path& folder, const Registration& d) {
     const auto [w, h] = d.pixels;
     std::map<std::string, Image> maps;
     for (const auto& [role, name] : d.maps) {
@@ -144,6 +142,13 @@ SurfaceMaps loadMaps(SDL_GPUDevice* device, const std::filesystem::path& folder,
             response[k + 3] = 255;
         }
     }
+    return {std::move(color), std::move(detail), std::move(response)};
+}
+SurfaceMaps loadMaps(SDL_GPUDevice* device, const std::filesystem::path& folder, const Registration& d,
+                     RenderStats& stats) {
+    auto start = SDL_GetTicksNS();
+    const auto [w, h] = d.pixels;
+    const auto [color, detail, response] = packMaps(folder, d);
     stats.decodeMs += double(SDL_GetTicksNS() - start) / 1e6;
     start = SDL_GetTicksNS();
     SurfaceMaps result;

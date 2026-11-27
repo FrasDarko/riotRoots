@@ -74,6 +74,12 @@ struct PainterlyRenderer::Impl {
     Slots available;
     std::array<std::optional<SurfaceMaps>, size_t(Material::Count)> materials;
     std::map<const organic::Structure*, Geometry> cache;
+    struct Placement {
+        const Geometry* geometry;
+        WorldPoint offset;
+        bool rear;
+    };
+    std::vector<Placement> placements;
     Canvas canvas{nullptr, SDL_DestroyTexture};
     Texture stencil;
     SDL_GPUTexture* colorTarget{}; // Borrowed from canvas, for offscreen native GPU passes only.
@@ -177,6 +183,7 @@ struct PainterlyRenderer::Impl {
     void prepare(std::span<const Instance> scene, const organic::Bounds& view, bool painted,
                  RenderStats& stats) {
         ++frameNumber;
+        placements.clear();
         Slots needed;
         // Keep bounds for current immutable identities. Invisible islands need neither UV generation,
         // material requests nor draw calls. Frame stamps avoid per-frame allocation of a membership set.
@@ -193,10 +200,12 @@ struct PainterlyRenderer::Impl {
             }
             g.present = frameNumber;
             const auto& b = g.bounds;
-            if (b.right < view.left || b.left > view.right || b.bottom < view.top || b.top > view.bottom) {
+            if (b.right + object.offset.x < view.left || b.left + object.offset.x > view.right ||
+                b.bottom + object.offset.y < view.top || b.top + object.offset.y > view.bottom) {
                 continue;
             }
             g.lastVisible = frameNumber;
+            placements.push_back({&g, object.offset, object.rear});
             ++stats.visible;
             if (!g.buffer) {
                 auto mesh = prepareMesh(*key, catalog, g.bounds);
@@ -278,9 +287,11 @@ struct PainterlyRenderer::Impl {
             SDL_BindGPUGraphicsPipeline(pass, solid.get());
             SDL_DrawGPUPrimitives(pass, 6, 1, g.mesh.maskCount, 0);
             ++stats.draws;
+            stats.vertices += g.mesh.maskCount + 6;
             SDL_EndGPURenderPass(pass);
             return;
         }
+        stats.vertices += g.bytes / sizeof(Vertex);
         SDL_BindGPUGraphicsPipeline(pass, paint.get());
         for (const auto& batch : g.mesh.batches) {
             const auto i = size_t(batch.material);
@@ -334,11 +345,12 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
     requireGpu(cmd != nullptr, "Acquire material command");
     bool first = true;
     for (bool rear : {true, false}) {
-        for (const auto& object : scene) {
-            auto it = impl->cache.find(object.world.get());
-            if (object.rear == rear && it != impl->cache.end() &&
-                it->second.lastVisible == impl->frameNumber) {
-                impl->island(cmd, it->second, rear, first, camera, viewport, look, stats);
+        for (const auto& placement : impl->placements) {
+            if (placement.rear == rear) {
+                auto localCamera = camera;
+                localCamera.center.x -= placement.offset.x;
+                localCamera.center.y -= placement.offset.y;
+                impl->island(cmd, *placement.geometry, rear, first, localCamera, viewport, look, stats);
                 first = false;
             }
         }
@@ -346,7 +358,10 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
     // Rendering and the later SDL compositor submit in order on the same device. Only the profiling
     // path waits on a fence; the interactive path neither reads pixels nor blocks for GPU completion.
     if (synchronize) {
+        stats.encodeMs = since(start);
+        const auto submit = SDL_GetTicksNS();
         auto* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+        stats.submitMs = since(submit);
         requireGpu(fence != nullptr, "Submit profiled material pass");
         const auto wait = SDL_GetTicksNS();
         const bool ok = SDL_WaitForGPUFences(impl->device, true, &fence, 1);

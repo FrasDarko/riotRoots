@@ -1,0 +1,10 @@
+process,startup_ms,peak_rss_kib,device
+1-gl,96.5585,108520,GL 3.3 (Core Profile) Mesa 23.2.1-1ubuntu3.1~22.04.4 | Mesa Intel(R) HD Graphics 5500 (BDW GT2) | 3.30 | elapsed query bits 64
+1-legacy,,104544,GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+1-sdl,172.666,103440,SDL vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Mesa 23.2.1-1ubuntu3.1~22.04.4
+2-gl,85.8377,108440,GL 3.3 (Core Profile) Mesa 23.2.1-1ubuntu3.1~22.04.4 | Mesa Intel(R) HD Graphics 5500 (BDW GT2) | 3.30 | elapsed query bits 64
+2-legacy,,104608,GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+2-sdl,106.773,103584,SDL vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Mesa 23.2.1-1ubuntu3.1~22.04.4
+3-gl,95.5629,108456,GL 3.3 (Core Profile) Mesa 23.2.1-1ubuntu3.1~22.04.4 | Mesa Intel(R) HD Graphics 5500 (BDW GT2) | 3.30 | elapsed query bits 64
+3-legacy,,104468,GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+3-sdl,112.012,103304,SDL vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Mesa 23.2.1-1ubuntu3.1~22.04.4
