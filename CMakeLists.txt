@@ -45,7 +45,7 @@ add_custom_command(OUTPUT "${asset_dir}/materials.stamp"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/materials" "${asset_dir}/materials"
     COMMAND "${CMAKE_COMMAND}" -E touch "${asset_dir}/materials.stamp" DEPENDS ${material_files} VERBATIM)
 add_custom_target(painter_assets DEPENDS ${painter_assets} "${asset_dir}/materials.stamp")
-add_library(riot_render STATIC src/render/materials.cpp src/render/painterlyMesh.cpp
+add_library(riot_render STATIC src/render/materials.cpp src/render/painterlyMesh.cpp src/render/paintLayout.cpp
     src/render/gpuResources.cpp src/render/painterlyRenderer.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(riot_render PUBLIC riot_core SDL3::SDL3 PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
@@ -76,6 +76,9 @@ if(CLANG_TIDY AND NOT CMAKE_CROSSCOMPILING)
     file(GLOB_RECURSE analysis_inputs CONFIGURE_DEPENDS src/*.cpp apps/*.cpp)
     if(BUILD_TESTING)
         file(GLOB_RECURSE test_analysis_inputs CONFIGURE_DEPENDS tests/*.cpp)
+        if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            list(FILTER test_analysis_inputs EXCLUDE REGEX "tests/(backend/|windowPacing[.]cpp)")
+        endif()
         list(APPEND analysis_inputs ${test_analysis_inputs})
     endif()
     add_custom_target(check-style COMMAND "${CLANG_TIDY}" -p "${CMAKE_BINARY_DIR}" ${analysis_inputs} VERBATIM)
@@ -105,6 +108,11 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
                 DEPENDS "shaders/${shader}" cmake/probeShader.cmake VERBATIM)
             list(APPEND gl_probe_assets "${gl_shader}")
         endforeach()
+        add_executable(window_pacing tests/windowPacing.cpp apps/foundry/editSession.cpp
+            apps/foundry/graphics.cpp apps/foundry/labCases.cpp)
+        target_link_libraries(window_pacing PRIVATE riot_render)
+        add_dependencies(window_pacing foundry_assets)
+        riot_warnings(window_pacing)
         add_executable(backend_probe tests/backend/compare.cpp tests/backend/glPainter.cpp
             apps/foundry/graphics.cpp apps/foundry/labCases.cpp ${gl_probe_assets})
         target_link_libraries(backend_probe PRIVATE riot_render)

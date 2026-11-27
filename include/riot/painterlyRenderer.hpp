@@ -22,15 +22,19 @@ struct Appearance {
 /// @brief Last-frame CPU elapsed milliseconds. Byte counts are live allocation estimates without driver
 /// padding. Decode/upload costs from an asynchronous batch appear on its publication frame.
 struct RenderStats {
-    double maskMs{}, uvMs{};        ///< Exact parity preparation and metric surface/fixture preparation.
-    double decodeMs{}, uploadMs{};  ///< PNG decode plus channel packing, and CPU upload submission.
-    double frameMs{}, fenceMs{};    ///< Pass setup/submission plus compositor enqueue, and optional GPU wait.
-    double encodeMs{}, submitMs{};  ///< Profiled acquisition/encoding and CPU fence-submission call.
+    double maskMs{}, uvMs{};       ///< Exact parity preparation and metric surface/fixture preparation.
+    double decodeMs{}, uploadMs{}; ///< PNG decode plus channel packing, and CPU upload submission.
+    double frameMs{}, fenceMs{};   ///< Pass setup/submission plus compositor enqueue, and optional GPU wait.
+    double encodeMs{}, submitMs{}; ///< Profiled acquisition/encoding and CPU fence-submission call.
+    size_t chunkTests{}, indexBytes{}; ///< Tested bounds this frame and live spatial-index bytes.
+    double layoutMs{};                 ///< Cold paint scheduling and partition construction.
     bool pending{};                 ///< Visible geometry is temporarily silhouetted while required maps load.
     size_t visible{}, mapUploads{}; ///< Visible island instances and newly published sampled textures.
     size_t builds{}, reused{}, textureBytes{}, meshBytes{}, targetBytes{}, draws{};
     size_t vertices{}; ///< Submitted triangle-list vertices, including the parity mask.
 };
+/// @brief Source preserves unoptimized draw ranges for regression comparisons on the same device.
+enum class DrawLayout { Optimized, Source };
 /// @brief Owns disposable GPU objects on one borrowed SDL GPU device and renderer.
 /// @details Both SDL handles must outlive this object and refer to the same device. A live immutable world
 /// retains its visible vertex buffer. Cold offscreen geometry is evicted above the 64 MiB mesh budget.
@@ -44,7 +48,7 @@ public:
     /// @pre The renderer is backed by this SDL GPU device and supports RGBA8 plus stencil targets.
     /// @throws std::runtime_error if shaders, registered assets or device capabilities are unavailable.
     PainterlyRenderer(SDL_GPUDevice* device, SDL_Renderer* renderer, const std::filesystem::path& assets,
-                      bool backgroundLoading = false);
+                      bool backgroundLoading = false, DrawLayout layout = DrawLayout::Optimized);
     ~PainterlyRenderer();
     PainterlyRenderer(const PainterlyRenderer&) = delete;
     PainterlyRenderer& operator=(const PainterlyRenderer&) = delete;

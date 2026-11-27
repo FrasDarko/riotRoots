@@ -35,7 +35,7 @@ class SdlPass {
     int width{}, height{};
 
 public:
-    explicit SdlPass(const std::filesystem::path& assets) {
+    explicit SdlPass(const std::filesystem::path& assets, DrawLayout layout) {
         auto properties = SDL_CreateProperties();
         requireGpu(properties != 0, "Create device settings");
         const bool configured =
@@ -55,7 +55,7 @@ public:
         // This gives both APIs a real submission and a completed offscreen frame without a swapchain.
         renderer.reset(SDL_CreateGPURenderer(device.get(), nullptr));
         requireGpu(bool(renderer), "Create offscreen GPU compositor");
-        painter = std::make_unique<PainterlyRenderer>(device.get(), renderer.get(), assets);
+        painter = std::make_unique<PainterlyRenderer>(device.get(), renderer.get(), assets, false, layout);
     }
     Sample draw(std::span<const Instance> scene, const Camera& camera, const Viewport& view,
                 const Appearance& look) {
@@ -72,6 +72,9 @@ public:
                    "Clear comparison target");
         Sample sample;
         sample.render = painter->draw(scene, camera, view, look, true);
+        sample.chunkTests = sample.render.chunkTests;
+        sample.chunkBytes = sample.render.indexBytes;
+        sample.indexMs = sample.render.layoutMs;
         auto mark = SDL_GetTicksNS();
         requireGpu(SDL_RenderPresent(renderer.get()), "Submit offscreen composition");
         sample.compositionMs = elapsed(mark);
@@ -227,7 +230,7 @@ void replayLegacy(const std::filesystem::path& folder, int samples, const std::f
     requireGpu(bool(window), "Create pacing replay window");
     foundry::Graphics graphics(window.get());
     requireGpu(graphics.gpuDevice() != nullptr, "Create pacing replay device");
-    PainterlyRenderer painter(graphics.gpuDevice(), graphics.drawTarget(), assets);
+    PainterlyRenderer painter(graphics.gpuDevice(), graphics.drawTarget(), assets, false, DrawLayout::Source);
     auto world = std::make_shared<const organic::Structure>(organic::generate(foundry::exampleInput(3, 37)));
     Scenario spec{"zoom", 'D'};
     Scene scene(spec, world);
@@ -282,10 +285,10 @@ void run(const std::string& api, const std::filesystem::path& folder, int sample
         window.reset(SDL_CreateWindow("N3C comparison", 320, 200, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN));
         requireGpu(bool(window), "Open comparison context window");
         gl = std::make_unique<GlPainter>(window.get(), assets);
-    } else if (api == "sdl") {
-        sdl = std::make_unique<SdlPass>(assets);
+    } else if (api == "sdl" || api == "production") {
+        sdl = std::make_unique<SdlPass>(assets, api == "sdl" ? DrawLayout::Source : DrawLayout::Optimized);
     } else {
-        throw std::invalid_argument("Expected gl or sdl");
+        throw std::invalid_argument("Expected gl, sdl, production or legacy");
     }
     std::ofstream(folder / "startup.txt")
         << elapsed(start) << " ms including SDL video, device, programs and catalog\n";

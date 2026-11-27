@@ -1,5 +1,6 @@
 #include "glPainter.hpp"
 #include "../../src/render/gpuResources.hpp"
+#include "../../src/render/paintLayout.hpp"
 #include "glFunctions.hpp"
 #include <algorithm>
 #include <bit>
@@ -54,54 +55,6 @@ GLuint link(const GlFunctions& gl, const std::string& vertex, const std::string&
 }
 bool intersects(const organic::Bounds& a, const organic::Bounds& b) {
     return a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top;
-}
-organic::Bounds vertexBounds(std::span<const Vertex> vertices) {
-    organic::Bounds bounds{1e30, -1e30, 1e30, -1e30};
-    for (const auto& v : vertices) {
-        bounds.left = std::min(bounds.left, double(v.x));
-        bounds.right = std::max(bounds.right, double(v.x));
-        bounds.top = std::min(bounds.top, double(v.y));
-        bounds.bottom = std::max(bounds.bottom, double(v.y));
-    }
-    return bounds;
-}
-// Paint operations may cross each other only if their complete triangle bounds are disjoint.
-// Consecutive same-material draws in the resulting topological order become one contiguous range.
-void batchDisjoint(Mesh& mesh) {
-    std::vector<organic::Bounds> bounds;
-    for (const auto& batch : mesh.batches) {
-        bounds.push_back(vertexBounds(std::span(mesh.vertices).subspan(batch.first, batch.count)));
-    }
-    std::vector<size_t> pending;
-    for (size_t i = 0; i < bounds.size(); ++i) {
-        pending.push_back(i);
-    }
-    std::vector<Vertex> vertices(mesh.vertices.begin(), mesh.vertices.begin() + mesh.maskCount);
-    vertices.reserve(mesh.vertices.size());
-    std::vector<Batch> batches;
-    while (!pending.empty()) {
-        auto next = pending.begin();
-        if (!batches.empty()) {
-            for (auto it = pending.begin(); it != pending.end(); ++it) {
-                if (mesh.batches[*it].material == batches.back().material &&
-                    std::none_of(pending.begin(), it,
-                                 [&](size_t prior) { return intersects(bounds[prior], bounds[*it]); })) {
-                    next = it;
-                    break;
-                }
-            }
-        }
-        const auto source = mesh.batches[*next];
-        if (batches.empty() || batches.back().material != source.material) {
-            batches.push_back({source.material, static_cast<GLuint>(vertices.size()), 0});
-        }
-        batches.back().count += source.count;
-        const auto first = mesh.vertices.begin() + source.first;
-        vertices.insert(vertices.end(), first, first + source.count);
-        pending.erase(next);
-    }
-    mesh.vertices = std::move(vertices);
-    mesh.batches = std::move(batches);
 }
 struct Chunk {
     organic::Bounds bounds;

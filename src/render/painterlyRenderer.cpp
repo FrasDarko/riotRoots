@@ -1,4 +1,5 @@
 #include "gpuResources.hpp"
+#include "paintLayout.hpp"
 #include <algorithm>
 #include <bitset>
 #include <cstddef>
@@ -12,6 +13,7 @@ double since(Uint64 start) {
 struct Geometry {
     std::shared_ptr<const organic::Structure> identity;
     Mesh mesh;
+    PaintPartition partition;
     Buffer buffer;
     size_t bytes{};
     organic::Bounds bounds{};
@@ -69,6 +71,8 @@ struct PainterlyRenderer::Impl {
     SDL_GPUTextureFormat stencilFormat;
     Pipeline mask, paint, solid;
     bool background;
+    DrawLayout layout;
+    std::vector<Batch> cropped;
     std::uint64_t frameNumber{};
     using Slots = std::bitset<size_t(Material::Count)>;
     Slots available;
@@ -90,9 +94,10 @@ struct PainterlyRenderer::Impl {
     };
     // Declared last so a worker finishes before catalog data, textures or device can be released.
     std::future<Loaded> loading;
-    Impl(SDL_GPUDevice* dev, SDL_Renderer* ren, const std::filesystem::path& folder, bool async)
+    Impl(SDL_GPUDevice* dev, SDL_Renderer* ren, const std::filesystem::path& folder, bool async,
+         DrawLayout order)
         : device(dev), renderer(ren), assets(folder), catalog(loadCatalog(folder / "materials/catalog.json")),
-          background(async) {
+          background(async), layout(order) {
         stencilFormat =
             SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT, SDL_GPU_TEXTURETYPE_2D,
                                          SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)
@@ -211,6 +216,16 @@ struct PainterlyRenderer::Impl {
                 auto mesh = prepareMesh(*key, catalog, g.bounds);
                 stats.maskMs += mesh.maskMs;
                 stats.uvMs += mesh.uvMs;
+                if (layout == DrawLayout::Optimized) {
+                    const auto begin = SDL_GetTicksNS();
+                    // On small A/37 assemblies the reordered stream saved only two draws and
+                    // slowed the 16-visible-instance pilot. Keep that source layout intact.
+                    if (mesh.batches.size() >= 32) {
+                        batchDisjoint(mesh);
+                    }
+                    g.partition.build(mesh);
+                    stats.layoutMs += since(begin);
+                }
                 g.bytes = mesh.vertices.size() * sizeof(Vertex);
                 const auto start = SDL_GetTicksNS();
                 g.buffer = uploadMesh(device, mesh.vertices);
@@ -231,6 +246,7 @@ struct PainterlyRenderer::Impl {
         std::erase_if(cache, [&](const auto& item) { return item.second.present != frameNumber; });
         for (const auto& item : cache) {
             stats.meshBytes += item.second.bytes;
+            stats.indexBytes += item.second.partition.bytes();
         }
         // The visible working set is pinned for this frame. Evict the oldest invisible buffer only
         // under pressure. Returning to a warm island within the budget reuses its existing allocation.
@@ -251,6 +267,8 @@ struct PainterlyRenderer::Impl {
             oldest->bytes = 0;
             oldest->buffer.reset();
             oldest->mesh = {};
+            stats.indexBytes -= oldest->partition.bytes();
+            oldest->partition = {};
         }
         requestMaps(needed, stats);
         for (const auto& m : materials) {
@@ -281,48 +299,73 @@ struct PainterlyRenderer::Impl {
         SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
         SDL_BindGPUGraphicsPipeline(pass, mask.get());
         SDL_SetGPUStencilReference(pass, 1);
-        SDL_DrawGPUPrimitives(pass, g.mesh.maskCount, 1, 0, 0);
-        ++stats.draws;
+        std::span<const Batch> surfaces = g.mesh.batches;
+        auto draw = [&](std::uint32_t firstVertex, std::uint32_t count) {
+            SDL_DrawGPUPrimitives(pass, count, 1, firstVertex, 0);
+            ++stats.draws;
+            stats.vertices += count;
+        };
+        const double halfWidth = width / (2 * ppm), halfHeight = height / (2 * ppm);
+        const auto center = camera.center;
+        const bool fullyVisible =
+            g.bounds.left >= center.x - halfWidth && g.bounds.right <= center.x + halfWidth &&
+            g.bounds.top >= center.y - halfHeight && g.bounds.bottom <= center.y + halfHeight;
+        if (!fullyVisible && g.partition.size()) {
+            const auto x = center.x - g.mesh.origin.x, y = center.y - g.mesh.origin.y, guard = 1 / ppm;
+            g.partition.select({x - halfWidth - guard, x + halfWidth + guard, y - halfHeight - guard,
+                                y + halfHeight + guard},
+                               cropped);
+            stats.chunkTests += g.partition.size();
+            surfaces = cropped;
+            while (!surfaces.empty() && surfaces.front().material == Material::Count) {
+                draw(surfaces.front().first, surfaces.front().count);
+                surfaces = surfaces.subspan(1);
+            }
+        } else {
+            draw(0, g.mesh.maskCount);
+        }
         if ((g.needed & ~available).any() || look.view == View::Silhouette) {
             SDL_BindGPUGraphicsPipeline(pass, solid.get());
-            SDL_DrawGPUPrimitives(pass, 6, 1, g.mesh.maskCount, 0);
-            ++stats.draws;
-            stats.vertices += g.mesh.maskCount + 6;
+            draw(g.mesh.maskCount, 6);
             SDL_EndGPURenderPass(pass);
             return;
         }
-        stats.vertices += g.bytes / sizeof(Vertex);
         SDL_BindGPUGraphicsPipeline(pass, paint.get());
-        for (const auto& batch : g.mesh.batches) {
-            const auto i = size_t(batch.material);
-            const auto& m = *materials[i];
-            const auto& d = catalog[i];
-            const SDL_GPUTextureSamplerBinding bindings[] = {{m.albedo.get(), m.sampler.get()},
-                                                             {m.relief.get(), m.sampler.get()},
-                                                             {m.response.get(), m.sampler.get()}};
-            SDL_BindGPUFragmentSamplers(pass, 0, bindings, 3);
-            const std::array<float, 12> params{float(d.sizeM.x),
-                                               float(d.sizeM.y),
-                                               float(d.reliefM),
-                                               rear ? .72f : 1.f,
-                                               look.light[0],
-                                               look.light[1],
-                                               look.light[2],
-                                               float(look.view),
-                                               float(i),
-                                               look.relief,
-                                               0,
-                                               0};
-            SDL_PushGPUFragmentUniformData(cmd, 0, params.data(), sizeof(params));
-            SDL_DrawGPUPrimitives(pass, batch.count, 1, batch.first, 0);
-            ++stats.draws;
+        Material bound = Material::Count;
+        for (const auto& batch : surfaces) {
+            // Several visible spans can share one sampler triple and uniform block.
+            if (bound != batch.material) {
+                bound = batch.material;
+                const auto i = size_t(batch.material);
+                const auto& m = *materials[i];
+                const auto& d = catalog[i];
+                const SDL_GPUTextureSamplerBinding bindings[] = {{m.albedo.get(), m.sampler.get()},
+                                                                 {m.relief.get(), m.sampler.get()},
+                                                                 {m.response.get(), m.sampler.get()}};
+                SDL_BindGPUFragmentSamplers(pass, 0, bindings, 3);
+                const std::array<float, 12> params{float(d.sizeM.x),
+                                                   float(d.sizeM.y),
+                                                   float(d.reliefM),
+                                                   rear ? .72f : 1.f,
+                                                   look.light[0],
+                                                   look.light[1],
+                                                   look.light[2],
+                                                   float(look.view),
+                                                   float(i),
+                                                   look.relief,
+                                                   0,
+                                                   0};
+                SDL_PushGPUFragmentUniformData(cmd, 0, params.data(), sizeof(params));
+            }
+            draw(batch.first, batch.count);
         }
         SDL_EndGPURenderPass(pass);
     }
 };
 PainterlyRenderer::PainterlyRenderer(SDL_GPUDevice* device, SDL_Renderer* renderer,
-                                     const std::filesystem::path& assets, bool backgroundLoading)
-    : impl(std::make_unique<Impl>(device, renderer, assets, backgroundLoading)) {}
+                                     const std::filesystem::path& assets, bool backgroundLoading,
+                                     DrawLayout layout)
+    : impl(std::make_unique<Impl>(device, renderer, assets, backgroundLoading, layout)) {}
 PainterlyRenderer::~PainterlyRenderer() = default;
 RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camera& camera,
                                     const Viewport& viewport, const Appearance& look, bool synchronize) {
