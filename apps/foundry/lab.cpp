@@ -34,7 +34,8 @@ void label(SDL_Renderer* renderer, float x, float y, const char* text) {
 }
 void fillSilhouette(SDL_Renderer* renderer, const std::vector<Ring>& rings, const riot::Camera& camera,
                     const riot::Viewport& view) {
-    // Rasterize in drawable space only. Half-open edge crossings count shared vertices once.
+    // Sample at pixel centers (row + 0.5). Include the upper endpoint and exclude the lower one
+    // in drawable coordinates so a shared vertex contributes once when the contour crosses the row.
     std::vector<std::vector<double>> rows(view.pixelHeight);
     for (const auto& ring : rings) {
         for (size_t i = 0; i < ring.size(); ++i) {
@@ -86,6 +87,8 @@ void OrganicLab::select(int example, std::uint32_t seed) {
     if (example == exampleIndex && input.seed == seed) {
         return;
     }
+    // Finish generation before replacing the input and its matching result. A failed request
+    // leaves the previous selection available for inspection.
     auto next = exampleInput(example, seed);
     auto structure = riot::organic::generate(next);
     exampleIndex = example;
@@ -118,6 +121,7 @@ void OrganicLab::fit(riot::Camera& camera, const riot::Viewport& view) const {
         include({box.left, box.top});
         include({box.right, box.bottom});
     }
+    // Drafts can have no contours. Include their authored extents and keep a margin for the toolbar.
     camera = {{(left + right) / 2, (top + bottom) / 2}, 1};
     camera.zoom = std::min(view.pixelWidth * .88 / std::max(1., right - left),
                            view.pixelHeight * .68 / std::max(1., bottom - top)) /
@@ -164,8 +168,8 @@ SDL_Keycode OrganicLab::controlAt(riot::PixelPoint pixel, double scale) const {
     }
     return toolbar[size_t(x / buttonWidth)].shortcut;
 }
-void OrganicLab::draw(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view, float scale,
-                      bool help, SDL_Keycode hover) const {
+void OrganicLab::draw(const Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view,
+                      float scale, bool help, SDL_Keycode hover) const {
     auto* renderer = graphics.drawTarget();
     color(renderer, {16, 25, 30, 255});
     checkSdl(SDL_RenderClear(renderer), "Clear organic laboratory");

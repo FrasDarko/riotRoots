@@ -44,6 +44,14 @@ Each header documents its responsibility. The public entry points describe owner
 
 The [N2 verification](N2-VERIFICATION.md) records intermediate comparisons, extended regressions, image comparisons and generation timings. Build and test instructions are in the [project README](../README.md).
 
+## Native Foundry follow-up
+
+The metric scene now shares a single world-space foot-plate pivot between the rendered plate and its sockets. The case catalog names the paths, anchors and reservations in each input initializer. Header contracts distinguish camera fitting, regeneration and overlay changes, specify renderer state on successful draws, and explain how arch legs are counted at a shared crown.
+
+Clang parsed the documentation comments with `-Wdocumentation -Werror=documentation` across the native translation units. The only first-party finding during the additional compiler checks was a shader-deleter parameter shadowing the graphics owner's shader member. Renaming the parameter cleared the diagnostic.
+
+Linux Debug, Release and ASan/UBSan each passed all four native CTest entries. Project-wide clang-format and clang-tidy checks passed. Using the SDL software backend at 960 × 600, the metric fixture and the nine organic cases at seeds 7, 37 and 144 reproduced all 28 pre-change PNGs byte for byte.
+
 ## Remaining limits
 
 The registration fixture and isolated case catalog remain application examples. Full level documents, local edit invalidation and caching projected scanlines belong to separate work. The laboratory redraws from cached metric rings when the camera changes. Its current scanline implementation is sufficient for inspection; production rendering still needs separate evaluation. Cross-platform floating-point behavior and Windows display/backend handling require the pending [Windows verification](WINDOWS-VERIFICATION.md). Doxygen contracts were reviewed in source; a published documentation site was outside this phase.

@@ -69,9 +69,11 @@ struct Graph {
 /// @brief Outcome for an authored path, including the evidence used by the lab.
 struct Decision {
     Id pathId;
-    std::string rejection;                ///< Empty on success. A draft retains the original rejection code.
-    std::vector<Id> anchors;              ///< Ordered physical bearings committed for this path.
-    int arches{}, branches{}, contacts{}; ///< Paired arches, generated limbs and distinct deck contacts.
+    std::string rejection;   ///< Empty on success. A draft retains the original rejection code.
+    std::vector<Id> anchors; ///< Ordered physical bearings committed for this path.
+    int arches{};            ///< Number of paired arches in the accepted plan.
+    int branches{};          ///< Number of committed arms, including each leg of a paired arch.
+    int contacts{};          ///< Number of deck bearings. Both legs at a shared crown count as one bearing.
 };
 /// @brief Complete derivation in reference traversal order, including unresolved authored intentions.
 struct Structure {
@@ -85,7 +87,11 @@ struct Structure {
 };
 /// @brief Optional monotonic elapsed milliseconds. Planning excludes measured section and graph work.
 struct Timings {
-    double planningMs{}, sectionsMs{}, graphMs{}, unionMs{}, totalMs{};
+    double planningMs{}; ///< Validation, candidate selection and clearance checks outside timed stages.
+    double sectionsMs{}; ///< Section construction, including speculative castings discarded by the planner.
+    double graphMs{};    ///< Publishing accepted supports, connecting joints and validating root chains.
+    double unionMs{};    ///< Rasterizing castings and stitching their final boundary rings.
+    double totalMs{};    ///< Elapsed time from generator entry through the completed contour union.
 };
 /// @brief Generate the approved castings, support graph and final union from authored metric input.
 /// @param input Up to 80 items per group. Treads have 2–256 points, ≥0.025 m X spacing and ≤100 m

@@ -1,5 +1,7 @@
 #include "graphics.hpp"
 
+#include <stdexcept>
+
 namespace foundry {
 void checkSdl(bool success, const char* operation) {
     if (!success) {

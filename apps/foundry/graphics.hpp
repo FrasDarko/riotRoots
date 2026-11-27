@@ -3,7 +3,6 @@
 #pragma once
 #include <SDL3/SDL.h>
 #include <memory>
-#include <stdexcept>
 #include <string>
 namespace foundry {
 /// @brief Invoke the matching SDL destruction function when a resource leaves scope.
@@ -31,14 +30,18 @@ public:
     const std::string& backendName() const {
         return backend;
     }
-    /// @brief Bind sprite state, draw the registered texture in drawable pixels and restore default state.
+    /// @brief Draw the registered foot-plate texture on the SDL video thread.
+    /// @param rectangle Destination in drawable pixels at unit renderer scale, measured from its top left.
+    /// @pre The caller uses the default GPU render state.
+    /// @post A successful GPU draw restores the default render state.
+    /// @throws std::runtime_error if setting render state or drawing the texture fails.
     void drawPlate(const SDL_FRect& rectangle) const;
 
 private:
     struct ShaderDelete {
         SDL_GPUDevice* device = nullptr; ///< Borrowed device outlives every owned shader.
-        void operator()(SDL_GPUShader* shader) const {
-            SDL_ReleaseGPUShader(device, shader);
+        void operator()(SDL_GPUShader* handle) const {
+            SDL_ReleaseGPUShader(device, handle);
         }
     };
     SdlOwner<SDL_GPUDevice, SDL_DestroyGPUDevice> device;

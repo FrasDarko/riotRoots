@@ -3,6 +3,13 @@
 #include <cmath>
 
 namespace foundry {
+namespace {
+// The metric fixture uses the foot plate's bottom-center pivot for both its image and its sockets.
+constexpr riot::WorldPoint plateOriginM{-1, 0};
+constexpr float plateWidthM = 2.1f;
+constexpr float plateHeightM = 0.42f;
+} // namespace
+
 Scene::Scene() {
     const std::array<riot::WorldPoint, 7> controls{
         {{-7, 1.5}, {-5, 1.5}, {-3, 0}, {-1, 0}, {1, 0}, {3, -1.25}, {7, -1.25}}};
@@ -10,8 +17,9 @@ Scene::Scene() {
     for (int x = -7; x <= 7; ++x) {
         samples.push_back({double(x), riot::sampleSurface(profile, x).value()});
     }
+    // Socket offsets are measured from the same pivot in local meters.
     const riot::ModulePlacement fixture{
-        u"test fixture", {-1, 0}, 0, {{u"left", {-0.798, -0.1512}}, {u"right", {0.798, -0.1512}}}};
+        u"test fixture", plateOriginM, 0, {{u"left", {-0.798, -0.1512}}, {u"right", {0.798, -0.1512}}}};
     mounts = riot::placedAnchors({}, std::span{&fixture, 1});
 }
 
@@ -34,7 +42,7 @@ void fill(SDL_Renderer* renderer, SDL_FRect rectangle) {
 }
 } // namespace
 
-void drawScene(Graphics& graphics, const Scene& scene, const riot::Camera& camera,
+void drawScene(const Graphics& graphics, const Scene& scene, const riot::Camera& camera,
                const riot::Viewport& viewport, bool showHelp, float displayScale) {
     auto* renderer = graphics.drawTarget();
     const float width = static_cast<float>(viewport.pixelWidth);
@@ -56,13 +64,16 @@ void drawScene(Graphics& graphics, const Scene& scene, const riot::Camera& camer
     // A translucent profile strip, sampled markers and the registered sprite overlap in painter order.
     checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND), "Enable canvas blending");
     for (std::size_t i = 1; i < scene.profile.size(); ++i) {
-        const auto a = scene.profile[i - 1], b = scene.profile[i];
-        const auto start = project(camera, viewport, a), end = project(camera, viewport, b);
+        const auto startM = scene.profile[i - 1];
+        const auto endM = scene.profile[i];
+        const auto start = project(camera, viewport, startM);
+        const auto end = project(camera, viewport, endM);
         const SDL_FColor upper{0.18f, 0.55f, 0.51f, 0.75f}, lower{0.12f, 0.33f, 0.34f, 0.25f};
-        const std::array<SDL_Vertex, 4> strip{{{start, upper, {}},
-                                               {end, upper, {}},
-                                               {project(camera, viewport, {b.x, b.y + 0.6}), lower, {}},
-                                               {project(camera, viewport, {a.x, a.y + 0.6}), lower, {}}}};
+        const std::array<SDL_Vertex, 4> strip{
+            {{start, upper, {}},
+             {end, upper, {}},
+             {project(camera, viewport, {endM.x, endM.y + 0.6}), lower, {}},
+             {project(camera, viewport, {startM.x, startM.y + 0.6}), lower, {}}}};
         const int indices[]{0, 1, 2, 0, 2, 3};
         checkSdl(SDL_RenderGeometry(renderer, nullptr, strip.data(), 4, indices, 6), "Draw metric strip");
         color(renderer, {116, 221, 194, 255});
@@ -72,10 +83,12 @@ void drawScene(Graphics& graphics, const Scene& scene, const riot::Camera& camer
         const auto position = project(camera, viewport, sample);
         fill(renderer, {position.x - 2, position.y - 2, 5, 5});
     }
-    const auto origin = project(camera, viewport, {-1, 0});
-    const float scale = static_cast<float>(camera.pixelsPerMeter(viewport));
-    // Catalog registration: 2.1 x 0.42 m, bottom-center pivot.
-    const SDL_FRect plate{origin.x - 1.05f * scale, origin.y - .42f * scale, 2.1f * scale, .42f * scale};
+    const auto pivot = project(camera, viewport, plateOriginM);
+    const float pixelsPerMeter = static_cast<float>(camera.pixelsPerMeter(viewport));
+    const float plateWidthPx = plateWidthM * pixelsPerMeter;
+    const float plateHeightPx = plateHeightM * pixelsPerMeter;
+    const SDL_FRect plate{pivot.x - 0.5f * plateWidthPx, pivot.y - plateHeightPx, plateWidthPx,
+                          plateHeightPx};
     graphics.drawPlate(plate);
     color(renderer, {245, 184, 91, 255});
     for (const auto& mount : scene.mounts) {
