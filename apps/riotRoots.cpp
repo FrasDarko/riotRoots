@@ -1,4 +1,4 @@
-#include "riot/build_info.hpp"
+#include "riot/buildInfo.hpp"
 
 int main() {
     return riot::printBuildInfo("riot-roots");

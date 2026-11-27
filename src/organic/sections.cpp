@@ -1,5 +1,5 @@
 #include "sections.hpp"
-#include "riot/local_seed.hpp"
+#include "riot/localSeed.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -9,6 +9,7 @@ namespace riot::organic {
 namespace {
 Part member(Id id, std::string kind, Ring outline, const Ring& spine, std::vector<Ring> holes = {}) {
     Part part{std::move(id), std::move(kind), std::move(outline), std::move(holes), {}, {}};
+    // Carry cumulative distance along the original spine for physical material registration.
     double length = 0;
     for (auto point : spine) {
         if (!part.guide.empty()) {
@@ -24,6 +25,8 @@ double radius(double height) {
 }
 bool crosses(WorldPoint a, WorldPoint b, Bounds box) {
     double low = 0, high = 1;
+    // Intersect the segment's parameter interval with both rectangular slabs. Treat a nearly
+    // parallel edge as stationary along this axis to avoid unstable division.
     auto clip = [&](double value, double delta, double lower, double upper) {
         if (std::abs(delta) < 1e-12) {
             return value >= lower && value <= upper;
@@ -64,6 +67,8 @@ Part girder(const Path& path) {
 Part column(const Mount& anchor, double top) {
     const auto foot = anchor.position;
     const double height = foot.y - top, half = radius(height), baseHeight = std::min(height * .46, 2.05);
+    // The shaft widens mildly along its height. A separate power profile flares only its final
+    // 46 percent (at most 2.05 m), keeping the foot broad without inflating the upper column.
     auto width = [&](double y) {
         const double t = (y - top) / height, end = clampValue((y - foot.y + baseHeight) / baseHeight, 0, 1);
         return half * (.86 + .14 * t + (1.45 + std::min(.95, height * .055)) * std::pow(end, 2.2));
@@ -75,6 +80,8 @@ Part column(const Mount& anchor, double top) {
             outline.push_back({foot.x + side * width(y), y});
         }
     }
+    // Search upward in 5 cm increments for room beside the load-carrying core. A small foot
+    // remains solid; a sufficiently tall one gets matching apertures above its sole.
     const double sole = foot.y - .25, core = half * .85;
     double upper = sole;
     while (upper > top + .3 && width(upper - .05) - core > .48) {
@@ -109,6 +116,8 @@ Part shoulder(const Path& path, const Mount& anchor, double tip, double drop, bo
         commonNeck != 0 ? commonNeck : drop * .34 * clampValue(offset / std::max(1., reach * .5), 0, 1);
     const double throat =
         std::min(std::abs(tip - foot.x) * .85, std::max(1., std::min(3.4, (foot.y - datum(foot.x)) * .48)));
+    // Blend neck displacement back to the deck with zero endpoint slopes. The lower web follows
+    // a different power curve so it thickens toward the root while thinning toward the seat.
     auto upperAt = [&](double x) {
         const double t = clampValue(std::abs(x - foot.x) / throat, 0, 1);
         return datum(x) + neck * ((1 - t) * (1 - t)) * (1 + 2 * t);
@@ -139,6 +148,7 @@ Part shoulder(const Path& path, const Mount& anchor, double tip, double drop, bo
         lower.push_back({s.x, s.lower});
         spine.push_back({s.x, (s.upper + s.lower) / 2});
     }
+    // Stop opening the web once two 17 cm rims and 22 cm of clear height no longer fit.
     constexpr double rim = .17;
     const double begin = std::max(.085, (radius(foot.y - datum(start)) + .27) / reach);
     double end = begin;
@@ -150,6 +160,8 @@ Part shoulder(const Path& path, const Mount& anchor, double tip, double drop, bo
         end = u;
     }
     std::vector<Ring> holes;
+    // A candidate opening must clear both sampled edges over its entire boundary. Reject it
+    // as a unit if any point approaches an edge within 13 cm.
     auto aperture = [&](double left, double right) {
         if ((right - left) * reach < .78) {
             return;
@@ -175,6 +187,7 @@ Part shoulder(const Path& path, const Mount& anchor, double tip, double drop, bo
         aperture(begin, end);
     }
     Ring outline;
+    // Extend the material behind the root to make a positive-area join with the shaft.
     const double back = foot.x - direction * half * .48;
     for (int i = 0; i < 12; ++i) {
         const double x = back + (start - back) * i / 12;
@@ -190,6 +203,8 @@ Part shoulder(const Path& path, const Mount& anchor, double tip, double drop, bo
     return result;
 }
 bool blocked(const Ring& outline, std::span<const Bounds> boxes) {
+    // Test the exterior, including blend reach and one grid step. Center parity catches a box
+    // enclosed by a casting even when none of the casting edges cross the rectangle.
     constexpr double padding = gridStep + .17;
     for (const auto box : boxes) {
         const Bounds padded{box.left - padding, box.right + padding, box.top - padding, box.bottom + padding};

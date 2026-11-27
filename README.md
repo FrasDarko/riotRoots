@@ -1,6 +1,6 @@
 # RIOT ROOTS Foundry
 
-Foundry is a native C++20 procedural level editor in development. Phase N1 opens a navigable metric scene with a reference foot plate, profile samples and two mounting points. The active Linux experiment uses SDL 3.4.2 and a build-time SPIR-V fragment shader. `riot_core` supplies the geometry, seed and camera functions. The `riot-roots` executable remains a minimal entry point.
+Foundry is a native C++20 procedural level editor in development. The default scene is the native organic structural laboratory. Run with `--metric` to open the N1 profile and registered foot plate. The active Linux experiment uses SDL 3.4.2 and a build-time SPIR-V fragment shader. `riot_core` supplies the geometry, seed and camera functions. The `riot-roots` executable remains a minimal entry point.
 
 ## Build on Linux
 
@@ -13,6 +13,8 @@ ctest --preset linux
 cmake --build --preset linux --target check-format
 ./build/linux-debug/foundry
 ```
+
+In the lab, use 1–9 to select cases A–I and S to change seeds. Click the toolbar or press P/G/M/T/R to inspect parts, support graph, mounts, gameplay paths and reservations. Hover for help or press F1. Unresolved paths display their rejection reason. Run `--case H --seed 144` to inspect a draft.
 
 Middle-drag or use the arrows to pan. Scroll to zoom about the pointer. Home resets the view, F1 toggles help, and Esc closes the window. Hover over **Controls [F1]** for the same help. Use `--version` without a display, `--trace` for window and camera diagnostics, or `--capture frame.png` to save the actual displayed scene once. The application looks up the staged shader and PNG beside the executable, independent of the working directory.
 
@@ -43,7 +45,8 @@ Use Node 24 and the adjacent locked reference repository for the last two develo
 
 ## Development documents
 
-- [Contributor rules and coding standards](AGENTS.md)
+- [Contributor rules](AGENTS.md), [coding standards](docs/CODING-STANDARDS.md) and [retrospective review](docs/CODE-QUALITY-REVIEW.md)
+- [N2 tests, visual comparisons, performance and limitations](docs/N2-VERIFICATION.md)
 - [Architecture and decision records](docs/ARCHITECTURE.md)
 - [Reference inventory, migration criteria and roadmap](docs/MIGRATION.md)
 - [N0 verification](docs/N0-VERIFICATION.md) and [N1 verification, screenshots and limits](docs/N1-VERIFICATION.md)

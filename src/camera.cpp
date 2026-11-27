@@ -30,6 +30,7 @@ void Camera::pan(PixelPoint pixelDelta, const Viewport& viewport) {
 }
 
 void Camera::zoomAt(PixelPoint cursor, double wheelSteps, const Viewport& viewport) {
+    // Measure the cursor in both views and compensate the center for the scale change.
     const WorldPoint before = unproject(cursor, viewport);
     zoom = std::clamp(zoom * std::pow(1.2, wheelSteps), 0.25, 8.0);
     const WorldPoint after = unproject(cursor, viewport);

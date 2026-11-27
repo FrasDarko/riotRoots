@@ -1,4 +1,4 @@
-#include "riot/local_seed.hpp"
+#include "riot/localSeed.hpp"
 
 #include <stdexcept>
 
@@ -89,8 +89,7 @@ std::u16string compositeId(std::initializer_list<SeedKey> keys) {
 }
 
 std::u16string mountId(std::u16string_view module, std::u16string_view socket) {
-    const SeedKey keys[]{module, socket};
-    return serializeKeys(keys);
+    return compositeId({module, socket});
 }
 
 std::uint32_t localSeed(std::uint32_t seed, std::span<const SeedKey> keys) {

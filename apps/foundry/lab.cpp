@@ -19,12 +19,12 @@ struct Control {
 };
 constexpr std::array<Control, 7> toolbar{
     {{SDLK_N, "Case", "Next case (N), or select A-I with keys 1-9."},
-     {SDLK_S, "Seed", "Cycle approved seeds 7, 37 and 144. Regenerates this case."},
+     {SDLK_S, "Seed", "S regenerates the case with seed 7, 37 or 144."},
      {SDLK_P, "Parts", "P shows individual casting outlines and their openings."},
-     {SDLK_G, "Graph", "G shows the load path from each root to its supported decks."},
-     {SDLK_M, "Mounts", "M marks authored mounting points, including unused candidates."},
-     {SDLK_T, "Paths", "T shows authored gameplay surfaces. Drafts stay visible."},
-     {SDLK_R, "Space", "R shows reserved areas that construction must keep clear."}}};
+     {SDLK_G, "Graph", "G traces each load path from its root to the deck."},
+     {SDLK_M, "Mounts", "M marks all mounts, including unused candidates."},
+     {SDLK_T, "Paths", "T shows authored paths. Drafts stay visible."},
+     {SDLK_R, "Space", "R outlines the space construction must keep clear."}}};
 constexpr int buttonWidth = 62;
 void color(SDL_Renderer* renderer, SDL_Color value) {
     checkSdl(SDL_SetRenderDrawColor(renderer, value.r, value.g, value.b, value.a), "Set lab color");
@@ -166,7 +166,7 @@ SDL_Keycode OrganicLab::controlAt(riot::PixelPoint pixel, double scale) const {
 }
 void OrganicLab::draw(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view, float scale,
                       bool help, SDL_Keycode hover) const {
-    auto* renderer = graphics.renderer.get();
+    auto* renderer = graphics.drawTarget();
     color(renderer, {16, 25, 30, 255});
     checkSdl(SDL_RenderClear(renderer), "Clear organic laboratory");
     color(renderer, {148, 172, 172, 255});

@@ -19,6 +19,27 @@ void verify() {
     require(world.built.size() == 1 && !world.contours.empty(), "Expected rooted direct bearing");
     require(invalidSupports(world.graph, input.anchors).empty(), "Valid graph rejected");
     require(!invalidSupports(world.graph, {}).empty(), "Missing anchor accepted");
+    // Both endpoints coincide on this loop. Root validation must still reject the cycle itself.
+    const Graph cycle{{{u"loop", "junction", {0, 0}, 1, {}}},
+                      {{u"cycle", "girder", u"loop", u"loop", {{0, 0}, {0, 0}}}}};
+    require(!invalidSupports(cycle, input.anchors).empty(), "Self-supported cycle accepted");
+
+    // A separate installation 87 km away must leave each original contour bit-for-bit reproducible.
+    auto distant = input;
+    distant.paths.push_back({u"distant deck", {{87000, 0}, {87004, 0}}});
+    distant.anchors.push_back({u"distant mount", {87001, 3.5}});
+    const auto extended = generate(distant);
+    require(extended.built.size() == 2, "Distant structure failed");
+    for (const auto& original : world.contours) {
+        const bool retained =
+            std::any_of(extended.contours.begin(), extended.contours.end(), [&](const Ring& ring) {
+                return std::equal(
+                    original.begin(), original.end(), ring.begin(), ring.end(),
+                    [](auto first, auto second) { return first.x == second.x && first.y == second.y; });
+            });
+        require(retained, "Distant installation changed an existing contour");
+    }
+
     auto broken = world.graph;
     broken.edges.front().from = broken.edges.front().to;
     require(!invalidSupports(broken, input.anchors).empty(), "Cyclic or disconnected bearing accepted");

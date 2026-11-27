@@ -1,5 +1,5 @@
 #include "planner.hpp"
-#include "riot/local_seed.hpp"
+#include "riot/localSeed.hpp"
 #include "sections.hpp"
 #include <algorithm>
 #include <chrono>
@@ -34,10 +34,11 @@ private:
     Clock::time_point start;
 };
 bool touches(WorldPoint a, WorldPoint b) {
+    // Joint contacts use an absolute micrometer tolerance in world space.
     return std::hypot(a.x - b.x, a.y - b.y) < 1e-6;
 }
 void validate(const Input& input) {
-    auto valid = [](WorldPoint p) { return std::abs(p.x) < 1e6 && std::abs(p.y) < 1e6; };
+    auto valid = [](WorldPoint path) { return std::abs(path.x) < 1e6 && std::abs(path.y) < 1e6; };
     std::set<Id> ids;
     auto claim = [&](const Id& id) {
         if (id.empty() || !ids.insert(id).second) {
@@ -47,39 +48,40 @@ void validate(const Input& input) {
     if (input.paths.size() > 80 || input.anchors.size() > 80 || input.reservations.size() > 80) {
         throw std::invalid_argument("Organic group exceeds 80 items");
     }
-    for (const auto& p : input.paths) {
-        claim(p.id);
-        if (p.points.size() < 2 || p.points.size() > 256) {
+    for (const auto& path : input.paths) {
+        claim(path.id);
+        if (path.points.size() < 2 || path.points.size() > 256) {
             throw std::invalid_argument("Invalid tread vertex count");
         }
         double minY = infinity, maxY = -infinity;
-        for (size_t i = 0; i < p.points.size(); ++i) {
-            const auto q = p.points[i];
-            if (!valid(q) || (i && q.x - p.points[i - 1].x < minimumPointSpacingM)) {
+        for (size_t i = 0; i < path.points.size(); ++i) {
+            const auto point = path.points[i];
+            if (!valid(point) || (i && point.x - path.points[i - 1].x < minimumPointSpacingM)) {
                 throw std::invalid_argument("Invalid metric tread");
             }
-            minY = std::min(minY, q.y);
-            maxY = std::max(maxY, q.y);
+            minY = std::min(minY, point.y);
+            maxY = std::max(maxY, point.y);
         }
-        if (p.points.back().x - p.points.front().x > 100 || maxY - minY > 100) {
+        if (path.points.back().x - path.points.front().x > 100 || maxY - minY > 100) {
             throw std::invalid_argument("Tread exceeds 100 meters");
         }
     }
-    for (const auto& a : input.anchors) {
-        claim(a.id);
-        if (a.kind != "mount" || !valid(a.position)) {
+    for (const auto& anchor : input.anchors) {
+        claim(anchor.id);
+        if (anchor.kind != "mount" || !valid(anchor.position)) {
             throw std::invalid_argument("Invalid mounting point");
         }
     }
-    for (const auto& r : input.reservations) {
-        claim(r.id);
-        const auto b = r.bounds;
-        if (!valid({b.left, b.top}) || !valid({b.right, b.bottom}) || b.left >= b.right ||
-            b.top >= b.bottom) {
+    for (const auto& reservation : input.reservations) {
+        claim(reservation.id);
+        const auto bounds = reservation.bounds;
+        if (!valid({bounds.left, bounds.top}) || !valid({bounds.right, bounds.bottom}) ||
+            bounds.left >= bounds.right || bounds.top >= bounds.bottom) {
             throw std::invalid_argument("Invalid reservation");
         }
     }
 }
+// Wrap both avalanche multiplications at 32 bits, then map the unsigned result into [0,1).
 double noise(std::uint32_t seed, std::initializer_list<SeedKey> keys) {
     auto value = localSeed(seed, keys);
     value = (value ^ (value >> 16)) * 0x21f0aaadu;
@@ -120,14 +122,16 @@ Candidates layout(Candidates candidates, double left, double right, std::uint32_
         states.push_back(std::move(best));
     }
     const State* best = nullptr;
-    for (const auto& s : states) {
-        if (s.chain.empty() || s.chain.back()->position.x < right - 7.6) {
+    for (const auto& state : states) {
+        if (state.chain.empty() || state.chain.back()->position.x < right - 7.6) {
             continue;
         }
-        if (!best || s.score + std::abs(s.chain.back()->position.x - right) * .06 - best->score -
-                             std::abs(best->chain.back()->position.x - right) * .06 <
-                         0) {
-            best = &s;
+        // Preserve the reference comparator's left-to-right subtraction and first-wins tie behavior.
+        const auto endPenalty = [right](const State& candidate) {
+            return std::abs(candidate.chain.back()->position.x - right) * .06;
+        };
+        if (!best || state.score + endPenalty(state) - best->score - endPenalty(*best) < 0) {
+            best = &state;
         }
     }
     return best ? best->chain : Candidates{};
@@ -157,7 +161,54 @@ struct Station {
     double top;
     std::vector<size_t> joints;
 };
-struct Build {
+struct Arm {
+    double tip, drop, entropy;
+    int arch;
+};
+// Choose the reachable tip on each side of a mount. Adjacent bearings share their midpoint
+// unless the selected arch supplies a common crown. Shallow or very short limbs cannot carry a deck.
+std::vector<Arm> planArms(const Path& path, const Candidates& chain, size_t index,
+                          const std::vector<Arch>& arches, std::uint32_t seed) {
+    const auto mount = chain[index];
+    const auto foot = mount->position;
+    const double left = path.points.front().x, right = path.points.back().x;
+    std::vector<Arm> arms;
+
+    for (int side : {-1, 1}) {
+        const double extent =
+            side < 0 ? (index ? (foot.x + chain[index - 1]->position.x) / 2 : left)
+                     : (index + 1 < chain.size() ? (foot.x + chain[index + 1]->position.x) / 2 : right);
+        int arch = -1;
+        for (size_t j = 0; j < arches.size(); ++j) {
+            if ((side < 0 ? arches[j].right : arches[j].left) == mount) {
+                arch = static_cast<int>(j);
+                break;
+            }
+        }
+        const double reach = (extent - foot.x) * side;
+        if (arch < 0 && reach < 1.3) {
+            continue;
+        }
+        const double entropy = noise(seed, {path.id, mount->id, std::int64_t(side)});
+        const double inset = right - left < 1 ? 0 : .16;
+        const double tip = arch >= 0 ? arches[arch].x
+                                     : clampValue(foot.x + side * reach * (.67 + .27 * entropy), left + inset,
+                                                  right - inset);
+        const double h = foot.y - std::max(profile(path, tip), profile(path, foot.x)) - .43;
+        if ((tip - foot.x) * side < .60 || h < .55) {
+            continue;
+        }
+        arms.push_back({tip, std::min({h * .81, 6., .55 + std::abs(tip - foot.x) * (.50 + .33 * entropy)}),
+                        entropy, arch});
+    }
+    return arms;
+}
+class StructuralPlanner {
+public:
+    explicit StructuralPlanner(Timings* timings) : times(timings) {}
+    Structure plan(const Input& input);
+
+private:
     Timings* times;
     Structure world{};
     std::vector<Bounds> boxes;
@@ -184,64 +235,31 @@ struct Build {
             std::set<const Mount*> invalid;
             bool retryArches = false;
             for (size_t i = 1; i < chain.size(); ++i) {
-                const auto a = chain[i - 1], b = chain[i];
-                const double gap = b->position.x - a->position.x;
-                if (gap >= 5 && a->position.x >= left && b->position.x <= right &&
-                    !omittedArches.contains(mountId(a->id, b->id))) {
-                    plan.arches.push_back(
-                        {a, b,
-                         a->position.x +
-                             gap * (.41 + .18 * noise(world.seed, {path.id, a->id, b->id, u"crown"}))});
+                const auto mount = chain[i - 1], bearing = chain[i];
+                const double gap = bearing->position.x - mount->position.x;
+                if (gap >= 5 && mount->position.x >= left && bearing->position.x <= right &&
+                    !omittedArches.contains(mountId(mount->id, bearing->id))) {
+                    const double variation = noise(world.seed, {path.id, mount->id, bearing->id, u"crown"});
+                    const double crownX = mount->position.x + gap * (.41 + .18 * variation);
+                    plan.arches.push_back({mount, bearing, crownX});
                 }
             }
             for (size_t i = 0; i < chain.size(); ++i) {
-                const auto a = chain[i];
-                const auto foot = a->position;
-                struct Arm {
-                    double tip, drop, entropy;
-                    int arch;
-                };
-                std::vector<Arm> arms;
-                for (int side : {-1, 1}) {
-                    const double extent =
-                        side < 0 ? (i ? (foot.x + chain[i - 1]->position.x) / 2 : left)
-                                 : (i + 1 < chain.size() ? (foot.x + chain[i + 1]->position.x) / 2 : right);
-                    int arch = -1;
-                    for (size_t j = 0; j < plan.arches.size(); ++j) {
-                        if ((side < 0 ? plan.arches[j].right : plan.arches[j].left) == a) {
-                            arch = static_cast<int>(j);
-                            break;
-                        }
-                    }
-                    const double reach = (extent - foot.x) * side;
-                    if (arch < 0 && reach < 1.3) {
-                        continue;
-                    }
-                    const double entropy = noise(world.seed, {path.id, a->id, std::int64_t(side)});
-                    const double inset = right - left < 1 ? 0 : .16;
-                    const double tip = arch >= 0 ? plan.arches[arch].x
-                                                 : clampValue(foot.x + side * reach * (.67 + .27 * entropy),
-                                                              left + inset, right - inset);
-                    const double h = foot.y - std::max(profile(path, tip), profile(path, foot.x)) - .43;
-                    if ((tip - foot.x) * side < .60 || h < .55) {
-                        continue;
-                    }
-                    arms.push_back(
-                        {tip, std::min({h * .81, 6., .55 + std::abs(tip - foot.x) * (.50 + .33 * entropy)}),
-                         entropy, arch});
-                }
+                const auto mount = chain[i];
+                const auto foot = mount->position;
+                const auto arms = planArms(path, chain, i, plan.arches, world.seed);
                 // Paired shoulders share one neck height, but an arch rejected by either foot must be
                 // retried.
                 const double neck = arms.size() == 2
                                         ? std::min({.95, (foot.y - profile(path, foot.x) - .285) * .16,
                                                     arms[0].drop * .32, arms[1].drop * .32})
                                         : 0;
-                Bearing bearing{a, {}, false, infinity};
+                Bearing bearing{mount, {}, false, infinity};
                 for (auto arm : arms) {
                     Part part;
                     {
-                        Measurement m(times ? &times->sectionsMs : nullptr);
-                        part = shoulder(path, *a, arm.tip, arm.drop, arm.arch >= 0, arm.entropy, neck);
+                        Measurement elapsed(times ? &times->sectionsMs : nullptr);
+                        part = shoulder(path, *mount, arm.tip, arm.drop, arm.arch >= 0, arm.entropy, neck);
                     }
                     const bool reserved = blocked(part.outline, boxes);
                     if (reserved || std::any_of(part.outline.begin(), part.outline.end(),
@@ -251,7 +269,7 @@ struct Build {
                             omittedArches.insert(mountId(arch.left->id, arch.right->id));
                             retryArches = true;
                         }
-                        invalid.insert(a);
+                        invalid.insert(mount);
                         reason = reserved ? "reserved-support" : "shallow";
                         break;
                     }
@@ -260,51 +278,56 @@ struct Build {
                 }
                 const bool inner = foot.x >= left && foot.x <= right;
                 if (bearing.targets.empty() && !inner) {
-                    invalid.insert(a);
+                    invalid.insert(mount);
                     continue;
                 }
                 bearing.direct = bearing.targets.empty() || (inner && bearing.targets.size() == 1);
                 if (bearing.direct) {
                     bearing.top = std::min(bearing.top, profile(path, foot.x) + .24);
                 }
-                const auto existing = findStation(a);
+                const auto existing = findStation(mount);
                 const double higher = std::min(bearing.top, existing ? existing->top : infinity);
                 bool obstructed = higher >= foot.y;
                 if (!obstructed) {
                     Part trunk;
                     {
-                        Measurement m(times ? &times->sectionsMs : nullptr);
-                        trunk = column(*a, higher);
+                        Measurement elapsed(times ? &times->sectionsMs : nullptr);
+                        trunk = column(*mount, higher);
                     }
                     obstructed = blocked(trunk.outline, boxes);
                 }
                 if (obstructed) {
-                    invalid.insert(a);
+                    invalid.insert(mount);
                     reason = "reserved-support";
                     continue;
                 }
                 plan.mounts.push_back(std::move(bearing));
             }
+            // A blocked crown gets one retry as separate arms. Otherwise discard only failed
+            // anchors and re-run the span search before publishing any geometry for this path.
             if (retryArches) {
                 continue;
             }
             if (!invalid.empty()) {
-                std::erase_if(options, [&](auto a) { return invalid.contains(a); });
+                std::erase_if(options, [&](auto mount) { return invalid.contains(mount); });
                 continue;
             }
+            // Check the actual contact coordinates after branch reach and arch sharing.
+            // An overhang above 6.7 m or a contact gap above 16.5 m leaves the authored route unresolved.
             std::vector<double> seats;
-            for (const auto& b : plan.mounts) {
-                for (const auto& t : b.targets) {
-                    seats.push_back(t.part.guide.back().x);
+            for (const auto& bearing : plan.mounts) {
+                for (const auto& target : bearing.targets) {
+                    seats.push_back(target.part.guide.back().x);
                 }
-                if (b.direct) {
-                    seats.push_back(b.anchor->position.x);
+                if (bearing.direct) {
+                    seats.push_back(bearing.anchor->position.x);
                 }
             }
             std::sort(seats.begin(), seats.end());
             if (seats.empty() || seats.front() - left > 6.7 || right - seats.back() > 6.7 ||
-                std::adjacent_find(seats.begin(), seats.end(),
-                                   [](double a, double b) { return b - a > 16.5; }) != seats.end()) {
+                std::adjacent_find(seats.begin(), seats.end(), [](double mount, double bearing) {
+                    return bearing - mount > 16.5;
+                }) != seats.end()) {
                 reason = "span";
                 break;
             }
@@ -317,71 +340,75 @@ struct Build {
         return world.graph.nodes.size() - 1;
     }
     void edge(std::string kind, size_t from, size_t to, Ring points) {
-        const auto& a = world.graph.nodes[from];
-        auto& b = world.graph.nodes[to];
+        const auto& source = world.graph.nodes[from];
+        auto& destination = world.graph.nodes[to];
         Id tag(kind.begin(), kind.end());
-        world.graph.edges.push_back({compositeId({tag, a.id, b.id}), kind, a.id, b.id, std::move(points)});
-        ++b.required;
+        world.graph.edges.push_back({compositeId({tag, source.id, destination.id}), kind, source.id,
+                                     destination.id, std::move(points)});
+        ++destination.required;
     }
-    size_t joint(const Mount* a, WorldPoint q, const Id& pathId, const Id& role) {
-        auto* station = findStation(a);
+    size_t joint(const Mount* mount, WorldPoint point, const Id& pathId, const Id& role) {
+        auto* station = findStation(mount);
         if (!station) {
-            stations.push_back({a, a->position.y, {}});
+            stations.push_back({mount, mount->position.y, {}});
             station = &stations.back();
         }
-        station->top = std::min(station->top, q.y);
+        station->top = std::min(station->top, point.y);
         for (auto index : station->joints) {
-            if (touches(world.graph.nodes[index].position, q)) {
+            if (touches(world.graph.nodes[index].position, point)) {
                 return index;
             }
         }
-        auto index = node(compositeId({u"fork", a->id, pathId, role}), "junction", q);
+        auto index = node(compositeId({u"fork", mount->id, pathId, role}), "junction", point);
         station->joints.push_back(index);
         return index;
     }
     void commit(const Path& path, Plan& plan, Part beam) {
-        Measurement m(times ? &times->graphMs : nullptr);
+        Measurement elapsed(times ? &times->graphMs : nullptr);
         std::vector<size_t> contacts;
         std::map<int, size_t> crowns;
         Decision decision{path.id, {}, {}, static_cast<int>(plan.arches.size())};
-        // Publish a proposal only after all its bearings clear reservations. Both arch legs share one seat.
+        // Publish mount proposal only after all its bearings clear reservations. Both arch legs share one
+        // seat.
         for (auto& bearing : plan.mounts) {
-            const auto a = bearing.anchor;
-            used.insert(a->id);
-            decision.anchors.push_back(a->id);
+            const auto mount = bearing.anchor;
+            used.insert(mount->id);
+            decision.anchors.push_back(mount->id);
             if (bearing.direct) {
-                contacts.push_back(
-                    joint(a, {a->position.x, profile(path, a->position.x) + .24}, path.id, u"bearing"));
+                contacts.push_back(joint(mount, {mount->position.x, profile(path, mount->position.x) + .24},
+                                         path.id, u"bearing"));
             }
-            for (auto& t : bearing.targets) {
-                auto& part = t.part;
+            for (auto& targetArm : bearing.targets) {
+                auto& part = targetArm.part;
                 size_t seat;
-                if (t.arch >= 0 && crowns.contains(t.arch)) {
-                    seat = crowns.at(t.arch);
+                if (targetArm.arch >= 0 && crowns.contains(targetArm.arch)) {
+                    seat = crowns.at(targetArm.arch);
                 } else {
-                    seat = node(compositeId({u"seat", path.id, a->id, part.id}), "seat", part.guide.back());
+                    seat =
+                        node(compositeId({u"seat", path.id, mount->id, part.id}), "seat", part.guide.back());
                     contacts.push_back(seat);
-                    if (t.arch >= 0) {
-                        crowns[t.arch] = seat;
+                    if (targetArm.arch >= 0) {
+                        crowns[targetArm.arch] = seat;
                     }
                 }
-                const auto fork = joint(a, part.guide.front(), path.id, part.id);
+                const auto fork = joint(mount, part.guide.front(), path.id, part.id);
                 edge(part.kind, fork, seat, Ring(part.guide.begin(), part.guide.end()));
                 world.parts.push_back(std::move(part));
                 ++decision.branches;
             }
-            auto* station = findStation(a);
+            auto* station = findStation(mount);
             station->top = std::min(station->top, bearing.top);
         }
+        // The load path follows every intermediate authored bend on its way to platform center.
         const double center = (path.points.front().x + path.points.back().x) / 2;
         auto target =
             node(compositeId({u"platform", path.id}), "platform", {center, profile(path, center) + .24});
         for (auto index : contacts) {
             auto origin = world.graph.nodes[index].position;
             Ring points;
-            for (auto p : path.points) {
-                if (p.x > std::min(origin.x, center) && p.x < std::max(origin.x, center)) {
-                    points.push_back({p.x, p.y + .24});
+            for (auto vertex : path.points) {
+                if (vertex.x > std::min(origin.x, center) && vertex.x < std::max(origin.x, center)) {
+                    points.push_back({vertex.x, vertex.y + .24});
                 }
             }
             if (origin.x > center) {
@@ -404,140 +431,141 @@ std::vector<Id> invalidSupports(const Graph& graph, std::span<const Mount> ancho
     std::map<Id, std::vector<const Edge*>> incoming;
     std::set<Id> good, visiting;
     std::vector<Id> invalid;
-    for (const auto& n : graph.nodes) {
-        nodes[n.id] = &n;
+    for (const auto& node : graph.nodes) {
+        nodes[node.id] = &node;
     }
-    for (const auto& a : anchors) {
-        roots[a.id] = &a;
+    for (const auto& source : anchors) {
+        roots[source.id] = &source;
     }
-    for (const auto& e : graph.edges) {
-        if (!nodes.contains(e.from) || !nodes.contains(e.to)) {
-            invalid.push_back(e.id);
+    for (const auto& edge : graph.edges) {
+        if (!nodes.contains(edge.from) || !nodes.contains(edge.to)) {
+            invalid.push_back(edge.id);
         }
-        incoming[e.to].push_back(&e);
+        incoming[edge.to].push_back(&edge);
     }
     // A seat depending on two feet is rooted only when every required incoming limb physically meets it.
-    std::function<bool(const Node&)> rooted = [&](const Node& n) {
-        if (good.contains(n.id)) {
+    std::function<bool(const Node&)> rooted = [&](const Node& node) {
+        if (good.contains(node.id)) {
             return true;
         }
-        if (!visiting.insert(n.id).second) {
+        if (!visiting.insert(node.id).second) {
             return false;
         }
-        const auto& edges = incoming[n.id];
-        bool ok = false;
-        if (n.kind == "anchor") {
-            auto r = roots.find(n.anchorId);
-            ok = edges.empty() && r != roots.end() && r->second->kind == "mount" &&
-                 touches(n.position, r->second->position);
+        const auto& edges = incoming[node.id];
+        bool valid = false;
+        if (node.kind == "anchor") {
+            auto root = roots.find(node.anchorId);
+            valid = edges.empty() && root != roots.end() && root->second->kind == "mount" &&
+                    touches(node.position, root->second->position);
         } else {
-            ok = !edges.empty() && static_cast<int>(edges.size()) == n.required;
-            for (auto e : edges) {
-                auto a = nodes.find(e->from);
-                if (!ok || e->points.size() < 2 || a == nodes.end() ||
-                    !touches(e->points.front(), a->second->position) ||
-                    !touches(e->points.back(), n.position) || !rooted(*a->second)) {
-                    ok = false;
+            valid = !edges.empty() && static_cast<int>(edges.size()) == node.required;
+            for (auto edge : edges) {
+                auto source = nodes.find(edge->from);
+                if (!valid || edge->points.size() < 2 || source == nodes.end() ||
+                    !touches(edge->points.front(), source->second->position) ||
+                    !touches(edge->points.back(), node.position) || !rooted(*source->second)) {
+                    valid = false;
                     break;
                 }
             }
         }
-        visiting.erase(n.id);
-        if (ok) {
-            good.insert(n.id);
+        visiting.erase(node.id);
+        if (valid) {
+            good.insert(node.id);
         }
-        return ok;
+        return valid;
     };
-    for (const auto& n : graph.nodes) {
-        if (!rooted(n)) {
-            invalid.push_back(n.id);
+    for (const auto& node : graph.nodes) {
+        if (!rooted(node)) {
+            invalid.push_back(node.id);
         }
     }
     return invalid;
 }
-Structure planStructure(const Input& input, Timings* times) {
+Structure StructuralPlanner::plan(const Input& input) {
     Clock::time_point start;
     if (times) {
         *times = {};
         start = Clock::now();
     }
     validate(input);
-    Build build{times, {}, {}, {}, {}};
-    auto& world = build.world;
     world.seed = input.seed;
     world.gameplay = input.paths;
-    for (const auto& r : input.reservations) {
-        build.boxes.push_back(r.bounds);
+    for (const auto& reservation : input.reservations) {
+        boxes.push_back(reservation.bounds);
     }
-    auto lowest = [](const Path& p) {
+    // Build bottom-up so upper decks can reuse established bearings. UTF-16 ID order breaks ties.
+    auto lowest = [](const Path& path) {
         double y = -infinity;
-        for (auto q : p.points) {
-            y = std::max(y, q.y);
+        for (auto vertex : path.points) {
+            y = std::max(y, vertex.y);
         }
         return y;
     };
-    std::sort(world.gameplay.begin(), world.gameplay.end(), [&](const Path& a, const Path& b) {
-        return lowest(a) == lowest(b) ? a.id < b.id : lowest(a) > lowest(b);
+    std::sort(world.gameplay.begin(), world.gameplay.end(), [&](const Path& first, const Path& second) {
+        return lowest(first) == lowest(second) ? first.id < second.id : lowest(first) > lowest(second);
     });
     for (const auto& path : world.gameplay) {
         Part beam;
         {
-            Measurement m(times ? &times->sectionsMs : nullptr);
+            Measurement elapsed(times ? &times->sectionsMs : nullptr);
             beam = girder(path);
         }
         std::string reason = "reserved-deck";
-        if (!blocked(beam.outline, build.boxes)) {
+        if (!blocked(beam.outline, boxes)) {
             Candidates options;
-            for (const auto& a : input.anchors) {
-                const auto p = a.position;
-                const double height = p.y - profile(path, p.x);
-                if (p.x >= path.points.front().x - 5 && p.x <= path.points.back().x + 5 && height > 1.05 &&
-                    height < 64) {
-                    options.push_back(&a);
+            for (const auto& anchor : input.anchors) {
+                const auto point = anchor.position;
+                const double height = point.y - profile(path, point.x);
+                if (point.x >= path.points.front().x - 5 && point.x <= path.points.back().x + 5 &&
+                    height > 1.05 && height < 64) {
+                    options.push_back(&anchor);
                 }
             }
             reason = options.empty() ? "no-anchor" : "span";
-            auto plan = build.propose(path, std::move(options), reason);
+            auto plan = propose(path, std::move(options), reason);
             if (plan) {
-                build.commit(path, *plan, std::move(beam));
+                commit(path, *plan, std::move(beam));
                 continue;
             }
         }
         world.decisions.push_back({path.id, reason, {}});
     }
-    for (auto& station : build.stations) {
-        const auto a = station.anchor;
+    // Connect every column from its physical root upward through all committed floor joints.
+    for (auto& station : stations) {
+        const auto anchor = station.anchor;
         {
-            Measurement m(times ? &times->sectionsMs : nullptr);
-            world.parts.push_back(column(*a, station.top));
+            Measurement elapsed(times ? &times->sectionsMs : nullptr);
+            world.parts.push_back(column(*anchor, station.top));
         }
-        Measurement m(times ? &times->graphMs : nullptr);
-        auto last = build.node(compositeId({u"root", a->id}), "anchor", a->position);
-        world.graph.nodes[last].anchorId = a->id;
+        Measurement elapsed(times ? &times->graphMs : nullptr);
+        auto last = node(compositeId({u"root", anchor->id}), "anchor", anchor->position);
+        world.graph.nodes[last].anchorId = anchor->id;
         std::sort(station.joints.begin(), station.joints.end(), [&](size_t i, size_t j) {
-            const auto& n = world.graph.nodes[i];
+            const auto& nodeData = world.graph.nodes[i];
             const auto& other = world.graph.nodes[j];
-            return n.position.y == other.position.y ? n.id < other.id : n.position.y > other.position.y;
+            return nodeData.position.y == other.position.y ? nodeData.id < other.id
+                                                           : nodeData.position.y > other.position.y;
         });
         for (auto joint : station.joints) {
-            build.edge("column", last, joint,
-                       {world.graph.nodes[last].position, world.graph.nodes[joint].position});
+            edge("column", last, joint,
+                 {world.graph.nodes[last].position, world.graph.nodes[joint].position});
             last = joint;
         }
     }
     // Protect metal around actual joints after all floors have contributed their contacts.
     std::vector<Bounds> joints;
-    for (const auto& n : world.graph.nodes) {
-        if (n.kind == "junction" || n.kind == "seat") {
-            auto p = n.position;
-            joints.push_back({p.x - .16, p.x + .16, p.y - .16, p.y + .16});
+    for (const auto& nodeData : world.graph.nodes) {
+        if (nodeData.kind == "junction" || nodeData.kind == "seat") {
+            auto point = nodeData.position;
+            joints.push_back({point.x - .16, point.x + .16, point.y - .16, point.y + .16});
         }
     }
     for (auto& part : world.parts) {
         std::erase_if(part.holes, [&](const Ring& ring) { return blocked(ring, joints); });
     }
     {
-        Measurement m(times ? &times->graphMs : nullptr);
+        Measurement elapsed(times ? &times->graphMs : nullptr);
         if (!invalidSupports(world.graph, input.anchors).empty()) {
             throw std::logic_error("Broken support chain");
         }
@@ -547,5 +575,8 @@ Structure planStructure(const Input& input, Timings* times) {
                             times->sectionsMs - times->graphMs;
     }
     return std::move(world);
+}
+Structure planStructure(const Input& input, Timings* times) {
+    return StructuralPlanner(times).plan(input);
 }
 } // namespace riot::organic

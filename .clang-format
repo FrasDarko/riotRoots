@@ -11,3 +11,6 @@ PointerAlignment: Left
 NamespaceIndentation: None
 SortIncludes: CaseSensitive
 AccessModifierOffset: -4
+
+TabWidth: 4
+AllowShortBlocksOnASingleLine: Never

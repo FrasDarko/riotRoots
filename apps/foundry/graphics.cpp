@@ -11,6 +11,8 @@ Graphics::Graphics(SDL_Window* window) {
     const char* base = SDL_GetBasePath();
     checkSdl(base != nullptr, "Locate application resources");
     const std::string assets = std::string(base) + "assets/";
+    // Hardware mode requires a real Vulkan adapter and precompiled SPIR-V. Select software only
+    // when device acquisition fails, so errors after acquisition remain visible.
     const auto options = SDL_CreateProperties();
     checkSdl(options != 0, "Create GPU options");
     const bool configured =
@@ -33,6 +35,7 @@ Graphics::Graphics(SDL_Window* window) {
                 SDL_GetStringProperty(properties, SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING,
                                       "unknown driver version"),
                 SDL_GetGPUShaderFormats(device.get()));
+        // SDL consumes the shader bytes during creation. Only the shader and its device survive.
         size_t bytes = 0;
         std::unique_ptr<void, decltype(&SDL_free)> code(SDL_LoadFile((assets + "sprite.spv").c_str(), &bytes),
                                                         SDL_free);
@@ -61,5 +64,14 @@ Graphics::Graphics(SDL_Window* window) {
     sprite.reset(SDL_CreateTextureFromSurface(renderer.get(), surface.get()));
     checkSdl(sprite != nullptr, "Upload foot plate");
     checkSdl(SDL_SetTextureBlendMode(sprite.get(), SDL_BLENDMODE_BLEND), "Set sprite transparency");
+}
+void Graphics::drawPlate(const SDL_FRect& rectangle) const {
+    if (spriteState) {
+        checkSdl(SDL_SetGPURenderState(renderer.get(), spriteState.get()), "Bind sprite shader");
+    }
+    checkSdl(SDL_RenderTexture(renderer.get(), sprite.get(), nullptr, &rectangle), "Draw registered texture");
+    if (spriteState) {
+        checkSdl(SDL_SetGPURenderState(renderer.get(), nullptr), "Restore standard render state");
+    }
 }
 } // namespace foundry

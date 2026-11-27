@@ -17,8 +17,10 @@ public:
     /// @brief Fit authored and generated extents to a nonempty drawable without regenerating geometry.
     void fit(riot::Camera& camera, const riot::Viewport& view) const;
     /// @brief Apply a lab shortcut and refit after changing the example. Return true for a handled key.
-    bool key(SDL_Keycode key, riot::Camera& camera, const riot::Viewport& view);
-    /// @brief Find the toolbar shortcut under a pointer in logical HUD pixels, or zero over the canvas.
+    bool key(SDL_Keycode shortcut, riot::Camera& camera, const riot::Viewport& view);
+    /// @brief Convert the drawable pixel position to HUD units and return its shortcut, or zero off the
+    /// toolbar.
+    /// @pre scale is the positive number of drawable pixels per logical HUD unit.
     SDL_Keycode controlAt(riot::PixelPoint pixel, double scale) const;
     /// @brief Draw the cached result, inspection layers and help using the borrowed renderer and camera.
     void draw(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view, float scale,

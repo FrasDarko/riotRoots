@@ -1,6 +1,6 @@
 #include "foundry/lab.hpp"
 #include "foundry/scene.hpp"
-#include "riot/build_info.hpp"
+#include "riot/buildInfo.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -152,11 +152,11 @@ int run(const char* capturePath, bool trace, int example, unsigned seed) {
             }
             if (capturePath) {
                 foundry::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(
-                    SDL_RenderReadPixels(graphics.renderer.get(), nullptr));
+                    SDL_RenderReadPixels(graphics.drawTarget(), nullptr));
                 checkSdl(pixels != nullptr, "Read rendered frame");
                 checkSdl(SDL_SavePNG(pixels.get(), capturePath), "Save captured frame");
             }
-            checkSdl(SDL_RenderPresent(graphics.renderer.get()), "Present frame");
+            checkSdl(SDL_RenderPresent(graphics.drawTarget()), "Present frame");
             if (trace || capturePath) {
                 SDL_Log("video=%s window=%dx%d pixels=%dx%d density=%.2f displayScale=%.2f focus=%d "
                         "center=(%.4f,%.4f) zoom=%.4f frame_ms=%.2f",

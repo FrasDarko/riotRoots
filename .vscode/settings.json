@@ -3,6 +3,10 @@
     "editor.tabSize": 4,
     "C_Cpp.clang_format_style": "file",
     "[cpp]": {
+        "editor.detectIndentation": false,
+        "editor.insertSpaces": true,
+        "editor.tabSize": 4,
+        "editor.rulers": [110],
         "editor.defaultFormatter": "ms-vscode.cpptools",
         "editor.formatOnSave": true
     },

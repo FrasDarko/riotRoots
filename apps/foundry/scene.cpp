@@ -36,7 +36,7 @@ void fill(SDL_Renderer* renderer, SDL_FRect rectangle) {
 
 void drawScene(Graphics& graphics, const Scene& scene, const riot::Camera& camera,
                const riot::Viewport& viewport, bool showHelp, float displayScale) {
-    auto* renderer = graphics.renderer.get();
+    auto* renderer = graphics.drawTarget();
     const float width = static_cast<float>(viewport.pixelWidth);
     const float height = static_cast<float>(viewport.pixelHeight);
     color(renderer, {18, 28, 34, 255});
@@ -76,13 +76,7 @@ void drawScene(Graphics& graphics, const Scene& scene, const riot::Camera& camer
     const float scale = static_cast<float>(camera.pixelsPerMeter(viewport));
     // Catalog registration: 2.1 x 0.42 m, bottom-center pivot.
     const SDL_FRect plate{origin.x - 1.05f * scale, origin.y - .42f * scale, 2.1f * scale, .42f * scale};
-    if (graphics.spriteState) {
-        checkSdl(SDL_SetGPURenderState(renderer, graphics.spriteState.get()), "Bind sprite shader");
-    }
-    checkSdl(SDL_RenderTexture(renderer, graphics.sprite.get(), nullptr, &plate), "Draw registered texture");
-    if (graphics.spriteState) {
-        checkSdl(SDL_SetGPURenderState(renderer, nullptr), "Restore standard render state");
-    }
+    graphics.drawPlate(plate);
     color(renderer, {245, 184, 91, 255});
     for (const auto& mount : scene.mounts) {
         const auto position = project(camera, viewport, mount.position);
@@ -101,7 +95,7 @@ void drawScene(Graphics& graphics, const Scene& scene, const riot::Camera& camer
              "Draw controls hint");
     checkSdl(SDL_RenderDebugTextFormat(renderer, 16, height / displayScale - 19,
                                        "Grid 1 m   |   Zoom %.2fx   |   %s", camera.zoom,
-                                       graphics.backend.c_str()),
+                                       graphics.backendName().c_str()),
              "Draw viewport status");
     if (showHelp) {
         color(renderer, {18, 36, 42, 248});

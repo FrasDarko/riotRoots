@@ -6,11 +6,11 @@ Foundry opened a native Linux window and presented a textured, navigable metric 
 
 | Area | Implementation and responsibility |
 |---|---|
-| Shared geometry | `world_scale.hpp/.cpp` implements the metric grid, coordinate precision boundary, UTF-16 ordering, heavy-profile classification, clamp, inclusive sampling, collinear merging, bridge-bay limits and module/socket placement. Results own their data. |
-| Deterministic seed | `local_seed.hpp/.cpp` serializes the observed UTF-16 string and safe integer key types, including variable-length lists. It shares the exact JSON quoting path with socket IDs. |
+| Shared geometry | `worldScale.hpp/.cpp` implements the metric grid, coordinate precision boundary, UTF-16 ordering, heavy-profile classification, clamp, inclusive sampling, collinear merging, bridge-bay limits and module/socket placement. Results own their data. |
+| Deterministic seed | `localSeed.hpp/.cpp` serializes the observed UTF-16 string and safe integer key types, including variable-length lists. It shares the exact JSON quoting path with socket IDs. |
 | Camera | `camera.hpp/.cpp` implements metric projection, inverse projection, per-axis input scaling, panning and bounded cursor-centered zoom. The static scene is constructed once outside the event loop. |
 | Platform and graphics | `apps/foundry.cpp` manages SDL lifecycle, window events and editor interaction. `apps/foundry/graphics.*` owns the device, renderer, texture and shader state. `scene.*` draws the grid, translucent profile strip, samples, registered sprite, mounts and control help. The game entry point still only prints build identity. |
-| Verification and build | `tools/metric-reference.mjs` reads pinned Git objects and derives numeric expectations. The committed fixture and `tests/metric_tests.cpp` run headlessly. CMake builds GLSL offline, stages the PNG and sets first-party warnings. The Linux bootstrap, package lock, presets and formatting configuration live in the repository. |
+| Verification and build | `tools/metric-reference.mjs` reads pinned Git objects and derives numeric expectations. The committed fixture and `tests/metricTests.cpp` run headlessly. CMake builds GLSL offline, stages the PNG and sets first-party warnings. The Linux bootstrap, package lock, presets and formatting configuration live in the repository. |
 
 ## Tools, assets and licenses
 
@@ -41,7 +41,7 @@ The tool bootstrap ran successfully without changing system packages. Ninja, for
 
 The final fixture contains **170** source-derived cases: **60** seed vectors, **56** profile samples, **7** merged lines, **21** bay slices, **4** placement cases with three mounts each, and **22** scalar/convention checks. The generator re-read the locked `world-scale.js` and reproduced the committed fixture. All C++ comparisons passed. This includes empty profiles, endpoint and outside samples, a point on either side of the area cutoff, a distant profile, strict resolution boundaries, infinity/NaN, signed-zero clamps, rotated local sockets and authored anchors.
 
-The 60 seed vectors combine 20 key lists with seeds 0, 37 and 4294967295. Each exact uint32 comparison runs twice. Cases cover empty and reordered keys, escaped controls and quotation marks, Croatian characters, other BMP text, supplementary characters, lone surrogates, decomposed accents, negative and maximum safe integer indices and the distinction between numeric and string keys. The geometric tolerance is **1e−12 m** for interpolation and the modest displacements in trigonometric fixtures. Retained input vertices, IDs, optional heights' presence and seed values have exact comparisons. Pixel round trips use 1e−12 px on these viewports. No tolerance increase was necessary. [Fixture generator](../tools/metric-reference.mjs) · [Native assertions](../tests/metric_tests.cpp)
+The 60 seed vectors combine 20 key lists with seeds 0, 37 and 4294967295. Each exact uint32 comparison runs twice. Cases cover empty and reordered keys, escaped controls and quotation marks, Croatian characters, other BMP text, supplementary characters, lone surrogates, decomposed accents, negative and maximum safe integer indices and the distinction between numeric and string keys. The geometric tolerance is **1e−12 m** for interpolation and the modest displacements in trigonometric fixtures. Retained input vertices, IDs, optional heights' presence and seed values have exact comparisons. Pixel round trips use 1e−12 px on these viewports. No tolerance increase was necessary. [Fixture generator](../tools/metric-reference.mjs) · [Native assertions](../tests/metricTests.cpp)
 
 ## Hardware and window results
 

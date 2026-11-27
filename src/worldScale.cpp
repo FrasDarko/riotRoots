@@ -1,5 +1,5 @@
-#include "riot/world_scale.hpp"
-#include "riot/local_seed.hpp"
+#include "riot/worldScale.hpp"
+#include "riot/localSeed.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -87,6 +87,7 @@ WorldPoint transformPoint(WorldPoint local, WorldPoint origin, double rotationRa
 }
 
 std::vector<Mount> placedAnchors(std::span<const Mount> authored, std::span<const ModulePlacement> modules) {
+    // Authored bearings keep their metadata. Socket instances inherit position and stable pair identity.
     std::vector<Mount> result(authored.begin(), authored.end());
     for (const auto& module : modules) {
         for (const auto& socket : module.sockets) {

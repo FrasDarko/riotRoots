@@ -1,3 +1,4 @@
+#include "planner.hpp"
 #include "sections.hpp"
 
 #include <algorithm>
@@ -8,8 +9,6 @@
 #include <stdexcept>
 #include <tuple>
 
-#include "planner.hpp"
-
 namespace riot::organic {
 namespace {
 constexpr double band = .18;
@@ -19,7 +18,7 @@ struct Tile {
     std::array<float, tileSize * tileSize> values;
 };
 using TileKey = std::pair<int, int>;
-struct Field {
+class DistanceField {
     std::map<TileKey, size_t> indices;
     std::vector<Tile> tiles; // Traversal follows first occupied sample, including at negative coordinates.
 
@@ -28,6 +27,12 @@ struct Field {
     }
     static size_t slot(const Tile& tile, int x, int y) {
         return (y - tile.y) * tileSize + x - tile.x;
+    }
+
+public:
+    // Iterate tiles in creation order; a sorted map iteration would change the ring fingerprints.
+    std::span<const Tile> occupiedTiles() const {
+        return tiles;
     }
     void blend(int x, int y, double value) {
         const auto coord = key(x, y);
@@ -60,7 +65,7 @@ int lastSample(double meters) {
     return int(std::floor(meters / gridStep));
 }
 
-void rasterize(Field& field, const Part& part) {
+void rasterize(DistanceField& field, const Part& part) {
     if (part.outline.empty()) {
         return;
     }
@@ -77,6 +82,7 @@ void rasterize(Field& field, const Part& part) {
         for (size_t k = 0; k < ring.size(); ++k) {
             const auto a = ring[k], b = ring[(k + 1) % ring.size()];
             const double dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+            // Segments shorter than 1e-8 m do not define a stable projection direction.
             if (len2 < 1e-16) {
                 continue;
             }
@@ -117,6 +123,7 @@ void rasterize(Field& field, const Part& part) {
                 ++next;
             }
             const double d = distance[j * nx + i], value = next % 2 ? d : -d;
+            // Ignore the constant empty exterior. The 10 micrometer margin is part of 4.2.
             if (value > -band + .00001) {
                 field.blend(x0 + i, y0 + j, value);
             }
@@ -132,7 +139,7 @@ struct Vertex {
     WorldPoint point;
     std::vector<size_t> adjacent;
 };
-std::vector<Ring> extract(const Field& field) {
+std::vector<Ring> extract(const DistanceField& field) {
     std::map<EdgeKey, size_t> indices;
     std::vector<Vertex> vertices;
     auto registerHit = [&](const Crossing& hit) {
@@ -143,7 +150,7 @@ std::vector<Ring> extract(const Field& field) {
         vertices[it->second].point = hit.point;
         return it->second;
     };
-    for (const auto& tile : field.tiles) {
+    for (const auto& tile : field.occupiedTiles()) {
         for (int j = tile.y; j < tile.y + tileSize; ++j) {
             for (int i = tile.x; i < tile.x + tileSize; ++i) {
                 const std::array<int, 4> x{i, i + 1, i + 1, i}, y{j, j, j + 1, j + 1};
@@ -206,7 +213,7 @@ std::vector<Ring> extract(const Field& field) {
 }
 } // namespace
 std::vector<Ring> unite(std::span<const Part> parts) {
-    Field field;
+    DistanceField field;
     for (const auto& part : parts) {
         rasterize(field, part);
     }

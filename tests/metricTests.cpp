@@ -1,6 +1,6 @@
 #include "riot/camera.hpp"
-#include "riot/local_seed.hpp"
-#include "riot/world_scale.hpp"
+#include "riot/localSeed.hpp"
+#include "riot/worldScale.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -70,17 +70,28 @@ void mountCase(const std::vector<riot::Mount>& input, const riot::ModulePlacemen
 namespace referenceFixture {
 namespace riot {
 using ::riot::WorldPoint;
+// NOLINTNEXTLINE(readability-identifier-naming)
 constexpr auto clamp_value = ::riot::clampValue;
+// NOLINTNEXTLINE(readability-identifier-naming)
 constexpr auto compare_ids = ::riot::compareIds;
+// NOLINTNEXTLINE(readability-identifier-naming)
 constexpr auto is_heavy_profile = ::riot::isHeavyProfile;
+// NOLINTNEXTLINE(readability-identifier-naming)
 constexpr auto is_resolvable_coordinate = ::riot::isResolvableCoordinate;
+// NOLINTNEXTLINE(readability-identifier-naming)
 constexpr auto editor_grid_m = ::riot::editorGridM;
+// NOLINTNEXTLINE(readability-identifier-naming)
 constexpr auto minimum_point_spacing_m = ::riot::minimumPointSpacingM;
 } // namespace riot
+// NOLINTNEXTLINE(readability-identifier-naming)
 constexpr auto seed_case = seedCase;
+// NOLINTNEXTLINE(readability-identifier-naming)
 constexpr auto sample_case = sampleCase;
+// NOLINTNEXTLINE(readability-identifier-naming)
 constexpr auto line_case = lineCase;
+// NOLINTNEXTLINE(readability-identifier-naming)
 constexpr auto bay_case = bayCase;
+// NOLINTNEXTLINE(readability-identifier-naming)
 constexpr auto mount_case = mountCase;
 void run() {
 #include "fixtures/world-scale.inc"

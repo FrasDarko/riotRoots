@@ -1,3 +1,8 @@
+/// @file
+/// @brief Development-only single-request stream adapter for the JS comparison harness.
+/// @details Reads whitespace-delimited metric input from stdin. Writes ordered reference JSON to
+/// stdout with UTF-16 code-unit escapes. Callers configure stream exceptions and binary64 precision.
+/// The probe runs single-threaded and retains no borrowed data after a request.
 #pragma once
 #include "../src/organic/sections.hpp"
 #include <iomanip>
@@ -7,7 +12,7 @@
 namespace probe {
 using namespace riot;
 using namespace riot::organic;
-// IDs enter as hexadecimal UTF-16 code units, including otherwise unrepresentable lone surrogates.
+/// @brief Decode a nonempty hexadecimal UTF-16 token, including isolated surrogates.
 inline Id readId() {
     std::string token;
     std::cin >> token;
@@ -20,11 +25,13 @@ inline Id readId() {
     }
     return result;
 }
+/// @brief Read two binary64 coordinates in world meters.
 inline WorldPoint point() {
     WorldPoint p{};
     std::cin >> p.x >> p.y;
     return p;
 }
+/// @brief Read a bounded group size before allocating or consuming its elements.
 inline size_t count(size_t limit) {
     size_t n{};
     std::cin >> n;
@@ -33,6 +40,7 @@ inline size_t count(size_t limit) {
     }
     return n;
 }
+/// @brief Read an owned, ordered tread in meters.
 inline Path path() {
     Path p{readId(), {}};
     const auto n = count(256);
@@ -41,9 +49,14 @@ inline Path path() {
     }
     return p;
 }
+/// @brief Read the stable ID and world coordinates of a confirmed bearing.
 inline Mount anchor() {
-    return {readId(), point()};
+    auto id = readId();
+    std::string kind;
+    std::cin >> kind;
+    return {std::move(id), point(), std::move(kind)};
 }
+/// @brief Write a JSON string without normalizing UTF-16 or losing lone surrogates.
 inline void json(const Id& s) {
     std::cout << '"';
     for (char16_t unit : s) {
@@ -51,17 +64,25 @@ inline void json(const Id& s) {
     }
     std::cout << std::dec << '"';
 }
+/// @brief Write world coordinates in reference field order.
 inline void json(WorldPoint p) {
     std::cout << "{\"x\":" << p.x << ",\"y\":" << p.y << "}";
 }
+/// @brief Write the point and cumulative metric guide distance.
 inline void json(const GuidePoint& p) {
     std::cout << "{\"x\":" << p.x << ",\"y\":" << p.y << ",\"s\":" << p.s << "}";
 }
+/// @brief Write an array recursively, preserving insertion order.
 template <class T> void json(const std::vector<T>& values);
+/// @brief Write the casting and optional neck height in the 4.2 schema.
 inline void json(const Part& p);
+/// @brief Write the authored tread in the 4.2 schema.
 inline void json(const Path& p);
+/// @brief Write the directed graph limb in the 4.2 schema.
 inline void json(const Edge& e);
+/// @brief Write the support node with optional anchor identity in the 4.2 schema.
 inline void json(const Node& n);
+/// @brief Write the committed bearings or unresolved draft reason in the 4.2 schema.
 inline void json(const Decision& d);
 template <class T> void json(const std::vector<T>& values) {
     std::cout << '[';
@@ -84,7 +105,7 @@ inline void json(const Part& p) {
     json(p.holes);
     std::cout << ",\"guide\":";
     json(p.guide);
-    std::cout << ",\"collision\":false";
+    std::cout << ",\"collision\":" << (p.collision ? "true" : "false");
     if (p.neckY) {
         std::cout << ",\"neckY\":" << *p.neckY;
     }

@@ -36,16 +36,17 @@ for link in "$lib_dir"/*.so; do
     fi
 done
 
-# The Ubuntu formatter dynamically links libclang-cpp. Scope its search path to that tool.
+# Keep the local LLVM library search path scoped to the formatter and static analyzer.
 mkdir -p "$sdk/bin"
-cat > "$sdk/bin/clang-format-13" <<'FORMATTER'
+cat > "$sdk/bin/clang-format-13" <<'LLVMTOOL'
 #!/usr/bin/env bash
 set -eu
 sdk=$(cd "$(dirname "$0")/.." && pwd)
 export LD_LIBRARY_PATH="$sdk/tools/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-exec "$sdk/tools/usr/bin/clang-format-13" "$@"
-FORMATTER
+exec "$sdk/tools/usr/bin/${0##*/}" "$@"
+LLVMTOOL
 chmod +x "$sdk/bin/clang-format-13"
+ln -sf clang-format-13 "$sdk/bin/clang-tidy-13"
 
 archive=SDL3-3.4.2.tar.gz
 if [[ ! -f "$archive" ]]; then
