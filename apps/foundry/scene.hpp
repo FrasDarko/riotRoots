@@ -12,6 +12,6 @@ struct Scene {
     std::vector<riot::Mount> mounts;
 };
 
-void draw_scene(Graphics& graphics, const Scene& scene, const riot::Camera& camera,
-                const riot::Viewport& viewport, bool show_help, float display_scale);
+void drawScene(Graphics& graphics, const Scene& scene, const riot::Camera& camera,
+               const riot::Viewport& viewport, bool showHelp, float displayScale);
 } // namespace foundry

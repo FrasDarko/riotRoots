@@ -5,16 +5,16 @@
 #include <limits>
 
 namespace riot {
-bool is_resolvable_coordinate(double meters) {
+bool isResolvableCoordinate(double meters) {
     return std::isfinite(meters) &&
-           std::abs(meters) * std::numeric_limits<double>::epsilon() < minimum_point_spacing_m / 2;
+           std::abs(meters) * std::numeric_limits<double>::epsilon() < minimumPointSpacingM / 2;
 }
 
-bool is_heavy_profile(std::string_view profile) {
+bool isHeavyProfile(std::string_view profile) {
     return profile == "viaduct";
 }
 
-int compare_ids(std::u16string_view left, std::u16string_view right) {
+int compareIds(std::u16string_view left, std::u16string_view right) {
     if (left < right) {
         return -1;
     }
@@ -24,7 +24,7 @@ int compare_ids(std::u16string_view left, std::u16string_view right) {
     return 0;
 }
 
-double clamp_value(double value, double lower, double upper) {
+double clampValue(double value, double lower, double upper) {
     if (std::isnan(value) || std::isnan(lower) || std::isnan(upper)) {
         return std::numeric_limits<double>::quiet_NaN();
     }
@@ -39,7 +39,7 @@ double clamp_value(double value, double lower, double upper) {
     return std::min(upper, bounded);
 }
 
-std::optional<double> sample_surface(std::span<const WorldPoint> profile, double x) {
+std::optional<double> sampleSurface(std::span<const WorldPoint> profile, double x) {
     for (std::size_t i = 1; i < profile.size(); ++i) {
         const auto& start = profile[i - 1];
         const auto& end = profile[i];
@@ -50,16 +50,16 @@ std::optional<double> sample_surface(std::span<const WorldPoint> profile, double
     return std::nullopt;
 }
 
-std::vector<WorldPoint> merge_collinear(std::span<const WorldPoint> points) {
+std::vector<WorldPoint> mergeCollinear(std::span<const WorldPoint> points) {
     // The legacy cutoff is twice the triangle area in square meters, independent of screen scale.
-    constexpr double area_tolerance = 1e-8;
+    constexpr double areaTolerance = 1e-8;
     std::vector<WorldPoint> line;
     for (auto point : points) {
         while (line.size() >= 2) {
             const auto& a = line[line.size() - 2];
             const auto& b = line.back();
             const auto area = (b.y - a.y) * (point.x - b.x) - (point.y - b.y) * (b.x - a.x);
-            if (std::abs(area) > area_tolerance) {
+            if (std::abs(area) > areaTolerance) {
                 break;
             }
             line.pop_back();
@@ -69,29 +69,29 @@ std::vector<WorldPoint> merge_collinear(std::span<const WorldPoint> points) {
     return line;
 }
 
-std::vector<ProfileSample> bridge_bay(std::span<const WorldPoint> profile, double left, double right) {
-    std::vector<ProfileSample> result{{left, sample_surface(profile, left)}};
+std::vector<ProfileSample> bridgeBay(std::span<const WorldPoint> profile, double left, double right) {
+    std::vector<ProfileSample> result{{left, sampleSurface(profile, left)}};
     for (auto point : profile) {
         if (left < point.x && point.x < right) {
             result.push_back({point.x, point.y});
         }
     }
-    result.push_back({right, sample_surface(profile, right)});
+    result.push_back({right, sampleSurface(profile, right)});
     return result;
 }
 
-WorldPoint transform_point(WorldPoint local, WorldPoint origin, double rotation_rad) {
-    const double cosine = std::cos(rotation_rad);
-    const double sine = std::sin(rotation_rad);
+WorldPoint transformPoint(WorldPoint local, WorldPoint origin, double rotationRad) {
+    const double cosine = std::cos(rotationRad);
+    const double sine = std::sin(rotationRad);
     return {origin.x + cosine * local.x - sine * local.y, origin.y + sine * local.x + cosine * local.y};
 }
 
-std::vector<Mount> placed_anchors(std::span<const Mount> authored, std::span<const ModulePlacement> modules) {
+std::vector<Mount> placedAnchors(std::span<const Mount> authored, std::span<const ModulePlacement> modules) {
     std::vector<Mount> result(authored.begin(), authored.end());
     for (const auto& module : modules) {
         for (const auto& socket : module.sockets) {
-            result.push_back({mount_id(module.id, socket.id),
-                              transform_point(socket.position, module.position, module.rotation_rad)});
+            result.push_back({mountId(module.id, socket.id),
+                              transformPoint(socket.position, module.position, module.rotationRad)});
         }
     }
     return result;

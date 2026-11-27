@@ -14,7 +14,7 @@ template <auto Destroy> struct SdlDelete {
 };
 template <class Resource, auto Destroy> using SdlOwner = std::unique_ptr<Resource, SdlDelete<Destroy>>;
 
-void check_sdl(bool success, const char* operation);
+void checkSdl(bool success, const char* operation);
 struct ShaderDelete {
     SDL_GPUDevice* device = nullptr;
     void operator()(SDL_GPUShader* shader) const {
@@ -27,7 +27,7 @@ struct Graphics {
     SdlOwner<SDL_GPUDevice, SDL_DestroyGPUDevice> device;
     SdlOwner<SDL_Renderer, SDL_DestroyRenderer> renderer;
     std::unique_ptr<SDL_GPUShader, ShaderDelete> shader;
-    SdlOwner<SDL_GPURenderState, SDL_DestroyGPURenderState> sprite_state;
+    SdlOwner<SDL_GPURenderState, SDL_DestroyGPURenderState> spriteState;
     SdlOwner<SDL_Texture, SDL_DestroyTexture> sprite;
     std::string backend;
 };
