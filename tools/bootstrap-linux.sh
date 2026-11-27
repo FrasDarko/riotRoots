@@ -65,3 +65,5 @@ cmake -S "$sdk/SDL3-3.4.2" -B "$sdk/sdl-build" -G Ninja \
     -DSDL_HAPTIC=OFF -DSDL_SENSOR=OFF -DSDL_TEST_LIBRARY=OFF
 cmake --build "$sdk/sdl-build" --parallel 3
 cmake --install "$sdk/sdl-build"
+
+"$project_dir/tools/bootstrap-imgui.sh"

@@ -166,6 +166,22 @@ void edits(const std::filesystem::path& file) {
     require(s.stats().generated == 1 && s.stats().reused == 1, "Local reservation rebuilt remote island");
     s.reserve({-2, 26, -1.5, -.5});
     require(s.stats().generated == 2, "Spanning reservation did not invalidate both");
+    const auto mountId = s.document().authored.anchors.front().id;
+    const auto spaceId = s.document().authored.reservations.back().id;
+    const auto original = s.document().serialize();
+    s.translate(mountId, {1, 2});
+    require(s.document().authored.anchors.front().position == riot::WorldPoint{1, 7},
+            "Mount translation failed");
+    s.translate(spaceId, {2, 3});
+    require(s.document().authored.reservations.back().bounds.left == 0, "Reservation translation failed");
+    s.erase(mountId);
+    s.erase(spaceId);
+    require(s.document().authored.anchors.size() == 1 && s.document().authored.reservations.size() == 1,
+            "Element removal failed");
+    for (int i = 0; i < 4; ++i) {
+        require(s.canUndo() && s.undo(), "Missing element edit history");
+    }
+    require(s.canRedo() && s.document().serialize() == original, "Element undo lost authored data");
     s.setSeed(91);
     require(s.stats().generated == 2, "Global seed missed an island");
     auto before = s.document().serialize();

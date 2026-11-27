@@ -117,8 +117,9 @@ bool handleEvent(const SDL_Event& event, Controls& controls, const riot::Viewpor
 
 int run(const char* capturePath, bool trace, int example, unsigned seed, const char* filename) {
     const VideoSession video;
-    foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow(
-        "RIOT ROOTS Foundry", 960, 600, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY));
+    foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(
+        SDL_CreateWindow("RIOT ROOTS Foundry", example == -2 ? 1200 : 960, example == -2 ? 720 : 600,
+                         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY));
     checkSdl(window != nullptr, "Create Foundry window");
     checkSdl(SDL_SetWindowMinimumSize(window.get(), 480, 300), "Set minimum viewport size");
     foundry::Graphics graphics(window.get());
@@ -127,8 +128,7 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
     std::optional<foundry::OrganicLab> lab;
     std::optional<foundry::LevelEditor> editor;
     if (example == -2) {
-        editor.emplace(filename);
-        editor->fit(controls.camera, measure(window.get()));
+        editor.emplace(filename, window.get(), graphics);
     }
     if (example >= 0) {
         lab.emplace(example, seed);
@@ -136,6 +136,7 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
     }
     controls.focused = (SDL_GetWindowFlags(window.get()) & SDL_WINDOW_INPUT_FOCUS) != 0;
     bool running = true;
+    int settleFrames = 2;
     while (running) {
         const auto view = measure(window.get());
         const float uiScale = SDL_GetWindowDisplayScale(window.get());
@@ -151,7 +152,10 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
         if (drawable(view) && !(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
             const auto startNs = SDL_GetTicksNS();
             if (editor) {
-                editor->draw(graphics, controls.camera, view, hudScale, cursor);
+                editor->draw(graphics, controls.camera, view, hudScale);
+                if (editor->closing()) {
+                    break;
+                }
             } else if (lab) {
                 lab->draw(graphics, controls.camera, view, hudScale, showHelp,
                           controls.pointerInside ? lab->controlAt(cursor, hudScale) : 0);
@@ -181,13 +185,17 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
             }
         }
         SDL_Event event;
-        if (editor && editor->loadingMaterials() && drawable(view) &&
+        if (editor && (editor->loadingMaterials() || settleFrames > 0) && drawable(view) &&
             !(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
-            // Only the cold material transition schedules refreshes. Mouse and key input wake immediately.
+            // Allow ImGui input transitions to settle and asynchronous material publication to finish.
+            // A warm idle editor then blocks on SDL events.
+            if (settleFrames > 0) {
+                --settleFrames;
+            }
             if (!SDL_WaitEventTimeout(&event, 16)) {
                 continue;
             }
-        } else if (hoverPending && idleMs < 700) {
+        } else if (!editor && hoverPending && idleMs < 700) {
             if (!SDL_WaitEventTimeout(&event, static_cast<Sint32>(700 - idleMs))) {
                 continue;
             }
@@ -197,9 +205,11 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
         do {
             // Re-read drawable metrics after resize events before interpreting another input event.
             const auto currentView = measure(window.get());
-            if (editor && drawable(currentView) &&
-                editor->event(event, controls.camera, currentView, hudScale, window.get())) {
-                if (editor->pendingFrame()) {
+            if (editor) {
+                running = editor->event(event);
+                settleFrames = 2;
+                // Preserve down/up transitions for quick clicks in an event-driven immediate-mode UI.
+                if (event.type != SDL_EVENT_MOUSE_MOTION) {
                     break;
                 }
                 continue;

@@ -9,56 +9,6 @@ namespace foundry {
 namespace {
 using riot::WorldPoint;
 using riot::organic::Ring;
-struct Button {
-    SDL_Keycode key;
-    const char* label;
-    const char* tip;
-};
-constexpr std::array buttons{
-    Button{SDLK_V, "Select V",
-           "Click a surface. Drag its line to move it or a vertex to reshape it. Delete removes it."},
-    Button{SDLK_P, "Surface P",
-           "Click vertices from left to right. Enter finishes the surface. Escape cancels."},
-    Button{SDLK_A, "Anchor A",
-           "Click the physical mounting point below a deck. Each click adds one real bearing."},
-    Button{SDLK_R, "Reserve R",
-           "Drag opposite corners of a space that must stay clear of decks and supports."},
-    Button{SDLK_S, "Seed S", "Enter the unsigned 32-bit seed for procedural generation."},
-    Button{SDLK_W, "Why? W",
-           "Show the selected surface's actual decision and bearings. Tab pages retained fields."},
-    Button{SDLK_Z, "Undo Z", "Restore the previous authored document and its procedural result."},
-    Button{SDLK_Y, "Redo Y", "Reapply the last undone edit."},
-    Button{SDLK_N, "New N", "Start an empty metric level."},
-    Button{SDLK_O, "Open O", "Enter a path to a version 3 Foundry document."},
-    Button{SDLK_F2, "Save F2", "Write authored data and retained fields. Shift+F2 chooses a different path."},
-    Button{SDLK_F1, "Help F1", "Show shortcuts, tool instructions and camera controls."},
-    Button{SDLK_M, "View M",
-           "Cycle lit paint, silhouette, coverage by material, albedo, 0.1 m UV cells, world normals, "
-           "height, roughness and brass mask."},
-    Button{SDLK_L, "Light L", "Move the preview light between upper left, upper right and grazing left."},
-    Button{SDLK_G, "Guides G",
-           "Toggle construction guides (graph with Why?), deck lines, anchors and reserved spaces. Rejected "
-           "paths and active edits stay visible."},
-    Button{SDLK_H, "Relief H",
-           "Toggle normal and height map relief. Profile steps retain their machined slopes."}};
-constexpr std::array<std::array<float, 3>, 3> lights{
-    {{-.65f, -.61f, .55f}, {.65f, -.61f, .55f}, {-.93f, .17f, .32f}}};
-constexpr std::array lightNames{"upper left", "upper right", "grazing left"};
-constexpr int buttonWidth = 80, rowHeight = 26;
-int columns(const riot::Viewport& view, float scale) {
-    return std::max(1, int(view.pixelWidth / scale) / buttonWidth);
-}
-int toolbarHeight(const riot::Viewport& view, float scale) {
-    return (int(buttons.size()) + columns(view, scale) - 1) / columns(view, scale) * rowHeight;
-}
-int buttonAt(riot::PixelPoint p, const riot::Viewport& view, float scale) {
-    if (p.x < 0 || p.y < 0 || p.y >= toolbarHeight(view, scale) * scale) {
-        return -1;
-    }
-    int col = int(p.x / scale) / buttonWidth;
-    int index = int(p.y / scale) / rowHeight * columns(view, scale) + col;
-    return col < columns(view, scale) && index < int(buttons.size()) ? index : -1;
-}
 double distance(WorldPoint a, WorldPoint b) {
     return std::hypot(a.x - b.x, a.y - b.y);
 }
@@ -68,15 +18,18 @@ double segmentDistance(WorldPoint p, WorldPoint a, WorldPoint b) {
     return distance(p, {a.x + t * dx, a.y + t * dy});
 }
 } // namespace
-LevelEditor::LevelEditor(const char* filename) {
+LevelEditor::LevelEditor(const char* filename, SDL_Window* window, Graphics& graphics)
+    : ui(window, graphics.drawTarget()) {
     if (filename) {
         file = filename;
         session.replace(riot::LevelDocument::load(file));
-        message = "Opened " + file.filename().string() +
-                  (session.document().retainedFields().empty() ? "" : "  |  Why? lists preserved fields");
+        message =
+            "Opened " + file.filename().string() +
+            (session.document().retainedFields().empty() ? "" : "  |  See preserved fields in the inspector");
     }
 }
 void LevelEditor::cancelGesture() {
+    dirtyCanvas |= dragging || !draft.empty();
     draft.clear();
     vertex.reset();
     dragging = false;
@@ -87,11 +40,14 @@ bool LevelEditor::confirm(std::string requested) {
         return true;
     }
     confirmation = std::move(requested);
-    message = "Unsaved changes. Repeat " + confirmation + " to discard them, or save first.";
+    showConfirmation = true;
+    message = "Unsaved changes.";
     return false;
 }
 void LevelEditor::selectAt(WorldPoint point, double tolerance) {
     selected.clear();
+    kind = Kind::None;
+    dirtyCanvas = true;
     vertex.reset();
     double best = tolerance;
     for (const auto& path : session.document().authored.paths) {
@@ -100,9 +56,35 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance) {
             if (d <= best) {
                 best = d;
                 selected = path.id;
+                kind = Kind::Surface;
                 draft = path.points;
             }
         }
+    }
+    for (const auto& anchor : session.document().authored.anchors) {
+        const auto d = distance(point, anchor.position);
+        if (d <= best) {
+            best = d;
+            selected = anchor.id;
+            kind = Kind::Anchor;
+        }
+    }
+    for (const auto& reservation : session.document().authored.reservations) {
+        const auto& b = reservation.bounds;
+        const double x = std::clamp(point.x, b.left, b.right), y = std::clamp(point.y, b.top, b.bottom);
+        const auto d = std::min({distance(point, {x, b.top}), distance(point, {x, b.bottom}),
+                                 distance(point, {b.left, y}), distance(point, {b.right, y})});
+        if (d <= best) {
+            best = d;
+            selected = reservation.id;
+            kind = Kind::Reservation;
+        }
+    }
+    origin = point;
+    if (kind == Kind::Anchor || kind == Kind::Reservation) {
+        draft.clear();
+        dragging = true;
+        return;
     }
     if (selected.empty()) {
         return;
@@ -164,7 +146,7 @@ void LevelEditor::fit(riot::Camera& camera, const riot::Viewport& view) const {
                       camera.pixelsPerMeter(view);
     }
 }
-void LevelEditor::accept(SDL_Window* window, riot::Camera& camera, const riot::Viewport& view) {
+void LevelEditor::accept(riot::Camera& camera) {
     if (prompt == Prompt::Seed) {
         std::uint32_t seed{};
         auto [end, error] = std::from_chars(input.data(), input.data() + input.size(), seed);
@@ -180,9 +162,10 @@ void LevelEditor::accept(SDL_Window* window, riot::Camera& camera, const riot::V
         deferredEdit = nullptr;
         file = input;
         selected.clear();
-        fit(camera, view);
-        message = "Opened " + file.filename().string() +
-                  (session.document().retainedFields().empty() ? "" : "  |  Why? lists preserved fields");
+        fit(camera, canvasView);
+        message =
+            "Opened " + file.filename().string() +
+            (session.document().retainedFields().empty() ? "" : "  |  See preserved fields in the inspector");
     } else if (prompt == Prompt::Save) {
         session.document().save(input);
         session.markSaved();
@@ -190,35 +173,43 @@ void LevelEditor::accept(SDL_Window* window, riot::Camera& camera, const riot::V
         message = "Saved " + file.filename().string();
     }
     prompt = Prompt::None;
-    SDL_StopTextInput(window);
 }
-void LevelEditor::action(SDL_Keycode key, SDL_Window* window, riot::Camera& camera,
-                         const riot::Viewport& view) {
+void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try {
+    if (!materialAvailable && (key == SDLK_M || key == SDLK_H || key == SDLK_L)) {
+        message = "Material inspection requires GPU paint and a supported material set.";
+        return;
+    }
+    editStart = SDL_GetTicksNS();
     // Inspection is transient: changing a light or a diagnostic during a gesture preserves its draft.
     if (key == SDLK_M) {
         appearance.view =
             static_cast<riot::paint::View>((int(appearance.view) + 1) % int(riot::paint::View::Count));
+        dirtyCanvas = true;
         message = riot::paint::viewName(appearance.view);
         return;
     }
     if (key == SDLK_L) {
-        lightIndex = (lightIndex + 1) % lights.size();
-        appearance.light = lights[lightIndex];
-        message = std::string("Preview light: ") + lightNames[lightIndex];
+        lightIndex = (lightIndex + 1) % lightDirections.size();
+        appearance.light = lightDirections[lightIndex];
+        dirtyCanvas |= appearance.view == riot::paint::View::Lit;
         return;
     }
     if (key == SDLK_G) {
+        dirtyCanvas = true;
         overlays = !overlays;
         message = overlays ? "Structural guides visible" : "Structural guides hidden";
         return;
     }
     if (key == SDLK_H) {
+        dirtyCanvas |=
+            appearance.view == riot::paint::View::Lit || appearance.view == riot::paint::View::Normal;
         appearance.relief = 1 - appearance.relief;
         message = appearance.relief ? "Material relief enabled" : "Material relief disabled";
         return;
     }
     if (key == SDLK_RETURN && tool == Tool::Surface) {
         selected = session.addSurface(draft);
+        kind = Kind::Surface;
         editName = "draw";
         cancelGesture();
         message = "Surface committed";
@@ -240,38 +231,43 @@ void LevelEditor::action(SDL_Keycode key, SDL_Window* window, riot::Camera& came
     switch (key) {
     case SDLK_V:
         tool = Tool::Select;
-        message = buttons[0].tip;
+        message = "Click a deck, mount or reservation edge to select it.";
         break;
     case SDLK_P:
         tool = Tool::Surface;
-        message = buttons[1].tip;
+        message = "Place vertices from left to right. Enter finishes the surface.";
         break;
     case SDLK_A:
         tool = Tool::Anchor;
-        message = buttons[2].tip;
+        message = "Click below a deck to place a structural mount.";
         break;
     case SDLK_R:
         tool = Tool::Reserve;
-        message = buttons[3].tip;
+        message = "Drag across the area to protect.";
         break;
     case SDLK_W:
         why = !why;
-        fieldPage = 0;
+        inspector = true;
+        focusSelection = true;
+        dirtyCanvas = true;
         break;
-    case SDLK_TAB:
-        ++fieldPage;
-        break;
+
     case SDLK_F1:
         help = !help;
         break;
     case SDLK_HOME:
-        fit(camera, view);
+        fit(camera, canvasView);
         break;
     case SDLK_DELETE:
+        if (selected.empty()) {
+            message = "Select an element to remove.";
+            break;
+        }
         session.erase(selected);
         selected.clear();
+        kind = Kind::None;
         editName = "delete";
-        message = "Surface removed";
+        message = "Element removed";
         break;
     case SDLK_Z:
         if (session.undo()) {
@@ -295,7 +291,7 @@ void LevelEditor::action(SDL_Keycode key, SDL_Window* window, riot::Camera& came
             deferredEdit = nullptr;
             selected.clear();
             file.clear();
-            fit(camera, view);
+            fit(camera, canvasView);
             message = "Empty document";
         }
         break;
@@ -303,12 +299,14 @@ void LevelEditor::action(SDL_Keycode key, SDL_Window* window, riot::Camera& came
         if (confirm("Open")) {
             prompt = Prompt::Open;
             input.clear();
+            message = "Enter the path of an existing level.";
         }
         break;
     case SDLK_F2:
-        if (file.empty() || (SDL_GetModState() & SDL_KMOD_SHIFT)) {
+        if (file.empty() || saveAs) {
             prompt = Prompt::Save;
             input = file.string();
+            message = "Enter the destination for this level.";
         } else {
             session.document().save(file);
             session.markSaved();
@@ -317,134 +315,30 @@ void LevelEditor::action(SDL_Keycode key, SDL_Window* window, riot::Camera& came
         break;
     case SDLK_S:
         prompt = Prompt::Seed;
-        input.clear();
+        input = std::to_string(session.document().authored.seed);
+        message = "Changing the seed regenerates all affected structures.";
         break;
     }
     if (prompt != Prompt::None) {
-        checkSdl(SDL_StartTextInput(window), "Start text input");
+        showPrompt = true;
     }
+} catch (const std::exception& error) {
+    message = error.what();
 }
-bool LevelEditor::event(const SDL_Event& e, riot::Camera& camera, const riot::Viewport& view, float scale,
-                        SDL_Window* window) {
-    try {
-        if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED || e.type == SDL_EVENT_QUIT) {
-            return !confirm("Close");
-        }
-        if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
-            cancelGesture();
+bool LevelEditor::event(const SDL_Event& event) {
+    ui.process(event);
+    if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED || event.type == SDL_EVENT_QUIT) {
+        if (!session.dirty()) {
+            closeApproved = true;
             return false;
         }
-        if (prompt != Prompt::None) {
-            if (e.type == SDL_EVENT_TEXT_INPUT) {
-                input += e.text.text;
-            }
-            if (e.type == SDL_EVENT_KEY_DOWN) {
-                if (e.key.key == SDLK_RETURN) {
-                    editStart = SDL_GetTicksNS();
-                    accept(window, camera, view);
-                } else if (e.key.key == SDLK_ESCAPE) {
-                    prompt = Prompt::None;
-                    SDL_StopTextInput(window);
-                } else if (e.key.key == SDLK_A && (e.key.mod & SDL_KMOD_CTRL)) {
-                    input.clear();
-                } else if (e.key.key == SDLK_BACKSPACE && !input.empty()) {
-                    // Remove a whole UTF-8 code point from the filename.
-                    size_t i = input.size() - 1;
-                    while (i > 0 && (static_cast<unsigned char>(input[i]) & 0xc0) == 0x80) {
-                        --i;
-                    }
-                    input.erase(i);
-                }
-            }
-            return true;
-        }
-        // An auto-repeating Escape must not count as a second request to discard unsaved work.
-        if (e.type == SDL_EVENT_KEY_DOWN && e.key.repeat && e.key.key == SDLK_ESCAPE) {
-            return true;
-        }
-        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
-            auto key = e.key.key;
-            if ((e.key.mod & SDL_KMOD_CTRL) && key == SDLK_S) {
-                key = SDLK_F2;
-            }
-            if ((e.key.mod & SDL_KMOD_CTRL) && (e.key.mod & SDL_KMOD_SHIFT) && key == SDLK_Z) {
-                key = SDLK_Y;
-            }
-            if (key == SDLK_ESCAPE && draft.empty() && !help && !dragging) {
-                return !confirm("Close");
-            }
-            if (key == SDLK_RETURN || key == SDLK_HOME || key == SDLK_DELETE || key == SDLK_ESCAPE ||
-                key == SDLK_TAB ||
-                std::any_of(buttons.begin(), buttons.end(), [&](const auto& b) { return b.key == key; })) {
-                editStart = SDL_GetTicksNS();
-                action(key, window, camera, view);
-                return true;
-            }
-        }
-        if (e.type == SDL_EVENT_MOUSE_MOTION) {
-            pointer = camera.unproject(view.toPixels(e.motion.x, e.motion.y), view);
-            return false;
-        }
-        if ((e.type != SDL_EVENT_MOUSE_BUTTON_DOWN && e.type != SDL_EVENT_MOUSE_BUTTON_UP) ||
-            e.button.button != SDL_BUTTON_LEFT) {
-            return false;
-        }
-        const auto pixel = view.toPixels(e.button.x, e.button.y);
-        pointer = camera.unproject(pixel, view);
-        editStart = SDL_GetTicksNS();
-        if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-            int hit = buttonAt(pixel, view, scale);
-            if (hit >= 0) {
-                action(buttons[hit].key, window, camera, view);
-                return true;
-            }
-            if (pixel.y < toolbarHeight(view, scale) * scale || pixel.y >= view.pixelHeight - 42 * scale) {
-                return true;
-            }
-            confirmation.clear();
-            help = false;
-            switch (tool) {
-            case Tool::Select:
-                cancelGesture();
-                selectAt(pointer, 9 * scale / camera.pixelsPerMeter(view));
-                break;
-            case Tool::Surface:
-                if (draft.empty() || pointer.x - draft.back().x >= riot::minimumPointSpacingM) {
-                    draft.push_back(pointer);
-                } else {
-                    message = "Place the next vertex to the right";
-                }
-                break;
-            case Tool::Anchor:
-                session.addAnchor(pointer);
-                editName = "anchor";
-                message = "Explicit bearing added";
-                break;
-            case Tool::Reserve:
-                origin = pointer;
-                dragging = true;
-                break;
-            }
-        } else if (dragging) {
-            dragging = false;
-            if (tool == Tool::Select && distance(origin, pointer) > 1e-9) {
-                session.reshape(selected, preview());
-                editName = "reshape";
-                message = "Surface reshaped";
-            }
-            if (tool == Tool::Reserve) {
-                session.reserve({std::min(origin.x, pointer.x), std::max(origin.x, pointer.x),
-                                 std::min(origin.y, pointer.y), std::max(origin.y, pointer.y)});
-                editName = "reserve";
-                message = "Space protected";
-            }
-            cancelGesture();
-        }
-        return true;
-    } catch (const std::exception& error) {
-        message = error.what();
-        return true;
+        confirmation = "Close";
+        showConfirmation = true;
     }
+    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        cancelGesture();
+    }
+    return true;
 }
 void LevelEditor::presented(double frameMs, bool trace) {
     if (editName) {
@@ -466,20 +360,25 @@ void LevelEditor::presented(double frameMs, bool trace) {
                 editName, s.generated, s.reused, session.documentMs(), s.dependencyMs, s.generationMs,
                 s.unionMs, frameMs, double(SDL_GetTicksNS() - editStart) / 1e6, !renderStats.pending);
     }
-    if (trace && (editName || dragging || renderStats.mapUploads)) {
+    if (trace && repainted && (editName || dragging || renderStats.mapUploads)) {
         SDL_Log("material=%s mask_ms=%.4f uv_ms=%.4f decode_ms=%.4f upload_ms=%.4f submit_ms=%.4f "
                 "display_ms=%.4f builds=%zu reuse=%zu visible=%zu draws=%zu texture_uploads=%zu",
                 editName ? editName : (dragging ? "drag" : "maps"), renderStats.maskMs, renderStats.uvMs,
                 renderStats.decodeMs, renderStats.uploadMs, renderStats.frameMs, frameMs, renderStats.builds,
                 renderStats.reused, renderStats.visible, renderStats.draws, renderStats.mapUploads);
     }
+    if (trace) {
+        SDL_Log("workspace scene_repaint=%d scene_ms=%.4f ui_ms=%.4f revision=%llu", repainted, sceneMs, uiMs,
+                static_cast<unsigned long long>(session.currentRevision()));
+    }
     editName = nullptr;
 }
-void LevelEditor::draw(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view,
-                       float scale, riot::PixelPoint cursor) {
+void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view,
+                             float scale) {
     auto* renderer = graphics.drawTarget();
     color(renderer, {18, 27, 33, 255});
     checkSdl(SDL_RenderClear(renderer), "Clear canvas");
+    rejectionLabels.clear();
     auto line = [&](WorldPoint a, WorldPoint b) {
         const auto p = camera.project(a, view), q = camera.project(b, view);
         checkSdl(SDL_RenderLine(renderer, p.x, p.y, q.x, q.y), "Draw metric line");
@@ -531,22 +430,21 @@ void LevelEditor::draw(Graphics& graphics, const riot::Camera& camera, const rio
         renderStats = painter->draw({}, camera, view, appearance);
         painter = nullptr;
     }
-    size_t built = 0;
-    std::string decision = "Select a surface to inspect its support decision.";
-    std::string bearings;
     for (const auto& [id, assembly] : session.islands().assemblies()) {
         const auto& world = *assembly.world;
         color(renderer, {110, 140, 142, 255});
         if (!painter) {
             fillSilhouette(renderer, world.contours, camera, view);
         }
-        if (overlays && why) {
+        if (overlays && why &&
+            std::any_of(world.decisions.begin(), world.decisions.end(),
+                        [&](const auto& decision) { return decision.pathId == selected; })) {
             color(renderer, {150, 174, 182, 255});
             for (const auto& edge : world.graph.edges) {
                 pathLine(edge.points);
             }
         }
-        built += world.built.size();
+
         for (size_t i = 0; i < world.decisions.size(); ++i) {
             const auto& d = world.decisions[i];
             const auto& path = world.gameplay[i];
@@ -557,18 +455,8 @@ void LevelEditor::draw(Graphics& graphics, const riot::Camera& camera, const rio
             }
             if (!d.rejection.empty()) {
                 auto at = camera.project(path.points.front(), view);
-                label(renderer, at.x, at.y + 7, reasonText(d.rejection));
-            }
-            if (d.pathId == selected) {
-                decision =
-                    riot::idText(d.pathId) + "  |  " +
-                    (d.rejection.empty() ? "Built with " + std::to_string(d.contacts) + " deck bearings"
-                                         : std::string(reasonText(d.rejection)) + " [" + d.rejection + "]");
-                for (const auto& anchor : d.anchors) {
-                    if (!bearings.empty()) {
-                        bearings += ", ";
-                    }
-                    bearings += riot::idText(anchor);
+                if (at.x >= 0 && at.x < view.pixelWidth && at.y >= 0 && at.y < view.pixelHeight) {
+                    rejectionLabels.emplace_back(at, reasonText(d.rejection));
                 }
             }
         }
@@ -576,7 +464,14 @@ void LevelEditor::draw(Graphics& graphics, const riot::Camera& camera, const rio
     if (overlays) {
         color(renderer, {232, 191, 102, 255});
         for (const auto& a : doc.authored.anchors) {
-            mark(a.position);
+            const bool current = a.id == selected;
+            color(renderer, current ? SDL_Color{255, 226, 159, 255} : SDL_Color{232, 191, 102, 255});
+            auto position = a.position;
+            if (current && dragging) {
+                position.x += pointer.x - origin.x;
+                position.y += pointer.y - origin.y;
+            }
+            mark(position);
         }
         for (const auto& a : doc.moduleMounts()) {
             mark(a.position);
@@ -586,7 +481,11 @@ void LevelEditor::draw(Graphics& graphics, const riot::Camera& camera, const rio
         }
         color(renderer, {194, 138, 219, 255});
         for (const auto& r : doc.authored.reservations) {
-            rect({r.bounds.left, r.bounds.top}, {r.bounds.right, r.bounds.bottom});
+            const bool current = r.id == selected;
+            const auto dx = current && dragging ? pointer.x - origin.x : 0,
+                       dy = current && dragging ? pointer.y - origin.y : 0;
+            color(renderer, current ? SDL_Color{255, 226, 159, 255} : SDL_Color{194, 138, 219, 255});
+            rect({r.bounds.left + dx, r.bounds.top + dy}, {r.bounds.right + dx, r.bounds.bottom + dy});
         }
     }
     if (tool == Tool::Reserve && dragging) {
@@ -612,93 +511,5 @@ void LevelEditor::draw(Graphics& graphics, const riot::Camera& camera, const rio
             mark(q);
         }
     }
-    checkSdl(SDL_SetRenderScale(renderer, scale, scale), "Scale editor interface");
-    const float width = view.pixelWidth / scale, height = view.pixelHeight / scale;
-    const int header = toolbarHeight(view, scale), cols = columns(view, scale);
-    auto panel = [&](float x, float y, float w, float h) {
-        SDL_FRect box{x, y, w, h};
-        color(renderer, {30, 45, 51, 255});
-        checkSdl(SDL_RenderFillRect(renderer, &box), "Draw interface panel");
-        color(renderer, {224, 234, 229, 255});
-    };
-    panel(0, 0, width, header);
-    for (size_t i = 0; i < buttons.size(); ++i) {
-        color(renderer, i == size_t(tool) || (buttons[i].key == SDLK_W && why)
-                            ? SDL_Color{146, 246, 184, 255}
-                            : SDL_Color{222, 228, 224, 255});
-        label(renderer, 6 + int(i) % cols * buttonWidth, 9 + int(i) / cols * rowHeight, buttons[i].label);
-    }
-    panel(0, height - 42, width, 42);
-    std::ostringstream gridLabel;
-    gridLabel << grid;
-    const auto summary =
-        std::string(session.dirty() ? "* " : "") + (file.empty() ? "Untitled" : file.filename().string()) +
-        "  |  Seed " + std::to_string(doc.authored.seed) + "  |  Built " + std::to_string(built) + "/" +
-        std::to_string(doc.authored.paths.size()) + "  |  Grid " + gridLabel.str() + " m  |  " +
-        (painter ? (renderStats.pending ? std::string("Loading materials")
-                                        : std::string(riot::paint::viewName(appearance.view))) +
-                       " / " + lightNames[lightIndex]
-                 : (doc.versions.assets == "slikarski-c-1" ? "Software silhouette"
-                                                           : "Silhouette / unsupported material version"));
-    label(renderer, 8, height - 34, summary.c_str());
-    int hover = buttonAt(cursor, view, scale);
-    auto textRows = [&](std::string text) {
-        std::vector<std::string> rows;
-        const size_t count = std::max(1, int((width - 24) / 8));
-        while (text.size() > count) {
-            auto split = text.rfind(' ', count);
-            if (split == std::string::npos || !split) {
-                split = count;
-            }
-            rows.push_back(text.substr(0, split));
-            text.erase(0, split + (text[split] == ' '));
-        }
-        rows.push_back(std::move(text));
-        return rows;
-    };
-    const auto footer = hover >= 0 ? buttons[hover].tip : message;
-    if (hover >= 0 && textRows(footer).size() > 1) {
-        const auto rows = textRows(footer);
-        panel(0, height - 42 - rows.size() * 13, width, rows.size() * 13);
-        for (size_t i = 0; i < rows.size(); ++i) {
-            label(renderer, 8, height - 40 - (rows.size() - i) * 13, rows[i].c_str());
-        }
-    }
-    label(renderer, 8, height - 17, footer.c_str());
-    std::vector<std::string> rows;
-    auto add = [&](const std::string& text) {
-        auto wrapped = textRows(text);
-        rows.insert(rows.end(), wrapped.begin(), wrapped.end());
-    };
-    if (prompt != Prompt::None) {
-        add(prompt == Prompt::Open   ? "Open level (UTF-8 path)"
-            : prompt == Prompt::Save ? "Save level as (UTF-8 path)"
-                                     : "Procedural seed (0 to 4294967295)");
-        add(input + "_");
-        add("Enter accepts. Escape cancels. Ctrl+A clears the field.");
-        add(message);
-    } else if (help) {
-        for (const auto& b : buttons) {
-            add(std::string(b.label) + "  " + b.tip);
-        }
-        add("Middle drag or arrows pan. Wheel zooms at the pointer. Home fits the document.");
-    } else if (why) {
-        add(decision);
-        if (!bearings.empty()) {
-            add("Mounts: " + bearings);
-        }
-        if (!doc.retainedFields().empty()) {
-            const size_t i = fieldPage % doc.retainedFields().size();
-            add("Preserved field " + std::to_string(i + 1) + "/" +
-                std::to_string(doc.retainedFields().size()) + " (Tab): " + doc.retainedFields()[i]);
-        }
-    }
-    if (!rows.empty()) {
-        panel(0, header, width, rows.size() * 13 + 12);
-        for (size_t i = 0; i < rows.size(); ++i) {
-            label(renderer, 8, header + 6 + i * 13, rows[i].c_str());
-        }
-    }
-    checkSdl(SDL_SetRenderScale(renderer, 1, 1), "Restore drawable coordinates");
 }
 } // namespace foundry

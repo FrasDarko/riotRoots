@@ -157,10 +157,13 @@ struct PainterlyRenderer::Impl {
         stats.decodeMs += loaded.timing.decodeMs;
         stats.uploadMs += loaded.timing.uploadMs;
     }
+    bool hasReadyMaps() const {
+        return loading.valid() && loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    }
     void requestMaps(Slots needed, RenderStats& stats) {
         // The worker handles only immutable catalog entries. It cannot publish a superseded level.
         // SDL command buffers are acquired and submitted by the same worker. The compositor stays on main.
-        if (loading.valid() && loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        if (hasReadyMaps()) {
             publish(loading.get(), stats);
         }
         auto missing = needed & ~available;
@@ -367,6 +370,9 @@ PainterlyRenderer::PainterlyRenderer(SDL_GPUDevice* device, SDL_Renderer* render
                                      DrawLayout layout)
     : impl(std::make_unique<Impl>(device, renderer, assets, backgroundLoading, layout)) {}
 PainterlyRenderer::~PainterlyRenderer() = default;
+bool PainterlyRenderer::hasReadyMaps() const {
+    return impl->hasReadyMaps();
+}
 RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camera& camera,
                                     const Viewport& viewport, const Appearance& look, bool synchronize) {
     RenderStats stats;

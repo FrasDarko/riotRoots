@@ -19,7 +19,9 @@ public:
     void reserve(riot::organic::Bounds bounds);
     /// @brief Commit one gesture with the resulting vertices of an existing surface.
     void reshape(const riot::organic::Id& id, riot::organic::Ring points);
-    /// @brief Delete an authored surface and its interpreted settings.
+    /// @brief Translate an authored mount or reserved area by a finite world-metre displacement.
+    void translate(const riot::organic::Id& id, riot::WorldPoint delta);
+    /// @brief Delete an authored path, mount or reservation and its interpreted settings.
     void erase(const riot::organic::Id& id);
     /// @brief Change the global generation seed.
     void setSeed(std::uint32_t seed);
@@ -27,6 +29,14 @@ public:
     bool undo();
     /// @return True when the next undone revision was reapplied.
     bool redo();
+    /// @return Whether history contains an earlier authored state.
+    bool canUndo() const {
+        return !past.empty();
+    }
+    /// @return Whether history contains a discarded state that can be restored.
+    bool canRedo() const {
+        return !future.empty();
+    }
     /// @brief Mark the current revision as successfully saved.
     void markSaved() {
         savedRevision = revision;

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(riot_roots VERSION 0.5.0 LANGUAGES CXX)
+project(riot_roots VERSION 0.6.0 LANGUAGES CXX)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 function(riot_warnings target)
@@ -52,10 +52,25 @@ target_link_libraries(riot_render PUBLIC riot_core SDL3::SDL3 PRIVATE nlohmann_j
 riot_warnings(riot_render)
 add_dependencies(riot_render painter_assets)
 
+set(RIOT_IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.local/imgui-1.91.9b" CACHE PATH "Pinned Dear ImGui v1.91.9b source directory")
+if(NOT EXISTS "${RIOT_IMGUI_DIR}/imgui.cpp")
+    message(FATAL_ERROR "Provide Dear ImGui v1.91.9b using tools/bootstrap-imgui.sh or RIOT_IMGUI_DIR")
+endif()
+add_library(foundry_imgui STATIC
+    "${RIOT_IMGUI_DIR}/imgui.cpp" "${RIOT_IMGUI_DIR}/imgui_widgets.cpp"
+    "${RIOT_IMGUI_DIR}/imgui_tables.cpp" "${RIOT_IMGUI_DIR}/imgui_draw.cpp"
+    "${RIOT_IMGUI_DIR}/backends/imgui_impl_sdl3.cpp" "${RIOT_IMGUI_DIR}/backends/imgui_impl_sdlrenderer3.cpp"
+    "${RIOT_IMGUI_DIR}/misc/cpp/imgui_stdlib.cpp")
+target_include_directories(foundry_imgui SYSTEM PUBLIC "${RIOT_IMGUI_DIR}")
+target_link_libraries(foundry_imgui PRIVATE SDL3::SDL3)
+file(MAKE_DIRECTORY "${asset_dir}/licenses")
+configure_file("${RIOT_IMGUI_DIR}/LICENSE.txt" "${asset_dir}/licenses/Dear-ImGui-MIT.txt" COPYONLY)
+configure_file(assets/licenses/Roboto-Apache-2.0.txt "${asset_dir}/licenses/Roboto-Apache-2.0.txt" COPYONLY)
+configure_file("${RIOT_IMGUI_DIR}/misc/fonts/Roboto-Medium.ttf" "${asset_dir}/Roboto-Medium.ttf" COPYONLY)
 add_executable(foundry apps/foundry.cpp apps/foundry/graphics.cpp apps/foundry/scene.cpp
     apps/foundry/lab.cpp apps/foundry/labCases.cpp apps/foundry/organicView.cpp
-    apps/foundry/editSession.cpp apps/foundry/levelEditor.cpp)
-target_link_libraries(foundry PRIVATE riot_render)
+    apps/foundry/editSession.cpp apps/foundry/levelEditor.cpp apps/foundry/editorUi.cpp apps/foundry/workspace.cpp)
+target_link_libraries(foundry PRIVATE riot_render foundry_imgui)
 add_dependencies(foundry foundry_assets)
 riot_warnings(foundry)
 add_executable(riot-roots apps/riotRoots.cpp)
@@ -87,8 +102,8 @@ endif()
 if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR))
     add_test(NAME foundry.version COMMAND foundry --version)
     add_test(NAME riot-roots.startup COMMAND riot-roots)
-    set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${PROJECT_VERSION} [(]N3B[)]")
-    set_tests_properties(riot-roots.startup PROPERTIES PASS_REGULAR_EXPRESSION "^riot-roots ${PROJECT_VERSION} [(]N3B[)]")
+    set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${PROJECT_VERSION} [(]N4[)]")
+    set_tests_properties(riot-roots.startup PROPERTIES PASS_REGULAR_EXPRESSION "^riot-roots ${PROJECT_VERSION} [(]N4[)]")
     add_executable(painter_tests tests/painterTests.cpp)
     target_link_libraries(painter_tests PRIVATE riot_render)
     riot_warnings(painter_tests)

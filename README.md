@@ -16,9 +16,11 @@ cmake --build --preset linux --target check-format
 
 ### Edit a level
 
-Press **P** and click two or more vertices from left to right. Press **Enter** to finish. Red surfaces carry a diagnostic until the generator can find valid support. Press **A** and click a mounting point below the deck. Press **V** and drag the line to move it, or drag a marked vertex to change its slope. **Delete** removes the selected surface. **R** reserves a rectangle by dragging its opposite corners. **W** explains a selected surface using the actual support decision.
+Choose **Surface**, click two or more vertices from left to right and choose **Finish** or press Enter. Vary their height for a slope. Select **Mount** to place a physical bearing beneath the deck. Unsupported surfaces display the actual construction failure. Use **Select** to drag a vertex, a surface, a mount or the edge of a reservation. Use **Reserve** to drag a protected rectangle. The Selection inspector shows metric properties, stable identities and the **Why?** decision for a selected gameplay surface. **Remove**, **Undo** and **Redo** operate on authored elements.
 
-**S** enters a numeric seed. **Z / Y** undo and redo committed edits. **N / O / F2** create, open and save. Use **Shift+F2** for Save As. Open and Save As accept UTF-8 paths. **F1** lists controls and tool instructions. Middle-drag or arrow keys pan, the wheel zooms at the pointer and **Home** fits the authored extent. Escape cancels a gesture or closes the editor. Repeat a close, open or new request to discard unsaved changes.
+The **File** menu offers New, Open, Save and Save As. The title and status bar show the filename, modification state and save feedback. Open and Save As take a path. Opening, creating or closing a document with unsaved changes asks whether to discard them. Use **Change** in the inspector to set the unsigned procedural seed. The **Display** tab controls materials, lighting and guides. Hover a control or focus it with Tab for help. The **Help** button opens tool and navigation instructions.
+
+Keyboard shortcuts include V/P/A/R for the four tools, W for Why?, Ctrl+S to save, Ctrl+O to open, Shift+F2 for Save As, Ctrl+Z and Ctrl+Shift+Z for history, and F1 for help. Use middle-drag or the arrow keys over the canvas to pan, the wheel to zoom about the pointer, and **Fit** or Home to frame authored elements. Escape cancels a draft or dialog.
 
 ```sh
 ./build/linux-debug/foundry --open docs/examples/gantry-yard.foundry.json
@@ -50,7 +52,7 @@ On an Ubuntu 22.04 x86_64 desktop with GCC/G++ 11, CMake/CTest 3.22+, Git, curl,
 ./tools/bootstrap-linux.sh
 ```
 
-The bootstrap also provisions the MIT-licensed nlohmann/json 3.10.5 headers and CMake package used for level files. It downloads the exact package versions in the lock file, verifies the upstream SDL archive SHA-256 and builds SDL into the checkout's ignored `.local/sdl`. It extracts tools and X11 SDK headers under `.local/tools` without installing system packages. Re-run when preparing another checkout. Network access is for provisioning only. Ordinary configure/build/test operations use local files. Keep the SDK when clearing `build/` or restarting. If a mirror retires a locked package, use a mirror or archive serving that version, or review and update the lock. [Package lock](tools/jammy-packages.lock) · [Dependency versions and licenses](docs/N1-VERIFICATION.md)
+The bootstrap verifies the pinned Dear ImGui v1.91.9b archive and provisions its SDL3 platform and renderer backends. To reuse a local source distribution set `-DRIOT_IMGUI_DIR=/absolute/path/to/imgui-1.91.9b`. Foundry stages Roboto Medium and the ImGui MIT and font Apache 2.0 licenses beside its executable. The bootstrap also provisions the MIT-licensed nlohmann/json 3.10.5 headers and CMake package used for level files. It downloads the exact package versions in the lock file, verifies the upstream SDL archive SHA-256 and builds SDL into the checkout's ignored `.local/sdl`. It extracts tools and X11 SDK headers under `.local/tools` without installing system packages. Re-run when preparing another checkout. Network access is for provisioning only. Ordinary configure/build/test operations use local files. Keep the SDK when clearing `build/` or restarting. If a mirror retires a locked package, use a mirror or archive serving that version, or review and update the lock. [Package lock](tools/jammy-packages.lock) · [Dependency versions and licenses](docs/N1-VERIFICATION.md)
 
 An existing equivalent SDK can serve multiple checkouts. Put Ninja, glslangValidator and clang-format-13 on PATH, make their own runtime libraries visible, and configure with `cmake --preset linux -DCMAKE_PREFIX_PATH=/absolute/path/to/sdl`. System installations with SDL 3.4.2 and nlohmann_json 3.10.5 CMake package metadata also work through normal CMake discovery. The SDL video build needs X11 or another desktop backend, and GPU support for the hardware experiment. On this machine SDL uses X11 under the Wayland desktop.
 
@@ -70,6 +72,7 @@ Use Node 24 and the adjacent locked reference repository for the last two develo
 ## Development documents
 
 - [Contributor rules](AGENTS.md), [coding standards](docs/CODING-STANDARDS.md) and [retrospective review](docs/CODE-QUALITY-REVIEW.md)
+- [N4 production measurements, screenshots and native editing recording](docs/N4-VERIFICATION.md)
 - [N3C hardware backend comparison, reproducible stress tests and recommendation](docs/N3C-VERIFICATION.md)
 - [N3A editing workflow, verification and recording](docs/N3A-VERIFICATION.md)
 - [N2 tests, visual comparisons, performance and limitations](docs/N2-VERIFICATION.md)

@@ -1,61 +1,83 @@
 /// @file
-/// @brief Window-thread controller and interaction state for the procedural document editor.
+/// @brief Native Foundry workspace for metric authoring, contextual inspection and cached scene composition.
 #pragma once
 #include "editSession.hpp"
+#include "editorUi.hpp"
 #include "organicView.hpp"
 namespace foundry {
-/// @brief Routes gestures into authored transactions. Draft geometry remains in the UI until committed.
+/// @brief Coordinates one window's authored session, transient gestures and disposable canvas texture.
+/// @details The borrowed window and Graphics must outlive the editor. All calls use the video thread.
 class LevelEditor {
 public:
-    /// @brief Open a level before the first frame, or start from an empty document.
-    explicit LevelEditor(const char* filename);
-    /// @return True if the event was consumed. Unhandled navigation belongs to the shared camera.
-    bool event(const SDL_Event& event, riot::Camera& camera, const riot::Viewport& view, float scale,
-               SDL_Window* window);
-    /// @brief Render one snapshot using the disposable renderer cache.
-    void draw(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view, float scale,
-              riot::PixelPoint cursor);
-    /// @return True when the event loop should present the committed edit before processing more input.
-    bool pendingFrame() const {
-        return editName != nullptr;
+    /// @brief Open a validated level or begin an empty document using the current SDL compositor.
+    LevelEditor(const char* filename, SDL_Window* window, Graphics& graphics);
+    /// @brief Queue platform input. Return false only when the window close should proceed.
+    bool event(const SDL_Event& event);
+    /// @brief Compose the editor. Scene repaint is limited to changed camera, scene or gesture data.
+    void draw(Graphics& graphics, riot::Camera& camera, const riot::Viewport& windowView, float displayScale);
+    /// @return True after the user confirms a pending window close.
+    bool closing() const {
+        return closeApproved;
     }
     /// @return Whether a visible assembly still awaits its first fully textured frame.
     bool loadingMaterials() const {
         return renderStats.pending;
     }
-    /// @brief Record edit-to-presentation latency from monotonic SDL ticks. frameMs includes submission.
+    /// @brief Record edit-to-presentation latency from monotonic SDL ticks.
     void presented(double frameMs, bool trace);
-    /// @brief Fit authored extents with margins for tools. Empty documents use a 64 m wide canvas at 16:10.
-    void fit(riot::Camera& camera, const riot::Viewport& view) const;
 
 private:
     enum class Tool { Select, Surface, Anchor, Reserve };
+    enum class Kind { None, Surface, Anchor, Reservation };
     enum class Prompt { None, Open, Save, Seed };
+    EditorUi ui;
     EditSession session;
     Tool tool = Tool::Select;
+    Kind kind = Kind::None;
     Prompt prompt = Prompt::None;
     std::filesystem::path file;
     riot::organic::Id selected;
     riot::organic::Ring draft;
     riot::WorldPoint origin{}, pointer{};
     std::optional<size_t> vertex;
-    bool dragging{}, why{}, help{};
-    std::string message = "Choose Surface and click vertices from left to right.", input, confirmation;
+    bool dragging{}, why{}, help{}, inspector = true, dirtyCanvas = true, needsFit = true, closeApproved{};
+    bool showPrompt{}, showConfirmation{}, panning{}, focusSelection{};
+    std::optional<std::uint64_t> paintedRevision;
+    std::string message = "Ready", input, confirmation;
     const char* editName = nullptr;
     Uint64 editStart{};
-    size_t fieldPage{}, lightIndex{};
-    bool overlays = true;
+    static constexpr std::array<std::array<float, 3>, 3> lightDirections{
+        {{-.65f, -.61f, .55f}, {.65f, -.61f, .55f}, {-.93f, .17f, .32f}}};
+    size_t lightIndex{};
+    bool overlays = true, materialAvailable{};
     riot::paint::Appearance appearance;
     riot::paint::RenderStats renderStats;
     std::optional<std::uint64_t> sceneRevision;
     std::vector<riot::paint::Instance> scene;
+    /// Visible rejection messages borrow static English strings and track the cached camera in drawable
+    /// pixels.
+    std::vector<std::pair<riot::PixelPoint, const char*>> rejectionLabels;
     Uint64 deferredStart{};
     const char* deferredEdit = nullptr;
+    SdlOwner<SDL_Texture, SDL_DestroyTexture> canvas;
+    riot::Viewport canvasView{1, 1, 1, 1};
+    riot::Camera lastCamera{};
+    float lastScale{};
+    double uiMs{}, sceneMs{};
+    bool repainted{};
     void cancelGesture();
     void selectAt(riot::WorldPoint point, double tolerance);
     riot::organic::Ring preview() const;
-    void action(SDL_Keycode key, SDL_Window* window, riot::Camera& camera, const riot::Viewport& view);
-    void accept(SDL_Window* window, riot::Camera& camera, const riot::Viewport& view);
-    bool confirm(std::string action);
+    void action(SDL_Keycode key, riot::Camera& camera, bool saveAs = false);
+    void accept(riot::Camera& camera);
+    bool confirm(std::string requested);
+    void fit(riot::Camera& camera, const riot::Viewport& view) const;
+    void paintCanvas(Graphics& graphics, const riot::Camera& camera, float scale);
+    void drawCanvas(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view, float scale);
+    void workspace(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, float scale);
+    void canvasInput(riot::Camera& camera, riot::PixelPoint cursor, float scale, bool hovered);
+    void inspect(riot::Camera& camera);
+    void dialogs(riot::Camera& camera);
+    void shortcuts(riot::Camera& camera, bool canvasHovered);
 };
 } // namespace foundry

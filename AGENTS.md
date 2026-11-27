@@ -31,6 +31,10 @@ Follow the [permanent coding standards](docs/CODING-STANDARDS.md) across all fir
 
 Before closing each phase, review architecture, encapsulation, ownership, naming, indentation, Doxygen, implementation commentary, readability, complexity and functional evidence. Update comments alongside code and record deferred defects. Use a separate English commit for substantial retrospective improvements.
 
+## Production graphics and editor UI
+
+SDL3 GPU is the shared production graphics foundation. Linux Vulkan is the verified backend. Keep OpenGL confined to the development benchmark. Foundry uses the pinned Dear ImGui SDL3 and SDL_Renderer3 backends with the shared scene compositor. Preserve UI-only canvas reuse, keyboard-accessible help and per-option descriptions. Verify changes to draw ordering or culling with source-order pixel comparisons on the same device.
+
 ## Permanent performance requirements
 
 - Treat performance, responsiveness, scalability and resource use as design constraints in each phase. Preserve correctness, approved geometry and visual quality, and readable implementation. Investigate regressions with representative data and correct repeated work at its source.

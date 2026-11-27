@@ -52,6 +52,9 @@ public:
     ~PainterlyRenderer();
     PainterlyRenderer(const PainterlyRenderer&) = delete;
     PainterlyRenderer& operator=(const PainterlyRenderer&) = delete;
+    /// @return Whether the next draw can publish a completed background material batch.
+    /// @note Nonblocking, graphics thread only. A cached silhouette can stay on screen while this is false.
+    bool hasReadyMaps() const;
     /// @brief Queue a transparent rear-to-front color pass followed by composition on the SDL renderer.
     /// @param scene Immutable structures in stable order within each plane. Omitted structures retire.
     /// @param camera Metric centre and positive zoom of the preview.

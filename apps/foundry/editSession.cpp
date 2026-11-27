@@ -65,8 +65,37 @@ void EditSession::reserve(riot::organic::Bounds bounds) {
 void EditSession::reshape(const riot::organic::Id& id, riot::organic::Ring points) {
     edit([&](auto& doc) { findSurface(doc, id)->points = std::move(points); });
 }
+void EditSession::translate(const riot::organic::Id& id, riot::WorldPoint delta) {
+    edit([&](auto& doc) {
+        for (auto& mount : doc.authored.anchors) {
+            if (mount.id == id) {
+                mount.position.x += delta.x;
+                mount.position.y += delta.y;
+                return;
+            }
+        }
+        for (auto& space : doc.authored.reservations) {
+            if (space.id == id) {
+                space.bounds.left += delta.x;
+                space.bounds.right += delta.x;
+                space.bounds.top += delta.y;
+                space.bounds.bottom += delta.y;
+                return;
+            }
+        }
+        throw std::invalid_argument("Select an authored mount or reservation");
+    });
+}
 void EditSession::erase(const riot::organic::Id& id) {
     edit([&](auto& doc) {
+        const auto matches = [&](const auto& item) { return item.id == id; };
+        if (std::erase_if(doc.authored.anchors, matches)) {
+            return;
+        }
+        if (std::erase_if(doc.authored.reservations, matches)) {
+            doc.reservationLayers.erase(id);
+            return;
+        }
         doc.authored.paths.erase(findSurface(doc, id));
         doc.settings.erase(id);
     });
