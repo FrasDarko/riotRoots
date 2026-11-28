@@ -283,6 +283,72 @@
         "roughness": "glass-transmission.roughness.png",
         "transmission": "glass-transmission.transmission.png"
       }
+    },
+    {
+      "id": "hall-wall",
+      "sizeM": [
+        1.12,
+        1.6
+      ],
+      "pivot": [
+        0,
+        0
+      ],
+      "repeat": "both",
+      "capM": 0,
+      "boltsUV": [],
+      "masterPx": [
+        700,
+        1000
+      ],
+      "reliefM": 0,
+      "maps": {
+        "albedo": "M07-hall-wall-700.albedo.png"
+      }
+    },
+    {
+      "id": "hall-reveal",
+      "sizeM": [
+        0.8,
+        0.4
+      ],
+      "pivot": [
+        0,
+        0
+      ],
+      "repeat": "both",
+      "capM": 0,
+      "boltsUV": [],
+      "masterPx": [
+        1024,
+        512
+      ],
+      "reliefM": 0,
+      "maps": {
+        "albedo": "M08-hall-reveal-1024.albedo.png"
+      }
+    },
+    {
+      "id": "hall-plinth",
+      "sizeM": [
+        3.08,
+        0.96
+      ],
+      "pivot": [
+        0,
+        0
+      ],
+      "repeat": "both",
+      "capM": 0,
+      "boltsUV": [],
+      "masterPx": [
+        1540,
+        480
+      ],
+      "reliefM": 0,
+      "maps": {
+        "albedo": "M10-hall-plinth-1540.albedo.png"
+      }
     }
   ]
 }

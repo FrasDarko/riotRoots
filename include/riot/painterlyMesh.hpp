@@ -1,7 +1,7 @@
 /// @file
 /// @brief Disposable metric draw data for the registered C material set. No SDL or editor dependency.
 #pragma once
-#include "riot/organic.hpp"
+#include "riot/architecture.hpp"
 #include <array>
 #include <filesystem>
 #include <map>
@@ -9,7 +9,7 @@
 namespace riot::paint {
 /// @brief Material slots in draw order. Glass and window springs have registered assets for later
 /// architecture.
-enum class Material { Steel, Brass, Deck, Band, Foot, Saddle, Rivet, Spring, Glass, Count };
+enum class Material { Steel, Brass, Deck, Band, Foot, Saddle, Rivet, Spring, Glass, Wall, Reveal, Plinth, Count };
 /// @brief Both/Along tile the source in metres. EndsFixed preserves caps and repeats the centre; None clamps.
 enum class Repeat { Both, Along, EndsFixed, None };
 /// @brief Pivot and bolt coordinates are fractions of the original image, with positive V down.
@@ -60,4 +60,8 @@ organic::Bounds contourBounds(std::span<const organic::Ring> contours);
 /// @return An owned, camera-independent mesh. An unbuilt structure returns an empty mesh.
 Mesh prepareMesh(const organic::Structure& world, const Catalog& catalog,
                  std::optional<organic::Bounds> measured = std::nullopt);
+/// @brief Prepare a supported secondary envelope in projected world metres, including true through openings.
+/// @param building Immutable functional assembly. Its geometry, attachment evidence and IDs remain owned by the caller.
+/// @return Disposable, camera-independent triangles and registered material ranges.
+Mesh prepareFacade(const architecture::Building& building,const Catalog& catalog);
 } // namespace riot::paint

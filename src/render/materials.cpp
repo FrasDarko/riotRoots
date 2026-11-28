@@ -15,7 +15,7 @@ Catalog loadCatalog(const std::filesystem::path& file) {
     const auto& rows = root.at("materials");
     constexpr std::array names{"cast-steel", "brass-lip",     "deck-nose",
                                "shaft-band", "foot-plate",    "fork-saddle",
-                               "rivet-head", "window-spring", "glass-transmission"};
+                               "rivet-head", "window-spring", "glass-transmission","hall-wall","hall-reveal","hall-plinth"};
     const std::map<std::string, Repeat> repeats{{"both", Repeat::Both},
                                                 {"along", Repeat::Along},
                                                 {"ends-fixed", Repeat::EndsFixed},

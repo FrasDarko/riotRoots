@@ -11,7 +11,8 @@ double since(Uint64 start) {
     return double(SDL_GetTicksNS() - start) / 1e6;
 }
 struct Geometry {
-    std::shared_ptr<const organic::Structure> identity;
+    std::shared_ptr<const void> identity;
+    bool facade{};
     Mesh mesh;
     PaintPartition partition;
     Buffer buffer;
@@ -77,11 +78,12 @@ struct PainterlyRenderer::Impl {
     using Slots = std::bitset<size_t(Material::Count)>;
     Slots available;
     std::array<std::optional<SurfaceMaps>, size_t(Material::Count)> materials;
-    std::map<const organic::Structure*, Geometry> cache;
+    std::map<const void*, Geometry> cache;
     struct Placement {
         const Geometry* geometry;
         WorldPoint offset;
         bool rear;
+        double scale;
     };
     std::vector<Placement> placements;
     Canvas canvas{nullptr, SDL_DestroyTexture};
@@ -196,27 +198,28 @@ struct PainterlyRenderer::Impl {
         // Keep bounds for current immutable identities. Invisible islands need neither UV generation,
         // material requests nor draw calls. Frame stamps avoid per-frame allocation of a membership set.
         for (const auto& object : scene) {
-            auto key = object.world.get();
-            if (!key || key->contours.empty()) {
+            const void* key = object.facade?static_cast<const void*>(object.facade.get()):object.world.get();
+            if (!key || (!object.facade && object.world->contours.empty())) {
                 continue;
             }
             auto [it, added] = cache.try_emplace(key);
             auto& g = it->second;
             if (added) {
-                g.identity = object.world;
-                g.bounds = contourBounds(key->contours);
+                g.facade=bool(object.facade);
+                g.identity = g.facade?std::shared_ptr<const void>(object.facade):object.world;
+                g.bounds = g.facade?object.facade->bounds:contourBounds(object.world->contours);
             }
             g.present = frameNumber;
             const auto& b = g.bounds;
-            if (b.right + object.offset.x < view.left || b.left + object.offset.x > view.right ||
-                b.bottom + object.offset.y < view.top || b.top + object.offset.y > view.bottom) {
+            if (b.right * object.scale + object.offset.x < view.left || b.left * object.scale + object.offset.x > view.right ||
+                b.bottom * object.scale + object.offset.y < view.top || b.top * object.scale + object.offset.y > view.bottom) {
                 continue;
             }
             g.lastVisible = frameNumber;
-            placements.push_back({&g, object.offset, object.rear});
+            placements.push_back({&g, object.offset, object.rear,object.scale});
             ++stats.visible;
             if (!g.buffer) {
-                auto mesh = prepareMesh(*key, catalog, g.bounds);
+                auto mesh = object.facade?prepareFacade(*object.facade,catalog):prepareMesh(*object.world, catalog, g.bounds);
                 stats.maskMs += mesh.maskMs;
                 stats.uvMs += mesh.uvMs;
                 if (layout == DrawLayout::Optimized) {
@@ -329,7 +332,7 @@ struct PainterlyRenderer::Impl {
         }
         if ((g.needed & ~available).any() || look.view == View::Silhouette) {
             SDL_BindGPUGraphicsPipeline(pass, solid.get());
-            draw(g.mesh.maskCount, 6);
+            if(g.facade){for(const auto& batch:surfaces){draw(batch.first,batch.count);}}else{draw(g.mesh.maskCount, 6);}
             SDL_EndGPURenderPass(pass);
             return;
         }
@@ -399,6 +402,7 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
                 auto localCamera = camera;
                 localCamera.center.x -= placement.offset.x;
                 localCamera.center.y -= placement.offset.y;
+                localCamera.center.x/=placement.scale;localCamera.center.y/=placement.scale;localCamera.zoom*=placement.scale;
                 impl->island(cmd, *placement.geometry, rear, first, localCamera, viewport, look, stats);
                 first = false;
             }

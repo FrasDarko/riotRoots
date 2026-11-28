@@ -29,7 +29,7 @@ void main() {
     vec2 uv = metres / sizeReliefPlane.xy;
     vec2 dx = dFdx(uv), dy = dFdy(uv);
     vec4 albedo = sampleMap(pigment, uv, dx, dy), detail = sampleMap(reliefMap, uv, dx, dy);
-    vec2 response = sampleMap(responseMap, uv, dx, dy).rg;
+    vec3 response = sampleMap(responseMap, uv, dx, dy).rgb;
     vec2 tangent = normalize(surface.xy), across = vec2(-tangent.y, tangent.x);
     vec3 local = detail.rgb * 2. - 1.;
     // Source normals encode +green up the image. Positive metric V points down/across the strip.
@@ -83,5 +83,5 @@ void main() {
     if (mode == 8) {
         color = vec3(metal);
     }
-    pixel = vec4(color, albedo.a * clamp(surface.w, 0., 1.));
+    pixel = vec4(color, albedo.a * (1. - response.b) * clamp(surface.w, 0., 1.));
 }

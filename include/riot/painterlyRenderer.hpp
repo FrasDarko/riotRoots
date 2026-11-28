@@ -12,7 +12,13 @@ struct Instance {
     std::shared_ptr<const organic::Structure> world;
     bool rear{};
     WorldPoint offset{}; ///< Render-only translation in metres, applied after local mesh preparation.
+    double scale=1; ///< Uniform render-only projection about the world origin before applying offset.
+    std::shared_ptr<const architecture::Building> facade{}; ///< Aliases an immutable plan for envelope paint.
 };
+/// @brief Append supported envelopes and their independently cached roof frames in back-to-front order.
+/// @param scene Owned destination. Append architecture before the primary castings.
+/// @param plan Immutable site result. Aliasing ownership keeps each building alive through GPU preparation.
+void appendArchitecture(std::vector<Instance>& scene,const std::shared_ptr<const architecture::Plan>& plan);
 /// @brief Explicit preview controls. Direction points from the surface to the light, with +Y down and +Z out.
 struct Appearance {
     View view = View::Lit;

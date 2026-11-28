@@ -27,6 +27,8 @@ for material in catalog["materials"]:
     for name in material["maps"].values():
         checked.add(name)
         folder = "assets/organika-m01-m06/cast-steel" if identity == "cast-steel" else "assets/profili-c/mape"
+        if identity in ("hall-wall", "hall-reveal", "hall-plinth"):
+            folder = "assets/organika-m07-m10"
         data = (assets / name).read_bytes()
         if data != original(f"{folder}/{name}"):
             raise ValueError(f"Changed source bytes for {name}")

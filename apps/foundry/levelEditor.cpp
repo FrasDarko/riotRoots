@@ -415,7 +415,8 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     if (painter && doc.versions.assets == "slikarski-c-1") {
         if (sceneRevision != session.currentRevision()) {
             scene.clear();
-            scene.reserve(session.islands().assemblies().size());
+            for(const auto& [key,site]:session.islands().architectureSites()){riot::paint::appendArchitecture(scene,site.plan);}
+            scene.reserve(scene.size()+session.islands().assemblies().size());
             for (const auto& [id, assembly] : session.islands().assemblies()) {
                 auto settings = doc.settings.find(id);
                 scene.push_back({assembly.world, settings != doc.settings.end() && settings->second.rear});

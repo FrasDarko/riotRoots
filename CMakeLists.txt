@@ -45,7 +45,7 @@ add_custom_command(OUTPUT "${asset_dir}/materials.stamp"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/materials" "${asset_dir}/materials"
     COMMAND "${CMAKE_COMMAND}" -E touch "${asset_dir}/materials.stamp" DEPENDS ${material_files} VERBATIM)
 add_custom_target(painter_assets DEPENDS ${painter_assets} "${asset_dir}/materials.stamp")
-add_library(riot_render STATIC src/render/materials.cpp src/render/painterlyMesh.cpp src/render/paintLayout.cpp
+add_library(riot_render STATIC src/render/materials.cpp src/render/facadeMesh.cpp src/render/painterlyMesh.cpp src/render/paintLayout.cpp
     src/render/gpuResources.cpp src/render/painterlyRenderer.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(riot_render PUBLIC riot_core SDL3::SDL3 PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
