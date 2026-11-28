@@ -121,7 +121,7 @@ struct PainterlyRenderer::Impl {
         // Industrial-only scenes pay no geological pipeline creation or texture upload costs.
         const auto vertex = loadShader(device, assets / "geology.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         const auto fragment =
-            loadShader(device, assets / "geology.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 1);
+            loadShader(device, assets / "geology.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 1);
         const auto flat = loadShader(device, assets / "parity.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
         auto painted = pipeline(device, vertex.get(), fragment.get(), stencilFormat, false, false);
         geologicalSolid = pipeline(device, vertex.get(), flat.get(), stencilFormat, false, false);
@@ -168,7 +168,7 @@ struct PainterlyRenderer::Impl {
             if (loaded.maps[i]) {
                 materials[i] = std::move(loaded.maps[i]);
                 available.set(i);
-                stats.mapUploads += 3;
+                stats.mapUploads += materials[i]->response ? 3 : 2;
             }
         }
         stats.decodeMs += loaded.timing.decodeMs;
@@ -455,14 +455,12 @@ struct PainterlyRenderer::Impl {
                 const SDL_GPUTextureSamplerBinding bindings[] = {{m.albedo.get(), m.sampler.get()},
                                                                  {m.relief.get(), m.sampler.get()},
                                                                  {m.response.get(), m.sampler.get()}};
-                SDL_BindGPUFragmentSamplers(pass, 0, bindings, 3);
+                SDL_BindGPUFragmentSamplers(pass, 0, bindings, g.geology ? 2 : 3);
                 if (g.geology) {
                     const auto& other = *materials[size_t(pair.second)];
-                    const SDL_GPUTextureSamplerBinding extra[] = {
-                        {other.albedo.get(), other.sampler.get()},
-                        {other.relief.get(), other.sampler.get()},
-                        {other.response.get(), other.sampler.get()}};
-                    SDL_BindGPUFragmentSamplers(pass, 3, extra, 3);
+                    const SDL_GPUTextureSamplerBinding extra[] = {{other.albedo.get(), other.sampler.get()},
+                                                                  {other.relief.get(), other.sampler.get()}};
+                    SDL_BindGPUFragmentSamplers(pass, 2, extra, 2);
                 }
                 const std::array<float, 16> params{float(d.sizeM.x),
                                                    float(d.sizeM.y),

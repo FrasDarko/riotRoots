@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory(prefix="riot-facies-") as folder:
     source=root/"shaders/casting.frag"
     subprocess.run([compiler,"-V","-DTERRAIN_MATERIAL=1","-DTERRAIN_CONDITIONAL_MAPS=1",source,
                     "-o",assets/"geology.frag.spv"],check=True)
-    options=["--terrain","--formation","compact","--rock","golden","--focus","3","0","8"]
+    options=["--terrain","--variation","refined","--formation","compact","--rock","golden","--focus","3","0","8"]
     for name,app in (("conditional",alternate),("full",build/"foundry")):
         subprocess.run([app,*options,"--capture",temp/(name+".png")],check=True,capture_output=True)
     a,b=[Image.open(temp/(name+".png")).convert("RGBA") for name in ("conditional","full")]

@@ -1,0 +1,140 @@
+Foundry 0.13.0 (N7-Revision) · Linux x64 verification
+
+CTest output. The native source root in these runs is represented below as <Native>.
+
+Linux Debug · complete CTest suite
+
+Internal ctest changing into directory: <Native>/build/linux-debug
+Test project <Native>/build/linux-debug
+      Start  1: foundry.version
+ 1/19 Test  #1: foundry.version ..................................   Passed    0.09 sec
+      Start  2: riot-roots.startup
+ 2/19 Test  #2: riot-roots.startup ...............................   Passed    0.00 sec
+      Start  3: painter.metric-registration-and-reconstruction
+ 3/19 Test  #3: painter.metric-registration-and-reconstruction ...   Passed    0.26 sec
+      Start  4: survey.bundled-examples
+ 4/19 Test  #4: survey.bundled-examples ..........................   Passed    2.34 sec
+      Start  5: architecture.reference-4.6.1
+ 5/19 Test  #5: architecture.reference-4.6.1 .....................   Passed   21.35 sec
+      Start  6: foundry.recorded-advanced-yard
+ 6/19 Test  #6: foundry.recorded-advanced-yard ...................   Passed    0.94 sec
+      Start  7: foundry.level-and-local-edits
+ 7/19 Test  #7: foundry.level-and-local-edits ....................   Passed   12.05 sec
+      Start  8: terrain.metric-grammar-and-grounding
+ 8/19 Test  #8: terrain.metric-grammar-and-grounding .............   Passed    0.34 sec
+      Start  9: terrain.advanced-geology
+ 9/19 Test  #9: terrain.advanced-geology .........................   Passed    4.63 sec
+      Start 10: core.metric-reference-and-camera
+10/19 Test #10: core.metric-reference-and-camera .................   Passed    0.00 sec
+      Start 11: organic.native-invariants
+11/19 Test #11: organic.native-invariants ........................   Passed    0.08 sec
+      Start 12: survey.integrated-reference
+12/19 Test #12: survey.integrated-reference ......................   Passed   15.94 sec
+      Start 13: survey.locked-reference
+13/19 Test #13: survey.locked-reference ..........................   Passed    0.09 sec
+      Start 14: organic.reference-sections
+14/19 Test #14: organic.reference-sections .......................   Passed    0.18 sec
+      Start 15: organic.reference-plan
+15/19 Test #15: organic.reference-plan ...........................   Passed   14.54 sec
+      Start 16: organic.reference-full
+16/19 Test #16: organic.reference-full ...........................   Passed   17.82 sec
+      Start 17: organic.reference-extended
+17/19 Test #17: organic.reference-extended .......................   Passed  122.62 sec
+      Start 18: organic.reference-levels
+18/19 Test #18: organic.reference-levels .........................   Passed    4.20 sec
+      Start 19: core.locked-javascript-reference
+19/19 Test #19: core.locked-javascript-reference .................   Passed    0.10 sec
+
+100% tests passed, 0 tests failed out of 19
+
+Total Test time (real) = 217.60 sec
+
+Linux Release · complete CTest suite
+
+Internal ctest changing into directory: <Native>/build/linux-release
+Test project <Native>/build/linux-release
+      Start 17: organic.reference-extended
+      Start 12: survey.integrated-reference
+ 1/19 Test #12: survey.integrated-reference ......................   Passed   57.13 sec
+      Start 15: organic.reference-plan
+ 2/19 Test #15: organic.reference-plan ...........................   Passed   40.16 sec
+      Start 16: organic.reference-full
+ 3/19 Test #16: organic.reference-full ...........................   Passed   47.67 sec
+      Start 18: organic.reference-levels
+ 4/19 Test #18: organic.reference-levels .........................   Passed   13.94 sec
+      Start  5: architecture.reference-4.6.1
+ 5/19 Test  #5: architecture.reference-4.6.1 .....................   Passed    5.34 sec
+      Start  7: foundry.level-and-local-edits
+ 6/19 Test  #7: foundry.level-and-local-edits ....................   Passed    2.68 sec
+      Start  4: survey.bundled-examples
+ 7/19 Test  #4: survey.bundled-examples ..........................   Passed    0.59 sec
+      Start 14: organic.reference-sections
+ 8/19 Test #14: organic.reference-sections .......................   Passed    0.57 sec
+      Start 13: survey.locked-reference
+ 9/19 Test #13: survey.locked-reference ..........................   Passed    0.18 sec
+      Start  6: foundry.recorded-advanced-yard
+10/19 Test  #6: foundry.recorded-advanced-yard ...................   Passed    0.40 sec
+      Start 19: core.locked-javascript-reference
+11/19 Test #19: core.locked-javascript-reference .................   Passed    0.31 sec
+      Start  9: terrain.advanced-geology
+12/19 Test  #9: terrain.advanced-geology .........................   Passed    3.05 sec
+      Start 11: organic.native-invariants
+13/19 Test #11: organic.native-invariants ........................   Passed    0.15 sec
+      Start  8: terrain.metric-grammar-and-grounding
+14/19 Test  #8: terrain.metric-grammar-and-grounding .............   Passed    0.24 sec
+      Start 10: core.metric-reference-and-camera
+15/19 Test #10: core.metric-reference-and-camera .................   Passed    0.03 sec
+      Start  3: painter.metric-registration-and-reconstruction
+16/19 Test  #3: painter.metric-registration-and-reconstruction ...   Passed    0.08 sec
+      Start  1: foundry.version
+17/19 Test  #1: foundry.version ..................................   Passed    0.01 sec
+      Start  2: riot-roots.startup
+18/19 Test  #2: riot-roots.startup ...............................   Passed    0.02 sec
+19/19 Test #17: organic.reference-extended .......................   Passed  241.39 sec
+
+100% tests passed, 0 tests failed out of 19
+
+Total Test time (real) = 241.65 sec
+
+Linux Debug · final bridge regression and material checks
+
+Internal ctest changing into directory: <Native>/build/linux-debug
+Test project <Native>/build/linux-debug
+    Start 3: painter.metric-registration-and-reconstruction
+1/3 Test #3: painter.metric-registration-and-reconstruction ...   Passed    0.39 sec
+    Start 8: terrain.metric-grammar-and-grounding
+2/3 Test #8: terrain.metric-grammar-and-grounding .............   Passed    0.29 sec
+    Start 9: terrain.advanced-geology
+3/3 Test #9: terrain.advanced-geology .........................   Passed    5.88 sec
+
+100% tests passed, 0 tests failed out of 3
+
+Total Test time (real) =   6.56 sec
+
+Linux Release · final bridge regression
+
+Internal ctest changing into directory: <Native>/build/linux-release
+Test project <Native>/build/linux-release
+    Start 8: terrain.metric-grammar-and-grounding
+1/2 Test #8: terrain.metric-grammar-and-grounding ...   Passed    0.04 sec
+    Start 9: terrain.advanced-geology
+2/2 Test #9: terrain.advanced-geology ...............   Passed    0.78 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =   0.83 sec
+
+ASan + leak detection and UBSan · final terrain and material checks
+
+Internal ctest changing into directory: <Native>/build/linux-sanitize
+Test project <Native>/build/linux-sanitize
+    Start 3: painter.metric-registration-and-reconstruction
+1/3 Test #3: painter.metric-registration-and-reconstruction ...   Passed    0.43 sec
+    Start 8: terrain.metric-grammar-and-grounding
+2/3 Test #8: terrain.metric-grammar-and-grounding .............   Passed    0.92 sec
+    Start 9: terrain.advanced-geology
+3/3 Test #9: terrain.advanced-geology .........................   Passed   15.89 sec
+
+100% tests passed, 0 tests failed out of 3
+
+Total Test time (real) =  17.25 sec

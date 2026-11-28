@@ -2,16 +2,18 @@
 import argparse
 import csv
 import gzip
+import hashlib
 import statistics
 import subprocess
 import tempfile
 from pathlib import Path
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("before", type=Path, help="N7C backend_probe executable")
-parser.add_argument("after", type=Path, help="N7D backend_probe executable")
+parser.add_argument("before", type=Path, help="Earlier backend_probe executable")
+parser.add_argument("after", type=Path, help="Revised backend_probe executable")
 parser.add_argument("output", type=Path)
 parser.add_argument("--samples", type=int, default=40)
+parser.add_argument("--images", action="store_true", help="Also compare decoded RGBA verification captures")
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
 groups = {}
@@ -44,3 +46,25 @@ with (args.output / "paired-summary.csv").open("w") as stream:
     for (case, operation, label), frames in sorted(groups.items()):
         writer.writerow((case, operation, label, len(frames),
                          *(statistics.median(float(r[f]) for r in frames) for f in fields)))
+
+if args.images:
+    from PIL import Image
+
+    # Capture separately so verification readbacks never contaminate the timing trials.
+    def imageDigests(binary):
+        results = {}
+        with tempfile.TemporaryDirectory(prefix="riot-industrial-images-") as folder:
+            subprocess.run([binary.resolve(), "production", folder, "3", "capture"], check=True)
+            for path in sorted(Path(folder).glob("*.png")):
+                with Image.open(path) as image:
+                    results[path.name] = (*image.size, hashlib.sha256(image.convert("RGBA").tobytes()).hexdigest())
+        return results
+
+    original = imageDigests(args.before)
+    revised = imageDigests(args.after)
+    if not original or original != revised:
+        raise RuntimeError("Industrial native RGBA captures differ between revisions")
+    with (args.output / "pixels.csv").open("w") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(("capture", "width", "height", "matching_rgba_sha256"))
+        writer.writerows((name, *result) for name, result in original.items())

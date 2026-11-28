@@ -325,6 +325,11 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
                 "The selected envelope rises %.2f m behind the contact and extends %.2f m down the face.",
                 riot::idText(key->first).c_str(), static_cast<long long>(key->second), depth.contact.x,
                 depth.contact.y, depth.rearM, depth.frontM);
+            if (options.variation >= riot::terrain::Variation::OpenBeds) {
+                ImGui::TextWrapped(
+                    "This station retains %.0f percent sediment cover before material blending.",
+                    100. * depth.soilCover);
+            }
             if (mineralSample == key) {
                 ImGui::TextWrapped("This section uses the local mineral sample.");
             }

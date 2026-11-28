@@ -4,11 +4,30 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <nlohmann/json.hpp>
 namespace {
 using namespace riot;
 using namespace riot::terrain;
 using Clock = std::chrono::steady_clock;
+// Intersect the published stem with a horizontal line halfway between its measured
+// contacts. Sloping contact rows rule out inferring this width from a sweep parameter.
+double middleWidth(const Mesh& stem, const Bearing& bearing) {
+    const double y = (bearing.crown.y + bearing.foot.y) * .5;
+    double left = std::numeric_limits<double>::infinity(), right = -left;
+    for (const auto& strip : stem.strips) {
+        const std::array corners{strip.a, strip.b, strip.c, strip.d};
+        for (size_t i = 0; i < corners.size(); ++i) {
+            const auto a = corners[i], b = corners[(i + 1) % corners.size()];
+            if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) {
+                const auto x = std::lerp(a.x, b.x, (y - a.y) / (b.y - a.y));
+                left = std::min(left, x);
+                right = std::max(right, x);
+            }
+        }
+    }
+    return right - left;
+}
 Document workload(std::string_view scenario, const char* fixture) {
     if (scenario == "reference") {
         return Document::load(fixture);
@@ -77,6 +96,13 @@ int main(int argc, char** argv) {
                 std::cout << "  " << (b.junction ? "junction" : "bearing") << " on "
                           << riot::idText(b.receiver) << " head " << b.crown.x << ' ' << b.crown.y << " foot "
                           << b.foot.x << ' ' << b.foot.y << '\n';
+                if (argc == 4 && std::string_view(argv[3]) == "wind") {
+                    const auto& stem = &b == &d.bearings.front() ? model.supports().at(owner)
+                                                                 : model.branches().at({owner, 1});
+                    const auto& route = model.collision().at(owner).vertices;
+                    std::cout << "    authored width " << std::abs(route.front().x - route.back().x)
+                              << " m, mid-height stem width " << middleWidth(*stem, b) << " m\n";
+                }
             }
         }
         return 0;
@@ -101,7 +127,7 @@ int main(int argc, char** argv) {
     out << "sample,operation,routes,points,sections,supports,strips,mesh_capacity_bytes,visible_vertices,"
            "validation_ms,plan_ms,support_ms,construction_ms,mesh_ms,total_ms,projection_ms,built,reused,"
            "support_built,support_reused,junction_ms,solid_vertices,solid_triangles,additional_bearings,"
-           "reused_bearing_plans,depth_ms,depth_stations,draws,upload_vertex_bytes\n";
+           "reused_bearing_plans,depth_ms,depth_stations,draws,upload_vertex_bytes,erosion_ms\n";
     size_t points = 0;
     for (const auto& route : doc.routes) {
         points += route.points.size();
@@ -173,7 +199,8 @@ int main(int argc, char** argv) {
             << stats.reused << ',' << stats.supportBuilt << ',' << stats.supportReused << ','
             << stats.junctionMs << ',' << verticesInStrips << ',' << triangles << ','
             << land.branches().size() << ',' << stats.bearingPlansReused << ',' << stats.depthMs << ','
-            << stations << ',' << !vertices.empty() << ',' << vertices.size() * sizeof(SDL_Vertex) << '\n';
+            << stations << ',' << !vertices.empty() << ',' << vertices.size() * sizeof(SDL_Vertex) << ','
+            << stats.erosionMs << '\n';
         route.points[index] = original;
     }
 }

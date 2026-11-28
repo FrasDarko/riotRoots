@@ -1,0 +1,16 @@
+deep bed / deep bed / grounded
+main shoulder / deep bed / grounded
+  bearing on deep bed head 0.378515 -5.66726 foot -0.650663 7.26003
+    authored width 5 m, mid-height stem width 0.389973 m
+offset spur / deep bed / grounded
+  bearing on deep bed head 12.679 -6.56477 foot 10.78 8.0835
+    authored width 5.7 m, mid-height stem width 0.534449 m
+upper fork / deep bed / grounded
+  bearing on main shoulder head 4.61848 -11.8682 foot 2.85 -5.986
+    authored width 5.8 m, mid-height stem width 0.399057 m
+upper shelf / deep bed / grounded
+  junction on west cantilever head -1.64317 -16.1351 foot -1.92098 -5.2022
+    authored width 5.5 m, mid-height stem width 0.384464 m
+west cantilever / deep bed / grounded
+  junction on main shoulder head -4.27628 -9.62054 foot -1.03972 0.210126
+    authored width 6 m, mid-height stem width 0.494708 m

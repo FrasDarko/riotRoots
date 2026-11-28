@@ -13,7 +13,7 @@ build = root / "build/linux-release"
 out = root / "docs/n7-revision/measurements"
 out.mkdir(parents=True, exist_ok=True)
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("kind", choices=("geometry", "frames"))
+parser.add_argument("kind", choices=("geometry", "frames", "composition"))
 args = parser.parse_args()
 scenes = (
     ("one", "compact", "land", (3, 0, 8)), ("reference", "mixed", "land", (29.6, 5, 74)),
@@ -40,12 +40,30 @@ def record(label, operation, rows):
 with tempfile.TemporaryDirectory(prefix="riot-wind-") as temp:
     temp = Path(temp)
     for label, style, source, focus in scenes:
+        if args.kind == "composition" and label not in ("reference", "one"):
+            continue
         fixture = root / f"assets/terrain/{source}.json"
         if not fixture.exists():
             fixture = temp / (source + ".json")
             subprocess.run([build / "terrain_probe", "--write-workload", source, root / "assets/terrain/land.json",
                             fixture], check=True)
         path = temp / "raw.csv"
+        if args.kind == "composition":
+            # ABBA holds the input, camera schedule and registered maps fixed. The base
+            # stage also skips the soil draw, so this is a whole-stage cost comparison.
+            for trial, stage in enumerate(("base", "complete", "complete", "base")):
+                subprocess.run([build / "foundry", "--terrain-file", fixture, "--formation", style,
+                                "--variation", "wind", "--view", "painted", "--composition", stage,
+                                "--focus", *map(str, focus), "--terrain-benchmark", path],
+                               check=True, capture_output=True)
+                prefix = out / f"composition-{label}-{trial}-{stage}.csv.gz"
+                prefix.write_bytes(gzip.compress(path.read_bytes(), mtime=0))
+                with path.open() as stream:
+                    warm = [r for r in csv.DictReader(stream) if r["operation"] == "navigate"
+                            and r["pending"] == "0" and r["builds"] == "0"]
+                assert len(warm) > 40
+                record(label, f"{trial}-{stage}", warm)
+            continue
         if args.kind == "frames":
             command = [build / "foundry", "--terrain-file", fixture, "--formation", style, "--variation", "wind",
                        "--view", "painted", "--focus", *map(str, focus), "--terrain-benchmark", path]

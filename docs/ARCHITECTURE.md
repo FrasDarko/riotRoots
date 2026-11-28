@@ -118,3 +118,9 @@ Grounded land owns immutable section geometry. A section can also carry metric c
 ## Registered natural material rendering
 
 The production SDL3 GPU painter accepts immutable geological sections alongside structural and architectural instances. Land planning has no graphics dependency. The mesh adapter emits only visible material roles in metric coordinates and uses the existing vertex format. Consecutive rock sections share one render pass. Industrial parity masks retain a separate stencil clear per casting. The shared fragment source implements linear pigment evaluation, world-space normals, registered height relief, roughness and explicit light. Its geological specialization samples and blends a second registered material. The same renderer owns the async worker, mipmapped textures, vertex cache, visibility checks and compositor for all three kinds of geometry. [Material catalog](GEOLOGY-MATERIALS.md)
+
+## Wind erosion and surface composition
+
+The grounded planner still publishes exact authored contact and immutable local sections. The morphology boundary accepts a metric roof, the allowed body envelope and an already resolved stem footprint. A sparse bay field removes wind-scoured passages. A resistant remnant can join the roof and floor. Two verified crown stations shape the soffit of a longer bridge. The morphology functions know the local metric constraints, seed and study. They do not depend on the current view or GPU.
+
+A reusable section depth envelope carries localized sediment retention. Geological paint vertices retain their body, stem, recess or surface role and a transverse coordinate. The shared material shader uses these to expose the local bed, edge and inner rock face within the existing draw. Colour, normal, height and roughness share the original metric registration. [Geometry](N7-REVISION-GEOMETRY.md) · [Composition](N7-REVISION-COMPOSITION.md)

@@ -57,3 +57,7 @@ On an authorized x64 run, compare all four depth settings at identical cameras a
 ## N7D materials
 
 Pending authorized Windows x64 verification. Package casting and geology SPIR-V, the original industrial catalog, geology.json and all registered geological runtime maps beside the executable. Preserve nested asset paths on extraction, including installation directories with Unicode characters. Verify SDL path decoding, shader format support on the actual device, RGBA8 sRGB pigment and linear map formats, mip generation, supported stencil format and the shared material worker lifetime at shutdown. Compare coverage at section joins, normal orientation, the three palettes, explicit light directions and DPI-independent scale against Linux. Measure first-visible latency, texture memory including mip levels, 1920 × 1080 targets and local mesh replacement on that adapter.
+
+## Wind-carved revision
+
+Windows x64 verification awaits explicit authorization. Package the compiled geological shaders, fifth registered pigment and all companion maps beside the executable. Check Unicode installation paths, linear roughness in sRGB texture alpha, mip-level filtering, device resource limits and shutdown of the existing map worker. Repeat the same seed, thin junction, two-root bridge, hollow, collision, local edit and composition-stage comparisons at fractional DPI. Record pixel tolerance and frame, initialization and memory boundaries on the actual Windows adapter. The Linux Vulkan measurements apply only to the reported Linux system.

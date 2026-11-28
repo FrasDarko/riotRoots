@@ -50,7 +50,8 @@ Catalog loadCatalog(const std::filesystem::path& file) {
         d.pixels = row.at("masterPx").get<std::array<int, 2>>();
         d.maps = row.at("maps").get<decltype(d.maps)>();
         d.repeat = repeats.at(row.at("repeat").get<std::string>());
-        if (i >= size_t(Material::Sandstone) &&
+        d.opaqueGeology = i >= size_t(Material::Sandstone);
+        if (d.opaqueGeology &&
             (d.repeat != Repeat::Both || d.sizeM != catalog[size_t(Material::Sandstone)].sizeM ||
              !d.maps.contains("height") || !d.maps.contains("normal") || !d.maps.contains("roughness"))) {
             throw std::runtime_error("Incompatible registered geological maps: " + d.id);

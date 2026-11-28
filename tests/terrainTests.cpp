@@ -458,6 +458,20 @@ void geologicalStudies(const Document& original, const Document& rift, const Doc
                   "Erosion produced an inverted or empty rock interval");
         }
     }
+    // The authored rift is the visual regression that exposed a flat underside. Probe
+    // the body alone, so the supporting stems cannot hide a missing arch shoulder.
+    eroded.update(rift, Style::NaturalBridges, 37, Variation::WindCarved);
+    const organic::Id crossingId = u"authored crossing";
+    const auto& springs = eroded.decisions().at(crossingId).bearings;
+    check(springs.size() == 2 && springs.front().root != springs.back().root,
+          "Wind-carved crossing lost one of its two root banks");
+    for (const auto& bearing : springs) {
+        check(onRock(eroded, crossingId, {bearing.crown.x, bearing.crown.y + 2.}),
+              "Bridge shoulder ends at the deck before reaching its spring");
+    }
+    const WorldPoint belowCenter{std::lerp(springs.front().crown.x, springs.back().crown.x, .5),
+                                 std::lerp(springs.front().crown.y, springs.back().crown.y, .5) + 2.};
+    check(!onRock(eroded, crossingId, belowCenter), "Bridge arch filled the opening between its springs");
     testAdaptive(rift, Style::NaturalBridges, 37);
     testAdaptive(needles, Style::Branched, 37);
     Land land;

@@ -40,3 +40,7 @@ The types and numerical parameters of final collision, character motion, texture
 ## Refined bedrock and contact depth
 
 The refined study extends adaptive bedrock below the erodible formation. Broad land, a central bridge deck and a sheltered chamber floor each keep different available material thickness. For visual inspection choose **Surface depth** or pass `--depth none|minimal|moderate|adaptive`. All settings share the same measured envelope. The line through the neutral proxy's feet remains the authored contact. Rock, rear relief and the front lip share section endpoints in world metres. Only authored segments supply walking contact. [Comparison and measurements](N7C-VERIFICATION.md)
+
+## Wind-carved revision
+
+The user rejected the earlier deep reinforced banks and their tiled sandstone appearance. The active study permits thin stems, asymmetrical shoulders, perforated cliffs and a wider range of grounded proportions. Numerical contact and clearance checks remain mandatory. Surface depth, soil and exposure follow the revised morphology. Evaluate the matched plain contours before the three painted treatments. [Review gallery](n7-revision/GALLERY.md) · [Technical and artistic status](N7-REVISION-VERIFICATION.md)

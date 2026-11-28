@@ -24,7 +24,7 @@ Shader loadShader(SDL_GPUDevice* device, const std::filesystem::path& path, SDL_
                   unsigned samples, unsigned uniforms);
 /// @brief Device-local static triangles uploaded via a temporary transfer buffer.
 Buffer uploadMesh(SDL_GPUDevice* device, std::span<const Vertex> vertices);
-/// @brief Three independent textures share one registration and sampler. Mips remain within each asset.
+/// @brief Device textures share one registration and sampler. Opaque geology packs roughness with pigment.
 struct SurfaceMaps {
     Texture albedo, relief, response;
     Sampler sampler;
@@ -32,7 +32,8 @@ struct SurfaceMaps {
     bool constantHeight{}; ///< Without a registered height map all height differences are exactly zero.
 };
 /// @brief Row-major top-to-bottom RGBA8 maps with matching registered dimensions.
-/// @details Pigment is sRGB. Relief packs normal XYZ and height. Response packs roughness and metal.
+/// @details Pigment is sRGB. Relief packs normal XYZ and height. Response packs roughness and metal. Compact
+/// opaque geology uses linear pigment alpha for roughness and leaves response empty.
 struct PackedMaps {
     std::vector<Uint8> color, detail, response;
 };

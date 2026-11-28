@@ -6,11 +6,11 @@ layout(location = 3) in vec2 positionM;
 layout(location = 0) out vec4 pixel;
 layout(set = 2, binding = 0) uniform sampler2D pigment;
 layout(set = 2, binding = 1) uniform sampler2D reliefMap;
-layout(set = 2, binding = 2) uniform sampler2D responseMap;
 #ifdef TERRAIN_MATERIAL
-layout(set = 2, binding = 3) uniform sampler2D secondaryPigment;
-layout(set = 2, binding = 4) uniform sampler2D secondaryRelief;
-layout(set = 2, binding = 5) uniform sampler2D secondaryResponse;
+layout(set = 2, binding = 2) uniform sampler2D secondaryPigment;
+layout(set = 2, binding = 3) uniform sampler2D secondaryRelief;
+#else
+layout(set = 2, binding = 2) uniform sampler2D responseMap;
 #endif
 layout(set = 3, binding = 0, std140) uniform Material {
     vec4 sizeReliefPlane;
@@ -41,10 +41,12 @@ void main() {
     // The origin is reduced by a whole 16-tile superperiod in binary64 on the CPU.
     // Integer harmonics meet exactly at that period, even across independent sections.
     vec2 phase = uv * .3926990817;
-    float bedding = sin(phase.x*3. + phase.y*2.) + .48*sin(phase.y*5.-phase.x*2.);
-    uv += vec2(.089*sin(phase.y*4.+phase.x), .126*bedding);
+    float bedding = sin(phase.x * 3. + phase.y * 2.) + .48 * sin(phase.y * 5. - phase.x * 2.);
+    uv += vec2(.089 * sin(phase.y * 4. + phase.x), .126 * bedding);
     bool wind = geologicalStage.x > .5;
     int stage = int(geologicalStage.y);
+    // geologyMesh encodes body, stem, recess and rear crest as roles 1 through 4.
+    // Soil has its own registered material slot and retains vertex opacity at its edge.
     int role = int(capTransition.y + .1);
     float crossBed = surface.w;
     // Sample a folded, dipping bed in a periodic metric frame. Incision exposes the
@@ -53,62 +55,77 @@ void main() {
     vec2 planeSlope = vec2(0.);
     if (wind) {
         vec2 world = metres / sizeReliefPlane.xy;
-        float fold = sin(phase.x*2. + phase.y) + .48*sin(phase.x*5.-phase.y*3.);
-        float outcrop = sin(phase.x*3.+phase.y*4.)+.51*cos(phase.x*7.-phase.y*2.);
-        float across = role == 2 ? crossBed-.5 : crossBed;
-        float seam = sin((phase.y*6.-phase.x*2.) + 1.57*fold + .85*across);
-        bed = smoothstep(-.34,.28,seam+.53*outcrop);
-        plate = smoothstep(-.15,.39,.76*outcrop+.61*seam-.68*across);
-        edge = smoothstep(.53,.94,crossBed)*smoothstep(-.40,.55,outcrop);
-        pocket = smoothstep(.05,.77,crossBed)*(1.-.46*bed);
+        float fold = sin(phase.x * 2. + phase.y) + .48 * sin(phase.x * 5. - phase.y * 3.);
+        float outcrop = sin(phase.x * 3. + phase.y * 4.) + .51 * cos(phase.x * 7. - phase.y * 2.);
+        float across = role == 2 ? crossBed - .5 : crossBed;
+        float seam = sin((phase.y * 6. - phase.x * 2.) + 1.57 * fold + .85 * across);
+        bed = smoothstep(-.34, .28, seam + .53 * outcrop);
+        plate = smoothstep(-.15, .39, .76 * outcrop + .61 * seam - .68 * across);
+        edge = smoothstep(.53, .94, crossBed) * smoothstep(-.40, .55, outcrop);
+        pocket = smoothstep(.05, .77, crossBed) * (1. - .46 * bed);
         if (role == 2) {
             // A stem's transverse coordinate is defined by its curved flanks. Project
             // the long brush direction down the height, with little relief on its waist.
-            uv = vec2(world.y+.08*fold, world.x+.26*across+.12*fold);
-            bed = smoothstep(-.2,.65,.76*fold+across*.93);
-            edge = smoothstep(.50,.95,abs(2.*across))*(.6+.4*plate);
+            uv = vec2(world.y + .08 * fold, world.x + .26 * across + .12 * fold);
+            bed = smoothstep(-.2, .65, .76 * fold + across * .93);
+            edge = smoothstep(.50, .95, abs(2. * across)) * (.6 + .4 * plate);
         } else if (role == 3) {
-            uv += vec2(.37 + .13*crossBed, -.23+.12*fold);
+            uv += vec2(.37 + .13 * crossBed, -.23 + .12 * fold);
         } else {
-            uv.y += .13*fold;
+            uv.y += .13 * fold;
         }
         // Changing paint stages affects only material evaluation on the same mesh.
         if (stage >= 2 && role <= 3) {
-            planeSlope = vec2(.32*(plate-.45), .31*(bed-.54) - .24*crossBed);
-            if (role==2) { planeSlope = vec2(0.,.70*(crossBed-.47)); }
+            planeSlope = vec2(.32 * (plate - .45), .31 * (bed - .54) - .24 * crossBed);
+            if (role == 2) {
+                planeSlope = vec2(0., .70 * (crossBed - .47));
+            }
         }
-        if (stage>=3) { planeSlope.y -= .19*edge; }
-        if (stage>=5 && role==3) { planeSlope += vec2(-.31,.44*(crossBed-.66)); }
+        if (stage >= 3) {
+            planeSlope.y -= .19 * edge;
+        }
+        if (stage >= 5 && role == 3) {
+            planeSlope += vec2(-.31, .44 * (crossBed - .66));
+        }
     }
 #endif
     vec2 dx = dFdx(uv), dy = dFdy(uv);
     vec4 albedo = sampleMap(pigment, uv, dx, dy), detail = sampleMap(reliefMap, uv, dx, dy);
+#ifndef TERRAIN_MATERIAL
     vec3 response = sampleMap(responseMap, uv, dx, dy).rgb;
-#ifdef TERRAIN_MATERIAL
+#else
     // Warm, weathered and mineral treatments change facies coverage as well as pigment.
     // The front deposit uses its own registered earth maps. The second rock bounds exposed patches.
     float treatment = slotScale.w;
     bool soil = slotScale.x == 14.;
     float transition = soil ? .17 : treatment < .5 ? .20 : treatment < 1.5 ? .57 : .73;
-    float factor = smoothstep(.04,.91,transition + .32*bedding + .17*(detail.a-.5));
+    float factor = smoothstep(.04, .91, transition + .32 * bedding + .17 * (detail.a - .5));
     if (wind) {
-        float junction = treatment < .5 ? .19+.38*bed+.41*plate : treatment < 1.5 ?
-                         .33+.53*bed-.26*plate : .13+.61*plate+.28*edge;
-        factor = stage==0 ? 0. : smoothstep(.13,.85,junction+.11*(detail.a-.5));
-        if (role==2) { factor *= .65; }
-        if (role==3 && stage>=5) { factor = .45+.50*factor; }
+        float junction = treatment < .5    ? .19 + .38 * bed + .41 * plate
+                         : treatment < 1.5 ? .33 + .53 * bed - .26 * plate
+                                           : .13 + .61 * plate + .28 * edge;
+        factor = stage == 0 ? 0. : smoothstep(.13, .85, junction + .11 * (detail.a - .5));
+        if (role == 2) {
+            factor *= .65;
+        }
+        if (role == 3 && stage >= 5) {
+            factor = .45 + .50 * factor;
+        }
     }
-    vec2 other = uv + vec2(.3125,.6875);
+    vec2 other = uv + vec2(.3125, .6875);
     // The integrated GPU measured lower fence waits with coherent unconditional texture
     // reads. Keep the branch only as an offline comparison specialization.
 #ifdef TERRAIN_CONDITIONAL_MAPS
-    if (factor>0.)
+    if (factor > 0.)
 #endif
     {
-        albedo = mix(albedo, textureGrad(secondaryPigment,other,dx,dy), factor);
-        detail = mix(detail, textureGrad(secondaryRelief,other,dx,dy), factor);
-        response = mix(response,textureGrad(secondaryResponse,other,dx,dy).rgb,factor);
+        albedo = mix(albedo, textureGrad(secondaryPigment, other, dx, dy), factor);
+        detail = mix(detail, textureGrad(secondaryRelief, other, dx, dy), factor);
     }
+    // Opaque rock and soil carry roughness in linear alpha. The interpolated
+    // vertex coverage still controls the exposed soil feather.
+    vec3 response = vec3(albedo.a, 0., 0.);
+    albedo.a = 1.;
 #endif
     vec2 tangent = normalize(surface.xy), across = vec2(-tangent.y, tangent.x);
     vec3 local = detail.rgb * 2. - 1.;
@@ -121,19 +138,19 @@ void main() {
 #ifdef TERRAIN_MATERIAL
     // Solve the two screen-space height differential equations for the UV gradient.
     // This includes both registered heights, even where the geological blend changes.
-    float determinant=dx.x*dy.y-dx.y*dy.x;
-    vec2 gradient=vec2(0.);
-    if (abs(determinant)>1e-14) {
-        vec2 h=vec2(dFdx(detail.a),dFdy(detail.a));
-        gradient=vec2(h.x*dy.y-h.y*dx.y, dx.x*h.y-dy.x*h.x)/determinant
-                 * sizeReliefPlane.z/sizeReliefPlane.xy;
+    float determinant = dx.x * dy.y - dx.y * dy.x;
+    vec2 gradient = vec2(0.);
+    if (abs(determinant) > 1e-14) {
+        vec2 h = vec2(dFdx(detail.a), dFdy(detail.a));
+        gradient = vec2(h.x * dy.y - h.y * dx.y, dx.x * h.y - dy.x * h.x) / determinant * sizeReliefPlane.z /
+                   sizeReliefPlane.xy;
     }
 #else
     if (slotScale.z == 0.) {
         dh = vec2(sampleMap(reliefMap, uv + vec2(texels.x, 0), dx, dy).a -
-                       sampleMap(reliefMap, uv - vec2(texels.x, 0), dx, dy).a,
-                   sampleMap(reliefMap, uv + vec2(0, texels.y), dx, dy).a -
-                       sampleMap(reliefMap, uv - vec2(0, texels.y), dx, dy).a);
+                      sampleMap(reliefMap, uv - vec2(texels.x, 0), dx, dy).a,
+                  sampleMap(reliefMap, uv + vec2(0, texels.y), dx, dy).a -
+                      sampleMap(reliefMap, uv - vec2(0, texels.y), dx, dy).a);
     }
     vec2 gradient = dh * sizeReliefPlane.z / (2. * texels * sizeReliefPlane.xy);
 #endif
@@ -144,7 +161,9 @@ void main() {
     vec2 slope = (vec2(local.x, -local.y) - gradient * max(.12, local.z)) * slotScale.y;
     slope.y = slope.y * orientation - surface.z * max(.12, local.z);
 #ifdef TERRAIN_MATERIAL
-    if (wind) { slope += planeSlope; }
+    if (wind) {
+        slope += planeSlope;
+    }
 #endif
     vec3 n = normalize(vec3(tangent * slope.x + across * slope.y, max(.12, local.z)));
     // Diffuse pigment and roughness-dependent specular are evaluated in linear light.
@@ -155,21 +174,27 @@ void main() {
     // Backed chambers and rear ledges receive less ambient light. Exposed soil has a
     // shallower local frame; surface.z tilts that frame independently of the pigment.
     if (wind) {
-        visibility *= role==4 ? .88 : 1.;
-        if (stage>=2 && role<=3) { albedo.rgb *= mix(vec3(.76,.72,.67),vec3(1.10,1.04,.96),plate); }
-        if (stage>=3 && role<=3) { albedo.rgb *= 1.+.16*edge*(1.-plate); }
-        if (stage>=5 && role==3) {
-            visibility *= .69-.22*pocket;
-            albedo.rgb *= mix(vec3(.62,.67,.74),vec3(.85,.80,.72),bed);
+        visibility *= role == 4 ? .88 : 1.;
+        if (stage >= 2 && role <= 3) {
+            albedo.rgb *= mix(vec3(.76, .72, .67), vec3(1.10, 1.04, .96), plate);
         }
-        if (stage>=6 && role<=3) { albedo.rgb *= mix(vec3(1.),vec3(.84,.91,1.07),.58*bed*(1.-plate)); }
+        if (stage >= 3 && role <= 3) {
+            albedo.rgb *= 1. + .16 * edge * (1. - plate);
+        }
+        if (stage >= 5 && role == 3) {
+            visibility *= .69 - .22 * pocket;
+            albedo.rgb *= mix(vec3(.62, .67, .74), vec3(.85, .80, .72), bed);
+        }
+        if (stage >= 6 && role <= 3) {
+            albedo.rgb *= mix(vec3(1.), vec3(.84, .91, 1.07), .58 * bed * (1. - plate));
+        }
     } else {
         visibility *= capTransition.y;
     }
     if (soil) {
         // Exposed sediment is a matte, granular lamina. Darker ferruginous pigment
         // separates the lip from its host where the CPU supplied an actual deposit.
-        albedo.rgb *= vec3(.76,.67,.58);
+        albedo.rgb *= vec3(.76, .67, .58);
     }
 #endif
     vec3 diffuse = albedo.rgb * (.60 * visibility + .85 * max(dot(n, l), 0.));
@@ -207,10 +232,14 @@ void main() {
     if (mode == 9) {
         color = vec3(dot(color, vec3(.2126, .7152, .0722)));
     }
-    float weight=surface.w;
+    float weight = surface.w;
 #ifdef TERRAIN_MATERIAL
-    if (wind && !soil) { weight=1.; }
-    if (soil) { weight *= treatment < .5 ? .76 : treatment < 1.5 ? 1.32 : .92; }
+    if (wind && !soil) {
+        weight = 1.;
+    }
+    if (soil) {
+        weight *= treatment < .5 ? .76 : treatment < 1.5 ? 1.32 : .92;
+    }
 #endif
     pixel = vec4(color, albedo.a * (1. - response.b) * clamp(weight, 0., 1.));
 }

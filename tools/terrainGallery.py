@@ -53,7 +53,7 @@ def sheet(labels, target):
 def frameRun(label, style, source, focus, extra=(), fixture=None):
     path = out / (label + "-frames.csv")
     fixture = fixture or root / "assets/terrain" / (source + ".json")
-    command=["--terrain-file",fixture,"--formation",style,"--view","clean","--focus",*focus,*extra,
+    command=["--terrain-file",fixture,"--variation","refined","--formation",style,"--view","clean","--focus",*focus,*extra,
              "--terrain-benchmark",path]
     if args.phase=="n7d":
         result=subprocess.run(["/usr/bin/time","-f","%M","-o",out/(label+"-rss-kib.txt"),app,
@@ -122,7 +122,7 @@ def wholeFormation():
         fixture=Path(temp)/"bank.json"
         subprocess.run([app.parent/"terrain_probe","--write-workload","long",root/"assets/terrain/land.json",fixture],check=True)
         for label,width in (("overview",1380),("detail",26)):
-            invoke(["--terrain-file",fixture,"--formation","mixed","--rock","mineral","--focus",640,2,width,
+            invoke(["--terrain-file",fixture,"--variation","refined","--formation","mixed","--rock","mineral","--focus",640,2,width,
                     "--capture",images/("long-"+label+".png")])
     sheet(["extent-n7b","extent-refined","extent-minimal","extent-moderate","extent-adaptive","extent-painted"],
           "extent.jpg")

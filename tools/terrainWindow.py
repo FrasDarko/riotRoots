@@ -39,15 +39,17 @@ def inspect():
         baseline = ui.shot(handle)
         assert ImageChops.difference(after.crop(area), baseline.crop(area)).getbbox()
         ui.click(handle, 88, 92)
-        ui.key(handle, "End")
+        ui.key(handle, "Home")
+        for _ in range(3):
+            ui.key(handle, "Down")
         ui.key(handle, "Return")
         ui.move(handle, 910, 620)
         time.sleep(.4)
         assert ImageChops.difference(after.crop(area), ui.shot(handle).crop(area)).getbbox() is None
 
 
-def painted():
-    args = ("--terrain", "--formation", "compact", "--focus", "3", "0", "12")
+def painted(study):
+    args = ("--terrain", "--variation", study, "--formation", "compact", "--focus", "3", "0", "12")
     area = (605, 360, 1100, 625)
 
     def waitForCanvas(handle, predicate, name):
@@ -67,8 +69,9 @@ def painted():
         raise RuntimeError(f"Timed out waiting for {name}. Last window capture in {ui.work}")
 
     def paintedPixel(frame):
-        red, green, blue = frame.getpixel((900, 550))
-        return red > green + 12 and green > blue + 10
+        # A painted crop contains a continuous range of pigments even in the mineral
+        # treatment. A pending silhouette or empty cut has only a few flat colours.
+        return frame.crop(area).resize((60, 36)).getcolors(96) is None
 
     with ui.window("painted", arguments=args, ready_marker="center=(") as handle:
         ui.move(handle, 900, 640)
@@ -89,10 +92,11 @@ def painted():
         ui.click(handle, 220, 189)
         ui.move(handle, 900, 640)
         waitForCanvas(handle, restored, "clear-sample")
-        ui.click(handle, 150, 253)
+        lightRow = 285 if study == "wind" else 253
+        ui.click(handle, 150, lightRow)
         ui.move(handle, 900, 640)
         waitForCanvas(handle, changed, "right-light")
-        ui.click(handle, 60, 253)
+        ui.click(handle, 60, lightRow)
         ui.move(handle, 900, 640)
         waitForCanvas(handle, restored, "left-light")
         ui.key(handle, "F1")
@@ -103,11 +107,26 @@ def painted():
         waitForCanvas(handle, lambda frame, crop: not restored(frame, crop), "bridge")
         ui.key(handle, "1")
         waitForCanvas(handle, restored, "compact")
+        if study == "refined":
+            return
+
+        # The composition menu keeps the current geometry and metric camera. Home/End
+        # exercise its individual choices using the same keyboard navigation as the editor.
+        ui.click(handle, 95, 220)
+        ui.key(handle, "Home")
+        ui.key(handle, "Return")
+        ui.move(handle, 900, 640)
+        waitForCanvas(handle, changed, "base-stage").save(ui.out / "base-composition.png")
+        ui.click(handle, 95, 220)
+        ui.key(handle, "End")
+        ui.key(handle, "Return")
+        ui.move(handle, 900, 640)
+        waitForCanvas(handle, restored, "complete-stage")
 
 
 if __name__ == "__main__":
     with ui.dedicated_display():
-        if ui.options.case=="painted":
-            painted()
+        if ui.options.case in ("painted", "wind"):
+            painted("wind" if ui.options.case == "wind" else "refined")
         else:
             inspect()

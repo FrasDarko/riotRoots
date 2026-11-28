@@ -62,7 +62,7 @@ Open the ten authored routes with the A–D study selector, or start directly on
 ./build/linux-release/foundry --terrain-file assets/terrain/needles.json --variation adaptive --formation branched --view diagnostic
 ```
 
-**Geometry study** changes the mass and support policy. **1–5** change the geological interpretation. Both keep the same seed, routes and camera. **Why?** lists each direct bearing or shared trunk junction, the actual contact in metres and its grounded owner. The inspection default is the refined study. Select A to reproduce the N7A baseline. [Comparison gallery](docs/n7b/GALLERY.md) · [Engineering verification](docs/N7B-VERIFICATION.md)
+**Geometry study** changes the mass and support policy. **1–5** change the geological interpretation. Both keep the same seed, routes and camera. **Why?** lists each direct bearing or shared trunk junction, the actual contact in metres and its grounded owner. Choose the refined study to reproduce the N7C/D geometry. Select A to reproduce the N7A baseline. [Comparison gallery](docs/n7b/GALLERY.md) · [Engineering verification](docs/N7B-VERIFICATION.md)
 
 ### Inspect painterly materials
 
@@ -130,3 +130,15 @@ Use Node 24 and the adjacent locked reference repository for the last two develo
 ```
 
 Choose **Painted terrain** to compare Golden sandstone, Weathered stone and Mineral beds. Inspect pigment, normal, height, roughness or metric coordinates in **Map**. **Sample local mineral** applies a temporary section override near the view centre. **Clear sample** restores the common palette. **Surface depth** and **Scale proxy** control visual depth and a 1.75 m standing reference. The geometry, diagnostic and collision views remain available. [Combined native gallery](docs/n7d/GALLERY.md) · [Material catalog](docs/GEOLOGY-MATERIALS.md) · [Verification](docs/N7D-VERIFICATION.md)
+
+### Wind-carved natural terrain
+
+Start the native inspector with the revised mixed formation, or open the thin-stem and bridge fixtures at their review cameras.
+
+```sh
+./build/linux-release/foundry --terrain
+./build/linux-release/foundry --terrain-file assets/terrain/needles.json --formation branched --focus 0 -6 23
+./build/linux-release/foundry --terrain-file assets/terrain/rift.json --formation bridges --focus 0 2 44
+```
+
+**Geometry study** compares historical and experimental geology. **Silhouette** isolates its shape. **Surface depth** changes the visible envelope around the 1.75 m proxy's feet. In **Painted terrain**, **Composition** exposes successive rock, edge, soil and recess stages. **Why?** displays the measured local station and support evidence. [Combined review gallery](docs/n7-revision/GALLERY.md) · [Technical verification](docs/N7-REVISION-VERIFICATION.md)

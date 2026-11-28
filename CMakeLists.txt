@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
-project(riot_roots VERSION 0.12.0 LANGUAGES CXX)
-set(RIOT_PHASE "N7D")
+project(riot_roots VERSION 0.13.0 LANGUAGES CXX)
+set(RIOT_PHASE "N7-Revision")
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 function(riot_warnings target)

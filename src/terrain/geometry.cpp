@@ -238,7 +238,7 @@ Section slice(std::span<const WorldPoint> profile, std::span<const organic::Boun
         return {x, top, bottom, bottom, bottom, bottom, bottom, Layer::Rock};
     }
     if (variation >= Variation::OpenBeds) {
-        return windSection(x, top, depth, start, end, style, seed, variation);
+        return {x, top, bottom, bottom, bottom, bottom, bottom, Layer::Rock};
     }
     if (advanced && !elevated) {
         return erodedBank(x, top, depth, start, end, style, seed, variation);
@@ -338,6 +338,16 @@ Mesh geology::buildSection(const SectionInput& section, Metrics& stats) {
                                section.variation, section.arch));
     }
     stats.constructionMs += elapsed(begin);
+    if (section.variation >= Variation::OpenBeds && !section.elevated) {
+        // Remove material from the permitted exterior envelope as one bounded pass.
+        // One timer per section keeps profiling off the inner station loop.
+        const auto erosionStart = Clock::now();
+        for (auto& bank : slices) {
+            bank = windSection(bank.x, bank.top, bank.bottom - bank.top, section.start, section.end,
+                               section.style, section.seed, section.variation);
+        }
+        stats.erosionMs += elapsed(erosionStart);
+    }
     const auto triangulation = Clock::now();
     Mesh mesh;
     mesh.windCarved = section.variation >= Variation::OpenBeds;

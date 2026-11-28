@@ -13,7 +13,11 @@ output = root / "docs/n7-revision"
 app = Path(os.environ.get("RIOT_FOUNDRY_BINARY", root / "build/linux-release/foundry")).resolve()
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("stage", choices=("geometry", "selected", "depth", "composition", "paint"))
-stage = parser.parse_args().stage
+parser.add_argument("--baseline", type=Path, help="Isolated e24c36a Release foundry and sibling assets")
+options = parser.parse_args()
+stage = options.stage
+if stage in ("selected", "depth", "paint") and options.baseline is None:
+    parser.error("these comparisons require --baseline /path/to/e24c36a/foundry")
 folder = output / stage
 folder.mkdir(parents=True, exist_ok=True)
 records = []
@@ -37,7 +41,8 @@ scenes = {
 def capture(label, scene, study="wind", *, seed=37, depth="none", view="clean", args=()):
     source, style, focus = scenes[scene]
     path = folder / (label + ".png")
-    command = [app, "--terrain-file", root / f"assets/terrain/{source}.json", "--formation", style,
+    binary = options.baseline.resolve() if study in ("baseline", "adaptive", "refined") and options.baseline else app
+    command = [binary, "--terrain-file", root / f"assets/terrain/{source}.json", "--formation", style,
                "--variation", study, "--depth", depth, "--seed", str(seed), "--view", view,
                "--focus", *map(str, focus), *args, "--capture", path]
     result = subprocess.run(command, capture_output=True, check=True, text=True)
@@ -70,6 +75,9 @@ if stage == "geometry":
     sheet("formations", [capture("selected-" + s, s, args=("--no-proxy",))
                          for s in ("cliff", "fork", "shelf", "bank", "cape", "overlap")])
 elif stage == "selected":
+    scenes["extent"] = ("land", "mixed", (29.6, 21, 155))
+    sheet("full-extent", [capture(revision + "-whole", "extent", study, args=("--no-proxy",)) for revision, study
+                          in (("N7A", "baseline"), ("N7B", "adaptive"), ("N7C-D", "refined"), ("Final", "wind"))], 2)
     sheet("final-geometry", [capture("wind-" + scene, scene, args=("--no-proxy",))
                              for scene in scenes], 2)
 elif stage == "depth":

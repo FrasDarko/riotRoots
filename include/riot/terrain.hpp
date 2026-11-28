@@ -103,6 +103,7 @@ struct NeutralSurface {
 /// @brief Exclusive CPU milliseconds and cache traffic per update, independent of camera and GPU.
 struct Metrics {
     double validationMs{}, planningMs{}, supportMs{}, constructionMs{}, meshMs{}, junctionMs{}, depthMs{};
+    double erosionMs{}; ///< Exclusive time intersecting bounded wind cuts with permitted rock envelopes.
     size_t built{}, reused{}, supportBuilt{}, supportReused{}, bearingPlansReused{};
 };
 namespace geology {

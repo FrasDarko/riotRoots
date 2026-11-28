@@ -49,3 +49,7 @@ SDL3 GPU is the shared production graphics foundation. Linux Vulkan is the verif
 - Trace ownership, dependencies and existing callers before extracting code. Consolidate demonstrated duplication at the narrowest shared boundary. Keep domain-specific procedural rules and their tests with the domain.
 - Separate pure geometry operations from support validation, state publication, caches and presentation. Do not generalize for hypothetical callers or create empty subsystems.
 - Recheck existing industrial and geological fingerprints, interactive entry points and cache costs after consolidation.
+
+## Natural terrain art direction
+
+The user rejected the N7A–N7D terrain appearances. Preserve those revisions for comparison. The active wind-carved study uses exposed sedimentary beds, asymmetrical eroded openings and thin, verifiably grounded stems. Evaluate primary silhouette and geological composition separately at a fixed metric camera. Keep authored walking geometry, gaps and protected space exact. The artist's final decision remains pending. [Revision evidence](docs/N7-REVISION-VERIFICATION.md)

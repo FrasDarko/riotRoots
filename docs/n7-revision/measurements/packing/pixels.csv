@@ -1,0 +1,11 @@
+scene,channel,changed_pixels,max_channel_error
+face,lit,0,0
+face,roughness,0,0
+face,albedo,0,0
+face,normal,0,0
+face,height,0,0
+level,lit,0,0
+level,roughness,0,0
+level,albedo,0,0
+level,normal,0,0
+level,height,0,0

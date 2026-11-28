@@ -1,4 +1,8 @@
 capture,document,formation,study,seed,depth,view,center_x_m,center_y_m,width_m,options
+N7A-whole,land,mixed,baseline,37,none,clean,29.6,21,155,--no-proxy
+N7B-whole,land,mixed,adaptive,37,none,clean,29.6,21,155,--no-proxy
+N7C-D-whole,land,mixed,refined,37,none,clean,29.6,21,155,--no-proxy
+Final-whole,land,mixed,wind,37,none,clean,29.6,21,155,--no-proxy
 wind-level,land,mixed,wind,37,none,clean,29.6,1,72,--no-proxy
 wind-needles,needles,branched,wind,37,none,clean,2,-4,39,--no-proxy
 wind-fork,needles,branched,wind,37,none,clean,0,-6,23,--no-proxy
@@ -9,3 +13,4 @@ wind-bank,land,compact,wind,37,none,clean,9,2,25,--no-proxy
 wind-shelf,needles,branched,wind,37,none,clean,-5,-9.3,12,--no-proxy
 wind-cliff,rift,mixed,wind,37,none,clean,17,3.5,21,--no-proxy
 wind-overlap,shelter,compact,wind,37,none,clean,0,3,13,--no-proxy
+wind-extent,land,mixed,wind,37,none,clean,29.6,21,155,--no-proxy

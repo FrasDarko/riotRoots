@@ -39,6 +39,7 @@ struct Registration {
     Repeat repeat{};
     organic::Ring bolts; ///< Registered rivet sockets in normalized top-left image coordinates.
     std::map<std::string, std::string> maps;
+    bool opaqueGeology{}; ///< Opaque geological pigment can store linear roughness in its unused alpha.
 };
 /// @brief Registered C tables indexed by Material.
 using Catalog = std::array<Registration, static_cast<size_t>(Material::Count)>;

@@ -373,7 +373,10 @@ int main(int argc, char** argv) {
                        "--terrain-file path] [--variation "
                        "baseline|double|deep|adaptive|refined|open|scour|network|wind] [--formation "
                        "compact|bridges|branched|cavernous|mixed] [--view "
-                       "clean|routes|diagnostic|collision] [--focus x y widthM] [--seed uint32] "
+                       "clean|painted|routes|diagnostic|collision] [--depth none|minimal|moderate|adaptive] "
+                       "[--composition base|beds|faces|edges|soil|recess|complete] [--rock "
+                       "golden|weathered|mineral] "
+                       "[--focus x y widthM] [--seed uint32] "
                        "[--trace] [--capture image.png]\n",
                        stderr);
             return 2;

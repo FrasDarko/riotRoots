@@ -622,8 +622,8 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
     currentVariation = variation;
     currentSeed = seed;
     walking.swap(nextWalking);
-    stats.planningMs +=
-        std::max(0., elapsed(stage) - stats.meshMs - stats.constructionMs - stats.junctionMs - stats.depthMs);
+    stats.planningMs += std::max(0., elapsed(stage) - stats.meshMs - stats.constructionMs - stats.junctionMs -
+                                         stats.depthMs - stats.erosionMs);
     bodies.swap(nextBodies);
     signatures.swap(nextSignatures);
     bearingContexts.swap(nextContexts);
