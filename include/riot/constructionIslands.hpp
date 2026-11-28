@@ -1,7 +1,7 @@
 /// @file
 /// @brief Reusable dependency tracking for independently generated organic assemblies.
 #pragma once
-#include "riot/levelDocument.hpp"
+#include "riot/geologicalPlan.hpp"
 
 namespace riot {
 /// @brief Construct the shared quadratic tread used by the planner and editing preview.
@@ -30,6 +30,8 @@ public:
     struct Assembly {
         organic::Input input; ///< Complete geometry dependency signature for this island.
         std::map<organic::Id, organic::Id> required; ///< Explicit per-surface support requirements.
+        std::vector<std::shared_ptr<const terrain::RockSurface>>
+            nearbyRock; ///< Nearby solid boundaries checked before accepting castings.
         std::shared_ptr<const organic::Structure> world;
         /// Verified overlaps on this island's built routes. Identity changes with the world or its overlap
         /// samples. The renderer uses them for surface fittings inside the original casting stencil.
@@ -39,6 +41,14 @@ public:
     /// @param document Valid metric v3 authored data, borrowed for this call.
     /// @return Counts and exclusive timings. A failed update leaves the previous cache intact.
     UpdateStats update(const LevelDocument& document);
+    /// @return Grounded geological owners in the same published world snapshot as industrial castings.
+    const terrain::GeologicalPlan& geology() const {
+        return natural;
+    }
+    /// @return Cached metric paint sections, including separate tread runs for branches.
+    const auto& rockSections() const {
+        return sections;
+    }
     /// @return Borrowed active assemblies keyed by a stable member ID.
     const auto& assemblies() const {
         return entries;
@@ -54,6 +64,14 @@ public:
     }
 
 private:
+    struct PaintedRock {
+        std::shared_ptr<const terrain::RockSurface> source;
+        std::vector<organic::Bounds> clearances;
+        std::vector<std::shared_ptr<const terrain::Mesh>> layers;
+    };
+    std::map<organic::Id, PaintedRock> sections;
+    terrain::GeologicalPlan natural;
+    UpdateStats updateIndustrial(const LevelDocument& document, const terrain::GeologicalPlan& rocks);
     std::vector<architecture::Decision> open;
     std::map<organic::Id, architecture::Assembly> sites;
     std::map<organic::Id, Assembly> entries;

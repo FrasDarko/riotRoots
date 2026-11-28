@@ -28,14 +28,17 @@ struct SurveyMark {
     std::string kind, layer;
     bool blocksView{}, shelters{};
 };
+/// @brief Generator responsible for one authored route. Serialized names are stable.
+enum class SurfaceGenerator { Industrial, Geological };
 /// @brief Per-surface settings that influence the structural adapter before generation.
 struct SurfaceSettings {
     bool rear{}; ///< Rear structural plane is grouped independently of the front plane.
     double roundingM{};
     bool separateStem{}; ///< Keep this walk out of a shared geological fork. Auto is the default.
     std::optional<std::uint32_t> seed;
-    std::optional<std::uint32_t> variant; ///< Explicit local reroll takes precedence over a path seed.
-    organic::Id requiredAnchor;           ///< Nonempty pins the path to a particular bearing owner.
+    std::optional<std::uint32_t> variant;      ///< Explicit local reroll takes precedence over a path seed.
+    std::optional<SurfaceGenerator> generator; ///< Missing entries inherit the legacy document default.
+    organic::Id requiredAnchor;                ///< Nonempty pins the path to a particular bearing owner.
 };
 /// @brief Version tags for the supported metric document and its independently versioned assets.
 struct GeneratorVersions {
@@ -49,7 +52,8 @@ struct GeneratorVersions {
 struct LevelDocument {
     GeneratorVersions versions;
     organic::Input authored{37, {}, {}, {}};
-    bool geological{}; ///< Select contour-1 natural ground for this level. Industrial is the v3 default.
+    bool geological{}; ///< Legacy default for paths without a generator. Older v3 levels default to
+                       ///< industrial.
     double bedrockY =
         12.; ///< Geological world substrate elevation in metres (+Y down), independent of the survey datum.
     double foundationY{}; ///< Survey datum in metres, positive Y down. Does not provide structural support.
@@ -59,6 +63,8 @@ struct LevelDocument {
     std::map<organic::Id, std::string>
         fieldCorrections; ///< Stable field keys, including unresolved overrides.
     std::map<organic::Id, architecture::FieldChoice> fieldChoices; ///< Native field exceptions only.
+    /// @return The sole owner of generation for this route, resolving historical level defaults.
+    SurfaceGenerator generatorFor(const organic::Id& id) const;
     /// @return Whether a manual classification can be stored without replacing opaque source data.
     bool canClassify(const std::string& key) const {
         return hasArchitecture() && !opaqueClassifications && !opaqueSpaceIds.contains(key);

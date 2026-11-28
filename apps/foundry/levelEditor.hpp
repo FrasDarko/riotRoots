@@ -18,7 +18,8 @@ public:
     void draw(Graphics& graphics, riot::Camera& camera, const riot::Viewport& windowView, float displayScale);
     /// @brief Render a clean gallery frame using the same canvas, culling and published meshes as editing.
     /// @param widthM Horizontal world extent around the camera centre, in metres.
-    void captureCanvas(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, double widthM);
+    void captureCanvas(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, double widthM,
+                       bool trace);
     /// @return True after the user confirms a pending window close.
     bool closing() const {
         return closeApproved;
@@ -35,6 +36,8 @@ private:
     enum class Kind { None, Surface, Anchor, Reservation, Region };
     enum class Prompt { None, Open, Save, Seed, Report, Image };
     std::vector<SDL_Vertex> rockVertices; ///< Reused visible silhouette batch, in drawable pixels.
+    std::optional<riot::SurfaceGenerator>
+        brushGenerator; ///< New-stroke tool choice, independent of selection.
     EditorUi ui;
     EditSession session;
     Tool tool = Tool::Select;

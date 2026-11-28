@@ -59,6 +59,9 @@ const char* reasonText(std::string_view reason) {
     if (reason == "missing-anchor") {
         return "Required bearing was not used";
     }
+    if (reason == "geological-obstruction") {
+        return "Casting would penetrate occupied rock";
+    }
     if (reason == "organic-budget") {
         return "Assembly exceeds 4.2 item budget";
     }

@@ -1,4 +1,5 @@
 #include "geologyMesh.hpp"
+#include "riot/constructionIslands.hpp"
 #include "riot/painterlyRenderer.hpp"
 #include <algorithm>
 #include <chrono>
@@ -118,5 +119,32 @@ void appendGeology(std::vector<Instance>& scene, const terrain::Land& land) {
     append(land.supports());
     append(land.branches());
     append(land.sections());
+}
+void prepareLevelScene(std::vector<Instance>& scene, const LevelDocument& doc,
+                       const ConstructionIslands& islands) {
+    scene.clear();
+    for (const auto& [key, site] : islands.architectureSites()) {
+        riot::paint::appendArchitecture(scene, site.plan);
+    }
+    // Each approved outline and its contact band share the industrial material pass.
+    // Immutable section identities let unaffected GPU buffers survive local edits.
+    for (const auto& [id, rock] : islands.rockSections()) {
+        for (const auto& layer : rock.layers) {
+            riot::paint::Instance item{};
+            item.geology = layer;
+            item.localRock = riot::paint::RockTreatment::Stratified;
+            scene.push_back(std::move(item));
+        }
+    }
+    scene.reserve(scene.size() + islands.assemblies().size());
+    for (const auto& [id, assembly] : islands.assemblies()) {
+        auto settings = doc.settings.find(id);
+        scene.push_back({assembly.world,
+                         settings != doc.settings.end() && settings->second.rear,
+                         {},
+                         1,
+                         {},
+                         assembly.landingFinishes});
+    }
 }
 } // namespace riot::paint

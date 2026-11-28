@@ -160,6 +160,13 @@ std::string LevelDocument::ownerName(const organic::Id& id) const {
     const auto it = names.find(id);
     return it == names.end() ? idText(id) : it->second;
 }
+SurfaceGenerator LevelDocument::generatorFor(const Id& id) const {
+    const auto it = settings.find(id);
+    if (it != settings.end() && it->second.generator) {
+        return *it->second.generator;
+    }
+    return geological ? SurfaceGenerator::Geological : SurfaceGenerator::Industrial;
+}
 void LevelDocument::validate() const {
     ensure(std::abs(bedrockY) < 1e6, "Invalid geological bedrock elevation");
     ensure(std::isfinite(foundationY) && std::abs(foundationY) <= 1000000, "Invalid survey datum");
@@ -312,6 +319,12 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         auto& settings = doc.settings[path.id];
         const auto depth = item.value("depth", std::string("front"));
         ensure(depth == "front" || depth == "back", "Unsupported surface depth");
+        if (item.contains("surfaceGenerator")) {
+            const auto& value = item.at("surfaceGenerator");
+            ensure(value == "industrial" || value == "geological", "Unsupported surface generator");
+            settings.generator =
+                value == "industrial" ? SurfaceGenerator::Industrial : SurfaceGenerator::Geological;
+        }
         settings.separateStem = item.value("separateGeologicalStem", false);
         settings.rear = depth == "back";
         settings.roundingM = item.value("rounding", 0.);
@@ -504,8 +517,15 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         }
     }
     for (const auto& item : array(raw, "paths")) {
-        static const std::set<std::string> supported{
-            "id", "points", "name", "depth", "rounding", "seed", "anchorId", "separateGeologicalStem"};
+        static const std::set<std::string> supported{"id",
+                                                     "points",
+                                                     "name",
+                                                     "depth",
+                                                     "rounding",
+                                                     "seed",
+                                                     "anchorId",
+                                                     "separateGeologicalStem",
+                                                     "surfaceGenerator"};
         for (auto it = item.begin(); it != item.end(); ++it) {
             if (!supported.contains(it.key())) {
                 doc.preservedFields.push_back("paths." + it.key());
@@ -583,6 +603,12 @@ std::string LevelDocument::serialize() const {
             const auto it = settings.find(path.id);
             const SurfaceSettings defaults{};
             const auto& options = it == settings.end() ? defaults : it->second;
+            if (options.generator) {
+                item["surfaceGenerator"] =
+                    *options.generator == SurfaceGenerator::Industrial ? "industrial" : "geological";
+            } else {
+                item.erase("surfaceGenerator");
+            }
             if (options.separateStem) {
                 item["separateGeologicalStem"] = true;
             } else {

@@ -82,6 +82,38 @@ void LevelEditor::inspect(riot::Camera& camera) {
                                       mount != doc.authored.anchors.end() ||
                                       space != doc.authored.reservations.end();
             const auto region = std::find_if(doc.regions.begin(), doc.regions.end(), idMatches);
+            if (surface != doc.authored.paths.end() || group.size() > 1) {
+                bool geological = false, industrial = false;
+                for (const auto& path : doc.authored.paths) {
+                    if (path.id == selected || group.contains(path.id)) {
+                        if (doc.generatorFor(path.id) == riot::SurfaceGenerator::Geological) {
+                            geological = true;
+                        } else {
+                            industrial = true;
+                        }
+                    }
+                }
+                if (geological || industrial) {
+                    section("SURFACE GENERATOR");
+                    auto choice = [&](const char* label, riot::SurfaceGenerator type, bool active,
+                                      const char* hint) {
+                        if (ImGui::RadioButton(label, active) && !active) {
+                            auto ids = group;
+                            ids.insert(selected);
+                            apply = [&, ids, type] { session.assignGenerator(ids, type); };
+                        }
+                        traceItem(label);
+                        tip(hint);
+                    };
+                    choice("Industrial", riot::SurfaceGenerator::Industrial, industrial && !geological,
+                           "Build the selected walks with industrial castings. One undo restores all "
+                           "selected walks.");
+                    ImGui::SameLine();
+                    choice("Geological", riot::SurfaceGenerator::Geological, geological && !industrial,
+                           "Ground the selected walks with geological formations. Other walks retain their "
+                           "assigned generator.");
+                }
+            }
             if (group.size() > 1) {
                 section("MOVE GROUP");
                 ImGui::Text("%zu authored owners", group.size());
@@ -140,7 +172,7 @@ void LevelEditor::inspect(riot::Camera& camera) {
                         auto settings =
                             setting != doc.settings.end() ? setting->second : riot::SurfaceSettings{};
                         bool changed = false;
-                        if (doc.geological) {
+                        if (doc.generatorFor(selected) == riot::SurfaceGenerator::Geological) {
                             changed = ImGui::Checkbox("Separate stem", &settings.separateStem);
                             traceItem("Separate stem");
                             tip("Give this walk its own bearing instead of sharing a fork with a "
@@ -177,7 +209,7 @@ void LevelEditor::inspect(riot::Camera& camera) {
                         value("Local variant",
                               settings.variant ? std::to_string(*settings.variant) : "Automatic");
                         if (button("Regenerate structure",
-                                   doc.geological
+                                   doc.generatorFor(selected) == riot::SurfaceGenerator::Geological
                                        ? "Reroll this rock owner, including any shared fork."
                                        : "Change the local variant for this connected structural assembly.",
                                    doc.canVarySurface(selected),
@@ -192,7 +224,7 @@ void LevelEditor::inspect(riot::Camera& camera) {
                             settings.variant.reset();
                             changed = true;
                         }
-                        if (!doc.geological) {
+                        if (doc.generatorFor(selected) != riot::SurfaceGenerator::Geological) {
                             if (ImGui::BeginCombo("Bearing",
                                                   settings.requiredAnchor.empty()
                                                       ? "Automatic"
@@ -308,13 +340,14 @@ void LevelEditor::inspect(riot::Camera& camera) {
                         if (ImGui::Checkbox("Why?", &why)) {
                             dirtyCanvas = true;
                         }
-                        tip(doc.geological ? "Inspect the actual geological receiver, root interval and "
-                                             "openings, or the reason this walk is unresolved. W"
-                                           : "Show the selected surface's planner decision, physical "
-                                             "bearings and support "
-                                             "graph. "
-                                             "With guides enabled, the graph is drawn on the canvas. W");
-                        if (why && doc.geological) {
+                        tip(doc.generatorFor(selected) == riot::SurfaceGenerator::Geological
+                                ? "Inspect the actual geological receiver, root interval and "
+                                  "openings, or the reason this walk is unresolved. W"
+                                : "Show the selected surface's planner decision, physical "
+                                  "bearings and support "
+                                  "graph. "
+                                  "With guides enabled, the graph is drawn on the canvas. W");
+                        if (why && doc.generatorFor(selected) == riot::SurfaceGenerator::Geological) {
                             const auto& plan = session.geology();
                             if (auto it = plan.rejections().find(selected); it != plan.rejections().end()) {
                                 ImGui::TextWrapped("%s", it->second.c_str());
@@ -403,9 +436,9 @@ void LevelEditor::inspect(riot::Camera& camera) {
                 if (mount != doc.authored.anchors.end() && !mountInUse) {
                     ImGui::TextWrapped("No deck currently uses this mount.");
                 }
-                if (doc.geological) {
-                    rejected = session.geology().rejections().size();
-                    built = doc.authored.paths.size() - rejected;
+                rejected += session.geology().rejections().size();
+                for (const auto& part : session.geology().parts()) {
+                    built += part.walks.size();
                 }
                 ImGui::Text("%zu built   /   %zu unresolved", built, rejected);
                 ImGui::Text("Seed   %u", doc.authored.seed);
@@ -486,10 +519,10 @@ void LevelEditor::inspect(riot::Camera& camera) {
             } else {
                 inspectRegion(*region);
             }
-            if (doc.geological) {
+            if (doc.generatorFor(selected) == riot::SurfaceGenerator::Geological) {
                 double bedrock = doc.bedrockY;
                 if (inputNumber("Bedrock Y (m)", bedrock)) {
-                    apply = [&, bedrock] { session.setGeology(true, bedrock); };
+                    apply = [&, bedrock] { session.setGeology(doc.geological, bedrock); };
                 }
                 tip("World elevation of the continuous buried geological substrate, positive down. Enter "
                     "commits an undoable change.");
@@ -513,14 +546,8 @@ void LevelEditor::inspect(riot::Camera& camera) {
         tip("Inspect the view's materials, directional light and structural guides.");
         if (display) {
             if (!materialAvailable) {
-                if (doc.geological) {
-                    ImGui::TextWrapped("Natural geology uses a neutral rock silhouette. Use guides to "
-                                       "inspect the authored walks and protected air.");
-                } else {
-                    ImGui::TextWrapped(
-                        "Structural silhouette only. Material inspection requires a supported GPU "
-                        "and the registered material set.");
-                }
+                ImGui::TextWrapped(
+                    "Material inspection requires a supported GPU and the registered material set.");
             }
             section("MATERIAL");
             ImGui::BeginDisabled(!materialAvailable);
@@ -560,7 +587,7 @@ void LevelEditor::inspect(riot::Camera& camera) {
             if (ImGui::Checkbox("Human scale (1.75 m)", &measureScale)) {
                 dirtyCanvas = true;
             }
-            tip("Show span length, width and rise in Selection. Place a 1.75 m reference along the selected "
+            tip("Show span length, width and rise in Selection. Place a 1.75 m figure along the selected "
                 "tread at the pointer X, or at the canvas "
                 "centre.");
             ImGui::Checkbox("Level overview", &overview);

@@ -1,6 +1,9 @@
 #include "../apps/foundry/editSession.hpp"
 #include "../apps/foundry/lab.hpp"
+#include "../src/render/geologyMesh.hpp"
+#include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <sys/resource.h>
 namespace {
@@ -21,7 +24,7 @@ LevelDocument yard() {
     }
     return doc;
 }
-void run(const std::filesystem::path& file, int frames) {
+void run(const std::filesystem::path& file, int frames, const char* level) {
     foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(
         SDL_CreateWindow("Foundry renderer pacing", 1920, 1080, 0));
     foundry::checkSdl(bool(window), "Open pacing window");
@@ -34,15 +37,19 @@ void run(const std::filesystem::path& file, int frames) {
     Viewport view{w, h, w, h};
     PainterlyRenderer painter(device, renderer, std::filesystem::path(SDL_GetBasePath()) / "assets");
     foundry::EditSession session;
-    session.replace(yard());
-    const auto initial = session.document().authored.paths.front();
+    session.replace(level ? LevelDocument::load(level) : yard());
+    const auto& doc = session.document();
+    const auto industrial = std::ranges::find_if(doc.authored.paths, [&](const auto& p) {
+        return doc.generatorFor(p.id) == SurfaceGenerator::Industrial;
+    });
+    if (industrial == doc.authored.paths.end()) {
+        throw std::runtime_error("Pacing edits require an industrial walk");
+    }
+    const auto initial = *industrial;
     std::vector<Instance> objects;
     auto refresh = [&]() {
-        objects.clear();
-        for (const auto& [key, island] : session.islands().assemblies()) {
-            objects.push_back({island.world, false});
-        }
-        if (objects.size() != 16) {
+        prepareLevelScene(objects, session.document(), session.islands());
+        if (!level && objects.size() != 16) {
             throw std::runtime_error("Expected 16 unique connected assemblies");
         }
     };
@@ -52,7 +59,11 @@ void run(const std::filesystem::path& file, int frames) {
     auto countVertices = [&]() {
         size_t total = 0;
         for (const auto& object : objects) {
-            total += prepareMesh(*object.world, catalog).vertices.size();
+            if (object.world) {
+                total += prepareMesh(*object.world, catalog).vertices.size();
+            } else if (object.geology) {
+                total += prepareGeology(*object.geology, catalog).vertices.size();
+            }
         }
         return total;
     };
@@ -78,7 +89,10 @@ void run(const std::filesystem::path& file, int frames) {
         double phase = i * .035;
         camera.center = {18 + 15 * std::sin(phase), -1};
         camera.zoom = 1.2 + .6 * std::sin(phase * .6);
-        if (i % 360 < 90) {
+        if (level) {
+            camera.center = {3 * std::sin(phase), 0};
+            camera.zoom = .45 + .09 * std::sin(phase * .6);
+        } else if (i % 360 < 90) {
             camera.center = {420, 1};
             camera.zoom = .016;
         } else if (i % 360 < 180) {
@@ -117,16 +131,40 @@ void run(const std::filesystem::path& file, int frames) {
             << stats.fenceMs << ',' << drawMs << ',' << presentMs << ',' << frame << ',' << usage.ru_maxrss
             << ',' << usage.ru_minflt << ',' << usage.ru_nvcsw << ',' << usage.ru_nivcsw << '\n';
     }
+    if (level) {
+        // Read back two verification frames after timing. Both use the final edit,
+        // camera and lights. Row padding is outside the visible image.
+        PainterlyRenderer reference(device, renderer, std::filesystem::path(SDL_GetBasePath()) / "assets",
+                                    false, DrawLayout::Source);
+        auto read = [&](PainterlyRenderer& pass) {
+            SDL_SetRenderDrawColor(renderer, 18, 27, 33, 255);
+            foundry::checkSdl(SDL_RenderClear(renderer), "Clear comparison frame");
+            pass.draw(objects, camera, view, {}, true);
+            foundry::SdlOwner<SDL_Surface, SDL_DestroySurface> image(SDL_RenderReadPixels(renderer, nullptr));
+            foundry::checkSdl(bool(image), "Read comparison frame");
+            return image;
+        };
+        auto optimized = read(painter), source = read(reference);
+        const size_t rowBytes = size_t(w) * SDL_BYTESPERPIXEL(source->format);
+        for (int row = 0; row < h; ++row) {
+            if (source->format != optimized->format ||
+                std::memcmp(static_cast<const char*>(source->pixels) + row * source->pitch,
+                            static_cast<const char*>(optimized->pixels) + row * optimized->pitch, rowBytes)) {
+                throw std::runtime_error("Mixed source-order pixel comparison failed");
+            }
+        }
+        SDL_Log("Source-order comparison passed at %d x %d", w, h);
+    }
     foundry::checkSdl(SDL_WaitForGPUIdle(device), "Drain final window frame");
 }
 } // namespace
 int main(int argc, char** argv) {
-    if (argc != 3) {
+    if (argc != 3 && argc != 4) {
         return 2;
     }
     try {
         foundry::checkSdl(SDL_Init(SDL_INIT_VIDEO), "Start window pacing");
-        run(argv[1], std::stoi(argv[2]));
+        run(argv[1], std::stoi(argv[2]), argc == 4 ? argv[3] : nullptr);
         SDL_Quit();
     } catch (const std::exception& e) {
         SDL_Log("%s", e.what());

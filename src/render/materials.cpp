@@ -28,7 +28,7 @@ Catalog loadCatalog(const std::filesystem::path& file) {
                                "foot-plate",         "fork-saddle",    "rivet-head",  "window-spring",
                                "glass-transmission", "hall-wall",      "hall-reveal", "hall-plinth",
                                "sandstone",          "weathered-rock", "earth",       "mineral-stone",
-                               "scoured-face"};
+                               "scoured-face",       "stratified-face"};
     const std::map<std::string, Repeat> repeats{{"both", Repeat::Both},
                                                 {"along", Repeat::Along},
                                                 {"ends-fixed", Repeat::EndsFixed},

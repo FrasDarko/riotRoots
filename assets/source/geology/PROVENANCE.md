@@ -14,3 +14,7 @@ The offline preparation tool crops the registered sources, overlaps opposite edg
 ## Wind-carved revision
 
 The new full-frame **scoured-face-master.png** is a separate 1254 × 1254 original generated offline with OpenAI ImageGen for this revision. The direction was a straight-on, unlit field of wind-abraded buff limestone in gouache, with elongated pale beds, cool mauve pigment and a few interrupted quartz whiskers. The master depicts material only. The registered working tile uses the complete painting, opposite-edge blending, 512 × 512 pixels, U to the right, V down, 6.4 m square and 0.043 m relief. The original master and four derived maps are included in SHA256SUMS. The generation service is outside the build and both executables. The user retains artistic approval.
+
+## G8 stratified faces
+
+OpenAI ImageGen produced the independent 1254 × 1254 stratified-face master for G8. Warm ochre planes, broken directional beds and cooler fracture pigment follow the N01–N04 studies. The offline preparation registers the entire master at 6.4 m per tile, with 0.085 m nominal relief. Albedo retains the painted pigment. Normal, height and roughness are correlated estimates derived from that painting. Runtime lighting and deposition use the face orientation and the authored contact profile.

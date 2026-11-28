@@ -6,13 +6,17 @@
 #include <memory>
 struct SDL_GPUDevice;
 struct SDL_Renderer;
+namespace riot {
+struct LevelDocument;
+class ConstructionIslands;
+} // namespace riot
 namespace riot::terrain {
 struct Mesh;
 class Land;
 } // namespace riot::terrain
 namespace riot::paint {
 /// @brief Select the registered pigment pair and soil weights for an existing geological mesh.
-enum class RockTreatment { Golden, Weathered, Mineral };
+enum class RockTreatment { Golden, Weathered, Mineral, Stratified };
 /// @brief One immutable casting, building envelope or geological section in world metres.
 /// @details Populate one of world, facade or geology. Shared ownership permits device-side cache reuse.
 struct Instance {
@@ -27,6 +31,12 @@ struct Instance {
     std::shared_ptr<const terrain::Mesh> geology{};
     std::optional<RockTreatment> localRock{}; ///< Overrides the scene palette for this section.
 };
+/// @brief Replace the scene with cached architecture, painted rock and industrial castings in painter order.
+/// @pre The published islands correspond to the supplied document revision.
+/// @details Instances retain shared immutable mesh ownership. Call on committed edits, independently of
+/// camera movement.
+void prepareLevelScene(std::vector<Instance>& scene, const LevelDocument& doc,
+                       const ConstructionIslands& islands);
 /// @brief Append supported envelopes and their independently cached roof frames in back-to-front order.
 /// @param scene Owned destination. Append architecture before the primary castings.
 /// @param plan Immutable site result. Aliasing ownership keeps each building alive through GPU preparation.

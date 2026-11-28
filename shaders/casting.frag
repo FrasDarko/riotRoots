@@ -74,6 +74,14 @@ void main() {
         } else {
             uv.y += .13 * fold;
         }
+        if (slotScale.w > 2.5 && role <= 3) {
+            // Broad discontinuous bedding rotates around a stem. Vary the paint scale and
+            // shear within the registered superperiod so neighbouring exposures differ.
+            uv = .625 * uv + vec2(.08 * fold, .10 * outcrop);
+            float joint = .72 * sin(2. * phase.x + 5. * phase.y + 1.6 * fold)
+                        + .43 * sin(6. * phase.x - 3. * phase.y);
+            plate = smoothstep(-.14, .13, joint + .47 * across);
+        }
         // Changing paint stages affects only material evaluation on the same mesh.
         if (stage >= 2 && role <= 3) {
             planeSlope = vec2(.32 * (plate - .45), .31 * (bed - .54) - .24 * crossBed);
@@ -105,6 +113,11 @@ void main() {
                          : treatment < 1.5 ? .33 + .53 * bed - .26 * plate
                                            : .13 + .61 * plate + .28 * edge;
         factor = stage == 0 ? 0. : smoothstep(.13, .85, junction + .11 * (detail.a - .5));
+        if (treatment > 2.5) {
+            // A separate weathered painting occupies detached beds. The tread keeps
+            // its earth pigment with only a small exposed-rock contribution.
+            factor = soil ? .18 * bed : .12 + .61 * (1. - plate) * (.61 + .39 * bed);
+        }
         if (role == 2) {
             factor *= .65;
         }
@@ -181,9 +194,36 @@ void main() {
         if (stage >= 3 && role <= 3) {
             albedo.rgb *= 1. + .16 * edge * (1. - plate);
         }
-        if (stage >= 5 && role == 3) {
+        if (treatment > 2.5 && role == 3 && stage >= 5) {
+            float rim = smoothstep(.0, .84, crossBed);
+            albedo.rgb *= mix(vec3(.90, .79, .65), vec3(.27, .24, .31), rim);
+            visibility *= 1. - .43 * rim;
+        } else if (stage >= 5 && role == 3) {
             visibility *= .69 - .22 * pocket;
             albedo.rgb *= mix(vec3(.62, .67, .74), vec3(.85, .80, .72), bed);
+        }
+        // Dipping beds emerge near worn edges. Away from them, a broken undercut
+        // turns into cool reflected light on the same rock face, without a backing quad.
+        if (treatment > 2.5 && stage >= 5 && role <= 2) {
+            float lee = smoothstep(.27, .85, pocket + .26 * (1. - plate)) * (.83 - .48 * edge);
+            albedo.rgb *= mix(vec3(1.09, 1.03, .92), vec3(.46, .49, .63), lee);
+            visibility *= 1. - .19 * lee;
+            // Offset strata terminate against cross joints. A narrow lit bevel and its
+            // recessed companion follow the dipping bed rather than the texture border.
+            float dip = 18. * phase.x + 40. * phase.y + 1.65 * bedding + 1.9 * crossBed;
+            float fault = sin(dip);
+            float exposure = smoothstep(-.28,.69, sin(5.*phase.x-3.*phase.y)+.71*plate)
+                           * smoothstep(.29,.76,cos(dip));
+            float width = max(.065, fwidth(dip));
+            float fissure = (1.-smoothstep(.02,.16+width,abs(fault))) * exposure;
+            float bevel = (1.-smoothstep(.03,.18+width,abs(fault+.25))) * exposure;
+            albedo.rgb *= mix(vec3(1.),vec3(.38,.32,.34),fissure);
+            albedo.rgb *= 1. + .23 * bevel;
+
+            if (role == 2) {
+                float shadow=smoothstep(.16,.83,crossBed+.24*(1.-plate));
+                albedo.rgb *= mix(vec3(1.04,.99,.90),vec3(.34,.29,.31),shadow);
+            }
         }
         if (stage >= 6 && role <= 3) {
             albedo.rgb *= mix(vec3(1.), vec3(.84, .91, 1.07), .58 * bed * (1. - plate));

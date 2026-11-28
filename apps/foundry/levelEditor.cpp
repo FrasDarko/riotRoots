@@ -105,7 +105,7 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
         }
     }
     for (const auto& path : paths) {
-        if (session.document().geological) {
+        if (session.document().generatorFor(path.id) == riot::SurfaceGenerator::Geological) {
             if (const auto* points = session.geology().walkProfile(path.id)) {
                 for (size_t i = 1; i < points->size(); ++i) {
                     pickSurface(path.id, segmentDistance(point, (*points)[i - 1], (*points)[i]));
@@ -375,7 +375,7 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
         if (points.size() >= 2 && points.front().x > points.back().x) {
             std::reverse(points.begin(), points.end());
         }
-        selected = session.addSurface(std::move(points));
+        selected = session.addSurface(std::move(points), brushGenerator);
         kind = Kind::Surface;
         editName = "draw";
         cancelGesture();
@@ -565,12 +565,22 @@ void LevelEditor::presented(double frameMs, bool trace) {
     editName = nullptr;
 }
 void LevelEditor::captureCanvas(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view,
-                                double widthM) {
+                                double widthM, bool trace) {
     camera.zoom = 1.;
     camera.zoom = view.pixelWidth / (widthM * camera.pixelsPerMeter(view));
+    measureScale = true;
     overlays = false;
     showGrid = false;
     drawCanvas(graphics, camera, view, 1.f);
+    if (trace) {
+        SDL_Log("capture visible=%zu builds=%zu reused=%zu draws=%zu vertices=%zu mesh_bytes=%zu "
+                "texture_bytes=%zu mask_ms=%.4f uv_ms=%.4f decode_ms=%.4f upload_ms=%.4f frame_ms=%.4f "
+                "pending=%d",
+                renderStats.visible, renderStats.builds, renderStats.reused, renderStats.draws,
+                renderStats.vertices, renderStats.meshBytes, renderStats.textureBytes, renderStats.maskMs,
+                renderStats.uvMs, renderStats.decodeMs, renderStats.uploadMs, renderStats.frameMs,
+                renderStats.pending);
+    }
 }
 void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view,
                              float scale) {
@@ -613,48 +623,9 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     }
     const auto& doc = session.document();
     auto* painter = graphics.materialRenderer();
-    if (doc.geological) {
-        const auto& geology = session.geology();
-        rockVertices.clear();
-        for (const auto& [id, surface] : geology.surfaces()) {
-            const auto b = surface->bounds;
-            if (b.left <= hi.x && b.right >= lo.x && b.top <= hi.y && b.bottom >= lo.y) {
-                projectRock(surface->triangles, camera, view, rockVertices);
-            }
-        }
-        if (!rockVertices.empty()) {
-            checkSdl(SDL_RenderGeometry(renderer, nullptr, rockVertices.data(), int(rockVertices.size()),
-                                        nullptr, 0),
-                     "Draw geological terrain");
-        }
-        for (const auto& walk : doc.authored.paths) {
-            const bool rejected = geology.rejections().contains(walk.id);
-            if (overlays || rejected) {
-                color(renderer, rejected ? SDL_Color{255, 147, 121, 255} : SDL_Color{248, 195, 108, 255});
-                if (const auto* profile = geology.walkProfile(walk.id)) {
-                    pathLine(*profile);
-                }
-            }
-        }
-        scene.clear();
-        sceneRevision.reset();
-        renderStats = {};
-    } else if (painter && doc.versions.assets == "slikarski-c-1") {
+    if (painter && doc.versions.assets == "slikarski-c-1") {
         if (sceneRevision != session.currentRevision()) {
-            scene.clear();
-            for (const auto& [key, site] : session.islands().architectureSites()) {
-                riot::paint::appendArchitecture(scene, site.plan);
-            }
-            scene.reserve(scene.size() + session.islands().assemblies().size());
-            for (const auto& [id, assembly] : session.islands().assemblies()) {
-                auto settings = doc.settings.find(id);
-                scene.push_back({assembly.world,
-                                 settings != doc.settings.end() && settings->second.rear,
-                                 {},
-                                 1,
-                                 {},
-                                 assembly.landingFinishes});
-            }
+            riot::paint::prepareLevelScene(scene, doc, session.islands());
             sceneRevision = session.currentRevision();
         }
         const bool reuse = paintedRevision == sceneRevision && paintedAppearance == appearance &&
@@ -688,6 +659,34 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         renderStats = painter->draw({}, camera, view, appearance);
         painter = nullptr;
     }
+    if (!painter) {
+        const auto& geology = session.geology();
+        rockVertices.clear();
+        for (const auto& [id, surface] : geology.surfaces()) {
+            const auto b = surface->bounds;
+            if (b.left <= hi.x && b.right >= lo.x && b.top <= hi.y && b.bottom >= lo.y) {
+                projectRock(surface->triangles, camera, view, rockVertices);
+            }
+        }
+        if (!rockVertices.empty()) {
+            checkSdl(SDL_RenderGeometry(renderer, nullptr, rockVertices.data(), int(rockVertices.size()),
+                                        nullptr, 0),
+                     "Draw geological terrain");
+        }
+    }
+    for (const auto& walk : doc.authored.paths) {
+        if (doc.generatorFor(walk.id) != riot::SurfaceGenerator::Geological) {
+            continue;
+        }
+        const auto& geology = session.geology();
+        const bool rejected = geology.rejections().contains(walk.id);
+        if (overlays || rejected) {
+            color(renderer, rejected ? SDL_Color{255, 147, 121, 255} : SDL_Color{248, 195, 108, 255});
+            if (const auto* profile = geology.walkProfile(walk.id)) {
+                pathLine(*profile);
+            }
+        }
+    }
     for (const auto& [id, assembly] : session.islands().assemblies()) {
         const auto& world = *assembly.world;
         color(renderer, {110, 140, 142, 255});
@@ -717,6 +716,41 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                     rejectionLabels.emplace_back(at, reasonText(d.rejection));
                 }
             }
+        }
+    }
+    if (measureScale && selected.empty()) {
+        // Seat the scale figure on the nearest visible, supported tread in either system.
+        double best = std::numeric_limits<double>::infinity();
+        WorldPoint contact{};
+        auto candidate = [&](const Ring& profile) {
+            for (size_t i = 1; i < profile.size(); ++i) {
+                const auto a = profile[i - 1], b = profile[i];
+                if (b.x <= a.x || a.x > hi.x || b.x < lo.x) {
+                    continue;
+                }
+                const double x = std::clamp(camera.center.x, a.x, b.x);
+                const double y = std::lerp(a.y, b.y, (x - a.x) / (b.x - a.x));
+                const double score = std::hypot(2 * (camera.center.x - x), camera.center.y - y);
+                if (y >= lo.y && y <= hi.y && score < best) {
+                    best = score;
+                    contact = {x, y};
+                }
+            }
+        };
+        for (const auto& part : session.geology().parts()) {
+            for (const auto& id : part.walks) {
+                candidate(*session.geology().walkProfile(id));
+            }
+        }
+        for (const auto& [id, island] : session.islands().assemblies()) {
+            for (size_t i = 0; i < island.world->gameplay.size(); ++i) {
+                if (island.world->decisions[i].rejection.empty()) {
+                    candidate(island.world->gameplay[i].points);
+                }
+            }
+        }
+        if (std::isfinite(best)) {
+            drawScaleProxy(renderer, camera, view, contact);
         }
     }
     if (overlays) {
@@ -872,18 +906,12 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             }
         }
     }
-    if (measureScale) {
-        auto base = camera.center;
+    if (measureScale && !selected.empty()) {
         if (const auto* profile = session.walkProfile(selected)) {
             const double x = std::clamp(pointer.x, profile->front().x, profile->back().x);
             if (auto y = riot::sampleSurface(*profile, x)) {
-                base = {x, *y};
+                drawScaleProxy(renderer, camera, view, {x, *y});
             }
-        }
-        color(renderer, {232, 215, 183, 255});
-        line(base, {base.x, base.y - 1.75});
-        for (double y : {base.y, base.y - 1.75}) {
-            line({base.x - .18, y}, {base.x + .18, y});
         }
     }
     color(renderer, {160, 216, 248, 255});

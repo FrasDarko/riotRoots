@@ -1,0 +1,63 @@
+{
+  "version": 3,
+  "units": "m",
+  "generation": {
+    "structure": "4.2",
+    "space": "3.2",
+    "assets": "slikarski-c-1",
+    "architecture": "industrija-1.3",
+    "seed": 31
+  },
+  "paths": [
+    {
+      "id": "quarry-bank",
+      "points": [
+        {
+          "x": -31,
+          "y": 4
+        },
+        {
+          "x": -11,
+          "y": 3
+        },
+        {
+          "x": -8,
+          "y": 2.5
+        },
+        {
+          "x": 10,
+          "y": 2.5
+        },
+        {
+          "x": 16,
+          "y": 2.9
+        },
+        {
+          "x": 32,
+          "y": 3
+        }
+      ],
+      "surfaceGenerator": "geological"
+    },
+    {
+      "id": "service-deck",
+      "points": [
+        {
+          "x": -6,
+          "y": -2.5
+        },
+        {
+          "x": 0,
+          "y": -2.5
+        },
+        {
+          "x": 7,
+          "y": -2.4
+        }
+      ]
+    }
+  ],
+  "environment": {
+    "reservations": []
+  }
+}

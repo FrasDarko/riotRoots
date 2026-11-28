@@ -1,4 +1,6 @@
+#include "riot/polygonSlabs.hpp"
 #include "spatialEvidence.hpp"
+#include "terrain/profile.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -12,6 +14,7 @@ struct Strip {
     std::string id, part, key;
     organic::Ring line;
     double depth;
+    organic::Ring lower;
 };
 struct Edge {
     size_t strip;
@@ -28,7 +31,12 @@ std::vector<Strip> collect(const LevelDocument& doc, const ConstructionIslands& 
     std::vector<Strip> strips;
     auto add = [&](const auto& id, std::string part, organic::Ring points, double depth) {
         const auto owner = idText(id);
-        strips.push_back({owner, part, Json::array({owner, part, 0}).dump(), std::move(points), depth});
+        auto lower = points;
+        for (auto& p : lower) {
+            p.y += depth;
+        }
+        strips.push_back(
+            {owner, part, Json::array({owner, part, 0}).dump(), std::move(points), depth, std::move(lower)});
     };
     // The organic reference's static tread uses the 0.55 m section. Rear and unseated
     // paths are visible intent and cannot close an interval in the gameplay plane.
@@ -41,6 +49,37 @@ std::vector<Strip> collect(const LevelDocument& doc, const ConstructionIslands& 
                 add(path.id, "tread", path.points, .55);
             }
         }
+    }
+    // A geological bridge is solid above a hole and solid below it. Preserve both
+    // intervals in the shared sweep. Join adjacent trapezoids with matching endpoints
+    // so ordinary contour stations do not split a room or create internal walls.
+    for (const auto& [id, rock] : islands.geology().surfaces()) {
+        const auto owner = idText(id);
+        std::vector<const organic::Ring*> rings{&rock->exterior};
+        for (const auto& hole : rock->holes) {
+            rings.push_back(&hole);
+        }
+        const size_t first = strips.size();
+        geometry::ringSlabs(rings, [&](const organic::Ring& slab) {
+            if (slab[1].x - slab[0].x <= epsilon) {
+                return;
+            }
+            for (size_t index = first; index < strips.size(); ++index) {
+                auto& run = strips[index];
+                if (run.line.back().x == slab[0].x && std::abs(run.line.back().y - slab[0].y) <= epsilon &&
+                    std::abs(run.lower.back().y - slab[3].y) <= epsilon) {
+                    run.line.push_back(slab[1]);
+                    run.lower.push_back(slab[2]);
+                    return;
+                }
+            }
+            strips.push_back({owner,
+                              "rock",
+                              Json::array({owner, "rock", strips.size() - first}).dump(),
+                              {slab[0], slab[1]},
+                              0.,
+                              {slab[3], slab[2]}});
+        });
     }
     for (const auto& solid : doc.surveyedSolids()) {
         const auto b = solid.bounds;
@@ -58,10 +97,8 @@ std::vector<double> stations(const std::vector<Strip>& strips) {
             xs.push_back(p.x);
         }
         for (size_t j = 1; j < s.line.size(); ++j) {
-            for (double d : {0., s.depth}) {
-                auto a = s.line[j - 1], b = s.line[j];
-                a.y += d;
-                b.y += d;
+            for (const auto* line : {&s.line, &s.lower}) {
+                auto a = (*line)[j - 1], b = (*line)[j];
                 edges.push_back({i, a, b});
             }
         }
@@ -94,7 +131,7 @@ Json ends(const std::vector<Strip>& strips, WorldPoint top, WorldPoint bottom) {
         for (bool start : {true, false}) {
             auto p = start ? s.line.front() : s.line.back();
             if (std::abs(p.x - top.x) <= epsilon && p.y <= bottom.y + epsilon &&
-                p.y + s.depth >= top.y - epsilon) {
+                (start ? s.lower.front().y : s.lower.back().y) >= top.y - epsilon) {
                 result.push_back({s.key, start ? "start" : "end"});
             }
         }
@@ -131,13 +168,10 @@ void addFace(SpatialSurvey& result, const std::vector<Strip>& strips, const Stri
         for (size_t i = 1; i < s.line.size(); ++i) {
             auto p = s.line[i - 1], q = s.line[i];
             probe(p, q);
-            p.y += s.depth;
-            q.y += s.depth;
-            probe(p, q);
+            probe(s.lower[i - 1], s.lower[i]);
         }
-        for (auto p : {s.line.front(), s.line.back()}) {
-            probe(p, {p.x, p.y + s.depth});
-        }
+        probe(s.line.front(), s.lower.front());
+        probe(s.line.back(), s.lower.back());
     }
     result.faces.push_back({owner.id, role, "gameplay", a, b, normal, reach});
 }
@@ -282,7 +316,8 @@ SpatialSurvey SpatialSurvey::measure(const LevelDocument& document, const Constr
     const auto strips = collect(document, islands);
     const auto xs = stations(strips);
     for (const auto& strip : strips) {
-        result.bodies.push_back({idFromText(strip.id), strip.part, strip.line, strip.depth});
+        result.bodies.push_back({idFromText(strip.id), strip.part, strip.line, strip.depth, false,
+                                 strip.part == "rock" ? strip.lower : organic::Ring{}});
     }
     for (const auto& [id, island] : islands.assemblies()) {
         for (size_t i = 0; i < island.world->gameplay.size(); ++i) {
@@ -298,7 +333,9 @@ SpatialSurvey SpatialSurvey::measure(const LevelDocument& document, const Constr
     for (const auto& s : strips) {
         for (auto p : s.line) {
             sky = std::min(sky, p.y);
-            base = std::max(base, p.y + s.depth);
+        }
+        for (auto p : s.lower) {
+            base = std::max(base, p.y);
         }
     }
     sky -= 6;
@@ -320,8 +357,8 @@ SpatialSurvey SpatialSurvey::measure(const LevelDocument& document, const Constr
         double low = sky;
         auto interval = [&](const Strip* floor) {
             auto corners = [&](double at) {
-                return std::pair{roof ? *sampleSurface(roof->line, at) + roof->depth : sky,
-                                 floor ? *sampleSurface(floor->line, at) : base};
+                return std::pair{roof ? terrain::profileHeight(roof->lower, at) : sky,
+                                 floor ? terrain::profileHeight(floor->line, at) : base};
             };
             const auto [tl, bl] = corners(l);
             const auto [tr, br] = corners(r);
@@ -370,8 +407,9 @@ SpatialSurvey SpatialSurvey::measure(const LevelDocument& document, const Constr
             if (y > low + epsilon) {
                 interval(s);
             }
-            if (y + s->depth > low) {
-                low = y + s->depth;
+            const auto underside = *sampleSurface(s->lower, x);
+            if (underside > low) {
+                low = underside;
                 roof = s;
             }
         }
@@ -461,14 +499,15 @@ SpatialSurvey SpatialSurvey::measure(const LevelDocument& document, const Constr
                 }
             };
             if (p.x == (start ? xs.front() : xs.back())) {
-                face(p.y, p.y + strip.depth);
+                face(p.y, (start ? strip.lower.front().y : strip.lower.back().y));
                 continue;
             }
             for (const auto& space : result.spaces) {
                 for (const auto& cell : space.cells) {
                     if (std::abs(cell[start ? 1 : 0].x - p.x) < epsilon) {
                         face(std::max(p.y, cell[start ? 1 : 0].y),
-                             std::min(p.y + strip.depth, cell[start ? 2 : 3].y));
+                             std::min((start ? strip.lower.front().y : strip.lower.back().y),
+                                      cell[start ? 2 : 3].y));
                     }
                 }
             }
@@ -591,8 +630,9 @@ SpatialSurvey SpatialSurvey::measure(const LevelDocument& document, const Constr
             for (const auto& strip : strips) {
                 for (size_t j = 1; j < strip.line.size(); ++j) {
                     auto a = strip.line[j - 1], z = strip.line[j];
-                    occupied |= overlaps(hanging, organic::Bounds{a.x, z.x, std::min(a.y, z.y),
-                                                                  std::max(a.y, z.y) + strip.depth});
+                    occupied |=
+                        overlaps(hanging, organic::Bounds{a.x, z.x, std::min(a.y, z.y),
+                                                          std::max(strip.lower[j - 1].y, strip.lower[j].y)});
                 }
             }
             if (!reserved && !occupied) {
@@ -738,8 +778,8 @@ std::string SpatialSurvey::report() const {
             for (auto p : body.profile) {
                 polygon.push_back(point(p));
             }
-            for (auto it = body.profile.rbegin(); it != body.profile.rend(); ++it) {
-                polygon.push_back(point({it->x, it->y + body.depth}));
+            for (size_t i = body.profile.size(); i > 0; --i) {
+                polygon.push_back(point(body.lowerAt(i - 1)));
             }
             report["occupiedSpaces"].push_back(
                 {{"owner", idText(body.id)}, {"kind", body.kind}, {"polygon", polygon}});

@@ -13,15 +13,18 @@ out=root/"docs/g1-g2"
 app=root/"build/linux-release/foundry"
 font=ImageFont.truetype(str(app.parent/"assets/Roboto-Medium.ttf"),16)
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument("task",choices=("inputs","compare","atlas","composition","planning"))
+parser.add_argument("task",choices=("inputs","compare","atlas","composition","planning","mixed"))
 parser.add_argument("--method",choices=("independent","width","blend"),default="independent")
 parser.add_argument("--reuse-captures",action="store_true",help="Rebuild contact sheets and statistics from saved native PNG files.")
+parser.add_argument("--first-three", action="store_true", help="Capture the initial G8 material studies.")
 args=parser.parse_args()
 if args.task=="composition":
     out=root/"docs/g3-g5"
 if args.task=="planning":
     out=root/"docs/g6-g7"
-for name in (() if args.task=="planning" else ("native","reference") if args.task=="composition" else ("inputs","reproduction","clean","diagnostic")):
+if args.task=="mixed":
+    out=root/"docs/g8"
+for name in (() if args.task in ("mixed","planning") else ("native","reference") if args.task=="composition" else ("inputs","reproduction","clean","diagnostic")):
     (out/name).mkdir(exist_ok=True)
 
 def write(label,cap,bank,contact,width,seed,neck=0,waist=0):
@@ -40,6 +43,8 @@ def capture(file,method,camera,folder,label,*extra,entry="--stem-file"):
         return Image.open(path).convert("RGB")
     options=([ "--stem-method",method ] if method else [])+(["--focus",*map(str,camera)] if camera else [])
     result=subprocess.run([app,entry,file,*options,*extra,"--capture",path],capture_output=True,text=True)
+    if args.task=="mixed":
+        (out/"measurements"/(label+".log")).write_text(result.stderr)
     if result.returncode: raise RuntimeError(f"{label}: {result.stderr}")
     if "GPU: vulkan" not in result.stderr: raise RuntimeError(result.stderr)
     return Image.open(path).convert("RGB")
@@ -54,6 +59,35 @@ def sheet(name,tiles,width,height,cols):
         board.paste(image,(x+(width-image.width)//2,y+(height-image.height)//2))
         draw.text((x+5,y+height+2),label,font=font,fill="#eee7d8")
     board.save(out/(name+".jpg"),quality=94)
+
+if args.task == "mixed":
+    studies = root / "docs/g6-g7/layouts"
+    cases = [
+        (studies/"01-slender-platforms.json", (-10, -2.1, 20), "Slender stems"),
+        (studies/"02-broad-bridge.json", (0, -.4, 34), "Natural bridge"),
+        (out/"layouts/03-bank.json", (0, .3, 23), "Soil and exposed bank"),
+        (out/"layouts/04-quarry-deck.json", (-1, -.8, 23), "Deck seated on natural rock"),
+        (out/"layouts/05-quarry-crossing.json", (1, .0, 46), "Mixed quarry crossing"),
+        (studies/"06-horizontal-landscape.json", (0, -8.2, 66), "Horizontal landscape"),
+    ]
+    tiles=[]
+    for i,(source,camera,title) in enumerate(cases[:3] if args.first_three else cases):
+        native=capture(source,None,camera,"native",source.stem,"--trace",entry="--open")
+        # In the panoramic view the 5:3 native drawable includes open sky. Keep the
+        # full native PNG and use its landscape band for the comparison sheet.
+        if i==5:
+            native=native.crop((0,round(.38*native.height),native.width,native.height))
+        tiles.append((f"{i+1}. {title}  /  {camera[2]} m", native))
+    if not args.first_three:
+        reference=root/"docs/g3-g5/reference"
+        tiles.extend([
+            ("N01  /  Bridge faces and undercuts",Image.open(reference/"02-broad-bridge.png")),
+            ("N02  /  Secondary plates and openings",Image.open(reference/"03-erosion-openings.png")),
+            ("N03  /  Slender platforms",Image.open(reference/"01-slender-platforms.png")),
+            ("N04  /  Stacked ledges",Image.open(root/"docs/g1-g2/reference/G09-crop.png")),
+        ])
+        sheet("comparison",tiles,650,311,2)
+    raise SystemExit(0)
 
 if args.task == "planning":
     # The same editor canvas and fixed metric camera serve each pair. The first six

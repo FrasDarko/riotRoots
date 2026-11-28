@@ -72,6 +72,89 @@ void geologicalEdits() {
     session.configureSurface(id, choice);
     require(session.document().settings.at(id).roundingM == .025, "Fine rounded gameplay samples rejected");
 }
+void mixedEdits() {
+    using riot::SurfaceGenerator;
+    EditSession session;
+    const auto bank = session.addSurface({{-30, 4}, {30, 4}}, SurfaceGenerator::Geological);
+    const auto source = session.geology().surfaces().at(u"rock/" + bank);
+    const auto face = session.islands().rockSections().at(u"rock/" + bank).layers.front();
+    const auto deck = session.addSurface({{-6, -1}, {6, -1}}, SurfaceGenerator::Industrial);
+    const auto& casting = *session.islands().assemblies().at(deck).world;
+    require(casting.built == std::vector{deck} && !casting.decisions.front().anchors.empty(),
+            "Mixed deck failed to use the grounded rock bank");
+    for (const auto& root : casting.graph.nodes) {
+        if (!root.anchorId.empty()) {
+            require(root.position.y == 4, "Bearing escaped the authored rock contact");
+        }
+    }
+    const auto ledge = session.addSurface({{54, 1}, {62, 1}}, SurfaceGenerator::Geological);
+    require(session.geology().surfaces().at(u"rock/" + bank) == source &&
+                session.islands().rockSections().at(u"rock/" + bank).layers.front() == face,
+            "Unrelated editing invalidated the rock or its paint");
+    const auto published = session.islands().assemblies().at(deck).world;
+    const auto mixed = session.document().serialize();
+    require(mixed.find("rock-seat") == std::string::npos, "Derived receiver leaked into the document");
+    session.assignGenerator({bank, ledge}, SurfaceGenerator::Industrial);
+    require(session.geology().parts().empty() && session.document().authored.paths.size() == 3 &&
+                session.islands().assemblies().at(bank).world->built.empty(),
+            "A missing rock receiver survived group conversion");
+    require(session.undo() && session.document().serialize() == mixed && session.redo() && session.undo(),
+            "Group assignment did not form one undoable revision");
+    session.replace(LevelDocument::parse(mixed));
+    require(*session.islands().assemblies().at(deck).world == *published &&
+                session.geology().surfaces().at(u"rock/" + bank)->triangles == source->triangles,
+            "Reload changed the mixed assembly or rock");
+    const auto evidence = riot::SpatialSurvey::measure(session.document(), session.islands());
+    require(!evidence.naturalFaces.empty() && !evidence.faces.empty(), "Shared survey omitted a generator");
+    // Place a separate explicit root below the rock. Its casting must remain an authored draft.
+    const auto buried = session.addSurface({{-4, 5.5}, {4, 5.5}}, SurfaceGenerator::Industrial);
+    session.addAnchor({0, 10}, buried);
+    const auto& mixedWorld = *session.islands().assemblies().begin()->second.world;
+    const auto buriedDecision =
+        std::ranges::find(mixedWorld.decisions, buried, &riot::organic::Decision::pathId);
+    require(buriedDecision != mixedWorld.decisions.end() && !buriedDecision->rejection.empty() &&
+                std::ranges::find(mixedWorld.built, deck) != mixedWorld.built.end(),
+            "Buried geometry was accepted or an unrelated deck was removed");
+}
+void verifyRockSections(const std::filesystem::path& file) {
+    const auto doc = LevelDocument::load(file);
+    riot::ConstructionIslands world;
+    world.update(doc);
+    auto doubledArea = [](riot::WorldPoint a, riot::WorldPoint b, riot::WorldPoint c) {
+        return std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+    };
+    size_t supported = 0;
+    for (const auto& [id, island] : world.assemblies()) {
+        supported += island.world->built.size();
+        for (const auto& d : island.world->decisions) {
+            require(d.rejection.empty() && !d.anchors.empty(), "Unsupported gallery deck");
+        }
+    }
+    for (const auto& part : world.geology().parts()) {
+        supported += part.walks.size();
+        const auto& section = world.rockSections().at(part.id);
+        double reference = 0, painted = 0;
+        for (const auto& t : section.source->triangles) {
+            reference += doubledArea(t[0], t[1], t[2]);
+        }
+        for (const auto& s : section.layers.front()->strips) {
+            painted += doubledArea(s.a, s.b, s.c) + doubledArea(s.a, s.c, s.d);
+        }
+        require(reference > 0 && std::abs(reference - painted) < 1e-7 * reference,
+                "Paint sections changed the occupied G7 contour area");
+        for (size_t i = 0; i < part.walks.size(); ++i) {
+            const auto& profile = *world.geology().walkProfile(part.walks[i]);
+            for (const auto& station : section.layers[i + 1]->surface) {
+                const auto y = riot::sampleSurface(profile, station.contact.x);
+                require(y && std::abs(*y - station.contact.y) < 1e-9 && station.frontM >= 0 &&
+                            station.rearM >= 0,
+                        "Visual depth moved the walking line");
+            }
+        }
+    }
+    require(supported == doc.authored.paths.size(), "A gallery walk was duplicated or unsupported");
+    require(world.update(doc).generated == 0, "Unchanged mixed document rebuilt geometry");
+}
 void reconstructed(const LevelDocument& doc) {
     const auto bytes = doc.serialize();
     auto reopened = LevelDocument::parse(bytes);
@@ -474,6 +557,13 @@ void spatialReference(const std::filesystem::path& fixtures) {
 } // namespace
 int main(int argc, char** argv) {
     try {
+        if (argc >= 3 && std::string_view(argv[1]) == "--mixed") {
+            mixedEdits();
+            for (int i = 2; i < argc; ++i) {
+                verifyRockSections(argv[i]);
+            }
+            return 0;
+        }
         if (argc < 3) {
             throw std::runtime_error("Expected fixture directory and output file");
         }

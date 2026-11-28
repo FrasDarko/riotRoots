@@ -19,6 +19,7 @@ tiles = (
     ("earth", atlas.crop((0, half, half, 2 * half)), .045),
     ("mineral-stone", atlas.crop((half, half, 2 * half, 2 * half)), .065),
     ("scoured-face", scoured, .043),
+    ("stratified-face", Image.open(masters / "stratified-face-master.png").convert("RGB"), .085),
 )
 extent = 6.4
 resolution = 512

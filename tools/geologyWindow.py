@@ -34,11 +34,13 @@ with ui.dedicated_display():
         saved = json.loads(document.read_text())
         assert next(p for p in saved["paths"] if p["id"]=="west-arm")["separateGeologicalStem"]
         assert saved["generation"]["geology"]=="contour-1"
-        control("File")
-        control("Use industrial structures")
+        control("Industrial")
         ui.key(window, "ctrl+s")
-        assert "geology" not in json.loads(document.read_text())["generation"]
+        mixed = json.loads(document.read_text())
+        assert next(p for p in mixed["paths"] if p["id"] == "west-arm")["surfaceGenerator"] == "industrial"
+        assert all("surfaceGenerator" not in p for p in mixed["paths"] if p["id"] != "west-arm")
+        assert mixed["generation"]["geology"] == "contour-1"
         ui.key(window, "ctrl+z")
         ui.key(window, "ctrl+s")
-        assert json.loads(document.read_text())["generation"]["geology"]=="contour-1"
-        print("Vulkan workspace: selected walk, Why?, split fork, pixel-exact undo/redo, saved override and generator switch passed.")
+        assert json.loads(document.read_text()) == saved
+        print("Vulkan workspace: selected walk, Why?, split fork, undo/redo, save and local generator assignment passed.")

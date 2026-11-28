@@ -26,6 +26,7 @@ enum class Material {
     Earth,
     MineralStone,
     ScouredFace,
+    StratifiedFace,
     Count
 };
 /// @brief Both/Along tile the source in metres. EndsFixed preserves caps and repeats the centre; None clamps.

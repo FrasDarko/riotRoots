@@ -216,6 +216,8 @@ struct PainterlyRenderer::Impl {
             // One quiet master covers exposed rock. Weathered bands and cool inclusions
             // occupy different geological regions, while historical pairs retain their registration.
             switch (treatment) {
+            case RockTreatment::Stratified:
+                return {Material::StratifiedFace, Material::WeatheredRock};
             case RockTreatment::Golden:
                 return {Material::ScouredFace, Material::Sandstone};
             case RockTreatment::Weathered:

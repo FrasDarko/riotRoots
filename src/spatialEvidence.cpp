@@ -194,21 +194,28 @@ void openSection(const std::vector<SurveyBody>& bodies, bool vertical, double at
                     continue;
                 }
                 const auto y = std::lerp(a.y, b.y, (at - a.x) / (b.x - a.x));
-                blocked.emplace_back(y, y + body.depth);
+                const auto lowerA = body.lowerAt(i - 1), lowerB = body.lowerAt(i);
+                blocked.emplace_back(y, std::lerp(lowerA.y, lowerB.y, (at - a.x) / (b.x - a.x)));
             } else {
                 double l = a.x, r = b.x;
-                // A horizontal cut intersects the part whose top is above and whose bottom
-                // is below the station. Invert the sloping line for both boundaries.
-                if (a.y == b.y) {
-                    if (at < a.y || at > a.y + body.depth) {
-                        continue;
+                // Clip against each linear half-plane independently. An arch roof
+                // and its lower face can slope in opposite directions.
+                auto clipHeight = [&](double left, double right) {
+                    if (left < 0 && right < 0) {
+                        r = l - 1.;
+                        return;
                     }
-                } else {
-                    const auto upper = std::lerp(a.x, b.x, (at - a.y) / (b.y - a.y));
-                    const auto lower = std::lerp(a.x, b.x, (at - body.depth - a.y) / (b.y - a.y));
-                    l = std::max(l, std::min(upper, lower));
-                    r = std::min(r, std::max(upper, lower));
-                }
+                    if ((left < 0) != (right < 0)) {
+                        const double x = std::lerp(a.x, b.x, left / (left - right));
+                        if (left < 0) {
+                            l = std::max(l, x);
+                        } else {
+                            r = std::min(r, x);
+                        }
+                    }
+                };
+                clipHeight(at - a.y, at - b.y);
+                clipHeight(body.lowerAt(i - 1).y - at, body.lowerAt(i).y - at);
                 if (l <= r) {
                     blocked.emplace_back(l, r);
                 }
@@ -359,6 +366,7 @@ void addSpatialEvidence(SpatialSurvey& survey, const LevelDocument& document,
             survey.unsupported.emplace(solid.id, "survey-no-bearing");
         }
     }
+    survey.unsupported.insert(islands.geology().rejections().begin(), islands.geology().rejections().end());
     for (const auto& [key, island] : islands.assemblies()) {
         for (const auto& route : island.world->decisions) {
             if (!route.rejection.empty()) {
@@ -452,7 +460,7 @@ void addSpatialEvidence(SpatialSurvey& survey, const LevelDocument& document,
                 continue;
             }
             auto area = extent(body.profile);
-            area.bottom += body.depth;
+            area.bottom = body.underside.empty() ? area.bottom + body.depth : extent(body.underside).bottom;
             if (overlaps({b.left - 1, b.right + 1, b.top - 1, b.bottom + 1}, area)) {
                 site.obstacles.push_back(idText(body.id));
             }
@@ -475,7 +483,7 @@ void addSpatialEvidence(SpatialSurvey& survey, const LevelDocument& document,
                 const auto first = pieces.size();
                 for (size_t j = 1; j < body.profile.size(); ++j) {
                     const auto a = body.profile[j - 1], b = body.profile[j];
-                    Ring strip{a, b, {b.x, b.y + body.depth}, {a.x, a.y + body.depth}};
+                    Ring strip{a, b, body.lowerAt(j), body.lowerAt(j - 1)};
                     if (!overlaps(zone.bounds, extent(strip))) {
                         continue;
                     }

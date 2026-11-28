@@ -138,8 +138,8 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
     revision = ++sequence;
 }
 const riot::organic::Ring* EditSession::walkProfile(const riot::organic::Id& id) const {
-    if (current.geological) {
-        return natural.walkProfile(id);
+    if (current.generatorFor(id) == riot::SurfaceGenerator::Geological) {
+        return cache.geology().walkProfile(id);
     }
     for (const auto& [key, assembly] : cache.assemblies()) {
         const auto it = std::ranges::find(assembly.input.paths, id, &riot::organic::Path::id);
@@ -149,6 +149,16 @@ const riot::organic::Ring* EditSession::walkProfile(const riot::organic::Id& id)
     }
     return nullptr;
 }
+void EditSession::assignGenerator(const std::set<riot::organic::Id>& owners,
+                                  riot::SurfaceGenerator generator) {
+    edit([&](auto& doc) {
+        for (const auto& p : doc.authored.paths) {
+            if (owners.contains(p.id)) {
+                doc.settings[p.id].generator = generator;
+            }
+        }
+    });
+}
 void EditSession::setGeology(bool enabled, double bedrockY) {
     edit([&](auto& doc) {
         doc.geological = enabled;
@@ -156,19 +166,7 @@ void EditSession::setGeology(bool enabled, double bedrockY) {
     });
 }
 void EditSession::rebuild(const riot::LevelDocument& doc) {
-    if (doc.geological) {
-        doc.validate();
-        const auto start = Clock::now();
-        riot::UpdateStats stats;
-        stats.generated = natural.update(doc);
-        stats.reused = natural.surfaces().size() - stats.generated;
-        stats.generationMs = elapsed(start);
-        cache = {};
-        latest = std::move(stats);
-    } else {
-        latest = cache.update(doc);
-        natural = {};
-    }
+    latest = cache.update(doc);
 }
 void EditSession::replace(riot::LevelDocument document) {
     rebuild(document);
@@ -209,11 +207,15 @@ void EditSession::setFoundationY(double metres) {
 void EditSession::useExample(riot::LevelDocument sample) {
     edit([&](auto& doc) { doc = std::move(sample); });
 }
-riot::organic::Id EditSession::addSurface(riot::organic::Ring points) {
+riot::organic::Id EditSession::addSurface(riot::organic::Ring points,
+                                          std::optional<riot::SurfaceGenerator> generator) {
     riot::organic::Id id;
     edit([&](auto& doc) {
         id = doc.allocateId("surface");
         doc.authored.paths.push_back({id, std::move(points)});
+        if (generator) {
+            doc.settings[id].generator = generator;
+        }
     });
     return id;
 }

@@ -45,6 +45,11 @@ struct SurveyBody {
     organic::Ring profile;
     double depth;
     bool planned{};
+    organic::Ring underside{}; ///< Optional lower contour sampled at the profile X stations, in metres.
+    /// @return Lower boundary at the requested profile vertex. Constant sections retain the v3 thickness.
+    WorldPoint lowerAt(size_t i) const {
+        return underside.empty() ? WorldPoint{profile[i].x, profile[i].y + depth} : underside[i];
+    }
 };
 /// @brief Conflict between a producer and a protected volume, including their intersecting extent.
 struct SpatialConflict {

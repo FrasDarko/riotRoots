@@ -125,6 +125,31 @@
         "height": "geology/scoured-face.height.png",
         "roughness": "geology/scoured-face.roughness.png"
       }
+    },
+    {
+      "id": "stratified-face",
+      "sizeM": [
+        6.4,
+        6.4
+      ],
+      "pivot": [
+        0,
+        0
+      ],
+      "repeat": "both",
+      "capM": 0,
+      "boltsUV": [],
+      "masterPx": [
+        512,
+        512
+      ],
+      "reliefM": 0.085,
+      "maps": {
+        "albedo": "geology/stratified-face.albedo.png",
+        "normal": "geology/stratified-face.normal.png",
+        "height": "geology/stratified-face.height.png",
+        "roughness": "geology/stratified-face.roughness.png"
+      }
     }
   ]
 }

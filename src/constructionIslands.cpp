@@ -1,5 +1,6 @@
 #include "riot/constructionIslands.hpp"
 #include "riot/localSeed.hpp"
+#include "terrain/compositionShape.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -286,6 +287,53 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
                 retry = true;
             }
         }
+        // Permit a 3 cm seating tolerance only at the sole of a physical column. A
+        // collision invalidates the owning walk(s), including all users of a shared trunk.
+        // Re-plan the other walks so an obstructed neighbour cannot remove valid structures.
+        std::set<Id> obstructedMounts;
+        for (const auto& rock : entry.nearbyRock) {
+            for (const auto& part : world.parts) {
+                organic::Path boundary{part.id, part.outline};
+                if (boundary.points.empty()) {
+                    continue;
+                }
+                if (part.kind == "trunk") {
+                    const double sole = part.guide.front().y;
+                    for (auto& point : boundary.points) {
+                        point.y = std::min(point.y, sole - .03);
+                    }
+                }
+                boundary.points.push_back(boundary.points.front());
+                if (!terrain::detail::blocksWalk(*rock, boundary) &&
+                    !insidePolygon(rock->exterior.front(), part.outline)) {
+                    continue;
+                }
+                if (part.kind == "trunk") {
+                    // A deck can often use another seat on the same outcrop. Remove the
+                    // obstructed candidate from this trial only; the source mount survives.
+                    const auto mount = std::ranges::find_if(
+                        input.anchors, [&](const auto& m) { return part.id == u"trunk/" + m.id; });
+                    if (mount != input.anchors.end()) {
+                        obstructedMounts.insert(mount->id);
+                        retry = true;
+                        continue;
+                    }
+                }
+                for (const auto& decision : world.decisions) {
+                    const bool owns = part.id == u"deck/" + decision.pathId ||
+                                      std::ranges::any_of(decision.anchors, [&](const auto& anchor) {
+                                          return part.id == u"trunk/" + anchor ||
+                                                 part.id == compositeId({decision.pathId, anchor, u"left"}) ||
+                                                 part.id == compositeId({decision.pathId, anchor, u"right"});
+                                      });
+                    if (owns) {
+                        drafts[decision.pathId] = "geological-obstruction";
+                        retry = true;
+                    }
+                }
+            }
+        }
+        std::erase_if(input.anchors, [&](const auto& m) { return obstructedMounts.contains(m.id); });
         if (!retry) {
             break;
         }
@@ -414,19 +462,24 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
     return result;
 }
 } // namespace
-UpdateStats ConstructionIslands::update(const LevelDocument& document) {
+UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
+                                                  const terrain::GeologicalPlan& rocks) {
     auto start = Clock::now();
-    document.validate();
     auto groups = groupsFor(document);
     const auto mounts = physicalMounts(document);
     std::map<organic::Id, Assembly> next;
     UpdateStats stats;
     for (auto& group : groups) {
         auto entry = dependencies(document, group, mounts);
+        for (const auto& [owner, rock] : rocks.surfaces()) {
+            if (rock->bounds.left <= group.right && rock->bounds.right >= group.left) {
+                entry.nearbyRock.push_back(rock);
+            }
+        }
         const auto id = entry.input.paths.front().id;
         const auto old = entries.find(id);
         if (old != entries.end() && old->second.input == entry.input &&
-            old->second.required == entry.required) {
+            old->second.required == entry.required && old->second.nearbyRock == entry.nearbyRock) {
             entry.world = old->second.world;
             ++stats.reused;
         } else {
@@ -440,6 +493,17 @@ UpdateStats ConstructionIslands::update(const LevelDocument& document) {
     stats.dependencyMs = milliseconds(start) - stats.generationMs;
     auto nextSites = organizeSites(document, next, sites, stats.architecture);
     // Compare actual output identities after dependency evaluation, including vanished components.
+    for (const auto& [key, rock] : rocks.surfaces()) {
+        const auto previous = natural.surfaces().find(key);
+        if (previous == natural.surfaces().end() || previous->second != rock) {
+            stats.changedStructures.push_back(key);
+        }
+    }
+    for (const auto& [key, rock] : natural.surfaces()) {
+        if (!rocks.surfaces().contains(key)) {
+            stats.changedStructures.push_back(key);
+        }
+    }
     for (const auto& [key, entry] : next) {
         if (!entries.contains(key) || entries.at(key).world != entry.world) {
             stats.changedStructures.push_back(key);

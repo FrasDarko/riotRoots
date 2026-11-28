@@ -181,7 +181,7 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
             if (editor) {
                 if (capturePath && terrainOptions.widthM > 0) {
                     controls.camera.center = terrainOptions.center;
-                    editor->captureCanvas(graphics, controls.camera, view, terrainOptions.widthM);
+                    editor->captureCanvas(graphics, controls.camera, view, terrainOptions.widthM, trace);
                 } else {
                     editor->draw(graphics, controls.camera, view, hudScale);
                 }

@@ -15,11 +15,13 @@ public:
     /// @brief Load a sample as a single undoable authored edit. The caller retains its current file
     /// association.
     void useExample(riot::LevelDocument sample);
+    /// @brief Assign selected walks to one generator as a single undoable edit.
+    void assignGenerator(const std::set<riot::organic::Id>& owners, riot::SurfaceGenerator generator);
     /// @brief Switch the authored generator and its geological substrate in one undoable edit.
     void setGeology(bool enabled, double bedrockY);
     /// @return Borrowed geological owners, support decisions and unresolved walks for the current revision.
     const riot::terrain::GeologicalPlan& geology() const {
-        return natural;
+        return cache.geology();
     }
     /// @return The published metric tread for picking and measurement, or null for an unknown owner.
     const riot::organic::Ring* walkProfile(const riot::organic::Id& id) const;
@@ -30,7 +32,8 @@ public:
     /// @brief Set the survey's vertical datum in metres, without supplying a physical foundation.
     void setFoundationY(double metres);
     /// @brief Create an open metric tread. Points must progress left to right.
-    riot::organic::Id addSurface(riot::organic::Ring points);
+    riot::organic::Id addSurface(riot::organic::Ring points,
+                                 std::optional<riot::SurfaceGenerator> generator = {});
     /// @brief Define an explicit physical mounting point in world meters.
     void addAnchor(riot::WorldPoint point, const riot::organic::Id& owner = {});
     /// @brief Reserve an axis-aligned box of gameplay space in meters.
@@ -126,7 +129,7 @@ private:
     bool restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to);
     riot::LevelDocument current;
     void rebuild(const riot::LevelDocument& document);
-    riot::terrain::GeologicalPlan natural;
+
     riot::ConstructionIslands cache;
     std::vector<Snapshot> past, future;
     riot::UpdateStats latest;
