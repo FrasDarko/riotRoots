@@ -44,13 +44,45 @@ bool LevelEditor::confirm(std::string requested) {
     message = "Unsaved changes.";
     return false;
 }
-void LevelEditor::selectAt(WorldPoint point, double tolerance) {
+void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces) {
+    auto previous = std::move(selected);
     selected.clear();
     fieldSelection.clear();
     resizeEdges = 0;
     kind = Kind::None;
     dirtyCanvas = true;
     vertex.reset();
+    origin = point;
+    auto containsPointer = [&](const auto& b) {
+        return point.x >= b.left - tolerance && point.x <= b.right + tolerance &&
+               point.y >= b.top - tolerance && point.y <= b.bottom + tolerance;
+    };
+    auto pickRegion = [&](const auto& region) {
+        const auto b = region.bounds;
+        selected = region.id;
+        kind = Kind::Region;
+        resizeEdges = (std::abs(point.x - b.left) <= tolerance ? 1u : 0u) |
+                      (std::abs(point.x - b.right) <= tolerance ? 2u : 0u) |
+                      (std::abs(point.y - b.top) <= tolerance ? 4u : 0u) |
+                      (std::abs(point.y - b.bottom) <= tolerance ? 8u : 0u);
+    };
+    if (cycleSpaces) {
+        // Identical front/rear rectangles have no exposed edge to click. Traverse the authored
+        // stack on demand, including spaces under a tread, without changing the document.
+        const auto& regions = session.document().regions;
+        const auto current = std::find_if(regions.begin(), regions.end(),
+                                          [&](const auto& region) { return region.id == previous; });
+        size_t index = current == regions.end() ? 0 : size_t(current - regions.begin()) + 1;
+        for (size_t count = 0; count < regions.size(); ++count) {
+            const auto& region = regions[index++ % regions.size()];
+            if (containsPointer(region.bounds)) {
+                pickRegion(region);
+                dragging = true;
+                focusSelection = true;
+                return;
+            }
+        }
+    }
     double best = tolerance;
     for (const auto& path : session.document().authored.paths) {
         for (size_t i = 1; i < path.points.size(); ++i) {
@@ -82,7 +114,6 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance) {
             kind = Kind::Reservation;
         }
     }
-    origin = point;
     if (kind == Kind::Anchor || kind == Kind::Reservation) {
         draft.clear();
         dragging = true;
@@ -93,29 +124,24 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance) {
         double area = std::numeric_limits<double>::infinity();
         for (const auto& region : session.document().regions) {
             const auto b = region.bounds;
-            if (point.x < b.left - tolerance || point.x > b.right + tolerance ||
-                point.y < b.top - tolerance || point.y > b.bottom + tolerance) {
+            if (!containsPointer(b)) {
                 continue;
             }
             double size = (b.right - b.left) * (b.bottom - b.top);
-            if (size < area) {
+            if (size < area || (size == area && region.id == previous)) {
                 area = size;
-                selected = region.id;
-                kind = Kind::Region;
-                resizeEdges = (std::abs(point.x - b.left) <= tolerance ? 1u : 0u) |
-                              (std::abs(point.x - b.right) <= tolerance ? 2u : 0u) |
-                              (std::abs(point.y - b.top) <= tolerance ? 4u : 0u) |
-                              (std::abs(point.y - b.bottom) <= tolerance ? 8u : 0u);
+                pickRegion(region);
             }
         }
         if (kind == Kind::Region) {
             if (why && !resizeEdges) {
                 // Test the projected field outline in its own plane, nearest partition first.
                 double nearest = std::numeric_limits<double>::infinity();
+                const bool keepOwner = previous == selected;
                 for (const auto& [key, site] : session.islands().architectureSites()) {
                     for (const auto& h : site.plan->buildings) {
                         for (const auto& p : h.panels) {
-                            if (p.depth >= nearest) {
+                            if (p.depth >= nearest || (keepOwner && p.room != previous)) {
                                 continue;
                             }
                             const double factor = 1 + p.depth / 27;
@@ -153,7 +179,6 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance) {
             vertex = i;
         }
     }
-    origin = point;
     dragging = true;
 }
 Ring LevelEditor::preview() const {
@@ -307,7 +332,7 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
     switch (key) {
     case SDLK_V:
         tool = Tool::Select;
-        message = "Click a deck, mount or reservation edge to select it.";
+        message = "Click to select. Shift+click cycles overlapping functional spaces.";
         break;
     case SDLK_P:
         tool = Tool::Surface;

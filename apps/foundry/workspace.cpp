@@ -28,8 +28,8 @@ struct ToolInfo {
 };
 constexpr ToolInfo tools[] = {
     {"Select", "V",
-     "Select a deck, mount or reservation edge. Drag a deck vertex to reshape it or drag the element to move "
-     "it. V"},
+     "Select a deck, mount, reservation edge or functional space. Drag a deck vertex or room edge to "
+     "reshape it. Shift+click cycles spaces under the pointer, including rear rooms. V"},
     {"Surface", "P",
      "Click two or more vertices from left to right for a flat or sloped gameplay surface. Enter commits. "
      "Escape cancels. P"},
@@ -96,7 +96,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
         switch (tool) {
         case Tool::Select:
             cancelGesture();
-            selectAt(point, 9 * scale / camera.pixelsPerMeter(canvasView));
+            selectAt(point, 9 * scale / camera.pixelsPerMeter(canvasView), io.KeyShift);
             break;
         case Tool::Surface:
             if (draft.empty() || point.x - draft.back().x >= riot::minimumPointSpacingM) {
@@ -506,7 +506,8 @@ void LevelEditor::inspect(riot::Camera& camera) {
                                 doc.authored.anchors.size());
                     ImGui::Text("Reservations   %zu", doc.authored.reservations.size());
                     ImGui::Spacing();
-                    ImGui::TextWrapped("Select a surface, mount or reservation edge on the canvas.");
+                    ImGui::TextWrapped("Select a surface, mount, reservation edge or functional space. "
+                                       "Shift+click cycles overlapping spaces.");
                 }
                 section("CONSTRUCTION");
                 size_t rejected = 0, built = 0;

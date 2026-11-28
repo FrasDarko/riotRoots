@@ -69,7 +69,7 @@ private:
     double uiMs{}, sceneMs{};
     bool repainted{};
     void cancelGesture();
-    void selectAt(riot::WorldPoint point, double tolerance);
+    void selectAt(riot::WorldPoint point, double tolerance, bool cycleSpaces);
     riot::organic::Ring preview() const;
     void action(SDL_Keycode key, riot::Camera& camera, bool saveAs = false);
     void accept(riot::Camera& camera);
