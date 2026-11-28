@@ -498,13 +498,14 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         }
     }
     for (auto it = generation.begin(); it != generation.end(); ++it) {
-        if (it.key() != "seed" && it.key() != "structure") {
+        if (it.key() != "seed" && it.key() != "structure" && it.key() != "geology" &&
+            it.key() != "bedrockY") {
             doc.preservedFields.push_back("generation." + it.key());
         }
     }
     for (const auto& item : array(raw, "paths")) {
-        static const std::set<std::string> supported{"id",       "points", "name",    "depth",
-                                                     "rounding", "seed",   "anchorId"};
+        static const std::set<std::string> supported{
+            "id", "points", "name", "depth", "rounding", "seed", "anchorId", "separateGeologicalStem"};
         for (auto it = item.begin(); it != item.end(); ++it) {
             if (!supported.contains(it.key())) {
                 doc.preservedFields.push_back("paths." + it.key());

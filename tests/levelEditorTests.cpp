@@ -56,6 +56,13 @@ void geologicalEdits() {
     choice.separateStem = false;
     session.configureSurface(u"left", choice);
     require(session.geology().parts().size() == 3, "Automatic fork filled a protected gap");
+    auto regionDoc = session.document();
+    regionDoc.regions.push_back(
+        {u"clear-sky", {-8.1, -7.8, -1., 1.}, "keep-open", "auto", "gameplay", false, true, {}});
+    session.replace(regionDoc);
+    require(session.geology().rejections().contains(u"left") &&
+                !session.geology().rejections().contains(u"right"),
+            "Gameplay region failed to protect the sky above its bounds");
     LevelDocument empty;
     session.replace(empty);
     session.setGeology(true, 12.);

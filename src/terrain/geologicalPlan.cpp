@@ -199,6 +199,26 @@ CompositionInput propose(const LevelDocument& doc, const std::set<Id>& separate 
     CompositionInput input;
     input.seed = doc.authored.seed;
     input.reservations = doc.authored.reservations;
+    // The level editor also supports travel corridors and mechanism space as functional regions.
+    // Honour explicitly authored gameplay air. Decorative and rear architectural constraints
+    // continue to belong to their own systems.
+    for (const auto& region : doc.regions) {
+        if (region.layer != "gameplay") {
+            continue;
+        }
+        auto has = [&](std::string_view key) {
+            return region.purpose == key ||
+                   std::ranges::find(region.constraints, key) != region.constraints.end();
+        };
+        const bool sky = has("keep-open");
+        if (sky || has("route") || has("mechanism") || has("keep-empty")) {
+            auto bounds = region.bounds;
+            if (sky) {
+                bounds.top = std::min(bounds.top, -1e6);
+            }
+            input.reservations.push_back({region.id, bounds});
+        }
+    }
     input.walks = doc.authored.paths;
     std::ranges::sort(input.reservations, {}, &organic::Reservation::id);
     for (auto& space : input.reservations) {
