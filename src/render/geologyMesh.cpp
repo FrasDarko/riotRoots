@@ -43,18 +43,41 @@ Mesh prepareGeology(const terrain::Mesh& section, const Catalog& catalog) {
             continue;
         }
         const bool inside = strip.layer == terrain::Layer::Recess;
-        const auto rock = [&](WorldPoint p) {
-            return vertex(p, 0, inside ? -.14f : 0.f, 1, inside ? .43f : 1.f);
-        };
-        quad(rock(strip.a), rock(strip.b), rock(strip.c), rock(strip.d));
+        if (section.windCarved) {
+            // Across a stem the section coordinate follows its actual width. Across an eroded
+            // bed it runs from the local roof to the lower edge. The fragment shader uses this
+            // interpolant to expose the walls of the void without a second layer of geometry.
+            const bool stem = strip.layer == terrain::Layer::Support;
+            const float role = stem ? 2.f : inside ? 3.f : 1.f;
+            const double dx = (strip.d.x - strip.a.x) + (strip.c.x - strip.b.x);
+            const double dy = (strip.d.y - strip.a.y) + (strip.c.y - strip.b.y);
+            const double length = stem ? std::hypot(dx, dy) : 0.;
+            auto face = [&](WorldPoint point, float cross) {
+                auto result = vertex(point, 0, 0, cross, role);
+                if (length > 1e-8) {
+                    result.tx = float(dx / length);
+                    result.ty = float(dy / length);
+                }
+                return result;
+            };
+            quad(face(strip.a, 0), face(strip.b, stem ? 1.f : 0.f), face(strip.c, 1),
+                 face(strip.d, stem ? 0.f : 1.f));
+        } else {
+            const auto rock = [&](WorldPoint p) {
+                return vertex(p, 0, inside ? -.14f : 0.f, 1, inside ? .43f : 1.f);
+            };
+            quad(rock(strip.a), rock(strip.b), rock(strip.c), rock(strip.d));
+        }
     }
     // The rear ledge is solid up to contact. Its raised top and orientation expose the width.
     // Each section is opaque here, so a joint between supports never doubles the color.
     for (size_t i = 1; i < section.surface.size(); ++i) {
         const auto& a = section.surface[i - 1];
         const auto& b = section.surface[i];
-        quad(vertex(a.contact, -a.rearM, .52f, 1, .74f), vertex(b.contact, -b.rearM, .52f, 1, .74f),
-             vertex(b.contact, 0, .29f, 1, .96f), vertex(a.contact, 0, .29f, 1, .96f));
+        const float ridge = section.windCarved ? 4.f : .74f;
+        const float contact = section.windCarved ? 4.f : .96f;
+        quad(vertex(a.contact, -a.rearM, .52f, 1, ridge), vertex(b.contact, -b.rearM, .52f, 1, ridge),
+             vertex(b.contact, 0, .29f, 1, contact), vertex(a.contact, 0, .29f, 1, contact));
     }
     finish(Material::Sandstone);
     // The soil deposit feathers into its host face. The amount scales with the locally
@@ -62,11 +85,15 @@ Mesh prepareGeology(const terrain::Mesh& section, const Catalog& catalog) {
     for (size_t i = 1; i < section.surface.size(); ++i) {
         const auto& a = section.surface[i - 1];
         const auto& b = section.surface[i];
+        if (section.windCarved && std::max(a.soilCover, b.soilCover) < .001) {
+            continue;
+        }
         auto soil = [&](const terrain::SurfaceDepth& p, double fraction, float tilt, float weight,
                         float ambient) {
             const float deposit = float(std::clamp((p.frontM + .48 * p.rearM - .075) * 2.4, 0., 1.));
             const auto dy = fraction < 0. ? fraction * p.rearM : fraction * p.frontM;
-            return vertex(p.contact, dy, tilt, weight * deposit, ambient);
+            return vertex(p.contact, dy, tilt, weight * (section.windCarved ? float(p.soilCover) : deposit),
+                          section.windCarved ? 5.f : ambient);
         };
         // A shallow upper deposit turns down into a crumbling front lip. The inner row
         // is shared; the outer rows fade to exposed host rock on both sides of contact.

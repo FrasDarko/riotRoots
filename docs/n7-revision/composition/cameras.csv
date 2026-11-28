@@ -1,0 +1,17 @@
+capture,document,formation,study,seed,depth,view,center_x_m,center_y_m,width_m,options
+silhouette-cavern,land,cavernous,wind,37,adaptive,clean,10,2.5,19,
+base-cavern,land,cavernous,wind,37,adaptive,painted,10,2.5,19,--composition base
+beds-cavern,land,cavernous,wind,37,adaptive,painted,10,2.5,19,--composition beds
+faces-cavern,land,cavernous,wind,37,adaptive,painted,10,2.5,19,--composition faces
+edges-cavern,land,cavernous,wind,37,adaptive,painted,10,2.5,19,--composition edges
+soil-cavern,land,cavernous,wind,37,adaptive,painted,10,2.5,19,--composition soil
+recess-cavern,land,cavernous,wind,37,adaptive,painted,10,2.5,19,--composition recess
+complete-cavern,land,cavernous,wind,37,adaptive,painted,10,2.5,19,--composition complete
+silhouette-cape,land,mixed,wind,37,adaptive,clean,4,0.4,13,
+base-cape,land,mixed,wind,37,adaptive,painted,4,0.4,13,--composition base
+beds-cape,land,mixed,wind,37,adaptive,painted,4,0.4,13,--composition beds
+faces-cape,land,mixed,wind,37,adaptive,painted,4,0.4,13,--composition faces
+edges-cape,land,mixed,wind,37,adaptive,painted,4,0.4,13,--composition edges
+soil-cape,land,mixed,wind,37,adaptive,painted,4,0.4,13,--composition soil
+recess-cape,land,mixed,wind,37,adaptive,painted,4,0.4,13,--composition recess
+complete-cape,land,mixed,wind,37,adaptive,painted,4,0.4,13,--composition complete

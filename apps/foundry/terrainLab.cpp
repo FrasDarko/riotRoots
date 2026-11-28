@@ -257,6 +257,26 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
             mineralSample.reset();
             rebuildScene();
         }
+        if (options.variation >= riot::terrain::Variation::OpenBeds) {
+            constexpr std::array labels{"Base pigment", "Bedding",      "Exposed faces", "Eroded edges",
+                                        "Sediment",     "Recess walls", "Complete"};
+            constexpr std::array help{"Inspect the primary pigment registration.",
+                                      "Include dipping resistant beds.",
+                                      "Include tilted exposed planes.",
+                                      "Include localized wind-polished edges.",
+                                      "Include sediment collected on sheltered crests.",
+                                      "Include relief of the inner walls.",
+                                      "Include local mineral weathering and the full face response."};
+            if (ImGui::BeginCombo("Composition", labels.at(size_t(options.appearance.composition)))) {
+                for (size_t i = 0; i < labels.size(); ++i) {
+                    if (option(labels[i], help[i], i == size_t(options.appearance.composition))) {
+                        options.appearance.composition = static_cast<riot::paint::GeologyStage>(i);
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            tip("Reveal successive geological paint stages at fixed geometry and lighting.");
+        }
         constexpr std::array channels{riot::paint::View::Lit,       riot::paint::View::Albedo,
                                       riot::paint::View::Normal,    riot::paint::View::Height,
                                       riot::paint::View::Roughness, riot::paint::View::MetricUv};

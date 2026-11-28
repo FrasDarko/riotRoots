@@ -16,6 +16,9 @@ layout(set = 3, binding = 0, std140) uniform Material {
     vec4 sizeReliefPlane;
     vec4 lightMode;
     vec4 slotScale;
+#ifdef TERRAIN_MATERIAL
+    vec4 geologicalStage;
+#endif
 };
 vec3 displayColor(vec3 linearColor) {
     return mix(12.92 * linearColor, 1.055 * pow(max(linearColor, vec3(0)), vec3(1. / 2.4)) - .055,
@@ -40,6 +43,43 @@ void main() {
     vec2 phase = uv * .3926990817;
     float bedding = sin(phase.x*3. + phase.y*2.) + .48*sin(phase.y*5.-phase.x*2.);
     uv += vec2(.089*sin(phase.y*4.+phase.x), .126*bedding);
+    bool wind = geologicalStage.x > .5;
+    int stage = int(geologicalStage.y);
+    int role = int(capTransition.y + .1);
+    float crossBed = surface.w;
+    // Sample a folded, dipping bed in a periodic metric frame. Incision exposes the
+    // bedding at different heights around a chamber and along a narrow stem.
+    float bed = 0., plate = 0., edge = 0., pocket = 0.;
+    vec2 planeSlope = vec2(0.);
+    if (wind) {
+        vec2 world = metres / sizeReliefPlane.xy;
+        float fold = sin(phase.x*2. + phase.y) + .48*sin(phase.x*5.-phase.y*3.);
+        float outcrop = sin(phase.x*3.+phase.y*4.)+.51*cos(phase.x*7.-phase.y*2.);
+        float across = role == 2 ? crossBed-.5 : crossBed;
+        float seam = sin((phase.y*6.-phase.x*2.) + 1.57*fold + .85*across);
+        bed = smoothstep(-.34,.28,seam+.53*outcrop);
+        plate = smoothstep(-.15,.39,.76*outcrop+.61*seam-.68*across);
+        edge = smoothstep(.53,.94,crossBed)*smoothstep(-.40,.55,outcrop);
+        pocket = smoothstep(.05,.77,crossBed)*(1.-.46*bed);
+        if (role == 2) {
+            // A stem's transverse coordinate is defined by its curved flanks. Project
+            // the long brush direction down the height, with little relief on its waist.
+            uv = vec2(world.y+.08*fold, world.x+.26*across+.12*fold);
+            bed = smoothstep(-.2,.65,.76*fold+across*.93);
+            edge = smoothstep(.50,.95,abs(2.*across))*(.6+.4*plate);
+        } else if (role == 3) {
+            uv += vec2(.37 + .13*crossBed, -.23+.12*fold);
+        } else {
+            uv.y += .13*fold + .10*across;
+        }
+        // Changing paint stages affects only material evaluation on the same mesh.
+        if (stage >= 2 && role <= 3) {
+            planeSlope = vec2(.32*(plate-.45), .31*(bed-.54) - .24*crossBed);
+            if (role==2) { planeSlope = vec2(0.,.70*(crossBed-.47)); }
+        }
+        if (stage>=3) { planeSlope.y -= .19*edge; }
+        if (stage>=5 && role==3) { planeSlope += vec2(-.31,.44*(crossBed-.66)); }
+    }
 #endif
     vec2 dx = dFdx(uv), dy = dFdy(uv);
     vec4 albedo = sampleMap(pigment, uv, dx, dy), detail = sampleMap(reliefMap, uv, dx, dy);
@@ -51,6 +91,13 @@ void main() {
     bool soil = slotScale.x == 14.;
     float transition = soil ? .17 : treatment < .5 ? .20 : treatment < 1.5 ? .57 : .73;
     float factor = smoothstep(.04,.91,transition + .32*bedding + .17*(detail.a-.5));
+    if (wind) {
+        float junction = treatment < .5 ? .28*bed+.38*plate : treatment < 1.5 ?
+                         .33+.53*bed-.26*plate : .13+.61*plate+.28*edge;
+        factor = stage==0 ? 0. : smoothstep(.13,.85,junction+.11*(detail.a-.5));
+        if (role==2) { factor *= .65; }
+        if (role==3 && stage>=5) { factor = .45+.50*factor; }
+    }
     vec2 other = uv + vec2(.3125,.6875);
     // The integrated GPU measured lower fence waits with coherent unconditional texture
     // reads. Keep the branch only as an offline comparison specialization.
@@ -96,6 +143,9 @@ void main() {
     float orientation = (px.x * py.y - px.y * py.x) * (dx.x * dy.y - dx.y * dy.x) < 0. ? -1. : 1.;
     vec2 slope = (vec2(local.x, -local.y) - gradient * max(.12, local.z)) * slotScale.y;
     slope.y = slope.y * orientation - surface.z * max(.12, local.z);
+#ifdef TERRAIN_MATERIAL
+    if (wind) { slope += planeSlope; }
+#endif
     vec3 n = normalize(vec3(tangent * slope.x + across * slope.y, max(.12, local.z)));
     // Diffuse pigment and roughness-dependent specular are evaluated in linear light.
     vec3 l = normalize(lightMode.xyz), halfway = normalize(l + vec3(0, 0, 1));
@@ -104,7 +154,18 @@ void main() {
 #ifdef TERRAIN_MATERIAL
     // Backed chambers and rear ledges receive less ambient light. Exposed soil has a
     // shallower local frame; surface.z tilts that frame independently of the pigment.
-    visibility *= capTransition.y;
+    if (wind) {
+        visibility *= role==4 ? .88 : 1.;
+        if (stage>=2 && role<=3) { albedo.rgb *= mix(vec3(.76,.72,.67),vec3(1.10,1.04,.96),plate); }
+        if (stage>=3 && role<=3) { albedo.rgb *= 1.+.16*edge*(1.-plate); }
+        if (stage>=5 && role==3) {
+            visibility *= .69-.22*pocket;
+            albedo.rgb *= mix(vec3(.62,.67,.74),vec3(.85,.80,.72),bed);
+        }
+        if (stage>=6 && role<=3) { albedo.rgb *= mix(vec3(1.),vec3(.84,.91,1.07),.58*bed*(1.-plate)); }
+    } else {
+        visibility *= capTransition.y;
+    }
     if (soil) {
         // Exposed sediment is a matte, granular lamina. Darker ferruginous pigment
         // separates the lip from its host where the CPU supplied an actual deposit.
@@ -148,6 +209,7 @@ void main() {
     }
     float weight=surface.w;
 #ifdef TERRAIN_MATERIAL
+    if (wind && !soil) { weight=1.; }
     if (soil) { weight *= treatment < .5 ? .76 : treatment < 1.5 ? 1.32 : .92; }
 #endif
     pixel = vec4(color, albedo.a * (1. - response.b) * clamp(weight, 0., 1.));

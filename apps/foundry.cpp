@@ -282,6 +282,14 @@ int main(int argc, char** argv) {
                 return 2;
             }
             terrain.variation = static_cast<riot::terrain::Variation>(it - names.begin());
+        } else if (option == "--composition" && i + 1 < argc) {
+            constexpr std::array<std::string_view, 7> names{"base", "beds",   "faces",   "edges",
+                                                            "soil", "recess", "complete"};
+            const auto it = std::find(names.begin(), names.end(), argv[++i]);
+            if (it == names.end()) {
+                return 2;
+            }
+            terrain.appearance.composition = static_cast<riot::paint::GeologyStage>(it - names.begin());
         } else if (option == "--depth" && i + 1 < argc) {
             const std::array<std::string_view, 4> names{"none", "minimal", "moderate", "adaptive"};
             const auto it = std::find(names.begin(), names.end(), argv[++i]);

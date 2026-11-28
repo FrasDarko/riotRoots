@@ -62,10 +62,12 @@ enum class View {
 const char* viewName(View view);
 /// @brief One GPU vertex. Position is relative to the island origin in meters. U/V are source meters.
 struct Vertex {
-    float x, y, u, v;             ///< Island-relative position and material coordinates, both in metres.
-    float tx, ty;                 ///< World unit tangent for increasing longitudinal U, with +Y down.
-    float slope, weight;          ///< Machined height change per metre across the tangent, and paint opacity.
-    float capShift{}, capBlend{}; ///< Alternate U offset in metres and end-cap transition weight.
+    float x, y, u, v; ///< Island-relative position and material coordinates, both in metres.
+    float tx, ty;     ///< World unit tangent for increasing longitudinal U, with +Y down.
+    /// Surface slope and opacity. On a wind-eroded rock face, weight is its transverse coordinate [0,1].
+    float slope, weight;
+    /// Industrial cap offset/blend, or geological depth offset in metres and face role in the terrain shader.
+    float capShift{}, capBlend{};
 };
 /// @brief Contiguous triangle list using one registered surface.
 struct Batch {

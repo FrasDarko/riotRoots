@@ -326,6 +326,7 @@ Mesh geology::buildSection(const SectionInput& section, Metrics& stats) {
     stats.constructionMs += elapsed(begin);
     const auto triangulation = Clock::now();
     Mesh mesh;
+    mesh.windCarved = section.variation >= Variation::OpenBeds;
     const bool mostlySolid = section.variation >= Variation::Deep &&
                              (section.style == Style::Compact || section.style == Style::NaturalBridges);
     mesh.strips.reserve(slices.size() * (section.elevated || mostlySolid ? 1 : 4));
@@ -348,7 +349,7 @@ Mesh geology::buildSection(const SectionInput& section, Metrics& stats) {
         band(a.floor, b.floor, a.bottom, b.bottom, Layer::Rock);
     }
     stats.meshMs += elapsed(triangulation);
-    if (section.variation == Variation::Refined) {
+    if (section.variation >= Variation::Refined) {
         const auto depthStart = Clock::now();
         mesh.surface.reserve(slices.size());
         for (const auto& s : slices) {
@@ -364,6 +365,20 @@ Mesh geology::buildSection(const SectionInput& section, Metrics& stats) {
                 (.22 + .83 * smooth(roof / 5.5)) * (.27 + .73 * smooth(edge / 1.35)) / (1. + .65 * slope);
             double rear = width * (.20 + .56 * deposit + .12 * noise(s.x, .93, section.seed, 96));
             double front = std::min(roof * .58, width * (.12 + .39 * noise(s.x, 2.35, section.seed, 97)));
+            double soilCover = 1.;
+            if (mesh.windCarved) {
+                // Exposed caprock barely turns over its lip. Low-slope pockets on thicker,
+                // sheltered beds retain sediment. Both distances remain in real metres.
+                const double pocket = smooth((deposit - .25) * 1.85);
+                const double bench = smooth(roof / (section.elevated ? 1.6 : 2.8));
+                const double exposure = smooth(edge / (section.elevated ? .84 : 1.50));
+                const double shelter = (1. - std::min(.89, slope * .82)) * exposure;
+                soilCover = smooth((.70 * pocket + .44 * bench - .42) * 1.70) * shelter;
+                const double wear = noise(s.x, 1.24, section.seed, 132);
+                rear = exposure * (.032 + .125 * bench + .38 * soilCover + .05 * wear);
+                front = std::min(.51 * roof,
+                                 exposure * (.035 + .16 * bench + .27 * soilCover * (.45 + .55 * wear)));
+            }
             for (const auto& box : section.spaces) {
                 if (box.bottom <= s.top) {
                     const double distance = std::max({0., box.left - s.x, s.x - box.right});
@@ -381,7 +396,7 @@ Mesh geology::buildSection(const SectionInput& section, Metrics& stats) {
                     rear = std::lerp(cap, rear, smooth(distance));
                 }
             }
-            mesh.surface.push_back({{s.x, s.top}, rear, front});
+            mesh.surface.push_back({{s.x, s.top}, rear, front, soilCover});
             mesh.bounds.top = std::min(mesh.bounds.top, s.top - rear);
         }
         stats.depthMs += elapsed(depthStart);
@@ -390,6 +405,7 @@ Mesh geology::buildSection(const SectionInput& section, Metrics& stats) {
 }
 Mesh geology::buildButtress(const ColumnInput& input) {
     Mesh mesh;
+    mesh.windCarved = input.study >= Variation::OpenBeds;
     // Shear the ends of each curved buttress onto the actual walking profiles. Include each
     // receiver corner in its final footprint so a change of slope leaves no suspended flat lip.
     const auto& head = input.crown;

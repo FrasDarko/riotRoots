@@ -311,7 +311,7 @@ void testAdaptive(const Document& doc, Style style, std::uint32_t seed,
         return spans;
     };
     for (const auto& [key, mesh] : land.sections()) {
-        if (study == Variation::Refined) {
+        if (study >= Variation::Refined) {
             for (auto station : mesh->surface) {
                 const auto contact = walkContact(land.collision().at(key.first).vertices, station.contact.x);
                 check(contact && std::abs(contact->point.y - station.contact.y) < 1e-9 &&
@@ -329,7 +329,7 @@ void testAdaptive(const Document& doc, Style style, std::uint32_t seed,
         }
         auto next = land.sections().find({key.first, key.second + 1});
         if (next != land.sections().end()) {
-            if (study == Variation::Refined) {
+            if (study >= Variation::Refined) {
                 check(mesh->surface.back() == next->second->surface.front(),
                       "Depth envelope split at boundary");
             }
@@ -419,6 +419,31 @@ void geologicalStudies(const Document& original, const Document& rift, const Doc
             testAdaptive(needles, Style::Branched, seed, study);
         }
         testAdaptive(reserved, Style::Mixed, 37, study);
+    }
+    // Sweep the selected grammar across all interpretations. A small neck must still
+    // contain both triangle interiors and the continuous route-to-root contact chain.
+    for (const auto style :
+         {Style::Compact, Style::NaturalBridges, Style::Branched, Style::Cavernous, Style::Mixed}) {
+        for (unsigned seed = 0; seed < 64; ++seed) {
+            Land sample;
+            sample.update(original, style, seed, Variation::WindCarved);
+            for (const auto& [id, decision] : sample.decisions()) {
+                check(!decision.root.empty(), "A wind-carved fixture route lost its grounded receiver");
+            }
+            auto validateStems = [&](const auto& stems) {
+                for (const auto& [key, mesh] : stems) {
+                    for (const auto& s : mesh->strips) {
+                        auto twiceArea = [](auto a, auto b, auto c) {
+                            return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+                        };
+                        check(twiceArea(s.a, s.b, s.c) > 0 && twiceArea(s.a, s.c, s.d) > 0,
+                              "A slender stem has a folded or empty triangle");
+                    }
+                }
+            };
+            validateStems(sample.supports());
+            validateStems(sample.branches());
+        }
     }
     Land eroded;
     eroded.update(original, Style::Mixed, 37, Variation::WindCarved);

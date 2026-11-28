@@ -13,7 +13,7 @@ double since(Uint64 start) {
 }
 struct Geometry {
     std::shared_ptr<const void> identity;
-    bool facade{}, geology{};
+    bool facade{}, geology{}, windCarved{};
     Mesh mesh;
     PaintPartition partition;
     Buffer buffer;
@@ -258,6 +258,7 @@ struct PainterlyRenderer::Impl {
                 g.facade = bool(object.facade);
                 g.identity = object.world;
                 g.geology = bool(object.geology);
+                g.windCarved = g.geology && object.geology->windCarved;
                 if (g.geology) {
                     g.identity = object.geology;
                 } else if (g.facade) {
@@ -429,6 +430,9 @@ struct PainterlyRenderer::Impl {
         Material bound = Material::Count;
         for (const auto& batch : surfaces) {
             // Several visible spans can share one sampler triple and uniform block.
+            if (g.windCarved && batch.material == Material::Earth && look.composition < GeologyStage::Soil) {
+                continue;
+            }
             if (bound != batch.material) {
                 bound = batch.material;
                 const auto pair = g.geology ? facies(bound, treatment) : std::pair{bound, bound};
@@ -447,11 +451,24 @@ struct PainterlyRenderer::Impl {
                         {other.response.get(), other.sampler.get()}};
                     SDL_BindGPUFragmentSamplers(pass, 3, extra, 3);
                 }
-                const std::array<float, 12> params{
-                    float(d.sizeM.x), float(d.sizeM.y), float(d.reliefM),        rear ? .72f : 1.f,
-                    look.light[0],    look.light[1],    look.light[2],           float(look.view),
-                    float(i),         look.relief,      float(m.constantHeight), float(treatment)};
-                SDL_PushGPUFragmentUniformData(cmd, 0, params.data(), sizeof(params));
+                const std::array<float, 16> params{float(d.sizeM.x),
+                                                   float(d.sizeM.y),
+                                                   float(d.reliefM),
+                                                   rear ? .72f : 1.f,
+                                                   look.light[0],
+                                                   look.light[1],
+                                                   look.light[2],
+                                                   float(look.view),
+                                                   float(i),
+                                                   look.relief,
+                                                   float(m.constantHeight),
+                                                   float(treatment),
+                                                   float(g.windCarved),
+                                                   float(look.composition),
+                                                   0,
+                                                   0};
+                SDL_PushGPUFragmentUniformData(cmd, 0, params.data(),
+                                               g.geology ? sizeof(params) : 12 * sizeof(float));
             }
             draw(batch.first, batch.count);
         }

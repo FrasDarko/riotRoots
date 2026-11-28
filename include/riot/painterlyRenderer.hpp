@@ -35,11 +35,14 @@ void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<cons
 /// @param scene Destination retaining shared ownership of each appended mesh.
 /// @param land Published grounded result. Later local replacements leave existing instances valid.
 void appendGeology(std::vector<Instance>& scene, const terrain::Land& land);
+/// @brief Cumulative geological paint stages used by the native comparison inspector.
+enum class GeologyStage { Base, Beds, Faces, Edges, Soil, Recess, Complete };
 /// @brief Explicit preview controls. Direction points from the surface to the light, with +Y down and +Z out.
 struct Appearance {
     View view = View::Lit;
     std::array<float, 3> light{-.65f, -.61f, .55f};
     float relief = 1;
+    GeologyStage composition = GeologyStage::Complete; ///< Highest enabled geological paint stage.
     RockTreatment rock = RockTreatment::Golden;
     float depthScale = 1; ///< Fraction of the cached visual envelope, between zero and one.
     bool operator==(const Appearance&) const = default;

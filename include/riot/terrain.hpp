@@ -55,6 +55,7 @@ enum class Depth { None, Minimal, Moderate, Adaptive };
 struct SurfaceDepth {
     WorldPoint contact;
     double rearM{}, frontM{}; ///< Available thickness behind and in front of the contact, already clipped.
+    double soilCover{1.};     ///< Local sediment retention from zero (bare) to one, independent of contact.
     bool operator==(const SurfaceDepth&) const = default;
 };
 /// @brief Scale the enclosed metric depth without crossing a protected boundary.
@@ -76,6 +77,7 @@ struct Mesh {
     std::vector<Strip> strips;
     organic::Bounds bounds{};
     std::vector<SurfaceDepth> surface{}; ///< Visual stations only; bounds include their rear extent.
+    bool windCarved{}; ///< Select the erosion-relative paint coordinates for this immutable mesh.
 };
 /// @brief A verified geological connection. A junction foot lies inside the receiver's support mesh.
 struct Bearing {
