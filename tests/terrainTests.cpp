@@ -323,6 +323,24 @@ void testAdaptive(const Document& doc, Style style, std::uint32_t seed) {
     check(same(land, repeat), "Edited advanced support graph differs from full reconstruction");
 }
 void geologicalStudies(const Document& original, const Document& rift, const Document& needles) {
+    // An isolated 8 m section can use very distant authored endpoints without materializing the
+    // intervening world. The geological bay index in this case exceeds a signed 32-bit integer.
+    Metrics distantStats;
+    const auto distant = geology::buildSection({{{0, 0}, {8, 0}},
+                                                {},
+                                                {},
+                                                0,
+                                                8,
+                                                -9e10,
+                                                9e10,
+                                                0,
+                                                false,
+                                                Style::NaturalBridges,
+                                                37,
+                                                Variation::Adaptive},
+                                               distantStats);
+    check(!distant.strips.empty() && std::isfinite(distant.bounds.bottom),
+          "Far geological bay lost precision");
     for (auto seed : {7u, 37u, 144u}) {
         for (auto style :
              {Style::Compact, Style::NaturalBridges, Style::Branched, Style::Cavernous, Style::Mixed}) {

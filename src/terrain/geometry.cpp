@@ -70,14 +70,14 @@ Section erodedBank(double x, double top, double depth, double start, double end,
     // Choose a bounded geological bay between two abutments on this authored line. Even kilometre
     // banks use only local stations; short banks retain solid terminal shoulders.
     const double width = end - start;
-    const int bays = std::max(1, int(std::floor(width / 25.)));
+    const auto bays = std::max<std::int64_t>(1, static_cast<std::int64_t>(width / 25.));
     const double bayWidth = width / bays;
-    const auto bay = std::clamp(int((x - start) / bayWidth), 0, bays - 1);
-    auto station = [&](int i) {
+    const auto bay = std::clamp<std::int64_t>(static_cast<std::int64_t>((x - start) / bayWidth), 0, bays - 1);
+    auto station = [&](std::int64_t i) {
         const double jitter = i == 0 || i == bays ? 0. : .42 * (unit(seed, i, 74) - .5);
         return start + (i + jitter) * bayWidth;
     };
-    const int cell = x < station(bay) ? bay - 1 : (bay + 1 < bays && x > station(bay + 1) ? bay + 1 : bay);
+    const auto cell = x < station(bay) ? bay - 1 : (bay + 1 < bays && x > station(bay + 1) ? bay + 1 : bay);
     const double u = std::clamp((x - station(cell)) / (station(cell + 1) - station(cell)), 0., 1.);
     const double facies = unit(seed, cell, 75);
     const double left = .055 + .21 * unit(seed, cell, 76);
