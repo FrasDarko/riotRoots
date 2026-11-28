@@ -1,0 +1,11 @@
+A full 7/37/144 PASS
+B full 7/37/144 PASS
+C full 7/37/144 PASS
+D full 7/37/144 PASS
+E full 7/37/144 PASS
+F full 7/37/144 PASS
+G full 7/37/144 PASS
+H full 7/37/144 PASS
+I full 7/37/144 PASS
+60/60 locked architectural cases matched
+91 scaled/seeded/asymmetric cases plus special cases; all 127 native requests verified

@@ -1,0 +1,14 @@
+Internal ctest changing into directory: /home/darko/projects/riotRoots/Native/build/linux-sanitize
+Test project /home/darko/projects/riotRoots/Native/build/linux-sanitize
+    Start 5: foundry.room-envelopes
+1/4 Test #5: foundry.room-envelopes ...........   Passed    1.76 sec
+    Start 6: architecture.reference-4.6.1
+2/4 Test #6: architecture.reference-4.6.1 .....   Passed   47.73 sec
+    Start 8: foundry.level-and-local-edits
+3/4 Test #8: foundry.level-and-local-edits ....   Passed   27.75 sec
+    Start 9: foundry.mixed-environments
+4/4 Test #9: foundry.mixed-environments .......   Passed   10.31 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Total Test time (real) =  87.58 sec

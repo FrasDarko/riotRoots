@@ -11,7 +11,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 output = root / "docs/g1-g2/measurements"
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=("summarize", "industrial", "composition", "planning", "mixed"))
+parser.add_argument("mode", choices=("summarize", "industrial", "composition", "planning", "mixed", "rooms"))
 parser.add_argument("source", type=Path)
 parser.add_argument("--output", type=Path, help="Directory for verification results.")
 args = parser.parse_args()
@@ -19,6 +19,8 @@ if args.output:
     output = args.output
 elif args.mode == "composition":
     output = root / "docs/g3-g5/measurements"
+elif args.mode == "rooms":
+    output = root / "docs/n6-2/measurements"
 elif args.mode == "mixed":
     output = root / "docs/g8/measurements"
 elif args.mode == "planning":
@@ -43,6 +45,23 @@ if args.mode in ("composition","planning"):
         writer.writerow(("study", "action", "samples", "median_us", "p95_us", "p99_us", "max_us"))
         for (study, action), rows in sorted(groups.items()):
             writer.writerow((study, action, len(rows), *distribution(r["generation_us"] for r in rows)))
+elif args.mode == "rooms":
+    groups = defaultdict(list)
+    with args.source.open() as stream:
+        for row in csv.DictReader(stream):
+            groups[row["layout"]].append(row)
+    if set(groups) != {"hall", "switchhouse", "embedded"} or any(len(rows) != 101 for rows in groups.values()):
+        raise ValueError("Expected 101 cold generations and 101 local edits on each room benchmark")
+    with (output / "generation-summary.csv").open("w") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(("layout", "metric", "samples", "median", "p95", "p99", "max"))
+        for name, rows in sorted(groups.items()):
+            if any(int(row["changed_sites"]) != 1 or int(row["reshape_changed_sites"]) != 1
+                   or int(row["changed_rock_owners"]) != int(name == "embedded") for row in rows):
+                raise ValueError("Unexpected local invalidation in " + name)
+            for metric in ("fresh_ms", "local_edit_ms", "reshape_ms", "changed_sites", "reused_sites",
+                           "reshape_changed_sites", "changed_rock_owners"):
+                writer.writerow((name, metric, len(rows), *distribution(row[metric] for row in rows)))
 elif args.mode == "mixed":
     with args.source.open() as stream:
         frames = list(csv.DictReader(stream))

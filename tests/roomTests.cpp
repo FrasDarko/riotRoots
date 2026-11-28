@@ -256,7 +256,8 @@ void measure(const std::filesystem::path& assets) {
     auto elapsed = [](auto start) {
         return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
     };
-    std::cout << "layout,sample,fresh_ms,local_edit_ms,changed_sites,reused_sites\n";
+    std::cout << "layout,sample,fresh_ms,local_edit_ms,changed_sites,reused_sites,reshape_ms,"
+                 "reshape_changed_sites,changed_rock_owners\n";
     for (auto name : {"hall", "switchhouse", "embedded"}) {
         auto doc = LevelDocument::load(assets / (std::string("n62-") + name + ".json"));
         for (int sample = 0; sample < 101; ++sample) {
@@ -269,9 +270,22 @@ void measure(const std::filesystem::path& assets) {
             start = Clock::now();
             session.updateRegion(region);
             const double edit = elapsed(start);
+            const auto depthStats = session.stats().architecture;
+            const auto beforeRock = session.geology().surfaces();
+            // Lower the ceiling by 12 cm. This changes a physical envelope in every scene and the
+            // actual excavation in the cliff. Owner verification and output stay outside the timer.
+            region.bounds.top += .12;
+            start = Clock::now();
+            session.updateRegion(region);
+            const double reshape = elapsed(start);
+            require(building(session, region.id), "Benchmark resize lost its building");
+            size_t changedRock = 0;
+            for (const auto& [id, shape] : session.geology().surfaces()) {
+                changedRock += beforeRock.at(id) != shape;
+            }
             std::cout << name << ',' << sample << ',' << generation << ',' << edit << ','
-                      << session.stats().architecture.generated << ',' << session.stats().architecture.reused
-                      << '\n';
+                      << depthStats.generated << ',' << depthStats.reused << ',' << reshape << ','
+                      << session.stats().architecture.generated << ',' << changedRock << '\n';
         }
     }
 }

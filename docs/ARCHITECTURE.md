@@ -124,3 +124,16 @@ The production SDL3 GPU painter accepts immutable geological sections alongside 
 The grounded planner still publishes exact authored contact and immutable local sections. The morphology boundary accepts a metric roof, the allowed body envelope and an already resolved stem footprint. A sparse bay field removes wind-scoured passages. A resistant remnant can join the roof and floor. Two verified crown stations shape the soffit of a longer bridge. The morphology functions know the local metric constraints, seed and study. They do not depend on the current view or GPU.
 
 A reusable section depth envelope carries localized sediment retention. Geological paint vertices retain their body, stem, recess or surface role and a transverse coordinate. The shared material shader uses these to expose the local bed, edge and inner rock face within the existing draw. Colour, normal, height and roughness share the original metric registration. [Geometry](N7-REVISION-GEOMETRY.md) · [Composition](N7-REVISION-COMPOSITION.md)
+
+
+## N6.2 · Physical industrial room envelopes
+
+A v3 area with `roomEnvelopeV1` requests a space-first room. The document stores metric intent and overrides on the named left, right, floor, roof and rear boundaries. A lock stores the sampled profile and original world origin so translation is reversible. Derived meshes, receiver rows and collision strips are rebuilt on load. Historical v3 areas keep their framed generator and field corrections.
+
+The shared core fits continuous inner wall and deck profiles to real walks, reconciles common boundaries and resolves a grounded support graph within each connected construction site. A western room owns a shared side. An upper room owns a shared slab. Matching authored decks retain their walking coordinates. Lower receivers can carry short extensions of the exterior bearing walls. A missing or incompatible receiver produces a local diagnostic. Each physical opening removes an interval of the solid itself.
+
+The building publishes separate structural, physical, traversable, environmental and visual properties. The spatial survey consumes the physical polygons, including shafts and side glass. It measures outward normals, clearances, walk terminals and potential connections. The rear optical plane holds sheets, an optional aperture and transmitted light. Connected spaces share a default depth, with local overrides. Foreground and rear geometry have separate GPU identities. Stable region owners recover compatible meshes and roof castings when an insertion or deletion changes a site's grouping key.
+
+Excavation operates on the validated geological polygons. The authored route and original solid remain owned by the geological plan. An accepted room cut replaces only its affected rock owner in the published survey and paint data. The planner validates surviving footing before publishing the room. Removing the intent restores the original polygon. The metric installation envelope is rectangular and must fit one connected mass. Ambiguous intersections and cuts through authored walks produce a local refusal.
+
+[N6.2 verification and examples](N6.2-VERIFICATION.md)

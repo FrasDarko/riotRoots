@@ -4,9 +4,9 @@ import csv
 import hashlib
 import json
 import math
-import subprocess
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageChops, ImageFont, ImageFilter, ImageStat
+import nativeCapture
 
 root=Path(__file__).resolve().parents[1]
 out=root/"docs/g1-g2"
@@ -48,11 +48,8 @@ def capture(file,method,camera,folder,label,*extra,entry="--stem-file"):
     if args.reuse_captures:
         return Image.open(path).convert("RGB")
     options=([ "--stem-method",method ] if method else [])+(["--focus",*map(str,camera)] if camera else [])
-    result=subprocess.run([app,entry,file,*options,*extra,"--capture",path],capture_output=True,text=True)
-    if args.task=="mixed":
-        (out/"measurements"/(label+".log")).write_text(result.stderr)
-    if result.returncode: raise RuntimeError(f"{label}: {result.stderr}")
-    if "GPU: vulkan" not in result.stderr: raise RuntimeError(result.stderr)
+    log=out/"measurements"/(label+".log") if args.task=="mixed" else None
+    nativeCapture.capture(app,[entry,file,*options,*extra],path,log)
     return Image.open(path).convert("RGB")
 
 def sheet(name,tiles,width,height,cols,references=(),footerHeight=None):
