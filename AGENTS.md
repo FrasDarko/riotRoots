@@ -9,10 +9,14 @@
 - Preserve metric units, resolution independence, high-resolution source art, physical registration, declarative JSON, stable IDs, local regeneration and explicit version upgrades. Expose unresolved local edits. Vegetation is an independent procedural system. The gameplay runtime owns seasonal state.
 - Preserve canon, the protected 10/10 organic structure and all 27 approved results. Materials, backgrounds and architectural art await separate approval. Construction requires a valid support chain. Active hovering requires a canonically justified blue energy system.
 - Prioritize an intuitive Foundry: a large canvas, gameplay-first routes, automatic generation and optional local changes. Every control and each selectable option needs accurate contextual help accessible by pointer and keyboard. Explain unavailable actions. Update help whenever behavior changes. The Why? inspector must cite actual procedural decisions and owners.
-- Use one CMake project and the shared core. C++20, CMake, Ninja and Linux are the active baseline. Build and test relevant Linux Debug changes, check formatting, run regressions and verify Release at phase completion. Maintain the Windows x64 configuration and [pending checks](docs/WINDOWS-VERIFICATION.md). Run Windows builds, Wine or Windows tests **only upon explicit request**.
+- Use one CMake project and the shared core. C++20, CMake, Ninja and Linux are the active baseline. Use targeted Linux Debug tests during development, check formatting and run full Linux Debug and Release regressions at integration checkpoints. Maintain the Windows x64 configuration and [pending checks](docs/WINDOWS-VERIFICATION.md). Run Windows builds, Wine or Windows tests **only upon explicit request**.
 - Pin dependencies, record their licenses and keep third-party binaries, local SDKs and build products outside Git. Obtain approval before changing system packages. Stop at the requested phase.
 
 - Keep authored v3 JSON and editor history independent of derived geometry. Preserve unimplemented source fields on their original owners. Gate document or island changes with the saved-level and integrated oracle tests.
+
+## Lean development workflow
+
+Keep instructions, reports and the root STATUS.md concise. Update STATUS.md at handover with the current checkpoint, verification evidence, next decision and how to reproduce it. Inspect modules and dependencies relevant to the change. Reuse existing scripts, tests and gallery tools. Start visual work with four to six representative examples and investigate another algorithm only when the leading approach proves insufficient.
 
 ## Coding standards
 
@@ -52,4 +56,4 @@ SDL3 GPU is the shared production graphics foundation. Linux Vulkan is the verif
 
 ## Natural terrain art direction
 
-The user rejected the appearance of N7A–D and the Wind-carved revision. Preserve them as comparisons. Use actual N01–N04 contours for artistic development, keep authored walking geometry exact and seek the user's visual decision after G2. RIOT Engine is the shared engine, Foundry its authoring tool and RIOT ROOTS the game. [Reference atlas and measurements](docs/G1-REFERENCE-GEOMETRY.md)
+The user rejected the appearance of N7A–D and the Wind-carved revision. Preserve them as comparisons. Use actual N01–N04 contours for artistic development, keep authored walking geometry exact and pause composition studies for visual review before full integration or materials. RIOT Engine is the shared engine, Foundry its authoring tool and RIOT ROOTS the game. [Reference atlas and measurements](docs/G1-REFERENCE-GEOMETRY.md)
