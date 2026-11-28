@@ -215,6 +215,53 @@ void edits(const std::filesystem::path& file) {
     require(result(s, tooLong)->decisions.front().rejection == "organic-range",
             "Overlong authored intent hidden");
 }
+void functionalEdits() {
+    LevelDocument doc;
+    doc.beds = {{u"West", -27, 27, 5, 1}, {u"East", 80, 130, 5, 1}};
+    doc.authored.paths = {{u"West gallery", {{-18, 1}, {12, 0}}}, {u"East gallery", {{85, 1}, {120, 1}}}};
+    EditSession session;
+    session.replace(doc);
+    const auto west = session.addRegion({-20, 21, -21, 5});
+    const auto east = session.addRegion({83, 124, -21, 5});
+    const auto& sites = session.islands().architectureSites();
+    auto remote = sites.at(east).plan;
+    auto primary = result(session, u"West gallery");
+    require(!sites.at(west).plan->buildings.empty(), "Independent workshop roof lacked real bearings");
+    const auto& h = sites.at(west).plan->buildings.front();
+    auto frame = h.frame;
+    auto field = h.panels.front().id;
+    session.correctField(field, "solid");
+    require(sites.at(west).plan->buildings.front().panels.front().role == "solid",
+            "Field override lost its identity");
+    require(sites.at(east).plan == remote && result(session, u"West gallery") == primary &&
+                sites.at(west).plan->buildings.front().frame == frame &&
+                session.stats().architecture.framesBuilt == 0,
+            "Local correction invalidated unrelated outputs");
+    auto corrected = session.document().serialize();
+    auto region = session.document().regions.front();
+    region.bounds.left -= 1.75;
+    region.bounds.top += 1.25;
+    session.updateRegion(region);
+    require(sites.at(east).plan == remote && session.stats().generated == 0,
+            "Region resize reached remote structure");
+    session.erase(west);
+    require(sites.size() == 1 && session.undo() && session.undo() &&
+                session.document().serialize() == corrected,
+            "Undo failed to recover stable corrected field");
+    require(session.redo() && session.undo(), "Region redo failed");
+    session.replace(LevelDocument::parse(corrected));
+    require(sites.at(west).plan->buildings.front().panels.front().id == field,
+            "Reopened field identity changed");
+    session.correctField(field, "");
+    require(session.document().fieldCorrections.empty(), "Automatic selection retained an override");
+    auto old = Json::parse(corrected);
+    old["generation"]["architecture"] = "industrija-1.2";
+    session.replace(LevelDocument::parse(old.dump()));
+    require(sites.empty() &&
+                Json::parse(session.document().serialize()).at("environment") == old.at("environment"),
+            "Historical architecture silently activated or discarded");
+    rejected([&] { session.addRegion({0, 5, 0, 5}); });
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
@@ -223,6 +270,7 @@ int main(int argc, char** argv) {
         }
         documents(argv[1]);
         edits(argv[2]);
+        functionalEdits();
         sharedDependencies();
         bearingIdentity();
         for (int i = 3; i < argc; ++i) {

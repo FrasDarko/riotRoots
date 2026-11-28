@@ -27,8 +27,8 @@ public:
     void presented(double frameMs, bool trace);
 
 private:
-    enum class Tool { Select, Surface, Anchor, Reserve };
-    enum class Kind { None, Surface, Anchor, Reservation };
+    enum class Tool { Select, Surface, Anchor, Reserve, Region };
+    enum class Kind { None, Surface, Anchor, Reservation, Region };
     enum class Prompt { None, Open, Save, Seed };
     EditorUi ui;
     EditSession session;
@@ -36,7 +36,10 @@ private:
     Kind kind = Kind::None;
     Prompt prompt = Prompt::None;
     std::filesystem::path file;
-    riot::organic::Id selected;
+    riot::organic::Id selected, fieldSelection;
+    unsigned resizeEdges{}; ///< Left, right, top and bottom handle bits for the current metric drag.
+    riot::organic::Bounds regionPreview(riot::organic::Bounds bounds) const;
+    void inspectRegion(const riot::architecture::Region& region);
     riot::organic::Ring draft;
     riot::WorldPoint origin{}, pointer{};
     std::optional<size_t> vertex;

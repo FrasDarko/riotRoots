@@ -46,6 +46,8 @@ bool LevelEditor::confirm(std::string requested) {
 }
 void LevelEditor::selectAt(WorldPoint point, double tolerance) {
     selected.clear();
+    fieldSelection.clear();
+    resizeEdges = 0;
     kind = Kind::None;
     dirtyCanvas = true;
     vertex.reset();
@@ -87,6 +89,59 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance) {
         return;
     }
     if (selected.empty()) {
+        // Select the most specific room under the pointer. Edges and corners resize independently.
+        double area = std::numeric_limits<double>::infinity();
+        for (const auto& region : session.document().regions) {
+            const auto b = region.bounds;
+            if (point.x < b.left - tolerance || point.x > b.right + tolerance ||
+                point.y < b.top - tolerance || point.y > b.bottom + tolerance) {
+                continue;
+            }
+            double size = (b.right - b.left) * (b.bottom - b.top);
+            if (size < area) {
+                area = size;
+                selected = region.id;
+                kind = Kind::Region;
+                resizeEdges = (std::abs(point.x - b.left) <= tolerance ? 1u : 0u) |
+                              (std::abs(point.x - b.right) <= tolerance ? 2u : 0u) |
+                              (std::abs(point.y - b.top) <= tolerance ? 4u : 0u) |
+                              (std::abs(point.y - b.bottom) <= tolerance ? 8u : 0u);
+            }
+        }
+        if (kind == Kind::Region) {
+            if (why && !resizeEdges) {
+                // Test the projected field outline in its own plane, nearest partition first.
+                double nearest = std::numeric_limits<double>::infinity();
+                for (const auto& [key, site] : session.islands().architectureSites()) {
+                    for (const auto& h : site.plan->buildings) {
+                        for (const auto& p : h.panels) {
+                            if (p.depth >= nearest) {
+                                continue;
+                            }
+                            const double factor = 1 + p.depth / 27;
+                            WorldPoint q{h.eye.x + (point.x - h.eye.x) * factor,
+                                         h.eye.y + (point.y - h.eye.y) * factor};
+                            bool inside = false;
+                            auto a = p.outline.back();
+                            for (auto z : p.outline) {
+                                if ((a.y > q.y) != (z.y > q.y) &&
+                                    q.x < a.x + (z.x - a.x) * (q.y - a.y) / (z.y - a.y)) {
+                                    inside = !inside;
+                                }
+                                a = z;
+                            }
+                            if (inside) {
+                                selected = p.room;
+                                fieldSelection = p.id;
+                                nearest = p.depth;
+                            }
+                        }
+                    }
+                }
+            }
+            dragging = fieldSelection.empty();
+            focusSelection = true;
+        }
         return;
     }
     // Prefer a handle on the selected line over a translation within the same hit radius.
@@ -110,6 +165,23 @@ Ring LevelEditor::preview() const {
         }
     }
     return points;
+}
+riot::organic::Bounds LevelEditor::regionPreview(riot::organic::Bounds b) const {
+    auto dx = pointer.x - origin.x, dy = pointer.y - origin.y;
+    if (!resizeEdges || (resizeEdges & 1)) {
+        b.left += dx;
+    }
+    if (!resizeEdges || (resizeEdges & 2)) {
+        b.right += dx;
+    }
+    if (!resizeEdges || (resizeEdges & 4)) {
+        b.top += dy;
+    }
+    if (!resizeEdges || (resizeEdges & 8)) {
+        b.bottom += dy;
+    }
+    return {std::min(b.left, b.right), std::max(b.left, b.right), std::min(b.top, b.bottom),
+            std::max(b.top, b.bottom)};
 }
 void LevelEditor::fit(riot::Camera& camera, const riot::Viewport& view) const {
     double left = std::numeric_limits<double>::infinity(), right = -left, top = left, bottom = right;
@@ -135,6 +207,10 @@ void LevelEditor::fit(riot::Camera& camera, const riot::Viewport& view) const {
         include({b.right, b.top});
     }
     for (const auto& r : session.document().authored.reservations) {
+        include({r.bounds.left, r.bounds.top});
+        include({r.bounds.right, r.bounds.bottom});
+    }
+    for (const auto& r : session.document().regions) {
         include({r.bounds.left, r.bounds.top});
         include({r.bounds.right, r.bounds.bottom});
     }
@@ -240,6 +316,14 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
     case SDLK_A:
         tool = Tool::Anchor;
         message = "Click below a deck to place a structural mount.";
+        break;
+    case SDLK_B:
+        if (!session.document().hasArchitecture()) {
+            message = "This document preserves an earlier architectural version.";
+            break;
+        }
+        tool = Tool::Region;
+        message = "Drag two corners to define a functional space.";
         break;
     case SDLK_R:
         tool = Tool::Reserve;
@@ -415,8 +499,10 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     if (painter && doc.versions.assets == "slikarski-c-1") {
         if (sceneRevision != session.currentRevision()) {
             scene.clear();
-            for(const auto& [key,site]:session.islands().architectureSites()){riot::paint::appendArchitecture(scene,site.plan);}
-            scene.reserve(scene.size()+session.islands().assemblies().size());
+            for (const auto& [key, site] : session.islands().architectureSites()) {
+                riot::paint::appendArchitecture(scene, site.plan);
+            }
+            scene.reserve(scene.size() + session.islands().assemblies().size());
             for (const auto& [id, assembly] : session.islands().assemblies()) {
                 auto settings = doc.settings.find(id);
                 scene.push_back({assembly.world, settings != doc.settings.end() && settings->second.rear});
@@ -489,7 +575,54 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             rect({r.bounds.left + dx, r.bounds.top + dy}, {r.bounds.right + dx, r.bounds.bottom + dy});
         }
     }
-    if (tool == Tool::Reserve && dragging) {
+    if (overlays) {
+        for (const auto& r : doc.regions) {
+            const bool current = selected == r.id;
+            auto b = current && dragging && tool == Tool::Select ? regionPreview(r.bounds) : r.bounds;
+            color(renderer, current ? SDL_Color{255, 213, 128, 255} : SDL_Color{108, 173, 189, 255});
+            rect({b.left, b.top}, {b.right, b.bottom});
+            if (current) {
+                for (double x : {b.left, b.right}) {
+                    for (double y : {b.top, b.bottom}) {
+                        mark({x, y});
+                    }
+                }
+            }
+        }
+        if (why) {
+            for (const auto& [key, site] : session.islands().architectureSites()) {
+                for (const auto& h : site.plan->buildings) {
+                    for (const auto& p : h.panels) {
+                        if (p.room != selected || (!fieldSelection.empty() && fieldSelection != p.id)) {
+                            continue;
+                        }
+                        color(renderer, {232, 189, 94, 255});
+                        auto prior = riot::architecture::projectBehind(p.outline.back(), h.eye, p.depth);
+                        for (auto v : p.outline) {
+                            auto q = riot::architecture::projectBehind(v, h.eye, p.depth);
+                            line(prior, q);
+                            prior = q;
+                        }
+                    }
+                    if (h.owner == selected ||
+                        std::any_of(h.panels.begin(), h.panels.end(),
+                                    [&](const auto& p) { return p.room == selected; })) {
+                        color(renderer, {97, 190, 178, 255});
+                        for (const auto& e : h.frame->graph.edges) {
+                            for (size_t i = 1; i < e.points.size(); ++i) {
+                                line(riot::architecture::projectBehind(e.points[i - 1], h.eye, h.frameDepth),
+                                     riot::architecture::projectBehind(e.points[i], h.eye, h.frameDepth));
+                            }
+                        }
+                        for (const auto& root : h.roots) {
+                            mark(root.position);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if ((tool == Tool::Reserve || tool == Tool::Region) && dragging) {
         rect(origin, pointer);
     }
     for (const auto& path : doc.authored.paths) {

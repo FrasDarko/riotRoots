@@ -89,6 +89,9 @@ void EditSession::translate(const riot::organic::Id& id, riot::WorldPoint delta)
 void EditSession::erase(const riot::organic::Id& id) {
     edit([&](auto& doc) {
         const auto matches = [&](const auto& item) { return item.id == id; };
+        if (std::erase_if(doc.regions, matches)) {
+            return;
+        }
         if (std::erase_if(doc.authored.anchors, matches)) {
             return;
         }
@@ -98,6 +101,41 @@ void EditSession::erase(const riot::organic::Id& id) {
         }
         doc.authored.paths.erase(findSurface(doc, id));
         doc.settings.erase(id);
+    });
+}
+riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds) {
+    riot::organic::Id id;
+    edit([&](auto& doc) {
+        if (!doc.hasArchitecture()) {
+            throw std::invalid_argument("Region editing requires space 3.2 and industrial architecture 1.3.");
+        }
+        riot::architecture::Region region;
+        region.id = id = doc.allocateId("region");
+        region.bounds = bounds;
+        doc.regions.push_back(std::move(region));
+    });
+    return id;
+}
+void EditSession::updateRegion(riot::architecture::Region region) {
+    edit([&](auto& doc) {
+        auto it = std::find_if(doc.regions.begin(), doc.regions.end(),
+                               [&](const auto& r) { return r.id == region.id; });
+        if (it == doc.regions.end()) {
+            throw std::invalid_argument("Select an existing functional region.");
+        }
+        *it = std::move(region);
+    });
+}
+void EditSession::correctField(const riot::organic::Id& field, std::string role) {
+    edit([&](auto& doc) {
+        if (!doc.hasArchitecture()) {
+            throw std::invalid_argument("Unsupported architectural version.");
+        }
+        if (role.empty()) {
+            doc.fieldCorrections.erase(field);
+        } else {
+            doc.fieldCorrections[field] = std::move(role);
+        }
     });
 }
 void EditSession::setSeed(std::uint32_t seed) {
