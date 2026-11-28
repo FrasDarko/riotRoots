@@ -47,6 +47,20 @@ bool same(const Land& a, const Land& b) {
             return false;
         }
     }
+    if (a.branches().size() != b.branches().size() || a.decisions().size() != b.decisions().size()) {
+        return false;
+    }
+    for (const auto& [key, mesh] : a.branches()) {
+        if (mesh->strips != b.branches().at(key)->strips) {
+            return false;
+        }
+    }
+    for (const auto& [id, d] : a.decisions()) {
+        const auto& other = b.decisions().at(id);
+        if (d.bearings != other.bearings || d.root != other.root || d.reason != other.reason) {
+            return false;
+        }
+    }
     return true;
 }
 void fixture(const Document& doc) {
@@ -240,9 +254,188 @@ void irregular(const Document& source) {
     land.update(doc, Style::Mixed, 7);
     check(land.supports().empty() && !land.collision().at(u"ledge").grounded, "Blocked support accepted");
 }
+bool supportContains(const Mesh& mesh, WorldPoint point) {
+    return std::any_of(mesh.strips.begin(), mesh.strips.end(), [&](const auto& s) {
+        return insidePolygon(point, std::array{s.a, s.b, s.c, s.d});
+    });
+}
+void testAdaptive(const Document& doc, Style style, std::uint32_t seed) {
+    Land land, repeat;
+    land.update(doc, style, seed, Variation::Adaptive);
+    auto reordered = doc;
+    std::reverse(reordered.routes.begin(), reordered.routes.end());
+    repeat.update(reordered, style, seed, Variation::Adaptive);
+    check(same(land, repeat), "Advanced seed depends on owner ordering");
+    const auto metrics = land.update(doc, style, seed, Variation::Adaptive);
+    check(!metrics.built && !metrics.supportBuilt, "Identical advanced update rebuilt meshes");
+    for (const auto& route : doc.routes) {
+        const auto& d = land.decisions().at(route.id);
+        check(land.collision().at(route.id).vertices == route.points,
+              "New walkable geometry or changed vertices");
+        check(land.collision().at(route.id).grounded == !d.root.empty(), "Collision grounding diverged");
+        for (size_t i = 0; i < d.bearings.size(); ++i) {
+            const auto& b = d.bearings[i];
+            const auto& own = i ? land.branches().at({route.id, 1}) : land.supports().at(route.id);
+            check(onRock(land, route.id, b.crown) && supportContains(*own, b.crown) &&
+                      supportContains(*own, b.foot),
+                  "Contact witness detached from the supported rock or its buttress");
+            check(b.junction ? supportContains(*land.supports().at(b.receiver), b.foot)
+                             : onRock(land, b.receiver, b.foot),
+                  "Contact misses receiving material");
+            check(land.decisions().at(b.root).parent == b.root, "No grounded root for bearing");
+        }
+        if (!d.root.empty()) {
+            for (auto p : route.points) {
+                check(onRock(land, route.id, p), "Generated roof lost an authored vertex");
+            }
+        }
+    }
+    // Any front-rock subdivision on one side must produce the same occupied intervals at its neighbour.
+    auto side = [](const Mesh& mesh, bool right) {
+        std::vector<std::pair<double, double>> spans;
+        for (const auto& s : mesh.strips) {
+            const auto a = right ? s.b : s.a, b = right ? s.c : s.d;
+            if (s.layer == Layer::Rock && a.x == (right ? mesh.bounds.right : mesh.bounds.left) &&
+                b.y > a.y) {
+                if (!spans.empty() && spans.back().second == a.y) {
+                    spans.back().second = b.y;
+                } else {
+                    spans.emplace_back(a.y, b.y);
+                }
+            }
+        }
+        return spans;
+    };
+    for (const auto& [key, mesh] : land.sections()) {
+        auto next = land.sections().find({key.first, key.second + 1});
+        if (next != land.sections().end()) {
+            check(side(*mesh, true) == side(*next->second, false),
+                  "Advanced rock intervals split at chunk boundary");
+        }
+    }
+    const auto& edited = doc.routes.front();
+    const auto index = edited.points.size() / 2;
+    const double height = edited.points[index].y + .19;
+    land.editHeight(edited.id, index, height);
+    auto changed = doc;
+    changed.routes.front().points[index].y = height;
+    repeat.update(changed, style, seed, Variation::Adaptive);
+    check(same(land, repeat), "Edited advanced support graph differs from full reconstruction");
+}
+void geologicalStudies(const Document& original, const Document& rift, const Document& needles) {
+    for (auto seed : {7u, 37u, 144u}) {
+        for (auto style :
+             {Style::Compact, Style::NaturalBridges, Style::Branched, Style::Cavernous, Style::Mixed}) {
+            testAdaptive(original, style, seed);
+        }
+    }
+    // Preserve the control: increasing main-land depth cannot change the elevated mesh or its bearings.
+    for (const auto style :
+         {Style::Compact, Style::NaturalBridges, Style::Branched, Style::Cavernous, Style::Mixed}) {
+        Land baseline;
+        baseline.update(original, style, 37);
+        for (const auto trial : {Variation::DoubleDepth, Variation::Deep}) {
+            Land land, rebuilt;
+            land.update(original, style, 37, trial);
+            rebuilt.update(original, style, 37, trial);
+            check(same(land, rebuilt), "Controlled geology is not reproducible");
+            for (const auto& route : original.routes) {
+                check(land.collision().at(route.id).vertices == route.points,
+                      "A controlled study altered a walk");
+                if (route.role == Role::Elevated) {
+                    check(land.supports().at(route.id)->strips == baseline.supports().at(route.id)->strips,
+                          "Control study changed shelf bearings");
+                    for (const auto& [key, m] : land.sections()) {
+                        if (key.first == route.id) {
+                            check(m->strips == baseline.sections().at(key)->strips,
+                                  "Control study modified a shelf");
+                        }
+                    }
+                }
+            }
+        }
+        for (unsigned seed = 0; seed < 64; ++seed) {
+            Land land;
+            land.update(original, style, seed, Variation::Adaptive);
+            for (const auto& [id, d] : land.decisions()) {
+                check(!d.root.empty(), "Original fixture lost a root in the adaptive 64-seed sweep");
+            }
+        }
+    }
+    testAdaptive(rift, Style::NaturalBridges, 37);
+    testAdaptive(needles, Style::Branched, 37);
+    Land land;
+    land.update(rift, Style::NaturalBridges, 37, Variation::Adaptive);
+    const auto& span = land.decisions().at(u"authored crossing").bearings;
+    check(span.size() == 2 && span[0].root != span[1].root,
+          "Long ravine span requires two distinct grounded banks");
+    check(!land.decisions().at(u"unseated intent").reason.empty(), "Unseated intent lacks an explanation");
+    for (const auto& zone : rift.reservations) {
+        for (double x = zone.bounds.left + .01; x < zone.bounds.right; x += .37) {
+            for (double y = zone.bounds.top + .01; y < zone.bounds.bottom; y += .41) {
+                for (const auto& [id, d] : land.decisions()) {
+                    check(!onRock(land, id, {x, y}), "Rock entered reserved ravine");
+                }
+                for (const auto& [id, m] : land.supports()) {
+                    check(!supportContains(*m, {x, y}), "Primary support blocks ravine");
+                }
+                for (const auto& [id, m] : land.branches()) {
+                    check(!supportContains(*m, {x, y}), "Additional support blocks ravine");
+                }
+            }
+        }
+    }
+    land.update(needles, Style::Branched, 37, Variation::Adaptive);
+    size_t junctions = 0;
+    for (const auto& [id, d] : land.decisions()) {
+        check(!d.root.empty(), "Offset formation lost grounding");
+        for (const auto& b : d.bearings) {
+            junctions += b.junction;
+        }
+    }
+    check(junctions >= 2, "Shared trunk fixture did not form two verified rock junctions");
+    Document blocked{
+        {{u"root", Role::Ground, {{0, 5}, {8, 5}}}, {u"shelf", Role::Elevated, {{1, -2}, {7, -2}}}},
+        {{u"sealed lane", {-10, 20, 0, 2}}}};
+    land.update(blocked, Style::Branched, 37, Variation::Adaptive);
+    check(land.decisions().at(u"shelf").reason.find("sealed lane") != std::string::npos &&
+              land.supports().empty(),
+          "No named explanation for a reservation that blocks every bearing");
+    Document flat{{{u"plateau", Role::Ground, {{0, 0}, {24, 0}}}}, {}};
+    auto depth = [&](Variation study) {
+        land.update(flat, Style::Compact, 37, study);
+        return land.sections().at({u"plateau", 1})->bounds.bottom;
+    };
+    const double baseline = depth(Variation::Baseline);
+    check(std::abs(depth(Variation::DoubleDepth) - 2 * baseline) < 1e-10, "Thickness control B diverged");
+    check(depth(Variation::Deep) > 2 * baseline, "Deep plateau remained shallow");
+    land.update(flat, Style::NaturalBridges, 37, Variation::Adaptive);
+    check(onRock(land, u"plateau", {12, .1}) && !onRock(land, u"plateau", {12, 4}) &&
+              !onRock(land, u"plateau", {12, 12}) && onRock(land, u"plateau", {2, 7}) &&
+              onRock(land, u"plateau", {22, 7}),
+          "Bridge must have a clear underside and two substantial abutments");
+    land.update(flat, Style::Cavernous, 37, Variation::Adaptive);
+    check(onRock(land, u"plateau", {12, .1}) && !onRock(land, u"plateau", {12, 5}) &&
+              onRock(land, u"plateau", {12, 13}),
+          "Cavern lacks a roof, open chamber or independent lower bed");
+
+    flat.routes.push_back({u"other", Role::Ground, {{2000, 0}, {2024, 0}}});
+    flat.routes.push_back({u"fold", Role::Elevated, {{1, 0}, {1, 2}, {0, 2}}});
+    land.update(flat, Style::Mixed, 144, Variation::Adaptive);
+    auto isolated = land.sections().at({u"other", 250});
+    land.editHeight(u"plateau", 0, .25);
+    check(land.sections().at({u"other", 250}) == isolated, "Unrelated adaptive body was replaced");
+    check(!land.decisions().at(u"fold").reason.empty(), "Folded profile was reinterpreted");
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
+        if (argc == 5 && std::string_view(argv[1]) == "--geology") {
+            geologicalStudies(Document::load(argv[2]), Document::load(argv[3]), Document::load(argv[4]));
+            std::cout
+                << "Advanced geology, multiple roots, shared junctions and local reconstruction passed.\n";
+            return 0;
+        }
         check(argc == 3, "Provide land and ravine inputs");
         fixture(Document::load(argv[1]));
         locality();

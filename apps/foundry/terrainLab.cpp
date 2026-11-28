@@ -34,7 +34,7 @@ TerrainLab::TerrainLab(TerrainOptions initial, SDL_Window* window, SDL_Renderer*
                                                                         "assets/terrain/land.json"
                                                                   : options.file)),
       ui(window, renderer) {
-    land.update(document, options.style, options.seed);
+    land.update(document, options.style, options.seed, options.variation);
 }
 void TerrainLab::fit(riot::Camera& camera, const riot::Viewport& view) const {
     if (options.widthM > 0) {
@@ -56,7 +56,14 @@ void TerrainLab::fit(riot::Camera& camera, const riot::Viewport& view) const {
         camera = {};
         return;
     }
-    bottom += 3.5;
+    if (options.variation == riot::terrain::Variation::Baseline) {
+        bottom += 3.5;
+    } else {
+        // Fit the published metric extents. Pan/zoom only change projection and never the depth of rock.
+        for (const auto& [key, mesh] : land.sections()) {
+            bottom = std::max(bottom, mesh->bounds.bottom);
+        }
+    }
     camera.center = {(left + right) * .5, (top + bottom) * .5};
     camera.zoom = 1;
     const double scale = std::min(view.pixelWidth * .93 / std::max(1., right - left),
@@ -68,7 +75,7 @@ bool TerrainLab::event(const SDL_Event& event, riot::Camera& camera, const riot:
     if (event.type == SDL_EVENT_KEY_DOWN && !ImGui::GetIO().WantTextInput && !event.key.repeat) {
         if (event.key.key >= SDLK_1 && event.key.key <= SDLK_5) {
             options.style = static_cast<riot::terrain::Style>(event.key.key - SDLK_1);
-            land.update(document, options.style, options.seed);
+            land.update(document, options.style, options.seed, options.variation);
             return true;
         }
         if (event.key.key == SDLK_F1) {
@@ -125,7 +132,7 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
     changed |= inputNumber("Seed", options.seed);
     tip("Enter an unsigned seed and press Enter to regenerate the same owners.");
     ImGui::SameLine();
-    if (button("Fit", "Fit the authored extents. The wheel zooms and middle drag pans.")) {
+    if (button("Fit", "Frame the terrain and unresolved routes. The wheel zooms and middle drag pans.")) {
         fit(camera, view);
     }
     ImGui::SameLine();
@@ -133,8 +140,26 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
                        "this panel.")) {
         showWhy = !showWhy;
     }
+    ImGui::SetNextItemWidth(165 * ui.scale());
+    if (ImGui::BeginCombo("Geometry study", riot::terrain::name(options.variation).data())) {
+        constexpr std::array hints{
+            "A: reproduce the N7A sections and original bearing planner.",
+            "B: double the depth of main land before applying protected spaces; retain N7A shelves.",
+            "C: use deep cliffs, wide chambers and bottomless bridge spans with the original shelf supports.",
+            "D: adapt the strata to local relief and span; permit multiple bearings and shared rock "
+            "junctions."};
+        for (size_t i = 0; i < hints.size(); ++i) {
+            const auto study = static_cast<riot::terrain::Variation>(i);
+            if (option(riot::terrain::name(study).data(), hints[i], study == options.variation)) {
+                options.variation = study;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    tip("Compare these experimental geometries on the same input, seed and camera.");
     if (changed) {
-        land.update(document, options.style, options.seed);
+        land.update(document, options.style, options.seed, options.variation);
     }
     if (showWhy) {
         for (const auto& [id, d] : land.decisions()) {
@@ -145,6 +170,12 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
                            : ("bears on " + riot::idText(d.parent) + " / land " + riot::idText(d.root)))
                     : d.reason;
             ImGui::TextWrapped("%s  %s", riot::idText(id).c_str(), reason.c_str());
+            for (const auto& bearing : d.bearings) {
+                ImGui::TextWrapped("  %s at (%.2f, %.2f) m on %s / root %s",
+                                   bearing.junction ? "Trunk junction" : "Rock contact", bearing.foot.x,
+                                   bearing.foot.y, riot::idText(bearing.receiver).c_str(),
+                                   riot::idText(bearing.root).c_str());
+            }
         }
     }
     ImGui::End();
@@ -163,6 +194,9 @@ void TerrainLab::draw(const Graphics& graphics, riot::Camera& camera, const riot
     if (diagnostics || options.view == TerrainView::Silhouette) {
         vertices.clear();
         for (const auto& [id, mesh] : land.supports()) {
+            projectTerrain(*mesh, camera, view, diagnostics, vertices);
+        }
+        for (const auto& [key, mesh] : land.branches()) {
             projectTerrain(*mesh, camera, view, diagnostics, vertices);
         }
         for (const auto& [key, mesh] : land.sections()) {
@@ -211,10 +245,16 @@ void TerrainLab::draw(const Graphics& graphics, riot::Camera& camera, const riot
             if (d.root.empty() || d.parent == id) {
                 continue;
             }
-            for (auto p : {d.crown, d.foot}) {
+            auto contact = [&](riot::WorldPoint p) {
                 const auto pixel = camera.project(p, view);
                 SDL_FRect mark{float(pixel.x) - 2, float(pixel.y) - 2, 4, 4};
                 SDL_RenderFillRect(renderer, &mark);
+            };
+            contact(d.crown);
+            contact(d.foot);
+            for (size_t i = 1; i < d.bearings.size(); ++i) {
+                contact(d.bearings[i].crown);
+                contact(d.bearings[i].foot);
             }
         }
     }
@@ -235,7 +275,8 @@ void TerrainLab::draw(const Graphics& graphics, riot::Camera& camera, const riot
     SDL_RenderDebugText(renderer, x + 9, y - 8, "1.75 m");
     const auto caption = std::string(riot::terrain::name(options.style)) + "  /  " +
                          views.at(static_cast<size_t>(options.view)) + "  /  seed " +
-                         std::to_string(options.seed);
+                         std::to_string(options.seed) + "  /  " +
+                         std::string(riot::terrain::name(options.variation));
     SDL_RenderDebugText(renderer, 24, float(view.pixelHeight) - footerHeight + 8, caption.c_str());
     if (diagnostics) {
         SDL_RenderDebugText(

@@ -1,0 +1,132 @@
+{
+  "terrainVersion": 1,
+  "routes": [
+    {
+      "id": "deep bed",
+      "role": "ground",
+      "points": [
+        [
+          -6,
+          8
+        ],
+        [
+          -2,
+          7.3
+        ],
+        [
+          3,
+          7.1
+        ],
+        [
+          8,
+          8
+        ],
+        [
+          12,
+          8.1
+        ]
+      ]
+    },
+    {
+      "id": "main shoulder",
+      "role": "elevated",
+      "points": [
+        [
+          -1,
+          -5
+        ],
+        [
+          1,
+          -6
+        ],
+        [
+          4,
+          -6
+        ]
+      ]
+    },
+    {
+      "id": "west cantilever",
+      "role": "elevated",
+      "points": [
+        [
+          -9,
+          -9.2
+        ],
+        [
+          -6,
+          -9.7
+        ],
+        [
+          -3,
+          -9.6
+        ]
+      ]
+    },
+    {
+      "id": "upper fork",
+      "role": "elevated",
+      "points": [
+        [
+          3,
+          -11
+        ],
+        [
+          5,
+          -12.1
+        ],
+        [
+          8.8,
+          -12
+        ]
+      ]
+    },
+    {
+      "id": "upper shelf",
+      "role": "elevated",
+      "points": [
+        [
+          -4,
+          -16
+        ],
+        [
+          -1,
+          -16.2
+        ],
+        [
+          1.5,
+          -15.7
+        ]
+      ]
+    },
+    {
+      "id": "offset spur",
+      "role": "elevated",
+      "points": [
+        [
+          10.5,
+          -6.4
+        ],
+        [
+          14,
+          -6.7
+        ],
+        [
+          16.2,
+          -6.7
+        ]
+      ]
+    }
+  ],
+  "reservations": [
+    {
+      "id": "protected chimney",
+      "bounds": [
+        6.8,
+        -8,
+        8.3,
+        3
+      ]
+    }
+  ]
+}

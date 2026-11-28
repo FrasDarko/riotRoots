@@ -1,3 +1,4 @@
+#include "bearings.hpp"
 #include "profile.hpp"
 #include "riot/levelDocument.hpp"
 #include "riot/localSeed.hpp"
@@ -11,7 +12,7 @@
 #include <numeric>
 #include <set>
 namespace riot::terrain {
-namespace {
+namespace detail {
 using Clock = std::chrono::steady_clock;
 using organic::Bounds;
 using organic::Id;
@@ -23,13 +24,6 @@ void require(bool valid, const char* reason) {
         throw std::invalid_argument(reason);
     }
 }
-struct Profile {
-    const Route* route;
-    std::vector<WorldPoint> points;
-    double left{}, right{}, low{};
-    std::vector<size_t> neighbours;
-    std::vector<Bounds> spaces;
-};
 std::span<const WorldPoint> interval(const std::vector<WorldPoint>& points, double left, double right) {
     // Include one bracketing vertex on each side. Long profiles pay a binary search instead
     // of scanning all earlier segments for every section or candidate contact.
@@ -101,9 +95,14 @@ bool protectsOtherRoutes(const Mesh& mesh, const Profile& self, const Profile& p
 }
 bool hasLower(const Profile& route, const Profile& other) {
     const double x = std::midpoint(std::max(route.left, other.left), std::min(route.right, other.right));
-    return at(other, x) > at(route, x);
+    return other.left < route.right && route.left < other.right && at(other, x) > at(route, x);
 }
-} // namespace
+} // namespace detail
+using namespace detail;
+std::string_view name(Variation variation) {
+    constexpr std::array labels{"A / N7A", "B / Double depth", "C / Deep land", "D / Adaptive"};
+    return labels.at(static_cast<size_t>(variation));
+}
 std::string_view name(Style style) {
     constexpr std::array names{"Compact", "Natural Bridges", "Branched", "Cavernous", "Mixed"};
     return names.at(static_cast<size_t>(style));
@@ -142,7 +141,7 @@ Document Document::load(const std::filesystem::path& file) {
     return result;
 }
 
-Metrics Land::update(const Document& document, Style style, std::uint32_t seed) {
+Metrics Land::update(const Document& document, Style style, std::uint32_t seed, Variation variation) {
     Metrics stats;
     auto stage = Clock::now();
     std::set<Id> ids;
@@ -193,10 +192,13 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
     std::sort(profiles.begin(), profiles.end(), [](const auto& a, const auto& b) {
         return std::tie(a.left, a.route->id) < std::tie(b.left, b.route->id);
     });
+    const bool adaptive = variation == Variation::Adaptive;
+    // An offset foot can reach a receiver across at most six metres of empty horizontal extent.
+    const double reach = adaptive ? 6. : 0.;
     std::vector<size_t> pending;
     for (size_t i = 0; i < profiles.size(); ++i) {
         // Sweep actual occupied spans. A million metres of empty land creates no cells or neighbours.
-        for (size_t j = i + 1; j < profiles.size() && profiles[j].left < profiles[i].right; ++j) {
+        for (size_t j = i + 1; j < profiles.size() && profiles[j].left < profiles[i].right + reach; ++j) {
             profiles[i].neighbours.push_back(j);
             profiles[j].neighbours.push_back(i);
         }
@@ -207,6 +209,11 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
         bool undermined = false;
         for (const auto& reservation : document.reservations) {
             const auto box = reservation.bounds;
+            // A trial can lean eight metres and flare at its foot. Keep the small set of potential
+            // blockers once per owner, including a box inside a gap between crown and receiver.
+            if (adaptive && box.right > p.left - 10. && box.left < p.right + 10.) {
+                p.nearReservations.push_back(&reservation);
+            }
             if (p.right <= box.left || p.left >= box.right) {
                 continue;
             }
@@ -239,9 +246,12 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
     stage = Clock::now();
     std::map<Id, std::shared_ptr<const Mesh>> nextColumns;
     std::map<Id, geology::ColumnInput> nextColumnInputs;
+    decltype(secondary) nextSecondary;
+    decltype(secondaryInputs) nextSecondaryInputs;
     std::sort(pending.begin(), pending.end(),
               [&](auto a, auto b) { return profiles[a].low > profiles[b].low; });
     // Resolve lower ledges first. Revisit stalled candidates only when another receiver became grounded.
+    std::vector<Id> seatingOrder;
     bool progress = true;
     while (progress && !pending.empty()) {
         progress = false;
@@ -250,6 +260,45 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
             const auto& id = p.route->id;
             auto& decision = nextEvidence.at(id);
             const double jitter = localSeed(seed, {id, std::u16string_view(u"bearing")}) / 4294967296.;
+            if (adaptive) {
+                const auto first =
+                    seatBearing(p, profiles, nextEvidence, nextColumns, style, jitter, nullptr,
+                                columnInputs.contains(id) ? &columnInputs.at(id) : nullptr,
+                                columns.contains(id) ? columns.at(id) : nullptr, &decision.reason);
+                if (!first) {
+                    ++it;
+                    continue;
+                }
+                const auto& seat = first->connection;
+                decision = {seat.receiver, seat.root, seat.crown, seat.foot, {}, {seat}};
+                auto count = [&](bool reused) {
+                    if (reused) {
+                        ++stats.supportReused;
+                    } else {
+                        ++stats.supportBuilt;
+                    }
+                };
+                count(columns.contains(id) && columns.at(id) == first->mesh);
+                nextColumnInputs.emplace(id, first->shape);
+                nextColumns.emplace(id, first->mesh);
+                if (p.right - p.left >= 7.) {
+                    const Key key{id, 1};
+                    auto second =
+                        seatBearing(p, profiles, nextEvidence, nextColumns, style, jitter, &seat,
+                                    secondaryInputs.contains(key) ? &secondaryInputs.at(key) : nullptr,
+                                    secondary.contains(key) ? secondary.at(key) : nullptr);
+                    if (second) {
+                        count(secondary.contains(key) && secondary.at(key) == second->mesh);
+                        decision.bearings.push_back(second->connection);
+                        nextSecondary.emplace(key, std::move(second->mesh));
+                        nextSecondaryInputs.emplace(key, std::move(second->shape));
+                    }
+                }
+                seatingOrder.push_back(id);
+                it = pending.erase(it);
+                progress = true;
+                continue;
+            }
             std::vector<std::pair<double, size_t>> candidates;
             for (auto j : p.neighbours) {
                 const auto& parent = profiles[j];
@@ -339,14 +388,17 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
             if (decision.root.empty()) {
                 ++it;
             } else {
+                seatingOrder.push_back(id);
                 it = pending.erase(it);
                 progress = true;
             }
         }
     }
     for (auto i : pending) {
-        nextEvidence.at(profiles[i].route->id).reason =
-            "No clear buttress reaches a grounded receiving line.";
+        auto& d = nextEvidence.at(profiles[i].route->id);
+        if (d.reason.empty()) {
+            d.reason = "No clear buttress reaches a grounded receiving line.";
+        }
     }
     stats.supportMs = elapsed(stage);
     std::map<Key, std::shared_ptr<const Mesh>> nextBodies;
@@ -370,12 +422,13 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
                                         {},
                                         left,
                                         right,
-                                        std::max(p.left, left - 3),
-                                        std::min(p.right, right + 3),
+                                        variation >= Variation::Deep ? p.left : std::max(p.left, left - 3),
+                                        variation >= Variation::Deep ? p.right : std::min(p.right, right + 3),
                                         elevated ? std::clamp(decision.crown.x, left - 4., right + 4.) : 0.,
                                         elevated,
                                         style,
-                                        state};
+                                        state,
+                                        variation};
             // A shelf must keep space above a lower walking line. Only intersecting, potentially
             // lower samples enter this signature. Elevated neighbours above a ground bank have no effect.
             for (auto j : p.neighbours) {
@@ -429,28 +482,64 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
         }
         return false;
     };
-    bool lost = true;
-    while (lost) {
-        lost = false;
-        for (auto it = nextColumns.begin(); it != nextColumns.end();) {
-            const auto& owner = it->first;
-            auto& d = nextEvidence.at(owner);
-            if (!nextEvidence.at(d.parent).root.empty() && touches(owner, d.crown) &&
-                touches(d.parent, d.foot)) {
-                ++it;
-                continue;
-            }
-            d = {{}, {}, {}, {}, "The completed rock section cannot carry this buttress contact."};
-            auto part = nextBodies.lower_bound({owner, std::numeric_limits<std::int64_t>::min()});
-            while (part != nextBodies.end() && part->first.first == owner) {
-                nextSignatures.erase(part->first);
-                part = nextBodies.erase(part);
-            }
-            nextColumnInputs.erase(owner);
-            it = nextColumns.erase(it);
-            lost = true;
+    const auto junctionStart = Clock::now();
+    auto carries = [&](const Bearing& b) {
+        if (nextEvidence.at(b.receiver).root.empty()) {
+            return false;
         }
+        if (b.junction) {
+            const auto host = nextColumns.find(b.receiver);
+            return host != nextColumns.end() && inSupport(*host->second, b.foot);
+        }
+        return touches(b.receiver, b.foot);
+    };
+    // Seating order is already topological: a receiver must have been seated before any of its
+    // dependants. Validate each finished joint once and allow a surviving independent foot to take load.
+    for (const auto& owner : seatingOrder) {
+        auto& d = nextEvidence.at(owner);
+        const Key extra{owner, 1};
+        bool primary =
+            touches(owner, d.crown) &&
+            (d.bearings.empty() ? !nextEvidence.at(d.parent).root.empty() && touches(d.parent, d.foot)
+                                : carries(d.bearings.front()));
+        if (d.bearings.size() == 2) {
+            const auto alternate = d.bearings.back();
+            const bool valid = carries(alternate) && touches(owner, alternate.crown);
+            if (!primary && valid) {
+                d.bearings.front() = alternate;
+                nextColumns.at(owner) = nextSecondary.at(extra);
+                nextColumnInputs.at(owner) = std::move(nextSecondaryInputs.at(extra));
+            }
+            if (!primary || !valid) {
+                d.bearings.pop_back();
+                nextSecondary.erase(extra);
+                nextSecondaryInputs.erase(extra);
+            }
+            primary |= valid;
+        }
+        if (primary) {
+            for (auto& b : d.bearings) {
+                b.root = nextEvidence.at(b.receiver).root;
+            }
+            if (!d.bearings.empty()) {
+                const auto& b = d.bearings.front();
+                d.parent = b.receiver;
+                d.root = b.root;
+                d.crown = b.crown;
+                d.foot = b.foot;
+            }
+            continue;
+        }
+        d = {{}, {}, {}, {}, "The completed rock section cannot carry this buttress contact."};
+        auto part = nextBodies.lower_bound({owner, std::numeric_limits<std::int64_t>::min()});
+        while (part != nextBodies.end() && part->first.first == owner) {
+            nextSignatures.erase(part->first);
+            part = nextBodies.erase(part);
+        }
+        nextColumnInputs.erase(owner);
+        nextColumns.erase(owner);
     }
+    stats.junctionMs = elapsed(junctionStart);
     // Record conservative horizontal components once for height-only edits. Fixed-X edits cannot
     // acquire a new neighbouring owner, even if an unresolved ledge later finds a valid bearing.
     std::map<Id, std::shared_ptr<const Component>> nextComponents;
@@ -459,7 +548,7 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
         size_t last = first + 1;
         double right = profiles[first].right;
         auto component = std::make_shared<Component>();
-        while (last < profiles.size() && profiles[last].left < right) {
+        while (last < profiles.size() && profiles[last].left < right + reach) {
             right = std::max(right, profiles[last++].right);
         }
         for (size_t i = first; i < last; ++i) {
@@ -467,7 +556,7 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
             nextComponents.emplace(profiles[i].route->id, component);
         }
         for (const auto& space : document.reservations) {
-            if (space.bounds.right > profiles[first].left && space.bounds.left < right) {
+            if (space.bounds.right > profiles[first].left - reach && space.bounds.left < right + reach) {
                 component->reservations.push_back(space);
             }
         }
@@ -486,12 +575,15 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
     roles.swap(nextRoles);
     components.swap(nextComponents);
     currentStyle = style;
+    currentVariation = variation;
     currentSeed = seed;
     walking.swap(nextWalking);
-    stats.planningMs += std::max(0., elapsed(stage) - stats.meshMs - stats.constructionMs);
+    stats.planningMs += std::max(0., elapsed(stage) - stats.meshMs - stats.constructionMs - stats.junctionMs);
     bodies.swap(nextBodies);
     signatures.swap(nextSignatures);
     columns.swap(nextColumns);
+    secondary.swap(nextSecondary);
+    secondaryInputs.swap(nextSecondaryInputs);
     columnInputs.swap(nextColumnInputs);
     evidence.swap(nextEvidence);
     return stats;
@@ -519,13 +611,17 @@ Metrics Land::editHeight(const Id& owner, size_t vertex, double heightM) {
             local.bodies.insert(*it);
             local.signatures.emplace(it->first, signatures.at(it->first));
         }
+        if (secondary.contains({id, 1})) {
+            local.secondary.emplace(Key{id, 1}, secondary.at({id, 1}));
+            local.secondaryInputs.emplace(Key{id, 1}, secondaryInputs.at({id, 1}));
+        }
         if (columns.contains(id)) {
             local.columns.emplace(id, columns.at(id));
             local.columnInputs.emplace(id, columnInputs.at(id));
         }
     }
     const auto staged = elapsed(begin);
-    auto stats = local.update(doc, currentStyle, currentSeed);
+    auto stats = local.update(doc, currentStyle, currentSeed, currentVariation);
     const auto publish = Clock::now();
     for (const auto& id : group.owners) {
         auto first = bodies.lower_bound(firstKey(id)), last = first;
@@ -535,6 +631,8 @@ Metrics Land::editHeight(const Id& owner, size_t vertex, double heightM) {
         }
         bodies.erase(first, last);
         columns.erase(id);
+        secondary.erase({id, 1});
+        secondaryInputs.erase({id, 1});
         columnInputs.erase(id);
         evidence.erase(id);
         walking.erase(id);
@@ -542,6 +640,8 @@ Metrics Land::editHeight(const Id& owner, size_t vertex, double heightM) {
     bodies.merge(local.bodies);
     signatures.merge(local.signatures);
     columns.merge(local.columns);
+    secondary.merge(local.secondary);
+    secondaryInputs.merge(local.secondaryInputs);
     columnInputs.merge(local.columnInputs);
     evidence.merge(local.evidence);
     walking.merge(local.walking);

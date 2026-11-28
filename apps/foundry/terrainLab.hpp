@@ -10,6 +10,7 @@ enum class TerrainView { Silhouette, Routes, Diagnostics, Collision };
 struct TerrainOptions {
     std::filesystem::path file;
     riot::terrain::Style style = riot::terrain::Style::Mixed;
+    riot::terrain::Variation variation = riot::terrain::Variation::Baseline;
     TerrainView view = TerrainView::Silhouette;
     std::uint32_t seed = 37;
     riot::WorldPoint center{};

@@ -3,5 +3,5 @@
 #include <cstdio>
 
 int riot::printBuildInfo(const char* application) {
-    return std::printf("%s %s (N6.1)\n", application, RIOT_VERSION) < 0 ? 1 : 0;
+    return std::printf("%s %s (N7B)\n", application, RIOT_VERSION) < 0 ? 1 : 0;
 }

@@ -266,6 +266,13 @@ int main(int argc, char** argv) {
         } else if (option == "--terrain-file" && i + 1 < argc) {
             example = -3;
             terrain.file = argv[++i];
+        } else if (option == "--variation" && i + 1 < argc) {
+            const std::array<std::string_view, 4> names{"baseline", "double", "deep", "adaptive"};
+            const auto it = std::find(names.begin(), names.end(), argv[++i]);
+            if (it == names.end()) {
+                return 2;
+            }
+            terrain.variation = static_cast<riot::terrain::Variation>(it - names.begin());
         } else if (option == "--formation" && i + 1 < argc) {
             const std::array<std::string_view, 5> names{"compact", "bridges", "branched", "cavernous",
                                                         "mixed"};
@@ -309,7 +316,8 @@ int main(int argc, char** argv) {
             terrain.seed = seed;
         } else {
             std::fputs("Usage: foundry [--open level.json | --case A..I | --metric] [--terrain | "
-                       "--terrain-file path] [--formation compact|bridges|branched|cavernous|mixed] [--view "
+                       "--terrain-file path] [--variation baseline|double|deep|adaptive] [--formation "
+                       "compact|bridges|branched|cavernous|mixed] [--view "
                        "clean|routes|diagnostic|collision] [--focus x y widthM] [--seed uint32] "
                        "[--trace] [--capture image.png]\n",
                        stderr);

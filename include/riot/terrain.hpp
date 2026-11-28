@@ -11,6 +11,10 @@ namespace riot::terrain {
 enum class Role { Auto, Ground, Elevated };
 /// Geometric settings of the same stratified cross-section grammar.
 enum class Style { Compact, NaturalBridges, Branched, Cavernous, Mixed };
+/// Controlled geological study. Baseline keeps the N7A geometry and remains the API default.
+enum class Variation { Baseline, DoubleDepth, Deep, Adaptive };
+/// @return English study label suitable for diagnostics and capture captions.
+std::string_view name(Variation variation);
 /// @return English presentation name with stable ordering compatible with the inspection controls.
 std::string_view name(Style style);
 /// @brief Open authored walking line in metres, +Y down. Original order belongs to the designer.
@@ -40,12 +44,20 @@ struct Mesh {
     std::vector<Strip> strips;
     organic::Bounds bounds{};
 };
+/// @brief A verified geological connection. A junction foot lies inside the receiver's support mesh.
+struct Bearing {
+    organic::Id receiver, root;
+    WorldPoint crown, foot;
+    bool junction{};
+    bool operator==(const Bearing&) const = default;
+};
 /// @brief Proof of grounding. A root names itself, an elevated route names its direct bearing
 /// and ultimate land owner. Unresolved routes have a reason and no generated mass.
 struct Decision {
     organic::Id parent, root;
     WorldPoint crown{}, foot{};
     std::string reason;
+    std::vector<Bearing> bearings{}; ///< Actual adaptive contacts; each lists its own ultimate root.
 };
 /// @brief Neutral collision description. Consecutive positions are the exact authored segments.
 /// A provisional route remains inspectable when its support is unresolved.
@@ -55,7 +67,7 @@ struct NeutralSurface {
 };
 /// @brief Exclusive CPU milliseconds and cache traffic per update, independent of camera and GPU.
 struct Metrics {
-    double validationMs{}, planningMs{}, supportMs{}, constructionMs{}, meshMs{};
+    double validationMs{}, planningMs{}, supportMs{}, constructionMs{}, meshMs{}, junctionMs{};
     size_t built{}, reused{}, supportBuilt{}, supportReused{};
 };
 namespace geology {
@@ -68,6 +80,7 @@ struct SectionInput {
     bool elevated;
     Style style;
     std::uint32_t seed;
+    Variation variation = Variation::Baseline;
     bool operator==(const SectionInput&) const = default;
 };
 /// @brief Contact footprints and shape of an already seated buttress, in metres.
@@ -76,6 +89,7 @@ struct ColumnInput {
     double radius, footRadius, lean;
     bool fork;
     organic::Ring upper, lower; ///< Local receiving slopes for the curved crown and root contact rows.
+    bool adaptive{};            ///< Broader taper and asymmetric curved trunk in the adaptive study.
     bool operator==(const ColumnInput&) const = default;
 };
 /// @brief Tessellate a bounded metric rock section after planning. Adds construction and mesh timings.
@@ -95,7 +109,9 @@ public:
     /// @param document Borrowed for this call only. Duplicate IDs or invalid metric data throw.
     /// @param style Common grammar settings.
     /// @param seed Unsigned deterministic world seed.
-    Metrics update(const Document& document, Style style, std::uint32_t seed);
+    /// @param variation Controlled trial; existing callers retain the N7A geometry.
+    Metrics update(const Document& document, Style style, std::uint32_t seed,
+                   Variation variation = Variation::Baseline);
     /// @brief Replace one authored height in metres without visiting unrelated horizontal components.
     /// @details X extents stay fixed. Only overlapping owners can exchange a support or an Auto role.
     /// Profile topology, reservations and world settings use update(). Invalid edits preserve the world.
@@ -112,6 +128,10 @@ public:
     const auto& supports() const {
         return columns;
     }
+    /// @return Additional independent bearings of adaptive shelves, keyed by owner and local ordinal.
+    const auto& branches() const {
+        return secondary;
+    }
     /// @return Neutral route geometry in original vertex order. No decorative strip contributes collision.
     const auto& collision() const {
         return walking;
@@ -126,6 +146,8 @@ private:
     std::map<Key, geology::SectionInput> signatures;
     std::map<organic::Id, std::shared_ptr<const Mesh>> columns;
     std::map<organic::Id, geology::ColumnInput> columnInputs;
+    std::map<Key, std::shared_ptr<const Mesh>> secondary;
+    std::map<Key, geology::ColumnInput> secondaryInputs;
     std::map<organic::Id, Decision> evidence;
     std::map<organic::Id, NeutralSurface> walking;
     struct Component {
@@ -135,6 +157,7 @@ private:
     std::map<organic::Id, std::shared_ptr<const Component>> components;
     std::map<organic::Id, Role> roles;
     Style currentStyle{};
+    Variation currentVariation{};
     std::uint32_t currentSeed{};
 };
 } // namespace riot::terrain
