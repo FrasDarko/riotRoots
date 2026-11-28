@@ -61,3 +61,7 @@ Pending authorized Windows x64 verification. Package casting and geology SPIR-V,
 ## Wind-carved revision
 
 Windows x64 verification awaits explicit authorization. Package the compiled geological shaders, fifth registered pigment and all companion maps beside the executable. Check Unicode installation paths, linear roughness in sRGB texture alpha, mip-level filtering, device resource limits and shutdown of the existing map worker. Repeat the same seed, thin junction, two-root bridge, hollow, collision, local edit and composition-stage comparisons at fractional DPI. Record pixel tolerance and frame, initialization and memory boundaries on the actual Windows adapter. The Linux Vulkan measurements apply only to the reported Linux system.
+
+## G2 parametric stems
+
+Pending explicit Windows x64 verification. Build the shared RIOT Engine geometry and native Foundry, run `terrain.parametric-stems` and the industrial, architectural and terrain oracles. Open a study from a Unicode path. Compare both path directions, thin waists, topology, positive triangle area and the four fixed cameras with Linux. Inspect the 1.75 m proxy and diagnostic markers at fractional DPI, exercise keys 1–3 and Why?, and record the actual adapter and output coverage.

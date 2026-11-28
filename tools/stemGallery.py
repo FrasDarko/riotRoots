@@ -1,0 +1,192 @@
+"""Reproduce the RIOT Engine G2 evaluation with native Foundry captures and fixed metric cameras."""
+import argparse
+import csv
+import json
+import math
+import subprocess
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageChops, ImageFont, ImageFilter
+
+root=Path(__file__).resolve().parents[1]
+out=root/"docs/g1-g2"
+app=root/"build/linux-release/foundry"
+font=ImageFont.truetype(str(app.parent/"assets/Roboto-Medium.ttf"),16)
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument("task",choices=("inputs","compare","atlas"))
+parser.add_argument("--method",choices=("independent","width","blend"),default="independent")
+parser.add_argument("--reuse-captures",action="store_true",help="Rebuild contact sheets and statistics from saved native PNG files.")
+args=parser.parse_args()
+for name in ("inputs","reproduction","clean","diagnostic"):
+    (out/name).mkdir(exist_ok=True)
+
+def write(label,cap,bank,contact,width,seed,neck=0,waist=0):
+    settings=dict(rootX=contact,rootWidthM=width,seed=seed)
+    if neck: settings.update(neckRatio=neck,waistDepth=waist)
+    file=out/"inputs"/(label+".json")
+    data=dict(terrainVersion=1,routes=[dict(id=label+" cap",role="elevated",points=cap),
+              dict(id=label+" bank",role="ground",points=bank)],reservations=[],stemStudy=settings)
+    if args.task=="inputs":
+        file.write_text(json.dumps(data,indent=2)+"\n")
+    return file
+
+def capture(file,method,camera,folder,label,*extra):
+    path=out/folder/(label+".png")
+    if args.reuse_captures:
+        return Image.open(path).convert("RGB")
+    result=subprocess.run([app,"--stem-file",file,"--stem-method",method,"--focus",*map(str,camera),
+                           *extra,"--capture",path],capture_output=True,text=True,check=True)
+    if "GPU: vulkan" not in result.stderr: raise RuntimeError(result.stderr)
+    return Image.open(path).convert("RGB")
+
+def sheet(name,tiles,width,height,cols):
+    board=Image.new("RGB",(cols*width,math.ceil(len(tiles)/cols)*(height+26)),"#222a2b")
+    draw=ImageDraw.Draw(board)
+    for i,(label,image) in enumerate(tiles):
+        x=i%cols*width;y=i//cols*(height+26)
+        scale=min((width-4)/image.width,height/image.height)
+        image=image.resize((max(1,round(image.width*scale)),max(1,round(image.height*scale))),Image.LANCZOS)
+        board.paste(image,(x+(width-image.width)//2,y+(height-image.height)//2))
+        draw.text((x+5,y+height+2),label,font=font,fill="#eee7d8")
+    board.save(out/(name+".jpg"),quality=94)
+
+references=json.loads((out/"reference/traces.json").read_text())
+ratios={r["id"]:r for r in csv.DictReader((out/"reference/proportions.csv").open())}
+calibrations=[]
+for entry in references[:4]:
+    key=entry["id"];bx,by,ex,ey=entry["regionPx"];land=entry["landmarks"]
+    def px(name):
+        u,v=land[name];return (round(bx+u*(ex-bx)),round(by+v*(ey-by)))
+    lx,ly=px("walkLeft");rx,ry=px("walkRight")
+    ax,ay=px("leftRoot");dx,dy=px("rightRoot")
+    # Nominal .07 m/source px sets a working scale for the authored test geometry only.
+    # The four scalar endpoints and two dimensionless waist proportions are the calibration.
+    scale=.07
+    def world(x,y): return [round((x-lx)*scale,6),round((y-ly)*scale,6)]
+    grade=(dy-ay)/(dx-ax)
+    bank=[world(ax-85,ay-20*grade),world(ax-6,ay-6*grade),world(dx+6,dy+6*grade),world(dx+85,dy+20*grade)]
+    w=(rx-lx)*scale
+    file=write(entry["example"],[world(lx,ly),world(rx,ry)],bank,((ax+dx)/2-lx)*scale,
+               (dx-ax)*scale,37,float(ratios[key]["neck_over_span"]),float(ratios[key]["neck_depth_over_rise"]))
+    camera=(*world((bx+ex)/2,(by+ey)/2),max((ex-bx)*scale,(ey-by)*scale*5/3)*1.10)
+    calibrations.append((entry,file,camera,lx,ly))
+
+variants=[]
+for i in range(24):
+    group=i//4; column=i%4
+    w=(4.6,6.8,8.5,13.,3.2,9.4)[group]*(.9+.10*column)
+    h=(1.85,4.1,8.6,4.9,6.9,5.2)[group]*(.87+.08*column)
+    offset=w*((-.30,-.11,.14,.34)[column])
+    slope=(-.13,.06,-.045,.12)[column]
+    grade=(0.,-.20,.29,-.23)[column]
+    rootWidth=w*(.50+.10*column);seed=(7,37,144,911)[column]+i
+    label=("short","medium","tall","wide","narrow","hillside")[group]+"-"+str(column+1)
+    # A real change in local crest and ground angle, with surrounding bank that
+    # continues through the root interval. Group six seats on a broad downhill flank.
+    if group==5:grade=.35+.12*column
+    cap=[[-w/2,-h-slope*w/2],[-.13*w,-h-.13*slope*w-.022*w],[w/2,-h+slope*w/2]]
+    a=offset-rootWidth/2;b=offset+rootWidth/2
+    crest=.045*w if group==5 else 0
+    leftGrade=grade-2*crest/rootWidth; rightGrade=grade+2*crest/rootWidth
+    reach=max(2*w,1.8*h)
+    bank=[[a-reach,grade*a-leftGrade*.55*w+.12*w],[a-.42*w,grade*a-leftGrade*.42*w],[a,grade*a],
+          [offset,grade*offset-crest],[b,grade*b],[b+.42*w,grade*b+rightGrade*.42*w],
+          [b+reach,grade*b+rightGrade*.55*w-.10*w]]
+    file=write(label,cap,bank,offset,rootWidth,seed)
+    top=min(p[1] for p in cap)-(2.1 if i%4==0 else .5)
+    bottom=max(grade*a,grade*b)+.65
+    left=min(-w/2,a)-.18*w; right=max(w/2,b)+.18*w
+    camera=((left+right)/2,(top+bottom)/2,max(right-left,(bottom-top)*5/3)*1.09)
+    variants.append((label,file,camera))
+
+if args.task=="compare":
+    tiles=[];scores=[];profiles=[]
+    for entry,file,camera,lx,ly in calibrations:
+        key=entry["id"];label=entry["example"];box=entry["regionPx"]
+        # Map source coordinates into the fixed Foundry drawable. There is no fit to
+        # the native pixels. Integration uses the identical registered metric camera.
+        def project(p):
+            x,y=p;return (600+((x-lx)*.07-camera[0])*1200/camera[2],360+((y-ly)*.07-camera[1])*1200/camera[2])
+        ref=Image.new("1",(1200,720))
+        ImageDraw.Draw(ref).polygon([project(p) for p in entry["outlinePx"]], fill=1)
+        ref=ref.convert("L"); ref.save(out/"reproduction"/(label+"-trace.png"))
+        crop=Image.open(out/"reference"/(key+"-crop.png"))
+        local=[(key+" source",crop),(key+" traced",ref)]
+        for method in ("independent","width","blend"):
+            native=capture(file,method,camera,"reproduction",label+"-"+method,"--no-proxy","--stem-only")
+            mask=native.getchannel("R").point(lambda v:255 if v>100 else 0)
+            if not mask.getbbox(): raise ValueError("Empty formation: "+label+" "+method)
+            intersection=ImageChops.darker(mask,ref).histogram()[255]
+            union=ImageChops.lighter(mask,ref).histogram()[255]
+            outline=ImageChops.subtract(ref,ref.filter(ImageFilter.MinFilter(5)))
+            overlay=Image.new("RGB",ref.size,"#20282b")
+            overlay.paste("#b3a996",mask=mask);overlay.paste("#33e5df",mask=outline)
+            overlay.save(out/"reproduction"/(label+"-"+method+"-overlay.png"))
+            # On matched horizontal rows compare BOTH air boundaries. Width and centre
+            # errors distinguish lateral drift from an incorrectly shaped neck.
+            station=[];profile=entry["depthCenterWidthNormalized"]
+            for depth,center,ratio in profile:
+                roof=box[1]+sum(entry["landmarks"][key][1] for key in ("walkLeft","walkRight"))*.5*(box[3]-box[1])
+                row=round(project((lx,roof+entry["heightPx"]*depth))[1])
+                if row<0 or row>=720: continue
+                rr=ref.crop((0,row,1200,row+1)).getbbox();mm=mask.crop((0,row,1200,row+1)).getbbox()
+                if rr and mm: station.append((depth,mm[0],mm[2],rr[0],rr[2]))
+            span=entry["widthPx"]*.07*1200/camera[2]
+            if not station: raise ValueError("Missing sample rows")
+            edge=sum(abs(a-c)+abs(b-d) for _,a,b,c,d in station)/(2*len(station)*span)
+            width=sum(abs((b-a)-(d-c)) for _,a,b,c,d in station)/(len(station)*span)
+            origin=project((lx,ly))[0]
+            for depth,left,right,refLeft,refRight in station:
+                profiles.append((label,method,depth,(left-origin)/span,(right-origin)/span,
+                                 (refLeft-origin)/span,(refRight-origin)/span))
+            neck=min(station,key=lambda s:s[2]-s[1])
+            observed=min(station,key=lambda s:s[4]-s[3])
+            scores.append((label,method,intersection/union,edge,width,(neck[2]-neck[1])/span,
+                           (observed[4]-observed[3])/span,neck[0],observed[0],
+                           abs((neck[1]+neck[2]-observed[3]-observed[4])/2)/span))
+            local.append((method,overlay))
+        tiles.extend(local)
+    sheet("reference-reproduction",tiles,260,173,5)
+    with (out/"reproduction/scores.csv").open("w") as f:
+        w=csv.writer(f,lineterminator="\n");w.writerow("example method iou mean_side_error_over_span mean_width_error_over_span native_min_width_over_span trace_min_width_over_span native_neck_depth trace_neck_depth neck_center_error_over_span".split());w.writerows(scores)
+    with (out/"reproduction/profiles.csv").open("w") as stream:
+        writer=csv.writer(stream,lineterminator="\n")
+        writer.writerow(("example","method","depth_over_rise","native_left","native_right","trace_left","trace_right"))
+        writer.writerows(profiles)
+    # Each panel uses the same unit axes. Gaps between the final paired row and
+    # the lower plot boundary correspond to flank occlusion in the source painting.
+    svg=['<svg xmlns="http://www.w3.org/2000/svg" width="960" height="290" viewBox="0 0 960 290">',
+         '<title>Stem widths on registered horizontal rows</title><rect width="960" height="290" fill="#20282b"/>',
+         '<g font-family="sans-serif" font-size="14" fill="#eee7d8">']
+    for i,(entry,*_) in enumerate(calibrations):
+        label=entry["example"]; x=36+238*i
+        svg.append(f'<text x="{x}" y="23">{label}</text><path d="M{x},36 v171 h175" fill="none" stroke="#bbc4c5"/>')
+        for name,colour,dash in (("trace","#38dcd4","none"),("independent","#edbe83","none"),("width","#e8aaca","2 4"),("blend","#91a7ec","6 3")):
+            coords=[]
+            for example,method,depth,a,b,c,d in profiles:
+                if example!=label or method!=("independent" if name=="trace" else name): continue
+                thickness=(d-c if name=="trace" else b-a)
+                coords.append(f"{x+175*thickness:.2f},{36+171*depth:.2f}")
+            svg.append(f'<polyline points="{" ".join(coords)}" stroke="{colour}" stroke-dasharray="{dash}" stroke-width="2" fill="none"><title>{name}</title></polyline>')
+        svg.append(f'<text x="{x}" y="226">0</text><text x="{x+165}" y="226">1</text>')
+    svg.extend(['<text x="35" y="251">Horizontal: width / cap span. Vertical: depth / rise, 0 at top and 1 at bottom.</text>',
+                '<text x="35" y="277" fill="#38dcd4">Reference</text><text x="140" y="277" fill="#edbe83">A independent</text><text x="295" y="277" fill="#e8aaca">B width</text><text x="398" y="277" fill="#91a7ec">C blend</text></g></svg>'])
+    (out/"reproduction/profiles.svg").write_text("\n".join(svg)+"\n")
+if args.task=="atlas":
+    selected=[]
+    for entry,file,camera,lx,ly in calibrations:
+        label=entry["example"]; key=entry["id"]
+        for title,path in (("source",out/"reference"/(key+"-crop.png")),("trace",out/"reproduction"/(label+"-trace.png")),
+                           ("native",out/"reproduction"/(label+"-"+args.method+".png")),("overlay",out/"reproduction"/(label+"-"+args.method+"-overlay.png"))):
+            selected.append((label+" "+title,Image.open(path).convert("RGB")))
+    sheet("selected-reproduction",selected,313,188,4)
+    clean=[];marked=[];sites=[]
+    for i,(label,file,camera) in enumerate(variants):
+        # Keep clean and diagnostic conditions separate. The 1.75 m proxy appears
+        # only on selected diagnostic/context plates, at the actual contact point.
+        native=capture(file,args.method,camera,"clean",label,"--no-proxy")
+        diagnostic=capture(file,args.method,camera,"diagnostic",label,"--view","diagnostic",
+                           *(("--no-proxy",) if i%4 else ()))
+        clean.append((label,native));marked.append((label,diagnostic))
+        if i in (4,9,23):sites.extend([(label+" silhouette",native),(label+" contacts",diagnostic)])
+    sheet("variations",clean,272,163,4);sheet("diagnostics",marked,272,163,4)
+    sheet("ground-contacts",sites,420,252,2)

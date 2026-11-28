@@ -1,0 +1,126 @@
+RIOT Engine G1/G2 | Linux x86-64 | 2026-11-28
+
+GCC 11.4.0, C++20, CMake 3.22.1, Ninja 1.10.1. Both Linux builds use -Werror.
+
+Linux Debug
+
+Test project /home/darko/projects/riotRoots/Native/build/linux-debug
+      Start  1: foundry.version
+ 1/20 Test  #1: foundry.version ..................................   Passed    0.00 sec
+      Start  2: riot-roots.startup
+ 2/20 Test  #2: riot-roots.startup ...............................   Passed    0.00 sec
+      Start  3: painter.metric-registration-and-reconstruction
+ 3/20 Test  #3: painter.metric-registration-and-reconstruction ...   Passed    0.25 sec
+      Start  4: survey.bundled-examples
+ 4/20 Test  #4: survey.bundled-examples ..........................   Passed    2.18 sec
+      Start  5: architecture.reference-4.6.1
+ 5/20 Test  #5: architecture.reference-4.6.1 .....................   Passed   18.87 sec
+      Start  6: foundry.recorded-advanced-yard
+ 6/20 Test  #6: foundry.recorded-advanced-yard ...................   Passed    0.89 sec
+      Start  7: foundry.level-and-local-edits
+ 7/20 Test  #7: foundry.level-and-local-edits ....................   Passed   11.71 sec
+      Start  8: terrain.parametric-stems
+ 8/20 Test  #8: terrain.parametric-stems .........................   Passed    0.28 sec
+      Start  9: terrain.metric-grammar-and-grounding
+ 9/20 Test  #9: terrain.metric-grammar-and-grounding .............   Passed    0.23 sec
+      Start 10: terrain.advanced-geology
+10/20 Test #10: terrain.advanced-geology .........................   Passed    4.48 sec
+      Start 11: core.metric-reference-and-camera
+11/20 Test #11: core.metric-reference-and-camera .................   Passed    0.00 sec
+      Start 12: organic.native-invariants
+12/20 Test #12: organic.native-invariants ........................   Passed    0.08 sec
+      Start 13: survey.integrated-reference
+13/20 Test #13: survey.integrated-reference ......................   Passed   15.91 sec
+      Start 14: survey.locked-reference
+14/20 Test #14: survey.locked-reference ..........................   Passed    0.09 sec
+      Start 15: organic.reference-sections
+15/20 Test #15: organic.reference-sections .......................   Passed    0.21 sec
+      Start 16: organic.reference-plan
+16/20 Test #16: organic.reference-plan ...........................   Passed   13.93 sec
+      Start 17: organic.reference-full
+17/20 Test #17: organic.reference-full ...........................   Passed   18.60 sec
+      Start 18: organic.reference-extended
+18/20 Test #18: organic.reference-extended .......................   Passed  120.60 sec
+      Start 19: organic.reference-levels
+19/20 Test #19: organic.reference-levels .........................   Passed    6.41 sec
+      Start 20: core.locked-javascript-reference
+20/20 Test #20: core.locked-javascript-reference .................   Passed    0.22 sec
+
+100% tests passed, 0 tests failed out of 20
+
+Total Test time (real) = 215.06 sec
+
+Linux Release
+
+Test project /home/darko/projects/riotRoots/Native/build/linux-release
+      Start  1: foundry.version
+ 1/20 Test  #1: foundry.version ..................................   Passed    0.00 sec
+      Start  2: riot-roots.startup
+ 2/20 Test  #2: riot-roots.startup ...............................   Passed    0.00 sec
+      Start  3: painter.metric-registration-and-reconstruction
+ 3/20 Test  #3: painter.metric-registration-and-reconstruction ...   Passed    0.03 sec
+      Start  4: survey.bundled-examples
+ 4/20 Test  #4: survey.bundled-examples ..........................   Passed    0.37 sec
+      Start  5: architecture.reference-4.6.1
+ 5/20 Test  #5: architecture.reference-4.6.1 .....................   Passed    1.94 sec
+      Start  6: foundry.recorded-advanced-yard
+ 6/20 Test  #6: foundry.recorded-advanced-yard ...................   Passed    0.17 sec
+      Start  7: foundry.level-and-local-edits
+ 7/20 Test  #7: foundry.level-and-local-edits ....................   Passed    1.02 sec
+      Start  8: terrain.parametric-stems
+ 8/20 Test  #8: terrain.parametric-stems .........................   Passed    0.03 sec
+      Start  9: terrain.metric-grammar-and-grounding
+ 9/20 Test  #9: terrain.metric-grammar-and-grounding .............   Passed    0.05 sec
+      Start 10: terrain.advanced-geology
+10/20 Test #10: terrain.advanced-geology .........................   Passed    0.77 sec
+      Start 11: core.metric-reference-and-camera
+11/20 Test #11: core.metric-reference-and-camera .................   Passed    0.04 sec
+      Start 12: organic.native-invariants
+12/20 Test #12: organic.native-invariants ........................   Passed    0.04 sec
+      Start 13: survey.integrated-reference
+13/20 Test #13: survey.integrated-reference ......................   Passed   13.86 sec
+      Start 14: survey.locked-reference
+14/20 Test #14: survey.locked-reference ..........................   Passed    0.09 sec
+      Start 15: organic.reference-sections
+15/20 Test #15: organic.reference-sections .......................   Passed    0.18 sec
+      Start 16: organic.reference-plan
+16/20 Test #16: organic.reference-plan ...........................   Passed   13.43 sec
+      Start 17: organic.reference-full
+17/20 Test #17: organic.reference-full ...........................   Passed   13.81 sec
+      Start 18: organic.reference-extended
+18/20 Test #18: organic.reference-extended .......................   Passed  100.96 sec
+      Start 19: organic.reference-levels
+19/20 Test #19: organic.reference-levels .........................   Passed    3.64 sec
+      Start 20: core.locked-javascript-reference
+20/20 Test #20: core.locked-javascript-reference .................   Passed    0.09 sec
+
+100% tests passed, 0 tests failed out of 20
+
+Total Test time (real) = 150.57 sec
+
+Linux ASan + LeakSanitizer + UBSan, affected suites
+
+Test project /home/darko/projects/riotRoots/Native/build/linux-sanitize
+    Start  3: painter.metric-registration-and-reconstruction
+1/4 Test  #3: painter.metric-registration-and-reconstruction ...   Passed    0.45 sec
+    Start  8: terrain.parametric-stems
+2/4 Test  #8: terrain.parametric-stems .........................   Passed    0.69 sec
+    Start  9: terrain.metric-grammar-and-grounding
+3/4 Test  #9: terrain.metric-grammar-and-grounding .............   Passed    0.68 sec
+    Start 10: terrain.advanced-geology
+4/4 Test #10: terrain.advanced-geology .........................   Passed   15.94 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Total Test time (real) =  17.80 sec
+
+Additional evidence
+
+Project-wide first-party clang-format dry run passed. Configured clang-tidy naming and braces checks passed on the eight affected C++ translation units. Python syntax checks passed for all four phase tools.
+All 15 checksums from the immutable reference package and all 24 entries in the geological material manifest matched.
+The G1 extraction reproduced its tracked reference output byte-for-byte.
+Native Foundry A/B/C switched with keys 1–3 and restored the original canvas in a separate Xwayland window. F1 opened the owner and root evidence.
+The final native binary reproduced all twelve comparison captures. All 28 PNGs including registration masks and overlays matched the saved SHA-256 hashes.
+The 20 industrial production captures matched the decoded RGBA baseline. The historical Wind-carved Needles native capture matched in decoded RGB at 1200 × 720.
+The CPU benchmark recorded 2,727 operations. Every edit regenerated one owner, every warm request reused its current result.
+Windows x64 and Wine remain pending explicit authorization.

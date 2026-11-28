@@ -5,6 +5,9 @@
 #include "riot/terrain.hpp"
 #include <SDL3/SDL.h>
 namespace foundry {
+/// @brief Draw the neutral 1.75 m standing proxy with its foot on an actual world-space contact.
+void drawScaleProxy(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view,
+                    riot::WorldPoint contact);
 /// @brief Append visible metric strips as untextured SDL triangles in drawable pixels.
 /// @param mesh Borrowed body or support in the world XY plane.
 /// @param camera Side-view orthographic camera. Never participates in procedural generation.

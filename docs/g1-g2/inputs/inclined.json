@@ -1,0 +1,49 @@
+{
+  "terrainVersion": 1,
+  "routes": [
+    {
+      "id": "inclined cap",
+      "role": "elevated",
+      "points": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          6.16,
+          -0.07
+        ]
+      ]
+    },
+    {
+      "id": "inclined bank",
+      "role": "ground",
+      "points": [
+        [
+          -5.95,
+          2.500909
+        ],
+        [
+          -0.42,
+          2.367273
+        ],
+        [
+          5.04,
+          1.622727
+        ],
+        [
+          10.57,
+          1.489091
+        ]
+      ]
+    }
+  ],
+  "reservations": [],
+  "stemStudy": {
+    "rootX": 2.31,
+    "rootWidthM": 4.62,
+    "seed": 37,
+    "neckRatio": 0.364,
+    "waistDepth": 0.638
+  }
+}

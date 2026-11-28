@@ -42,6 +42,16 @@ Keyboard shortcuts include V/P/A/R/B for Select, Surface, Mount, Reserve and Reg
 
 The recorded level contains four surfaces, three explicit mounts and a protected reservation. The [N3A report](docs/N3A-VERIFICATION.md) includes the live recording, file compatibility, interactive timings and reconstruction checks.
 
+### Inspect the G2 geological stems
+
+Open the reference-driven tall stem from the Native directory.
+
+```sh
+./build/linux-release/foundry --stem-file docs/g1-g2/inputs/tall.json
+```
+
+Keys **1–3** compare the independent contours, constrained width and local root blend at the same camera. **Diagnostics** marks the walking lines, waist and root. **Isolate stem** reveals the entire contour, **Scale proxy** shows 1.75 m on the upper walk and **F1** opens Why?. Open `docs/g1-g2/inputs/hillside-4.json` in the same way to inspect a displaced root on a sloped bank. [G1/G2 visual evaluation](docs/g1-g2/GALLERY.md)
+
 ### Inspect grounded natural terrain
 
 From the native project directory, open the reference walking lines in the land inspector.

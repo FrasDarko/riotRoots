@@ -1,6 +1,7 @@
 #include "foundry/lab.hpp"
 #include "foundry/levelEditor.hpp"
 #include "foundry/scene.hpp"
+#include "foundry/stemLab.hpp"
 #include "foundry/terrainLab.hpp"
 #include "riot/buildInfo.hpp"
 #include <charconv>
@@ -134,6 +135,11 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
     std::optional<foundry::OrganicLab> lab;
     std::optional<foundry::LevelEditor> editor;
     std::optional<foundry::TerrainLab> terrain;
+    std::optional<foundry::StemLab> stem;
+    if (example == -4) {
+        stem.emplace(terrainOptions, window.get(), graphics.drawTarget());
+        stem->fit(controls.camera, measure(window.get()));
+    }
     if (example == -3) {
         terrain.emplace(terrainOptions, window.get(), graphics.drawTarget());
         terrain->fit(controls.camera, measure(window.get()));
@@ -171,6 +177,8 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
                 if (editor->closing()) {
                     break;
                 }
+            } else if (stem) {
+                stem->draw(graphics, controls.camera, view, hudScale, capturePath != nullptr);
             } else if (terrain) {
                 terrain->draw(graphics, controls.camera, view, hudScale, capturePath != nullptr);
             } else if (lab) {
@@ -205,7 +213,7 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
         }
         SDL_Event event;
         if (((editor && editor->loadingMaterials()) || (terrain && terrain->loadingMaterials()) ||
-             ((terrain || editor) && settleFrames > 0)) &&
+             ((terrain || editor || stem) && settleFrames > 0)) &&
             drawable(view) && !(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
             // Allow ImGui input transitions to settle and asynchronous material publication to finish.
             // A warm idle editor then blocks on SDL events.
@@ -234,9 +242,10 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
                 }
                 continue;
             }
-            if (terrain) {
+            if (terrain || stem) {
                 settleFrames = 2;
-                const bool consumed = terrain->event(event, controls.camera, currentView);
+                const bool consumed = terrain ? terrain->event(event, controls.camera, currentView)
+                                              : stem->event(event, controls.camera, currentView);
                 if (!consumed) {
                     running = handleEvent(event, controls, currentView, nullptr, hudScale);
                 }
@@ -274,6 +283,18 @@ int main(int argc, char** argv) {
         } else if (option == "--terrain-file" && i + 1 < argc) {
             example = -3;
             terrain.file = argv[++i];
+        } else if (option == "--stem-file" && i + 1 < argc) {
+            example = -4;
+            terrain.file = argv[++i];
+        } else if (option == "--stem-only") {
+            terrain.stemOnly = true;
+        } else if (option == "--stem-method" && i + 1 < argc) {
+            const std::array<std::string_view, 3> names{"independent", "width", "blend"};
+            const auto it = std::find(names.begin(), names.end(), argv[++i]);
+            if (it == names.end()) {
+                return 2;
+            }
+            terrain.stemMethod = static_cast<riot::terrain::StemMethod>(it - names.begin());
         } else if (option == "--variation" && i + 1 < argc) {
             const std::array<std::string_view, 9> names{
                 "baseline", "double", "deep", "adaptive", "refined", "open", "scour", "network", "wind"};
@@ -368,9 +389,11 @@ int main(int argc, char** argv) {
                 return 2;
             }
             terrain.seed = seed;
+            terrain.stemSeed = seed;
         } else {
             std::fputs("Usage: foundry [--open level.json | --case A..I | --metric] [--terrain | "
-                       "--terrain-file path] [--variation "
+                       "--terrain-file path | --stem-file path] [--stem-method independent|width|blend] "
+                       "[--stem-only] [--variation "
                        "baseline|double|deep|adaptive|refined|open|scour|network|wind] [--formation "
                        "compact|bridges|branched|cavernous|mixed] [--view "
                        "clean|painted|routes|diagnostic|collision] [--depth none|minimal|moderate|adaptive] "
@@ -382,7 +405,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (example != -3 && seed != 7 && seed != 37 && seed != 144) {
+    if (example != -3 && example != -4 && seed != 7 && seed != 37 && seed != 144) {
         std::fputs("The industrial lab accepts seeds 7, 37 and 144.\n", stderr);
         return 2;
     }

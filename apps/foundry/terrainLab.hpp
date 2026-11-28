@@ -2,6 +2,7 @@
 /// @file
 /// @brief Window-thread inspector for native land geometry and its independent gameplay evidence.
 #include "editorUi.hpp"
+#include "riot/rockStem.hpp"
 #include "terrainCanvas.hpp"
 namespace foundry {
 /// Geometry-only views. Collision shows the neutral segments from the authored route document.
@@ -13,6 +14,9 @@ struct TerrainOptions {
     riot::terrain::Style style = riot::terrain::Style::Mixed;
     riot::terrain::Variation variation = riot::terrain::Variation::WindCarved;
     riot::terrain::Depth depth = riot::terrain::Depth::Adaptive;
+    riot::terrain::StemMethod stemMethod = riot::terrain::StemMethod::Independent;
+    std::optional<std::uint32_t> stemSeed; ///< A command-line override takes precedence over the study file.
+    bool stemOnly{}; ///< Isolate the generated contour for registered comparison captures.
     bool proxy = true;
     TerrainView view = TerrainView::Painted;
     riot::paint::Appearance appearance;

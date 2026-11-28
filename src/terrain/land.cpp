@@ -3,6 +3,7 @@
 #include "riot/levelDocument.hpp"
 #include "riot/localSeed.hpp"
 #include "riot/terrain.hpp"
+#include "terrainJson.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -110,12 +111,17 @@ std::string_view name(Style style) {
     return names.at(static_cast<size_t>(style));
 }
 Document Document::load(const std::filesystem::path& file) {
-    using Json = nlohmann::json;
+    return terrainDocument(readTerrainJson(file));
+}
+nlohmann::json detail::readTerrainJson(const std::filesystem::path& file) {
     std::ifstream stream(file);
     if (!stream) {
         throw std::runtime_error("Cannot open terrain document: " + file.string());
     }
-    const auto json = Json::parse(stream);
+    return nlohmann::json::parse(stream);
+}
+Document detail::terrainDocument(const nlohmann::json& json) {
+    using Json = nlohmann::json;
     require(json.at("terrainVersion") == 1, "Unsupported terrain inspection version");
     require(json.at("routes").is_array() &&
                 (!json.contains("reservations") || json.at("reservations").is_array()),

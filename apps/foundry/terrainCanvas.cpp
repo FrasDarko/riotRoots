@@ -1,5 +1,19 @@
 #include "terrainCanvas.hpp"
 namespace foundry {
+void drawScaleProxy(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view,
+                    riot::WorldPoint contact) {
+    const auto foot = camera.project(contact, view);
+    const float ppm = float(camera.pixelsPerMeter(view));
+    auto part = [&](float x, float up, float width, float height) {
+        const SDL_FRect rect{float(foot.x) + x * ppm, float(foot.y) - up * ppm, width * ppm, height * ppm};
+        SDL_RenderFillRect(renderer, &rect);
+    };
+    SDL_SetRenderDrawColor(renderer, 76, 109, 119, 255);
+    part(-.09f, 1.75f, .18f, .23f);
+    part(-.16f, 1.52f, .32f, .70f);
+    part(-.13f, .82f, .10f, .82f);
+    part(.03f, .82f, .10f, .82f);
+}
 void projectTerrain(const riot::terrain::Mesh& mesh, const riot::Camera& camera, const riot::Viewport& view,
                     bool diagnostics, std::vector<SDL_Vertex>& vertices, riot::terrain::Depth depth) {
     const double scale = camera.pixelsPerMeter(view);

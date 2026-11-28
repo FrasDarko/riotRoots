@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
-project(riot_roots VERSION 0.13.0 LANGUAGES CXX)
-set(RIOT_PHASE "N7-Revision")
+project(riot_roots VERSION 0.14.0 LANGUAGES CXX)
+set(RIOT_PHASE "G2")
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 function(riot_warnings target)
@@ -13,7 +13,7 @@ endfunction()
 
 add_library(riot_core STATIC src/buildInfo.cpp src/worldScale.cpp src/localSeed.cpp src/camera.cpp
     src/organic/contours.cpp src/organic/planner.cpp src/organic/sections.cpp
-    src/terrain/land.cpp src/terrain/geometry.cpp src/terrain/windErosion.cpp src/terrain/bearings.cpp src/levelDocument.cpp src/constructionIslands.cpp src/spatialSurvey.cpp src/spatialEvidence.cpp src/architecture/organization.cpp
+    src/terrain/rockStem.cpp src/terrain/land.cpp src/terrain/geometry.cpp src/terrain/windErosion.cpp src/terrain/bearings.cpp src/levelDocument.cpp src/constructionIslands.cpp src/spatialSurvey.cpp src/spatialEvidence.cpp src/architecture/organization.cpp
     src/architecture/infill.cpp src/architecture/connections.cpp)
 find_package(nlohmann_json 3.10.5 EXACT CONFIG REQUIRED HINTS "${CMAKE_CURRENT_SOURCE_DIR}/.local/tools/usr/lib/cmake/nlohmann_json")
 target_link_libraries(riot_core PRIVATE nlohmann_json::nlohmann_json)
@@ -87,7 +87,7 @@ configure_file("${RIOT_IMGUI_DIR}/misc/fonts/Roboto-Medium.ttf" "${asset_dir}/Ro
 add_executable(foundry apps/foundry.cpp apps/foundry/graphics.cpp apps/foundry/scene.cpp
     apps/foundry/lab.cpp apps/foundry/labCases.cpp apps/foundry/organicView.cpp
     apps/foundry/editSession.cpp apps/foundry/levelEditor.cpp apps/foundry/editorUi.cpp apps/foundry/workspace.cpp
-    apps/foundry/inspector.cpp apps/foundry/surveyPanel.cpp apps/foundry/regionInspector.cpp apps/foundry/terrainCanvas.cpp apps/foundry/terrainLab.cpp)
+    apps/foundry/inspector.cpp apps/foundry/surveyPanel.cpp apps/foundry/regionInspector.cpp apps/foundry/terrainCanvas.cpp apps/foundry/terrainLab.cpp apps/foundry/stemLab.cpp)
 target_link_libraries(foundry PRIVATE riot_render foundry_imgui)
 add_dependencies(foundry foundry_assets)
 riot_warnings(foundry)
@@ -184,6 +184,10 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
     target_link_libraries(level_tests PRIVATE riot_core nlohmann_json::nlohmann_json)
     riot_warnings(level_tests)
     add_test(NAME foundry.level-and-local-edits COMMAND level_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/levels" "${CMAKE_CURRENT_BINARY_DIR}/roundtrip.foundry.json")
+    add_executable(stem_tests tests/stemTests.cpp)
+    target_link_libraries(stem_tests PRIVATE riot_core)
+    riot_warnings(stem_tests)
+    add_test(NAME terrain.parametric-stems COMMAND stem_tests "${CMAKE_CURRENT_SOURCE_DIR}/docs/g1-g2/inputs")
     add_executable(terrain_tests tests/terrainTests.cpp)
     target_link_libraries(terrain_tests PRIVATE riot_core)
     riot_warnings(terrain_tests)
