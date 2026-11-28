@@ -35,10 +35,15 @@ void main() {
     // Source normals encode +green up the image. Positive metric V points down/across the strip.
     // Height gradients use a footprint large enough to remain band-limited under minification.
     vec2 texels = max(1. / vec2(textureSize(reliefMap, 0)), max(abs(dFdx(uv)), abs(dFdy(uv))));
-    vec2 dh = vec2(sampleMap(reliefMap, uv + vec2(texels.x, 0), dx, dy).a -
+    // Registrations with no height map have identical height at all four neighbours.
+    // Keep normal and pigment sampling, reflection and pass order unchanged.
+    vec2 dh = vec2(0.);
+    if (slotScale.z == 0.) {
+        dh = vec2(sampleMap(reliefMap, uv + vec2(texels.x, 0), dx, dy).a -
                        sampleMap(reliefMap, uv - vec2(texels.x, 0), dx, dy).a,
                    sampleMap(reliefMap, uv + vec2(0, texels.y), dx, dy).a -
                        sampleMap(reliefMap, uv - vec2(0, texels.y), dx, dy).a);
+    }
     vec2 gradient = dh * sizeReliefPlane.z / (2. * texels * sizeReliefPlane.xy);
     // A mirrored rib land increases V on the opposite side of its guide. The two Jacobians
     // distinguish it from a rotated land without reflecting the machined world-space slope.

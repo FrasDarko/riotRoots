@@ -26,6 +26,7 @@ struct Appearance {
     View view = View::Lit;
     std::array<float, 3> light{-.65f, -.61f, .55f};
     float relief = 1;
+    bool operator==(const Appearance&) const = default;
 };
 /// @brief Last-frame CPU elapsed milliseconds. Byte counts are live allocation estimates without driver
 /// padding. Decode/upload costs from an asynchronous batch appear on its publication frame.
@@ -63,6 +64,9 @@ public:
     /// @return Whether the next draw can publish a completed background material batch.
     /// @note Nonblocking, graphics thread only. A cached silhouette can stay on screen while this is false.
     bool hasReadyMaps() const;
+    /// @brief Composite the previous transparent material target into the current SDL render target.
+    /// @pre The last draw was visible. Scene, camera, extent, appearance and published maps still match.
+    void compositeCached();
     /// @brief Queue a transparent rear-to-front color pass followed by composition on the SDL renderer.
     /// @param scene Immutable structures in stable order within each plane. Omitted structures retire.
     /// @param camera Metric centre and positive zoom of the preview.

@@ -372,18 +372,10 @@ struct PainterlyRenderer::Impl {
                                                                  {m.relief.get(), m.sampler.get()},
                                                                  {m.response.get(), m.sampler.get()}};
                 SDL_BindGPUFragmentSamplers(pass, 0, bindings, 3);
-                const std::array<float, 12> params{float(d.sizeM.x),
-                                                   float(d.sizeM.y),
-                                                   float(d.reliefM),
-                                                   rear ? .72f : 1.f,
-                                                   look.light[0],
-                                                   look.light[1],
-                                                   look.light[2],
-                                                   float(look.view),
-                                                   float(i),
-                                                   look.relief,
-                                                   0,
-                                                   0};
+                const std::array<float, 12> params{
+                    float(d.sizeM.x), float(d.sizeM.y), float(d.reliefM),        rear ? .72f : 1.f,
+                    look.light[0],    look.light[1],    look.light[2],           float(look.view),
+                    float(i),         look.relief,      float(m.constantHeight), 0};
                 SDL_PushGPUFragmentUniformData(cmd, 0, params.data(), sizeof(params));
             }
             draw(batch.first, batch.count);
@@ -398,6 +390,10 @@ PainterlyRenderer::PainterlyRenderer(SDL_GPUDevice* device, SDL_Renderer* render
 PainterlyRenderer::~PainterlyRenderer() = default;
 bool PainterlyRenderer::hasReadyMaps() const {
     return impl->hasReadyMaps();
+}
+void PainterlyRenderer::compositeCached() {
+    requireGpu(SDL_RenderTexture(impl->renderer, impl->canvas.get(), nullptr, nullptr),
+               "Composite painterly canvas");
 }
 RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camera& camera,
                                     const Viewport& viewport, const Appearance& look, bool synchronize) {
@@ -449,8 +445,7 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
     } else {
         requireGpu(SDL_SubmitGPUCommandBuffer(cmd), "Submit material pass");
     }
-    requireGpu(SDL_RenderTexture(impl->renderer, impl->canvas.get(), nullptr, nullptr),
-               "Composite painterly canvas");
+    compositeCached();
     stats.frameMs = since(start) - stats.fenceMs;
     return stats;
 }

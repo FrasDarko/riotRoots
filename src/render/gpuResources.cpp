@@ -75,7 +75,9 @@ Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Ui
     target.d = 1;
     SDL_UploadToGPUTexture(copy, &source, &target, false);
     SDL_EndGPUCopyPass(copy);
-    SDL_GenerateMipmapsForGPUTexture(cmd, texture.get());
+    if (info.num_levels > 1) {
+        SDL_GenerateMipmapsForGPUTexture(cmd, texture.get());
+    }
     requireGpu(SDL_SubmitGPUCommandBuffer(cmd), "Submit texture upload");
     for (unsigned level = 0; level < info.num_levels; ++level) {
         allocated += size_t(std::max(1u, w >> level)) * std::max(1u, h >> level) * 4;
@@ -104,7 +106,7 @@ Buffer uploadMesh(SDL_GPUDevice* device, std::span<const Vertex> vertices) {
     requireGpu(SDL_SubmitGPUCommandBuffer(cmd), "Submit mesh upload");
     return buffer;
 }
-PackedMaps packMaps(const std::filesystem::path& folder, const Registration& d) {
+PackedMaps packMaps(const std::filesystem::path& folder, const Registration& d, bool compactConstants) {
     const auto [w, h] = d.pixels;
     std::map<std::string, Image> maps;
     for (const auto& [role, name] : d.maps) {
@@ -112,7 +114,14 @@ PackedMaps packMaps(const std::filesystem::path& folder, const Registration& d) 
     }
     // Preserve the three normal components. Pigment alone uses sRGB decoding. Alpha in the
     // second texture carries height and the last texture stores roughness and exposed brass.
-    std::vector<Uint8> color(size_t(w) * h * 4), detail(color.size()), response(color.size());
+    std::vector<Uint8> color(size_t(w) * h * 4);
+    // An albedo-only registration has two spatially constant companion textures at every mip.
+    // Store their exact RGBA8 texels once. Full registrations retain every source sample.
+    const bool compact = compactConstants && d.maps.size() == 1;
+    std::vector<Uint8> detail =
+        compact ? std::vector<Uint8>{128, 128, 255, 0} : std::vector<Uint8>(color.size());
+    std::vector<Uint8> response =
+        compact ? std::vector<Uint8>{179, 0, 0, 255} : std::vector<Uint8>(color.size());
     auto image = [&](const char* role) {
         auto it = maps.find(role);
         return it == maps.end() ? nullptr : it->second.get();
@@ -133,6 +142,9 @@ PackedMaps packMaps(const std::filesystem::path& folder, const Registration& d) 
         const auto* m = row(brass);
         const auto* t = row(transmission);
         std::memcpy(color.data() + size_t(y) * w * 4, row(pigment), size_t(w) * 4);
+        if (compact) {
+            continue;
+        }
         for (int x = 0; x < w; ++x) {
             const auto k = (size_t(y) * w + x) * 4;
             detail[k] = n ? n[x * 4] : 128;
@@ -151,13 +163,16 @@ SurfaceMaps loadMaps(SDL_GPUDevice* device, const std::filesystem::path& folder,
                      RenderStats& stats) {
     auto start = SDL_GetTicksNS();
     const auto [w, h] = d.pixels;
-    const auto [color, detail, response] = packMaps(folder, d);
+    const auto [color, detail, response] = packMaps(folder, d, true);
     stats.decodeMs += double(SDL_GetTicksNS() - start) / 1e6;
     start = SDL_GetTicksNS();
     SurfaceMaps result;
     result.albedo = uploadTexture(device, color, w, h, true, result.bytes);
-    result.relief = uploadTexture(device, detail, w, h, false, result.bytes);
-    result.response = uploadTexture(device, response, w, h, false, result.bytes);
+    const bool constant = detail.size() == 4;
+    result.relief = uploadTexture(device, detail, constant ? 1 : w, constant ? 1 : h, false, result.bytes);
+    result.response =
+        uploadTexture(device, response, constant ? 1 : w, constant ? 1 : h, false, result.bytes);
+    result.constantHeight = !d.maps.contains("height");
     SDL_GPUSamplerCreateInfo sampler{};
     sampler.min_filter = sampler.mag_filter = SDL_GPU_FILTER_LINEAR;
     sampler.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
