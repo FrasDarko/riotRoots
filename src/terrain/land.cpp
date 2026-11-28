@@ -246,6 +246,7 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
     stage = Clock::now();
     std::map<Id, std::shared_ptr<const Mesh>> nextColumns;
     std::map<Id, geology::ColumnInput> nextColumnInputs;
+    decltype(bearingContexts) nextContexts;
     decltype(secondary) nextSecondary;
     decltype(secondaryInputs) nextSecondaryInputs;
     std::sort(pending.begin(), pending.end(),
@@ -261,6 +262,28 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
             auto& decision = nextEvidence.at(id);
             const double jitter = localSeed(seed, {id, std::u16string_view(u"bearing")}) / 4294967296.;
             if (adaptive) {
+                auto inputs = bearingContext(p, profiles, nextEvidence, nextColumns, style, seed);
+                const auto saved = bearingContexts.find(id);
+                if (saved != bearingContexts.end() && *saved->second == inputs) {
+                    // The same receivers, blocker geometry and available trunks imply the same
+                    // ranked contacts. Final material incidence is still tested after building the bodies.
+                    decision = evidence.at(id);
+                    nextContexts.emplace(id, saved->second);
+                    nextColumns.emplace(id, columns.at(id));
+                    nextColumnInputs.emplace(id, columnInputs.at(id));
+                    ++stats.supportReused;
+                    const Key key{id, 1};
+                    if (secondary.contains(key)) {
+                        nextSecondary.emplace(key, secondary.at(key));
+                        nextSecondaryInputs.emplace(key, secondaryInputs.at(key));
+                        ++stats.supportReused;
+                    }
+                    ++stats.bearingPlansReused;
+                    seatingOrder.push_back(id);
+                    it = pending.erase(it);
+                    progress = true;
+                    continue;
+                }
                 const auto first =
                     seatBearing(p, profiles, nextEvidence, nextColumns, style, jitter, nullptr,
                                 columnInputs.contains(id) ? &columnInputs.at(id) : nullptr,
@@ -269,6 +292,7 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
                     ++it;
                     continue;
                 }
+                nextContexts.emplace(id, std::make_shared<const BearingContext>(std::move(inputs)));
                 const auto& seat = first->connection;
                 decision = {seat.receiver, seat.root, seat.crown, seat.foot, {}, {seat}};
                 auto count = [&](bool reused) {
@@ -511,6 +535,8 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
                 nextColumnInputs.at(owner) = std::move(nextSecondaryInputs.at(extra));
             }
             if (!primary || !valid) {
+                // Rejected or promoted candidates must be reranked on a future revision.
+                nextContexts.erase(owner);
                 d.bearings.pop_back();
                 nextSecondary.erase(extra);
                 nextSecondaryInputs.erase(extra);
@@ -530,6 +556,7 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
             }
             continue;
         }
+        nextContexts.erase(owner);
         d = {{}, {}, {}, {}, "The completed rock section cannot carry this buttress contact."};
         auto part = nextBodies.lower_bound({owner, std::numeric_limits<std::int64_t>::min()});
         while (part != nextBodies.end() && part->first.first == owner) {
@@ -581,6 +608,7 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
     stats.planningMs += std::max(0., elapsed(stage) - stats.meshMs - stats.constructionMs - stats.junctionMs);
     bodies.swap(nextBodies);
     signatures.swap(nextSignatures);
+    bearingContexts.swap(nextContexts);
     columns.swap(nextColumns);
     secondary.swap(nextSecondary);
     secondaryInputs.swap(nextSecondaryInputs);
@@ -611,6 +639,10 @@ Metrics Land::editHeight(const Id& owner, size_t vertex, double heightM) {
             local.bodies.insert(*it);
             local.signatures.emplace(it->first, signatures.at(it->first));
         }
+        if (bearingContexts.contains(id)) {
+            local.bearingContexts.emplace(id, bearingContexts.at(id));
+            local.evidence.emplace(id, evidence.at(id));
+        }
         if (secondary.contains({id, 1})) {
             local.secondary.emplace(Key{id, 1}, secondary.at({id, 1}));
             local.secondaryInputs.emplace(Key{id, 1}, secondaryInputs.at({id, 1}));
@@ -630,6 +662,7 @@ Metrics Land::editHeight(const Id& owner, size_t vertex, double heightM) {
             ++last;
         }
         bodies.erase(first, last);
+        bearingContexts.erase(id);
         columns.erase(id);
         secondary.erase({id, 1});
         secondaryInputs.erase({id, 1});
@@ -639,6 +672,7 @@ Metrics Land::editHeight(const Id& owner, size_t vertex, double heightM) {
     }
     bodies.merge(local.bodies);
     signatures.merge(local.signatures);
+    bearingContexts.merge(local.bearingContexts);
     columns.merge(local.columns);
     secondary.merge(local.secondary);
     secondaryInputs.merge(local.secondaryInputs);

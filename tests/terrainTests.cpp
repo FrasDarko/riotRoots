@@ -267,6 +267,8 @@ void testAdaptive(const Document& doc, Style style, std::uint32_t seed) {
     repeat.update(reordered, style, seed, Variation::Adaptive);
     check(same(land, repeat), "Advanced seed depends on owner ordering");
     const auto metrics = land.update(doc, style, seed, Variation::Adaptive);
+    check(metrics.bearingPlansReused == land.supports().size(),
+          "Warm valid contacts were unnecessarily ranked");
     check(!metrics.built && !metrics.supportBuilt, "Identical advanced update rebuilt meshes");
     for (const auto& route : doc.routes) {
         const auto& d = land.decisions().at(route.id);
@@ -319,8 +321,9 @@ void testAdaptive(const Document& doc, Style style, std::uint32_t seed) {
     land.editHeight(edited.id, index, height);
     auto changed = doc;
     changed.routes.front().points[index].y = height;
-    repeat.update(changed, style, seed, Variation::Adaptive);
-    check(same(land, repeat), "Edited advanced support graph differs from full reconstruction");
+    Land fresh;
+    fresh.update(changed, style, seed, Variation::Adaptive);
+    check(same(land, fresh), "Edited advanced support graph differs from full reconstruction");
 }
 void geologicalStudies(const Document& original, const Document& rift, const Document& needles) {
     // An isolated 8 m section can use very distant authored endpoints without materializing the
@@ -412,6 +415,31 @@ void geologicalStudies(const Document& original, const Document& rift, const Doc
         }
     }
     check(junctions >= 2, "Shared trunk fixture did not form two verified rock junctions");
+    Document longBank{{{u"continuous bank", Role::Ground, {}}}, {}};
+    for (int i = 0; i <= 75; ++i) {
+        longBank.routes.front().points.push_back({double(i) * 2., .12 * std::sin(double(i))});
+    }
+    for (int i = 0; i < 25; ++i) {
+        for (int level = 0; level < 2; ++level) {
+            const double x = 2. + 5.5 * i, y = -3. - 2.8 * level;
+            longBank.routes.push_back({std::u16string(u"ledge") + char16_t(65 + i) + char16_t(65 + level),
+                                       Role::Elevated,
+                                       {{x, y}, {x + 3., y}}});
+        }
+    }
+    land.update(longBank, Style::Branched, 37, Variation::Adaptive);
+    longBank.routes.front().points[18].y += .35;
+    const auto local = land.editHeight(u"continuous bank", 18, longBank.routes.front().points[18].y);
+    Land rebuilt;
+    rebuilt.update(longBank, Style::Branched, 37, Variation::Adaptive);
+    check(local.bearingPlansReused >= 25 && same(land, rebuilt),
+          "Local bearing reuse diverged on a connected bank");
+    // Adding an obstacle can make the former best foot ineligible without moving either walking line.
+    longBank.reservations.push_back({u"new passage", {30, 38, -2.5, -1.}});
+    land.update(longBank, Style::Branched, 37, Variation::Adaptive);
+    Land obstructed;
+    obstructed.update(longBank, Style::Branched, 37, Variation::Adaptive);
+    check(same(land, obstructed), "A new reservation failed to invalidate a cached bearing");
     Document blocked{
         {{u"root", Role::Ground, {{0, 5}, {8, 5}}}, {u"shelf", Role::Elevated, {{1, -2}, {7, -2}}}},
         {{u"sealed lane", {-10, 20, 0, 2}}}};

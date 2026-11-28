@@ -68,7 +68,7 @@ struct NeutralSurface {
 /// @brief Exclusive CPU milliseconds and cache traffic per update, independent of camera and GPU.
 struct Metrics {
     double validationMs{}, planningMs{}, supportMs{}, constructionMs{}, meshMs{}, junctionMs{};
-    size_t built{}, reused{}, supportBuilt{}, supportReused{};
+    size_t built{}, reused{}, supportBuilt{}, supportReused{}, bearingPlansReused{};
 };
 namespace geology {
 /// @brief Exact dependencies of a geological cross section. Extents and sampled profiles use metres, Y down.
@@ -97,6 +97,9 @@ Mesh buildSection(const SectionInput& section, Metrics& stats);
 /// @brief Mesh a validated buttress between two receiving slopes, without deciding whether either bears load.
 Mesh buildButtress(const ColumnInput& input);
 } // namespace geology
+namespace detail {
+struct BearingContext;
+}
 /// @brief Reusable deterministic land geometry. Mutable on one owning thread.
 /// @details Each body section retains only its local profile halo, extent, constraints and seed.
 /// Support dependencies follow actual receiving routes. The output owns all geometry.
@@ -113,7 +116,7 @@ public:
     Metrics update(const Document& document, Style style, std::uint32_t seed,
                    Variation variation = Variation::Baseline);
     /// @brief Replace one authored height in metres without visiting unrelated horizontal components.
-    /// @details X extents stay fixed. Only overlapping owners can exchange a support or an Auto role.
+    /// @details X extents stay fixed. The active study bounds the set of possible receivers.
     /// Profile topology, reservations and world settings use update(). Invalid edits preserve the world.
     /// @param owner Exact authored identity.
     /// @param vertex Zero-based index in original authored order.
@@ -148,6 +151,9 @@ private:
     std::map<organic::Id, geology::ColumnInput> columnInputs;
     std::map<Key, std::shared_ptr<const Mesh>> secondary;
     std::map<Key, geology::ColumnInput> secondaryInputs;
+    // Own one bounded planning snapshot per accepted elevated owner. Shared snapshots allow
+    // local edits to stage inputs without copying their profile samples.
+    std::map<organic::Id, std::shared_ptr<const detail::BearingContext>> bearingContexts;
     std::map<organic::Id, Decision> evidence;
     std::map<organic::Id, NeutralSurface> walking;
     struct Component {

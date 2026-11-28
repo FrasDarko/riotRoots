@@ -4,6 +4,34 @@
 #include <array>
 #include <cmath>
 namespace riot::terrain::detail {
+bool BearingContext::Neighbour::operator==(const Neighbour& other) const {
+    return owner == other.owner && root == other.root && left == other.left && right == other.right &&
+           samples == other.samples && !trunk.owner_before(other.trunk) && !other.trunk.owner_before(trunk);
+}
+BearingContext bearingContext(const Profile& route, const std::vector<Profile>& profiles,
+                              const std::map<organic::Id, Decision>& grounded,
+                              const std::map<organic::Id, std::shared_ptr<const Mesh>>& supports, Style style,
+                              std::uint32_t seed) {
+    BearingContext result{style, seed, route.points, route.points.size(), {}, {}};
+    result.neighbours.reserve(route.neighbours.size());
+    // Eight metres of lateral reach plus the root flare, bent centreline and bracketing samples
+    // fit inside this comparison halo. Distant edits to a long receiving bank do not invalidate it.
+    for (auto index : route.neighbours) {
+        const auto& neighbour = profiles[index];
+        const auto& owner = neighbour.route->id;
+        const auto samples = interval(neighbour.points, route.left - 12., route.right + 12.);
+        const auto host = supports.find(owner);
+        result.neighbours.push_back({owner, grounded.at(owner).root, neighbour.left, neighbour.right,
+                                     samples.size(),
+                                     host == supports.end() ? std::weak_ptr<const Mesh>{} : host->second});
+        result.coordinates.insert(result.coordinates.end(), samples.begin(), samples.end());
+    }
+    for (const auto* space : route.nearReservations) {
+        result.obstacles.push_back(space->bounds);
+    }
+    return result;
+}
+
 bool inSupport(const Mesh& mesh, WorldPoint point) {
     if (point.x < mesh.bounds.left || point.x > mesh.bounds.right || point.y < mesh.bounds.top ||
         point.y > mesh.bounds.bottom) {

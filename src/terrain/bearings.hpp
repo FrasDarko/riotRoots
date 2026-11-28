@@ -20,6 +20,30 @@ bool obstructs(const Mesh& column, const organic::Bounds& box);
 /// @brief Check the generated member against clearance of intervening authored routes.
 bool protectsOtherRoutes(const Mesh& mesh, const Profile& self, const Profile& parent,
                          const std::vector<Profile>& profiles);
+/// @brief Exact candidate-selection dependencies, including rejected alternatives and obstacle profiles.
+/// @details A weak mesh identity represents available trunk geometry without retaining retired meshes.
+/// Local sample runs share one contiguous buffer and each neighbour records its run length.
+struct BearingContext {
+    struct Neighbour {
+        organic::Id owner, root;
+        double left, right;
+        size_t samples;
+        std::weak_ptr<const Mesh> trunk;
+        bool operator==(const Neighbour& other) const;
+    };
+    Style style;
+    std::uint32_t seed;
+    std::vector<WorldPoint> coordinates;
+    size_t ownerSamples;
+    std::vector<Neighbour> neighbours;
+    std::vector<organic::Bounds> obstacles;
+    bool operator==(const BearingContext&) const = default;
+};
+/// @brief Record exact inputs visible to candidate ranking at the current step of the grounding pass.
+BearingContext bearingContext(const Profile& route, const std::vector<Profile>& profiles,
+                              const std::map<organic::Id, Decision>& grounded,
+                              const std::map<organic::Id, std::shared_ptr<const Mesh>>& supports, Style style,
+                              std::uint32_t seed);
 /// @brief One candidate whose continuously joined support strips reached both contact points.
 struct SeatedBearing {
     Bearing connection;
