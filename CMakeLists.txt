@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(riot_roots VERSION 0.9.0 LANGUAGES CXX)
+project(riot_roots VERSION 0.9.1 LANGUAGES CXX)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 function(riot_warnings target)
@@ -12,7 +12,7 @@ endfunction()
 
 add_library(riot_core STATIC src/buildInfo.cpp src/worldScale.cpp src/localSeed.cpp src/camera.cpp
     src/organic/contours.cpp src/organic/planner.cpp src/organic/sections.cpp
-    src/terrain/land.cpp src/terrain/geometry.cpp src/levelDocument.cpp src/constructionIslands.cpp src/architecture/organization.cpp
+    src/terrain/land.cpp src/terrain/geometry.cpp src/levelDocument.cpp src/constructionIslands.cpp src/spatialSurvey.cpp src/spatialEvidence.cpp src/architecture/organization.cpp
     src/architecture/infill.cpp src/architecture/connections.cpp)
 find_package(nlohmann_json 3.10.5 EXACT CONFIG REQUIRED HINTS "${CMAKE_CURRENT_SOURCE_DIR}/.local/tools/usr/lib/cmake/nlohmann_json")
 target_link_libraries(riot_core PRIVATE nlohmann_json::nlohmann_json)
@@ -66,6 +66,9 @@ target_include_directories(foundry_imgui SYSTEM PUBLIC "${RIOT_IMGUI_DIR}")
 target_link_libraries(foundry_imgui PRIVATE SDL3::SDL3)
 file(MAKE_DIRECTORY "${asset_dir}/licenses")
 configure_file("${RIOT_IMGUI_DIR}/LICENSE.txt" "${asset_dir}/licenses/Dear-ImGui-MIT.txt" COPYONLY)
+foreach(sample rounded bridge hall tower works gallery yard)
+    configure_file("assets/examples/${sample}.json" "${asset_dir}/examples/${sample}.json" COPYONLY)
+endforeach()
 foreach(fixture land ravine escarpment)
     configure_file("assets/terrain/${fixture}.json" "${asset_dir}/terrain/${fixture}.json" COPYONLY)
 endforeach()
@@ -74,7 +77,7 @@ configure_file("${RIOT_IMGUI_DIR}/misc/fonts/Roboto-Medium.ttf" "${asset_dir}/Ro
 add_executable(foundry apps/foundry.cpp apps/foundry/graphics.cpp apps/foundry/scene.cpp
     apps/foundry/lab.cpp apps/foundry/labCases.cpp apps/foundry/organicView.cpp
     apps/foundry/editSession.cpp apps/foundry/levelEditor.cpp apps/foundry/editorUi.cpp apps/foundry/workspace.cpp
-    apps/foundry/inspector.cpp apps/foundry/regionInspector.cpp apps/foundry/terrainCanvas.cpp apps/foundry/terrainLab.cpp)
+    apps/foundry/inspector.cpp apps/foundry/surveyPanel.cpp apps/foundry/regionInspector.cpp apps/foundry/terrainCanvas.cpp apps/foundry/terrainLab.cpp)
 target_link_libraries(foundry PRIVATE riot_render foundry_imgui)
 add_dependencies(foundry foundry_assets)
 riot_warnings(foundry)
@@ -113,8 +116,8 @@ endif()
 if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR))
     add_test(NAME foundry.version COMMAND foundry --version)
     add_test(NAME riot-roots.startup COMMAND riot-roots)
-    set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${PROJECT_VERSION} [(]N7A[)]")
-    set_tests_properties(riot-roots.startup PROPERTIES PASS_REGULAR_EXPRESSION "^riot-roots ${PROJECT_VERSION} [(]N7A[)]")
+    set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${PROJECT_VERSION} [(]N6[.]1[)]")
+    set_tests_properties(riot-roots.startup PROPERTIES PASS_REGULAR_EXPRESSION "^riot-roots ${PROJECT_VERSION} [(]N6[.]1[)]")
     add_executable(painter_tests tests/painterTests.cpp)
     target_link_libraries(painter_tests PRIVATE riot_render)
     riot_warnings(painter_tests)
@@ -149,6 +152,13 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
         add_dependencies(backend_probe foundry_assets)
         riot_warnings(backend_probe)
     endif()
+    add_executable(spatial_probe tests/spatialProbe.cpp)
+    target_link_libraries(spatial_probe PRIVATE riot_core)
+    riot_warnings(spatial_probe)
+    foreach(sample rounded bridge tower yard hall works gallery)
+        list(APPEND native_examples "${asset_dir}/examples/${sample}.json")
+    endforeach()
+    add_test(NAME survey.bundled-examples COMMAND spatial_probe --check ${native_examples})
     add_executable(architecture_tests tests/architectureTests.cpp)
     target_link_libraries(architecture_tests PRIVATE riot_core nlohmann_json::nlohmann_json)
     riot_warnings(architecture_tests)
@@ -185,6 +195,17 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
     target_link_libraries(organic_probe PRIVATE riot_core)
     riot_warnings(organic_probe)
     if(RIOT_REFERENCE_NODE)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_test(NAME survey.integrated-reference COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/spatialParity.py" --node "${RIOT_REFERENCE_NODE}"
+            $<TARGET_FILE:spatial_probe> ${native_examples}
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/n5/nested-yard.foundry.json"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/n5/bearing-yard.foundry.json"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/levels/platform.json"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/levels/workshop.json"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/levels/survey-yard.json")
+        add_test(NAME survey.locked-reference COMMAND "${RIOT_REFERENCE_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/spatial-reference.cjs")
+        set_tests_properties(survey.locked-reference PROPERTIES ENVIRONMENT "ELECTRON_RUN_AS_NODE=1")
         foreach(stage sections plan full extended levels)
             add_test(NAME organic.reference-${stage} COMMAND "${RIOT_REFERENCE_NODE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/organic-parity.mjs" $<TARGET_FILE:organic_probe> "${stage}")

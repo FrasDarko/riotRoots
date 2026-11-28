@@ -3,6 +3,7 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <fstream>
 #include <limits>
 #include <sstream>
 namespace foundry {
@@ -31,6 +32,8 @@ LevelEditor::LevelEditor(const char* filename, SDL_Window* window, Graphics& gra
 void LevelEditor::cancelGesture() {
     dirtyCanvas |= dragging || !draft.empty();
     draft.clear();
+    firstStroke = false;
+    roundingPreview.reset();
     vertex.reset();
     dragging = false;
 }
@@ -84,15 +87,28 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
         }
     }
     double best = tolerance;
-    for (const auto& path : session.document().authored.paths) {
-        for (size_t i = 1; i < path.points.size(); ++i) {
-            const auto d = segmentDistance(point, path.points[i - 1], path.points[i]);
-            if (d <= best) {
-                best = d;
-                selected = path.id;
-                kind = Kind::Surface;
-                draft = path.points;
+    const auto& paths = session.document().authored.paths;
+    auto pickSurface = [&](const auto& id, double d) {
+        if (d <= best) {
+            best = d;
+            selected = id;
+            kind = Kind::Surface;
+        }
+    };
+    // The path used for building remains selectable at rounded corners and on rejected routes.
+    for (const auto& [key, island] : session.islands().assemblies()) {
+        for (const auto& path : island.input.paths) {
+            for (size_t i = 1; i < path.points.size(); ++i) {
+                pickSurface(path.id, segmentDistance(point, path.points[i - 1], path.points[i]));
             }
+        }
+    }
+    for (const auto& path : paths) {
+        for (const auto handle : path.points) {
+            pickSurface(path.id, distance(point, handle));
+        }
+        if (path.id == selected) {
+            draft = path.points;
         }
     }
     for (const auto& anchor : session.document().authored.anchors) {
@@ -116,6 +132,7 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
     }
     if (kind == Kind::Anchor || kind == Kind::Reservation) {
         draft.clear();
+        focusSelection = true;
         dragging = true;
         return;
     }
@@ -147,16 +164,7 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
                             const double factor = 1 + p.depth / 27;
                             WorldPoint q{h.eye.x + (point.x - h.eye.x) * factor,
                                          h.eye.y + (point.y - h.eye.y) * factor};
-                            bool inside = false;
-                            auto a = p.outline.back();
-                            for (auto z : p.outline) {
-                                if ((a.y > q.y) != (z.y > q.y) &&
-                                    q.x < a.x + (z.x - a.x) * (q.y - a.y) / (z.y - a.y)) {
-                                    inside = !inside;
-                                }
-                                a = z;
-                            }
-                            if (inside) {
+                            if (riot::insidePolygon(q, p.outline)) {
                                 selected = p.room;
                                 fieldSelection = p.id;
                                 nearest = p.depth;
@@ -179,6 +187,7 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
             vertex = i;
         }
     }
+    focusSelection = true;
     dragging = true;
 }
 Ring LevelEditor::preview() const {
@@ -208,7 +217,7 @@ riot::organic::Bounds LevelEditor::regionPreview(riot::organic::Bounds b) const 
     return {std::min(b.left, b.right), std::max(b.left, b.right), std::min(b.top, b.bottom),
             std::max(b.top, b.bottom)};
 }
-void LevelEditor::fit(riot::Camera& camera, const riot::Viewport& view) const {
+void LevelEditor::fit(riot::Camera& camera, const riot::Viewport& view, bool selectedOnly) const {
     double left = std::numeric_limits<double>::infinity(), right = -left, top = left, bottom = right;
     auto include = [&](WorldPoint p) {
         left = std::min(left, p.x);
@@ -217,28 +226,56 @@ void LevelEditor::fit(riot::Camera& camera, const riot::Viewport& view) const {
         bottom = std::max(bottom, p.y);
     };
     for (const auto& path : session.document().authored.paths) {
+        if (selectedOnly && path.id != selected && !group.contains(path.id)) {
+            continue;
+        }
         for (auto p : path.points) {
             include(p);
         }
     }
     for (const auto& a : session.document().authored.anchors) {
+        if (selectedOnly && a.id != selected && !group.contains(a.id)) {
+            continue;
+        }
         include(a.position);
     }
     for (const auto& a : session.document().moduleMounts()) {
+        if (selectedOnly && a.id != selected && !group.contains(a.id)) {
+            continue;
+        }
         include(a.position);
     }
     for (const auto& b : session.document().beds) {
+        if (selectedOnly && b.id != selected && !group.contains(b.id)) {
+            continue;
+        }
         include({b.left, b.top});
         include({b.right, b.top});
     }
     for (const auto& r : session.document().authored.reservations) {
+        if (selectedOnly && r.id != selected && !group.contains(r.id)) {
+            continue;
+        }
         include({r.bounds.left, r.bounds.top});
         include({r.bounds.right, r.bounds.bottom});
     }
     for (const auto& r : session.document().regions) {
+        if (selectedOnly && r.id != selected && !group.contains(r.id)) {
+            continue;
+        }
         include({r.bounds.left, r.bounds.top});
         include({r.bounds.right, r.bounds.bottom});
     }
+    auto includeSurveyBounds = [&](const auto& owners) {
+        for (const auto& owner : owners) {
+            if (!selectedOnly || owner.id == selected || group.contains(owner.id)) {
+                include({owner.bounds.left, owner.bounds.top});
+                include({owner.bounds.right, owner.bounds.bottom});
+            }
+        }
+    };
+    includeSurveyBounds(session.document().surveyedSolids());
+    includeSurveyBounds(session.document().surveyMarks());
     camera = {{0, 0}, .25};
     if (std::isfinite(left)) {
         camera = {{(left + right) / 2, (top + bottom) / 2}, 1};
@@ -247,7 +284,7 @@ void LevelEditor::fit(riot::Camera& camera, const riot::Viewport& view) const {
                       camera.pixelsPerMeter(view);
     }
 }
-void LevelEditor::accept(riot::Camera& camera) {
+void LevelEditor::accept(riot::Camera& camera, Graphics& graphics) {
     if (prompt == Prompt::Seed) {
         std::uint32_t seed{};
         auto [end, error] = std::from_chars(input.data(), input.data() + input.size(), seed);
@@ -267,6 +304,21 @@ void LevelEditor::accept(riot::Camera& camera) {
         message =
             "Opened " + file.filename().string() +
             (session.document().retainedFields().empty() ? "" : "  |  See preserved fields in the inspector");
+    } else if (prompt == Prompt::Report) {
+        refreshSurvey();
+        std::ofstream report;
+        report.exceptions(std::ios::badbit | std::ios::failbit);
+        report.open(input);
+        report << survey.report();
+        report.close();
+        message = "Exported measured space.";
+    } else if (prompt == Prompt::Image) {
+        auto* renderer = graphics.drawTarget();
+        checkSdl(SDL_SetRenderTarget(renderer, canvas.get()), "Read metric canvas");
+        SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(SDL_RenderReadPixels(renderer, nullptr));
+        checkSdl(SDL_SetRenderTarget(renderer, nullptr), "Restore editor backbuffer");
+        checkSdl(bool(pixels) && SDL_SavePNG(pixels.get(), input.c_str()), "Save canvas PNG");
+        message = "Exported canvas PNG.";
     } else if (prompt == Prompt::Save) {
         session.document().save(input);
         session.markSaved();
@@ -292,7 +344,8 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
     if (key == SDLK_L) {
         lightIndex = (lightIndex + 1) % lightDirections.size();
         appearance.light = lightDirections[lightIndex];
-        dirtyCanvas |= appearance.view == riot::paint::View::Lit;
+        dirtyCanvas |=
+            appearance.view == riot::paint::View::Lit || appearance.view == riot::paint::View::Grayscale;
         return;
     }
     if (key == SDLK_G) {
@@ -302,8 +355,9 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
         return;
     }
     if (key == SDLK_H) {
-        dirtyCanvas |=
-            appearance.view == riot::paint::View::Lit || appearance.view == riot::paint::View::Normal;
+        dirtyCanvas |= appearance.view == riot::paint::View::Lit ||
+                       appearance.view == riot::paint::View::Grayscale ||
+                       appearance.view == riot::paint::View::Normal;
         appearance.relief = 1 - appearance.relief;
         message = appearance.relief ? "Material relief enabled" : "Material relief disabled";
         return;
@@ -352,6 +406,7 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
         message = "Draw in either horizontal direction. Enter finishes the surface.";
         break;
     case SDLK_A:
+        pinMount = false;
         tool = Tool::Anchor;
         message = "Click below a deck to place a structural mount.";
         break;
@@ -532,11 +587,13 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     // Choose a metric grid decade that stays legible at any fit or zoom, including imported levels.
     const auto grid = std::pow(10., std::ceil(std::log10(36 * scale / camera.pixelsPerMeter(view))));
     color(renderer, {37, 49, 55, 255});
-    for (auto x = std::ceil(lo.x / grid) * grid; x <= hi.x; x += grid) {
-        line({x, lo.y}, {x, hi.y});
-    }
-    for (auto y = std::ceil(lo.y / grid) * grid; y <= hi.y; y += grid) {
-        line({lo.x, y}, {hi.x, y});
+    if (showGrid) {
+        for (auto x = std::ceil(lo.x / grid) * grid; x <= hi.x; x += grid) {
+            line({x, lo.y}, {x, hi.y});
+        }
+        for (auto y = std::ceil(lo.y / grid) * grid; y <= hi.y; y += grid) {
+            line({lo.x, y}, {hi.x, y});
+        }
     }
     const auto& doc = session.document();
     auto* painter = graphics.materialRenderer();
@@ -707,10 +764,89 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                     point.y += pointer.y - origin.y;
                 }
             }
-            pathLine(points);
+            const auto it = doc.settings.find(path.id);
+            const double radius = it == doc.settings.end() ? 0 : it->second.roundingM;
+            pathLine(riot::roundedSurface(points, path.id == selected && roundingPreview ? *roundingPreview
+                                                                                         : radius));
             for (auto q : points) {
                 mark(q);
             }
+        }
+    }
+    if (inspector && surveyVisible) {
+        refreshSurvey();
+        if (surveyLayer == 0) {
+            color(renderer, {128, 194, 201, 255});
+            for (const auto& region : survey.spaces) {
+                if (!measuredKey.empty() && measuredKey != region.key) {
+                    continue;
+                }
+                for (const auto& cell : region.cells) {
+                    line(cell[0], cell[1]);
+                    line(cell[2], cell[3]);
+                }
+                const auto& first = region.cells.front();
+                const auto& last = region.cells.back();
+                line(first[0], first[3]);
+                line(last[1], last[2]);
+            }
+        } else if (surveyLayer == 1) {
+            color(renderer, {233, 185, 98, 255});
+            for (const auto& face : survey.faces) {
+                line(face.a, face.b);
+                const WorldPoint mid{(face.a.x + face.b.x) / 2, (face.a.y + face.b.y) / 2};
+                line(mid, {mid.x + .25 * face.normal.x, mid.y + .25 * face.normal.y});
+            }
+        } else if (surveyLayer >= 3) {
+            if (surveyLayer == 3) {
+                color(renderer, {172, 144, 109, 255});
+                for (const auto& volume : survey.spaces) {
+                    for (const auto& cell : volume.cells) {
+                        if (auto boundary = volume.treadClearance(cell)) {
+                            for (size_t i = 0; i < boundary->size(); ++i) {
+                                line((*boundary)[i], (*boundary)[(i + 1) % boundary->size()]);
+                            }
+                        }
+                    }
+                }
+            }
+            if (surveyLayer == 5) {
+                color(renderer, {133, 225, 172, 255});
+                for (const auto& transition : survey.transitions) {
+                    for (const auto& segment : transition.openings) {
+                        line(segment[0], segment[1]);
+                    }
+                }
+            }
+            color(renderer, {225, 158, 123, 255});
+            for (const auto& envelope : surveyLayer == 3 ? survey.zones : survey.design) {
+                rect({envelope.bounds.left, envelope.bounds.top},
+                     {envelope.bounds.right, envelope.bounds.bottom});
+            }
+        } else if (surveyLayer == 2) {
+            color(renderer, {140, 223, 121, 255});
+            for (const auto& site : survey.growth) {
+                rect({site.bounds.left, site.bounds.top}, {site.bounds.right, site.bounds.bottom});
+            }
+        }
+    }
+    if (measureScale) {
+        auto base = camera.center;
+        for (const auto& [key, assembly] : session.islands().assemblies()) {
+            for (const auto& path : assembly.input.paths) {
+                if (path.id != selected) {
+                    continue;
+                }
+                const double x = std::clamp(pointer.x, path.points.front().x, path.points.back().x);
+                if (auto y = riot::sampleSurface(path.points, x)) {
+                    base = {x, *y};
+                }
+            }
+        }
+        color(renderer, {232, 215, 183, 255});
+        line(base, {base.x, base.y - 1.75});
+        for (double y : {base.y, base.y - 1.75}) {
+            line({base.x - .18, y}, {base.x + .18, y});
         }
     }
     color(renderer, {160, 216, 248, 255});

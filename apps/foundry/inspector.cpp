@@ -1,6 +1,9 @@
 #include "levelEditor.hpp"
+#include "numericInput.hpp"
+#include "riot/localSeed.hpp"
 #include "workspaceControls.hpp"
 #include <algorithm>
+#include <cmath>
 #include <imgui.h>
 
 namespace foundry {
@@ -13,7 +16,8 @@ constexpr const char* viewHints[] = {"Paint with the registered textures and dir
                                      "Inspect the surface normal in world coordinates.",
                                      "Inspect registered material height.",
                                      "Inspect the roughness driving specular highlights.",
-                                     "Inspect the exposed brass material mask."};
+                                     "Inspect the exposed brass material mask.",
+                                     "Inspect tonal contrast in the lit painterly image without hue."};
 constexpr const char* lightNames[] = {"Upper left", "Upper right", "Grazing left"};
 constexpr const char* lightHints[] = {
     "Light the Lit view from above and to the left. L cycles lights.",
@@ -21,6 +25,7 @@ constexpr const char* lightHints[] = {
     "Light relief and profile steps at a shallow angle in the Lit view. L cycles lights."};
 } // namespace
 void LevelEditor::inspect(riot::Camera& camera) {
+    ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .49f);
     ImGui::PushFont(ui.title());
     ImGui::TextUnformatted("Inspector");
     ImGui::PopFont();
@@ -30,17 +35,52 @@ void LevelEditor::inspect(riot::Camera& camera) {
     std::function<void()> apply;
     const auto& doc = session.document();
     const auto idMatches = [&](const auto& item) { return item.id == selected; };
-    const auto surface = std::find_if(doc.authored.paths.begin(), doc.authored.paths.end(), idMatches);
-    const auto mount = std::find_if(doc.authored.anchors.begin(), doc.authored.anchors.end(), idMatches);
-    const auto space =
-        std::find_if(doc.authored.reservations.begin(), doc.authored.reservations.end(), idMatches);
-    const bool hasSelection = surface != doc.authored.paths.end() || mount != doc.authored.anchors.end() ||
-                              space != doc.authored.reservations.end();
     if (ImGui::BeginTabBar("Inspector tabs")) {
         bool selectedTab =
             ImGui::BeginTabItem("Selection", nullptr, focusSelection ? ImGuiTabItemFlags_SetSelected : 0);
         tip("Inspect authored dimensions, structural decisions and unresolved elements.");
         if (selectedTab) {
+            focusSelection = false;
+            if (ImGui::BeginCombo("Find owner",
+                                  selected.empty() ? "Choose..." : riot::idText(selected).c_str())) {
+                auto list = [&](const auto& items, Kind ownerKind, const char* hint) {
+                    for (const auto& item : items) {
+                        if (option((doc.ownerName(item.id) + "###" + riot::idText(item.id)).c_str(), hint,
+                                   item.id == selected)) {
+                            selected = item.id;
+                            kind = ownerKind;
+                            group.clear();
+                            fieldSelection.clear();
+                            selectedVertex.reset();
+                            cancelGesture();
+                            dirtyCanvas = true;
+                        }
+                    }
+                };
+                list(doc.authored.paths, Kind::Surface,
+                     "Select this authored surface by its stable identifier.");
+                list(doc.regions, Kind::Region,
+                     "Select this authored functional space, including overlapping depths.");
+                list(doc.authored.anchors, Kind::Anchor, "Select this explicit physical mounting point.");
+                list(doc.authored.reservations, Kind::Reservation, "Select this protected metric rectangle.");
+                ImGui::EndCombo();
+            } else {
+                traceItem("Find owner");
+                tip("Find and inspect an authored object even when it is hidden behind another.");
+            }
+            if (button("Focus selection", "Fit the selected object or group in the canvas.",
+                       !selected.empty(), "Select an authored object first.")) {
+                fit(camera, canvasView, true);
+            }
+            const auto surface =
+                std::find_if(doc.authored.paths.begin(), doc.authored.paths.end(), idMatches);
+            const auto mount =
+                std::find_if(doc.authored.anchors.begin(), doc.authored.anchors.end(), idMatches);
+            const auto space =
+                std::find_if(doc.authored.reservations.begin(), doc.authored.reservations.end(), idMatches);
+            const bool hasSelection = surface != doc.authored.paths.end() ||
+                                      mount != doc.authored.anchors.end() ||
+                                      space != doc.authored.reservations.end();
             const auto region = std::find_if(doc.regions.begin(), doc.regions.end(), idMatches);
             if (group.size() > 1) {
                 section("MOVE GROUP");
@@ -66,20 +106,72 @@ void LevelEditor::inspect(riot::Camera& camera) {
                         ImGui::Text("Start   %.2f, %.2f m", a.x, a.y);
                         ImGui::Text("End     %.2f, %.2f m", b.x, b.y);
                         ImGui::Text("Vertices   %zu", surface->points.size());
+                        for (const auto& [key, assembly] : session.islands().assemblies()) {
+                            for (const auto& profile : assembly.input.paths) {
+                                if (profile.id != selected) {
+                                    continue;
+                                }
+                                double length = 0;
+                                for (size_t i = 1; i < profile.points.size(); ++i) {
+                                    const auto from = profile.points[i - 1], to = profile.points[i];
+                                    length += std::hypot(to.x - from.x, to.y - from.y);
+                                }
+                                ImGui::Text("Tread length   %.2f m", length);
+                                if (measureScale) {
+                                    // The pointer chooses an authored span. Intersect each curved
+                                    // sub-segment with its X interval before summing metric length.
+                                    const auto& controls = surface->points;
+                                    const auto right = std::clamp(
+                                        std::lower_bound(controls.begin(), controls.end(), pointer.x,
+                                                         [](auto p, double x) { return p.x < x; }),
+                                        controls.begin() + 1, controls.end() - 1);
+                                    const double leftX = (right - 1)->x, rightX = right->x;
+                                    double arc = 0;
+                                    for (size_t j = 1; j < profile.points.size(); ++j) {
+                                        const auto p = profile.points[j - 1], q = profile.points[j];
+                                        const double dx = std::min(q.x, rightX) - std::max(p.x, leftX);
+                                        if (dx > 0) {
+                                            arc += dx * std::hypot(1., (q.y - p.y) / (q.x - p.x));
+                                        }
+                                    }
+                                    const auto rise = *riot::sampleSurface(profile.points, leftX) -
+                                                      *riot::sampleSurface(profile.points, rightX);
+                                    ImGui::Text("Span %zu   %.2f m long", size_t(right - controls.begin()),
+                                                arc);
+                                    ImGui::Text("Width %.2f m   Rise %+.2f m", rightX - leftX, rise);
+                                }
+                            }
+                        }
                         const auto setting = doc.settings.find(selected);
                         auto settings =
                             setting != doc.settings.end() ? setting->second : riot::SurfaceSettings{};
                         bool changed = ImGui::Checkbox("Rear plane", &settings.rear);
                         tip("Group this route with structural paths in the rear plane. Front routes can "
                             "support occupied spaces.");
-                        float radius = static_cast<float>(settings.roundingM);
-                        const bool enteredRadius = ImGui::InputFloat("Rounding (m)", &radius, 0, 0, "%.3f",
-                                                                     ImGuiInputTextFlags_EnterReturnsTrue);
-                        tip("Enter a corner rounding radius in metres, from 0 to 6. Press Enter to commit.");
-                        if (enteredRadius) {
-                            settings.roundingM = radius;
+                        float radius = static_cast<float>(roundingPreview.value_or(settings.roundingM));
+                        if (ImGui::SliderFloat("Rounding (m)", &radius, 0.f, 6.f, "%.3f",
+                                               ImGuiSliderFlags_AlwaysClamp)) {
+                            roundingPreview = std::round(double(radius) * 40.) / 40.;
+                            dirtyCanvas = true;
+                        }
+                        traceItem("Rounding (m)");
+                        tip("Drag to preview corner trim in 0.025 m steps. Release to rebuild once. "
+                            "Ctrl+click to type. Straight spans keep their shape.");
+                        if (ImGui::IsItemDeactivatedAfterEdit() && roundingPreview) {
+                            settings.roundingM = *roundingPreview;
+                            roundingPreview.reset();
+                            changed = true;
+                            dirtyCanvas = true;
+                        }
+                        std::uint32_t routeSeed = settings.seed.value_or(
+                            riot::localSeed(doc.authored.seed, {selected, u"terrain"}) % 1000000);
+                        if (inputNumber("Route seed", routeSeed)) {
+                            settings.seed = routeSeed;
+                            settings.variant.reset();
                             changed = true;
                         }
+                        tip("Enter a route seed from 0 to 999999. Automatic variant clears both seed and "
+                            "reroll.");
                         value("Local variant",
                               settings.variant ? std::to_string(*settings.variant) : "Automatic");
                         if (button("Regenerate structure",
@@ -105,24 +197,38 @@ void LevelEditor::inspect(riot::Camera& camera) {
                                 settings.requiredAnchor.clear();
                                 changed = true;
                             }
+                            std::set<riot::organic::Id> bearings;
+                            for (const auto& anchor : doc.authored.anchors) {
+                                bearings.insert(anchor.id);
+                            }
                             for (const auto& [key, island] : session.islands().assemblies()) {
                                 for (const auto& decision : island.world->decisions) {
                                     if (decision.pathId != selected) {
                                         continue;
                                     }
                                     for (const auto& root : decision.anchors) {
-                                        if (option(riot::idText(root).c_str(),
-                                                   "Require this physical support. If it disappears, "
-                                                   "preserve the request and diagnose the rejected route.")) {
-                                            settings.requiredAnchor = root;
-                                            changed = true;
-                                        }
+                                        bearings.insert(root);
                                     }
+                                }
+                            }
+                            for (const auto& root : bearings) {
+                                if (option(
+                                        riot::idText(root).c_str(),
+                                        "Require this mount. Why? explains a missing or unreachable bearing.",
+                                        root == settings.requiredAnchor)) {
+                                    settings.requiredAnchor = root;
+                                    changed = true;
                                 }
                             }
                             ImGui::EndCombo();
                         } else {
-                            tip("Pin one of the actual bearings recorded for this route.");
+                            tip("Pin an authored mount or a generated bearing used by this route.");
+                        }
+                        if (button(
+                                "Place required mount",
+                                "Click below this surface to create and pin a bearing in one undo step.")) {
+                            action(SDLK_A, camera);
+                            pinMount = true;
                         }
                         if (changed) {
                             apply = [&, settings] { session.configureSurface(selected, settings); };
@@ -130,6 +236,20 @@ void LevelEditor::inspect(riot::Camera& camera) {
                         if (selectedVertex && *selectedVertex < surface->points.size()) {
                             auto index = *selectedVertex;
                             ImGui::Text("Vertex %zu of %zu", index + 1, surface->points.size());
+                            const auto position = surface->points[index];
+                            auto coordinate = position;
+                            bool moved = inputNumber("Vertex X (m)", coordinate.x);
+                            tip("Set the horizontal metric coordinate. Enter commits.");
+                            moved |= inputNumber("Vertex Y (m)", coordinate.y);
+                            if (moved) {
+                                auto points = surface->points;
+                                points[index] = coordinate;
+                                apply = [&, points = std::move(points)] {
+                                    session.reshape(selected, points);
+                                };
+                            }
+                            tip("Edit the selected authored vertex in metres, X right and Y down. Enter "
+                                "commits.");
                             const size_t right = std::min(index + 1, surface->points.size() - 1);
                             const auto leftPoint = surface->points[right - 1],
                                        rightPoint = surface->points[right];
@@ -393,11 +513,83 @@ void LevelEditor::inspect(riot::Camera& camera) {
             tip(materialAvailable ? "Apply the registered normal and height maps to the lighting preview. H"
                                   : "Relief requires a supported GPU and material version.");
             ImGui::EndDisabled();
+            if (ImGui::Checkbox("Human scale (1.75 m)", &measureScale)) {
+                dirtyCanvas = true;
+            }
+            tip("Show span length, width and rise in Selection. Place a 1.75 m reference along the selected "
+                "tread at the pointer X, or at the canvas "
+                "centre.");
+            ImGui::Checkbox("Level overview", &overview);
+            tip("Open the overview map. Click a position to centre the main camera there.");
+            if (overview) {
+                const int width = std::max(1, int(ImGui::GetContentRegionAvail().x));
+                const int height = std::max(1, width / 2);
+                const riot::Viewport mini{width, height, width, height};
+                riot::Camera map;
+                fit(map, mini);
+                const auto pos = ImGui::GetCursorScreenPos();
+                ImGui::InvisibleButton("Overview map", {float(width), float(height)});
+                if (ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                    auto mouse = ImGui::GetMousePos();
+                    camera.center = map.unproject({mouse.x - pos.x, mouse.y - pos.y}, mini);
+                }
+                tip("Click or drag to centre the camera at a world position. Arrow keys over the main canvas "
+                    "pan.");
+                auto pixel = [&](const auto point) {
+                    const auto p = map.project(point, mini);
+                    return ImVec2{pos.x + float(p.x), pos.y + float(p.y)};
+                };
+                auto* draw = ImGui::GetWindowDrawList();
+                draw->AddRectFilled(pos, {pos.x + width, pos.y + height}, IM_COL32(24, 34, 38, 255));
+                draw->PushClipRect(pos, {pos.x + width, pos.y + height}, true);
+                for (const auto& route : doc.authored.paths) {
+                    for (size_t i = 1; i < route.points.size(); ++i) {
+                        draw->AddLine(pixel(route.points[i - 1]), pixel(route.points[i]),
+                                      IM_COL32(173, 213, 184, 255));
+                    }
+                }
+                for (const auto& region : doc.regions) {
+                    const auto b = region.bounds;
+                    draw->AddRect(pixel(riot::WorldPoint{b.left, b.top}),
+                                  pixel(riot::WorldPoint{b.right, b.bottom}), IM_COL32(114, 151, 160, 255));
+                }
+                draw->AddRect(
+                    pixel(camera.unproject({0, 0}, canvasView)),
+                    pixel(camera.unproject({double(canvasView.pixelWidth), double(canvasView.pixelHeight)},
+                                           canvasView)),
+                    IM_COL32(244, 195, 115, 255));
+                draw->PopClipRect();
+            }
+            if (button("Zoom in", "Increase the camera scale around the canvas centre.")) {
+                camera.zoomAt({canvasView.pixelWidth * .5, canvasView.pixelHeight * .5}, 1, canvasView);
+            }
+            ImGui::SameLine();
+            if (button("Zoom out", "Decrease the camera scale around the canvas centre.")) {
+                camera.zoomAt({canvasView.pixelWidth * .5, canvasView.pixelHeight * .5}, -1, canvasView);
+            }
+            if (ImGui::Checkbox("Metric grid", &showGrid)) {
+                dirtyCanvas = true;
+            }
+            tip("Show a metric reference grid at the current zoom.");
+            ImGui::Checkbox("Snap to 0.25 m", &snapGrid);
+            tip("Snap new geometry and drag displacements to a quarter metre. Numerical vertex edits retain "
+                "full precision.");
             if (ImGui::Checkbox("Structural guides", &overlays)) {
                 dirtyCanvas = true;
             }
             tip("Show authored lines, mounts and protected spaces. Rejections remain visible. G");
             ImGui::EndTabItem();
+        }
+        const bool surveyTab = ImGui::BeginTabItem("Survey");
+        traceItem("Survey");
+        tip("Inspect physical free space, openings, mounting faces and soil-rooted growth candidates.");
+        if (surveyTab) {
+            surveyPanel(camera);
+            ImGui::EndTabItem();
+        }
+        if (surveyVisible != surveyTab) {
+            surveyVisible = surveyTab;
+            dirtyCanvas = true;
         }
         ImGui::EndTabBar();
     }
@@ -422,6 +614,6 @@ void LevelEditor::inspect(riot::Camera& camera) {
     if (remove) {
         action(SDLK_DELETE, camera);
     }
-    focusSelection = false;
+    ImGui::PopItemWidth();
 }
 } // namespace foundry

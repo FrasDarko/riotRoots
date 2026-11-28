@@ -154,18 +154,6 @@ void guideFace(Mesh& mesh, const organic::Part& part) {
     strip(mesh, extended, Material::Steel, -.55, .55, -.55, .55, 0, 1, 1, true);
     strip(mesh, extended, Material::Steel, .55, 1.65, .55, 1.65, 0, 1, 0, true);
 }
-// Normalize the traversal of outer boundaries and apertures so the left normal (in image coordinates)
-// always points into the casting. The periodic cut is hidden on the underside, as in the C registration.
-bool inside(WorldPoint p, const Ring& ring) {
-    bool hit = false;
-    for (size_t i = 0, j = ring.size() - 1; i < ring.size(); j = i++) {
-        auto a = ring[j], b = ring[i];
-        if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) {
-            hit = !hit;
-        }
-    }
-    return hit;
-}
 struct Rim {
     std::vector<Station> path;
     bool hole;
@@ -185,7 +173,7 @@ void rims(Mesh& mesh, const std::vector<Ring>& contours, const Registration& bra
         }
         bool hole = false;
         for (const auto& other : contours) {
-            if (&source != &other && inside(source.front(), other)) {
+            if (&source != &other && insidePolygon(source.front(), other)) {
                 hole = !hole;
             }
         }

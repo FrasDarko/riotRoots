@@ -18,7 +18,15 @@ struct FoundationBed {
 struct SurveyedSolid {
     organic::Id id;
     organic::Bounds bounds;
+    std::string kind;  ///< Original substrate (rock, soil, barrier or slab).
     bool geological{}; ///< Rock and soil qualify as roots. Other supported survey types must bear on roots.
+};
+/// @brief Imported surveyed infill or a reservation with a spatial use beyond structural clearance.
+struct SurveyMark {
+    organic::Id id;
+    organic::Bounds bounds;
+    std::string kind, layer;
+    bool blocksView{}, shelters{};
 };
 /// @brief Per-surface settings that influence the structural adapter before generation.
 struct SurfaceSettings {
@@ -40,11 +48,19 @@ struct GeneratorVersions {
 struct LevelDocument {
     GeneratorVersions versions;
     organic::Input authored{37, {}, {}, {}};
+    double foundationY{}; ///< Survey datum in metres, positive Y down. Does not provide structural support.
+    std::map<std::string, std::string> spatialOverrides; ///< Stable boundary key to manual spatial class.
     std::vector<FoundationBed> beds;
     std::vector<architecture::Region> regions; ///< Authored intent. Architectural output is always derived.
     std::map<organic::Id, std::string>
         fieldCorrections; ///< Stable field keys, including unresolved overrides.
     std::map<organic::Id, architecture::FieldChoice> fieldChoices; ///< Native field exceptions only.
+    /// @return Whether a manual classification can be stored without replacing opaque source data.
+    bool canClassify(const std::string& key) const {
+        return hasArchitecture() && !opaqueClassifications && !opaqueSpaceIds.contains(key);
+    }
+    /// @return Authored display name when available, otherwise the UTF-8 owner ID.
+    std::string ownerName(const organic::Id& id) const;
     /// @return Whether this route's original override record accepts the native numeric variant.
     bool canVarySurface(const organic::Id& owner) const;
     /// @return Whether both correction formats are understood for this owner.
@@ -65,6 +81,14 @@ struct LevelDocument {
     std::map<organic::Id, SurfaceSettings> settings; ///< Missing entries use front-plane defaults.
     std::map<organic::Id, std::string>
         reservationLayers; ///< An absent layer reserves gameplay space on both planes.
+    /// @return The authored clearance use. Other structural reservations protect a gameplay route.
+    std::string_view reservationUse(const organic::Id& id) const {
+        return mechanismReservations.contains(id) ? "MechanismReservedSpace" : "GameplayClearance";
+    }
+    /// @return Immutable supplemental infill and reservation evidence from the source document.
+    const auto& surveyMarks() const {
+        return marks;
+    }
     /// @return Read-only metric rock, soil, slab and barrier cross sections from the supported v3 source.
     const std::vector<SurveyedSolid>& surveyedSolids() const {
         return solids;
@@ -93,13 +117,17 @@ struct LevelDocument {
     void save(const std::filesystem::path& path) const;
 
 private:
-    bool opaqueCorrectionTable{}, opaqueChoices{};
+    bool opaqueCorrectionTable{}, opaqueChoices{}, opaqueClassifications{};
+    std::set<std::string> opaqueSpaceIds;
+    std::map<organic::Id, std::string> names;
+    std::set<organic::Id> mechanismReservations;
     std::set<organic::Id> opaqueChoiceIds;
     std::map<organic::Id, std::vector<std::optional<size_t>>> vertexSources;
 
     std::set<organic::Id> opaqueFieldIds;
     std::vector<Mount> placedMounts;
     std::vector<SurveyedSolid> solids;
+    std::vector<SurveyMark> marks;
     std::set<organic::Id> retainedIds; ///< Includes owners currently outside native editing coverage.
     std::vector<std::string> preservedFields;
     std::uint64_t nextId{1}; ///< Persisted allocation cursor. Never derive identity from array position.

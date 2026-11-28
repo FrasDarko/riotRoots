@@ -1,4 +1,5 @@
 #include "terrainLab.hpp"
+#include "numericInput.hpp"
 #include "riot/levelDocument.hpp"
 #include "workspaceControls.hpp"
 #include <algorithm>
@@ -121,8 +122,7 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
         ImGui::SameLine();
     }
     ImGui::SetNextItemWidth(100 * ui.scale());
-    changed |= ImGui::InputScalar("Seed", ImGuiDataType_U32, &options.seed, nullptr, nullptr, "%u",
-                                  ImGuiInputTextFlags_EnterReturnsTrue);
+    changed |= inputNumber("Seed", options.seed);
     tip("Enter an unsigned seed and press Enter to regenerate the same owners.");
     ImGui::SameLine();
     if (button("Fit", "Fit the authored extents. The wheel zooms and middle drag pans.")) {

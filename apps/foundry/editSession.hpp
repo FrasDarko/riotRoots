@@ -11,10 +11,19 @@ class EditSession {
 public:
     /// @brief Open a validated document, clear history and establish a clean save point.
     void replace(riot::LevelDocument document);
+    /// @brief Load a sample as a single undoable authored edit. The caller retains its current file
+    /// association.
+    void useExample(riot::LevelDocument sample);
+    /// @brief Set a measured space classification by boundary identity. Empty restores inference.
+    void classifySpace(const std::string& key, const std::string& classification);
+    /// @brief Explicitly reconnect a stale spatial classification to one selected boundary in one undo step.
+    void rebindSpace(const std::string& previous, const std::string& replacement);
+    /// @brief Set the survey's vertical datum in metres, without supplying a physical foundation.
+    void setFoundationY(double metres);
     /// @brief Create an open metric tread. Points must progress left to right.
     riot::organic::Id addSurface(riot::organic::Ring points);
     /// @brief Define an explicit physical mounting point in world meters.
-    void addAnchor(riot::WorldPoint point);
+    void addAnchor(riot::WorldPoint point, const riot::organic::Id& owner = {});
     /// @brief Reserve an axis-aligned box of gameplay space in meters.
     void reserve(riot::organic::Bounds bounds);
     /// @brief Commit one gesture with the resulting vertices of an existing surface.
@@ -24,7 +33,7 @@ public:
     /// @brief Delete an authored path, mount or reservation and its interpreted settings.
     void erase(const riot::organic::Id& id);
     /// @brief Create a freely sized metric functional region with an independent stable ID.
-    riot::organic::Id addRegion(riot::organic::Bounds bounds);
+    riot::organic::Id addRegion(riot::organic::Bounds bounds, std::string purpose = "hall");
     /// @brief Commit geometry and properties together as one undoable authored operation.
     void updateRegion(riot::architecture::Region region);
     /// @brief Set or clear a local, stable facade field correction. An empty role restores automatic

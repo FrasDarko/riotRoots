@@ -16,10 +16,11 @@ struct ToolInfo {
 constexpr ToolInfo tools[] = {
     {"Select", "V",
      "Select a deck, mount, reservation edge or functional space. Drag a deck vertex or room edge to "
-     "reshape it. Ctrl+click groups authored owners for a single drag. Shift+click cycles spaces under the "
+     "reshape it. Alt+click a segment to insert a vertex. Ctrl+click groups authored owners for a single "
+     "drag. Shift+click cycles spaces under the "
      "pointer, including rear rooms. V"},
     {"Surface", "P",
-     "Click two or more vertices in either horizontal direction for a flat or sloped gameplay surface. Enter "
+     "Drag once for a straight surface, or click successive vertices in either horizontal direction. Enter "
      "commits. "
      "Escape cancels. P"},
     {"Mount", "A",
@@ -76,22 +77,45 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
     if (hovered && io.MouseWheel != 0) {
         camera.zoomAt(cursor, io.MouseWheel, canvasView);
     }
-    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) {
+    const bool spacePan = ImGui::IsKeyDown(ImGuiKey_Space) && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    if (hovered && (ImGui::IsMouseClicked(ImGuiMouseButton_Middle) || (spacePan && !dragging))) {
         panning = true;
     }
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle) && !spacePan) {
         panning = false;
     }
     if (panning) {
         camera.pan(canvasView.toPixels(io.MouseDelta.x, io.MouseDelta.y), canvasView);
+        return;
     }
-    const auto point = camera.unproject(cursor, canvasView);
+    auto point = camera.unproject(cursor, canvasView);
+    // Pick against the visible geometry. Snap only placement and displacement after the hit.
+    if (snapGrid && (tool != Tool::Select || dragging)) {
+        constexpr double stepM = .25;
+        const auto base = tool == Tool::Select ? origin : riot::WorldPoint{};
+        point = {base.x + stepM * std::round((point.x - base.x) / stepM),
+                 base.y + stepM * std::round((point.y - base.y) / stepM)};
+    }
     if (dragging || (hovered && !draft.empty() && tool == Tool::Surface)) {
         dirtyCanvas |= pointer.x != point.x || pointer.y != point.y;
     }
-    pointer = point;
+    if (hovered || dragging) {
+        pointer = point;
+    }
     if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         editStart = SDL_GetTicksNS();
+        if (tool == Tool::Select && inspector && surveyVisible && surveyLayer == 0) {
+            refreshSurvey();
+            for (const auto& region : survey.spaces) {
+                for (const auto& cell : region.cells) {
+                    if (riot::insidePolygon(point, cell)) {
+                        measuredKey = region.key;
+                        dirtyCanvas = true;
+                        return;
+                    }
+                }
+            }
+        }
         switch (tool) {
         case Tool::Select:
             cancelGesture();
@@ -100,6 +124,23 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
                 selectAt(point, 9 * scale / camera.pixelsPerMeter(canvasView), io.KeyShift,
                          why && !io.KeyCtrl && group.empty());
                 selectedVertex = vertex;
+                if (io.KeyAlt && kind == Kind::Surface && !vertex) {
+                    // Insert on the control polygon at the picked X. Splitting a rounded chord
+                    // would otherwise turn its generated sample into a permanent authored kink.
+                    auto right = std::upper_bound(draft.begin(), draft.end(), point.x,
+                                                  [](double x, auto p) { return x < p.x; });
+                    if (right != draft.begin() && right != draft.end()) {
+                        const auto index = size_t(right - draft.begin());
+                        if (auto y = riot::sampleSurface(draft, point.x)) {
+                            session.editVertex(selected, index, riot::WorldPoint{point.x, *y});
+                            selectedVertex = index;
+                            dragging = false;
+                            focusSelection = true;
+                            message = "Inserted authored vertex.";
+                            return;
+                        }
+                    }
+                }
                 if (io.KeyCtrl && !selected.empty() && fieldSelection.empty()) {
                     if (group.empty() && !previous.empty() && previous != selected) {
                         group.insert(previous);
@@ -124,6 +165,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
             if (draft.empty() ||
                 ((draft.size() == 1 || ((point.x > draft.back().x) == (draft[1].x > draft[0].x))) &&
                  std::abs(point.x - draft.back().x) >= riot::minimumPointSpacingM)) {
+                firstStroke = draft.empty();
                 draft.push_back(point);
                 dirtyCanvas = true;
                 message = "Enter finishes the surface.";
@@ -133,7 +175,8 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
             }
             break;
         case Tool::Anchor:
-            session.addAnchor(point);
+            session.addAnchor(point, pinMount && kind == Kind::Surface ? selected : riot::organic::Id{});
+            pinMount = false;
             selected = session.document().authored.anchors.back().id;
             kind = Kind::Anchor;
             editName = "anchor";
@@ -145,6 +188,15 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
             dragging = true;
             dirtyCanvas = true;
             break;
+        }
+    }
+    if (firstStroke && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+        firstStroke = false;
+        if (hovered && tool == Tool::Surface && draft.size() == 1 &&
+            ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).x != 0 &&
+            std::abs(point.x - draft.front().x) >= riot::minimumPointSpacingM) {
+            draft.push_back(point);
+            action(SDLK_RETURN, camera);
         }
     }
     if (dragging && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
@@ -173,7 +225,8 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
                 message = "Element updated.";
             } else if (tool == Tool::Region) {
                 selected = session.addRegion({std::min(origin.x, point.x), std::max(origin.x, point.x),
-                                              std::min(origin.y, point.y), std::max(origin.y, point.y)});
+                                              std::min(origin.y, point.y), std::max(origin.y, point.y)},
+                                             newPurpose);
                 kind = Kind::Region;
                 fieldSelection.clear();
                 focusSelection = true;
@@ -234,7 +287,7 @@ void LevelEditor::shortcuts(riot::Camera& camera, bool hovered) {
         }
     }
 }
-void LevelEditor::dialogs(riot::Camera& camera) {
+void LevelEditor::dialogs(riot::Camera& camera, Graphics& graphics) {
     if (showConfirmation) {
         ImGui::OpenPopup("Unsaved changes");
         showConfirmation = false;
@@ -263,9 +316,11 @@ void LevelEditor::dialogs(riot::Camera& camera) {
         }
         ImGui::EndPopup();
     }
-    const char* dialogTitle = prompt == Prompt::Open   ? "Open level###Document input"
-                              : prompt == Prompt::Seed ? "Procedural seed###Document input"
-                                                       : "Save level as###Document input";
+    const char* dialogTitle = prompt == Prompt::Report  ? "Export survey JSON###Document input"
+                              : prompt == Prompt::Image ? "Export canvas PNG###Document input"
+                              : prompt == Prompt::Open  ? "Open level###Document input"
+                              : prompt == Prompt::Seed  ? "Procedural seed###Document input"
+                                                        : "Save level as###Document input";
     if (showPrompt) {
         ImGui::OpenPopup(dialogTitle);
         showPrompt = false;
@@ -274,7 +329,7 @@ void LevelEditor::dialogs(riot::Camera& camera) {
     ImGui::SetNextWindowSize({std::min(470.f * ui.scale(), ImGui::GetIO().DisplaySize.x - 20.f), 0});
     if (ImGui::BeginPopupModal(dialogTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         const bool seed = prompt == Prompt::Seed;
-        ImGui::TextUnformatted(seed ? "Unsigned 32-bit seed" : "Foundry document path");
+        ImGui::TextUnformatted(seed ? "Unsigned 32-bit seed" : "File path");
         if (ImGui::IsWindowAppearing()) {
             ImGui::SetKeyboardFocusHere();
         }
@@ -283,7 +338,7 @@ void LevelEditor::dialogs(riot::Camera& camera) {
             ImGui::InputText(seed ? "##seed" : "##path", &input,
                              ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
         tip(seed ? "Enter a whole number from 0 to 4294967295. Enter applies it."
-                 : "Enter the full or relative path of a Foundry JSON document. Enter confirms.");
+                 : "Enter the full or relative path for this operation. Enter confirms.");
         if (button(seed                     ? "Apply"
                    : prompt == Prompt::Open ? "Open"
                                             : "Save",
@@ -292,7 +347,7 @@ void LevelEditor::dialogs(riot::Camera& camera) {
             (enter && !input.empty())) {
             try {
                 editStart = SDL_GetTicksNS();
-                accept(camera);
+                accept(camera, graphics);
                 ImGui::CloseCurrentPopup();
             } catch (const std::exception& ex) {
                 message = ex.what();
@@ -320,7 +375,7 @@ void LevelEditor::dialogs(riot::Camera& camera) {
             ImGui::TextWrapped("%s", t.hint);
         }
         ImGui::TextWrapped(
-            "Middle-drag or arrow keys over the canvas pan. Wheel zooms around the pointer. "
+            "Middle-drag, Space+drag or arrow keys over the canvas pan. Wheel zooms around the pointer. "
             "Home fits the document. Tab moves focus between controls and shows help; Space activates them.");
         ImGui::TextWrapped("Undo requires an earlier edit. Redo requires an undone edit. Finish requires two "
                            "surface vertices. Material and light options require supported GPU paint. A file "
@@ -374,6 +429,7 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     if (ImGui::Button("File")) {
         ImGui::OpenPopup("File actions");
     }
+    traceItem("File");
     tip("Create, open or save a version 3 level document.");
     if (ImGui::BeginPopup("File actions")) {
         if (option("New level    N", "Start an empty metric level. Unsaved work requires confirmation. N")) {
@@ -388,6 +444,64 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
         }
         if (option("Save as...    Shift+F2", "Choose a new path for this document. Shift+F2")) {
             action(SDLK_F2, camera, true);
+        }
+        if (option("Export canvas PNG...",
+                   "Save the current metric canvas and visible overlays at drawable resolution.")) {
+            prompt = Prompt::Image;
+            input = "foundry-canvas.png";
+            showPrompt = true;
+        }
+        if (option(
+                "Export spatial survey...",
+                "Write measured regions, mounting faces, growth space and unresolved overrides as JSON.")) {
+            prompt = Prompt::Report;
+            input = "foundry-survey.json";
+            showPrompt = true;
+        }
+        if (ImGui::BeginMenu("Examples")) {
+            struct Example {
+                const char* file;
+                const char* label;
+                const char* hint;
+            };
+            for (const Example item :
+                 {Example{"rounded", "Rounded viaduct",
+                          "Inspect and adjust a 3 m trim on a multi-corner gameplay surface."},
+                  {"yard", "Empty bearing yard", "Begin drawing on a confirmed 48 m foundation at Y = 5 m."},
+                  {"bridge", "Lower bridge", "Inspect the long flat riveted bridge on a bearing bed."},
+                  {"hall", "Organic hall", "Explore a supported industrial hall and its enclosure."},
+                  {"tower", "Gallery tower", "Inspect a Tower region organized around upper landings."},
+                  {"works", "Industrial workshop",
+                   "Explore the workshop source layout with the native generator."},
+                  {"gallery", "Vertical galleries",
+                   "Explore the gallery source layout with the native generator."}}) {
+                if (option(item.label, item.hint)) {
+                    try {
+                        session.useExample(riot::LevelDocument::load(
+                            std::filesystem::path(SDL_GetBasePath()) / "assets/examples" /
+                            (std::string(item.file) + ".json")));
+                        selected.clear();
+                        group.clear();
+                        fieldSelection.clear();
+                        selectedVertex.reset();
+                        kind = Kind::None;
+                        tool = Tool::Select;
+                        cancelGesture();
+                        if (!session.document().authored.paths.empty()) {
+                            selected = session.document().authored.paths.front().id;
+                            kind = Kind::Surface;
+                        }
+                        inspector = focusSelection = needsFit = dirtyCanvas = true;
+                        message = "Sample loaded. Undo restores the previous scene.";
+                    } catch (const std::exception& error) {
+                        message = error.what();
+                    }
+                }
+            }
+            ImGui::EndMenu();
+        } else {
+            traceItem("Examples");
+            tip("Explore an editable sample. Undo restores the previous scene.");
         }
         if (compact) {
             ImGui::Separator();
@@ -450,6 +564,11 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
         }
     }
     if (ImGui::GetContentRegionAvail().x > 0 && io.DisplaySize.x >= 485 * u) {
+        ImGui::SameLine();
+    }
+    if (tool == Tool::Region) {
+        ImGui::SetNextItemWidth(100 * u);
+        choosePurpose(newPurpose);
         ImGui::SameLine();
     }
     if (tool == Tool::Surface) {
@@ -527,7 +646,7 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     ImGui::TextDisabled("|  %.1f px/m", camera.pixelsPerMeter(canvasView));
     ImGui::SameLine();
     ImGui::TextUnformatted(message.c_str());
-    dialogs(camera);
+    dialogs(camera, graphics);
     paintCanvas(graphics, camera, scale);
     // ImGui composites text at the current font density. Cache only visible label positions
     // with the canvas so a tooltip refresh never revisits the procedural structures.

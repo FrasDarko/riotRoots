@@ -4,6 +4,7 @@
 #include "editSession.hpp"
 #include "editorUi.hpp"
 #include "organicView.hpp"
+#include "riot/spatialSurvey.hpp"
 namespace foundry {
 /// @brief Coordinates one window's authored session, transient gestures and disposable canvas texture.
 /// @details The borrowed window and Graphics must outlive the editor. All calls use the video thread.
@@ -29,7 +30,7 @@ public:
 private:
     enum class Tool { Select, Surface, Anchor, Reserve, Region };
     enum class Kind { None, Surface, Anchor, Reservation, Region };
-    enum class Prompt { None, Open, Save, Seed };
+    enum class Prompt { None, Open, Save, Seed, Report, Image };
     EditorUi ui;
     EditSession session;
     Tool tool = Tool::Select;
@@ -43,6 +44,7 @@ private:
     void inspectField();
     unsigned resizeEdges{}; ///< Left, right, top and bottom handle bits for the current metric drag.
     riot::organic::Bounds regionPreview(riot::organic::Bounds bounds) const;
+    void choosePurpose(std::string& purpose);
     void inspectRegion(const riot::architecture::Region& region);
     riot::organic::Ring draft;
     riot::WorldPoint origin{}, pointer{};
@@ -56,6 +58,16 @@ private:
     static constexpr std::array<std::array<float, 3>, 3> lightDirections{
         {{-.65f, -.61f, .55f}, {.65f, -.61f, .55f}, {-.93f, .17f, .32f}}};
     size_t lightIndex{};
+    std::string newPurpose = "hall";       ///< Purpose chosen before drawing the region rectangle.
+    std::optional<double> roundingPreview; ///< Transient trim in metres until the slider is released.
+    void surveyPanel(riot::Camera& camera);
+    void refreshSurvey();
+    riot::SpatialSurvey survey;
+    std::optional<std::uint64_t> surveyRevision;
+    std::string measuredKey;
+    int surveyLayer{};
+    bool surveyVisible{}, measureScale{}, overview{};
+    bool snapGrid{}, showGrid = true, firstStroke{}, pinMount{};
     bool overlays = true, materialAvailable{};
     riot::paint::Appearance appearance;
     riot::paint::RenderStats renderStats;
@@ -79,15 +91,15 @@ private:
     void selectAt(riot::WorldPoint point, double tolerance, bool cycleSpaces, bool inspectFields);
     riot::organic::Ring preview() const;
     void action(SDL_Keycode key, riot::Camera& camera, bool saveAs = false);
-    void accept(riot::Camera& camera);
+    void accept(riot::Camera& camera, Graphics& graphics);
     bool confirm(std::string requested);
-    void fit(riot::Camera& camera, const riot::Viewport& view) const;
+    void fit(riot::Camera& camera, const riot::Viewport& view, bool selectedOnly = false) const;
     void paintCanvas(Graphics& graphics, const riot::Camera& camera, float scale);
     void drawCanvas(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view, float scale);
     void workspace(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, float scale);
     void canvasInput(riot::Camera& camera, riot::PixelPoint cursor, float scale, bool hovered);
     void inspect(riot::Camera& camera);
-    void dialogs(riot::Camera& camera);
+    void dialogs(riot::Camera& camera, Graphics& graphics);
     void shortcuts(riot::Camera& camera, bool canvasHovered);
 };
 } // namespace foundry

@@ -1,0 +1,69 @@
+{
+  "foundationBeds": [
+    {
+      "id": "Temelj gradilišta",
+      "left": -4,
+      "right": 27,
+      "top": 5,
+      "depth": 1.2
+    }
+  ],
+  "version": 3,
+  "units": "m",
+  "generation": {
+    "structure": "4.2",
+    "space": "3.2",
+    "assets": "slikarski-c-1",
+    "architecture": "industrija-1.3",
+    "seed": 142
+  },
+  "foundationY": 5,
+  "paths": [
+    {
+      "id": "Radna galerija",
+      "name": "Radna galerija",
+      "points": [
+        {
+          "x": -2,
+          "y": 0
+        },
+        {
+          "x": 25,
+          "y": 0
+        }
+      ],
+      "profile": "standard"
+    },
+    {
+      "id": "Servisni podest",
+      "name": "Servisni podest",
+      "points": [
+        {
+          "x": 14,
+          "y": -4.2
+        },
+        {
+          "x": 21,
+          "y": -4.2
+        }
+      ],
+      "profile": "standard"
+    }
+  ],
+  "environment": {
+    "areas": [
+      {
+        "id": "radionica",
+        "bounds": {
+          "left": 0,
+          "top": -8.4,
+          "right": 22,
+          "bottom": 0
+        },
+        "purpose": "workshop",
+        "openness": "enclosed",
+        "snap": false
+      }
+    ]
+  }
+}

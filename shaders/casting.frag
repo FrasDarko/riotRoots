@@ -88,5 +88,8 @@ void main() {
     if (mode == 8) {
         color = vec3(metal);
     }
+    if (mode == 9) {
+        color = vec3(dot(color, vec3(.2126, .7152, .0722)));
+    }
     pixel = vec4(color, albedo.a * (1. - response.b) * clamp(surface.w, 0., 1.));
 }

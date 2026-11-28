@@ -156,7 +156,12 @@ bool LevelDocument::canVarySurface(const Id& id) const {
         return field == "Unsupported structural override table" || field == protectedOwner;
     });
 }
+std::string LevelDocument::ownerName(const organic::Id& id) const {
+    const auto it = names.find(id);
+    return it == names.end() ? idText(id) : it->second;
+}
 void LevelDocument::validate() const {
+    ensure(std::isfinite(foundationY) && std::abs(foundationY) <= 1000000, "Invalid survey datum");
     // The core owns the metric and identity checks. Its budget applies to each connected island.
     organic::validateGeometry(authored, false);
     for (const auto& entry : fieldCorrections) {
@@ -347,18 +352,61 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         auto mounts = placedAnchors({}, std::span{&module, 1});
         doc.placedMounts.insert(doc.placedMounts.end(), mounts.begin(), mounts.end());
     }
+    for (const auto& path : array(raw, "paths")) {
+        if (path.contains("name") && path.at("name").is_string()) {
+            doc.names.emplace(owner(path), path.at("name").get<std::string>());
+        }
+    }
     const auto environment = raw.value("environment", Json::object());
     ensure(environment.is_object(), "Invalid environment");
+    doc.foundationY = raw.value("foundationY", 0.);
+    if (doc.hasArchitecture() && environment.contains("overrides")) {
+        const auto& entries = environment.at("overrides");
+        doc.opaqueClassifications = !entries.is_object();
+        if (!doc.opaqueClassifications) {
+            for (const auto& [key, value] : entries.items()) {
+                if (value.is_string()) {
+                    doc.spatialOverrides.emplace(key, value.get<std::string>());
+                } else {
+                    doc.opaqueSpaceIds.insert(key);
+                }
+            }
+        }
+    }
     for (const auto& item : array(environment, "reservations")) {
         if (!activeReservation(item)) {
             doc.preservedFields.push_back("Other reservation kinds");
             continue;
         }
         const auto id = owner(item);
+        if (item.at("kind") == "MechanismReservedSpace") {
+            doc.mechanismReservations.insert(id);
+        }
         doc.reservationLayers[id] = item.value("layer", std::string("gameplay"));
         doc.authored.reservations.push_back({id, bounds(item.at("bounds"))});
     }
     if (doc.hasArchitecture()) {
+        for (const char* collection : {"infill", "reservations"}) {
+            for (const auto& item : array(environment, collection)) {
+                // Opaque extensions remain round-trippable. Only known metric evidence participates.
+                if (!item.contains("bounds") || !item.at("bounds").is_object()) {
+                    continue;
+                }
+                const auto kind = item.value("kind", std::string{});
+                if (kind != "GrowthSpace" && kind != "MountingSpace" &&
+                    std::string_view(collection) == "reservations") {
+                    continue;
+                }
+                if (std::string_view(collection) == "infill" && kind != "background-wall" && kind != "roof" &&
+                    kind != "ceiling" && kind != "side-wall" && kind != "partition" && kind != "window" &&
+                    kind != "door" && kind != "bearing") {
+                    continue;
+                }
+                doc.marks.push_back({owner(item), bounds(item.at("bounds")), kind,
+                                     item.value("layer", std::string("gameplay")),
+                                     item.value("blocksView", false), item.value("shelters", false)});
+            }
+        }
         for (const auto& item : array(environment, "solids")) {
             const auto kind = item.value("kind", std::string{});
             if (kind != "rock" && kind != "soil" && kind != "barrier" && kind != "slab") {
@@ -369,7 +417,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                        std::abs(b.bottom) < 1e6 && b.right - b.left >= minimumPointSpacingM &&
                        b.bottom - b.top >= minimumPointSpacingM,
                    "Invalid surveyed solid bounds");
-            doc.solids.push_back({owner(item), b, kind == "rock" || kind == "soil"});
+            doc.solids.push_back({owner(item), b, kind, kind == "rock" || kind == "soil"});
         }
         for (const auto& item : array(environment, "areas")) {
             architecture::Region region{owner(item),
@@ -469,6 +517,27 @@ std::string LevelDocument::serialize() const {
                              {"units", "m"},
                              {"paths", Json::array()},
                              {"foundationY", 0}};
+    if (foundationY != 0 || raw.contains("foundationY")) {
+        raw["foundationY"] = foundationY;
+    }
+    if (hasArchitecture() && (!spatialOverrides.empty() ||
+                              (raw.contains("environment") && raw["environment"].contains("overrides") &&
+                               raw["environment"]["overrides"].is_object()))) {
+        auto& entries = raw["environment"]["overrides"];
+        if (entries.is_null()) {
+            entries = Json::object();
+        }
+        for (auto it = entries.begin(); it != entries.end();) {
+            if (it.value().is_string() && !spatialOverrides.contains(it.key())) {
+                it = entries.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (const auto& [key, value] : spatialOverrides) {
+            entries[key] = value;
+        }
+    }
     auto& generation = raw["generation"];
     generation["structure"] = std::string(GeneratorVersions::structure);
     generation["assets"] = versions.assets;

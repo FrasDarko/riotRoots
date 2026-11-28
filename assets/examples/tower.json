@@ -1,0 +1,67 @@
+{
+  "version": 3,
+  "units": "m",
+  "generation": {
+    "structure": "4.2",
+    "space": "3.2",
+    "assets": "slikarski-c-1",
+    "architecture": "industrija-1.3",
+    "seed": 37
+  },
+  "foundationY": 5,
+  "foundationBeds": [
+    {
+      "id": "Temelj",
+      "left": -27,
+      "right": 27,
+      "top": 5,
+      "depth": 1.2
+    }
+  ],
+  "paths": [
+    {
+      "id": "Duga konzola",
+      "name": "Duga konzola",
+      "points": [
+        {
+          "x": -21,
+          "y": 1
+        },
+        {
+          "x": 12,
+          "y": -1
+        }
+      ]
+    },
+    {
+      "id": "Gornji krak",
+      "name": "Gornji krak",
+      "points": [
+        {
+          "x": 0,
+          "y": -7
+        },
+        {
+          "x": 17,
+          "y": -9
+        }
+      ]
+    }
+  ],
+  "environment": {
+    "areas": [
+      {
+        "id": "Krilo",
+        "purpose": "tower",
+        "bounds": {
+          "left": -23,
+          "top": -14,
+          "right": 22,
+          "bottom": 5
+        },
+        "openness": "auto",
+        "snap": false
+      }
+    ]
+  }
+}

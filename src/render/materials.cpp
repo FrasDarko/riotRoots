@@ -49,8 +49,8 @@ Catalog loadCatalog(const std::filesystem::path& file) {
     return catalog;
 }
 const char* viewName(View view) {
-    constexpr std::array names{"Lit",           "Silhouette", "Coverage",  "Albedo",    "Metric UV",
-                               "World normals", "Height",     "Roughness", "Brass mask"};
+    constexpr std::array names{"Lit",           "Silhouette", "Coverage",  "Albedo",     "Metric UV",
+                               "World normals", "Height",     "Roughness", "Brass mask", "Grayscale"};
     return names.at(static_cast<size_t>(view));
 }
 } // namespace riot::paint

@@ -4,6 +4,45 @@
 #include <imgui.h>
 
 namespace foundry {
+namespace {
+struct Choice {
+    const char* key;
+    const char* label;
+    const char* hint;
+};
+void choices(const char* label, std::string& current, const char* hint, std::initializer_list<Choice> list) {
+    const auto match =
+        std::find_if(list.begin(), list.end(), [&](const auto& c) { return current == c.key; });
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.f);
+    if (ImGui::BeginCombo(label, match == list.end() ? current.c_str() : match->label,
+                          ImGuiComboFlags_HeightLarge)) {
+        for (const auto& c : list) {
+            if (option(c.label, c.hint, current == c.key)) {
+                current = c.key;
+            }
+        }
+        ImGui::EndCombo();
+    } else {
+        traceItem(label);
+        tip(hint);
+    }
+}
+} // namespace
+void LevelEditor::choosePurpose(std::string& purpose) {
+    choices("Purpose", purpose, "Choose the function used to organize this metric region.",
+            {{"auto", "Automatic", "Use the default exposed industrial site."},
+             {"inherit", "Inherit", "Use the enclosing room's function, or exterior at the root."},
+             {"exterior", "Exterior", "Preserve an open-to-sky span."},
+             {"passage", "Passage", "Shelter the route while leaving its sides open."},
+             {"service", "Service bay", "Enclose the occupied side and preserve the working frontage."},
+             {"workshop", "Workshop", "Use a supported enclosure, or borrow a parent hall's columns."},
+             {"room", "Room", "Enclose a supported general-purpose workshop."},
+             {"hall", "Hall", "Span multiple gallery levels with a common arched roof."},
+             {"storage", "Storage", "Favor solid walls unless a crossing calls for an entrance."},
+             {"tower", "Tower", "Follow an occupied upper landing and keep lower spans open."},
+             {"wing", "Wing", "Fit an asymmetric crown to the highest occupied landing."},
+             {"atrium", "Atrium", "Keep the central 42 percent of the footprint open to the sky."}});
+}
 void LevelEditor::inspectField() {
     const auto& doc = session.document();
     const auto saved = doc.fieldCorrections.find(fieldSelection);
@@ -177,41 +216,7 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
     }
     const auto b = region.bounds;
     ImGui::Text("Size   %.2f x %.2f m", b.right - b.left, b.bottom - b.top);
-    struct Choice {
-        const char* key;
-        const char* label;
-        const char* hint;
-    };
-    auto choices = [&](const char* label, std::string& current, const char* hint,
-                       std::initializer_list<Choice> list) {
-        const auto match =
-            std::find_if(list.begin(), list.end(), [&](const auto& c) { return current == c.key; });
-        ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 4.5f);
-        if (ImGui::BeginCombo(label, match == list.end() ? current.c_str() : match->label)) {
-            for (const auto& c : list) {
-                if (option(c.label, c.hint, current == c.key)) {
-                    current = c.key;
-                }
-            }
-            ImGui::EndCombo();
-        } else {
-            traceItem(label);
-            tip(hint);
-        }
-    };
-    choices("Purpose", next.purpose, "Choose the function used to organize this metric region.",
-            {{"auto", "Automatic", "Use the default exposed industrial site."},
-             {"inherit", "Inherit", "Use the enclosing room's function, or exterior at the root."},
-             {"exterior", "Exterior", "Preserve an open-to-sky span."},
-             {"passage", "Passage", "Shelter the route while leaving its sides open."},
-             {"service", "Service bay", "Enclose the occupied side and preserve the working frontage."},
-             {"workshop", "Workshop", "Use a supported enclosure, or borrow a parent hall's columns."},
-             {"room", "Room", "Enclose a supported general-purpose workshop."},
-             {"hall", "Hall", "Span multiple gallery levels with a common arched roof."},
-             {"storage", "Storage", "Favor solid walls unless a crossing calls for an entrance."},
-             {"tower", "Tower", "Follow an occupied upper landing and keep lower spans open."},
-             {"wing", "Wing", "Fit an asymmetric crown to the highest occupied landing."},
-             {"atrium", "Atrium", "Keep the central 42 percent of the footprint open to the sky."}});
+    choosePurpose(next.purpose);
     choices("Shelter", next.openness, "Override the functional profile's normal exposure.",
             {{"auto", "Automatic", "Inherit the enclosing exposure or use the purpose default."},
              {"open", "Open", "Suppress enclosure and preserve sky above this span."},
@@ -233,7 +238,11 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
         ImGui::Checkbox("Reservation only", &next.reservationOnly);
         tip("Apply only the checked constraints and suppress a functional room.");
         for (const Choice c :
-             {Choice{"keep-open", "Keep sky open", "Protect the column of sky above the marked extent."},
+             {Choice{"no-vegetation", "Exclude vegetation",
+                     "Reserve this area against future growth. Records a spatial exclusion."},
+              Choice{"no-decoration", "Exclude decoration",
+                     "Reserve this area against decorative placements."},
+              Choice{"keep-open", "Keep sky open", "Protect the column of sky above the marked extent."},
               Choice{"keep-empty", "Keep empty",
                      "Exclude secondary architectural framing in the marked envelope."},
               Choice{"route", "Gameplay route",

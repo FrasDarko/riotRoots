@@ -41,7 +41,19 @@ using Catalog = std::array<Registration, static_cast<size_t>(Material::Count)>;
 /// @throws std::exception on missing or malformed registration data.
 Catalog loadCatalog(const std::filesystem::path& file);
 /// @brief Graphics diagnostics. The first mode is the normal editor material pass.
-enum class View { Lit, Silhouette, Coverage, Albedo, MetricUv, Normal, Height, Roughness, BrassMask, Count };
+enum class View {
+    Lit,
+    Silhouette,
+    Coverage,
+    Albedo,
+    MetricUv,
+    Normal,
+    Height,
+    Roughness,
+    BrassMask,
+    Grayscale,
+    Count
+};
 /// @return English inspection label suitable for an editor or a capture caption.
 const char* viewName(View view);
 /// @brief One GPU vertex. Position is relative to the island origin in meters. U/V are source meters.

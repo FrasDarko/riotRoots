@@ -39,6 +39,17 @@ double clampValue(double value, double lower, double upper) {
     return std::min(upper, bounded);
 }
 
+bool insidePolygon(WorldPoint p, std::span<const WorldPoint> ring) {
+    bool hit = false;
+    for (size_t i = 0, j = ring.size() - 1; i < ring.size(); j = i++) {
+        auto a = ring[j], b = ring[i];
+        if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) {
+            hit = !hit;
+        }
+    }
+    return hit;
+}
+
 std::optional<double> sampleSurface(std::span<const WorldPoint> profile, double x) {
     for (std::size_t i = 1; i < profile.size(); ++i) {
         const auto& start = profile[i - 1];

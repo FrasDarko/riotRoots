@@ -4,6 +4,16 @@
 #include "riot/levelDocument.hpp"
 
 namespace riot {
+/// @brief Construct the shared quadratic tread used by the planner and editing preview.
+/// @param authored Control vertices in metres, increasing in X, positive Y down.
+/// @param radius Horizontal corner trim in metres, from zero to six.
+/// @return Owned polyline with at most 8 mm vertical chord error. Collinear spans stay straight.
+/// @note Profiles outside the planner budget retain their authored silhouette.
+organic::Ring roundedSurface(const organic::Ring& authored, double radius);
+
+/// @brief Resolve explicit foundation beds and physically seated surveyed solids in stable owner order.
+/// @return Owned metric faces eligible for both bearing generation and structural diagnostics.
+std::vector<FoundationBed> confirmedBeds(const LevelDocument& document);
 /// @brief Exclusive monotonic measurements in milliseconds for the latest successful update.
 struct UpdateStats {
     size_t generated{}, reused{};

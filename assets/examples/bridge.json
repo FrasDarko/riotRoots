@@ -1,0 +1,55 @@
+{
+  "version": 3,
+  "units": "m",
+  "generation": {
+    "structure": "4.2",
+    "space": "3.2",
+    "assets": "slikarski-c-1",
+    "architecture": "industrija-1.3",
+    "seed": 1
+  },
+  "foundationY": 13.5,
+  "foundationBeds": [
+    {
+      "id": "bridge-bed",
+      "left": 1,
+      "right": 38,
+      "top": 13.5,
+      "depth": 1.2
+    }
+  ],
+  "paths": [
+    {
+      "id": "main",
+      "name": "Lower bridge",
+      "points": [
+        {
+          "x": 3,
+          "y": 8.5
+        },
+        {
+          "x": 13.5,
+          "y": 8.5
+        },
+        {
+          "x": 21,
+          "y": 8.5
+        },
+        {
+          "x": 25.5,
+          "y": 8.5
+        },
+        {
+          "x": 29.5,
+          "y": 8.5
+        },
+        {
+          "x": 35,
+          "y": 8.5
+        }
+      ],
+      "rounding": 0,
+      "seed": 4821
+    }
+  ]
+}

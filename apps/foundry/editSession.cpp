@@ -1,6 +1,8 @@
 #include "editSession.hpp"
+#include "riot/localSeed.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <random>
 #include <stdexcept>
 namespace foundry {
@@ -144,6 +146,36 @@ void EditSession::replace(riot::LevelDocument document) {
     revision = ++sequence;
     markSaved();
 }
+void EditSession::classifySpace(const std::string& key, const std::string& classification) {
+    edit([&](auto& doc) {
+        if (!doc.canClassify(key)) {
+            throw std::invalid_argument("This original spatial classification is protected.");
+        }
+        if (classification.empty()) {
+            doc.spatialOverrides.erase(key);
+        } else {
+            doc.spatialOverrides[key] = classification;
+        }
+    });
+}
+void EditSession::rebindSpace(const std::string& previous, const std::string& replacement) {
+    edit([&](auto& doc) {
+        if (!doc.canClassify(replacement) || doc.spatialOverrides.contains(replacement)) {
+            throw std::invalid_argument("Select an automatic measured space first.");
+        }
+        doc.spatialOverrides.emplace(replacement, doc.spatialOverrides.at(previous));
+        doc.spatialOverrides.erase(previous);
+    });
+}
+void EditSession::setFoundationY(double metres) {
+    if (!std::isfinite(metres) || std::abs(metres) >= 1e6) {
+        throw std::invalid_argument("Survey datum exceeds the metric document range.");
+    }
+    edit([&](auto& doc) { doc.foundationY = metres; });
+}
+void EditSession::useExample(riot::LevelDocument sample) {
+    edit([&](auto& doc) { doc = std::move(sample); });
+}
 riot::organic::Id EditSession::addSurface(riot::organic::Ring points) {
     riot::organic::Id id;
     edit([&](auto& doc) {
@@ -152,8 +184,15 @@ riot::organic::Id EditSession::addSurface(riot::organic::Ring points) {
     });
     return id;
 }
-void EditSession::addAnchor(riot::WorldPoint point) {
-    edit([&](auto& doc) { doc.authored.anchors.push_back({doc.allocateId("mount"), point}); });
+void EditSession::addAnchor(riot::WorldPoint point, const riot::organic::Id& owner) {
+    edit([&](auto& doc) {
+        const auto id = doc.allocateId("mount");
+        doc.authored.anchors.push_back({id, point});
+        if (!owner.empty()) {
+            findSurface(doc, owner);
+            doc.settings[owner].requiredAnchor = id;
+        }
+    });
 }
 void EditSession::reserve(riot::organic::Bounds bounds) {
     edit([&](auto& doc) { doc.authored.reservations.push_back({doc.allocateId("space"), bounds}); });
@@ -263,7 +302,7 @@ void EditSession::erase(const riot::organic::Id& id) {
         doc.settings.erase(id);
     });
 }
-riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds) {
+riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds, std::string purpose) {
     riot::organic::Id id;
     edit([&](auto& doc) {
         if (!doc.hasArchitecture()) {
@@ -272,6 +311,7 @@ riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds) {
         riot::architecture::Region region;
         region.id = id = doc.allocateId("region");
         region.bounds = bounds;
+        region.purpose = std::move(purpose);
         doc.regions.push_back(std::move(region));
     });
     return id;
@@ -311,7 +351,17 @@ void EditSession::setFieldChoice(const riot::organic::Id& field, std::string rol
     });
 }
 void EditSession::setSeed(std::uint32_t seed) {
-    edit([&](auto& doc) { doc.authored.seed = seed; });
+    edit([&](auto& doc) {
+        // Saved reference levels may spell out the old automatic seed. Keep that
+        // provenance through a level reroll, while preserving an authored route seed.
+        for (auto& [id, settings] : doc.settings) {
+            if (settings.seed &&
+                *settings.seed == riot::localSeed(doc.authored.seed, {id, u"terrain"}) % 1000000) {
+                settings.seed = riot::localSeed(seed, {id, u"terrain"}) % 1000000;
+            }
+        }
+        doc.authored.seed = seed;
+    });
 }
 bool EditSession::restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to) {
     if (from.empty()) {

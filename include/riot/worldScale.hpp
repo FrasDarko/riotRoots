@@ -43,6 +43,9 @@ std::optional<double> sampleSurface(std::span<const WorldPoint> profile, double 
 /// @brief Return owned vertices after removing consecutive collinear interiors.
 /// @note The reference uses a twice-triangle-area cutoff of 1e-8 square meters.
 std::vector<WorldPoint> mergeCollinear(std::span<const WorldPoint> points);
+/// @brief Test a metric point against an implicitly closed ring with an even-odd horizontal ray.
+/// @note Accepts either winding and an empty ring. Crossing uses a half-open vertical interval.
+bool insidePolygon(WorldPoint p, std::span<const WorldPoint> ring);
 /// @brief Sample each boundary and retain the authored vertices strictly between them.
 /// @see sampleSurface
 std::vector<ProfileSample> bridgeBay(std::span<const WorldPoint> profile, double left, double right);

@@ -22,11 +22,12 @@ bool outsideProfileBudget(const Ring& points) {
         std::minmax_element(points.begin(), points.end(), [](auto a, auto b) { return a.y < b.y; });
     return points.size() > 256 || points.back().x - points.front().x > 100 || high->y - low->y > 100;
 }
-Ring rounded(const Path& path, double radius) {
-    if (radius == 0 || outsideProfileBudget(path.points)) {
-        return path.points;
+} // namespace
+organic::Ring roundedSurface(const organic::Ring& authored, double radius) {
+    if (radius == 0 || authored.size() < 3 || outsideProfileBudget(authored)) {
+        return authored;
     }
-    const auto points = mergeCollinear(path.points);
+    const auto points = mergeCollinear(authored);
     Ring result{points.front()};
     auto add = [&](WorldPoint q) {
         if (q.x > result.back().x) {
@@ -48,6 +49,49 @@ Ring rounded(const Path& path, double radius) {
     add(points.back());
     return result;
 }
+std::vector<FoundationBed> confirmedBeds(const LevelDocument& doc) {
+    // The reference survey sorts confirmed beds by UTF-16 owner before assigning candidate order.
+    auto beds = doc.beds;
+    std::set<Id> surveyed;
+    auto append = [&](const SurveyedSolid& solid) {
+        const auto b = solid.bounds;
+        beds.push_back({solid.id, b.left, b.right, b.top, b.bottom - b.top});
+        surveyed.insert(solid.id);
+    };
+    for (const auto& solid : doc.surveyedSolids()) {
+        if (solid.geological) {
+            append(solid);
+        }
+    }
+    // A surveyed slab or barrier requires support beneath its centre, possibly on two already rooted
+    // faces. Resolve stacked slabs to closure, independent of their declaration order.
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (const auto& solid : doc.surveyedSolids()) {
+            if (surveyed.contains(solid.id)) {
+                continue;
+            }
+            const auto b = solid.bounds;
+            const double center = (b.left + b.right) / 2;
+            bool left = false, right = false;
+            for (const auto& face : beds) {
+                if (std::abs(b.bottom - face.top) >= .025 || b.right <= face.left || b.left >= face.right) {
+                    continue;
+                }
+                left |= face.left <= center;
+                right |= face.right >= center;
+            }
+            if (left && right) {
+                append(solid);
+                changed = true;
+            }
+        }
+    }
+    std::sort(beds.begin(), beds.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+    return beds;
+}
+namespace {
 struct Group {
     double left, right;
     bool rear;
@@ -118,45 +162,7 @@ std::vector<Mount> physicalMounts(const LevelDocument& doc, bool includeRegions 
     for (const auto& reservation : doc.authored.reservations) {
         used.insert(reservation.id);
     }
-    // The reference survey sorts confirmed beds by UTF-16 owner before assigning candidate order.
-    auto beds = doc.beds;
-    std::set<Id> surveyed;
-    auto append = [&](const SurveyedSolid& solid) {
-        const auto b = solid.bounds;
-        beds.push_back({solid.id, b.left, b.right, b.top, b.bottom - b.top});
-        surveyed.insert(solid.id);
-    };
-    for (const auto& solid : doc.surveyedSolids()) {
-        if (solid.geological) {
-            append(solid);
-        }
-    }
-    // A surveyed slab or barrier requires support beneath its centre, possibly on two already rooted
-    // faces. Resolve stacked slabs to closure, independent of their declaration order.
-    bool changed = true;
-    while (changed) {
-        changed = false;
-        for (const auto& solid : doc.surveyedSolids()) {
-            if (surveyed.contains(solid.id)) {
-                continue;
-            }
-            const auto b = solid.bounds;
-            const double center = (b.left + b.right) / 2;
-            bool left = false, right = false;
-            for (const auto& face : beds) {
-                if (std::abs(b.bottom - face.top) >= .025 || b.right <= face.left || b.left >= face.right) {
-                    continue;
-                }
-                left |= face.left <= center;
-                right |= face.right >= center;
-            }
-            if (left && right) {
-                append(solid);
-                changed = true;
-            }
-        }
-    }
-    std::sort(beds.begin(), beds.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+    const auto beds = confirmedBeds(doc);
     std::vector<std::pair<double, double>> spans;
     for (const auto& path : doc.authored.paths) {
         if (path.points.back().x - path.points.front().x <= 100) {
@@ -209,7 +215,7 @@ ConstructionIslands::Assembly dependencies(const LevelDocument& doc, Group& grou
     for (auto index : group.members) {
         const auto& path = doc.authored.paths[index];
         const auto& settings = settingsFor(doc, path.id);
-        input.paths.push_back({path.id, rounded(path, settings.roundingM)});
+        input.paths.push_back({path.id, roundedSurface(path.points, settings.roundingM)});
         if (!settings.requiredAnchor.empty()) {
             entry.required[path.id] = settings.requiredAnchor;
         }

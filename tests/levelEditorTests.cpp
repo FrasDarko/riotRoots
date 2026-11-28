@@ -1,7 +1,10 @@
 #include "../apps/foundry/editSession.hpp"
 #include "riot/camera.hpp"
+#include "riot/localSeed.hpp"
+#include "riot/spatialSurvey.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <fstream>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 namespace {
@@ -362,12 +365,74 @@ void functionalEdits() {
             "Historical architecture silently activated or discarded");
     rejected([&] { session.addRegion({0, 5, 0, 5}); });
 }
+void spatialReference(const std::filesystem::path& fixtures) {
+    std::ifstream input(fixtures.parent_path() / "spatial-survey.json");
+    const auto reference = Json::parse(input);
+    auto raw = Json::parse(LevelDocument{}.serialize());
+    raw["foundationY"] = 7;
+    raw["environment"]["solids"] = reference.at("input");
+    raw["environment"]["reservations"] = reference.at("reservations");
+    EditSession session;
+    session.replace(LevelDocument::parse(raw.dump()));
+    auto survey = riot::SpatialSurvey::measure(session.document(), session.islands());
+    require(survey.spaces.size() == reference.at("regions").size(),
+            "Measured volume count differs from reference");
+    for (const auto& expected : reference.at("regions")) {
+        const auto space = std::find_if(survey.spaces.begin(), survey.spaces.end(),
+                                        [&](const auto& s) { return s.key == expected.at("id"); });
+        require(space != survey.spaces.end() && space->classification == expected.at("type") &&
+                    space->floor == expected.at("floor") && space->ceiling == expected.at("ceiling") &&
+                    space->leftOpening == expected.at("left") && space->rightOpening == expected.at("right"),
+                "Stable volume, boundaries or side evidence differ from JavaScript");
+    }
+    require(!survey.growth.empty() && !survey.faces.empty(), "Missing soil or attachment evidence");
+    auto conflicts = Json::array();
+    for (const auto& c : survey.conflicts) {
+        conflicts.push_back({riot::idText(c.object), riot::idText(c.reservation), c.effect});
+    }
+    require(conflicts == reference.at("conflicts"),
+            "Transverse passages and partial geometric overlaps differ from the integrated survey");
+    const auto key = survey.spaces.front().key;
+    session.classifySpace(key, "ServiceArea");
+    auto reopened = LevelDocument::parse(session.document().serialize());
+    require(riot::SpatialSurvey::measure(reopened, session.islands()).spaces.front().classification ==
+                "ServiceArea",
+            "Lost manual survey label");
+    session.undo();
+    require(session.document().spatialOverrides.empty(), "Survey classification was not one undo step");
+    session.replace({});
+    const auto route = session.addSurface({{0, 2}, {3, 0}, {6, 2}});
+    riot::SurfaceSettings settings;
+    settings.roundingM = 3;
+    settings.seed = riot::localSeed(session.document().authored.seed, {route, u"terrain"}) % 1000000;
+    session.configureSurface(route, settings);
+    const auto& curve = session.islands().assemblies().at(route).input.paths.front().points;
+    require(curve.size() > 3 && *riot::sampleSurface(curve, 3) > .4 &&
+                curve == riot::roundedSurface(session.document().authored.paths.front().points, 3),
+            "Editable and generated rounded tread diverged");
+    session.setSeed(89);
+    require(session.document().settings.at(route).seed == riot::localSeed(89, {route, u"terrain"}) % 1000000,
+            "Imported automatic route seed became a local override");
+    session.addAnchor({3, 5}, route);
+    require(session.document().settings.at(route).requiredAnchor ==
+                session.document().authored.anchors.back().id,
+            "New bearing was not pinned");
+    session.undo();
+    require(session.document().authored.anchors.empty() &&
+                session.document().settings.at(route).requiredAnchor.empty(),
+            "Creating and pinning a bearing needed more than one undo");
+    auto region = session.addRegion({-1, 7, -3, 6}, "tower");
+    require(session.document().regions.back().id == region &&
+                session.document().regions.back().purpose == "tower",
+            "Region creation discarded the preselected purpose");
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
         if (argc < 3) {
             throw std::runtime_error("Expected fixture directory and output file");
         }
+        spatialReference(argv[1]);
         auto points =
             Json::parse(LevelDocument::load(std::filesystem::path(argv[1]) / "platform.json").serialize());
         auto& vertices = points["paths"][0]["points"];
