@@ -25,7 +25,7 @@ out.mkdir(parents=True, exist_ok=True)
 work = Path(tempfile.mkdtemp(prefix="foundry-n5-"))
 tool = root / ".local/tools/usr/bin/xdotool"
 xenv = dict(os.environ, LD_LIBRARY_PATH=str(root / ".local/tools/usr/lib/x86_64-linux-gnu"))
-app = root / "build/linux-release/foundry"
+app = Path(os.environ.get("RIOT_FOUNDRY_BINARY", root / "build/linux-release/foundry"))
 
 
 def x(*args):
@@ -42,9 +42,18 @@ def window(name, document=None):
             handle = x("search", "--sync", "--onlyvisible", "--all", "--pid", process.pid,
                        "--name", "RIOT ROOTS Foundry").splitlines()[-1]
             x('windowfocus' if isolated else 'windowactivate', '--sync', handle)
-            time.sleep(.7)
-            if "GPU: vulkan" not in (work / (name + ".log")).read_text():
+            # X11 may map the window before the driver finishes compiling its pipelines.
+            # Wait for the actual device selection before sending any editor input.
+            for _ in range(150):
+                startup=(work / (name + ".log")).read_text()
+                if "GPU: vulkan" in startup and "workspace " in startup:
+                    break
+                if process.poll() is not None:
+                    raise RuntimeError("Foundry exited during graphics initialization")
+                time.sleep(.2)
+            else:
                 raise RuntimeError("The verification window did not initialize Vulkan")
+            time.sleep(.5)
             yield handle
         finally:
             process.terminate()

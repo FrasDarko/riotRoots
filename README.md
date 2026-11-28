@@ -16,9 +16,13 @@ cmake --build --preset linux --target check-format
 
 ### Edit a level
 
-Choose **Surface**, click two or more vertices from left to right and choose **Finish** or press Enter. Vary their height for a slope. Select **Mount** to place a physical bearing beneath the deck. Unsupported surfaces display the actual construction failure. Use **Select** to drag a vertex, a surface, a mount or the edge of a reservation. Use **Reserve** to drag a protected rectangle. The Selection inspector shows metric properties, stable identities and the **Why?** decision for a selected gameplay surface. **Remove**, **Undo** and **Redo** operate on authored elements.
+Choose **Surface**, click two or more vertices advancing in either horizontal direction and choose **Finish** or press Enter. Vary their height for a slope. Select **Mount** to place a physical bearing beneath the deck. Unsupported surfaces display the actual construction failure. Use **Select** to drag a vertex, a surface, a mount or the edge of a reservation. Use **Reserve** to drag a protected rectangle. The Selection inspector shows metric properties, stable identities and the **Why?** decision for a selected gameplay surface. **Remove**, **Undo** and **Redo** operate on authored elements.
 
 Choose **Region** (B) and drag opposite corners. The inspector sets the purpose, shelter, depth plane and reserved space. The default hall requests a supported common roof. Select the interior to move a region or drag its edge or corner to change either dimension. Shift+click cycles spaces under the pointer, including rooms with identical bounds on different depth planes. With **Why?** active, click a generated field or choose **Inspect field** to inspect its attachment and sightline or restore automatic infill. Try `--open docs/n5/bearing-yard.foundry.json`.
+
+Click a surface vertex for **Insert midpoint** and **Remove vertex**. The surface inspector also offers rounding in metres, a rear plane, a required bearing and local regeneration. Ctrl+click authored owners to group them, then drag a member to translate the group in one undo step. Why? lists the actual changed assembly and site keys.
+
+Under **Why?**, use **Inspect bay** on a region or pick the projected field on the canvas. Choose an eligible treatment, lock the current role, regenerate an opening or suppress an optional opening. **Reset to Auto** clears that field’s exceptions. Select empty canvas and expand **Saved field corrections** to find choices whose original field is absent. Open the recorded level with `--open docs/n6/foundry-yard.foundry.json`.
 
 The **File** menu offers New, Open, Save and Save As. The title and status bar show the filename, modification state and save feedback. Open and Save As take a path. Opening, creating or closing a document with unsaved changes asks whether to discard them. Use **Change** in the inspector to set the unsigned procedural seed. The **Display** tab controls materials, lighting and guides. Hover a control or focus it with Tab for help. The **Help** button opens tool and navigation instructions.
 
@@ -69,11 +73,14 @@ node tools/metric-reference.mjs --check
 node tools/organic-reference.mjs A 37 > organic-A37.json
 ```
 
+For verification during active editing, `python3 tools/verifyBuild.py build/linux-debug` checks source timestamps across the build. A detected mid-compile change triggers a clean retry. Ordinary stable edits use CMake/Ninja incremental dependencies.
+
 Use Node 24 and the adjacent locked reference repository for the last two development commands. A reference checkout can also be passed as the final argument. On this machine the equivalent launcher is `ELECTRON_RUN_AS_NODE=1 /snap/code/current/usr/share/code/code`. Enable the live comparison in CTest with `-DRIOT_REFERENCE_NODE=/absolute/path/to/node` when configuring a Linux preset. The geometry tests read committed numeric vectors and run without Node, the reference repository, a graphics device or a display. Regenerate them using `--write` only after reviewing the reference source and fixture changes. The C++ tests run with checks enabled in both build types.
 
 ## Development documents
 
 - [Contributor rules](AGENTS.md), [coding standards](docs/CODING-STANDARDS.md) and [retrospective review](docs/CODE-QUALITY-REVIEW.md)
+- [N6 authoring guide, recorded session, performance and verification](docs/N6-VERIFICATION.md)
 - [N5 architecture, reference comparisons, editing recording and timings](docs/N5-VERIFICATION.md)
 - [N4 production measurements, screenshots and native editing recording](docs/N4-VERIFICATION.md)
 - [N3C hardware backend comparison, reproducible stress tests and recommendation](docs/N3C-VERIFICATION.md)

@@ -1,0 +1,26 @@
+Tracked and rebuilt:
+8
+CMakeFiles/foundry.dir/apps/foundry.cpp.o
+CMakeFiles/foundry.dir/apps/foundry/editSession.cpp.o
+CMakeFiles/foundry.dir/apps/foundry/levelEditor.cpp.o
+CMakeFiles/foundry.dir/apps/foundry/workspace.cpp.o
+CMakeFiles/level_tests.dir/apps/foundry/editSession.cpp.o
+CMakeFiles/level_tests.dir/tests/levelEditorTests.cpp.o
+CMakeFiles/riot_core.dir/src/constructionIslands.cpp.o
+CMakeFiles/riot_core.dir/src/levelDocument.cpp.o
+[0/2] Re-checking globbed directories...
+[1/2] Re-running CMake...
+
+Test project /tmp/riot-n6/stable/build/linux-debug
+    Start 5: foundry.level-and-local-edits
+1/1 Test #5: foundry.level-and-local-edits ....   Passed    5.37 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   5.37 sec
+
+ninja explain: output /tmp/riot-n6/stable/build/linux-debug/CMakeFiles/VerifyGlobs.cmake_force of phony edge with no inputs doesn't exist
+ninja explain: /tmp/riot-n6/stable/build/linux-debug/CMakeFiles/VerifyGlobs.cmake_force is dirty
+ninja explain: /tmp/riot-n6/stable/build/linux-debug/CMakeFiles/cmake.verify_globs is dirty
+[0/2] Re-checking globbed directories...
+[1/2] Re-running CMake...

@@ -1,0 +1,73 @@
+N6 Linux verification
+GCC 11.4.0, CMake 3.22.1, Ninja 1.10.1, clang-format and clang-tidy 13.0.1.
+The editor and runtime used the native Linux SDL 3.4.2 SDK. GPU captures used Intel HD Graphics 5500, Mesa 23.2.1, Vulkan and X11.
+
+Compiler and incremental builds
+Both linux-debug and linux-release completed a clean 83-step Ninja build. Both configurations used -Werror.
+The input-stability wrapper retried a clean build after observing changes during compilation. See mid-build-layout.log and header-rebuild.log for the separate controlled experiments.
+Final stable incremental checks in both configurations reported "ninja: no work to do."
+foundry 0.8.0 (N6)
+riot-roots 0.8.0 (N6)
+
+Formatting and static checks
+The project check-format and check-style targets passed with clang-format and clang-tidy 13.
+A focused Clang documentation check with -Wdocumentation -Werror=documentation passed for regionInspector.cpp, levelDocument.cpp and painterlyRenderer.cpp.
+
+Linux Debug CTest
+1/14 Test  #1: foundry.version ..................................   Passed    0.01 sec
+2/14 Test  #2: riot-roots.startup ...............................   Passed    0.00 sec
+3/14 Test  #3: painter.metric-registration-and-reconstruction ...   Passed    0.13 sec
+4/14 Test  #4: architecture.reference-4.6.1 .....................   Passed   27.85 sec
+5/14 Test  #5: foundry.recorded-advanced-yard ...................   Passed    1.04 sec
+6/14 Test  #6: foundry.level-and-local-edits ....................   Passed   14.01 sec
+7/14 Test  #7: core.metric-reference-and-camera .................   Passed    0.04 sec
+8/14 Test  #8: organic.native-invariants ........................   Passed    0.16 sec
+9/14 Test  #9: organic.reference-sections .......................   Passed    0.26 sec
+10/14 Test #10: organic.reference-plan ...........................   Passed   15.71 sec
+11/14 Test #11: organic.reference-full ...........................   Passed   22.00 sec
+12/14 Test #12: organic.reference-extended .......................   Passed  113.97 sec
+13/14 Test #13: organic.reference-levels .........................   Passed    3.99 sec
+14/14 Test #14: core.locked-javascript-reference .................   Passed    0.15 sec
+100% tests passed, 0 tests failed out of 14
+Total Test time (real) = 199.37 sec
+
+Linux Release CTest
+1/14 Test  #1: foundry.version ..................................   Passed    0.21 sec
+2/14 Test  #2: riot-roots.startup ...............................   Passed    0.02 sec
+3/14 Test  #3: painter.metric-registration-and-reconstruction ...   Passed    0.12 sec
+4/14 Test  #4: architecture.reference-4.6.1 .....................   Passed    3.36 sec
+5/14 Test  #5: foundry.recorded-advanced-yard ...................   Passed    0.19 sec
+6/14 Test  #6: foundry.level-and-local-edits ....................   Passed    2.19 sec
+7/14 Test  #7: core.metric-reference-and-camera .................   Passed    0.01 sec
+8/14 Test  #8: organic.native-invariants ........................   Passed    0.03 sec
+9/14 Test  #9: organic.reference-sections .......................   Passed    3.86 sec
+10/14 Test #10: organic.reference-plan ...........................   Passed   34.86 sec
+11/14 Test #11: organic.reference-full ...........................   Passed   37.30 sec
+12/14 Test #12: organic.reference-extended .......................   Passed  204.64 sec
+13/14 Test #13: organic.reference-levels .........................   Passed    4.76 sec
+14/14 Test #14: core.locked-javascript-reference .................   Passed    0.13 sec
+100% tests passed, 0 tests failed out of 14
+Total Test time (real) = 291.84 sec
+
+AddressSanitizer and UndefinedBehaviorSanitizer with leak detection
+1/6 Test #3: painter.metric-registration-and-reconstruction ...   Passed    0.75 sec
+2/6 Test #4: architecture.reference-4.6.1 .....................   Passed  111.65 sec
+3/6 Test #5: foundry.recorded-advanced-yard ...................   Passed    3.58 sec
+4/6 Test #6: foundry.level-and-local-edits ....................   Passed  217.86 sec
+5/6 Test #7: core.metric-reference-and-camera .................   Passed    0.31 sec
+6/6 Test #8: organic.native-invariants ........................   Passed    0.91 sec
+100% tests passed, 0 tests failed out of 6
+Total Test time (real) = 335.42 sec
+
+Final sanitizer rerun of document compatibility and the saved yard
+1/2 Test #5: foundry.recorded-advanced-yard ...   Passed    6.26 sec
+2/2 Test #6: foundry.level-and-local-edits ....   Passed   87.63 sec
+100% tests passed, 0 tests failed out of 2
+Total Test time (real) =  94.06 sec
+
+Native regression evidence
+27/27 approved organic fingerprints and 60/60 locked architectural cases passed.
+28 paired lossless Vulkan RGB frames, 14,112,000 pixel positions compared, zero differences.
+The production-window recording contains 107 frames at 720 x 432. The full-size stills accompany the recording.
+The native yard test reconstructed all five documents captured through the window. The reopened level and overlay traces accompany the saved documents.
+Windows x64 compilation and execution remain pending explicit user verification.

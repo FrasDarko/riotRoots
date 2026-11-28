@@ -75,3 +75,11 @@ The performance review found a synchronous first-material stall, a per-frame mem
 ### N5 review
 
 Region authoring and command history belong to Foundry. The shared organization, infill selection and cross-building receiver tests use C++ value records and metric input. The reference comparison checks geometry and identities independent of window DPI, frame timing and the renderer. Stable historic field keys retain their original serialized Unicode spelling. Renderer instances alias immutable plans and own their residency tags while a cached GPU buffer exists. The workspace exposes recorded generation evidence to the inspector and defers transactions until after traversal of borrowed data. See the verification report for measured costs, parity scope and remaining artistic differences.
+
+### N6 review
+
+The workspace, selected owner inspector and region/field inspector share one set of focusable controls with per-option help. The organizer records eligible candidates while scoring them. The front end reads the evidence after selection and applies a transaction after visiting borrowed data. Header contracts identify metric coordinate conventions, lock scope, source-vertex provenance, archive lifetime and cached-target preconditions.
+
+The naming and braces target runs Clang-Tidy 13 once per translation unit to isolate analyzer state. Named references replaced structured-binding captures that this tooling could not analyze reliably. The full native formatting and style targets passed.
+
+The layout failure was reproducible when a header changed after preprocessing and before its object was written. Stable header edits propagated normally. The verification build wrapper detects a changing source tree and retries a clean build. Timing populations, coverage, compiler checks and remaining platform limitations are recorded in the [N6 verification](N6-VERIFICATION.md).

@@ -37,3 +37,7 @@ Build the pinned ImGui core, SDL3 input and SDL_Renderer3 backends for x64 and s
 ### N5 functional architecture
 
 Pending explicit Windows verification. Build the shared C++20 planner, accepted UTF-16 section and field keys, facade painter and region inspector with the existing x64 preset. Check the 60 semantic/metric reference cases without a JavaScript runtime. Repeat a Unicode room and correction save/overwrite on NTFS. Exercise all four corner/edge resize handles at fractional DPI, Why field picking through depth projection, translucent glass, source-order parity and local GPU buffer reuse. The X11 gesture recorder and getrusage benchmark are Linux verification tools and are excluded from Windows runtime targets.
+
+### N6 local authoring
+
+Pending explicit x64 verification. Exercise private temporary history directory creation and cleanup, archive I/O failure, 140-step Undo/Redo and an NTFS save/reopen with Unicode field keys. Check narrow/fractional-DPI field controls, Ctrl+click grouping, both polyline directions and input focus after a seed dialog. Compare the constant 1 × 1 linear textures, single-mip upload and cached scene composition across supported SDL GPU drivers. Run the five recorded N6 document checks and the 27/60 acceptance gates. The Xwayland recorder and GNU-time memory measurements are Linux development tools.

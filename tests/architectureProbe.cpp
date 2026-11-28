@@ -53,6 +53,92 @@ auto instances(const ConstructionIslands& islands, const LevelDocument& doc) {
     }
     return scene;
 }
+// Offline sampled facade coverage at the same Full HD reference camera. This measures geometry,
+// including the entrance stencil. It deliberately makes no inference about fragment scheduling.
+void coverage(const std::filesystem::path& input, const std::filesystem::path& output) {
+    std::ifstream file(input);
+    const Json samples = Json::parse(file);
+    const auto catalog =
+        loadCatalog(std::filesystem::path(SDL_GetBasePath()) / "assets/materials/catalog.json");
+    constexpr Viewport view{1920, 1080, 1920, 1080};
+    constexpr int step = 8, columns = view.pixelWidth / step, rows = view.pixelHeight / step;
+    std::ofstream csv(output);
+    csv.exceptions(std::ios::failbit | std::ios::badbit);
+    csv << "case,sample_sites,covered_sites,shaded_triangle_hits,multiple_facades,glass_hits,wall_hits,"
+           "stencil_triangle_hits\n";
+    for (auto name : {"07-radionica-37", "rear", "connection"}) {
+        auto doc = LevelDocument::parse(samples.at(name).at("doc").dump());
+        ConstructionIslands islands;
+        islands.update(doc);
+        const auto camera = referenceCamera(doc, view);
+        std::vector<unsigned> owners(columns * rows);
+        unsigned shaded = 0, glass = 0, wall = 0, stencil = 0;
+        for (const auto& object : instances(islands, doc)) {
+            if (!object.facade) {
+                continue;
+            }
+            const auto mesh = prepareFacade(*object.facade, catalog);
+            std::vector<unsigned char> mask(owners.size()), covered(owners.size());
+            auto walk = [&](unsigned first, unsigned count, auto hit) {
+                for (unsigned i = first; i < first + count; i += 3) {
+                    auto vertex = [&](unsigned j) {
+                        const auto& v = mesh.vertices[i + j];
+                        return camera.project({mesh.origin.x + v.x, mesh.origin.y + v.y}, view);
+                    };
+                    auto a = vertex(0), b = vertex(1), c = vertex(2);
+                    auto edge = [](PixelPoint p, PixelPoint q, PixelPoint sample) {
+                        return (q.x - p.x) * (sample.y - p.y) - (q.y - p.y) * (sample.x - p.x);
+                    };
+                    const auto area = edge(a, b, c);
+                    if (area == 0) {
+                        continue;
+                    }
+                    if (area < 0) {
+                        std::swap(b, c);
+                    }
+                    auto inside = [&](auto p, auto q, auto sample) {
+                        const auto side = edge(p, q, sample);
+                        return side > 0 || (side == 0 && (p.y < q.y || (p.y == q.y && p.x > q.x)));
+                    };
+                    // Test one centre per 8 x 8 block; the half-open edge rule counts shared seams once.
+                    int left = std::max(0, int(std::floor(std::min({a.x, b.x, c.x}) / step)));
+                    int right = std::min(columns - 1, int(std::ceil(std::max({a.x, b.x, c.x}) / step)));
+                    int top = std::max(0, int(std::floor(std::min({a.y, b.y, c.y}) / step)));
+                    int bottom = std::min(rows - 1, int(std::ceil(std::max({a.y, b.y, c.y}) / step)));
+                    for (int y = top; y <= bottom; ++y) {
+                        for (int x = left; x <= right; ++x) {
+                            PixelPoint sample{x * step + 3.5, y * step + 3.5};
+                            if (inside(a, b, sample) && inside(b, c, sample) && inside(c, a, sample)) {
+                                hit(y * columns + x);
+                            }
+                        }
+                    }
+                }
+            };
+            walk(0, mesh.maskCount, [&](int index) {
+                mask[index] ^= 1;
+                ++stencil;
+            });
+            for (const auto& batch : mesh.batches) {
+                walk(batch.first, batch.count, [&](int index) {
+                    if (mask[index]) {
+                        covered[index] = 1;
+                        ++shaded;
+                        glass += batch.material == Material::Glass;
+                        wall += batch.material == Material::Wall;
+                    }
+                });
+            }
+            for (size_t i = 0; i < owners.size(); ++i) {
+                owners[i] += covered[i];
+            }
+        }
+        csv << name << ',' << owners.size() << ','
+            << std::count_if(owners.begin(), owners.end(), [](unsigned n) { return n > 0; }) << ',' << shaded
+            << ',' << std::count_if(owners.begin(), owners.end(), [](unsigned n) { return n > 1; }) << ','
+            << glass << ',' << wall << ',' << stencil << '\n';
+    }
+}
 void capture(SDL_Renderer* renderer, const std::filesystem::path& output) {
     foundry::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(SDL_RenderReadPixels(renderer, nullptr));
     checkSdl(bool(pixels), "Read verification target");
@@ -190,6 +276,10 @@ int main(int argc, char** argv) {
         return 2;
     }
     try {
+        if (std::string_view(argv[1]) == "coverage") {
+            coverage(argv[2], argv[3]);
+            return 0;
+        }
         checkSdl(SDL_Init(SDL_INIT_VIDEO), "Initialize video");
         run(argv[1], argv[2], argv[3], argc == 5 ? argv[4] : "");
         SDL_Quit();

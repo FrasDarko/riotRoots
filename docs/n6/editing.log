@@ -1,0 +1,218 @@
+workspace scene_repaint=1 scene_ms=0.7985 ui_ms=37.6040 revision=0 prompt=0 tool=0 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1082 ui_ms=0.2079 revision=0 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1937 ui_ms=1.6663 revision=0 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1386 ui_ms=0.2187 revision=0 prompt=0 tool=1 material_draws=0
+edit=draw generated=1 reused=0 document_ms=12.3183 dependency_ms=0.0810 generation_ms=0.0139 union_ms=0.0006 visualization_ms=16.6959 total_ms=16.6279 paint_ready=1
+material=draw mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=16.6959 builds=0 reuse=0 visible=0 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1278 ui_ms=13.3946 revision=1 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1247 ui_ms=0.2798 revision=1 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1155 ui_ms=1.1116 revision=1 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1509 ui_ms=0.3059 revision=1 prompt=0 tool=1 material_draws=0
+edit=draw generated=1 reused=1 document_ms=0.0086 dependency_ms=0.0117 generation_ms=0.0126 union_ms=0.0005 visualization_ms=1.3144 total_ms=1.2506 paint_ready=1
+material=draw mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=1.3144 builds=0 reuse=0 visible=0 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1185 ui_ms=0.8766 revision=2 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1085 ui_ms=0.2928 revision=2 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.9721 ui_ms=0.8234 revision=2 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1099 ui_ms=0.2863 revision=2 prompt=0 tool=1 material_draws=0
+edit=draw generated=1 reused=0 document_ms=0.0085 dependency_ms=0.0118 generation_ms=0.0169 union_ms=0.0006 visualization_ms=0.7739 total_ms=0.7094 paint_ready=1
+material=draw mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7739 builds=0 reuse=0 visible=0 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1054 ui_ms=0.3270 revision=3 prompt=0 tool=1 material_draws=0
+edit=anchor generated=1 reused=0 document_ms=0.0112 dependency_ms=0.0167 generation_ms=0.3359 union_ms=12.2289 visualization_ms=30.3779 total_ms=30.3160 paint_ready=0
+material=anchor mask_ms=0.0725 uv_ms=12.7278 decode_ms=0.0000 upload_ms=0.4456 submit_ms=1.3541 display_ms=30.3779 builds=1 reuse=0 visible=1 draws=2 texture_uploads=0
+edit=anchor generated=1 reused=0 document_ms=0.0133 dependency_ms=0.0211 generation_ms=0.3400 union_ms=7.3222 visualization_ms=13.1143 total_ms=13.0430 paint_ready=0
+material=anchor mask_ms=0.0465 uv_ms=0.5920 decode_ms=0.0000 upload_ms=3.5642 submit_ms=0.1825 display_ms=13.1143 builds=1 reuse=0 visible=1 draws=2 texture_uploads=0
+edit=anchor generated=1 reused=0 document_ms=0.0113 dependency_ms=0.0212 generation_ms=3.8683 union_ms=56.1545 visualization_ms=79.7179 total_ms=79.6385 paint_ready=0
+material=anchor mask_ms=0.2855 uv_ms=8.2699 decode_ms=0.0000 upload_ms=8.2712 submit_ms=0.4767 display_ms=79.7179 builds=1 reuse=0 visible=1 draws=2 texture_uploads=0
+full_edit=anchor total_ms=116.2759
+material=maps mask_ms=0.0000 uv_ms=0.0000 decode_ms=1617.4707 upload_ms=99.0190 submit_ms=0.6989 display_ms=1.5124 builds=0 reuse=1 visible=1 draws=53 texture_uploads=21
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=5.4911 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1477 ui_ms=0.2195 revision=6 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.6976 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1261 ui_ms=0.2088 revision=6 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=2.7348 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1266 ui_ms=0.2074 revision=6 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.6595 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1249 ui_ms=0.2007 revision=6 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.9071 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1198 ui_ms=0.1998 revision=6 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7381 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1341 ui_ms=0.2135 revision=6 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7724 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1417 ui_ms=0.2474 revision=6 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.6921 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1245 ui_ms=0.2126 revision=6 prompt=0 tool=4 material_draws=0
+edit=region generated=0 reused=1 document_ms=0.0137 dependency_ms=0.0214 generation_ms=0.0000 union_ms=0.0000 visualization_ms=37.5279 total_ms=36.2218 paint_ready=0
+material=region mask_ms=0.0896 uv_ms=1.4096 decode_ms=0.0000 upload_ms=0.9663 submit_ms=0.8458 display_ms=37.5279 builds=2 reuse=1 visible=3 draws=182 texture_uploads=0
+full_edit=region total_ms=369.6546
+material=maps mask_ms=0.0000 uv_ms=0.0000 decode_ms=296.3588 upload_ms=20.3469 submit_ms=3.1551 display_ms=5.5142 builds=0 reuse=3 visible=3 draws=182 texture_uploads=12
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=1.6634 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1411 ui_ms=0.2305 revision=7 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7429 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1493 ui_ms=0.2442 revision=7 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7133 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1333 ui_ms=0.2436 revision=7 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.6983 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1254 ui_ms=0.2236 revision=7 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7725 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1509 ui_ms=0.2336 revision=7 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7076 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1264 ui_ms=0.2346 revision=7 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.6771 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1287 ui_ms=0.2150 revision=7 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.6872 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1233 ui_ms=0.2110 revision=7 prompt=0 tool=4 material_draws=0
+edit=region generated=0 reused=1 document_ms=0.0112 dependency_ms=0.0217 generation_ms=0.0000 union_ms=0.0000 visualization_ms=45.3700 total_ms=44.4246 paint_ready=1
+material=region mask_ms=0.3678 uv_ms=4.3026 decode_ms=0.0000 upload_ms=13.3701 submit_ms=1.6023 display_ms=45.3700 builds=4 reuse=1 visible=5 draws=319 texture_uploads=0
+edit=region-properties generated=0 reused=1 document_ms=0.0059 dependency_ms=0.0209 generation_ms=0.0000 union_ms=0.0000 visualization_ms=12.9470 total_ms=12.7288 paint_ready=0
+material=region-properties mask_ms=0.0842 uv_ms=0.9289 decode_ms=0.0000 upload_ms=0.8553 submit_ms=0.9914 display_ms=12.9470 builds=2 reuse=3 visible=5 draws=235 texture_uploads=0
+full_edit=region-properties total_ms=143.4090
+material=maps mask_ms=0.0000 uv_ms=0.0000 decode_ms=98.5424 upload_ms=13.7974 submit_ms=0.6414 display_ms=4.3710 builds=0 reuse=5 visible=5 draws=235 texture_uploads=3
+workspace scene_repaint=1 scene_ms=0.1473 ui_ms=0.7710 revision=9 prompt=0 tool=4 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1256 ui_ms=0.2300 revision=9 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1612 ui_ms=2.4586 revision=9 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1223 ui_ms=0.2205 revision=9 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1305 ui_ms=0.4055 revision=9 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1495 ui_ms=0.2259 revision=9 prompt=0 tool=1 material_draws=0
+edit=draw generated=1 reused=1 document_ms=0.0100 dependency_ms=0.0220 generation_ms=0.0136 union_ms=0.0007 visualization_ms=0.7791 total_ms=0.7172 paint_ready=1
+material=draw mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7791 builds=0 reuse=0 visible=0 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1177 ui_ms=0.3449 revision=10 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1233 ui_ms=0.2746 revision=10 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1446 ui_ms=0.5477 revision=10 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1188 ui_ms=0.2839 revision=10 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=121.9724 ui_ms=1.1624 revision=10 prompt=0 tool=1 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1523 ui_ms=0.3809 revision=10 prompt=0 tool=1 material_draws=0
+edit=draw generated=1 reused=1 document_ms=0.0113 dependency_ms=0.0256 generation_ms=0.0151 union_ms=0.0006 visualization_ms=0.8357 total_ms=0.7740 paint_ready=1
+material=draw mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.8357 builds=0 reuse=0 visible=0 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1383 ui_ms=0.3652 revision=11 prompt=0 tool=1 material_draws=0
+edit=anchor generated=1 reused=1 document_ms=0.0124 dependency_ms=0.0270 generation_ms=0.0233 union_ms=0.0006 visualization_ms=1.1457 total_ms=1.0850 paint_ready=1
+material=anchor mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=1.1457 builds=0 reuse=0 visible=0 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.4566 ui_ms=0.3598 revision=12 prompt=0 tool=2 material_draws=0
+edit=anchor generated=1 reused=1 document_ms=0.0129 dependency_ms=0.0283 generation_ms=0.0267 union_ms=0.0007 visualization_ms=0.9616 total_ms=0.9002 paint_ready=1
+material=anchor mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.9616 builds=0 reuse=0 visible=0 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.2875 ui_ms=0.3510 revision=13 prompt=0 tool=2 material_draws=0
+edit=anchor generated=1 reused=1 document_ms=0.0123 dependency_ms=0.0316 generation_ms=0.6513 union_ms=10.1346 visualization_ms=14.7997 total_ms=14.7390 paint_ready=1
+material=anchor mask_ms=0.1406 uv_ms=1.4397 decode_ms=0.0000 upload_ms=0.9365 submit_ms=0.2937 display_ms=14.7997 builds=1 reuse=0 visible=1 draws=35 texture_uploads=0
+edit=anchor generated=1 reused=1 document_ms=0.0123 dependency_ms=0.0331 generation_ms=1.8093 union_ms=20.1711 visualization_ms=30.5859 total_ms=30.5280 paint_ready=1
+material=anchor mask_ms=0.2937 uv_ms=4.7531 decode_ms=0.0000 upload_ms=1.6440 submit_ms=0.2175 display_ms=30.5859 builds=1 reuse=0 visible=1 draws=61 texture_uploads=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7440 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1860 ui_ms=0.2133 revision=15 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.6722 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1556 ui_ms=0.2081 revision=15 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.8820 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1728 ui_ms=0.3727 revision=15 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=1.0580 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1655 ui_ms=0.2145 revision=15 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.8116 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1650 ui_ms=0.2439 revision=15 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7031 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1522 ui_ms=0.2519 revision=15 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.6564 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1535 ui_ms=0.2059 revision=15 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=1.4741 builds=0 reuse=0 visible=1 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.9682 ui_ms=0.2019 revision=15 prompt=0 tool=4 material_draws=0
+edit=region generated=0 reused=2 document_ms=0.0141 dependency_ms=0.0377 generation_ms=0.0000 union_ms=0.0000 visualization_ms=38.8047 total_ms=38.4943 paint_ready=1
+material=region mask_ms=0.4611 uv_ms=4.4697 decode_ms=0.0000 upload_ms=2.0233 submit_ms=1.0538 display_ms=38.8047 builds=2 reuse=1 visible=3 draws=277 texture_uploads=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.8651 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.2010 ui_ms=0.2773 revision=16 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=1.3525 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.6464 ui_ms=0.3749 revision=16 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.6765 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1502 ui_ms=0.2239 revision=16 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.9172 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1582 ui_ms=0.2455 revision=16 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.6753 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1543 ui_ms=0.2174 revision=16 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7660 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1703 ui_ms=0.2493 revision=16 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.6882 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1525 ui_ms=0.2109 revision=16 prompt=0 tool=4 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.8265 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1714 ui_ms=0.2272 revision=16 prompt=0 tool=4 material_draws=0
+edit=region generated=0 reused=2 document_ms=0.0126 dependency_ms=0.0241 generation_ms=0.0000 union_ms=0.0000 visualization_ms=1.8445 total_ms=1.2513 paint_ready=1
+material=region mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.6625 display_ms=1.8445 builds=0 reuse=3 visible=3 draws=277 texture_uploads=0
+edit=region-properties generated=0 reused=2 document_ms=0.0069 dependency_ms=0.0337 generation_ms=0.0000 union_ms=0.0000 visualization_ms=4.6036 total_ms=4.2489 paint_ready=1
+material=region-properties mask_ms=0.0000 uv_ms=1.1020 decode_ms=0.0000 upload_ms=0.4576 submit_ms=1.1127 display_ms=4.6036 builds=1 reuse=2 visible=3 draws=323 texture_uploads=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7083 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1480 ui_ms=0.2558 revision=18 prompt=0 tool=0 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1540 ui_ms=0.4447 revision=18 prompt=0 tool=0 material_draws=0
+edit=owner-properties generated=1 reused=1 document_ms=0.0092 dependency_ms=0.0331 generation_ms=1.8281 union_ms=19.6745 visualization_ms=30.2425 total_ms=29.9507 paint_ready=1
+material=owner-properties mask_ms=0.3100 uv_ms=3.9800 decode_ms=0.0000 upload_ms=1.6060 submit_ms=0.6781 display_ms=30.2425 builds=1 reuse=2 visible=3 draws=323 texture_uploads=0
+edit=owner-properties generated=1 reused=1 document_ms=0.0078 dependency_ms=0.0334 generation_ms=1.8517 union_ms=20.1279 visualization_ms=31.0755 total_ms=30.7560 paint_ready=1
+material=owner-properties mask_ms=0.2916 uv_ms=3.5994 decode_ms=0.0000 upload_ms=1.9521 submit_ms=0.8743 display_ms=31.0755 builds=1 reuse=2 visible=3 draws=323 texture_uploads=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7088 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1478 ui_ms=0.2449 revision=20 prompt=0 tool=0 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1795 ui_ms=1.1294 revision=20 prompt=0 tool=0 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1518 ui_ms=0.5570 revision=20 prompt=0 tool=0 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=3.9394 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1724 ui_ms=0.2267 revision=20 prompt=0 tool=0 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=1.9345 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1658 ui_ms=0.2281 revision=20 prompt=0 tool=0 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7398 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1649 ui_ms=0.2066 revision=20 prompt=0 tool=0 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.6913 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1508 ui_ms=0.2347 revision=20 prompt=0 tool=0 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.8417 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.2368 ui_ms=0.2809 revision=20 prompt=0 tool=0 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.4872 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1153 ui_ms=0.1529 revision=20 prompt=0 tool=0 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7093 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1507 ui_ms=0.1999 revision=20 prompt=0 tool=0 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.7262 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1603 ui_ms=0.2129 revision=20 prompt=0 tool=0 material_draws=0
+edit=reshape generated=1 reused=1 document_ms=0.0105 dependency_ms=0.0399 generation_ms=2.0247 union_ms=25.9922 visualization_ms=71.9771 total_ms=71.7336 paint_ready=1
+material=reshape mask_ms=0.7987 uv_ms=8.5756 decode_ms=0.0000 upload_ms=3.7553 submit_ms=1.1761 display_ms=71.9771 builds=3 reuse=0 visible=3 draws=323 texture_uploads=0
+edit=undo generated=1 reused=1 document_ms=0.0018 dependency_ms=0.0391 generation_ms=1.8516 union_ms=21.5773 visualization_ms=65.9011 total_ms=65.8376 paint_ready=1
+material=undo mask_ms=0.8810 uv_ms=8.5212 decode_ms=0.0000 upload_ms=3.7977 submit_ms=1.3586 display_ms=65.9011 builds=3 reuse=0 visible=3 draws=323 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1437 ui_ms=0.1949 revision=20 prompt=0 tool=0 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=0.8044 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1659 ui_ms=0.2805 revision=20 prompt=0 tool=0 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1447 ui_ms=1.0310 revision=20 prompt=0 tool=0 material_draws=0
+edit=owner-properties generated=1 reused=1 document_ms=0.0115 dependency_ms=0.0561 generation_ms=5.3010 union_ms=34.9747 visualization_ms=95.4577 total_ms=93.9489 paint_ready=1
+material=owner-properties mask_ms=0.8566 uv_ms=8.8447 decode_ms=0.0000 upload_ms=4.3017 submit_ms=1.2660 display_ms=95.4577 builds=3 reuse=0 visible=3 draws=327 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.4913 ui_ms=0.2823 revision=22 prompt=0 tool=0 material_draws=0
+material=drag mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.0000 display_ms=2.1935 builds=0 reuse=0 visible=3 draws=0 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.4049 ui_ms=0.8913 revision=22 prompt=0 tool=0 material_draws=0
+workspace scene_repaint=1 scene_ms=0.4381 ui_ms=0.4694 revision=22 prompt=0 tool=0 material_draws=0
+workspace scene_repaint=1 scene_ms=0.3901 ui_ms=0.6633 revision=22 prompt=0 tool=0 material_draws=0
+edit=field-correction generated=0 reused=2 document_ms=0.0085 dependency_ms=0.0516 generation_ms=0.0000 union_ms=0.0000 visualization_ms=36.3688 total_ms=35.5688 paint_ready=1
+material=field-correction mask_ms=0.0000 uv_ms=1.0896 decode_ms=0.0000 upload_ms=0.5154 submit_ms=0.7825 display_ms=36.3688 builds=1 reuse=2 visible=3 draws=327 texture_uploads=0
+edit=field-correction generated=0 reused=2 document_ms=0.0085 dependency_ms=0.0416 generation_ms=0.0000 union_ms=0.0000 visualization_ms=3.5154 total_ms=2.7156 paint_ready=1
+material=field-correction mask_ms=0.0000 uv_ms=0.6468 decode_ms=0.0000 upload_ms=0.3447 submit_ms=0.4600 display_ms=3.5154 builds=1 reuse=2 visible=3 draws=327 texture_uploads=0
+edit=field-correction generated=0 reused=2 document_ms=0.0094 dependency_ms=0.0394 generation_ms=0.0000 union_ms=0.0000 visualization_ms=3.1973 total_ms=2.9213 paint_ready=1
+material=field-correction mask_ms=0.0000 uv_ms=0.6241 decode_ms=0.0000 upload_ms=0.3611 submit_ms=0.4272 display_ms=3.1973 builds=1 reuse=2 visible=3 draws=327 texture_uploads=0
+edit=seed generated=2 reused=0 document_ms=0.0065 dependency_ms=0.0350 generation_ms=2.1414 union_ms=21.9291 visualization_ms=59.3340 total_ms=59.2224 paint_ready=1
+material=seed mask_ms=0.6112 uv_ms=5.7215 decode_ms=0.0000 upload_ms=2.8417 submit_ms=0.4268 display_ms=59.3340 builds=3 reuse=0 visible=3 draws=319 texture_uploads=0
+edit=seed generated=2 reused=0 document_ms=0.0082 dependency_ms=0.0494 generation_ms=3.7494 union_ms=34.0375 visualization_ms=73.8468 total_ms=73.6801 paint_ready=1
+material=seed mask_ms=0.6479 uv_ms=6.3823 decode_ms=0.0000 upload_ms=2.7908 submit_ms=0.3938 display_ms=73.8468 builds=3 reuse=0 visible=3 draws=319 texture_uploads=0
+edit=undo generated=2 reused=0 document_ms=0.0014 dependency_ms=0.0514 generation_ms=3.6526 union_ms=32.8843 visualization_ms=84.9178 total_ms=84.8528 paint_ready=1
+material=undo mask_ms=0.6147 uv_ms=6.2114 decode_ms=0.0000 upload_ms=2.6911 submit_ms=0.4603 display_ms=84.9178 builds=3 reuse=0 visible=3 draws=319 texture_uploads=0
+edit=field-correction generated=0 reused=2 document_ms=0.0088 dependency_ms=0.0431 generation_ms=0.0000 union_ms=0.0000 visualization_ms=3.6973 total_ms=3.3980 paint_ready=1
+material=field-correction mask_ms=0.0000 uv_ms=0.7003 decode_ms=0.0000 upload_ms=0.3735 submit_ms=0.6193 display_ms=3.6973 builds=1 reuse=2 visible=3 draws=263 texture_uploads=0
+edit=field-correction generated=0 reused=2 document_ms=0.0097 dependency_ms=0.0413 generation_ms=0.0000 union_ms=0.0000 visualization_ms=4.4356 total_ms=4.1625 paint_ready=1
+material=field-correction mask_ms=0.0000 uv_ms=1.0859 decode_ms=0.0000 upload_ms=0.4836 submit_ms=0.7079 display_ms=4.4356 builds=1 reuse=2 visible=3 draws=319 texture_uploads=0
+edit=undo generated=0 reused=2 document_ms=0.0013 dependency_ms=0.0449 generation_ms=0.0000 union_ms=0.0000 visualization_ms=3.7855 total_ms=3.7218 paint_ready=1
+material=undo mask_ms=0.0000 uv_ms=0.7484 decode_ms=0.0000 upload_ms=0.6524 submit_ms=0.6253 display_ms=3.7855 builds=1 reuse=2 visible=3 draws=263 texture_uploads=0
+edit=redo generated=0 reused=2 document_ms=0.0013 dependency_ms=0.0376 generation_ms=0.0000 union_ms=0.0000 visualization_ms=2.8738 total_ms=2.8149 paint_ready=1
+material=redo mask_ms=0.0000 uv_ms=0.6554 decode_ms=0.0000 upload_ms=0.3904 submit_ms=0.4767 display_ms=2.8738 builds=1 reuse=2 visible=3 draws=319 texture_uploads=0
+edit=field-correction generated=0 reused=2 document_ms=0.0081 dependency_ms=0.0304 generation_ms=0.0000 union_ms=0.0000 visualization_ms=3.6261 total_ms=3.3727 paint_ready=1
+material=field-correction mask_ms=0.0000 uv_ms=0.9854 decode_ms=0.0000 upload_ms=0.5577 submit_ms=0.4074 display_ms=3.6261 builds=1 reuse=2 visible=3 draws=319 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.5972 ui_ms=0.4160 revision=30 prompt=0 tool=0 material_draws=0
+edit=region-properties generated=0 reused=2 document_ms=0.0065 dependency_ms=0.0302 generation_ms=0.0000 union_ms=0.0000 visualization_ms=19.7534 total_ms=19.4846 paint_ready=1
+material=region-properties mask_ms=0.2794 uv_ms=2.2632 decode_ms=0.0000 upload_ms=1.2565 submit_ms=0.2739 display_ms=19.7534 builds=2 reuse=1 visible=3 draws=132 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.3455 ui_ms=1.1614 revision=31 prompt=0 tool=0 material_draws=0
+workspace scene_repaint=1 scene_ms=0.3716 ui_ms=0.4070 revision=31 prompt=0 tool=0 material_draws=0
+edit=undo generated=0 reused=2 document_ms=0.0019 dependency_ms=0.0567 generation_ms=0.0000 union_ms=0.0000 visualization_ms=36.5039 total_ms=36.4234 paint_ready=1
+material=undo mask_ms=0.3724 uv_ms=4.4779 decode_ms=0.0000 upload_ms=2.0770 submit_ms=0.7188 display_ms=36.5039 builds=2 reuse=1 visible=3 draws=319 texture_uploads=0
+edit=delete generated=0 reused=2 document_ms=0.0081 dependency_ms=0.0296 generation_ms=0.0000 union_ms=0.0000 visualization_ms=0.9921 total_ms=0.9472 paint_ready=1
+material=delete mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.2210 display_ms=0.9921 builds=0 reuse=1 visible=1 draws=59 texture_uploads=0
+edit=undo generated=0 reused=2 document_ms=0.0015 dependency_ms=0.0439 generation_ms=0.0000 union_ms=0.0000 visualization_ms=31.1158 total_ms=31.0622 paint_ready=1
+material=undo mask_ms=0.3764 uv_ms=4.2802 decode_ms=0.0000 upload_ms=1.9688 submit_ms=0.7432 display_ms=31.1158 builds=2 reuse=1 visible=3 draws=319 texture_uploads=0
+edit=redo generated=0 reused=2 document_ms=0.0014 dependency_ms=0.0473 generation_ms=0.0000 union_ms=0.0000 visualization_ms=1.1802 total_ms=1.1109 paint_ready=1
+material=redo mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 submit_ms=0.3102 display_ms=1.1802 builds=0 reuse=1 visible=1 draws=59 texture_uploads=0
+edit=undo generated=0 reused=2 document_ms=0.0017 dependency_ms=0.0432 generation_ms=0.0000 union_ms=0.0000 visualization_ms=24.1357 total_ms=24.0534 paint_ready=1
+material=undo mask_ms=0.3859 uv_ms=3.5539 decode_ms=0.0000 upload_ms=1.8678 submit_ms=0.7301 display_ms=24.1357 builds=2 reuse=1 visible=3 draws=319 texture_uploads=0
+workspace scene_repaint=1 scene_ms=0.1575 ui_ms=0.2466 revision=30 prompt=0 tool=0 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1486 ui_ms=0.2335 revision=30 prompt=0 tool=0 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1480 ui_ms=0.2321 revision=30 prompt=0 tool=0 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1699 ui_ms=0.2303 revision=30 prompt=0 tool=0 material_draws=0
+workspace scene_repaint=1 scene_ms=0.1190 ui_ms=0.2304 revision=30 prompt=0 tool=0 material_draws=0

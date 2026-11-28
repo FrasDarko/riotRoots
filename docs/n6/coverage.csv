@@ -1,0 +1,4 @@
+case,sample_sites,covered_sites,shaded_triangle_hits,multiple_facades,glass_hits,wall_hits,stencil_triangle_hits
+07-radionica-37,32400,9881,11885,0,4579,3528,13904
+rear,32400,10156,18076,6030,7585,5519,27900
+connection,32400,3858,4244,0,630,2331,6430

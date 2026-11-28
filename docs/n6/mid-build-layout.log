@@ -1,0 +1,8 @@
+Ninja 1.10.1
+Compiled layout before mid-build edit: 712
+Tracked header: True
+Next incremental invocation: ninja: no work to do.
+Layout after incremental invocation: 712
+Stable edit rebuild: [1/2] Building CXX object CMakeFiles/layout.dir/layout.cpp.o
+[2/2] Linking CXX executable layout
+Layout after stable edit: 736

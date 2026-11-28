@@ -1,0 +1,1225 @@
+version,case,population,metric,count,median,p95,p99,maximum
+before,07-radionica-37-0,cold,attachment_ms,1,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,cold,boundary_ms,1,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,cold,decode_ms,1,308.519,308.519,308.519,308.519
+before,07-radionica-37-0,cold,draw_ms,1,371.703,371.703,371.703,371.703
+before,07-radionica-37-0,cold,draws,1,65.0,65.0,65.0,65.0
+before,07-radionica-37-0,cold,encode_ms,1,2.08662,2.08662,2.08662,2.08662
+before,07-radionica-37-0,cold,fence_wait_ms,1,6.39822,6.39822,6.39822,6.39822
+before,07-radionica-37-0,cold,full_ms,1,393.629,393.629,393.629,393.629
+before,07-radionica-37-0,cold,index_bytes,1,49152.0,49152.0,49152.0,49152.0
+before,07-radionica-37-0,cold,infill_ms,1,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,cold,layout_ms,1,2.01403,2.01403,2.01403,2.01403
+before,07-radionica-37-0,cold,mask_ms,1,0.46593,0.46593,0.46593,0.46593
+before,07-radionica-37-0,cold,mesh_build,1,1.0,1.0,1.0,1.0
+before,07-radionica-37-0,cold,mesh_bytes,1,1944000.0,1944000.0,1944000.0,1944000.0
+before,07-radionica-37-0,cold,organization_ms,1,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,cold,present_ms,1,2.23913,2.23913,2.23913,2.23913
+before,07-radionica-37-0,cold,primary,1,1.0,1.0,1.0,1.0
+before,07-radionica-37-0,cold,reuse,1,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,cold,roof_build,1,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,cold,roof_ms,1,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,cold,roof_reuse,1,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,cold,rss_kib,1,107616.0,107616.0,107616.0,107616.0
+before,07-radionica-37-0,cold,sites,1,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,cold,spatial_ms,1,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,cold,submit_ms,1,0.331561,0.331561,0.331561,0.331561
+before,07-radionica-37-0,cold,target_bytes,1,16588800.0,16588800.0,16588800.0,16588800.0
+before,07-radionica-37-0,cold,texture_bytes,1,38960112.0,38960112.0,38960112.0,38960112.0
+before,07-radionica-37-0,cold,update_ms,1,19.5317,19.5317,19.5317,19.5317
+before,07-radionica-37-0,cold,upload_ms,1,43.9141,43.9141,43.9141,43.9141
+before,07-radionica-37-0,cold,uv_ms,1,4.45,4.45,4.45,4.45
+before,07-radionica-37-0,cold,vertices,1,48600.0,48600.0,48600.0,48600.0
+before,07-radionica-37-0,warm,attachment_ms,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,boundary_ms,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,decode_ms,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,draw_ms,120,7.352975,9.93783,10.261,10.4595
+before,07-radionica-37-0,warm,draws,120,65.0,65.0,65.0,65.0
+before,07-radionica-37-0,warm,encode_ms,120,0.409808,0.92344,1.48196,2.81254
+before,07-radionica-37-0,warm,fence_wait_ms,120,6.42548,9.34174,9.74412,9.75128
+before,07-radionica-37-0,warm,full_ms,120,8.737655,11.3174,12.3542,12.5779
+before,07-radionica-37-0,warm,index_bytes,120,49152.0,49152.0,49152.0,49152.0
+before,07-radionica-37-0,warm,infill_ms,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,layout_ms,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,mask_ms,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,mesh_build,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,mesh_bytes,120,1944000.0,1944000.0,1944000.0,1944000.0
+before,07-radionica-37-0,warm,organization_ms,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,present_ms,120,1.06596,2.0591,3.2907,5.07816
+before,07-radionica-37-0,warm,primary,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,reuse,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,roof_build,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,roof_ms,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,roof_reuse,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,rss_kib,120,107616.0,107616.0,107616.0,107616.0
+before,07-radionica-37-0,warm,sites,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,spatial_ms,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,submit_ms,120,0.2329785,0.633638,1.72062,2.71019
+before,07-radionica-37-0,warm,target_bytes,120,16588800.0,16588800.0,16588800.0,16588800.0
+before,07-radionica-37-0,warm,texture_bytes,120,38960112.0,38960112.0,38960112.0,38960112.0
+before,07-radionica-37-0,warm,update_ms,120,0.0,0.132366,0.210722,0.228466
+before,07-radionica-37-0,warm,upload_ms,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,uv_ms,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,warm,vertices,120,48600.0,48600.0,48600.0,48600.0
+before,07-radionica-37-0,local edit,attachment_ms,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,boundary_ms,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,decode_ms,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,draw_ms,20,7.402010000000001,9.88695,9.99011,9.99011
+before,07-radionica-37-0,local edit,draws,20,65.0,65.0,65.0,65.0
+before,07-radionica-37-0,local edit,encode_ms,20,0.46067899999999995,1.08959,2.81254,2.81254
+before,07-radionica-37-0,local edit,fence_wait_ms,20,6.12363,9.37779,9.43999,9.43999
+before,07-radionica-37-0,local edit,full_ms,20,8.730655,10.9227,11.2074,11.2074
+before,07-radionica-37-0,local edit,index_bytes,20,49152.0,49152.0,49152.0,49152.0
+before,07-radionica-37-0,local edit,infill_ms,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,layout_ms,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,mask_ms,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,mesh_build,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,mesh_bytes,20,1944000.0,1944000.0,1944000.0,1944000.0
+before,07-radionica-37-0,local edit,organization_ms,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,present_ms,20,1.101945,1.55135,2.80163,2.80163
+before,07-radionica-37-0,local edit,primary,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,reuse,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,roof_build,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,roof_ms,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,roof_reuse,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,rss_kib,20,107616.0,107616.0,107616.0,107616.0
+before,07-radionica-37-0,local edit,sites,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,spatial_ms,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,submit_ms,20,0.2149655,0.545053,0.568024,0.568024
+before,07-radionica-37-0,local edit,target_bytes,20,16588800.0,16588800.0,16588800.0,16588800.0
+before,07-radionica-37-0,local edit,texture_bytes,20,38960112.0,38960112.0,38960112.0,38960112.0
+before,07-radionica-37-0,local edit,update_ms,20,0.1139505,0.210722,0.228466,0.228466
+before,07-radionica-37-0,local edit,upload_ms,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,uv_ms,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-0,local edit,vertices,20,48600.0,48600.0,48600.0,48600.0
+before,07-radionica-37-1,cold,attachment_ms,1,0.052897,0.052897,0.052897,0.052897
+before,07-radionica-37-1,cold,boundary_ms,1,0.003817,0.003817,0.003817,0.003817
+before,07-radionica-37-1,cold,decode_ms,1,148.052,148.052,148.052,148.052
+before,07-radionica-37-1,cold,draw_ms,1,251.022,251.022,251.022,251.022
+before,07-radionica-37-1,cold,draws,1,364.0,364.0,364.0,364.0
+before,07-radionica-37-1,cold,encode_ms,1,1.00945,1.00945,1.00945,1.00945
+before,07-radionica-37-1,cold,fence_wait_ms,1,13.0943,13.0943,13.0943,13.0943
+before,07-radionica-37-1,cold,full_ms,1,306.503,306.503,306.503,306.503
+before,07-radionica-37-1,cold,index_bytes,1,98304.0,98304.0,98304.0,98304.0
+before,07-radionica-37-1,cold,infill_ms,1,0.072254,0.072254,0.072254,0.072254
+before,07-radionica-37-1,cold,layout_ms,1,3.34823,3.34823,3.34823,3.34823
+before,07-radionica-37-1,cold,mask_ms,1,1.14631,1.14631,1.14631,1.14631
+before,07-radionica-37-1,cold,mesh_build,1,3.0,3.0,3.0,3.0
+before,07-radionica-37-1,cold,mesh_bytes,1,4532160.0,4532160.0,4532160.0,4532160.0
+before,07-radionica-37-1,cold,organization_ms,1,0.003824,0.003824,0.003824,0.003824
+before,07-radionica-37-1,cold,present_ms,1,1.41681,1.41681,1.41681,1.41681
+before,07-radionica-37-1,cold,primary,1,1.0,1.0,1.0,1.0
+before,07-radionica-37-1,cold,reuse,1,0.0,0.0,0.0,0.0
+before,07-radionica-37-1,cold,roof_build,1,2.0,2.0,2.0,2.0
+before,07-radionica-37-1,cold,roof_ms,1,31.0485,31.0485,31.0485,31.0485
+before,07-radionica-37-1,cold,roof_reuse,1,0.0,0.0,0.0,0.0
+before,07-radionica-37-1,cold,rss_kib,1,107616.0,107616.0,107616.0,107616.0
+before,07-radionica-37-1,cold,sites,1,1.0,1.0,1.0,1.0
+before,07-radionica-37-1,cold,spatial_ms,1,0.008396,0.008396,0.008396,0.008396
+before,07-radionica-37-1,cold,submit_ms,1,0.260216,0.260216,0.260216,0.260216
+before,07-radionica-37-1,cold,target_bytes,1,16588800.0,16588800.0,16588800.0,16588800.0
+before,07-radionica-37-1,cold,texture_bytes,1,75900120.0,75900120.0,75900120.0,75900120.0
+before,07-radionica-37-1,cold,update_ms,1,54.0045,54.0045,54.0045,54.0045
+before,07-radionica-37-1,cold,upload_ms,1,73.8408,73.8408,73.8408,73.8408
+before,07-radionica-37-1,cold,uv_ms,1,10.128,10.128,10.128,10.128
+before,07-radionica-37-1,cold,vertices,1,113304.0,113304.0,113304.0,113304.0
+before,07-radionica-37-1,warm,attachment_ms,120,0.0,0.174071,0.21016,0.252504
+before,07-radionica-37-1,warm,boundary_ms,120,0.0,0.011662,0.015355,0.017621
+before,07-radionica-37-1,warm,decode_ms,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-1,warm,draw_ms,120,13.4094,18.6577,19.3594,20.4009
+before,07-radionica-37-1,warm,draws,120,343.5,364.0,364.0,364.0
+before,07-radionica-37-1,warm,encode_ms,120,1.7279849999999999,2.68183,3.18752,4.612
+before,07-radionica-37-1,warm,fence_wait_ms,120,10.195799999999998,12.7742,13.1343,13.4696
+before,07-radionica-37-1,warm,full_ms,120,14.9302,20.7058,21.5818,22.1307
+before,07-radionica-37-1,warm,index_bytes,120,98304.0,98304.0,98304.0,98304.0
+before,07-radionica-37-1,warm,infill_ms,120,0.0,0.203379,0.281297,0.312138
+before,07-radionica-37-1,warm,layout_ms,120,0.0,2.05868,2.68607,3.01568
+before,07-radionica-37-1,warm,mask_ms,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-1,warm,mesh_build,120,0.0,1.0,1.0,1.0
+before,07-radionica-37-1,warm,mesh_bytes,120,4470720.0,4532160.0,4532160.0,4532160.0
+before,07-radionica-37-1,warm,organization_ms,120,0.0,0.013662,0.016689,0.018107
+before,07-radionica-37-1,warm,present_ms,120,1.0598450000000001,1.54497,1.83819,1.91344
+before,07-radionica-37-1,warm,primary,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-1,warm,reuse,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-1,warm,roof_build,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-1,warm,roof_ms,120,0.0,0.0,0.0,0.0
+before,07-radionica-37-1,warm,roof_reuse,120,0.0,2.0,2.0,2.0
+before,07-radionica-37-1,warm,rss_kib,120,107616.0,107616.0,107616.0,107616.0
+before,07-radionica-37-1,warm,sites,120,0.0,1.0,1.0,1.0
+before,07-radionica-37-1,warm,spatial_ms,120,0.0,0.033197,0.035783,0.035889
+before,07-radionica-37-1,warm,submit_ms,120,0.3049595,0.545495,0.65359,2.9584
+before,07-radionica-37-1,warm,target_bytes,120,16588800.0,16588800.0,16588800.0,16588800.0
+before,07-radionica-37-1,warm,texture_bytes,120,75900120.0,75900120.0,75900120.0,75900120.0
+before,07-radionica-37-1,warm,update_ms,120,0.0,0.765253,0.8744,0.906404
+before,07-radionica-37-1,warm,upload_ms,120,0.0,1.84229,2.30583,2.36535
+before,07-radionica-37-1,warm,uv_ms,120,0.0,3.7652,4.56354,5.14763
+before,07-radionica-37-1,warm,vertices,120,111768.0,113304.0,113304.0,113304.0
+before,07-radionica-37-1,local edit,attachment_ms,20,0.15503699999999998,0.21016,0.252504,0.252504
+before,07-radionica-37-1,local edit,boundary_ms,20,0.010839999999999999,0.015355,0.017621,0.017621
+before,07-radionica-37-1,local edit,decode_ms,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-1,local edit,draw_ms,20,16.6789,19.3594,20.4009,20.4009
+before,07-radionica-37-1,local edit,draws,20,343.5,364.0,364.0,364.0
+before,07-radionica-37-1,local edit,encode_ms,20,1.4165100000000002,2.13806,2.30092,2.30092
+before,07-radionica-37-1,local edit,fence_wait_ms,20,8.542945,10.1586,10.2913,10.2913
+before,07-radionica-37-1,local edit,full_ms,20,18.5626,21.5818,22.1307,22.1307
+before,07-radionica-37-1,local edit,index_bytes,20,98304.0,98304.0,98304.0,98304.0
+before,07-radionica-37-1,local edit,infill_ms,20,0.19432850000000002,0.281297,0.312138,0.312138
+before,07-radionica-37-1,local edit,layout_ms,20,1.92455,2.68607,3.01568,3.01568
+before,07-radionica-37-1,local edit,mask_ms,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-1,local edit,mesh_build,20,1.0,1.0,1.0,1.0
+before,07-radionica-37-1,local edit,mesh_bytes,20,4470720.0,4532160.0,4532160.0,4532160.0
+before,07-radionica-37-1,local edit,organization_ms,20,0.0127175,0.016689,0.018107,0.018107
+before,07-radionica-37-1,local edit,present_ms,20,1.11483,1.54497,1.6347,1.6347
+before,07-radionica-37-1,local edit,primary,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-1,local edit,reuse,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-1,local edit,roof_build,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-1,local edit,roof_ms,20,0.0,0.0,0.0,0.0
+before,07-radionica-37-1,local edit,roof_reuse,20,2.0,2.0,2.0,2.0
+before,07-radionica-37-1,local edit,rss_kib,20,107616.0,107616.0,107616.0,107616.0
+before,07-radionica-37-1,local edit,sites,20,1.0,1.0,1.0,1.0
+before,07-radionica-37-1,local edit,spatial_ms,20,0.0316035,0.035783,0.035889,0.035889
+before,07-radionica-37-1,local edit,submit_ms,20,0.170221,0.423609,0.618138,0.618138
+before,07-radionica-37-1,local edit,target_bytes,20,16588800.0,16588800.0,16588800.0,16588800.0
+before,07-radionica-37-1,local edit,texture_bytes,20,75900120.0,75900120.0,75900120.0,75900120.0
+before,07-radionica-37-1,local edit,update_ms,20,0.712115,0.8744,0.906404,0.906404
+before,07-radionica-37-1,local edit,upload_ms,20,1.645435,2.30583,2.36535,2.36535
+before,07-radionica-37-1,local edit,uv_ms,20,3.209645,4.56354,5.14763,5.14763
+before,07-radionica-37-1,local edit,vertices,20,111768.0,113304.0,113304.0,113304.0
+before,independent-0,cold,attachment_ms,1,0.0,0.0,0.0,0.0
+before,independent-0,cold,boundary_ms,1,0.0,0.0,0.0,0.0
+before,independent-0,cold,decode_ms,1,0.0,0.0,0.0,0.0
+before,independent-0,cold,draw_ms,1,11.9347,11.9347,11.9347,11.9347
+before,independent-0,cold,draws,1,45.0,45.0,45.0,45.0
+before,independent-0,cold,encode_ms,1,0.172454,0.172454,0.172454,0.172454
+before,independent-0,cold,fence_wait_ms,1,4.63586,4.63586,4.63586,4.63586
+before,independent-0,cold,full_ms,1,42.8021,42.8021,42.8021,42.8021
+before,independent-0,cold,index_bytes,1,24576.0,24576.0,24576.0,24576.0
+before,independent-0,cold,infill_ms,1,0.0,0.0,0.0,0.0
+before,independent-0,cold,layout_ms,1,0.791515,0.791515,0.791515,0.791515
+before,independent-0,cold,mask_ms,1,0.328494,0.328494,0.328494,0.328494
+before,independent-0,cold,mesh_build,1,1.0,1.0,1.0,1.0
+before,independent-0,cold,mesh_bytes,1,1328880.0,1328880.0,1328880.0,1328880.0
+before,independent-0,cold,organization_ms,1,0.0,0.0,0.0,0.0
+before,independent-0,cold,present_ms,1,0.507662,0.507662,0.507662,0.507662
+before,independent-0,cold,primary,1,1.0,1.0,1.0,1.0
+before,independent-0,cold,reuse,1,0.0,0.0,0.0,0.0
+before,independent-0,cold,roof_build,1,0.0,0.0,0.0,0.0
+before,independent-0,cold,roof_ms,1,0.0,0.0,0.0,0.0
+before,independent-0,cold,roof_reuse,1,0.0,0.0,0.0,0.0
+before,independent-0,cold,rss_kib,1,107616.0,107616.0,107616.0,107616.0
+before,independent-0,cold,sites,1,0.0,0.0,0.0,0.0
+before,independent-0,cold,spatial_ms,1,0.0,0.0,0.0,0.0
+before,independent-0,cold,submit_ms,1,0.100726,0.100726,0.100726,0.100726
+before,independent-0,cold,target_bytes,1,16588800.0,16588800.0,16588800.0,16588800.0
+before,independent-0,cold,texture_bytes,1,75900120.0,75900120.0,75900120.0,75900120.0
+before,independent-0,cold,update_ms,1,30.2356,30.2356,30.2356,30.2356
+before,independent-0,cold,upload_ms,1,1.72746,1.72746,1.72746,1.72746
+before,independent-0,cold,uv_ms,1,4.0464,4.0464,4.0464,4.0464
+before,independent-0,cold,vertices,1,33222.0,33222.0,33222.0,33222.0
+before,independent-0,warm,attachment_ms,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,boundary_ms,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,decode_ms,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,draw_ms,120,5.602205,8.29917,8.46767,8.64629
+before,independent-0,warm,draws,120,45.0,45.0,45.0,45.0
+before,independent-0,warm,encode_ms,120,0.43305499999999997,0.745428,1.05257,1.1026
+before,independent-0,warm,fence_wait_ms,120,4.913095,7.43198,7.75751,7.93241
+before,independent-0,warm,full_ms,120,6.82665,9.39899,9.70912,9.73901
+before,independent-0,warm,index_bytes,120,24576.0,24576.0,24576.0,24576.0
+before,independent-0,warm,infill_ms,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,layout_ms,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,mask_ms,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,mesh_build,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,mesh_bytes,120,1328880.0,1328880.0,1328880.0,1328880.0
+before,independent-0,warm,organization_ms,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,present_ms,120,1.0044499999999998,1.63383,1.99223,2.21036
+before,independent-0,warm,primary,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,reuse,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,roof_build,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,roof_ms,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,roof_reuse,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,rss_kib,120,107616.0,107616.0,107616.0,107616.0
+before,independent-0,warm,sites,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,spatial_ms,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,submit_ms,120,0.244916,0.433871,0.560806,0.680313
+before,independent-0,warm,target_bytes,120,16588800.0,16588800.0,16588800.0,16588800.0
+before,independent-0,warm,texture_bytes,120,75900120.0,75900120.0,75900120.0,75900120.0
+before,independent-0,warm,update_ms,120,0.0,0.116734,0.165134,0.168556
+before,independent-0,warm,upload_ms,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,uv_ms,120,0.0,0.0,0.0,0.0
+before,independent-0,warm,vertices,120,33222.0,33222.0,33222.0,33222.0
+before,independent-0,local edit,attachment_ms,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,boundary_ms,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,decode_ms,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,draw_ms,20,6.8417449999999995,8.01229,8.46767,8.46767
+before,independent-0,local edit,draws,20,45.0,45.0,45.0,45.0
+before,independent-0,local edit,encode_ms,20,0.43513999999999997,0.825973,1.05257,1.05257
+before,independent-0,local edit,fence_wait_ms,20,5.99214,7.49472,7.73959,7.73959
+before,independent-0,local edit,full_ms,20,8.324375,9.22582,9.70912,9.70912
+before,independent-0,local edit,index_bytes,20,24576.0,24576.0,24576.0,24576.0
+before,independent-0,local edit,infill_ms,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,layout_ms,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,mask_ms,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,mesh_build,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,mesh_bytes,20,1328880.0,1328880.0,1328880.0,1328880.0
+before,independent-0,local edit,organization_ms,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,present_ms,20,1.02027,1.35554,1.45128,1.45128
+before,independent-0,local edit,primary,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,reuse,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,roof_build,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,roof_ms,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,roof_reuse,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,rss_kib,20,107616.0,107616.0,107616.0,107616.0
+before,independent-0,local edit,sites,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,spatial_ms,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,submit_ms,20,0.234529,0.560806,0.680313,0.680313
+before,independent-0,local edit,target_bytes,20,16588800.0,16588800.0,16588800.0,16588800.0
+before,independent-0,local edit,texture_bytes,20,75900120.0,75900120.0,75900120.0,75900120.0
+before,independent-0,local edit,update_ms,20,0.10384550000000001,0.165134,0.168556,0.168556
+before,independent-0,local edit,upload_ms,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,uv_ms,20,0.0,0.0,0.0,0.0
+before,independent-0,local edit,vertices,20,33222.0,33222.0,33222.0,33222.0
+before,independent-1,cold,attachment_ms,1,0.05788,0.05788,0.05788,0.05788
+before,independent-1,cold,boundary_ms,1,0.004454,0.004454,0.004454,0.004454
+before,independent-1,cold,decode_ms,1,0.0,0.0,0.0,0.0
+before,independent-1,cold,draw_ms,1,21.9841,21.9841,21.9841,21.9841
+before,independent-1,cold,draws,1,375.0,375.0,375.0,375.0
+before,independent-1,cold,encode_ms,1,1.48255,1.48255,1.48255,1.48255
+before,independent-1,cold,fence_wait_ms,1,9.19904,9.19904,9.19904,9.19904
+before,independent-1,cold,full_ms,1,49.3367,49.3367,49.3367,49.3367
+before,independent-1,cold,index_bytes,1,49152.0,49152.0,49152.0,49152.0
+before,independent-1,cold,infill_ms,1,0.06118,0.06118,0.06118,0.06118
+before,independent-1,cold,layout_ms,1,1.46305,1.46305,1.46305,1.46305
+before,independent-1,cold,mask_ms,1,0.46286,0.46286,0.46286,0.46286
+before,independent-1,cold,mesh_build,1,5.0,5.0,5.0,5.0
+before,independent-1,cold,mesh_bytes,1,3272640.0,3272640.0,3272640.0,3272640.0
+before,independent-1,cold,organization_ms,1,0.006275,0.006275,0.006275,0.006275
+before,independent-1,cold,present_ms,1,0.586454,0.586454,0.586454,0.586454
+before,independent-1,cold,primary,1,1.0,1.0,1.0,1.0
+before,independent-1,cold,reuse,1,0.0,0.0,0.0,0.0
+before,independent-1,cold,roof_build,1,3.0,3.0,3.0,3.0
+before,independent-1,cold,roof_ms,1,13.8568,13.8568,13.8568,13.8568
+before,independent-1,cold,roof_reuse,1,0.0,0.0,0.0,0.0
+before,independent-1,cold,rss_kib,1,107616.0,107616.0,107616.0,107616.0
+before,independent-1,cold,sites,1,2.0,2.0,2.0,2.0
+before,independent-1,cold,spatial_ms,1,0.012743,0.012743,0.012743,0.012743
+before,independent-1,cold,submit_ms,1,0.22471,0.22471,0.22471,0.22471
+before,independent-1,cold,target_bytes,1,16588800.0,16588800.0,16588800.0,16588800.0
+before,independent-1,cold,texture_bytes,1,75900120.0,75900120.0,75900120.0,75900120.0
+before,independent-1,cold,update_ms,1,26.6559,26.6559,26.6559,26.6559
+before,independent-1,cold,upload_ms,1,3.43212,3.43212,3.43212,3.43212
+before,independent-1,cold,uv_ms,1,5.5755,5.5755,5.5755,5.5755
+before,independent-1,cold,vertices,1,81816.0,81816.0,81816.0,81816.0
+before,independent-1,warm,attachment_ms,120,0.0,0.097388,0.12725,0.148437
+before,independent-1,warm,boundary_ms,120,0.0,0.010194,0.01469,0.016258
+before,independent-1,warm,decode_ms,120,0.0,0.0,0.0,0.0
+before,independent-1,warm,draw_ms,120,11.317799999999998,12.8843,13.7087,17.0934
+before,independent-1,warm,draws,120,346.5,375.0,375.0,375.0
+before,independent-1,warm,encode_ms,120,1.87154,2.91634,3.57778,3.70152
+before,independent-1,warm,fence_wait_ms,120,7.89351,10.5212,10.7914,11.212
+before,independent-1,warm,full_ms,120,12.649650000000001,14.9698,16.4973,18.9172
+before,independent-1,warm,index_bytes,120,49152.0,49152.0,49152.0,49152.0
+before,independent-1,warm,infill_ms,120,0.0,0.079125,0.134033,0.189767
+before,independent-1,warm,layout_ms,120,0.0,0.567361,0.972997,1.0661
+before,independent-1,warm,mask_ms,120,0.0,0.0,0.0,0.0
+before,independent-1,warm,mesh_build,120,0.0,1.0,1.0,1.0
+before,independent-1,warm,mesh_bytes,120,3216720.0,3272640.0,3272640.0,3272640.0
+before,independent-1,warm,organization_ms,120,0.0,0.015115,0.025359,0.047172
+before,independent-1,warm,present_ms,120,1.09088,1.81298,2.17013,4.07608
+before,independent-1,warm,primary,120,0.0,0.0,0.0,0.0
+before,independent-1,warm,reuse,120,0.0,1.0,1.0,1.0
+before,independent-1,warm,roof_build,120,0.0,0.0,0.0,0.0
+before,independent-1,warm,roof_ms,120,0.0,0.0,0.0,0.0
+before,independent-1,warm,roof_reuse,120,0.0,1.0,1.0,1.0
+before,independent-1,warm,rss_kib,120,107616.0,107616.0,107616.0,107616.0
+before,independent-1,warm,sites,120,0.0,1.0,1.0,1.0
+before,independent-1,warm,spatial_ms,120,0.0,0.032085,0.045686,0.054708
+before,independent-1,warm,submit_ms,120,0.31209299999999995,0.714254,1.04876,3.94464
+before,independent-1,warm,target_bytes,120,16588800.0,16588800.0,16588800.0,16588800.0
+before,independent-1,warm,texture_bytes,120,75900120.0,75900120.0,75900120.0,75900120.0
+before,independent-1,warm,update_ms,120,0.0,0.5975,0.845348,0.855982
+before,independent-1,warm,upload_ms,120,0.0,1.40071,2.18641,2.4913
+before,independent-1,warm,uv_ms,120,0.0,1.34834,3.03619,5.20812
+before,independent-1,warm,vertices,120,80418.0,81816.0,81816.0,81816.0
+before,independent-1,local edit,attachment_ms,20,0.0855245,0.12725,0.148437,0.148437
+before,independent-1,local edit,boundary_ms,20,0.008648,0.01469,0.016258,0.016258
+before,independent-1,local edit,decode_ms,20,0.0,0.0,0.0,0.0
+before,independent-1,local edit,draw_ms,20,12.205300000000001,13.7087,17.0934,17.0934
+before,independent-1,local edit,draws,20,346.5,375.0,375.0,375.0
+before,independent-1,local edit,encode_ms,20,2.467715,2.98901,2.99155,2.99155
+before,independent-1,local edit,fence_wait_ms,20,6.92966,8.20605,8.64591,8.64591
+before,independent-1,local edit,full_ms,20,14.16995,16.4973,18.9172,18.9172
+before,independent-1,local edit,index_bytes,20,49152.0,49152.0,49152.0,49152.0
+before,independent-1,local edit,infill_ms,20,0.07235649999999999,0.134033,0.189767,0.189767
+before,independent-1,local edit,layout_ms,20,0.19728600000000002,0.972997,1.0661,1.0661
+before,independent-1,local edit,mask_ms,20,0.0,0.0,0.0,0.0
+before,independent-1,local edit,mesh_build,20,1.0,1.0,1.0,1.0
+before,independent-1,local edit,mesh_bytes,20,3216720.0,3272640.0,3272640.0,3272640.0
+before,independent-1,local edit,organization_ms,20,0.0128975,0.025359,0.047172,0.047172
+before,independent-1,local edit,present_ms,20,1.132255,1.83133,1.99321,1.99321
+before,independent-1,local edit,primary,20,0.0,0.0,0.0,0.0
+before,independent-1,local edit,reuse,20,1.0,1.0,1.0,1.0
+before,independent-1,local edit,roof_build,20,0.0,0.0,0.0,0.0
+before,independent-1,local edit,roof_ms,20,0.0,0.0,0.0,0.0
+before,independent-1,local edit,roof_reuse,20,1.0,1.0,1.0,1.0
+before,independent-1,local edit,rss_kib,20,107616.0,107616.0,107616.0,107616.0
+before,independent-1,local edit,sites,20,1.0,1.0,1.0,1.0
+before,independent-1,local edit,spatial_ms,20,0.026341999999999997,0.045686,0.054708,0.054708
+before,independent-1,local edit,submit_ms,20,0.3061445,0.542481,0.714254,0.714254
+before,independent-1,local edit,target_bytes,20,16588800.0,16588800.0,16588800.0,16588800.0
+before,independent-1,local edit,texture_bytes,20,75900120.0,75900120.0,75900120.0,75900120.0
+before,independent-1,local edit,update_ms,20,0.5695785,0.845348,0.855982,0.855982
+before,independent-1,local edit,upload_ms,20,1.19113,2.18641,2.4913,2.4913
+before,independent-1,local edit,uv_ms,20,0.4414285,3.03619,5.20812,5.20812
+before,independent-1,local edit,vertices,20,80418.0,81816.0,81816.0,81816.0
+before,rear-0,cold,attachment_ms,1,0.0,0.0,0.0,0.0
+before,rear-0,cold,boundary_ms,1,0.0,0.0,0.0,0.0
+before,rear-0,cold,decode_ms,1,0.0,0.0,0.0,0.0
+before,rear-0,cold,draw_ms,1,25.0007,25.0007,25.0007,25.0007
+before,rear-0,cold,draws,1,127.0,127.0,127.0,127.0
+before,rear-0,cold,encode_ms,1,0.195483,0.195483,0.195483,0.195483
+before,rear-0,cold,fence_wait_ms,1,8.24679,8.24679,8.24679,8.24679
+before,rear-0,cold,full_ms,1,69.4971,69.4971,69.4971,69.4971
+before,rear-0,cold,index_bytes,1,98304.0,98304.0,98304.0,98304.0
+before,rear-0,cold,infill_ms,1,0.0,0.0,0.0,0.0
+before,rear-0,cold,layout_ms,1,4.67255,4.67255,4.67255,4.67255
+before,rear-0,cold,mask_ms,1,0.523427,0.523427,0.523427,0.523427
+before,rear-0,cold,mesh_build,1,1.0,1.0,1.0,1.0
+before,rear-0,cold,mesh_bytes,1,5136480.0,5136480.0,5136480.0,5136480.0
+before,rear-0,cold,organization_ms,1,0.0,0.0,0.0,0.0
+before,rear-0,cold,present_ms,1,0.653129,0.653129,0.653129,0.653129
+before,rear-0,cold,primary,1,1.0,1.0,1.0,1.0
+before,rear-0,cold,reuse,1,0.0,0.0,0.0,0.0
+before,rear-0,cold,roof_build,1,0.0,0.0,0.0,0.0
+before,rear-0,cold,roof_ms,1,0.0,0.0,0.0,0.0
+before,rear-0,cold,roof_reuse,1,0.0,0.0,0.0,0.0
+before,rear-0,cold,rss_kib,1,107616.0,107616.0,107616.0,107616.0
+before,rear-0,cold,sites,1,0.0,0.0,0.0,0.0
+before,rear-0,cold,spatial_ms,1,0.0,0.0,0.0,0.0
+before,rear-0,cold,submit_ms,1,0.105737,0.105737,0.105737,0.105737
+before,rear-0,cold,target_bytes,1,16588800.0,16588800.0,16588800.0,16588800.0
+before,rear-0,cold,texture_bytes,1,75900120.0,75900120.0,75900120.0,75900120.0
+before,rear-0,cold,update_ms,1,43.6736,43.6736,43.6736,43.6736
+before,rear-0,cold,upload_ms,1,3.19487,3.19487,3.19487,3.19487
+before,rear-0,cold,uv_ms,1,6.61113,6.61113,6.61113,6.61113
+before,rear-0,cold,vertices,1,128412.0,128412.0,128412.0,128412.0
+before,rear-0,warm,attachment_ms,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,boundary_ms,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,decode_ms,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,draw_ms,120,9.247834999999998,11.3185,11.5851,11.5987
+before,rear-0,warm,draws,120,127.0,127.0,127.0,127.0
+before,rear-0,warm,encode_ms,120,0.7177755,1.3616,2.08453,3.93613
+before,rear-0,warm,fence_wait_ms,120,8.39048,10.1883,10.6992,10.766
+before,rear-0,warm,full_ms,120,10.64085,12.7729,13.0191,13.1901
+before,rear-0,warm,index_bytes,120,98304.0,98304.0,98304.0,98304.0
+before,rear-0,warm,infill_ms,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,layout_ms,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,mask_ms,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,mesh_build,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,mesh_bytes,120,5136480.0,5136480.0,5136480.0,5136480.0
+before,rear-0,warm,organization_ms,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,present_ms,120,1.03833,1.61525,2.41756,2.942
+before,rear-0,warm,primary,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,reuse,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,roof_build,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,roof_ms,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,roof_reuse,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,rss_kib,120,107616.0,107616.0,107616.0,107616.0
+before,rear-0,warm,sites,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,spatial_ms,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,submit_ms,120,0.20904299999999998,0.503869,0.688671,0.795859
+before,rear-0,warm,target_bytes,120,16588800.0,16588800.0,16588800.0,16588800.0
+before,rear-0,warm,texture_bytes,120,75900120.0,75900120.0,75900120.0,75900120.0
+before,rear-0,warm,update_ms,120,0.0,0.346816,0.428249,0.609789
+before,rear-0,warm,upload_ms,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,uv_ms,120,0.0,0.0,0.0,0.0
+before,rear-0,warm,vertices,120,128412.0,128412.0,128412.0,128412.0
+before,rear-0,local edit,attachment_ms,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,boundary_ms,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,decode_ms,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,draw_ms,20,9.32366,10.9205,10.9781,10.9781
+before,rear-0,local edit,draws,20,127.0,127.0,127.0,127.0
+before,rear-0,local edit,encode_ms,20,0.7257359999999999,0.961657,1.08684,1.08684
+before,rear-0,local edit,fence_wait_ms,20,8.439119999999999,9.76675,10.0752,10.0752
+before,rear-0,local edit,full_ms,20,11.06315,12.4532,12.5108,12.5108
+before,rear-0,local edit,index_bytes,20,98304.0,98304.0,98304.0,98304.0
+before,rear-0,local edit,infill_ms,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,layout_ms,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,mask_ms,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,mesh_build,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,mesh_bytes,20,5136480.0,5136480.0,5136480.0,5136480.0
+before,rear-0,local edit,organization_ms,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,present_ms,20,1.03667,1.55339,2.942,2.942
+before,rear-0,local edit,primary,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,reuse,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,roof_build,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,roof_ms,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,roof_reuse,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,rss_kib,20,107616.0,107616.0,107616.0,107616.0
+before,rear-0,local edit,sites,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,spatial_ms,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,submit_ms,20,0.20442749999999998,0.552376,0.61692,0.61692
+before,rear-0,local edit,target_bytes,20,16588800.0,16588800.0,16588800.0,16588800.0
+before,rear-0,local edit,texture_bytes,20,75900120.0,75900120.0,75900120.0,75900120.0
+before,rear-0,local edit,update_ms,20,0.31993150000000004,0.428249,0.609789,0.609789
+before,rear-0,local edit,upload_ms,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,uv_ms,20,0.0,0.0,0.0,0.0
+before,rear-0,local edit,vertices,20,128412.0,128412.0,128412.0,128412.0
+before,rear-1,cold,attachment_ms,1,0.073736,0.073736,0.073736,0.073736
+before,rear-1,cold,boundary_ms,1,0.005454,0.005454,0.005454,0.005454
+before,rear-1,cold,decode_ms,1,0.0,0.0,0.0,0.0
+before,rear-1,cold,draw_ms,1,52.8106,52.8106,52.8106,52.8106
+before,rear-1,cold,draws,1,559.0,559.0,559.0,559.0
+before,rear-1,cold,encode_ms,1,0.825668,0.825668,0.825668,0.825668
+before,rear-1,cold,fence_wait_ms,1,16.0385,16.0385,16.0385,16.0385
+before,rear-1,cold,full_ms,1,176.593,176.593,176.593,176.593
+before,rear-1,cold,index_bytes,1,196608.0,196608.0,196608.0,196608.0
+before,rear-1,cold,infill_ms,1,0.078104,0.078104,0.078104,0.078104
+before,rear-1,cold,layout_ms,1,8.01997,8.01997,8.01997,8.01997
+before,rear-1,cold,mask_ms,1,2.375,2.375,2.375,2.375
+before,rear-1,cold,mesh_build,1,5.0,5.0,5.0,5.0
+before,rear-1,cold,mesh_bytes,1,10134480.0,10134480.0,10134480.0,10134480.0
+before,rear-1,cold,organization_ms,1,0.008788,0.008788,0.008788,0.008788
+before,rear-1,cold,present_ms,1,0.93434,0.93434,0.93434,0.93434
+before,rear-1,cold,primary,1,1.0,1.0,1.0,1.0
+before,rear-1,cold,reuse,1,0.0,0.0,0.0,0.0
+before,rear-1,cold,roof_build,1,4.0,4.0,4.0,4.0
+before,rear-1,cold,roof_ms,1,45.8679,45.8679,45.8679,45.8679
+before,rear-1,cold,roof_reuse,1,0.0,0.0,0.0,0.0
+before,rear-1,cold,rss_kib,1,107616.0,107616.0,107616.0,107616.0
+before,rear-1,cold,sites,1,1.0,1.0,1.0,1.0
+before,rear-1,cold,spatial_ms,1,0.010435,0.010435,0.010435,0.010435
+before,rear-1,cold,submit_ms,1,0.265134,0.265134,0.265134,0.265134
+before,rear-1,cold,target_bytes,1,16588800.0,16588800.0,16588800.0,16588800.0
+before,rear-1,cold,texture_bytes,1,75900120.0,75900120.0,75900120.0,75900120.0
+before,rear-1,cold,update_ms,1,122.741,122.741,122.741,122.741
+before,rear-1,cold,upload_ms,1,7.24945,7.24945,7.24945,7.24945
+before,rear-1,cold,uv_ms,1,16.7253,16.7253,16.7253,16.7253
+before,rear-1,cold,vertices,1,253362.0,253362.0,253362.0,253362.0
+before,rear-1,warm,attachment_ms,120,0.0,0.369789,0.474492,0.528676
+before,rear-1,warm,boundary_ms,120,0.0,0.028824,0.066157,0.337264
+before,rear-1,warm,decode_ms,120,0.0,0.0,0.0,0.0
+before,rear-1,warm,draw_ms,120,20.9635,24.8015,27.0479,28.6804
+before,rear-1,warm,draws,120,555.5,559.0,559.0,559.0
+before,rear-1,warm,encode_ms,120,2.2030000000000003,4.51355,5.66202,5.89892
+before,rear-1,warm,fence_wait_ms,120,17.337899999999998,22.5086,23.6508,24.1978
+before,rear-1,warm,full_ms,120,22.32075,26.3449,28.9897,30.0853
+before,rear-1,warm,index_bytes,120,196608.0,196608.0,196608.0,196608.0
+before,rear-1,warm,infill_ms,120,0.0,0.389841,1.27376,1.57669
+before,rear-1,warm,layout_ms,120,0.0,0.196028,0.369134,1.02043
+before,rear-1,warm,mask_ms,120,0.0,0.0,0.0,0.0
+before,rear-1,warm,mesh_build,120,0.0,1.0,1.0,1.0
+before,rear-1,warm,mesh_bytes,120,10127640.0,10134480.0,10134480.0,10134480.0
+before,rear-1,warm,organization_ms,120,0.0,0.040683,0.050483,0.069625
+before,rear-1,warm,present_ms,120,0.9905010000000001,1.69629,2.09923,2.20384
+before,rear-1,warm,primary,120,0.0,0.0,0.0,0.0
+before,rear-1,warm,reuse,120,0.0,0.0,0.0,0.0
+before,rear-1,warm,roof_build,120,0.0,0.0,0.0,0.0
+before,rear-1,warm,roof_ms,120,0.0,0.0,0.0,0.0
+before,rear-1,warm,roof_reuse,120,0.0,4.0,4.0,4.0
+before,rear-1,warm,rss_kib,120,107616.0,107616.0,107616.0,107616.0
+before,rear-1,warm,sites,120,0.0,1.0,1.0,1.0
+before,rear-1,warm,spatial_ms,120,0.0,0.046298,0.071253,0.160693
+before,rear-1,warm,submit_ms,120,0.352977,0.918255,2.95202,3.32817
+before,rear-1,warm,target_bytes,120,16588800.0,16588800.0,16588800.0,16588800.0
+before,rear-1,warm,texture_bytes,120,75900120.0,75900120.0,75900120.0,75900120.0
+before,rear-1,warm,update_ms,120,0.0,1.5953,2.71852,2.88342
+before,rear-1,warm,upload_ms,120,0.0,1.33689,2.88767,3.3262
+before,rear-1,warm,uv_ms,120,0.0,0.6876,2.3149,2.41569
+before,rear-1,warm,vertices,120,253191.0,253362.0,253362.0,253362.0
+before,rear-1,local edit,attachment_ms,20,0.3396695,0.474492,0.528676,0.528676
+before,rear-1,local edit,boundary_ms,20,0.026464500000000002,0.066157,0.337264,0.337264
+before,rear-1,local edit,decode_ms,20,0.0,0.0,0.0,0.0
+before,rear-1,local edit,draw_ms,20,21.6254,24.1843,27.0479,27.0479
+before,rear-1,local edit,draws,20,555.5,559.0,559.0,559.0
+before,rear-1,local edit,encode_ms,20,2.276125,3.55455,5.09115,5.09115
+before,rear-1,local edit,fence_wait_ms,20,15.72475,19.8698,20.5248,20.5248
+before,rear-1,local edit,full_ms,20,25.13095,27.1497,28.9897,28.9897
+before,rear-1,local edit,index_bytes,20,196608.0,196608.0,196608.0,196608.0
+before,rear-1,local edit,infill_ms,20,0.309363,1.27376,1.57669,1.57669
+before,rear-1,local edit,layout_ms,20,0.173869,0.369134,1.02043,1.02043
+before,rear-1,local edit,mask_ms,20,0.0,0.0,0.0,0.0
+before,rear-1,local edit,mesh_build,20,1.0,1.0,1.0,1.0
+before,rear-1,local edit,mesh_bytes,20,10127640.0,10134480.0,10134480.0,10134480.0
+before,rear-1,local edit,organization_ms,20,0.0369185,0.050483,0.069625,0.069625
+before,rear-1,local edit,present_ms,20,1.19184,1.45565,1.69629,1.69629
+before,rear-1,local edit,primary,20,0.0,0.0,0.0,0.0
+before,rear-1,local edit,reuse,20,0.0,0.0,0.0,0.0
+before,rear-1,local edit,roof_build,20,0.0,0.0,0.0,0.0
+before,rear-1,local edit,roof_ms,20,0.0,0.0,0.0,0.0
+before,rear-1,local edit,roof_reuse,20,4.0,4.0,4.0,4.0
+before,rear-1,local edit,rss_kib,20,107616.0,107616.0,107616.0,107616.0
+before,rear-1,local edit,sites,20,1.0,1.0,1.0,1.0
+before,rear-1,local edit,spatial_ms,20,0.0416245,0.071253,0.160693,0.160693
+before,rear-1,local edit,submit_ms,20,0.34938199999999997,0.54085,0.684979,0.684979
+before,rear-1,local edit,target_bytes,20,16588800.0,16588800.0,16588800.0,16588800.0
+before,rear-1,local edit,texture_bytes,20,75900120.0,75900120.0,75900120.0,75900120.0
+before,rear-1,local edit,update_ms,20,1.49233,2.71852,2.88342,2.88342
+before,rear-1,local edit,upload_ms,20,1.2248549999999998,2.88767,3.3262,3.3262
+before,rear-1,local edit,uv_ms,20,0.6337835,2.3149,2.41569,2.41569
+before,rear-1,local edit,vertices,20,253191.0,253362.0,253362.0,253362.0
+before,n4-window,cold,builds,1,16.0,16.0,16.0,16.0
+before,n4-window,cold,chunk_tests,1,0.0,0.0,0.0,0.0
+before,n4-window,cold,draw_ms,1,323.236,323.236,323.236,323.236
+before,n4-window,cold,draws,1,436.0,436.0,436.0,436.0
+before,n4-window,cold,edit_ms,1,0.0,0.0,0.0,0.0
+before,n4-window,cold,encode_ms,1,0.0,0.0,0.0,0.0
+before,n4-window,cold,frame_ms,1,324.238,324.238,324.238,324.238
+before,n4-window,cold,generated,1,0.0,0.0,0.0,0.0
+before,n4-window,cold,height,1,1080.0,1080.0,1080.0,1080.0
+before,n4-window,cold,index_bytes,1,24576.0,24576.0,24576.0,24576.0
+before,n4-window,cold,initial_vertices,1,180288.0,180288.0,180288.0,180288.0
+before,n4-window,cold,involuntary,1,120.0,120.0,120.0,120.0
+before,n4-window,cold,map_bytes,1,38960112.0,38960112.0,38960112.0,38960112.0
+before,n4-window,cold,mesh_bytes,1,7211520.0,7211520.0,7211520.0,7211520.0
+before,n4-window,cold,minor_faults,1,23171.0,23171.0,23171.0,23171.0
+before,n4-window,cold,peak_rss_kib,1,105988.0,105988.0,105988.0,105988.0
+before,n4-window,cold,present_ms,1,0.999253,0.999253,0.999253,0.999253
+before,n4-window,cold,reused,1,0.0,0.0,0.0,0.0
+before,n4-window,cold,submit_ms,1,0.0,0.0,0.0,0.0
+before,n4-window,cold,target_bytes,1,16588800.0,16588800.0,16588800.0,16588800.0
+before,n4-window,cold,total,1,16.0,16.0,16.0,16.0
+before,n4-window,cold,uploads,1,21.0,21.0,21.0,21.0
+before,n4-window,cold,vertices,1,180288.0,180288.0,180288.0,180288.0
+before,n4-window,cold,visible,1,16.0,16.0,16.0,16.0
+before,n4-window,cold,voluntary,1,358.0,358.0,358.0,358.0
+before,n4-window,cold,wait_ms,1,0.0,0.0,0.0,0.0
+before,n4-window,cold,width,1,1920.0,1920.0,1920.0,1920.0
+before,n4-window,warm,builds,359,0.0,0.0,1.0,1.0
+before,n4-window,warm,chunk_tests,359,439.0,440.0,440.0,440.0
+before,n4-window,warm,draw_ms,359,0.593169,3.55705,15.2817,19.0063
+before,n4-window,warm,draws,359,54.0,436.0,436.0,436.0
+before,n4-window,warm,edit_ms,359,0.0,0.0,17.3644,24.2833
+before,n4-window,warm,encode_ms,359,0.0,0.0,0.269404,1.91347
+before,n4-window,warm,frame_ms,359,9.96576,17.0881,22.5945,27.2841
+before,n4-window,warm,generated,359,0.0,0.0,1.0,1.0
+before,n4-window,warm,height,359,1080.0,1080.0,1080.0,1080.0
+before,n4-window,warm,index_bytes,359,24576.0,24576.0,24576.0,24576.0
+before,n4-window,warm,initial_vertices,359,180288.0,180288.0,180288.0,180288.0
+before,n4-window,warm,involuntary,359,278.0,326.0,326.0,326.0
+before,n4-window,warm,map_bytes,359,38960112.0,38960112.0,38960112.0,38960112.0
+before,n4-window,warm,mesh_bytes,359,7217040.0,7217040.0,7217040.0,7217040.0
+before,n4-window,warm,minor_faults,359,23216.0,23218.0,23218.0,23218.0
+before,n4-window,warm,peak_rss_kib,359,105988.0,105988.0,105988.0,105988.0
+before,n4-window,warm,present_ms,359,8.36096,15.7439,18.2579,18.7035
+before,n4-window,warm,reused,359,1.0,16.0,16.0,16.0
+before,n4-window,warm,submit_ms,359,0.0,0.0,0.08108,0.332936
+before,n4-window,warm,target_bytes,359,16588800.0,16588800.0,16588800.0,16588800.0
+before,n4-window,warm,total,359,16.0,16.0,16.0,16.0
+before,n4-window,warm,uploads,359,0.0,0.0,0.0,0.0
+before,n4-window,warm,vertices,359,23592.0,180426.0,180426.0,180426.0
+before,n4-window,warm,visible,359,1.0,16.0,16.0,16.0
+before,n4-window,warm,voluntary,359,921.0,1438.0,1477.0,1483.0
+before,n4-window,warm,wait_ms,359,0.0,0.0,13.0339,18.3177
+before,n4-window,warm,width,359,1920.0,1920.0,1920.0,1920.0
+after,07-radionica-37-0,cold,attachment_ms,1,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,cold,boundary_ms,1,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,cold,decode_ms,1,225.157,225.157,225.157,225.157
+after,07-radionica-37-0,cold,draw_ms,1,274.064,274.064,274.064,274.064
+after,07-radionica-37-0,cold,draws,1,65.0,65.0,65.0,65.0
+after,07-radionica-37-0,cold,encode_ms,1,1.10446,1.10446,1.10446,1.10446
+after,07-radionica-37-0,cold,fence_wait_ms,1,5.69588,5.69588,5.69588,5.69588
+after,07-radionica-37-0,cold,full_ms,1,289.419,289.419,289.419,289.419
+after,07-radionica-37-0,cold,index_bytes,1,49152.0,49152.0,49152.0,49152.0
+after,07-radionica-37-0,cold,infill_ms,1,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,cold,layout_ms,1,1.59639,1.59639,1.59639,1.59639
+after,07-radionica-37-0,cold,mask_ms,1,0.462529,0.462529,0.462529,0.462529
+after,07-radionica-37-0,cold,mesh_build,1,1.0,1.0,1.0,1.0
+after,07-radionica-37-0,cold,mesh_bytes,1,1944000.0,1944000.0,1944000.0,1944000.0
+after,07-radionica-37-0,cold,organization_ms,1,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,cold,present_ms,1,1.95266,1.95266,1.95266,1.95266
+after,07-radionica-37-0,cold,primary,1,1.0,1.0,1.0,1.0
+after,07-radionica-37-0,cold,reuse,1,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,cold,roof_build,1,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,cold,roof_ms,1,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,cold,roof_reuse,1,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,cold,rss_kib,1,111516.0,111516.0,111516.0,111516.0
+after,07-radionica-37-0,cold,sites,1,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,cold,spatial_ms,1,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,cold,submit_ms,1,0.183082,0.183082,0.183082,0.183082
+after,07-radionica-37-0,cold,target_bytes,1,16588800.0,16588800.0,16588800.0,16588800.0
+after,07-radionica-37-0,cold,texture_bytes,1,38960112.0,38960112.0,38960112.0,38960112.0
+after,07-radionica-37-0,cold,update_ms,1,13.2974,13.2974,13.2974,13.2974
+after,07-radionica-37-0,cold,upload_ms,1,31.2097,31.2097,31.2097,31.2097
+after,07-radionica-37-0,cold,uv_ms,1,4.00428,4.00428,4.00428,4.00428
+after,07-radionica-37-0,cold,vertices,1,48600.0,48600.0,48600.0,48600.0
+after,07-radionica-37-0,warm,attachment_ms,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,boundary_ms,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,decode_ms,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,draw_ms,120,6.276260000000001,8.79085,9.59659,10.4306
+after,07-radionica-37-0,warm,draws,120,65.0,65.0,65.0,65.0
+after,07-radionica-37-0,warm,encode_ms,120,0.4537035,0.771903,0.901829,1.01083
+after,07-radionica-37-0,warm,fence_wait_ms,120,5.7143999999999995,8.12043,9.15217,9.82853
+after,07-radionica-37-0,warm,full_ms,120,7.66081,10.0323,10.8898,11.6266
+after,07-radionica-37-0,warm,index_bytes,120,49152.0,49152.0,49152.0,49152.0
+after,07-radionica-37-0,warm,infill_ms,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,layout_ms,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,mask_ms,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,mesh_build,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,mesh_bytes,120,1944000.0,1944000.0,1944000.0,1944000.0
+after,07-radionica-37-0,warm,organization_ms,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,present_ms,120,1.067745,1.71653,1.92304,1.95067
+after,07-radionica-37-0,warm,primary,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,reuse,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,roof_build,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,roof_ms,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,roof_reuse,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,rss_kib,120,111516.0,111516.0,111516.0,111516.0
+after,07-radionica-37-0,warm,sites,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,spatial_ms,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,submit_ms,120,0.2093555,0.386964,0.542904,1.59257
+after,07-radionica-37-0,warm,target_bytes,120,16588800.0,16588800.0,16588800.0,16588800.0
+after,07-radionica-37-0,warm,texture_bytes,120,38960112.0,38960112.0,38960112.0,38960112.0
+after,07-radionica-37-0,warm,update_ms,120,0.0,0.15369,0.195221,0.206061
+after,07-radionica-37-0,warm,upload_ms,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,uv_ms,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,warm,vertices,120,48600.0,48600.0,48600.0,48600.0
+after,07-radionica-37-0,local edit,attachment_ms,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,boundary_ms,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,decode_ms,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,draw_ms,20,7.799175,8.85646,9.59659,9.59659
+after,07-radionica-37-0,local edit,draws,20,65.0,65.0,65.0,65.0
+after,07-radionica-37-0,local edit,encode_ms,20,0.47367349999999997,0.714159,0.774264,0.774264
+after,07-radionica-37-0,local edit,fence_wait_ms,20,7.1188199999999995,8.60688,9.15217,9.15217
+after,07-radionica-37-0,local edit,full_ms,20,8.99332,10.1263,10.8898,10.8898
+after,07-radionica-37-0,local edit,index_bytes,20,49152.0,49152.0,49152.0,49152.0
+after,07-radionica-37-0,local edit,infill_ms,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,layout_ms,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,mask_ms,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,mesh_build,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,mesh_bytes,20,1944000.0,1944000.0,1944000.0,1944000.0
+after,07-radionica-37-0,local edit,organization_ms,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,present_ms,20,1.058815,1.48724,1.49986,1.49986
+after,07-radionica-37-0,local edit,primary,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,reuse,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,roof_build,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,roof_ms,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,roof_reuse,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,rss_kib,20,111516.0,111516.0,111516.0,111516.0
+after,07-radionica-37-0,local edit,sites,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,spatial_ms,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,submit_ms,20,0.195933,0.332643,0.542904,0.542904
+after,07-radionica-37-0,local edit,target_bytes,20,16588800.0,16588800.0,16588800.0,16588800.0
+after,07-radionica-37-0,local edit,texture_bytes,20,38960112.0,38960112.0,38960112.0,38960112.0
+after,07-radionica-37-0,local edit,update_ms,20,0.1223925,0.195221,0.206061,0.206061
+after,07-radionica-37-0,local edit,upload_ms,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,uv_ms,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-0,local edit,vertices,20,48600.0,48600.0,48600.0,48600.0
+after,07-radionica-37-1,cold,attachment_ms,1,0.060622,0.060622,0.060622,0.060622
+after,07-radionica-37-1,cold,boundary_ms,1,0.002646,0.002646,0.002646,0.002646
+after,07-radionica-37-1,cold,decode_ms,1,94.9046,94.9046,94.9046,94.9046
+after,07-radionica-37-1,cold,draw_ms,1,159.833,159.833,159.833,159.833
+after,07-radionica-37-1,cold,draws,1,364.0,364.0,364.0,364.0
+after,07-radionica-37-1,cold,encode_ms,1,0.716078,0.716078,0.716078,0.716078
+after,07-radionica-37-1,cold,fence_wait_ms,1,11.832,11.832,11.832,11.832
+after,07-radionica-37-1,cold,full_ms,1,235.207,235.207,235.207,235.207
+after,07-radionica-37-1,cold,index_bytes,1,98304.0,98304.0,98304.0,98304.0
+after,07-radionica-37-1,cold,infill_ms,1,0.061848,0.061848,0.061848,0.061848
+after,07-radionica-37-1,cold,layout_ms,1,2.55346,2.55346,2.55346,2.55346
+after,07-radionica-37-1,cold,mask_ms,1,0.870671,0.870671,0.870671,0.870671
+after,07-radionica-37-1,cold,mesh_build,1,3.0,3.0,3.0,3.0
+after,07-radionica-37-1,cold,mesh_bytes,1,4532160.0,4532160.0,4532160.0,4532160.0
+after,07-radionica-37-1,cold,organization_ms,1,0.006191,0.006191,0.006191,0.006191
+after,07-radionica-37-1,cold,present_ms,1,0.906067,0.906067,0.906067,0.906067
+after,07-radionica-37-1,cold,primary,1,1.0,1.0,1.0,1.0
+after,07-radionica-37-1,cold,reuse,1,0.0,0.0,0.0,0.0
+after,07-radionica-37-1,cold,roof_build,1,2.0,2.0,2.0,2.0
+after,07-radionica-37-1,cold,roof_ms,1,30.6256,30.6256,30.6256,30.6256
+after,07-radionica-37-1,cold,roof_reuse,1,0.0,0.0,0.0,0.0
+after,07-radionica-37-1,cold,rss_kib,1,111516.0,111516.0,111516.0,111516.0
+after,07-radionica-37-1,cold,sites,1,1.0,1.0,1.0,1.0
+after,07-radionica-37-1,cold,spatial_ms,1,0.013903,0.013903,0.013903,0.013903
+after,07-radionica-37-1,cold,submit_ms,1,0.222119,0.222119,0.222119,0.222119
+after,07-radionica-37-1,cold,target_bytes,1,16588800.0,16588800.0,16588800.0,16588800.0
+after,07-radionica-37-1,cold,texture_bytes,1,54958392.0,54958392.0,54958392.0,54958392.0
+after,07-radionica-37-1,cold,update_ms,1,74.4084,74.4084,74.4084,74.4084
+after,07-radionica-37-1,cold,upload_ms,1,41.124,41.124,41.124,41.124
+after,07-radionica-37-1,cold,uv_ms,1,7.47605,7.47605,7.47605,7.47605
+after,07-radionica-37-1,cold,vertices,1,113304.0,113304.0,113304.0,113304.0
+after,07-radionica-37-1,warm,attachment_ms,120,0.0,0.187597,0.286674,0.317475
+after,07-radionica-37-1,warm,boundary_ms,120,0.0,0.013376,0.022387,0.034356
+after,07-radionica-37-1,warm,decode_ms,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-1,warm,draw_ms,120,13.30335,17.8961,20.0894,21.6983
+after,07-radionica-37-1,warm,draws,120,343.5,364.0,364.0,364.0
+after,07-radionica-37-1,warm,encode_ms,120,1.458355,2.62753,2.90501,2.9294
+after,07-radionica-37-1,warm,fence_wait_ms,120,10.36115,13.9856,14.8429,16.0623
+after,07-radionica-37-1,warm,full_ms,120,14.6266,19.5505,22.2743,23.6812
+after,07-radionica-37-1,warm,index_bytes,120,98304.0,98304.0,98304.0,98304.0
+after,07-radionica-37-1,warm,infill_ms,120,0.0,0.266477,0.40486,0.484873
+after,07-radionica-37-1,warm,layout_ms,120,0.0,2.05697,2.72089,2.76079
+after,07-radionica-37-1,warm,mask_ms,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-1,warm,mesh_build,120,0.0,1.0,1.0,1.0
+after,07-radionica-37-1,warm,mesh_bytes,120,4470720.0,4532160.0,4532160.0,4532160.0
+after,07-radionica-37-1,warm,organization_ms,120,0.0,0.017654,0.02353,0.029218
+after,07-radionica-37-1,warm,present_ms,120,1.13612,1.77777,2.52691,3.64742
+after,07-radionica-37-1,warm,primary,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-1,warm,reuse,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-1,warm,roof_build,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-1,warm,roof_ms,120,0.0,0.0,0.0,0.0
+after,07-radionica-37-1,warm,roof_reuse,120,0.0,2.0,2.0,2.0
+after,07-radionica-37-1,warm,rss_kib,120,111516.0,111516.0,111516.0,111516.0
+after,07-radionica-37-1,warm,sites,120,0.0,1.0,1.0,1.0
+after,07-radionica-37-1,warm,spatial_ms,120,0.0,0.036981,0.052167,0.122475
+after,07-radionica-37-1,warm,submit_ms,120,0.25934749999999995,0.623657,1.05913,3.02577
+after,07-radionica-37-1,warm,target_bytes,120,16588800.0,16588800.0,16588800.0,16588800.0
+after,07-radionica-37-1,warm,texture_bytes,120,54958392.0,54958392.0,54958392.0,54958392.0
+after,07-radionica-37-1,warm,update_ms,120,0.0,0.914132,1.44974,1.45007
+after,07-radionica-37-1,warm,upload_ms,120,0.0,1.75138,2.44199,2.56515
+after,07-radionica-37-1,warm,uv_ms,120,0.0,3.70469,5.44743,5.6309
+after,07-radionica-37-1,warm,vertices,120,111768.0,113304.0,113304.0,113304.0
+after,07-radionica-37-1,local edit,attachment_ms,20,0.1652265,0.286674,0.317475,0.317475
+after,07-radionica-37-1,local edit,boundary_ms,20,0.011437,0.022387,0.034356,0.034356
+after,07-radionica-37-1,local edit,decode_ms,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-1,local edit,draw_ms,20,17.2363,20.0894,21.6983,21.6983
+after,07-radionica-37-1,local edit,draws,20,343.5,364.0,364.0,364.0
+after,07-radionica-37-1,local edit,encode_ms,20,1.61185,2.69316,2.78023,2.78023
+after,07-radionica-37-1,local edit,fence_wait_ms,20,8.280645,10.5522,10.7557,10.7557
+after,07-radionica-37-1,local edit,full_ms,20,19.1784,22.2743,23.6812,23.6812
+after,07-radionica-37-1,local edit,index_bytes,20,98304.0,98304.0,98304.0,98304.0
+after,07-radionica-37-1,local edit,infill_ms,20,0.210551,0.40486,0.484873,0.484873
+after,07-radionica-37-1,local edit,layout_ms,20,1.74549,2.72089,2.76079,2.76079
+after,07-radionica-37-1,local edit,mask_ms,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-1,local edit,mesh_build,20,1.0,1.0,1.0,1.0
+after,07-radionica-37-1,local edit,mesh_bytes,20,4470720.0,4532160.0,4532160.0,4532160.0
+after,07-radionica-37-1,local edit,organization_ms,20,0.015404,0.02353,0.029218,0.029218
+after,07-radionica-37-1,local edit,present_ms,20,0.9086685,1.37801,1.64747,1.64747
+after,07-radionica-37-1,local edit,primary,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-1,local edit,reuse,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-1,local edit,roof_build,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-1,local edit,roof_ms,20,0.0,0.0,0.0,0.0
+after,07-radionica-37-1,local edit,roof_reuse,20,2.0,2.0,2.0,2.0
+after,07-radionica-37-1,local edit,rss_kib,20,111516.0,111516.0,111516.0,111516.0
+after,07-radionica-37-1,local edit,sites,20,1.0,1.0,1.0,1.0
+after,07-radionica-37-1,local edit,spatial_ms,20,0.032232,0.052167,0.122475,0.122475
+after,07-radionica-37-1,local edit,submit_ms,20,0.2881325,0.492353,0.82974,0.82974
+after,07-radionica-37-1,local edit,target_bytes,20,16588800.0,16588800.0,16588800.0,16588800.0
+after,07-radionica-37-1,local edit,texture_bytes,20,54958392.0,54958392.0,54958392.0,54958392.0
+after,07-radionica-37-1,local edit,update_ms,20,0.810179,1.44974,1.45007,1.45007
+after,07-radionica-37-1,local edit,upload_ms,20,1.5845600000000002,2.44199,2.56515,2.56515
+after,07-radionica-37-1,local edit,uv_ms,20,3.14302,5.44743,5.6309,5.6309
+after,07-radionica-37-1,local edit,vertices,20,111768.0,113304.0,113304.0,113304.0
+after,independent-0,cold,attachment_ms,1,0.0,0.0,0.0,0.0
+after,independent-0,cold,boundary_ms,1,0.0,0.0,0.0,0.0
+after,independent-0,cold,decode_ms,1,0.0,0.0,0.0,0.0
+after,independent-0,cold,draw_ms,1,11.6733,11.6733,11.6733,11.6733
+after,independent-0,cold,draws,1,45.0,45.0,45.0,45.0
+after,independent-0,cold,encode_ms,1,0.158425,0.158425,0.158425,0.158425
+after,independent-0,cold,fence_wait_ms,1,4.72566,4.72566,4.72566,4.72566
+after,independent-0,cold,full_ms,1,41.682,41.682,41.682,41.682
+after,independent-0,cold,index_bytes,1,24576.0,24576.0,24576.0,24576.0
+after,independent-0,cold,infill_ms,1,0.0,0.0,0.0,0.0
+after,independent-0,cold,layout_ms,1,0.789485,0.789485,0.789485,0.789485
+after,independent-0,cold,mask_ms,1,0.335371,0.335371,0.335371,0.335371
+after,independent-0,cold,mesh_build,1,1.0,1.0,1.0,1.0
+after,independent-0,cold,mesh_bytes,1,1328880.0,1328880.0,1328880.0,1328880.0
+after,independent-0,cold,organization_ms,1,0.0,0.0,0.0,0.0
+after,independent-0,cold,present_ms,1,0.539071,0.539071,0.539071,0.539071
+after,independent-0,cold,primary,1,1.0,1.0,1.0,1.0
+after,independent-0,cold,reuse,1,0.0,0.0,0.0,0.0
+after,independent-0,cold,roof_build,1,0.0,0.0,0.0,0.0
+after,independent-0,cold,roof_ms,1,0.0,0.0,0.0,0.0
+after,independent-0,cold,roof_reuse,1,0.0,0.0,0.0,0.0
+after,independent-0,cold,rss_kib,1,111516.0,111516.0,111516.0,111516.0
+after,independent-0,cold,sites,1,0.0,0.0,0.0,0.0
+after,independent-0,cold,spatial_ms,1,0.0,0.0,0.0,0.0
+after,independent-0,cold,submit_ms,1,0.090587,0.090587,0.090587,0.090587
+after,independent-0,cold,target_bytes,1,16588800.0,16588800.0,16588800.0,16588800.0
+after,independent-0,cold,texture_bytes,1,54958392.0,54958392.0,54958392.0,54958392.0
+after,independent-0,cold,update_ms,1,29.3537,29.3537,29.3537,29.3537
+after,independent-0,cold,upload_ms,1,1.66705,1.66705,1.66705,1.66705
+after,independent-0,cold,uv_ms,1,3.79781,3.79781,3.79781,3.79781
+after,independent-0,cold,vertices,1,33222.0,33222.0,33222.0,33222.0
+after,independent-0,warm,attachment_ms,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,boundary_ms,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,decode_ms,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,draw_ms,120,6.00798,8.06573,8.54403,11.1173
+after,independent-0,warm,draws,120,45.0,45.0,45.0,45.0
+after,independent-0,warm,encode_ms,120,0.417622,0.699006,0.784126,1.05369
+after,independent-0,warm,fence_wait_ms,120,5.188615,7.50779,8.17788,9.83426
+after,independent-0,warm,full_ms,120,7.338150000000001,9.32422,10.0018,12.2592
+after,independent-0,warm,index_bytes,120,24576.0,24576.0,24576.0,24576.0
+after,independent-0,warm,infill_ms,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,layout_ms,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,mask_ms,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,mesh_build,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,mesh_bytes,120,1328880.0,1328880.0,1328880.0,1328880.0
+after,independent-0,warm,organization_ms,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,present_ms,120,1.0661399999999999,1.78029,2.14583,2.21629
+after,independent-0,warm,primary,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,reuse,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,roof_build,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,roof_ms,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,roof_reuse,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,rss_kib,120,111516.0,111516.0,111516.0,111516.0
+after,independent-0,warm,sites,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,spatial_ms,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,submit_ms,120,0.22653,0.450746,0.771713,0.823646
+after,independent-0,warm,target_bytes,120,16588800.0,16588800.0,16588800.0,16588800.0
+after,independent-0,warm,texture_bytes,120,54958392.0,54958392.0,54958392.0,54958392.0
+after,independent-0,warm,update_ms,120,0.0,0.143807,0.172438,0.179254
+after,independent-0,warm,upload_ms,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,uv_ms,120,0.0,0.0,0.0,0.0
+after,independent-0,warm,vertices,120,33222.0,33222.0,33222.0,33222.0
+after,independent-0,local edit,attachment_ms,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,boundary_ms,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,decode_ms,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,draw_ms,20,5.941015,6.89083,7.57551,7.57551
+after,independent-0,local edit,draws,20,45.0,45.0,45.0,45.0
+after,independent-0,local edit,encode_ms,20,0.4312065,0.730007,1.05369,1.05369
+after,independent-0,local edit,fence_wait_ms,20,5.146595,6.232,6.61422,6.61422
+after,independent-0,local edit,full_ms,20,7.2365,8.6624,8.94838,8.94838
+after,independent-0,local edit,index_bytes,20,24576.0,24576.0,24576.0,24576.0
+after,independent-0,local edit,infill_ms,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,layout_ms,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,mask_ms,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,mesh_build,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,mesh_bytes,20,1328880.0,1328880.0,1328880.0,1328880.0
+after,independent-0,local edit,organization_ms,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,present_ms,20,1.098655,2.0008,2.14583,2.14583
+after,independent-0,local edit,primary,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,reuse,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,roof_build,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,roof_ms,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,roof_reuse,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,rss_kib,20,111516.0,111516.0,111516.0,111516.0
+after,independent-0,local edit,sites,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,spatial_ms,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,submit_ms,20,0.22331450000000003,0.283865,0.404555,0.404555
+after,independent-0,local edit,target_bytes,20,16588800.0,16588800.0,16588800.0,16588800.0
+after,independent-0,local edit,texture_bytes,20,54958392.0,54958392.0,54958392.0,54958392.0
+after,independent-0,local edit,update_ms,20,0.125781,0.172438,0.179254,0.179254
+after,independent-0,local edit,upload_ms,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,uv_ms,20,0.0,0.0,0.0,0.0
+after,independent-0,local edit,vertices,20,33222.0,33222.0,33222.0,33222.0
+after,independent-1,cold,attachment_ms,1,0.076872,0.076872,0.076872,0.076872
+after,independent-1,cold,boundary_ms,1,0.003783,0.003783,0.003783,0.003783
+after,independent-1,cold,decode_ms,1,0.0,0.0,0.0,0.0
+after,independent-1,cold,draw_ms,1,25.511,25.511,25.511,25.511
+after,independent-1,cold,draws,1,375.0,375.0,375.0,375.0
+after,independent-1,cold,encode_ms,1,1.05445,1.05445,1.05445,1.05445
+after,independent-1,cold,fence_wait_ms,1,10.7452,10.7452,10.7452,10.7452
+after,independent-1,cold,full_ms,1,77.4155,77.4155,77.4155,77.4155
+after,independent-1,cold,index_bytes,1,49152.0,49152.0,49152.0,49152.0
+after,independent-1,cold,infill_ms,1,0.069939,0.069939,0.069939,0.069939
+after,independent-1,cold,layout_ms,1,1.91102,1.91102,1.91102,1.91102
+after,independent-1,cold,mask_ms,1,0.552527,0.552527,0.552527,0.552527
+after,independent-1,cold,mesh_build,1,5.0,5.0,5.0,5.0
+after,independent-1,cold,mesh_bytes,1,3272640.0,3272640.0,3272640.0,3272640.0
+after,independent-1,cold,organization_ms,1,0.012696,0.012696,0.012696,0.012696
+after,independent-1,cold,present_ms,1,0.764382,0.764382,0.764382,0.764382
+after,independent-1,cold,primary,1,1.0,1.0,1.0,1.0
+after,independent-1,cold,reuse,1,0.0,0.0,0.0,0.0
+after,independent-1,cold,roof_build,1,3.0,3.0,3.0,3.0
+after,independent-1,cold,roof_ms,1,23.6886,23.6886,23.6886,23.6886
+after,independent-1,cold,roof_reuse,1,0.0,0.0,0.0,0.0
+after,independent-1,cold,rss_kib,1,111516.0,111516.0,111516.0,111516.0
+after,independent-1,cold,sites,1,2.0,2.0,2.0,2.0
+after,independent-1,cold,spatial_ms,1,0.022466,0.022466,0.022466,0.022466
+after,independent-1,cold,submit_ms,1,0.207733,0.207733,0.207733,0.207733
+after,independent-1,cold,target_bytes,1,16588800.0,16588800.0,16588800.0,16588800.0
+after,independent-1,cold,texture_bytes,1,54958392.0,54958392.0,54958392.0,54958392.0
+after,independent-1,cold,update_ms,1,51.0682,51.0682,51.0682,51.0682
+after,independent-1,cold,upload_ms,1,3.64913,3.64913,3.64913,3.64913
+after,independent-1,cold,uv_ms,1,7.30923,7.30923,7.30923,7.30923
+after,independent-1,cold,vertices,1,81816.0,81816.0,81816.0,81816.0
+after,independent-1,warm,attachment_ms,120,0.0,0.102278,0.146277,0.165446
+after,independent-1,warm,boundary_ms,120,0.0,0.011258,0.017601,0.023565
+after,independent-1,warm,decode_ms,120,0.0,0.0,0.0,0.0
+after,independent-1,warm,draw_ms,120,10.456,12.5601,13.1763,13.9027
+after,independent-1,warm,draws,120,346.5,375.0,375.0,375.0
+after,independent-1,warm,encode_ms,120,1.7685300000000002,2.90363,3.64911,4.01819
+after,independent-1,warm,fence_wait_ms,120,7.665665000000001,10.2642,10.567,10.6114
+after,independent-1,warm,full_ms,120,12.067699999999999,14.25,14.9889,15.8631
+after,independent-1,warm,index_bytes,120,49152.0,49152.0,49152.0,49152.0
+after,independent-1,warm,infill_ms,120,0.0,0.087926,0.098535,0.100695
+after,independent-1,warm,layout_ms,120,0.0,0.578046,0.745867,0.907196
+after,independent-1,warm,mask_ms,120,0.0,0.0,0.0,0.0
+after,independent-1,warm,mesh_build,120,0.0,1.0,1.0,1.0
+after,independent-1,warm,mesh_bytes,120,3216720.0,3272640.0,3272640.0,3272640.0
+after,independent-1,warm,organization_ms,120,0.0,0.014789,0.020663,0.169656
+after,independent-1,warm,present_ms,120,1.0672,1.94701,2.29978,2.43303
+after,independent-1,warm,primary,120,0.0,0.0,0.0,0.0
+after,independent-1,warm,reuse,120,0.0,1.0,1.0,1.0
+after,independent-1,warm,roof_build,120,0.0,0.0,0.0,0.0
+after,independent-1,warm,roof_ms,120,0.0,0.0,0.0,0.0
+after,independent-1,warm,roof_reuse,120,0.0,1.0,1.0,1.0
+after,independent-1,warm,rss_kib,120,111516.0,111516.0,111516.0,111516.0
+after,independent-1,warm,sites,120,0.0,1.0,1.0,1.0
+after,independent-1,warm,spatial_ms,120,0.0,0.028571,0.056702,0.103927
+after,independent-1,warm,submit_ms,120,0.3311675,0.635428,0.789708,1.38343
+after,independent-1,warm,target_bytes,120,16588800.0,16588800.0,16588800.0,16588800.0
+after,independent-1,warm,texture_bytes,120,54958392.0,54958392.0,54958392.0,54958392.0
+after,independent-1,warm,update_ms,120,0.0,0.560891,0.799392,0.815448
+after,independent-1,warm,upload_ms,120,0.0,1.50106,1.83619,2.01232
+after,independent-1,warm,uv_ms,120,0.0,1.23258,1.44086,2.15556
+after,independent-1,warm,vertices,120,80418.0,81816.0,81816.0,81816.0
+after,independent-1,local edit,attachment_ms,20,0.1001735,0.146277,0.165446,0.165446
+after,independent-1,local edit,boundary_ms,20,0.009427,0.017601,0.023565,0.023565
+after,independent-1,local edit,decode_ms,20,0.0,0.0,0.0,0.0
+after,independent-1,local edit,draw_ms,20,11.71755,13.1763,13.9027,13.9027
+after,independent-1,local edit,draws,20,346.5,375.0,375.0,375.0
+after,independent-1,local edit,encode_ms,20,1.994725,2.88946,3.01053,3.01053
+after,independent-1,local edit,fence_wait_ms,20,6.744855,8.43009,9.17619,9.17619
+after,independent-1,local edit,full_ms,20,13.557,14.9889,15.8631,15.8631
+after,independent-1,local edit,index_bytes,20,49152.0,49152.0,49152.0,49152.0
+after,independent-1,local edit,infill_ms,20,0.08321400000000001,0.098535,0.100695,0.100695
+after,independent-1,local edit,layout_ms,20,0.256107,0.745867,0.907196,0.907196
+after,independent-1,local edit,mask_ms,20,0.0,0.0,0.0,0.0
+after,independent-1,local edit,mesh_build,20,1.0,1.0,1.0,1.0
+after,independent-1,local edit,mesh_bytes,20,3216720.0,3272640.0,3272640.0,3272640.0
+after,independent-1,local edit,organization_ms,20,0.012546999999999999,0.020663,0.169656,0.169656
+after,independent-1,local edit,present_ms,20,1.236055,1.7095,1.71923,1.71923
+after,independent-1,local edit,primary,20,0.0,0.0,0.0,0.0
+after,independent-1,local edit,reuse,20,1.0,1.0,1.0,1.0
+after,independent-1,local edit,roof_build,20,0.0,0.0,0.0,0.0
+after,independent-1,local edit,roof_ms,20,0.0,0.0,0.0,0.0
+after,independent-1,local edit,roof_reuse,20,1.0,1.0,1.0,1.0
+after,independent-1,local edit,rss_kib,20,111516.0,111516.0,111516.0,111516.0
+after,independent-1,local edit,sites,20,1.0,1.0,1.0,1.0
+after,independent-1,local edit,spatial_ms,20,0.026494999999999998,0.056702,0.103927,0.103927
+after,independent-1,local edit,submit_ms,20,0.3194565,0.553122,0.721892,0.721892
+after,independent-1,local edit,target_bytes,20,16588800.0,16588800.0,16588800.0,16588800.0
+after,independent-1,local edit,texture_bytes,20,54958392.0,54958392.0,54958392.0,54958392.0
+after,independent-1,local edit,update_ms,20,0.537091,0.799392,0.815448,0.815448
+after,independent-1,local edit,upload_ms,20,1.0555729999999999,1.83619,2.01232,2.01232
+after,independent-1,local edit,uv_ms,20,0.683033,1.44086,2.15556,2.15556
+after,independent-1,local edit,vertices,20,80418.0,81816.0,81816.0,81816.0
+after,rear-0,cold,attachment_ms,1,0.0,0.0,0.0,0.0
+after,rear-0,cold,boundary_ms,1,0.0,0.0,0.0,0.0
+after,rear-0,cold,decode_ms,1,0.0,0.0,0.0,0.0
+after,rear-0,cold,draw_ms,1,27.3086,27.3086,27.3086,27.3086
+after,rear-0,cold,draws,1,127.0,127.0,127.0,127.0
+after,rear-0,cold,encode_ms,1,0.157247,0.157247,0.157247,0.157247
+after,rear-0,cold,fence_wait_ms,1,8.39167,8.39167,8.39167,8.39167
+after,rear-0,cold,full_ms,1,94.2642,94.2642,94.2642,94.2642
+after,rear-0,cold,index_bytes,1,98304.0,98304.0,98304.0,98304.0
+after,rear-0,cold,infill_ms,1,0.0,0.0,0.0,0.0
+after,rear-0,cold,layout_ms,1,4.68642,4.68642,4.68642,4.68642
+after,rear-0,cold,mask_ms,1,0.682891,0.682891,0.682891,0.682891
+after,rear-0,cold,mesh_build,1,1.0,1.0,1.0,1.0
+after,rear-0,cold,mesh_bytes,1,5136480.0,5136480.0,5136480.0,5136480.0
+after,rear-0,cold,organization_ms,1,0.0,0.0,0.0,0.0
+after,rear-0,cold,present_ms,1,0.380546,0.380546,0.380546,0.380546
+after,rear-0,cold,primary,1,1.0,1.0,1.0,1.0
+after,rear-0,cold,reuse,1,0.0,0.0,0.0,0.0
+after,rear-0,cold,roof_build,1,0.0,0.0,0.0,0.0
+after,rear-0,cold,roof_ms,1,0.0,0.0,0.0,0.0
+after,rear-0,cold,roof_reuse,1,0.0,0.0,0.0,0.0
+after,rear-0,cold,rss_kib,1,111516.0,111516.0,111516.0,111516.0
+after,rear-0,cold,sites,1,0.0,0.0,0.0,0.0
+after,rear-0,cold,spatial_ms,1,0.0,0.0,0.0,0.0
+after,rear-0,cold,submit_ms,1,0.079575,0.079575,0.079575,0.079575
+after,rear-0,cold,target_bytes,1,16588800.0,16588800.0,16588800.0,16588800.0
+after,rear-0,cold,texture_bytes,1,54958392.0,54958392.0,54958392.0,54958392.0
+after,rear-0,cold,update_ms,1,66.5029,66.5029,66.5029,66.5029
+after,rear-0,cold,upload_ms,1,2.87678,2.87678,2.87678,2.87678
+after,rear-0,cold,uv_ms,1,8.93563,8.93563,8.93563,8.93563
+after,rear-0,cold,vertices,1,128412.0,128412.0,128412.0,128412.0
+after,rear-0,warm,attachment_ms,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,boundary_ms,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,decode_ms,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,draw_ms,120,10.164449999999999,13.4125,13.7915,14.9589
+after,rear-0,warm,draws,120,127.0,127.0,127.0,127.0
+after,rear-0,warm,encode_ms,120,0.5785530000000001,0.995826,1.55463,2.74992
+after,rear-0,warm,fence_wait_ms,120,9.364545,12.4874,12.8336,13.7928
+after,rear-0,warm,full_ms,120,11.673549999999999,14.7851,16.0299,16.37
+after,rear-0,warm,index_bytes,120,98304.0,98304.0,98304.0,98304.0
+after,rear-0,warm,infill_ms,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,layout_ms,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,mask_ms,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,mesh_build,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,mesh_bytes,120,5136480.0,5136480.0,5136480.0,5136480.0
+after,rear-0,warm,organization_ms,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,present_ms,120,1.08835,1.88791,2.58468,4.28873
+after,rear-0,warm,primary,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,reuse,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,roof_build,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,roof_ms,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,roof_reuse,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,rss_kib,120,111516.0,111516.0,111516.0,111516.0
+after,rear-0,warm,sites,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,spatial_ms,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,submit_ms,120,0.2294825,0.514535,1.40311,1.53561
+after,rear-0,warm,target_bytes,120,16588800.0,16588800.0,16588800.0,16588800.0
+after,rear-0,warm,texture_bytes,120,54958392.0,54958392.0,54958392.0,54958392.0
+after,rear-0,warm,update_ms,120,0.0,0.31307,0.449807,1.24283
+after,rear-0,warm,upload_ms,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,uv_ms,120,0.0,0.0,0.0,0.0
+after,rear-0,warm,vertices,120,128412.0,128412.0,128412.0,128412.0
+after,rear-0,local edit,attachment_ms,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,boundary_ms,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,decode_ms,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,draw_ms,20,9.23923,12.9738,13.4125,13.4125
+after,rear-0,local edit,draws,20,127.0,127.0,127.0,127.0
+after,rear-0,local edit,encode_ms,20,0.578562,0.972707,0.992548,0.992548
+after,rear-0,local edit,fence_wait_ms,20,8.20866,11.8615,12.7114,12.7114
+after,rear-0,local edit,full_ms,20,11.471599999999999,14.4285,15.0408,15.0408
+after,rear-0,local edit,index_bytes,20,98304.0,98304.0,98304.0,98304.0
+after,rear-0,local edit,infill_ms,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,layout_ms,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,mask_ms,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,mesh_build,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,mesh_bytes,20,5136480.0,5136480.0,5136480.0,5136480.0
+after,rear-0,local edit,organization_ms,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,present_ms,20,0.9666985,1.80296,1.99316,1.99316
+after,rear-0,local edit,primary,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,reuse,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,roof_build,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,roof_ms,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,roof_reuse,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,rss_kib,20,111516.0,111516.0,111516.0,111516.0
+after,rear-0,local edit,sites,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,spatial_ms,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,submit_ms,20,0.30686250000000004,0.467017,0.485566,0.485566
+after,rear-0,local edit,target_bytes,20,16588800.0,16588800.0,16588800.0,16588800.0
+after,rear-0,local edit,texture_bytes,20,54958392.0,54958392.0,54958392.0,54958392.0
+after,rear-0,local edit,update_ms,20,0.2185315,0.449807,1.24283,1.24283
+after,rear-0,local edit,upload_ms,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,uv_ms,20,0.0,0.0,0.0,0.0
+after,rear-0,local edit,vertices,20,128412.0,128412.0,128412.0,128412.0
+after,rear-1,cold,attachment_ms,1,0.075155,0.075155,0.075155,0.075155
+after,rear-1,cold,boundary_ms,1,0.008378,0.008378,0.008378,0.008378
+after,rear-1,cold,decode_ms,1,0.0,0.0,0.0,0.0
+after,rear-1,cold,draw_ms,1,66.6622,66.6622,66.6622,66.6622
+after,rear-1,cold,draws,1,559.0,559.0,559.0,559.0
+after,rear-1,cold,encode_ms,1,1.31645,1.31645,1.31645,1.31645
+after,rear-1,cold,fence_wait_ms,1,17.4411,17.4411,17.4411,17.4411
+after,rear-1,cold,full_ms,1,175.957,175.957,175.957,175.957
+after,rear-1,cold,index_bytes,1,196608.0,196608.0,196608.0,196608.0
+after,rear-1,cold,infill_ms,1,0.099202,0.099202,0.099202,0.099202
+after,rear-1,cold,layout_ms,1,11.8331,11.8331,11.8331,11.8331
+after,rear-1,cold,mask_ms,1,3.02886,3.02886,3.02886,3.02886
+after,rear-1,cold,mesh_build,1,5.0,5.0,5.0,5.0
+after,rear-1,cold,mesh_bytes,1,10134480.0,10134480.0,10134480.0,10134480.0
+after,rear-1,cold,organization_ms,1,0.006879,0.006879,0.006879,0.006879
+after,rear-1,cold,present_ms,1,1.08801,1.08801,1.08801,1.08801
+after,rear-1,cold,primary,1,1.0,1.0,1.0,1.0
+after,rear-1,cold,reuse,1,0.0,0.0,0.0,0.0
+after,rear-1,cold,roof_build,1,4.0,4.0,4.0,4.0
+after,rear-1,cold,roof_ms,1,52.2587,52.2587,52.2587,52.2587
+after,rear-1,cold,roof_reuse,1,0.0,0.0,0.0,0.0
+after,rear-1,cold,rss_kib,1,111516.0,111516.0,111516.0,111516.0
+after,rear-1,cold,sites,1,1.0,1.0,1.0,1.0
+after,rear-1,cold,spatial_ms,1,0.008206,0.008206,0.008206,0.008206
+after,rear-1,cold,submit_ms,1,0.22328,0.22328,0.22328,0.22328
+after,rear-1,cold,target_bytes,1,16588800.0,16588800.0,16588800.0,16588800.0
+after,rear-1,cold,texture_bytes,1,54958392.0,54958392.0,54958392.0,54958392.0
+after,rear-1,cold,update_ms,1,108.085,108.085,108.085,108.085
+after,rear-1,cold,upload_ms,1,8.35961,8.35961,8.35961,8.35961
+after,rear-1,cold,uv_ms,1,22.8645,22.8645,22.8645,22.8645
+after,rear-1,cold,vertices,1,253362.0,253362.0,253362.0,253362.0
+after,rear-1,warm,attachment_ms,120,0.0,0.343572,0.427203,0.531494
+after,rear-1,warm,boundary_ms,120,0.0,0.026497,0.038144,0.077405
+after,rear-1,warm,decode_ms,120,0.0,0.0,0.0,0.0
+after,rear-1,warm,draw_ms,120,19.98105,23.1676,24.0008,24.0528
+after,rear-1,warm,draws,120,555.5,559.0,559.0,559.0
+after,rear-1,warm,encode_ms,120,2.262805,3.96962,4.35166,4.66295
+after,rear-1,warm,fence_wait_ms,120,16.67935,20.5552,21.6369,21.7989
+after,rear-1,warm,full_ms,120,21.75405,25.1705,25.7747,26.5898
+after,rear-1,warm,index_bytes,120,196608.0,196608.0,196608.0,196608.0
+after,rear-1,warm,infill_ms,120,0.0,0.374994,0.46743,1.69821
+after,rear-1,warm,layout_ms,120,0.0,0.148683,0.242199,0.281977
+after,rear-1,warm,mask_ms,120,0.0,0.0,0.0,0.0
+after,rear-1,warm,mesh_build,120,0.0,1.0,1.0,1.0
+after,rear-1,warm,mesh_bytes,120,10127640.0,10134480.0,10134480.0,10134480.0
+after,rear-1,warm,organization_ms,120,0.0,0.044279,0.04895,0.105646
+after,rear-1,warm,present_ms,120,1.223525,1.94165,2.21561,2.22224
+after,rear-1,warm,primary,120,0.0,0.0,0.0,0.0
+after,rear-1,warm,reuse,120,0.0,0.0,0.0,0.0
+after,rear-1,warm,roof_build,120,0.0,0.0,0.0,0.0
+after,rear-1,warm,roof_ms,120,0.0,0.0,0.0,0.0
+after,rear-1,warm,roof_reuse,120,0.0,4.0,4.0,4.0
+after,rear-1,warm,rss_kib,120,111516.0,111516.0,111516.0,111516.0
+after,rear-1,warm,sites,120,0.0,1.0,1.0,1.0
+after,rear-1,warm,spatial_ms,120,0.0,0.047777,0.119529,0.123869
+after,rear-1,warm,submit_ms,120,0.291077,0.683338,3.23869,4.47136
+after,rear-1,warm,target_bytes,120,16588800.0,16588800.0,16588800.0,16588800.0
+after,rear-1,warm,texture_bytes,120,54958392.0,54958392.0,54958392.0,54958392.0
+after,rear-1,warm,update_ms,120,0.0,1.60359,1.84901,3.0884
+after,rear-1,warm,upload_ms,120,0.0,1.21963,1.58284,2.16051
+after,rear-1,warm,uv_ms,120,0.0,0.704067,1.06692,1.11227
+after,rear-1,warm,vertices,120,253191.0,253362.0,253362.0,253362.0
+after,rear-1,local edit,attachment_ms,20,0.335187,0.427203,0.531494,0.531494
+after,rear-1,local edit,boundary_ms,20,0.0242795,0.038144,0.077405,0.077405
+after,rear-1,local edit,decode_ms,20,0.0,0.0,0.0,0.0
+after,rear-1,local edit,draw_ms,20,19.8555,23.2188,23.8403,23.8403
+after,rear-1,local edit,draws,20,555.5,559.0,559.0,559.0
+after,rear-1,local edit,encode_ms,20,2.5738849999999998,4.17259,4.35166,4.35166
+after,rear-1,local edit,fence_wait_ms,20,15.1647,18.5448,18.9339,18.9339
+after,rear-1,local edit,full_ms,20,22.8687,25.7747,26.5898,26.5898
+after,rear-1,local edit,index_bytes,20,196608.0,196608.0,196608.0,196608.0
+after,rear-1,local edit,infill_ms,20,0.353572,0.46743,1.69821,1.69821
+after,rear-1,local edit,layout_ms,20,0.13235550000000001,0.242199,0.281977,0.281977
+after,rear-1,local edit,mask_ms,20,0.0,0.0,0.0,0.0
+after,rear-1,local edit,mesh_build,20,1.0,1.0,1.0,1.0
+after,rear-1,local edit,mesh_bytes,20,10127640.0,10134480.0,10134480.0,10134480.0
+after,rear-1,local edit,organization_ms,20,0.039963,0.04895,0.105646,0.105646
+after,rear-1,local edit,present_ms,20,1.160915,1.94165,2.05601,2.05601
+after,rear-1,local edit,primary,20,0.0,0.0,0.0,0.0
+after,rear-1,local edit,reuse,20,0.0,0.0,0.0,0.0
+after,rear-1,local edit,roof_build,20,0.0,0.0,0.0,0.0
+after,rear-1,local edit,roof_ms,20,0.0,0.0,0.0,0.0
+after,rear-1,local edit,roof_reuse,20,4.0,4.0,4.0,4.0
+after,rear-1,local edit,rss_kib,20,111516.0,111516.0,111516.0,111516.0
+after,rear-1,local edit,sites,20,1.0,1.0,1.0,1.0
+after,rear-1,local edit,spatial_ms,20,0.0451775,0.119529,0.123869,0.123869
+after,rear-1,local edit,submit_ms,20,0.4389555,0.844461,0.924972,0.924972
+after,rear-1,local edit,target_bytes,20,16588800.0,16588800.0,16588800.0,16588800.0
+after,rear-1,local edit,texture_bytes,20,54958392.0,54958392.0,54958392.0,54958392.0
+after,rear-1,local edit,update_ms,20,1.52311,1.84901,3.0884,3.0884
+after,rear-1,local edit,upload_ms,20,1.0547095,1.58284,2.16051,2.16051
+after,rear-1,local edit,uv_ms,20,0.611474,1.06692,1.11227,1.11227
+after,rear-1,local edit,vertices,20,253191.0,253362.0,253362.0,253362.0
+after,n4-window,cold,builds,1,16.0,16.0,16.0,16.0
+after,n4-window,cold,chunk_tests,1,0.0,0.0,0.0,0.0
+after,n4-window,cold,draw_ms,1,280.649,280.649,280.649,280.649
+after,n4-window,cold,draws,1,436.0,436.0,436.0,436.0
+after,n4-window,cold,edit_ms,1,0.0,0.0,0.0,0.0
+after,n4-window,cold,encode_ms,1,0.0,0.0,0.0,0.0
+after,n4-window,cold,frame_ms,1,281.652,281.652,281.652,281.652
+after,n4-window,cold,generated,1,0.0,0.0,0.0,0.0
+after,n4-window,cold,height,1,1080.0,1080.0,1080.0,1080.0
+after,n4-window,cold,index_bytes,1,24576.0,24576.0,24576.0,24576.0
+after,n4-window,cold,initial_vertices,1,180288.0,180288.0,180288.0,180288.0
+after,n4-window,cold,involuntary,1,177.0,177.0,177.0,177.0
+after,n4-window,cold,map_bytes,1,38960112.0,38960112.0,38960112.0,38960112.0
+after,n4-window,cold,mesh_bytes,1,7211520.0,7211520.0,7211520.0,7211520.0
+after,n4-window,cold,minor_faults,1,23056.0,23056.0,23056.0,23056.0
+after,n4-window,cold,peak_rss_kib,1,106148.0,106148.0,106148.0,106148.0
+after,n4-window,cold,present_ms,1,0.99506,0.99506,0.99506,0.99506
+after,n4-window,cold,reused,1,0.0,0.0,0.0,0.0
+after,n4-window,cold,submit_ms,1,0.0,0.0,0.0,0.0
+after,n4-window,cold,target_bytes,1,16588800.0,16588800.0,16588800.0,16588800.0
+after,n4-window,cold,total,1,16.0,16.0,16.0,16.0
+after,n4-window,cold,uploads,1,21.0,21.0,21.0,21.0
+after,n4-window,cold,vertices,1,180288.0,180288.0,180288.0,180288.0
+after,n4-window,cold,visible,1,16.0,16.0,16.0,16.0
+after,n4-window,cold,voluntary,1,308.0,308.0,308.0,308.0
+after,n4-window,cold,wait_ms,1,0.0,0.0,0.0,0.0
+after,n4-window,cold,width,1,1920.0,1920.0,1920.0,1920.0
+after,n4-window,warm,builds,359,0.0,0.0,1.0,1.0
+after,n4-window,warm,chunk_tests,359,439.0,440.0,440.0,440.0
+after,n4-window,warm,draw_ms,359,0.63979,6.7227,14.1882,21.6473
+after,n4-window,warm,draws,359,54.0,436.0,436.0,436.0
+after,n4-window,warm,edit_ms,359,0.0,0.0,16.4054,30.2123
+after,n4-window,warm,encode_ms,359,0.0,0.0,0.464724,1.82494
+after,n4-window,warm,frame_ms,359,10.0256,16.4732,24.2497,37.6303
+after,n4-window,warm,generated,359,0.0,0.0,1.0,1.0
+after,n4-window,warm,height,359,1080.0,1080.0,1080.0,1080.0
+after,n4-window,warm,index_bytes,359,24576.0,24576.0,24576.0,24576.0
+after,n4-window,warm,initial_vertices,359,180288.0,180288.0,180288.0,180288.0
+after,n4-window,warm,involuntary,359,410.0,516.0,520.0,520.0
+after,n4-window,warm,map_bytes,359,38960112.0,38960112.0,38960112.0,38960112.0
+after,n4-window,warm,mesh_bytes,359,7217040.0,7217040.0,7217040.0,7217040.0
+after,n4-window,warm,minor_faults,359,23101.0,23104.0,23104.0,23104.0
+after,n4-window,warm,peak_rss_kib,359,106148.0,106148.0,106148.0,106148.0
+after,n4-window,warm,present_ms,359,8.32781,15.0397,18.597,20.1206
+after,n4-window,warm,reused,359,1.0,16.0,16.0,16.0
+after,n4-window,warm,submit_ms,359,0.0,0.0,0.195754,0.299511
+after,n4-window,warm,target_bytes,359,16588800.0,16588800.0,16588800.0,16588800.0
+after,n4-window,warm,total,359,16.0,16.0,16.0,16.0
+after,n4-window,warm,uploads,359,0.0,0.0,0.0,0.0
+after,n4-window,warm,vertices,359,23592.0,180426.0,180426.0,180426.0
+after,n4-window,warm,visible,359,1.0,16.0,16.0,16.0
+after,n4-window,warm,voluntary,359,877.0,1395.0,1438.0,1445.0
+after,n4-window,warm,wait_ms,359,0.0,0.0,13.0044,20.7402
+after,n4-window,warm,width,359,1920.0,1920.0,1920.0,1920.0

@@ -1,0 +1,5 @@
+edit=region generated=0 reused=1 document_ms=0.0171 dependency_ms=0.0276 generation_ms=0.0000 union_ms=0.0000 visualization_ms=268.8260 total_ms=268.6230 paint_ready=0
+full_edit=region total_ms=381.2262
+edit=region generated=0 reused=1 document_ms=0.0138 dependency_ms=0.0237 generation_ms=0.0000 union_ms=0.0000 visualization_ms=1673.0013 total_ms=1672.7741 paint_ready=1
+edit=region generated=0 reused=2 document_ms=0.0129 dependency_ms=0.0371 generation_ms=0.0000 union_ms=0.0000 visualization_ms=67.7455 total_ms=67.5247 paint_ready=1
+edit=region generated=0 reused=2 document_ms=0.0206 dependency_ms=0.0381 generation_ms=0.0000 union_ms=0.0000 visualization_ms=6.6795 total_ms=6.4378 paint_ready=1
