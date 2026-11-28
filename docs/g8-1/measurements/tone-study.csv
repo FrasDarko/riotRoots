@@ -1,0 +1,4 @@
+channel,mean_absolute_delta_8bit,p95_absolute_delta_8bit,max_absolute_delta_8bit
+R,1.675,4,6
+G,1.36,3,5
+B,1.039,3,4

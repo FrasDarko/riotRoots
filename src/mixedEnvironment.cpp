@@ -1,6 +1,7 @@
 #include "riot/constructionIslands.hpp"
 #include "riot/localSeed.hpp"
 #include "riot/polygonSlabs.hpp"
+#include "riot/rockSegmentation.hpp"
 #include "terrain/profile.hpp"
 #include "terrain/windErosion.hpp"
 #include <chrono>
@@ -12,8 +13,10 @@ using organic::Id;
 using organic::Ring;
 using terrain::Mesh;
 
-std::shared_ptr<Mesh> rockFace(const terrain::RockSurface& rock, const terrain::RockPart& part,
-                               const Ring* receiver, double bedrock, std::uint32_t seed) {
+std::shared_ptr<Mesh> rockFace(std::shared_ptr<const terrain::RockSurface> source,
+                               const terrain::RockPart& part, const Ring* receiver, double bedrock,
+                               std::uint32_t seed, const terrain::GeologicalPlan& plan) {
+    const auto& rock = *source;
     auto mesh = std::make_shared<Mesh>();
     mesh->bounds = rock.bounds;
     mesh->windCarved = true;
@@ -50,7 +53,12 @@ std::shared_ptr<Mesh> rockFace(const terrain::RockSurface& rock, const terrain::
             mesh->strips.push_back({point(0), point(3), point(2), point(1), terrain::Layer::Support});
         }
     });
-    mesh->plates = terrain::segmentRock(mesh->strips, rock.bounds, !part.bank, seed);
+    std::vector<const Ring*> walks;
+    for (const auto& id : part.walks) {
+        walks.push_back(plan.walkProfile(id));
+    }
+    mesh->field =
+        std::make_shared<terrain::RockBake>(std::move(source), walks, mesh->strips, !part.bank, seed);
     return mesh;
 }
 std::shared_ptr<Mesh> walkingBand(const Ring& walk, const std::vector<organic::Bounds>& spaces,
@@ -186,8 +194,8 @@ UpdateStats ConstructionIslands::update(const LevelDocument& doc) {
                 entry.layers.push_back(old->second.layers.front());
             } else {
                 entry.layers.push_back(rockFace(
-                    *entry.source, part, part.onWorldBedrock ? nullptr : next.walkProfile(part.receiver),
-                    doc.bedrockY, localSeed(part.seed.value_or(doc.authored.seed), {part.id})));
+                    entry.source, part, part.onWorldBedrock ? nullptr : next.walkProfile(part.receiver),
+                    doc.bedrockY, localSeed(part.seed.value_or(doc.authored.seed), {part.id}), next));
             }
             for (const auto& id : part.walks) {
                 entry.layers.push_back(walkingBand(*next.walkProfile(id), entry.clearances, *entry.source,

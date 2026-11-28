@@ -85,6 +85,9 @@ Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Ui
     return texture;
 }
 } // namespace
+Texture uploadRockMap(SDL_GPUDevice* device, const terrain::RockMap& map, size_t& total) {
+    return uploadTexture(device, map.rgba, map.width, map.height, false, total);
+}
 Buffer uploadMesh(SDL_GPUDevice* device, std::span<const Vertex> vertices) {
     if (vertices.size_bytes() > UINT32_MAX) {
         throw std::length_error("Casting vertex buffer exceeds SDL limit");

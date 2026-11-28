@@ -2,6 +2,7 @@
 /// @brief Internal SDL GPU ownership and registered image uploads on one device.
 #pragma once
 #include "riot/painterlyRenderer.hpp"
+#include "riot/rockSegmentation.hpp"
 #include <SDL3/SDL.h>
 namespace riot::paint {
 /// @brief Releases an object through its creating device after SDL retires pending uses.
@@ -24,6 +25,8 @@ Shader loadShader(SDL_GPUDevice* device, const std::filesystem::path& path, SDL_
                   unsigned samples, unsigned uniforms);
 /// @brief Device-local static triangles uploaded via a temporary transfer buffer.
 Buffer uploadMesh(SDL_GPUDevice* device, std::span<const Vertex> vertices);
+/// @brief Upload a static linear RGBA8 geological field and its mip chain. Adds allocated bytes to total.
+Texture uploadRockMap(SDL_GPUDevice* device, const terrain::RockMap& map, size_t& total);
 /// @brief Device textures share one registration and sampler. Opaque geology packs roughness with pigment.
 struct SurfaceMaps {
     Texture albedo, relief, response;

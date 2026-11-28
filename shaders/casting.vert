@@ -19,7 +19,7 @@ void main() {
 #ifdef TERRAIN_MATERIAL
     // Positions store the full envelope. A presentation-only width change displaces
     // both the edge and its metric material coordinate by the same world distance.
-    // Role 6 stores local shelter in cap.x. Its face stays fixed when tread width changes.
+    // Role 6 samples an owner-local field. Its face stays fixed when tread width changes.
     float depthOffset = cap.y < 6. ? cap.x : 0.;
     float delta = (depth.x - 1.) * depthOffset;
     point.y += delta;

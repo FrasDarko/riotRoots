@@ -59,6 +59,7 @@ add_custom_target(painter_assets DEPENDS ${painter_assets} "${asset_dir}/materia
 add_library(riot_render STATIC src/render/materials.cpp src/render/geologyMesh.cpp src/render/facadeMesh.cpp src/render/painterlyMesh.cpp src/render/paintLayout.cpp
     src/render/gpuResources.cpp src/render/painterlyRenderer.cpp)
 find_package(Threads REQUIRED)
+target_link_libraries(riot_core PRIVATE Threads::Threads)
 target_link_libraries(riot_render PUBLIC riot_core SDL3::SDL3 PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
 riot_warnings(riot_render)
 add_dependencies(riot_render painter_assets)

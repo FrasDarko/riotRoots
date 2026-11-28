@@ -2,12 +2,12 @@
 /// @file
 /// @brief Metric, grounded land inspection grammar, independent of display and collision engines.
 #include "riot/organic.hpp"
-#include "riot/rockSegmentation.hpp"
 #include <filesystem>
 #include <map>
 #include <memory>
 
 namespace riot::terrain {
+class RockBake;
 /// Explicit ground is surveyed land. Auto infers an elevated line where it overlaps a lower route.
 enum class Role { Auto, Ground, Elevated };
 /// Geometric settings of the same stratified cross-section grammar.
@@ -79,7 +79,8 @@ struct Mesh {
     organic::Bounds bounds{};
     std::vector<SurfaceDepth> surface{}; ///< Visual stations only; bounds include their rear extent.
     bool windCarved{}; ///< Select the erosion-relative paint coordinates for this immutable mesh.
-    std::vector<RockPlateVertex> plates{}; ///< Cached visual relief triangles, owned by this immutable face.
+    std::shared_ptr<const RockBake>
+        field{}; ///< Owner-local boundary and relief maps. Walking bands leave both empty.
 };
 /// @brief A verified geological connection. A junction foot lies inside the receiver's support mesh.
 struct Bearing {

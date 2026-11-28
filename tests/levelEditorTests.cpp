@@ -1,6 +1,7 @@
 #include "../apps/foundry/editSession.hpp"
 #include "riot/camera.hpp"
 #include "riot/localSeed.hpp"
+#include "riot/rockSegmentation.hpp"
 #include "riot/spatialSurvey.hpp"
 #include <algorithm>
 #include <chrono>
@@ -118,6 +119,50 @@ void mixedEdits() {
                 std::ranges::find(mixedWorld.built, deck) != mixedWorld.built.end(),
             "Buried geometry was accepted or an unrelated deck was removed");
 }
+std::vector<const riot::organic::Ring*> walkingProfiles(const riot::ConstructionIslands& world,
+                                                        const riot::terrain::RockPart& part) {
+    std::vector<const riot::organic::Ring*> walks;
+    for (const auto& id : part.walks) {
+        walks.push_back(world.geology().walkProfile(id));
+    }
+    return walks;
+}
+void verifyBoundaryField() {
+    using namespace riot;
+    // A flat crest above a square erosion window gives exact independent distance oracles.
+    terrain::RockSurface rock;
+    rock.bounds = {0, 12, 0, 7};
+    rock.exterior = {{0, 0}, {12, 0}, {12, 7}, {0, 7}};
+    rock.holes = {{{4, 2}, {8, 2}, {8, 5}, {4, 5}}};
+    const organic::Ring crest{{0, 0}, {12, 0}};
+    const std::array walks{&crest};
+    const std::array strips{terrain::Strip{{0, 0}, {12, 0}, {12, 7}, {0, 7}, terrain::Layer::Rock}};
+    const auto field = terrain::segmentRock(rock, walks, strips, false, 27);
+    const auto& map = field.boundary;
+    const auto b = field.bounds;
+    for (unsigned y = 0; y < map.height; ++y) {
+        for (unsigned x = 0; x < map.width; ++x) {
+            const double px = std::lerp(b.left, b.right, (x + .5) / map.width);
+            const double py = std::lerp(b.top, b.bottom, (y + .5) / map.height);
+            auto rectangle = [&](double l, double r, double t, double bottom) {
+                const double dx = std::max({l - px, 0., px - r}), dy = std::max({t - py, 0., py - bottom});
+                return dx + dy > 0 ? -std::hypot(dx, dy) : std::min({px - l, r - px, py - t, bottom - py});
+            };
+            const double outer = rectangle(0, 12, 0, 7), hole = rectangle(4, 8, 2, 5);
+            const size_t i = 4 * (size_t(y) * map.width + x);
+            const double walk = std::hypot(px - std::clamp(px, 0., 12.), py);
+            require(std::abs(map.rgba[i] * 8. / 255. - 4. - std::clamp(std::min(outer, -hole), -4., 4.)) <
+                            .017 &&
+                        std::abs(map.rgba[i + 1] * 4. / 255. - std::min(walk, 4.)) < .009 &&
+                        std::abs(map.rgba[i + 2] * 4. / 255. - std::min(std::abs(outer), 4.)) < .009 &&
+                        std::abs(map.rgba[i + 3] * 4. / 255. - std::min(std::abs(hole), 4.)) < .009,
+                    "Signed mask, walk, exterior or hole distance failed its metric oracle");
+        }
+    }
+    auto alternate = terrain::segmentRock(rock, walks, strips, false, 28);
+    require(alternate.boundary == field.boundary && alternate.relief != field.relief,
+            "Changing the plate seed altered the mask or failed to alter the cells");
+}
 // Measure only the CPU publication payload. File loading, planning, rendering and timed
 // output run outside each interval so the segmentation cost can be compared across owners.
 void measureRockPlates(const std::filesystem::path& file) {
@@ -127,15 +172,21 @@ void measureRockPlates(const std::filesystem::path& file) {
     for (const auto& part : world.geology().parts()) {
         const auto& face = *world.rockSections().at(part.id).layers.front();
         const auto seed = riot::localSeed(part.seed.value_or(doc.authored.seed), {part.id});
+        const auto walks = walkingProfiles(world, part);
         for (int trial = 0; trial < 51; ++trial) {
             const auto start = std::chrono::steady_clock::now();
-            const auto plates = riot::terrain::segmentRock(face.strips, face.bounds, !part.bank, seed);
-            const auto elapsed = std::chrono::steady_clock::now() - start;
-            require(plates == face.plates, "Benchmark changed the cached segmentation");
-            std::printf("%s,%s,%d,%.3f,%zu,%zu\n", file.stem().string().c_str(),
-                        riot::idText(part.id).c_str(), trial,
-                        std::chrono::duration<double, std::micro>(elapsed).count(), plates.size() / 3,
-                        plates.capacity() * sizeof(riot::terrain::RockPlateVertex));
+            const riot::terrain::RockBake recipe(world.rockSections().at(part.id).source, walks, face.strips,
+                                                 !part.bank, seed);
+            const auto ready = std::chrono::steady_clock::now();
+            const auto& field = recipe.get();
+            const auto done = std::chrono::steady_clock::now();
+            require(field == face.field->get() && &field == &recipe.get(),
+                    "Benchmark changed or repeated the cached bake");
+            std::printf(
+                "%s,%s,%d,%.3f,%.3f,%zu,%zu\n", file.stem().string().c_str(), riot::idText(part.id).c_str(),
+                trial, std::chrono::duration<double, std::micro>(ready - start).count(),
+                std::chrono::duration<double, std::micro>(done - ready).count(), field.relief.rgba.size() / 4,
+                field.relief.rgba.capacity() + field.boundary.rgba.capacity());
         }
     }
 }
@@ -165,35 +216,20 @@ void verifyRockSections(const std::filesystem::path& file) {
         }
         require(reference > 0 && std::abs(reference - painted) < 1e-7 * reference,
                 "Paint sections changed the occupied G7 contour area");
-        // The relief chart may fold across a curved shaft, but its opaque partition must
-        // occupy every original rock interval exactly once, including around arch openings.
         const auto& face = *section.layers.front();
-        const auto& plates = face.plates;
-        require(!plates.empty() && plates.size() % 3 == 0, "Missing plate triangles");
-        double covered = 0;
-        for (size_t j = 0; j < plates.size(); j += 3) {
-            const auto point = [&](size_t k) { return riot::WorldPoint{plates[j + k].x, plates[j + k].y}; };
-            covered += doubledArea(point(0), point(1), point(2));
-        }
-        require(std::abs(covered - reference) < 2e-6 * reference,
-                "Segmented coverage differs from the G8 outline");
+        const auto& field = face.field->get();
         const auto seed = riot::localSeed(part.seed.value_or(doc.authored.seed), {part.id});
-        require(plates == riot::terrain::segmentRock(face.strips, face.bounds, !part.bank, seed),
-                "Repeated hierarchy produced different face attributes");
-        if (file.stem() == "03-bank") {
-            bool primary = false, secondary = false, projecting = false, intact = false;
-            for (const auto& v : plates) {
-                const float depth = std::abs(v.reliefM);
-                primary |= depth > .22f;
-                secondary |= depth > .06f && depth < .12f;
-                projecting |= v.reliefM < 0.f;
-                intact |= v.distance > 2.f;
-            }
-            require(primary && secondary && projecting && intact, "Broad face lost its relief hierarchy");
+        const auto walks = walkingProfiles(world, part);
+        require(field == riot::terrain::segmentRock(*section.source, walks, face.strips, !part.bank, seed),
+                "Distance and relief fields changed on identical input");
+        for (const auto* map : {&field.boundary, &field.relief}) {
+            require(map->rgba.size() == 4ull * map->width * map->height && map->width >= 2 &&
+                        map->height >= 2,
+                    "Malformed cached field");
         }
         for (size_t i = 0; i < part.walks.size(); ++i) {
             const auto& profile = *world.geology().walkProfile(part.walks[i]);
-            require(section.layers[i + 1]->plates.empty(), "Segmentation reached the walking band");
+            require(!section.layers[i + 1]->field, "Segmentation reached the walking band");
             for (const auto& station : section.layers[i + 1]->surface) {
                 const auto y = riot::sampleSurface(profile, station.contact.x);
                 require(y && std::abs(*y - station.contact.y) < 1e-9 && station.frontM >= 0 &&
@@ -620,13 +656,14 @@ void spatialReference(const std::filesystem::path& fixtures) {
 int main(int argc, char** argv) {
     try {
         if (argc >= 3 && std::string_view(argv[1]) == "--plate-bench") {
-            std::puts("layout,owner,trial,generation_us,triangles,capacity_bytes");
+            std::puts("layout,owner,trial,recipe_us,generation_us,relief_texels,capacity_bytes");
             for (int i = 2; i < argc; ++i) {
                 measureRockPlates(argv[i]);
             }
             return 0;
         }
         if (argc >= 3 && std::string_view(argv[1]) == "--mixed") {
+            verifyBoundaryField();
             mixedEdits();
             for (int i = 2; i < argc; ++i) {
                 verifyRockSections(argv[i]);

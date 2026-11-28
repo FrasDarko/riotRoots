@@ -1,6 +1,7 @@
 #include "geologyMesh.hpp"
 #include "riot/constructionIslands.hpp"
 #include "riot/painterlyRenderer.hpp"
+#include "riot/rockSegmentation.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -38,22 +39,27 @@ Mesh prepareGeology(const terrain::Mesh& section, const Catalog& catalog) {
             mesh.batches.push_back({material, first, count});
         }
     };
-    mesh.vertices.reserve(section.plates.size() + 6 * ((section.plates.empty() ? section.strips.size() : 0) +
-                                                       3 * section.surface.size()));
-    // Segmented faces already cover the original strips. Reuse the geological vertex
-    // layout for metric joint distance, drop, top elevation, pigment and local shelter.
-    for (const auto& v : section.plates) {
-        mesh.vertices.push_back(
-            {v.x, v.y, v.u, v.v, v.distance, v.reliefM, v.elevationM, v.pigment, v.shelter, 6.f});
-    }
-    const auto strips =
-        section.plates.empty() ? std::span(section.strips) : std::span<const terrain::Strip>{};
-    for (const auto& strip : strips) {
+    mesh.vertices.reserve(6 * (section.strips.size() + 3 * section.surface.size()));
+    for (const auto& strip : section.strips) {
         if (strip.layer == terrain::Layer::Through) {
             continue;
         }
         const bool inside = strip.layer == terrain::Layer::Recess;
-        if (section.windCarved) {
+        if (section.field) {
+            // Keep the original G8 triangles, including their shared hole and silhouette edges.
+            // The two derived maps share the padded face's normalized coordinate frame.
+            const auto& bounds = section.field->bounds();
+            auto face = [&](WorldPoint p) {
+                auto v = vertex(p, 0, strip.layer == terrain::Layer::Support ? 1.f : 0.f, 1, 6);
+                v.tx = float((p.x - bounds.left) / (bounds.right - bounds.left));
+                v.ty = float((p.y - bounds.top) / (bounds.bottom - bounds.top));
+                // Inverse metric extents convert a texture-space height difference to a world normal.
+                v.capShift = float(1. / (bounds.right - bounds.left));
+                v.weight = float(1. / (bounds.bottom - bounds.top));
+                return v;
+            };
+            quad(face(strip.a), face(strip.b), face(strip.c), face(strip.d));
+        } else if (section.windCarved) {
             // Across a stem the section coordinate follows its actual width. Across an eroded
             // bed it runs from the local roof to the lower edge. The fragment shader uses this
             // interpolant to expose the walls of the void without a second layer of geometry.

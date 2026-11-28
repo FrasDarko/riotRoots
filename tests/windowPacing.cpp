@@ -145,15 +145,61 @@ void run(const std::filesystem::path& file, int frames, const char* level) {
             return image;
         };
         auto optimized = read(painter), source = read(reference);
-        const size_t rowBytes = size_t(w) * SDL_BYTESPERPIXEL(source->format);
-        for (int row = 0; row < h; ++row) {
-            if (source->format != optimized->format ||
-                std::memcmp(static_cast<const char*>(source->pixels) + row * source->pitch,
-                            static_cast<const char*>(optimized->pixels) + row * optimized->pitch, rowBytes)) {
-                throw std::runtime_error("Mixed source-order pixel comparison failed");
+        const auto samePixels = [&](SDL_Surface* a, SDL_Surface* b) {
+            const size_t rowBytes = size_t(w) * SDL_BYTESPERPIXEL(a->format);
+            if (a->format != b->format) {
+                return false;
             }
+            for (int row = 0; row < h; ++row) {
+                if (std::memcmp(static_cast<const char*>(a->pixels) + row * a->pitch,
+                                static_cast<const char*>(b->pixels) + row * b->pitch, rowBytes)) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        if (!samePixels(source.get(), optimized.get())) {
+            throw std::runtime_error("Mixed source-order pixel comparison failed");
         }
         SDL_Log("Source-order comparison passed at %d x %d", w, h);
+        const auto geological = std::ranges::find_if(doc.authored.paths, [&](const auto& path) {
+            return doc.generatorFor(path.id) == SurfaceGenerator::Geological;
+        });
+        if (geological != doc.authored.paths.end()) {
+            const auto id = geological->id;
+            auto settings = doc.settings.contains(id) ? doc.settings.at(id) : SurfaceSettings{};
+            PainterlyRenderer worker(device, renderer, std::filesystem::path(SDL_GetBasePath()) / "assets",
+                                     true);
+            // Force an older owner revision into the shared map worker, then replace it
+            // before publication. This readback exercises the same pending/ready loop as Foundry.
+            if (!worker.draw(objects, camera, view, {}).pending) {
+                throw std::runtime_error("Missing cold worker request");
+            }
+            const auto start = SDL_GetTicksNS();
+            settings.variant = settings.variant.value_or(doc.authored.seed) + 1;
+            session.configureSurface(id, settings);
+            refresh();
+            const double editMs = since(start);
+            auto state = worker.draw(objects, camera, view, {});
+            while (state.pending && since(start) < 15000.) {
+                if (worker.hasReadyMaps()) {
+                    state = worker.draw(objects, camera, view, {});
+                } else {
+                    SDL_Delay(1);
+                }
+            }
+            if (state.pending) {
+                throw std::runtime_error("Latest geological revision did not publish");
+            }
+            const double publishedMs = since(start);
+            auto published = read(worker), expected = read(reference);
+            if (!samePixels(published.get(), expected.get())) {
+                throw std::runtime_error("Worker published a superseded geological field");
+            }
+            SDL_Log("Async geological replacement matched synchronous pixels; edit %.3f ms; cold publication "
+                    "%.3f ms",
+                    editMs, publishedMs);
+        }
     }
     foundry::checkSdl(SDL_WaitForGPUIdle(device), "Drain final window frame");
 }

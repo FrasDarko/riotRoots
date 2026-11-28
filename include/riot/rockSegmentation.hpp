@@ -1,33 +1,64 @@
 #pragma once
 /// @file
-/// @brief Visual relief patches for a grounded rock face in a side-view metric world.
+/// @brief Metric geological boundary and relief fields for a side-view rock formation.
 #include "riot/organic.hpp"
+#include <future>
+#include <memory>
 #include <span>
 
 namespace riot::terrain {
+struct RockSurface;
 struct Strip;
-/// @brief A sample of the visible plate or fracture wall. XY and UV are formation-local metres.
-/// @details The interval from zero at the exposed joint to one at the intact face measures
-/// distance in local bevel widths. The sign of reliefM distinguishes an overhanging lip from its receiver.
-struct RockPlateVertex {
-    float x, y, u, v;
-    float distance;   ///< Inward distance in joint widths. Values above one lie on the intact plate.
-    float reliefM;    ///< Signed fracture drop in metres. A negative sign marks the projecting face.
-    float elevationM; ///< Intact local relief plane in metres toward the viewer.
-    float pigment;    ///< Stable plate-local blend and brush registration.
-    float shelter;    ///< Across-section exposure from zero on an open face to one in a sheltered return.
-    bool operator==(const RockPlateVertex&) const = default;
+
+/// @brief Linear RGBA8 texels, stored left to right in rows with world +Y down.
+struct RockMap {
+    unsigned width{}, height{};
+    std::vector<std::uint8_t> rgba;
+    bool operator==(const RockMap&) const = default;
 };
-/// @brief Partition one visual formation into opaque relief patches, excluding openings.
-/// @param strips Ordered convex cross sections from the rock contour, separate from walking-surface depth.
-/// @param bounds Finite metric face bounds. The triangle origin is the top-left corner with +Y down.
-/// @param stem True for horizontal sections across a stem, false for vertical sections through a bank.
-/// @param seed Stable formation-local seed. Coordinates, thickness and this seed determine the subdivision.
-/// @pre Strips from the same contour sweep share stations; each solid interval has ordered roof and base.
-/// @return Owned, disjoint visible triangles with a shared metric registration for all material channels.
-/// An empty or wholly open contour returns an empty array.
-/// @note Creation belongs to local regeneration. Camera, lighting, collision and editor state are
-/// independent.
-std::vector<RockPlateVertex> segmentRock(std::span<const Strip> strips, organic::Bounds bounds, bool stem,
-                                         std::uint32_t seed);
+
+/// @brief Immutable after publication. Both grids share the padded world bounds in metres.
+/// @details Boundary R encodes solid-positive signed distance over ±4 m. G, B and A encode
+/// unsigned distances to walking lines, exterior edges and openings, saturated at 4 m.
+/// Relief RGBA stores plane height, mineral blend, fracture occlusion and bedding angle.
+/// The approved source triangles or strips alone determine visible coverage and collision.
+struct RockField {
+    organic::Bounds bounds{};
+    RockMap boundary, relief;
+    bool operator==(const RockField&) const = default;
+};
+
+/// @brief Owner-local field recipe. Visible renderers resolve it through the shared material worker.
+/// @details The construction snapshot owns its inputs. Concurrent readers share the same deferred
+/// result, which lives until the last recipe owner unloads. GPU eviction leaves this CPU cache intact.
+class RockBake {
+public:
+    /// @brief Retain the approved source and copy the borrowed profiles and strips before returning.
+    /// @pre rock is non-null and its strips, profiles and stable seed describe the same formation revision.
+    RockBake(std::shared_ptr<const RockSurface> rock, std::span<const organic::Ring* const> walks,
+             std::span<const Strip> strips, bool stem, std::uint32_t seed);
+    /// @return Padded metric sampling bounds, available before any expensive work.
+    const organic::Bounds& bounds() const {
+        return domain;
+    }
+    /// @return Cached immutable fields. The first reader performs the bake on its calling thread.
+    const RockField& get() const {
+        return result.get();
+    }
+
+private:
+    organic::Bounds domain;
+    std::shared_future<RockField> result;
+};
+
+/// @brief Bake signed contour distance and warped two-level Voronoi relief on a local edit.
+/// @param rock Approved closed exterior, holes and finite metric bounds.
+/// @param walks Borrowed open walking profiles for this owner.
+/// @param strips G8 sections identifying exposed undersides of open arches.
+/// @param stem Use a shaft-aligned bedding frame through a stem, or dipping strata through a bank.
+/// @param seed Stable formation-local variation. No camera, editor or clock dependency.
+/// @return Owned CPU grids. The fine grid is bounded to 1024 per axis and the boundary grid to 256.
+/// Empty geometry returns empty maps. No input is modified.
+RockField segmentRock(const RockSurface& rock, std::span<const organic::Ring* const> walks,
+                      std::span<const Strip> strips, bool stem, std::uint32_t seed);
 } // namespace riot::terrain

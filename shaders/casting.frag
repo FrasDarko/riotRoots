@@ -9,6 +9,8 @@ layout(set = 2, binding = 1) uniform sampler2D reliefMap;
 #ifdef TERRAIN_MATERIAL
 layout(set = 2, binding = 2) uniform sampler2D secondaryPigment;
 layout(set = 2, binding = 3) uniform sampler2D secondaryRelief;
+layout(set = 2, binding = 4) uniform sampler2D boundaryField;
+layout(set = 2, binding = 5) uniform sampler2D plateField;
 #else
 layout(set = 2, binding = 2) uniform sampler2D responseMap;
 #endif
@@ -69,62 +71,93 @@ vec3 inspectSurface(vec3 color, vec3 pigmentRgb, vec3 n, float height, float rou
     return color;
 }
 #ifdef TERRAIN_MATERIAL
-// A plate carries its brush frame and a metric relief section. Over the projecting lip both
-// the forward slab and the recessed bed occupy the same XY interval. Select the visible Z
-// analytically, so this overlap needs no transparent decal, depth target or second draw.
+// The authoritative G8 strips own coverage. These two linear reads fetch the complete
+// static distance and Voronoi solution, independent of camera scale or light direction.
 vec4 rockPlate() {
-    vec2 uv = metres / sizeReliefPlane.xy;
-    vec2 dx = dFdx(uv), dy = dFdy(uv);
-    vec4 fresh = textureGrad(pigment, uv, dx, dy), worn = textureGrad(secondaryPigment, uv, dx, dy);
-    vec4 freshDetail = textureGrad(reliefMap, uv, dx, dy),
-         wornDetail = textureGrad(secondaryRelief, uv, dx, dy);
+    vec4 distances = texture(boundaryField, surface.xy);
+    vec4 plate = texture(plateField, surface.xy);
+    float solidM = (distances.r * 2. - 1.) * 4.;
+    vec3 distanceM = distances.gba * 4.;
+    float walk = 1. - smoothstep(.05, .85, distanceM.x);
+    float exterior = 1. - smoothstep(.04, .96, distanceM.y);
+    float opening = 1. - smoothstep(.08, 1.62, distanceM.z);
     int stage = int(geologicalStage.y);
-    float reach = max(0., surface.x);
-    float drop = abs(surface.y);
-    bool lip = surface.y < 0.;
-    // Differential weathering follows the registered stone signal. Worn areas retreat
-    // further along the joint and develop a broader facet at their upper edge.
-    float resistance = .55 * freshDetail.a + .45 * wornDetail.a;
-    // A joint can narrow to a healed seam and reopen along its length. The slow field
-    // stays in formation coordinates on both sides, independent of plate-local brush offsets.
-    float exposure = smoothstep(
-        -.79, .80, sin(dot(positionM, vec2(.81, .47))) + .56 * sin(dot(positionM, vec2(-.39, 1.73))));
-    float t = clamp(reach * (.72 + .64 * resistance) / (.52 + .62 * exposure), 0., 1.);
-    drop *= .47 + .58 * exposure;
-    float wear = stage >= 3 ? 1. - smoothstep(.23, 1., t) : 0.;
-    float facies = stage >= 1 ? clamp(.05 + .48 * surface.w + .30 * wear, 0., .91) : 0.;
+    float angle = plate.a * 5.340708 - 1.85354;
+    vec2 direction = vec2(cos(angle), sin(angle));
+    vec2 base = surface.z > .5 ? vec2(positionM.y, positionM.x) : positionM;
+    vec2 brush = base + vec2(.43 * sin(.61 * base.y), .24 * base.x + .59 * sin(.48 * base.x)) +
+                 vec2(.38, -.27) * plate.g + .18 * direction;
+    vec2 uv = brush / sizeReliefPlane.xy;
+    // Select mips by the continuous base footprint. A mineral change at a joint should
+    // reveal another registered patch without blurring a whole strip of neighbouring paint.
+    vec2 dx = dFdx(base) / sizeReliefPlane.xy, dy = dFdy(base) / sizeReliefPlane.xy;
+    vec4 fresh = textureGrad(pigment, uv, dx, dy), freshDetail = textureGrad(reliefMap, uv, dx, dy);
+    vec4 worn = textureGrad(secondaryPigment, uv + vec2(.31, .67), dx, dy);
+    vec4 wornDetail = textureGrad(secondaryRelief, uv + vec2(.31, .67), dx, dy);
+    float fracture = stage >= 3 ? plate.b : 0.;
+    float facies = stage >= 1 ? clamp(.05 + .60 * plate.g + .17 * fracture, 0., 1.) : 0.;
     vec4 paint = mix(fresh, worn, facies), detail = mix(freshDetail, wornDetail, facies);
 
-    // An asymmetric rock step exposes a short broken nose on its high side and a long
-    // inclined heel on the receiving side. Heights and the grain relief use world metres.
-    float seat = surface.z - drop * (1. - t) * (.94 - .25 * t);
-    float projecting = surface.z + drop * (.12 * (1. - t) - 1.31 * max(0., 1. - 2.45 * t));
-    float height = stage >= 2 ? (lip ? max(seat, projecting) : seat) : 0.;
+    // A face recedes into an opening, while a walking rim retains direct sky light.
+    // Only the lee side of an exterior flank picks up contact shade. No SDF clips pixels.
+    // Sample at a fixed metric footprint. A screen derivative of bilinearly filtered
+    // low-resolution height produces square highlights under close inspection.
+    vec2 invExtent = vec2(capTransition.x, surface.w);
+    vec2 db = .75 / vec2(textureSize(boundaryField, 0));
+    vec2 dp = .65 / vec2(textureSize(plateField, 0));
+    vec2 bx = vec2(db.x, 0.), by = vec2(0., db.y);
+    vec2 hx = vec2(dp.x, 0.), hy = vec2(0., dp.y);
+    vec2 boundaryGradient =
+        vec2(texture(boundaryField, surface.xy + bx).r - texture(boundaryField, surface.xy - bx).r,
+             texture(boundaryField, surface.xy + by).r - texture(boundaryField, surface.xy - by).r) *
+        4. * invExtent / db;
+    vec2 fieldX = (texture(plateField, surface.xy + hx).rb - texture(plateField, surface.xy - hx).rb) *
+                  (.5 * invExtent.x / dp.x);
+    vec2 fieldY = (texture(plateField, surface.xy + hy).rb - texture(plateField, surface.xy - hy).rb) *
+                  (.5 * invExtent.y / dp.y);
+    // On a high plate, the rock projects a little further before breaking into the joint.
+    // Shape a narrow shoulder in the continuous F2-F1 relief. Its analytic derivative gives
+    // the lit facet even when its width falls below a full field texel.
+    float stock = clamp((plate.r + .31 * fracture - .34) / .22, 0., 1.);
+    float hard = stock * stock * (3. - 2. * stock);
+    float bevel = clamp((fracture - .16) / .19, 0., 1.);
+    float ledge = 1. - bevel * bevel * (3. - 2. * bevel);
+    float depth = stage >= 3 ? .12 : 0.;
+    float dStock = 6. * stock * (1. - stock) / .22;
+    vec2 response = vec2(1.06 + depth * ledge * dStock,
+                         depth * (.31 * ledge * dStock - hard * (6. * bevel * (1. - bevel) / .19)));
+    vec2 slope = -vec2(dot(fieldX, response), dot(fieldY, response));
+    float lee = exterior * clamp(-boundaryGradient.x, 0., 1.) * (1. - walk);
+    float sheltered = stage >= 5 ? clamp(.97 * opening * (1. - .67 * walk) + .66 * lee, 0., 1.) : 0.;
+    float rim = stage >= 5 ? 1. - smoothstep(.12, 1.45, max(0., solidM)) : 0.;
+    slope -= boundaryGradient * rim * (.95 * opening + .46 * exterior);
+    if (stage < 2) {
+        slope = vec2(0.);
+    }
+    float height =
+        stage >= 2 ? (plate.r - .46) * 1.06 + depth * hard * ledge - .27 * sheltered + .045 * walk : 0.;
     float grain = (detail.a - .5) * sizeReliefPlane.z;
-    float relief = height + grain;
-    vec2 metricPixel = vec2(dFdx(positionM.x), dFdy(positionM.y));
-    vec2 macroSlope = -vec2(dFdx(relief), dFdy(relief)) / metricPixel;
-    // Bound a one-pixel discontinuity at the tip of a step. Finer paint normals stay
-    // registered with the rotated mineral grain even on a nearly vertical stem.
-    // Map the painted slope by the actual UV Jacobian. This also reflects the transverse
-    // component where the stem chart exchanges its axes and shears at a curved shoulder.
-    vec2 brushSlope = (detail.rg * 2. - 1.) * vec2(1., -1.);
-    vec2 micro = vec2(dot(dx * sizeReliefPlane.xy, brushSlope), dot(dy * sizeReliefPlane.xy, brushSlope)) /
-                 metricPixel;
-    vec3 n = normalize(vec3(slotScale.y * (clamp(macroSlope, -3., 3.) + micro * .82), 1.));
-    float occlusion = stage >= 2 ? clamp((surface.z - height) / max(drop, .01), 0., 1.) : 0.;
-    float shelter = stage >= 5 ? smoothstep(.23, .93, capTransition.x + .43 * (.5 - surface.w)) : 0.;
-    float lee = 1. - .30 * shelter;
-    vec3 color = paint.rgb * mix(vec3(1.11, 1.035, .95), vec3(.62, .62, .70), occlusion);
-    color *= mix(vec3(1.09, 1.03, .93), vec3(.48, .51, .61), shelter);
-    float rough = clamp(paint.a + .13 * occlusion, .06, 1.);
-    vec3 l = normalize(lightMode.xyz);
-    float lighting = (.52 - .16 * occlusion) * lee + .94 * max(dot(n, l), 0.);
-    float spec = .045 * pow(max(dot(n, normalize(l + vec3(0, 0, 1))), 0.), mix(95., 5., rough * rough)) *
+    vec2 micro = mat2(direction, vec2(-direction.y, direction.x)) * ((detail.rg * 2. - 1.) * vec2(1., -1.));
+    vec3 planeNormal = normalize(vec3(slotScale.y * clamp(slope, -3., 3.), 1.));
+    vec3 normal = normalize(vec3(slotScale.y * (clamp(slope, -3., 3.) + .80 * micro), 1.));
+    vec3 light = normalize(lightMode.xyz);
+    float planeLight = max(dot(planeNormal, light), 0.);
+    // Five overlapping irradiation bands affect the large planes only. Keep painted
+    // pigment and the continuous micro-normal response inside each band.
+    float q = 4. * planeLight;
+    float bands = (floor(q) + smoothstep(.34, .66, fract(q))) * .25;
+    float diffuse =
+        mix(planeLight, bands, stage >= 6 ? .55 : 0.) + .58 * (max(dot(normal, light), 0.) - planeLight);
+    float occlusion = clamp(.64 * fracture + .10 * hard * (1. - ledge) + .79 * sheltered, 0., .92);
+    vec3 reflected = mix(vec3(.63, .57, .49), vec3(.17, .19, .24), occlusion);
+    vec3 albedo = paint.rgb * mix(vec3(.69, .73, .78), vec3(1.22, 1.10, .96), smoothstep(.12, .90, plate.g));
+    float rough = clamp(paint.a + .105 * fracture, .06, 1.);
+    float spec = .043 *
+                 pow(max(dot(normal, normalize(light + vec3(0, 0, 1))), 0.), mix(95., 5., rough * rough)) *
                  (1. - .72 * rough);
-    vec3 lit = displayColor((color * lighting + spec) * sizeReliefPlane.w);
-    // The albedo inspector shows the registered pigment before shelter and self-occlusion.
-    return vec4(inspectSurface(lit, paint.rgb, n, clamp(.5 + relief, 0., 1.), rough, 0.), 1.);
+    vec3 lit = displayColor((albedo * (reflected + .94 * max(diffuse, 0.) * (1. - .68 * occlusion)) + spec) *
+                            sizeReliefPlane.w);
+    return vec4(inspectSurface(lit, albedo, normal, clamp(.5 + height + grain, 0., 1.), rough, 0.), 1.);
 }
 #endif
 void main() {

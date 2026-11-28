@@ -55,11 +55,19 @@ def capture(file,method,camera,folder,label,*extra,entry="--stem-file"):
     if "GPU: vulkan" not in result.stderr: raise RuntimeError(result.stderr)
     return Image.open(path).convert("RGB")
 
-def sheet(name,tiles,width,height,cols):
-    board=Image.new("RGB",(cols*width,math.ceil(len(tiles)/cols)*(height+26)),"#222a2b")
+def sheet(name,tiles,width,height,cols,references=()):
+    header = 244 if references else 0
+    board=Image.new("RGB",(cols*width,header+math.ceil(len(tiles)/cols)*(height+26)),"#222a2b")
     draw=ImageDraw.Draw(board)
+    for i,(label,path) in enumerate(references):
+        box = board.width // len(references)
+        image = Image.open(path).convert("RGB")
+        scale = min((box-8)/image.width, (header-32)/image.height)
+        thumb = image.resize((round(image.width*scale), round(image.height*scale)), Image.LANCZOS)
+        board.paste(thumb, (i*box+(box-thumb.width)//2, (header-32-thumb.height)//2))
+        draw.text((i*box+5,header-28),label,font=font,fill="#eee7d8")
     for i,(label,image) in enumerate(tiles):
-        x=i%cols*width;y=i//cols*(height+26)
+        x=i%cols*width;y=header+i//cols*(height+26)
         scale=min((width-4)/image.width,height/image.height)
         image=image.resize((max(1,round(image.width*scale)),max(1,round(image.height*scale))),Image.LANCZOS)
         board.paste(image,(x+(width-image.width)//2,y+(height-image.height)//2))
@@ -96,12 +104,20 @@ if args.task == "segmentation":
             if earlier.size != current.size or ImageChops.difference(earlier, current).getbbox() is None:
                 raise ValueError("Invalid registered comparison: " + label)
             maskChange = ImageChops.difference(occupied(earlier), occupied(current)).histogram()[255]
+            if maskChange:
+                raise ValueError(f"{label}: {maskChange} pixels changed the G8 coverage mask")
             checks.append((label, *camera, maskChange, hashlib.sha256(earlier.tobytes()).hexdigest(),
                            hashlib.sha256(current.tobytes()).hexdigest()))
             title = f"{name}  /  {scale}  /  {camera[2]} m"
-            tiles.extend([("G8   " + title, earlier), ("G8.1   " + title, current)])
+            tiles.extend([("G8   " + title, earlier), ("G8.1   SDF / Voronoi   " + title, current)])
     if not args.baseline:
-        sheet("comparison", tiles, current.width + 4, current.height, 2)
+        references = root / "docs/g3-g5/reference"
+        sheet("comparison", tiles, current.width + 4, current.height, 2, (
+            ("N01  /  Turning arch and shaded soffit", references / "02-broad-bridge.png"),
+            ("N02  /  Erosion openings", references / "03-erosion-openings.png"),
+            ("N03  /  Slender stems", references / "01-slender-platforms.png"),
+            ("N04  /  Dipping planes", root / "docs/g1-g2/reference/G09-crop.png"),
+        ))
         metrics = out / "measurements"
         metrics.mkdir(exist_ok=True)
         # Use the rock-only bank detail for channel inspection. Each readback sees the
@@ -115,6 +131,22 @@ if args.task == "segmentation":
             channels[channel, light] = sample.crop((180, 110, 1010, 610))
         lit = Image.open(folder / "bank-detail.png").convert("RGB").crop((180, 110, 1010, 610))
         channels["lit", "left"] = lit
+        # Recess and Complete share all other rock treatment at this stage. Measure the
+        # effect of banding under identical geometry, grain, incident light and exposure.
+        continuous = capture(bank, None, close, folder, "continuous-tones",
+                             "--composition", "recess", entry="--open").crop((180, 110, 1010, 610))
+        difference = ImageChops.difference(continuous, lit)
+        if not difference.getbbox():
+            raise ValueError("Five-band lighting matched the continuous control at every pixel")
+        with (metrics / "tone-study.csv").open("w") as stream:
+            writer = csv.writer(stream, lineterminator="\n")
+            writer.writerow(("channel", "mean_absolute_delta_8bit", "p95_absolute_delta_8bit", "max_absolute_delta_8bit"))
+            for name, channel in zip("RGB", difference.split()):
+                histogram = channel.histogram()
+                count = sum(histogram)
+                rank = math.ceil(.95 * count)
+                p95 = next(i for i in range(256) if sum(histogram[:i+1]) >= rank)
+                writer.writerow((name, round(sum(i*n for i, n in enumerate(histogram))/count, 3), p95, channel.getextrema()[1]))
         if channels["albedo", "left"].tobytes() != channels["albedo", "right"].tobytes():
             raise ValueError("Changing light moved or shaded the albedo")
         if channels["lit", "right"].tobytes() == lit.tobytes():

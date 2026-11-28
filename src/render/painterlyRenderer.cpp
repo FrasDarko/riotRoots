@@ -13,11 +13,12 @@ double since(Uint64 start) {
 }
 struct Geometry {
     std::shared_ptr<const void> identity;
-    bool facade{}, geology{}, windCarved{};
+    bool facade{}, geology{}, windCarved{}, needsField{};
     Mesh mesh;
     PaintPartition partition;
     Buffer buffer;
-    size_t bytes{};
+    Texture boundaries, plates;
+    size_t bytes{}, fieldBytes{};
     organic::Bounds bounds{};
     std::uint64_t present{}, lastVisible{};
     std::bitset<size_t(Material::Count)> needed;
@@ -72,6 +73,7 @@ struct PainterlyRenderer::Impl {
     Catalog catalog;
     SDL_GPUTextureFormat stencilFormat;
     Pipeline mask, paint, solid, geologicalPaint, geologicalSolid;
+    Sampler fieldSampler;
     bool background;
     DrawLayout layout;
     std::vector<Batch> cropped;
@@ -92,7 +94,14 @@ struct PainterlyRenderer::Impl {
     Texture stencil;
     SDL_GPUTexture* colorTarget{}; // Borrowed from canvas, for offscreen native GPU passes only.
     int width{}, height{};
+    using Faces = std::vector<std::shared_ptr<const terrain::Mesh>>;
+    struct FieldMaps {
+        std::shared_ptr<const terrain::Mesh> owner;
+        Texture boundary, plates;
+        size_t bytes{};
+    };
     struct Loaded {
+        std::vector<FieldMaps> fields;
         std::array<std::optional<SurfaceMaps>, size_t(Material::Count)> maps;
         RenderStats timing;
     };
@@ -121,10 +130,18 @@ struct PainterlyRenderer::Impl {
         // Industrial-only scenes pay no geological pipeline creation or texture upload costs.
         const auto vertex = loadShader(device, assets / "geology.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         const auto fragment =
-            loadShader(device, assets / "geology.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 1);
+            loadShader(device, assets / "geology.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 1);
         const auto flat = loadShader(device, assets / "parity.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
         auto painted = pipeline(device, vertex.get(), fragment.get(), stencilFormat, false, false);
         geologicalSolid = pipeline(device, vertex.get(), flat.get(), stencilFormat, false, false);
+        // Owner-local fields end at their padded bounds. Artistic maps may repeat in both axes.
+        SDL_GPUSamplerCreateInfo sampling{};
+        sampling.min_filter = sampling.mag_filter = SDL_GPU_FILTER_LINEAR;
+        sampling.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+        sampling.address_mode_u = sampling.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        sampling.max_lod = 32;
+        fieldSampler = {SDL_CreateGPUSampler(device, &sampling), {device}};
+        requireGpu(bool(fieldSampler), "Create geological field sampler");
         geologicalPaint = std::move(painted);
     }
     void resize(int w, int h) {
@@ -154,12 +171,23 @@ struct PainterlyRenderer::Impl {
         width = w;
         height = h;
     }
-    Loaded load(Slots missing) const {
+    Loaded load(Slots missing, const Faces& faces) const {
         Loaded result;
         for (size_t i = 0; i < materials.size(); ++i) {
             if (missing.test(i)) {
                 result.maps[i] = loadMaps(device, assets / "materials", catalog[i], result.timing);
             }
+        }
+        for (const auto& face : faces) {
+            // A deferred CPU field is resolved once here, including for synchronous capture.
+            // Each renderer owns its device textures; both draw layouts share one CPU result.
+            const auto& field = face->field->get();
+            const auto start = SDL_GetTicksNS();
+            size_t bytes = 0;
+            auto boundary = uploadRockMap(device, field.boundary, bytes);
+            auto plates = uploadRockMap(device, field.relief, bytes);
+            result.fields.push_back({face, std::move(boundary), std::move(plates), bytes});
+            result.timing.uploadMs += since(start);
         }
         return result;
     }
@@ -171,28 +199,35 @@ struct PainterlyRenderer::Impl {
                 stats.mapUploads += materials[i]->response ? 3 : 2;
             }
         }
+        for (auto& field : loaded.fields) {
+            // Identity pins the exact immutable revision. Discard a completed edit that is
+            // no longer present without ever binding its maps to a replacement formation.
+            stats.mapUploads += 2;
+            const auto it = cache.find(field.owner.get());
+            if (it != cache.end() && it->second.buffer) {
+                auto& g = it->second;
+                g.boundaries = std::move(field.boundary);
+                g.plates = std::move(field.plates);
+                g.fieldBytes = field.bytes;
+            }
+        }
         stats.decodeMs += loaded.timing.decodeMs;
         stats.uploadMs += loaded.timing.uploadMs;
     }
     bool hasReadyMaps() const {
         return loading.valid() && loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     }
-    void requestMaps(Slots needed, RenderStats& stats) {
-        // The worker handles only immutable catalog entries. It cannot publish a superseded level.
-        // SDL command buffers are acquired and submitted by the same worker. The compositor stays on main.
-        if (hasReadyMaps()) {
-            publish(loading.get(), stats);
-        }
+    void requestMaps(Slots needed, Faces faces, RenderStats& stats) {
         auto missing = needed & ~available;
-        if (missing.none()) {
+        if (missing.none() && faces.empty()) {
             return;
         }
         if (!background) {
-            publish(load(missing), stats);
+            publish(load(missing, faces), stats);
             return;
         }
         if (!loading.valid()) {
-            loading = std::async(std::launch::async, [this, missing] {
+            loading = std::async(std::launch::async, [this, missing, faces = std::move(faces)] {
                 // std::async owns this thread. SDL asks foreign threads to release their thread-local
                 // state on exit, including when a decode or upload raises an exception.
                 struct ThreadCleanup {
@@ -200,7 +235,7 @@ struct PainterlyRenderer::Impl {
                         SDL_CleanupTLS();
                     }
                 } cleanup;
-                return load(missing);
+                return load(missing, faces);
             });
         }
         stats.pending = true;
@@ -251,6 +286,10 @@ struct PainterlyRenderer::Impl {
         ++frameNumber;
         placements.clear();
         Slots needed;
+        Faces faces;
+        if (hasReadyMaps()) {
+            publish(loading.get(), stats);
+        }
         // Keep bounds for current immutable identities. Invisible islands need neither UV generation,
         // material requests nor draw calls. Frame stamps avoid per-frame allocation of a membership set.
         for (const auto& object : scene) {
@@ -272,6 +311,7 @@ struct PainterlyRenderer::Impl {
                 g.facade = bool(object.facade);
                 g.identity = object.world;
                 g.geology = bool(object.geology);
+                g.needsField = g.geology && bool(object.geology->field);
                 g.windCarved = g.geology && object.geology->windCarved;
                 if (g.geology) {
                     g.identity = object.geology;
@@ -294,6 +334,9 @@ struct PainterlyRenderer::Impl {
             }
             if (g.geology) {
                 ensureGeologyPipelines();
+            }
+            if (g.needsField && !g.plates && look.view != View::Silhouette && g.lastVisible != frameNumber) {
+                faces.push_back(object.geology);
             }
             g.lastVisible = frameNumber;
             const auto treatment = object.localRock.value_or(look.rock);
@@ -337,14 +380,16 @@ struct PainterlyRenderer::Impl {
             }
         }
         std::erase_if(cache, [&](const auto& item) { return item.second.present != frameNumber; });
+        requestMaps(needed, std::move(faces), stats);
         for (const auto& item : cache) {
             stats.meshBytes += item.second.bytes;
+            stats.textureBytes += item.second.fieldBytes;
             stats.indexBytes += item.second.partition.bytes();
         }
         // The visible working set is pinned for this frame. Evict the oldest invisible buffer only
         // under pressure. Returning to a warm island within the budget reuses its existing allocation.
         constexpr size_t meshBudget = 64 * 1024 * 1024;
-        while (stats.meshBytes > meshBudget) {
+        while (stats.meshBytes + stats.textureBytes > meshBudget) {
             Geometry* oldest = nullptr;
             for (auto& entry : cache) {
                 auto& g = entry.second;
@@ -359,11 +404,15 @@ struct PainterlyRenderer::Impl {
             stats.meshBytes -= oldest->bytes;
             oldest->bytes = 0;
             oldest->buffer.reset();
+            stats.textureBytes -= oldest->fieldBytes;
+            oldest->fieldBytes = 0;
+            oldest->boundaries.reset();
+            oldest->plates.reset();
             oldest->mesh = {};
             stats.indexBytes -= oldest->partition.bytes();
             oldest->partition = {};
         }
-        requestMaps(needed, stats);
+
         for (const auto& m : materials) {
             if (m) {
                 stats.textureBytes += m->bytes;
@@ -429,7 +478,8 @@ struct PainterlyRenderer::Impl {
         } else if (g.mesh.maskCount) {
             draw(0, g.mesh.maskCount);
         }
-        if ((required(g, treatment) & ~available).any() || look.view == View::Silhouette) {
+        if ((required(g, treatment) & ~available).any() || look.view == View::Silhouette ||
+            (g.needsField && !g.plates)) {
             SDL_BindGPUGraphicsPipeline(pass, g.geology ? geologicalSolid.get() : solid.get());
             if (g.facade || g.geology) {
                 for (const auto& batch : surfaces) {
@@ -460,9 +510,12 @@ struct PainterlyRenderer::Impl {
                 SDL_BindGPUFragmentSamplers(pass, 0, bindings, g.geology ? 2 : 3);
                 if (g.geology) {
                     const auto& other = *materials[size_t(pair.second)];
-                    const SDL_GPUTextureSamplerBinding extra[] = {{other.albedo.get(), other.sampler.get()},
-                                                                  {other.relief.get(), other.sampler.get()}};
-                    SDL_BindGPUFragmentSamplers(pass, 2, extra, 2);
+                    const SDL_GPUTextureSamplerBinding extra[] = {
+                        {other.albedo.get(), other.sampler.get()},
+                        {other.relief.get(), other.sampler.get()},
+                        {g.boundaries ? g.boundaries.get() : other.relief.get(), fieldSampler.get()},
+                        {g.plates ? g.plates.get() : other.relief.get(), fieldSampler.get()}};
+                    SDL_BindGPUFragmentSamplers(pass, 2, extra, 4);
                 }
                 const std::array<float, 16> params{float(d.sizeM.x),
                                                    float(d.sizeM.y),
