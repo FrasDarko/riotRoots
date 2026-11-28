@@ -32,6 +32,7 @@ struct SurveyMark {
 struct SurfaceSettings {
     bool rear{}; ///< Rear structural plane is grouped independently of the front plane.
     double roundingM{};
+    bool separateStem{}; ///< Keep this walk out of a shared geological fork. Auto is the default.
     std::optional<std::uint32_t> seed;
     std::optional<std::uint32_t> variant; ///< Explicit local reroll takes precedence over a path seed.
     organic::Id requiredAnchor;           ///< Nonempty pins the path to a particular bearing owner.
@@ -48,6 +49,9 @@ struct GeneratorVersions {
 struct LevelDocument {
     GeneratorVersions versions;
     organic::Input authored{37, {}, {}, {}};
+    bool geological{}; ///< Select contour-1 natural ground for this level. Industrial is the v3 default.
+    double bedrockY =
+        12.; ///< Geological world substrate elevation in metres (+Y down), independent of the survey datum.
     double foundationY{}; ///< Survey datum in metres, positive Y down. Does not provide structural support.
     std::map<std::string, std::string> spatialOverrides; ///< Stable boundary key to manual spatial class.
     std::vector<FoundationBed> beds;

@@ -12,7 +12,7 @@ inline double turn(WorldPoint a, WorldPoint b, WorldPoint c) {
     return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 }
 /// @brief Check an authored open walking line for resolvable points in monotone X order.
-inline bool validProfile(const organic::Ring& points) {
+inline bool validProfile(const organic::Ring& points, bool sampled = false) {
     if (points.size() < 2) {
         return false;
     }
@@ -20,7 +20,9 @@ inline bool validProfile(const organic::Ring& points) {
     for (size_t i = 0; i < points.size(); ++i) {
         auto p = points[i];
         if (!isResolvableCoordinate(p.x) || !isResolvableCoordinate(p.y) ||
-            (i && (ascending ? p.x - points[i - 1].x : points[i - 1].x - p.x) < minimumPointSpacingM)) {
+            (i && (sampled ? (ascending ? p.x <= points[i - 1].x : p.x >= points[i - 1].x)
+                           : (ascending ? p.x - points[i - 1].x : points[i - 1].x - p.x) <
+                                 minimumPointSpacingM))) {
             return false;
         }
     }

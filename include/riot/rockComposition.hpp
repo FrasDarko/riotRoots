@@ -29,6 +29,9 @@ struct RockPart {
         waistDepth{};              ///< G2 width and depth fractions for stems. Zero derives from the input.
     std::vector<ArchMouth> mouths; ///< Ordered openings cut upward from the seat, leaving load-bearing webs.
     std::vector<ErosionCell> cells;
+    std::optional<std::uint32_t> seed; ///< Explicit local variant, otherwise inherit the world seed.
+    bool onWorldBedrock{}; ///< Automatic plan evidence, distinguishes the world stratum from a named walk.
+    bool weathered{};      ///< Apply centimetre-scale relief only to exposed spline flanks and arch roofs.
     bool operator==(const RockPart&) const = default;
 };
 /// @brief Declarative study. Bedrock is a support datum independent of gameplay routes and the visible frame.
@@ -37,6 +40,7 @@ struct CompositionInput {
     std::vector<organic::Path> walks;
     std::vector<organic::Reservation> reservations;
     std::vector<RockPart> parts;
+    std::vector<organic::Path> unresolvedWalks; ///< Uncarried gameplay lines must also stay clear of rock.
     std::uint32_t seed{};
     /// @brief Read a composition v1 extension of terrain v1 JSON from one snapshot.
     /// @param path Input study. The caller owns the returned data.

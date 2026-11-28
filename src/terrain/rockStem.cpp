@@ -59,10 +59,12 @@ StemGeometry failure(const char* reason) {
 }
 
 } // namespace
-StemGeometry detail::stemContour(const StemInput& input, StemMethod method, StemTimings& times) {
+StemGeometry detail::stemContour(const StemInput& input, StemMethod method, StemTimings& times,
+                                 bool weathered) {
     auto start = Clock::now();
-    if (!detail::validProfile(input.platform.points) || !detail::validProfile(input.ground.points) ||
-        input.platform.id.empty() || input.ground.id.empty() || input.platform.id == input.ground.id) {
+    if (!detail::validProfile(input.platform.points, weathered) ||
+        !detail::validProfile(input.ground.points, weathered) || input.platform.id.empty() ||
+        input.ground.id.empty() || input.platform.id == input.ground.id) {
         return failure("Use two distinct stable owners with finite, monotone metric walking lines.");
     }
     if (!std::isfinite(input.rootX) || !std::isfinite(input.rootWidthM) || input.rootWidthM <= 0 ||
@@ -212,6 +214,13 @@ StemGeometry detail::stemContour(const StemInput& input, StemMethod method, Stem
                         // different horizontal station from the independent spline.
                         p.y += slope[i] * (p.x - originalX) * geology::smooth(t);
                     }
+                }
+                if (weathered && interval == 1) {
+                    // A shallow bedding recess follows each shoulder. Squared taper fixes both
+                    // landmark tangents and keeps erosion away from the authored lip, neck and seat.
+                    const auto envelope = 16 * t * t * (1 - t) * (1 - t);
+                    p.x += (i == 0 ? 1 : -1) * std::min({.09, .012 * width, .012 * rise}) * envelope *
+                           (.6 + .4 * std::sin(9 * t + skew * 4));
                 }
                 return p;
             };

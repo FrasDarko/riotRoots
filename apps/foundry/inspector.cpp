@@ -106,48 +106,50 @@ void LevelEditor::inspect(riot::Camera& camera) {
                         ImGui::Text("Start   %.2f, %.2f m", a.x, a.y);
                         ImGui::Text("End     %.2f, %.2f m", b.x, b.y);
                         ImGui::Text("Vertices   %zu", surface->points.size());
-                        for (const auto& [key, assembly] : session.islands().assemblies()) {
-                            for (const auto& profile : assembly.input.paths) {
-                                if (profile.id != selected) {
-                                    continue;
-                                }
-                                double length = 0;
-                                for (size_t i = 1; i < profile.points.size(); ++i) {
-                                    const auto from = profile.points[i - 1], to = profile.points[i];
-                                    length += std::hypot(to.x - from.x, to.y - from.y);
-                                }
-                                ImGui::Text("Tread length   %.2f m", length);
-                                if (measureScale) {
-                                    // The pointer chooses an authored span. Intersect each curved
-                                    // sub-segment with its X interval before summing metric length.
-                                    const auto& controls = surface->points;
-                                    const auto right = std::clamp(
-                                        std::lower_bound(controls.begin(), controls.end(), pointer.x,
-                                                         [](auto p, double x) { return p.x < x; }),
-                                        controls.begin() + 1, controls.end() - 1);
-                                    const double leftX = (right - 1)->x, rightX = right->x;
-                                    double arc = 0;
-                                    for (size_t j = 1; j < profile.points.size(); ++j) {
-                                        const auto p = profile.points[j - 1], q = profile.points[j];
-                                        const double dx = std::min(q.x, rightX) - std::max(p.x, leftX);
-                                        if (dx > 0) {
-                                            arc += dx * std::hypot(1., (q.y - p.y) / (q.x - p.x));
-                                        }
+                        if (const auto* profile = session.walkProfile(selected)) {
+                            double length = 0;
+                            for (size_t i = 1; i < profile->size(); ++i) {
+                                const auto from = (*profile)[i - 1], to = (*profile)[i];
+                                length += std::hypot(to.x - from.x, to.y - from.y);
+                            }
+                            ImGui::Text("Tread length   %.2f m", length);
+                            if (measureScale) {
+                                // The pointer chooses an authored span. Intersect each curved
+                                // sub-segment with its X interval before summing metric length.
+                                const auto& controls = surface->points;
+                                const auto right =
+                                    std::clamp(std::lower_bound(controls.begin(), controls.end(), pointer.x,
+                                                                [](auto p, double x) { return p.x < x; }),
+                                               controls.begin() + 1, controls.end() - 1);
+                                const double leftX = (right - 1)->x, rightX = right->x;
+                                double arc = 0;
+                                for (size_t j = 1; j < profile->size(); ++j) {
+                                    const auto p = (*profile)[j - 1], q = (*profile)[j];
+                                    const double dx = std::min(q.x, rightX) - std::max(p.x, leftX);
+                                    if (dx > 0) {
+                                        arc += dx * std::hypot(1., (q.y - p.y) / (q.x - p.x));
                                     }
-                                    const auto rise = *riot::sampleSurface(profile.points, leftX) -
-                                                      *riot::sampleSurface(profile.points, rightX);
-                                    ImGui::Text("Span %zu   %.2f m long", size_t(right - controls.begin()),
-                                                arc);
-                                    ImGui::Text("Width %.2f m   Rise %+.2f m", rightX - leftX, rise);
                                 }
+                                const auto rise = *riot::sampleSurface(*profile, leftX) -
+                                                  *riot::sampleSurface(*profile, rightX);
+                                ImGui::Text("Span %zu   %.2f m long", size_t(right - controls.begin()), arc);
+                                ImGui::Text("Width %.2f m   Rise %+.2f m", rightX - leftX, rise);
                             }
                         }
                         const auto setting = doc.settings.find(selected);
                         auto settings =
                             setting != doc.settings.end() ? setting->second : riot::SurfaceSettings{};
-                        bool changed = ImGui::Checkbox("Rear plane", &settings.rear);
-                        tip("Group this route with structural paths in the rear plane. Front routes can "
-                            "support occupied spaces.");
+                        bool changed = false;
+                        if (doc.geological) {
+                            changed = ImGui::Checkbox("Separate stem", &settings.separateStem);
+                            traceItem("Separate stem");
+                            tip("Give this walk its own bearing instead of sharing a fork with a "
+                                "neighbouring walk. Clear to restore automatic grouping.");
+                        } else {
+                            changed = ImGui::Checkbox("Rear plane", &settings.rear);
+                            tip("Group this route with structural paths in the rear plane. Front routes can "
+                                "support occupied spaces.");
+                        }
                         float radius = static_cast<float>(roundingPreview.value_or(settings.roundingM));
                         if (ImGui::SliderFloat("Rounding (m)", &radius, 0.f, 6.f, "%.3f",
                                                ImGuiSliderFlags_AlwaysClamp)) {
@@ -175,7 +177,9 @@ void LevelEditor::inspect(riot::Camera& camera) {
                         value("Local variant",
                               settings.variant ? std::to_string(*settings.variant) : "Automatic");
                         if (button("Regenerate structure",
-                                   "Change the local variant for this connected structural assembly.",
+                                   doc.geological
+                                       ? "Reroll this rock owner, including any shared fork."
+                                       : "Change the local variant for this connected structural assembly.",
                                    doc.canVarySurface(selected),
                                    "An unsupported structural override is preserved for this route.")) {
                             settings.variant = settings.variant.value_or(0) + 1;
@@ -188,47 +192,48 @@ void LevelEditor::inspect(riot::Camera& camera) {
                             settings.variant.reset();
                             changed = true;
                         }
-                        if (ImGui::BeginCombo("Bearing",
-                                              settings.requiredAnchor.empty()
-                                                  ? "Automatic"
-                                                  : riot::idText(settings.requiredAnchor).c_str())) {
-                            if (option("Automatic",
-                                       "Accept the bearing chain chosen by the structural generator.")) {
-                                settings.requiredAnchor.clear();
-                                changed = true;
-                            }
-                            std::set<riot::organic::Id> bearings;
-                            for (const auto& anchor : doc.authored.anchors) {
-                                bearings.insert(anchor.id);
-                            }
-                            for (const auto& [key, island] : session.islands().assemblies()) {
-                                for (const auto& decision : island.world->decisions) {
-                                    if (decision.pathId != selected) {
-                                        continue;
-                                    }
-                                    for (const auto& root : decision.anchors) {
-                                        bearings.insert(root);
-                                    }
-                                }
-                            }
-                            for (const auto& root : bearings) {
-                                if (option(
-                                        riot::idText(root).c_str(),
-                                        "Require this mount. Why? explains a missing or unreachable bearing.",
-                                        root == settings.requiredAnchor)) {
-                                    settings.requiredAnchor = root;
+                        if (!doc.geological) {
+                            if (ImGui::BeginCombo("Bearing",
+                                                  settings.requiredAnchor.empty()
+                                                      ? "Automatic"
+                                                      : riot::idText(settings.requiredAnchor).c_str())) {
+                                if (option("Automatic",
+                                           "Accept the bearing chain chosen by the structural generator.")) {
+                                    settings.requiredAnchor.clear();
                                     changed = true;
                                 }
+                                std::set<riot::organic::Id> bearings;
+                                for (const auto& anchor : doc.authored.anchors) {
+                                    bearings.insert(anchor.id);
+                                }
+                                for (const auto& [key, island] : session.islands().assemblies()) {
+                                    for (const auto& decision : island.world->decisions) {
+                                        if (decision.pathId != selected) {
+                                            continue;
+                                        }
+                                        for (const auto& root : decision.anchors) {
+                                            bearings.insert(root);
+                                        }
+                                    }
+                                }
+                                for (const auto& root : bearings) {
+                                    if (option(riot::idText(root).c_str(),
+                                               "Require this mount. Why? explains a missing or unreachable "
+                                               "bearing.",
+                                               root == settings.requiredAnchor)) {
+                                        settings.requiredAnchor = root;
+                                        changed = true;
+                                    }
+                                }
+                                ImGui::EndCombo();
+                            } else {
+                                tip("Pin an authored mount or a generated bearing used by this route.");
                             }
-                            ImGui::EndCombo();
-                        } else {
-                            tip("Pin an authored mount or a generated bearing used by this route.");
-                        }
-                        if (button(
-                                "Place required mount",
-                                "Click below this surface to create and pin a bearing in one undo step.")) {
-                            action(SDLK_A, camera);
-                            pinMount = true;
+                            if (button("Place required mount", "Click below this surface to create and pin a "
+                                                               "bearing in one undo step.")) {
+                                action(SDLK_A, camera);
+                                pinMount = true;
+                            }
                         }
                         if (changed) {
                             apply = [&, settings] { session.configureSurface(selected, settings); };
@@ -303,10 +308,31 @@ void LevelEditor::inspect(riot::Camera& camera) {
                         if (ImGui::Checkbox("Why?", &why)) {
                             dirtyCanvas = true;
                         }
-                        tip("Show the selected surface's planner decision, physical bearings and support "
-                            "graph. "
-                            "With guides enabled, the graph is drawn on the canvas. W");
-                        if (why) {
+                        tip(doc.geological ? "Inspect the actual geological receiver, root interval and "
+                                             "openings, or the reason this walk is unresolved. W"
+                                           : "Show the selected surface's planner decision, physical "
+                                             "bearings and support "
+                                             "graph. "
+                                             "With guides enabled, the graph is drawn on the canvas. W");
+                        if (why && doc.geological) {
+                            const auto& plan = session.geology();
+                            if (auto it = plan.rejections().find(selected); it != plan.rejections().end()) {
+                                ImGui::TextWrapped("%s", it->second.c_str());
+                            }
+                            for (const auto& part : plan.parts()) {
+                                if (std::ranges::find(part.walks, selected) == part.walks.end()) {
+                                    continue;
+                                }
+                                value("Rock owner", riot::idText(part.id));
+                                value("Receiver",
+                                      part.onWorldBedrock
+                                          ? "World bedrock at " + std::to_string(doc.bedrockY) + " m"
+                                          : riot::idText(part.receiver));
+                                ImGui::Text("Bearing %.2f to %.2f m", part.leftRootX, part.rightRootX);
+                                ImGui::Text("%zu walks, %zu arches, %zu enclosed openings", part.walks.size(),
+                                            part.mouths.size(), part.cells.size());
+                            }
+                        } else if (why) {
                             bool found = false;
                             for (const auto& [key, island] : session.islands().assemblies()) {
                                 for (const auto& d : island.world->decisions) {
@@ -376,6 +402,10 @@ void LevelEditor::inspect(riot::Camera& camera) {
                 }
                 if (mount != doc.authored.anchors.end() && !mountInUse) {
                     ImGui::TextWrapped("No deck currently uses this mount.");
+                }
+                if (doc.geological) {
+                    rejected = session.geology().rejections().size();
+                    built = doc.authored.paths.size() - rejected;
                 }
                 ImGui::Text("%zu built   /   %zu unresolved", built, rejected);
                 ImGui::Text("Seed   %u", doc.authored.seed);
@@ -456,6 +486,14 @@ void LevelEditor::inspect(riot::Camera& camera) {
             } else {
                 inspectRegion(*region);
             }
+            if (doc.geological) {
+                double bedrock = doc.bedrockY;
+                if (inputNumber("Bedrock Y (m)", bedrock)) {
+                    apply = [&, bedrock] { session.setGeology(true, bedrock); };
+                }
+                tip("World elevation of the continuous buried geological substrate, positive down. Enter "
+                    "commits an undoable change.");
+            }
             if (why) {
                 section("LAST COMMITTED EDIT");
                 const auto& stats = session.stats();
@@ -475,8 +513,14 @@ void LevelEditor::inspect(riot::Camera& camera) {
         tip("Inspect the view's materials, directional light and structural guides.");
         if (display) {
             if (!materialAvailable) {
-                ImGui::TextWrapped("Structural silhouette only. Material inspection requires a supported GPU "
-                                   "and the registered material set.");
+                if (doc.geological) {
+                    ImGui::TextWrapped("Natural geology uses a neutral rock silhouette. Use guides to "
+                                       "inspect the authored walks and protected air.");
+                } else {
+                    ImGui::TextWrapped(
+                        "Structural silhouette only. Material inspection requires a supported GPU "
+                        "and the registered material set.");
+                }
             }
             section("MATERIAL");
             ImGui::BeginDisabled(!materialAvailable);

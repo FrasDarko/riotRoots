@@ -128,7 +128,7 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
         snapshot.document = std::make_unique<riot::LevelDocument>();
     }
     modificationMs = elapsed(start);
-    latest = cache.update(next);
+    rebuild(next);
     if (snapshot.document) {
         *snapshot.document = std::move(current);
     }
@@ -137,8 +137,41 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
     current = std::move(next);
     revision = ++sequence;
 }
+const riot::organic::Ring* EditSession::walkProfile(const riot::organic::Id& id) const {
+    if (current.geological) {
+        return natural.walkProfile(id);
+    }
+    for (const auto& [key, assembly] : cache.assemblies()) {
+        const auto it = std::ranges::find(assembly.input.paths, id, &riot::organic::Path::id);
+        if (it != assembly.input.paths.end()) {
+            return &it->points;
+        }
+    }
+    return nullptr;
+}
+void EditSession::setGeology(bool enabled, double bedrockY) {
+    edit([&](auto& doc) {
+        doc.geological = enabled;
+        doc.bedrockY = bedrockY;
+    });
+}
+void EditSession::rebuild(const riot::LevelDocument& doc) {
+    if (doc.geological) {
+        doc.validate();
+        const auto start = Clock::now();
+        riot::UpdateStats stats;
+        stats.generated = natural.update(doc);
+        stats.reused = natural.surfaces().size() - stats.generated;
+        stats.generationMs = elapsed(start);
+        cache = {};
+        latest = std::move(stats);
+    } else {
+        latest = cache.update(doc);
+        natural = {};
+    }
+}
 void EditSession::replace(riot::LevelDocument document) {
-    latest = cache.update(document);
+    rebuild(document);
     modificationMs = 0;
     current = std::move(document);
     past.clear();
@@ -384,7 +417,7 @@ bool EditSession::restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to
         inverse.document = std::make_unique<riot::LevelDocument>();
     }
     modificationMs = elapsed(start);
-    latest = cache.update(restored);
+    rebuild(restored);
     if (inverse.document) {
         *inverse.document = std::move(current);
     }

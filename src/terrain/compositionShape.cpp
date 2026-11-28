@@ -100,8 +100,24 @@ void receiverBetween(Ring& rim, const Ring& ground, double start, double end) {
     }
 }
 Ring lowerBoundary(const Ring& ground, WorldPoint left, WorldPoint right,
-                   const std::vector<ArchMouth>& mouths, std::uint32_t seed) {
+                   const std::vector<ArchMouth>& mouths, std::uint32_t seed, bool weathered) {
     Ring rim{left};
+    auto roofCurve = [&](WorldPoint first, WorldPoint last, WorldPoint end) {
+        if (!weathered) {
+            appendCurve(rim, first, last, end);
+            return;
+        }
+        const std::array poles{rim.back(), first, last, end};
+        const double relief = std::min(.14, .024 * std::hypot(end.x - poles[0].x, end.y - poles[0].y));
+        auto exposed = [&](double t) {
+            auto p = geometry::cubicPoint(poles, t);
+            // Lift the free wall slightly into the roof. Contact positions and tangent directions stay fixed.
+            p.y -= relief * (16 * t * t * (1 - t) * (1 - t)) * (.65 + .35 * std::sin(8 * t + (seed % 13)));
+            return p;
+        };
+        ensure(geometry::sampleCurve(exposed, 0, 1, poles[0], end, toleranceM, rim),
+               "Unresolvable arch erosion");
+    };
     for (size_t i = 0; i < mouths.size(); ++i) {
         const auto m = mouths[i];
         const double w = m.rightX - m.leftX;
@@ -131,23 +147,22 @@ Ring lowerBoundary(const Ring& ground, WorldPoint left, WorldPoint right,
             auto frame = walkContact(ground, std::nextafter(toe.x, toe.x + dx)).value();
             return WorldPoint{toe.x + dx, toe.y - dx * frame.normal.x / frame.normal.y};
         };
-        appendCurve(rim, toeHandle(a, -w * (.048 + .018 * drift)), along(westWall, westTangent, -.66),
-                    westWall);
+        roofCurve(toeHandle(a, -w * (.048 + .018 * drift)), along(westWall, westTangent, -.66), westWall);
         ensure(m.spurDepth >= 0 && m.spurDepth < .85, "A hanging rib must leave a connected opening");
         if (m.spurDepth > 0) {
             // Two eroded chambers communicate underneath a surviving inclined spur.
             const WorldPoint west{std::lerp(a.x, peak.x, .61), peak.y + .12 * h};
             const WorldPoint nose{peak.x - .07 * w, peak.y + h * m.spurDepth};
             const WorldPoint east{std::lerp(peak.x, b.x, .48), peak.y};
-            appendCurve(rim, along(westWall, westTangent, 1), {west.x - .12 * w, west.y}, west);
-            appendCurve(rim, {west.x + .16 * w, west.y}, {nose.x - .06 * w, nose.y}, nose);
-            appendCurve(rim, {nose.x + .055 * w, nose.y}, {east.x - .17 * w, east.y}, east);
-            appendCurve(rim, {east.x + .13 * w, east.y}, along(eastWall, eastTangent, -1), eastWall);
+            roofCurve(along(westWall, westTangent, 1), {west.x - .12 * w, west.y}, west);
+            roofCurve({west.x + .16 * w, west.y}, {nose.x - .06 * w, nose.y}, nose);
+            roofCurve({nose.x + .055 * w, nose.y}, {east.x - .17 * w, east.y}, east);
+            roofCurve({east.x + .13 * w, east.y}, along(eastWall, eastTangent, -1), eastWall);
         } else {
-            appendCurve(rim, along(westWall, westTangent, 1.5), {peak.x - .26 * w, peak.y}, peak);
-            appendCurve(rim, {peak.x + .19 * w, peak.y}, along(eastWall, eastTangent, -1.45), eastWall);
+            roofCurve(along(westWall, westTangent, 1.5), {peak.x - .26 * w, peak.y}, peak);
+            roofCurve({peak.x + .19 * w, peak.y}, along(eastWall, eastTangent, -1.45), eastWall);
         }
-        appendCurve(rim, along(eastWall, eastTangent, .7), toeHandle(b, w * (.042 - .024 * drift)), b);
+        roofCurve(along(eastWall, eastTangent, .7), toeHandle(b, w * (.042 - .024 * drift)), b);
     }
     receiverBetween(rim, ground, rim.back().x, right.x);
     rim.push_back(right);
@@ -191,12 +206,30 @@ RockSurface compositionShape(const RockPart& part, const std::vector<organic::Pa
         // Surveyed bank ends bound a larger landscape. Their lower datum can run outside
         // the inspection frame. The intervening arch roofs determine the exposed underside.
         outer = crown;
-        const auto underside = lowerBoundary(ground, l->point, r->point, part.mouths, local);
+        auto exposedEnd = [&](WorldPoint tip, WorldPoint foot) {
+            Ring side{tip};
+            const double inset = foot.x - tip.x, drop = foot.y - tip.y;
+            // Endpoint tangents keep the route lip and buried toe fixed. The free middle
+            // retreats into the bank, leaving the full gameplay gap open at its narrowest.
+            if (part.weathered && std::abs(inset) > .02 && drop > .1) {
+                WorldPoint wall{tip.x + 1.65 * inset, tip.y + .61 * drop};
+                appendCurve(side, {tip.x, tip.y + .24 * drop}, {wall.x, wall.y - .22 * drop}, wall);
+                appendCurve(side, {wall.x, wall.y + .20 * drop}, {foot.x + .24 * inset, foot.y}, foot);
+            } else if (tip != foot) {
+                side.push_back(foot);
+            }
+            return side;
+        };
+        const auto east = exposedEnd(crown.back(), r->point);
+        outer.insert(outer.end(), east.begin() + 1, east.end());
+        const auto underside = lowerBoundary(ground, l->point, r->point, part.mouths, local, part.weathered);
         for (auto it = underside.rbegin(); it != underside.rend(); ++it) {
             if (outer.back() != *it) {
                 outer.push_back(*it);
             }
         }
+        const auto west = exposedEnd(crown.front(), l->point);
+        outer.insert(outer.end(), west.rbegin() + 1, west.rend());
         if (outer.front() == outer.back()) {
             outer.pop_back();
         }
@@ -210,13 +243,14 @@ RockSurface compositionShape(const RockPart& part, const std::vector<organic::Pa
                               part.neckRatio,
                               part.waistDepth,
                               seed};
-        auto rock = stemContour(input, StemMethod::Independent, times);
+        auto rock = stemContour(input, StemMethod::Independent, times, part.weathered);
         if (!rock.diagnostic.empty()) {
             throw std::invalid_argument(rock.diagnostic);
         }
         outer = std::move(rock.outline);
         if (!part.mouths.empty()) {
-            const auto underside = lowerBoundary(ground, rock.root[0], rock.root[1], part.mouths, local);
+            const auto underside =
+                lowerBoundary(ground, rock.root[0], rock.root[1], part.mouths, local, part.weathered);
             auto first = std::find(outer.begin(), outer.end(), rock.root[1]);
             auto last = std::find(first, outer.end(), rock.root[0]);
             const auto index = first - outer.begin();
@@ -277,6 +311,32 @@ bool blocksSpace(const RockSurface& surface, const organic::Reservation& space) 
         }
     }
     return occupied(box.front(), surface);
+}
+bool blocksWalk(const RockSurface& surface, const organic::Path& walk) {
+    const auto b = surface.bounds;
+    for (size_t i = 1; i < walk.points.size(); ++i) {
+        auto p = walk.points[i - 1], q = walk.points[i];
+        if (boxesApart(b, {std::min(p.x, q.x), std::max(p.x, q.x), std::min(p.y, q.y), std::max(p.y, q.y)})) {
+            continue;
+        }
+        if (occupied(p, surface) || occupied(q, surface)) {
+            return true;
+        }
+        auto crosses = [&](const organic::Ring& ring) {
+            auto last = ring.back();
+            for (auto v : ring) {
+                if (intersects(p, q, last, v)) {
+                    return true;
+                }
+                last = v;
+            }
+            return false;
+        };
+        if (crosses(surface.exterior) || std::ranges::any_of(surface.holes, crosses)) {
+            return true;
+        }
+    }
+    return false;
 }
 bool conflicts(const RockSurface& a, const RockSurface& b, const RockPart* child,
                const organic::Path* receiver) {

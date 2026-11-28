@@ -1,4 +1,5 @@
 #include "levelEditor.hpp"
+#include "terrainCanvas.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -104,6 +105,13 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
         }
     }
     for (const auto& path : paths) {
+        if (session.document().geological) {
+            if (const auto* points = session.geology().walkProfile(path.id)) {
+                for (size_t i = 1; i < points->size(); ++i) {
+                    pickSurface(path.id, segmentDistance(point, (*points)[i - 1], (*points)[i]));
+                }
+            }
+        }
         for (const auto handle : path.points) {
             pickSurface(path.id, distance(point, handle));
         }
@@ -556,6 +564,14 @@ void LevelEditor::presented(double frameMs, bool trace) {
     }
     editName = nullptr;
 }
+void LevelEditor::captureCanvas(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view,
+                                double widthM) {
+    camera.zoom = 1.;
+    camera.zoom = view.pixelWidth / (widthM * camera.pixelsPerMeter(view));
+    overlays = false;
+    showGrid = false;
+    drawCanvas(graphics, camera, view, 1.f);
+}
 void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view,
                              float scale) {
     auto* renderer = graphics.drawTarget();
@@ -597,7 +613,33 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     }
     const auto& doc = session.document();
     auto* painter = graphics.materialRenderer();
-    if (painter && doc.versions.assets == "slikarski-c-1") {
+    if (doc.geological) {
+        const auto& geology = session.geology();
+        rockVertices.clear();
+        for (const auto& [id, surface] : geology.surfaces()) {
+            const auto b = surface->bounds;
+            if (b.left <= hi.x && b.right >= lo.x && b.top <= hi.y && b.bottom >= lo.y) {
+                projectRock(surface->triangles, camera, view, rockVertices);
+            }
+        }
+        if (!rockVertices.empty()) {
+            checkSdl(SDL_RenderGeometry(renderer, nullptr, rockVertices.data(), int(rockVertices.size()),
+                                        nullptr, 0),
+                     "Draw geological terrain");
+        }
+        for (const auto& walk : doc.authored.paths) {
+            const bool rejected = geology.rejections().contains(walk.id);
+            if (overlays || rejected) {
+                color(renderer, rejected ? SDL_Color{255, 147, 121, 255} : SDL_Color{248, 195, 108, 255});
+                if (const auto* profile = geology.walkProfile(walk.id)) {
+                    pathLine(*profile);
+                }
+            }
+        }
+        scene.clear();
+        sceneRevision.reset();
+        renderStats = {};
+    } else if (painter && doc.versions.assets == "slikarski-c-1") {
         if (sceneRevision != session.currentRevision()) {
             scene.clear();
             for (const auto& [key, site] : session.islands().architectureSites()) {
@@ -832,15 +874,10 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     }
     if (measureScale) {
         auto base = camera.center;
-        for (const auto& [key, assembly] : session.islands().assemblies()) {
-            for (const auto& path : assembly.input.paths) {
-                if (path.id != selected) {
-                    continue;
-                }
-                const double x = std::clamp(pointer.x, path.points.front().x, path.points.back().x);
-                if (auto y = riot::sampleSurface(path.points, x)) {
-                    base = {x, *y};
-                }
+        if (const auto* profile = session.walkProfile(selected)) {
+            const double x = std::clamp(pointer.x, profile->front().x, profile->back().x);
+            if (auto y = riot::sampleSurface(*profile, x)) {
+                base = {x, *y};
             }
         }
         color(renderer, {232, 215, 183, 255});

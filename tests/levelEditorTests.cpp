@@ -27,6 +27,44 @@ template <class Operation> void rejected(Operation operation) {
 auto result(const EditSession& s, const riot::organic::Id& id) {
     return s.islands().assemblies().at(id).world;
 }
+void geologicalEdits() {
+    LevelDocument doc;
+    doc.authored.paths = {
+        {u"floor", {{-20, 5}, {20, 5}}}, {u"left", {{-8, -3}, {-2, -3}}}, {u"right", {{1, -3}, {7, -3}}}};
+    EditSession session;
+    session.replace(doc);
+    const auto industrial = session.islands().assemblies().size();
+    session.setGeology(true, 13.);
+    require(session.geology().parts().size() == 2 && session.islands().assemblies().empty(),
+            "Geological mode did not share a stem");
+    riot::SurfaceSettings choice;
+    choice.separateStem = true;
+    session.configureSurface(u"left", choice);
+    require(session.geology().parts().size() == 3, "Separate stem override ignored");
+    auto copy = LevelDocument::parse(session.document().serialize());
+    require(copy.geological && copy.bedrockY == 13. && copy.settings.at(u"left").separateStem,
+            "Authored geological settings lost on save");
+    require(session.undo() && session.geology().parts().size() == 2 && session.undo() &&
+                !session.document().geological && session.islands().assemblies().size() == industrial,
+            "Undo failed to reconstruct both generators");
+    require(session.redo() && session.redo() && session.geology().parts().size() == 3,
+            "Redo lost local override");
+    session.replace(std::move(copy));
+    session.reserve({-1.9, .9, -3.1, 4.9});
+    require(session.geology().rejections().empty() && session.geology().parts().size() == 3,
+            "Independent stems obstructed a passage");
+    choice.separateStem = false;
+    session.configureSurface(u"left", choice);
+    require(session.geology().parts().size() == 3, "Automatic fork filled a protected gap");
+    LevelDocument empty;
+    session.replace(empty);
+    session.setGeology(true, 12.);
+    require(session.geology().surfaces().empty(), "Empty world generated rock");
+    auto id = session.addSurface({{-.1, 1}, {0, 0}, {.1, 1}});
+    choice.roundingM = .025;
+    session.configureSurface(id, choice);
+    require(session.document().settings.at(id).roundingM == .025, "Fine rounded gameplay samples rejected");
+}
 void reconstructed(const LevelDocument& doc) {
     const auto bytes = doc.serialize();
     auto reopened = LevelDocument::parse(bytes);
@@ -491,6 +529,7 @@ int main(int argc, char** argv) {
                 "A new mount inherited an orphan bounding axis");
         documents(argv[1]);
         edits(argv[2]);
+        geologicalEdits();
         functionalEdits();
         sharedDependencies();
         bearingIdentity();

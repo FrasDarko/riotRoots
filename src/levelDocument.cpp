@@ -161,6 +161,7 @@ std::string LevelDocument::ownerName(const organic::Id& id) const {
     return it == names.end() ? idText(id) : it->second;
 }
 void LevelDocument::validate() const {
+    ensure(std::abs(bedrockY) < 1e6, "Invalid geological bedrock elevation");
     ensure(std::isfinite(foundationY) && std::abs(foundationY) <= 1000000, "Invalid survey datum");
     // The core owns the metric and identity checks. Its budget applies to each connected island.
     organic::validateGeometry(authored, false);
@@ -231,6 +232,11 @@ LevelDocument LevelDocument::parse(std::string_view json) {
     doc.versions.space = generation.at("space").get<std::string>();
     doc.versions.assets = generation.at("assets").get<std::string>();
     doc.versions.architecture = generation.value("architecture", std::string("none"));
+    if (generation.contains("geology")) {
+        ensure(generation.at("geology") == "contour-1", "Unsupported geological generator");
+        doc.geological = true;
+    }
+    doc.bedrockY = generation.value("bedrockY", 12.);
     doc.source = std::make_shared<const std::string>(json);
     collectOwners(raw, doc.retainedIds);
     // Older files may omit the allocation cursor. A saved, currently absent room or column still
@@ -306,6 +312,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         auto& settings = doc.settings[path.id];
         const auto depth = item.value("depth", std::string("front"));
         ensure(depth == "front" || depth == "back", "Unsupported surface depth");
+        settings.separateStem = item.value("separateGeologicalStem", false);
         settings.rear = depth == "back";
         settings.roundingM = item.value("rounding", 0.);
         ensure(settings.roundingM >= 0 && settings.roundingM <= 6, "Invalid rounding radius");
@@ -545,6 +552,14 @@ std::string LevelDocument::serialize() const {
     if (versions.architecture != "none" || generation.contains("architecture")) {
         generation["architecture"] = versions.architecture;
     }
+    if (geological) {
+        generation["geology"] = "contour-1";
+    } else {
+        generation.erase("geology");
+    }
+    if (bedrockY != 12. || generation.contains("bedrockY")) {
+        generation["bedrockY"] = bedrockY;
+    }
     generation["seed"] = authored.seed;
     raw["nextObjectId"] = nextId;
     patchRecords(
@@ -567,6 +582,11 @@ std::string LevelDocument::serialize() const {
             const auto it = settings.find(path.id);
             const SurfaceSettings defaults{};
             const auto& options = it == settings.end() ? defaults : it->second;
+            if (options.separateStem) {
+                item["separateGeologicalStem"] = true;
+            } else {
+                item.erase("separateGeologicalStem");
+            }
             if (options.rear || item.contains("depth")) {
                 item["depth"] = options.rear ? "back" : "front";
             }

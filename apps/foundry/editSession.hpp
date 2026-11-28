@@ -2,6 +2,7 @@
 /// @brief Native authoring transactions and history, independent of display or input devices.
 #pragma once
 #include "riot/constructionIslands.hpp"
+#include "riot/geologicalPlan.hpp"
 #include <functional>
 namespace foundry {
 /// @brief Owns one working document, its derived islands and authored-only undo states.
@@ -14,6 +15,14 @@ public:
     /// @brief Load a sample as a single undoable authored edit. The caller retains its current file
     /// association.
     void useExample(riot::LevelDocument sample);
+    /// @brief Switch the authored generator and its geological substrate in one undoable edit.
+    void setGeology(bool enabled, double bedrockY);
+    /// @return Borrowed geological owners, support decisions and unresolved walks for the current revision.
+    const riot::terrain::GeologicalPlan& geology() const {
+        return natural;
+    }
+    /// @return The published metric tread for picking and measurement, or null for an unknown owner.
+    const riot::organic::Ring* walkProfile(const riot::organic::Id& id) const;
     /// @brief Set a measured space classification by boundary identity. Empty restores inference.
     void classifySpace(const std::string& key, const std::string& classification);
     /// @brief Explicitly reconnect a stale spatial classification to one selected boundary in one undo step.
@@ -116,6 +125,8 @@ private:
     static RestoreGeometry captureGeometry(const riot::LevelDocument& doc, const riot::organic::Id& owner);
     bool restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to);
     riot::LevelDocument current;
+    void rebuild(const riot::LevelDocument& document);
+    riot::terrain::GeologicalPlan natural;
     riot::ConstructionIslands cache;
     std::vector<Snapshot> past, future;
     riot::UpdateStats latest;

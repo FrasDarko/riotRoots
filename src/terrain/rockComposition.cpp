@@ -1,4 +1,5 @@
 #include "riot/rockComposition.hpp"
+#include "bearings.hpp"
 #include "compositionShape.hpp"
 #include "contourChecks.hpp"
 #include "riot/levelDocument.hpp"
@@ -23,8 +24,8 @@ template <class T> auto indexOwners(const std::vector<T>& owners) {
     }
     return index;
 }
-organic::Path ordered(organic::Path path) {
-    requireStudy(detail::validProfile(path.points), "Use a finite monotone metric route");
+organic::Path ordered(organic::Path path, bool sampled = false) {
+    requireStudy(detail::validProfile(path.points, sampled), "Use a finite monotone metric route");
     if (path.points.back().x < path.points.front().x) {
         std::reverse(path.points.begin(), path.points.end());
     }
@@ -102,8 +103,9 @@ size_t RockComposition::update(const CompositionInput& input) {
     requireStudy(!parts.empty() && !input.bedrock.id.empty() && !walks.contains(input.bedrock.id),
                  "Identify parts and a unique bedrock datum");
     std::map<Id, organic::Path> routes{{input.bedrock.id, ordered(input.bedrock)}};
+    const bool sampled = std::ranges::all_of(input.parts, &RockPart::weathered);
     for (const auto& [id, path] : walks) {
-        routes.emplace(id, ordered(*path));
+        routes.emplace(id, ordered(*path, sampled));
     }
     std::map<Id, Id> carrier;
     for (const auto& [id, part] : parts) {
@@ -130,6 +132,23 @@ size_t RockComposition::update(const CompositionInput& input) {
         }
         return oldWalks.contains(id) && *oldWalks.at(id) == *walks.at(id);
     };
+    auto sameReceiver = [&](const RockPart& part) {
+        if (sameWalk(part.receiver)) {
+            return true;
+        }
+        if (!oldWalks.contains(part.receiver) || !published.contains(part.id)) {
+            return false;
+        }
+        // A receiver change beyond both bracketing vertices cannot alter contact tangents or clearance.
+        const auto b = published.at(part.id)->bounds;
+        const auto& before = oldWalks.at(part.receiver)->points;
+        const auto& after = walks.at(part.receiver)->points;
+        if (before.front().x > before.back().x || after.front().x > after.back().x) {
+            return false;
+        }
+        return std::ranges::equal(detail::interval(before, b.left, b.right),
+                                  detail::interval(after, b.left, b.right));
+    };
     std::map<Id, Id> priorCarrier;
     for (const auto& [id, old] : oldParts) {
         for (const auto& walk : old->walks) {
@@ -149,7 +168,7 @@ size_t RockComposition::update(const CompositionInput& input) {
                 continue;
             }
             if (previous && previous->seed == input.seed && oldParts.contains(id) &&
-                *oldParts.at(id) == *part && sameWalk(part->receiver) &&
+                *oldParts.at(id) == *part && sameReceiver(*part) &&
                 std::all_of(part->walks.begin(), part->walks.end(), sameWalk)) {
                 next.emplace(id, published.at(id));
                 continue;
@@ -159,24 +178,52 @@ size_t RockComposition::update(const CompositionInput& input) {
                 caps.push_back(routes.at(walk));
             }
             try {
-                auto surface = detail::compositionShape(*part, caps, routes.at(part->receiver), input.seed);
+                auto surface = detail::compositionShape(*part, caps, routes.at(part->receiver),
+                                                        part->seed.value_or(input.seed));
                 next.emplace(id, std::make_shared<RockSurface>(std::move(surface)));
             } catch (const std::invalid_argument& e) {
-                throw std::invalid_argument(idText(id) + ": " + e.what());
+                throw detail::RockConflict(id, idText(id) + ": " + e.what());
             }
             changed.insert(id);
         }
-        requireStudy(next.size() > count, "Cyclic geological support chain");
+        if (next.size() == count) {
+            const auto blocked =
+                std::ranges::find_if(parts, [&](const auto& entry) { return !next.contains(entry.first); });
+            throw detail::RockConflict(blocked->first, "Cyclic geological support chain");
+        }
     }
-    for (auto i = next.begin(); i != next.end(); ++i) {
+    // A sweep across the real mesh footprints excludes disjoint regions before contact tests.
+    // Stable owner ordering resolves ties on coincident bounds, including after streamed region insertion.
+    using Entry = Surfaces::const_iterator;
+    std::vector<Entry> orderedSurfaces;
+    for (auto it = next.cbegin(); it != next.cend(); ++it) {
+        orderedSurfaces.push_back(it);
+    }
+    std::ranges::sort(orderedSurfaces, [](Entry a, Entry b) {
+        return std::tie(a->second->bounds.left, a->first) < std::tie(b->second->bounds.left, b->first);
+    });
+    for (size_t index = 0; index < orderedSurfaces.size(); ++index) {
+        const auto i = orderedSurfaces[index];
         if (changed.contains(i->first) || !previous || previous->reservations != input.reservations) {
             for (const auto& space : input.reservations) {
                 if (detail::blocksSpace(*i->second, space)) {
-                    throw std::invalid_argument(idText(i->first) + " obstructs " + idText(space.id));
+                    throw detail::RockConflict(i->first, idText(i->first) + " obstructs " + idText(space.id));
                 }
             }
         }
-        for (auto j = std::next(i); j != next.end(); ++j) {
+        if (changed.contains(i->first) || !previous || previous->unresolvedWalks != input.unresolvedWalks) {
+            for (const auto& walk : input.unresolvedWalks) {
+                if (detail::blocksWalk(*i->second, walk)) {
+                    throw detail::RockConflict(i->first,
+                                               "Rock would obstruct uncarried walk " + idText(walk.id));
+                }
+            }
+        }
+        for (size_t k = index + 1; k < orderedSurfaces.size(); ++k) {
+            const auto j = orderedSurfaces[k];
+            if (j->second->bounds.left > i->second->bounds.right) {
+                break;
+            }
             // Recheck contacts when ownership changes even if the receiving line kept its coordinates.
             if (!changed.contains(i->first) && !changed.contains(j->first) && sameCarriers) {
                 continue;
@@ -188,8 +235,9 @@ size_t RockComposition::update(const CompositionInput& input) {
             const auto child = parentId(a) == j->first ? a : parentId(b) == i->first ? b : nullptr;
             if (detail::conflicts(*i->second, *j->second, child,
                                   child ? &routes.at(child->receiver) : nullptr)) {
-                throw std::invalid_argument("Unverified contact between " + idText(i->first) + " and " +
-                                            idText(j->first));
+                throw detail::RockConflict(child ? child->id : j->first, "Unverified contact between " +
+                                                                             idText(i->first) + " and " +
+                                                                             idText(j->first));
             }
         }
     }

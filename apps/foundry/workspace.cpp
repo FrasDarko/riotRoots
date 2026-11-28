@@ -415,7 +415,8 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
                             float scale) {
     auto& io = ImGui::GetIO();
     float u = ui.scale();
-    materialAvailable = graphics.materialRenderer() && session.document().versions.assets == "slikarski-c-1";
+    materialAvailable = !session.document().geological && graphics.materialRenderer() &&
+                        session.document().versions.assets == "slikarski-c-1";
     const bool compact = io.DisplaySize.x <= 690 * u;
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize(io.DisplaySize);
@@ -458,6 +459,16 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
             input = "foundry-survey.json";
             showPrompt = true;
         }
+        if (option(session.document().geological ? "Use industrial structures" : "Use natural geology",
+                   "Switch the level generator. Natural geology seats rock on lower walks or the world "
+                   "bedrock. Undo restores the previous mode.")) {
+            try {
+                session.setGeology(!session.document().geological, session.document().bedrockY);
+                dirtyCanvas = true;
+            } catch (const std::exception& error) {
+                message = error.what();
+            }
+        }
         if (ImGui::BeginMenu("Examples")) {
             struct Example {
                 const char* file;
@@ -467,6 +478,8 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
             for (const Example item :
                  {Example{"rounded", "Rounded viaduct",
                           "Inspect and adjust a 3 m trim on a multi-corner gameplay surface."},
+                  {"geology", "Natural geological landscape",
+                   "Edit the walks and protected air of a complete automatically grounded landscape."},
                   {"yard", "Empty bearing yard", "Begin drawing on a confirmed 48 m foundation at Y = 5 m."},
                   {"bridge", "Lower bridge", "Inspect the long flat riveted bridge on a bearing bed."},
                   {"hall", "Organic hall", "Explore a supported industrial hall and its enclosure."},
@@ -645,6 +658,11 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     ImGui::SameLine();
     ImGui::TextDisabled("|  %.1f px/m", camera.pixelsPerMeter(canvasView));
     ImGui::SameLine();
+    if (session.document().geological) {
+        ImGui::Text("Geology: %zu masses, %zu unresolved", session.geology().parts().size(),
+                    session.geology().rejections().size());
+        ImGui::SameLine();
+    }
     ImGui::TextUnformatted(message.c_str());
     dialogs(camera, graphics);
     paintCanvas(graphics, camera, scale);

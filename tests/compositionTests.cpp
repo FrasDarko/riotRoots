@@ -1,4 +1,4 @@
-#include "riot/levelDocument.hpp"
+#include "riot/geologicalPlan.hpp"
 #include "riot/rockComposition.hpp"
 #include <algorithm>
 #include <chrono>
@@ -28,7 +28,7 @@ double ringArea(const organic::Ring& ring) {
     }
     return std::abs(area);
 }
-void verify(const CompositionInput& input, const RockComposition& scene) {
+void verify(const CompositionInput& input, const auto& scene) {
     for (const auto& part : input.parts) {
         const auto& s = *scene.surfaces().at(part.id);
         double solid = ringArea(s.exterior), area = 0;
@@ -179,18 +179,16 @@ void test(const std::filesystem::path& file) {
         check(scene.update(parentEdit) == 2, "Changing the receiving walk must rebuild both fork and summit");
     }
 }
-void benchmark(const std::filesystem::path& file, std::ostream& out) {
+template <class Scene, class Input>
+void benchmark(const std::filesystem::path& file, std::ostream& out, const Input& base, const Input& edit) {
     using Clock = std::chrono::steady_clock;
-    const auto base = CompositionInput::load(file);
-    auto edit = base;
-    edit.walks.back().points.front().y -= .031;
     for (size_t trial = 0; trial < 101; ++trial) {
-        RockComposition scene;
+        Scene scene;
         for (std::string_view action : {"cold", "edit", "warm"}) {
             const auto start = Clock::now();
             const auto work = scene.update(action == "cold" ? base : edit);
             const auto us = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
-            check(work == (action == "cold"   ? base.parts.size()
+            check(work == (action == "cold"   ? scene.surfaces().size()
                            : action == "edit" ? 1u
                                               : 0u),
                   "Unexpected regeneration in benchmark");
@@ -205,14 +203,140 @@ void benchmark(const std::filesystem::path& file, std::ostream& out) {
                     bytes += h.capacity() * sizeof(WorldPoint);
                 }
             }
-            out << file.stem().string() << ',' << trial << ',' << action << ',' << base.parts.size() << ','
-                << work << ',' << vertices << ',' << triangles << ',' << bytes << ',' << us << '\n';
+            out << file.stem().string() << ',' << trial << ',' << action << ',' << scene.surfaces().size()
+                << ',' << work << ',' << vertices << ',' << triangles << ',' << bytes << ',' << us << '\n';
         }
     }
+}
+void automatic(const std::filesystem::path& file, std::ostream* measurements) {
+    auto doc = LevelDocument::load(file);
+    GeologicalPlan scene;
+    scene.update(doc);
+    for (const auto& part : scene.parts()) {
+        std::cout << idText(part.id) << " on " << idText(part.receiver) << " at " << part.leftRootX << ".."
+                  << part.rightRootX << " walks " << part.walks.size() << " arches " << part.mouths.size()
+                  << " cells " << part.cells.size() << '\n';
+    }
+    for (const auto& [id, why] : scene.rejections()) {
+        std::cout << idText(id) << " unresolved: " << why << '\n';
+    }
+    check(scene.rejections().empty(), "A representative walk lost its formation");
+    CompositionInput inspection;
+    inspection.parts = scene.parts();
+    inspection.walks = doc.authored.paths;
+    inspection.reservations = doc.authored.reservations;
+    verify(inspection, scene);
+    std::map<organic::Id, const RockPart*> carriers;
+    for (const auto& part : scene.parts()) {
+        for (const auto& walk : part.walks) {
+            check(carriers.emplace(walk, &part).second, "Duplicate walk ownership");
+        }
+    }
+    for (const auto& [walk, part] : carriers) {
+        std::set<organic::Id> visited;
+        for (auto link = part; !link->onWorldBedrock; link = carriers.at(link->receiver)) {
+            check(visited.insert(link->id).second, "Support cycle");
+            const auto receiver = std::ranges::find(doc.authored.paths, link->receiver, &organic::Path::id);
+            check(receiver != doc.authored.paths.end() && link->leftRootX >= receiver->points.front().x &&
+                      link->rightRootX <= receiver->points.back().x,
+                  "Unsupported contact interval");
+        }
+    }
+    const auto name = file.stem().string();
+    if (name.starts_with("02")) {
+        check(carriers.at(u"bridge-walk")->mouths.size() == 1, "Lost primary bridge");
+    }
+    if (name.starts_with("03")) {
+        const auto& mouths = carriers.at(u"ridge")->mouths;
+        check(mouths.size() >= 2 &&
+                  std::ranges::any_of(mouths, [](const auto& m) { return m.spurDepth > 0; }),
+              "Lost communicating erosion chambers");
+    }
+    if (name.starts_with("04")) {
+        check(carriers.at(u"west-arm") == carriers.at(u"east-arm") &&
+                  carriers.at(u"summit")->receiver == u"east-arm",
+              "Lost shared fork or stacked receiver");
+    }
+    if (name.starts_with("05")) {
+        check(!carriers.at(u"cape")->bank && !carriers.at(u"cape")->mouths.empty(),
+              "Lost undercut cantilever");
+    }
+    if (name.starts_with("06")) {
+        check(carriers.at(u"eastern-head")->receiver == u"long-stratum" &&
+                  !carriers.at(u"long-stratum")->mouths.empty(),
+              "Lost connected landscape");
+    }
+    if (name.starts_with("07")) {
+        check(carriers.at(u"landing")->receiver == u"west" && carriers.at(u"step")->receiver == u"east" &&
+                  carriers.at(u"west") != carriers.at(u"east"),
+              "Bridged the absent ravine floor");
+    }
+    if (name.starts_with("08")) {
+        check(!carriers.at(u"roof")->mouths.empty() && carriers.at(u"lookout")->receiver == u"roof",
+              "Tunnel or upper contact missing");
+    }
+    if (name.starts_with("09")) {
+        check(carriers.at(u"high")->receiver == u"ledge", "Skipped the nearest terrace");
+    }
+    auto edited = doc;
+    edited.authored.paths.back().points.front().y -= .031;
+    if (measurements) {
+        benchmark<GeologicalPlan>(file, *measurements, doc, edited);
+        return;
+    }
+    const auto original = scene.surfaces();
+    auto permuted = doc;
+    std::ranges::reverse(permuted.authored.paths);
+    std::ranges::reverse(permuted.authored.reservations);
+    check(scene.update(permuted) == 0 && scene.surfaces() == original, "Order changed stable owners");
+    GeologicalPlan fresh;
+    fresh.update(edited);
+    check(scene.update(edited) == 1, "Leaf edit invalidated unrelated surfaces");
+    for (const auto& [id, mesh] : fresh.surfaces()) {
+        check(mesh->triangles == scene.surfaces().at(id)->triangles, "Incremental output differs from cold");
+    }
+    if (name.starts_with("01")) {
+        auto bankEdit = edited;
+        bankEdit.authored.paths.front().points.front().y += .03;
+        check(scene.update(bankEdit) == 1 && scene.update(edited) == 1,
+              "Remote bank samples invalidated a local receiver interval");
+    }
+    // Adding a disjoint loaded region must not change a receiver or mesh in this neighbourhood.
+    edited.authored.paths.push_back({u"remote", {{500, 4}, {527, 3}}});
+    const auto local = scene.surfaces();
+    check(scene.update(edited) == 1, "Remote region invalidated local geometry");
+    for (const auto& [id, mesh] : local) {
+        check(mesh == scene.surfaces().at(id), "Remote edit replaced a local mesh");
+    }
+    // Authored IDs may resemble a generated mass or the world datum. Loading them must
+    // leave the older region and its externally visible owner names untouched.
+    auto named = edited;
+    named.authored.paths.back().id = u"world-bedrock";
+    named.authored.paths.push_back({u"rock/remote", {{503, -1}, {509, -1}}});
+    scene.update(named);
+    const auto leaf = std::ranges::find(scene.parts(), u"rock/rock/remote", &RockPart::id);
+    check(leaf != scene.parts().end() && !leaf->onWorldBedrock && leaf->receiver == u"world-bedrock" &&
+              scene.walkProfile(u"rock/remote"),
+          "Lost authored receiver to an internal name collision");
+    for (const auto& [id, mesh] : local) {
+        check(mesh == scene.surfaces().at(id), "Name collision renamed unrelated rock");
+    }
+    scene.update(edited);
+    // A reservation covering a route forces a local rejection while unrelated rock remains present.
+    const auto p = edited.authored.paths.back().points.front();
+    edited.authored.reservations.push_back({u"blocked", {p.x - .1, p.x + .1, p.y - .1, p.y + .1}});
+    scene.update(edited);
+    check(scene.rejections().contains(u"remote") && scene.surfaces() == local,
+          "Rejected edit damaged other owners");
 }
 } // namespace
 int main(int argc, char** argv) {
     try {
+        const bool planning = argc > 1 && std::string_view(argv[1]) == "--automatic";
+        if (planning) {
+            --argc;
+            ++argv;
+        }
         if (argc < 2 || argc > 3) {
             return 2;
         }
@@ -229,11 +353,16 @@ int main(int argc, char** argv) {
                 studies.insert(file.path());
             }
         }
-        check(studies.size() == 6, "Expected six representative compositions");
+        check(studies.size() == (planning ? 9u : 6u), "Unexpected layout count");
         for (const auto& file : studies) {
             try {
-                if (argc == 3) {
-                    benchmark(file, output);
+                if (planning) {
+                    automatic(file, argc == 3 ? &output : nullptr);
+                } else if (argc == 3) {
+                    auto base = CompositionInput::load(file);
+                    auto edited = base;
+                    edited.walks.back().points.front().y -= .031;
+                    benchmark<RockComposition>(file, output, base, edited);
                 } else {
                     test(file);
                 }

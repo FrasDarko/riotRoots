@@ -179,7 +179,12 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
         if (drawable(view) && !(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
             const auto startNs = SDL_GetTicksNS();
             if (editor) {
-                editor->draw(graphics, controls.camera, view, hudScale);
+                if (capturePath && terrainOptions.widthM > 0) {
+                    controls.camera.center = terrainOptions.center;
+                    editor->captureCanvas(graphics, controls.camera, view, terrainOptions.widthM);
+                } else {
+                    editor->draw(graphics, controls.camera, view, hudScale);
+                }
                 if (editor->closing()) {
                     break;
                 }
