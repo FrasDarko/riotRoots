@@ -54,6 +54,17 @@ void verifyGeology(const Catalog& catalog) {
 void verify(const std::filesystem::path& assets, const std::filesystem::path& file) {
     const auto catalog = loadCatalog(assets / "catalog.json");
     verifyGeology(catalog);
+    terrain::Land wind;
+    wind.update(terrain::Document::load(assets.parent_path() / "terrain/needles.json"),
+                terrain::Style::Branched, 37, terrain::Variation::WindCarved);
+    for (const auto& [key, section] : wind.sections()) {
+        const auto painted = prepareGeology(*section, catalog);
+        require(!painted.vertices.empty(), "Wind section lost all paint coverage");
+        for (const auto& v : painted.vertices) {
+            require(std::isfinite(v.u) && std::isfinite(v.v),
+                    "Wind section has invalid registered coordinates");
+        }
+    }
     const auto& plate = catalog[size_t(Material::Foot)];
     require(plate.sizeM == WorldPoint{2.1, .62} && plate.pivot == WorldPoint{.5, 1} && plate.capM == .42 &&
                 plate.bolts.size() == 4,

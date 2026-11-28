@@ -1,5 +1,6 @@
 #include "profile.hpp"
 #include "riot/terrain.hpp"
+#include "windErosion.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -7,28 +8,10 @@
 #include <limits>
 namespace riot::terrain {
 namespace {
+using namespace geology;
 using Clock = std::chrono::steady_clock;
 double elapsed(Clock::time_point begin) {
     return std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
-}
-double smooth(double t) {
-    t = std::clamp(t, 0., 1.);
-    return t * t * (3. - 2. * t);
-}
-double unit(std::uint32_t seed, std::int64_t cell, unsigned channel) {
-    // Mix an owner-local state with signed geological station and independent morphology channel.
-    // All overflow is defined unsigned arithmetic, including stations to the left of world zero.
-    auto value = seed + static_cast<std::uint32_t>(cell) * 0x9e3779b9u + channel * 0x85ebca6bu;
-    value ^= value >> 16;
-    value *= 0x7feb352du;
-    value ^= value >> 15;
-    value *= 0x846ca68bu;
-    value ^= value >> 16;
-    return value / 4294967296.;
-}
-double noise(double x, double period, std::uint32_t seed, unsigned channel) {
-    const auto cell = static_cast<std::int64_t>(std::floor(x / period));
-    return std::lerp(unit(seed, cell, channel), unit(seed, cell + 1, channel), smooth(x / period - cell));
 }
 void append(Mesh& mesh, Strip strip) {
     if (mesh.strips.empty()) {
@@ -42,10 +25,6 @@ void append(Mesh& mesh, Strip strip) {
     }
     mesh.strips.push_back(strip);
 }
-struct Section {
-    double x, top, ceiling, seamTop, seamBottom, floor, bottom;
-    Layer hollow;
-};
 struct Grammar {
     double width, height, branch, recess;
 };
@@ -178,7 +157,9 @@ Section slice(std::span<const WorldPoint> profile, std::span<const organic::Boun
         depth = (base - top + 3.35 + .65 * noise(x, 7.8, seed, 1) + .30 * noise(x, 1.7, seed, 2)) *
                 (.26 + .74 * std::pow(smooth(edge / (.95 + 1.35 * noise(x, 3, seed, 3))), .62));
     }
-    if (elevated) {
+    if (variation >= Variation::OpenBeds) {
+        depth = windThickness(x, top, base, start, end, crownX, elevated, style, seed, variation);
+    } else if (elevated) {
         // The shelf thickens beside its actual buttress, then tapers toward the free lips. A displaced
         // second shoulder avoids a symmetric mushroom even on an exactly horizontal authored top.
         const double knuckle = 1 - smooth(std::abs(x - crownX) / (1.15 + .7 * noise(x, 3.5, seed, 26)));
@@ -189,7 +170,7 @@ Section slice(std::span<const WorldPoint> profile, std::span<const organic::Boun
     if (!elevated && variation == Variation::DoubleDepth) {
         depth *= 2;
     }
-    if (!elevated && advanced) {
+    if (!elevated && advanced && variation < Variation::OpenBeds) {
         // Broad basins and cliffs run below the playable horizon. This is a finite local depth in metres:
         // terrain on the far side of a chasm and the inspection camera do not establish a common datum.
         const double width = end - start;
@@ -237,10 +218,13 @@ Section slice(std::span<const WorldPoint> profile, std::span<const organic::Boun
         }
     }
     const double bottom = top + depth;
-    if (variation == Variation::Refined && elevated) {
+    if (variation >= Variation::Refined && elevated) {
         // A solid shelf has just one occupied interval. Its full thickness also controls
         // decorative depth; there is no interior chamber ceiling to compute or sample.
         return {x, top, bottom, bottom, bottom, bottom, bottom, Layer::Rock};
+    }
+    if (variation >= Variation::OpenBeds) {
+        return windSection(x, top, depth, start, end, style, seed, variation);
     }
     if (advanced && !elevated) {
         return erodedBank(x, top, depth, start, end, style, seed, variation);
@@ -414,6 +398,9 @@ Mesh geology::buildButtress(const ColumnInput& input) {
     const int steps = static_cast<int>(std::clamp(std::ceil((foot.y - head.y) / .10), 12., 512.));
     for (int limb = 0; limb < (input.fork ? 2 : 1); ++limb) {
         auto edges = [&](double t) {
+            if (input.study >= Variation::OpenBeds) {
+                return windStem(input, t);
+            }
             const double bend = std::sin(t * 3.14159265);
             double center = std::lerp(head.x, foot.x, smooth(t)) + lean * bend * (.58 + .62 * t) +
                             lean * .29 * std::sin(6.2831853 * t) * bend;

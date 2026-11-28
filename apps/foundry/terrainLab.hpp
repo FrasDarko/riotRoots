@@ -11,7 +11,7 @@ struct TerrainOptions {
     std::filesystem::path file;
     std::filesystem::path frameReport; ///< Optional explicit Full HD benchmark output.
     riot::terrain::Style style = riot::terrain::Style::Mixed;
-    riot::terrain::Variation variation = riot::terrain::Variation::Refined;
+    riot::terrain::Variation variation = riot::terrain::Variation::WindCarved;
     riot::terrain::Depth depth = riot::terrain::Depth::Adaptive;
     bool proxy = true;
     TerrainView view = TerrainView::Painted;

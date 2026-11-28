@@ -37,7 +37,7 @@ struct BearingContext {
     size_t ownerSamples;
     std::vector<Neighbour> neighbours;
     std::vector<organic::Bounds> obstacles;
-    bool refined{};
+    Variation study = Variation::Baseline;
     bool operator==(const BearingContext&) const = default;
 };
 /// @brief Record exact inputs visible to candidate ranking at the current step of the grounding pass.
@@ -58,7 +58,7 @@ struct SeatedBearing {
 std::optional<SeatedBearing> seatBearing(const Profile& route, const std::vector<Profile>& profiles,
                                          const std::map<organic::Id, Decision>& grounded,
                                          const std::map<organic::Id, std::shared_ptr<const Mesh>>& supports,
-                                         Style style, double jitter, bool refined, const Bearing* previous,
+                                         Style style, double jitter, Variation study, const Bearing* previous,
                                          const geology::ColumnInput* cachedShape,
                                          std::shared_ptr<const Mesh> cachedMesh,
                                          std::string* rejection = nullptr);

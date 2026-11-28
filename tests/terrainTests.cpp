@@ -411,6 +411,28 @@ void geologicalStudies(const Document& original, const Document& rift, const Doc
     Document reserved{{{u"slope", Role::Ground, {{24., .3}, {12., 0.}, {0., .2}}}},
                       {{u"overhead", {6., 17., -1., -.08}}}};
     testAdaptive(reserved, Style::Mixed, 37, Variation::Refined);
+    for (auto study :
+         {Variation::OpenBeds, Variation::WindCut, Variation::RockNetwork, Variation::WindCarved}) {
+        for (unsigned seed : {7u, 37u, 144u}) {
+            testAdaptive(original, Style::Mixed, seed, study);
+            testAdaptive(rift, Style::NaturalBridges, seed, study);
+            testAdaptive(needles, Style::Branched, seed, study);
+        }
+        testAdaptive(reserved, Style::Mixed, 37, study);
+    }
+    Land eroded;
+    eroded.update(original, Style::Mixed, 37, Variation::WindCarved);
+    for (const auto& route : original.routes) {
+        check(eroded.collision().at(route.id).grounded,
+              "Wind erosion disconnected an authored fixture route");
+    }
+    for (const auto& [key, body] : eroded.sections()) {
+        for (const auto& band : body->strips) {
+            check(std::isfinite(area(band)) && area(band) > 0. && band.d.y >= band.a.y &&
+                      band.c.y >= band.b.y,
+                  "Erosion produced an inverted or empty rock interval");
+        }
+    }
     testAdaptive(rift, Style::NaturalBridges, 37);
     testAdaptive(needles, Style::Branched, 37);
     Land land;

@@ -201,7 +201,11 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
             "C: use deep cliffs, wide chambers and bottomless bridge spans with the original shelf supports.",
             "D: adapt the strata to local relief and span; permit multiple bearings and shared rock "
             "junctions.",
-            "E: extend deep bedrock, taper branch contacts and inspect the walking surface in metres."};
+            "Historical N7C/D deep bedrock and strengthened trunk contacts.",
+            "Open beds: shallow strata pierced by off-centre weathering.",
+            "Subtractive scour: directional cutaways in a resistant bluff.",
+            "Rock network: surviving ledges, ribs and thin interlocking stems.",
+            "Wind-carved: eroded shoulders with branching remnants and open passages."};
         for (size_t i = 0; i < hints.size(); ++i) {
             const auto study = static_cast<riot::terrain::Variation>(i);
             if (option(riot::terrain::name(study).data(), hints[i], study == options.variation)) {
@@ -212,7 +216,7 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
         ImGui::EndCombo();
     }
     tip("Compare these experimental geometries on the same input, seed and camera.");
-    if (options.variation == riot::terrain::Variation::Refined) {
+    if (options.variation >= riot::terrain::Variation::Refined) {
         constexpr std::array labels{"No depth", "Minimal", "Moderate", "Adaptive"};
         constexpr std::array help{
             "Inspect the exposed rock silhouette.", "Show 23 percent of the local depth envelope.",
@@ -374,7 +378,7 @@ void TerrainLab::draw(Graphics& graphics, riot::Camera& camera, const riot::View
                      "Draw native rock strips");
         }
     }
-    if (options.proxy && options.variation == riot::terrain::Variation::Refined &&
+    if (options.proxy && options.variation >= riot::terrain::Variation::Refined &&
         (diagnostics || painted || options.view == TerrainView::Silhouette)) {
         // Place the proxy only on an authored segment directly under the horizontal camera centre.
         // Use the closest height at that X when shelves overlap. Its foot is the contact witness.

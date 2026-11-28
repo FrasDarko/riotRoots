@@ -275,7 +275,8 @@ int main(int argc, char** argv) {
             example = -3;
             terrain.file = argv[++i];
         } else if (option == "--variation" && i + 1 < argc) {
-            const std::array<std::string_view, 5> names{"baseline", "double", "deep", "adaptive", "refined"};
+            const std::array<std::string_view, 9> names{
+                "baseline", "double", "deep", "adaptive", "refined", "open", "scour", "network", "wind"};
             const auto it = std::find(names.begin(), names.end(), argv[++i]);
             if (it == names.end()) {
                 return 2;
@@ -361,7 +362,8 @@ int main(int argc, char** argv) {
             terrain.seed = seed;
         } else {
             std::fputs("Usage: foundry [--open level.json | --case A..I | --metric] [--terrain | "
-                       "--terrain-file path] [--variation baseline|double|deep|adaptive] [--formation "
+                       "--terrain-file path] [--variation "
+                       "baseline|double|deep|adaptive|refined|open|scour|network|wind] [--formation "
                        "compact|bridges|branched|cavernous|mixed] [--view "
                        "clean|routes|diagnostic|collision] [--focus x y widthM] [--seed uint32] "
                        "[--trace] [--capture image.png]\n",

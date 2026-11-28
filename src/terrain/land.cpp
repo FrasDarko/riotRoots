@@ -100,8 +100,9 @@ bool hasLower(const Profile& route, const Profile& other) {
 } // namespace detail
 using namespace detail;
 std::string_view name(Variation variation) {
-    constexpr std::array labels{"A / N7A", "B / Double depth", "C / Deep land", "D / Adaptive",
-                                "E / Refined"};
+    constexpr std::array labels{"A / N7A",           "B / Double depth", "C / Deep land",
+                                "D / Adaptive",      "E / Refined",      "Open beds",
+                                "Subtractive scour", "Rock network",     "Wind-carved"};
     return labels.at(static_cast<size_t>(variation));
 }
 std::string_view name(Style style) {
@@ -264,7 +265,7 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
             const double jitter = localSeed(seed, {id, std::u16string_view(u"bearing")}) / 4294967296.;
             if (adaptive) {
                 auto inputs = bearingContext(p, profiles, nextEvidence, nextColumns, style, seed);
-                inputs.refined = variation == Variation::Refined;
+                inputs.study = variation;
                 const auto saved = bearingContexts.find(id);
                 if (saved != bearingContexts.end() && *saved->second == inputs) {
                     // The same receivers, blocker geometry and available trunks imply the same
@@ -286,10 +287,10 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
                     progress = true;
                     continue;
                 }
-                const auto first = seatBearing(
-                    p, profiles, nextEvidence, nextColumns, style, jitter, variation == Variation::Refined,
-                    nullptr, columnInputs.contains(id) ? &columnInputs.at(id) : nullptr,
-                    columns.contains(id) ? columns.at(id) : nullptr, &decision.reason);
+                const auto first =
+                    seatBearing(p, profiles, nextEvidence, nextColumns, style, jitter, variation, nullptr,
+                                columnInputs.contains(id) ? &columnInputs.at(id) : nullptr,
+                                columns.contains(id) ? columns.at(id) : nullptr, &decision.reason);
                 if (!first) {
                     ++it;
                     continue;
@@ -310,8 +311,7 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
                 if (p.right - p.left >= 7.) {
                     const Key key{id, 1};
                     auto second =
-                        seatBearing(p, profiles, nextEvidence, nextColumns, style, jitter,
-                                    variation == Variation::Refined, &seat,
+                        seatBearing(p, profiles, nextEvidence, nextColumns, style, jitter, variation, &seat,
                                     secondaryInputs.contains(key) ? &secondaryInputs.at(key) : nullptr,
                                     secondary.contains(key) ? secondary.at(key) : nullptr);
                     if (second) {
@@ -468,7 +468,7 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
                 const auto lowProfile = interval(other.points, left - 1., right + 1.);
                 // Only overhead surfaces within a metre can clip the maximum rear envelope.
                 // Keep the bracketing samples for sloping routes whose endpoints straddle that zone.
-                if (variation == Variation::Refined &&
+                if (variation >= Variation::Refined &&
                     std::any_of(lowProfile.begin(), lowProfile.end(),
                                 [&](auto pt) { return pt.y <= p.low; }) &&
                     std::any_of(lowProfile.begin(), lowProfile.end(),

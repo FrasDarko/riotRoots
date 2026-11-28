@@ -1,0 +1,22 @@
+deep bed / deep bed / grounded
+main shoulder / deep bed / grounded
+  bearing on deep bed head 0.378515 -5.66726 foot -0.650663 7.26003
+offset spur / deep bed / grounded
+  bearing on deep bed head 12.679 -6.56477 foot 10.78 8.0835
+upper fork / deep bed / grounded
+  bearing on main shoulder head 4.61848 -11.8682 foot 2.85 -5.986
+upper shelf / deep bed / grounded
+  junction on west cantilever head -1.64317 -16.1351 foot -1.92098 -5.2022
+west cantilever / deep bed / grounded
+  junction on main shoulder head -4.27628 -9.62054 foot -1.03972 0.210126
+authored crossing / western bluff / grounded
+  bearing on western bluff head -9.16095 -2.86516 foot -9.72 5.83971
+  bearing on eastern cliff head 10.8581 -2.37794 foot 12.0619 5.97688
+eastern cliff / eastern cliff / grounded
+high rim / eastern cliff / grounded
+  bearing on eastern cliff head 26.6752 -6.24604 foot 25.4287 -1.06764
+  bearing on eastern cliff head 31.9852 -6.778 foot 30.7387 -1.37107
+unseated intent /  / No lower grounded receiver is within the lateral reach.
+west shelf / western bluff / grounded
+  bearing on western bluff head -25.2539 -5.678 foot -24.5776 0.129519
+western bluff / western bluff / grounded

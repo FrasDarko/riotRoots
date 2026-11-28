@@ -12,7 +12,17 @@ enum class Role { Auto, Ground, Elevated };
 /// Geometric settings of the same stratified cross-section grammar.
 enum class Style { Compact, NaturalBridges, Branched, Cavernous, Mixed };
 /// Controlled geological study. Baseline keeps the N7A geometry and remains the API default.
-enum class Variation { Baseline, DoubleDepth, Deep, Adaptive, Refined };
+enum class Variation {
+    Baseline,
+    DoubleDepth,
+    Deep,
+    Adaptive,
+    Refined,
+    OpenBeds,
+    WindCut,
+    RockNetwork,
+    WindCarved
+};
 /// @return English study label suitable for diagnostics and capture captions.
 std::string_view name(Variation variation);
 /// @return English presentation name with stable ordering compatible with the inspection controls.
@@ -115,6 +125,7 @@ struct ColumnInput {
     organic::Ring upper, lower; ///< Local receiving slopes for the curved crown and root contact rows.
     bool adaptive{};            ///< Broader taper and asymmetric curved trunk in the adaptive study.
     bool refined{}, junction{}; ///< Refine the swept trunk and inset its terminal contact at a shared joint.
+    Variation study = Variation::Baseline; ///< Selects the eroded stem profile between resolved contacts.
     bool operator==(const ColumnInput&) const = default;
 };
 /// @brief Tessellate a bounded metric rock section after planning. Adds construction and mesh timings.

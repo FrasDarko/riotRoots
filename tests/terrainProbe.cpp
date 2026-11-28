@@ -67,7 +67,9 @@ int main(int argc, char** argv) {
     if ((argc == 3 || argc == 4) && std::string_view(argv[1]) == "--contacts") {
         riot::terrain::Land model;
         model.update(riot::terrain::Document::load(argv[2]), riot::terrain::Style::Branched, 37,
-                     argc == 4 ? riot::terrain::Variation::Refined : riot::terrain::Variation::Adaptive);
+                     argc == 4 && std::string_view(argv[3]) == "wind" ? riot::terrain::Variation::WindCarved
+                     : argc == 4                                      ? riot::terrain::Variation::Refined
+                                                                      : riot::terrain::Variation::Adaptive);
         for (const auto& [owner, d] : model.decisions()) {
             std::cout << riot::idText(owner) << " / " << riot::idText(d.root) << " / "
                       << (d.reason.empty() ? "grounded" : d.reason) << '\n';
@@ -80,16 +82,17 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc != 4 && argc != 5) {
-        std::cerr << "terrain_probe fixture scenario output.csv [baseline|adaptive]\n";
+        std::cerr << "terrain_probe fixture scenario output.csv [baseline|adaptive|refined|wind]\n";
         return 2;
     }
     using namespace riot;
     using namespace riot::terrain;
     if (argc == 5 && std::string_view(argv[4]) != "adaptive" && std::string_view(argv[4]) != "refined" &&
-        std::string_view(argv[4]) != "baseline") {
+        std::string_view(argv[4]) != "wind" && std::string_view(argv[4]) != "baseline") {
         return 2;
     }
-    const auto variation = argc == 5 && std::string_view(argv[4]) == "refined"    ? Variation::Refined
+    const auto variation = argc == 5 && std::string_view(argv[4]) == "wind"       ? Variation::WindCarved
+                           : argc == 5 && std::string_view(argv[4]) == "refined"  ? Variation::Refined
                            : argc == 5 && std::string_view(argv[4]) == "adaptive" ? Variation::Adaptive
                                                                                   : Variation::Baseline;
     auto doc = workload(argv[2], argv[1]);
