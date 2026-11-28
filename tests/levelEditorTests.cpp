@@ -3,9 +3,11 @@
 #include "riot/localSeed.hpp"
 #include "riot/spatialSurvey.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <numeric>
 #include <stdexcept>
 namespace {
 using foundry::EditSession;
@@ -116,6 +118,27 @@ void mixedEdits() {
                 std::ranges::find(mixedWorld.built, deck) != mixedWorld.built.end(),
             "Buried geometry was accepted or an unrelated deck was removed");
 }
+// Measure only the CPU publication payload. File loading, planning, rendering and timed
+// output run outside each interval so the segmentation cost can be compared across owners.
+void measureRockPlates(const std::filesystem::path& file) {
+    const auto doc = LevelDocument::load(file);
+    riot::ConstructionIslands world;
+    world.update(doc);
+    for (const auto& part : world.geology().parts()) {
+        const auto& face = *world.rockSections().at(part.id).layers.front();
+        const auto seed = riot::localSeed(part.seed.value_or(doc.authored.seed), {part.id});
+        for (int trial = 0; trial < 51; ++trial) {
+            const auto start = std::chrono::steady_clock::now();
+            const auto plates = riot::terrain::segmentRock(face.strips, face.bounds, !part.bank, seed);
+            const auto elapsed = std::chrono::steady_clock::now() - start;
+            require(plates == face.plates, "Benchmark changed the cached segmentation");
+            std::printf("%s,%s,%d,%.3f,%zu,%zu\n", file.stem().string().c_str(),
+                        riot::idText(part.id).c_str(), trial,
+                        std::chrono::duration<double, std::micro>(elapsed).count(), plates.size() / 3,
+                        plates.capacity() * sizeof(riot::terrain::RockPlateVertex));
+        }
+    }
+}
 void verifyRockSections(const std::filesystem::path& file) {
     const auto doc = LevelDocument::load(file);
     riot::ConstructionIslands world;
@@ -142,8 +165,35 @@ void verifyRockSections(const std::filesystem::path& file) {
         }
         require(reference > 0 && std::abs(reference - painted) < 1e-7 * reference,
                 "Paint sections changed the occupied G7 contour area");
+        // The relief chart may fold across a curved shaft, but its opaque partition must
+        // occupy every original rock interval exactly once, including around arch openings.
+        const auto& face = *section.layers.front();
+        const auto& plates = face.plates;
+        require(!plates.empty() && plates.size() % 3 == 0, "Missing plate triangles");
+        double covered = 0;
+        for (size_t j = 0; j < plates.size(); j += 3) {
+            const auto point = [&](size_t k) { return riot::WorldPoint{plates[j + k].x, plates[j + k].y}; };
+            covered += doubledArea(point(0), point(1), point(2));
+        }
+        require(std::abs(covered - reference) < 2e-6 * reference,
+                "Segmented coverage differs from the G8 outline");
+        const auto seed = riot::localSeed(part.seed.value_or(doc.authored.seed), {part.id});
+        require(plates == riot::terrain::segmentRock(face.strips, face.bounds, !part.bank, seed),
+                "Repeated hierarchy produced different face attributes");
+        if (file.stem() == "03-bank") {
+            bool primary = false, secondary = false, projecting = false, intact = false;
+            for (const auto& v : plates) {
+                const float depth = std::abs(v.reliefM);
+                primary |= depth > .22f;
+                secondary |= depth > .06f && depth < .12f;
+                projecting |= v.reliefM < 0.f;
+                intact |= v.distance > 2.f;
+            }
+            require(primary && secondary && projecting && intact, "Broad face lost its relief hierarchy");
+        }
         for (size_t i = 0; i < part.walks.size(); ++i) {
             const auto& profile = *world.geology().walkProfile(part.walks[i]);
+            require(section.layers[i + 1]->plates.empty(), "Segmentation reached the walking band");
             for (const auto& station : section.layers[i + 1]->surface) {
                 const auto y = riot::sampleSurface(profile, station.contact.x);
                 require(y && std::abs(*y - station.contact.y) < 1e-9 && station.frontM >= 0 &&
@@ -154,6 +204,18 @@ void verifyRockSections(const std::filesystem::path& file) {
     }
     require(supported == doc.authored.paths.size(), "A gallery walk was duplicated or unsupported");
     require(world.update(doc).generated == 0, "Unchanged mixed document rebuilt geometry");
+    if (file.stem() == "03-bank") {
+        const auto owner = world.geology().parts().front().id;
+        const auto prior = world.rockSections().at(owner).layers;
+        const auto b = prior.front()->bounds;
+        const double x = std::midpoint(b.left, b.right);
+        auto edited = doc;
+        edited.authored.reservations.push_back({u"overhead", {x - 1., x + 1., b.top - .9, b.top - .15}});
+        world.update(edited);
+        const auto& layers = world.rockSections().at(owner).layers;
+        require(layers.front() == prior.front() && layers.at(1) != prior.at(1),
+                "A clearance-only edit did not retain the segmented face and update its tread");
+    }
 }
 void reconstructed(const LevelDocument& doc) {
     const auto bytes = doc.serialize();
@@ -557,6 +619,13 @@ void spatialReference(const std::filesystem::path& fixtures) {
 } // namespace
 int main(int argc, char** argv) {
     try {
+        if (argc >= 3 && std::string_view(argv[1]) == "--plate-bench") {
+            std::puts("layout,owner,trial,generation_us,triangles,capacity_bytes");
+            for (int i = 2; i < argc; ++i) {
+                measureRockPlates(argv[i]);
+            }
+            return 0;
+        }
         if (argc >= 3 && std::string_view(argv[1]) == "--mixed") {
             mixedEdits();
             for (int i = 2; i < argc; ++i) {

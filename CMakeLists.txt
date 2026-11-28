@@ -13,7 +13,7 @@ endfunction()
 
 add_library(riot_core STATIC src/buildInfo.cpp src/worldScale.cpp src/localSeed.cpp src/camera.cpp
     src/organic/contours.cpp src/organic/planner.cpp src/organic/sections.cpp
-    src/terrain/geologicalPlan.cpp src/terrain/rockComposition.cpp src/terrain/compositionShape.cpp src/terrain/rockStem.cpp src/terrain/land.cpp src/terrain/geometry.cpp src/terrain/windErosion.cpp src/terrain/bearings.cpp src/levelDocument.cpp src/constructionIslands.cpp src/mixedEnvironment.cpp src/spatialSurvey.cpp src/spatialEvidence.cpp src/architecture/organization.cpp
+    src/terrain/rockSegmentation.cpp src/terrain/geologicalPlan.cpp src/terrain/rockComposition.cpp src/terrain/compositionShape.cpp src/terrain/rockStem.cpp src/terrain/land.cpp src/terrain/geometry.cpp src/terrain/windErosion.cpp src/terrain/bearings.cpp src/levelDocument.cpp src/constructionIslands.cpp src/mixedEnvironment.cpp src/spatialSurvey.cpp src/spatialEvidence.cpp src/architecture/organization.cpp
     src/architecture/infill.cpp src/architecture/connections.cpp)
 find_package(nlohmann_json 3.10.5 EXACT CONFIG REQUIRED HINTS "${CMAKE_CURRENT_SOURCE_DIR}/.local/tools/usr/lib/cmake/nlohmann_json")
 target_link_libraries(riot_core PRIVATE nlohmann_json::nlohmann_json)
@@ -190,6 +190,8 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
     target_link_libraries(composition_tests PRIVATE riot_core)
     riot_warnings(composition_tests)
     add_test(NAME foundry.mixed-environments COMMAND level_tests --mixed
+        "${CMAKE_CURRENT_SOURCE_DIR}/docs/g8/layouts/03-bank.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/docs/g6-g7/layouts/01-slender-platforms.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/g8/layouts/04-quarry-deck.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/g8/layouts/05-quarry-crossing.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/g6-g7/layouts/02-broad-bridge.json")

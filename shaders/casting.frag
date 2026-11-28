@@ -35,7 +35,105 @@ vec4 sampleMap(sampler2D source, vec2 uv, vec2 dx, vec2 dy) {
 #endif
     return primary;
 }
+vec3 inspectSurface(vec3 color, vec3 pigmentRgb, vec3 n, float height, float rough, float metal) {
+    // Inspection channels bypass the display lighting and rear-plane attenuation.
+    int mode = int(lightMode.w);
+    if (mode == 1) {
+        color = vec3(.65);
+    }
+    if (mode == 2) {
+        color = mix(vec3(.24, .52, .65), vec3(.92, .55, .17), slotScale.x / 6.);
+    }
+    if (mode == 3) {
+        color = displayColor(pigmentRgb);
+    }
+    if (mode == 4) {
+        vec2 cells = metres / .1;
+        color = mix(vec3(.20, .41, .44), vec3(.86, .70, .36), mod(floor(cells.x) + floor(cells.y), 2.));
+    }
+    if (mode == 5) {
+        color = vec3(n.x, -n.y, n.z) * .5 + .5;
+    }
+    if (mode == 6) {
+        color = vec3(height);
+    }
+    if (mode == 7) {
+        color = vec3(rough);
+    }
+    if (mode == 8) {
+        color = vec3(metal);
+    }
+    if (mode == 9) {
+        color = vec3(dot(color, vec3(.2126, .7152, .0722)));
+    }
+    return color;
+}
+#ifdef TERRAIN_MATERIAL
+// A plate carries its brush frame and a metric relief section. Over the projecting lip both
+// the forward slab and the recessed bed occupy the same XY interval. Select the visible Z
+// analytically, so this overlap needs no transparent decal, depth target or second draw.
+vec4 rockPlate() {
+    vec2 uv = metres / sizeReliefPlane.xy;
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    vec4 fresh = textureGrad(pigment, uv, dx, dy), worn = textureGrad(secondaryPigment, uv, dx, dy);
+    vec4 freshDetail = textureGrad(reliefMap, uv, dx, dy),
+         wornDetail = textureGrad(secondaryRelief, uv, dx, dy);
+    int stage = int(geologicalStage.y);
+    float reach = max(0., surface.x);
+    float drop = abs(surface.y);
+    bool lip = surface.y < 0.;
+    // Differential weathering follows the registered stone signal. Worn areas retreat
+    // further along the joint and develop a broader facet at their upper edge.
+    float resistance = .55 * freshDetail.a + .45 * wornDetail.a;
+    // A joint can narrow to a healed seam and reopen along its length. The slow field
+    // stays in formation coordinates on both sides, independent of plate-local brush offsets.
+    float exposure = smoothstep(
+        -.79, .80, sin(dot(positionM, vec2(.81, .47))) + .56 * sin(dot(positionM, vec2(-.39, 1.73))));
+    float t = clamp(reach * (.72 + .64 * resistance) / (.52 + .62 * exposure), 0., 1.);
+    drop *= .47 + .58 * exposure;
+    float wear = stage >= 3 ? 1. - smoothstep(.23, 1., t) : 0.;
+    float facies = stage >= 1 ? clamp(.05 + .48 * surface.w + .30 * wear, 0., .91) : 0.;
+    vec4 paint = mix(fresh, worn, facies), detail = mix(freshDetail, wornDetail, facies);
+
+    // An asymmetric rock step exposes a short broken nose on its high side and a long
+    // inclined heel on the receiving side. Heights and the grain relief use world metres.
+    float seat = surface.z - drop * (1. - t) * (.94 - .25 * t);
+    float projecting = surface.z + drop * (.12 * (1. - t) - 1.31 * max(0., 1. - 2.45 * t));
+    float height = stage >= 2 ? (lip ? max(seat, projecting) : seat) : 0.;
+    float grain = (detail.a - .5) * sizeReliefPlane.z;
+    float relief = height + grain;
+    vec2 metricPixel = vec2(dFdx(positionM.x), dFdy(positionM.y));
+    vec2 macroSlope = -vec2(dFdx(relief), dFdy(relief)) / metricPixel;
+    // Bound a one-pixel discontinuity at the tip of a step. Finer paint normals stay
+    // registered with the rotated mineral grain even on a nearly vertical stem.
+    // Map the painted slope by the actual UV Jacobian. This also reflects the transverse
+    // component where the stem chart exchanges its axes and shears at a curved shoulder.
+    vec2 brushSlope = (detail.rg * 2. - 1.) * vec2(1., -1.);
+    vec2 micro = vec2(dot(dx * sizeReliefPlane.xy, brushSlope), dot(dy * sizeReliefPlane.xy, brushSlope)) /
+                 metricPixel;
+    vec3 n = normalize(vec3(slotScale.y * (clamp(macroSlope, -3., 3.) + micro * .82), 1.));
+    float occlusion = stage >= 2 ? clamp((surface.z - height) / max(drop, .01), 0., 1.) : 0.;
+    float shelter = stage >= 5 ? smoothstep(.23, .93, capTransition.x + .43 * (.5 - surface.w)) : 0.;
+    float lee = 1. - .30 * shelter;
+    vec3 color = paint.rgb * mix(vec3(1.11, 1.035, .95), vec3(.62, .62, .70), occlusion);
+    color *= mix(vec3(1.09, 1.03, .93), vec3(.48, .51, .61), shelter);
+    float rough = clamp(paint.a + .13 * occlusion, .06, 1.);
+    vec3 l = normalize(lightMode.xyz);
+    float lighting = (.52 - .16 * occlusion) * lee + .94 * max(dot(n, l), 0.);
+    float spec = .045 * pow(max(dot(n, normalize(l + vec3(0, 0, 1))), 0.), mix(95., 5., rough * rough)) *
+                 (1. - .72 * rough);
+    vec3 lit = displayColor((color * lighting + spec) * sizeReliefPlane.w);
+    // The albedo inspector shows the registered pigment before shelter and self-occlusion.
+    return vec4(inspectSurface(lit, paint.rgb, n, clamp(.5 + relief, 0., 1.), rough, 0.), 1.);
+}
+#endif
 void main() {
+#ifdef TERRAIN_MATERIAL
+    if (capTransition.y >= 6.) {
+        pixel = rockPlate();
+        return;
+    }
+#endif
     vec2 uv = metres / sizeReliefPlane.xy;
 #ifdef TERRAIN_MATERIAL
     // The origin is reduced by a whole 16-tile superperiod in binary64 on the CPU.
@@ -242,36 +340,7 @@ void main() {
                 pow(max(dot(n, halfway), 0.), mix(95., 5., rough * rough)) * (1. - rough * .72);
     vec3 color = displayColor((diffuse + spec) * sizeReliefPlane.w);
 
-    // Inspection channels bypass the display lighting and rear-plane attenuation.
-    int mode = int(lightMode.w);
-    if (mode == 1) {
-        color = vec3(.65);
-    }
-    if (mode == 2) {
-        color = mix(vec3(.24, .52, .65), vec3(.92, .55, .17), slotScale.x / 6.);
-    }
-    if (mode == 3) {
-        color = displayColor(albedo.rgb);
-    }
-    if (mode == 4) {
-        vec2 cells = metres / .1;
-        color = mix(vec3(.20, .41, .44), vec3(.86, .70, .36), mod(floor(cells.x) + floor(cells.y), 2.));
-    }
-    if (mode == 5) {
-        color = vec3(n.x, -n.y, n.z) * .5 + .5;
-    }
-    if (mode == 6) {
-        color = vec3(detail.a);
-    }
-    if (mode == 7) {
-        color = vec3(rough);
-    }
-    if (mode == 8) {
-        color = vec3(metal);
-    }
-    if (mode == 9) {
-        color = vec3(dot(color, vec3(.2126, .7152, .0722)));
-    }
+    color = inspectSurface(color, albedo.rgb, n, detail.a, rough, metal);
     float weight = surface.w;
 #ifdef TERRAIN_MATERIAL
     if (wind && !soil) {

@@ -565,7 +565,8 @@ void LevelEditor::presented(double frameMs, bool trace) {
     editName = nullptr;
 }
 void LevelEditor::captureCanvas(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view,
-                                double widthM, bool trace) {
+                                double widthM, bool trace, const riot::paint::Appearance& look) {
+    appearance = look;
     camera.zoom = 1.;
     camera.zoom = view.pixelWidth / (widthM * camera.pixelsPerMeter(view));
     measureScale = true;

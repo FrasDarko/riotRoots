@@ -2,6 +2,7 @@
 /// @file
 /// @brief Metric, grounded land inspection grammar, independent of display and collision engines.
 #include "riot/organic.hpp"
+#include "riot/rockSegmentation.hpp"
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -78,6 +79,7 @@ struct Mesh {
     organic::Bounds bounds{};
     std::vector<SurfaceDepth> surface{}; ///< Visual stations only; bounds include their rear extent.
     bool windCarved{}; ///< Select the erosion-relative paint coordinates for this immutable mesh.
+    std::vector<RockPlateVertex> plates{}; ///< Cached visual relief triangles, owned by this immutable face.
 };
 /// @brief A verified geological connection. A junction foot lies inside the receiver's support mesh.
 struct Bearing {

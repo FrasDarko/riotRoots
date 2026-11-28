@@ -38,8 +38,17 @@ Mesh prepareGeology(const terrain::Mesh& section, const Catalog& catalog) {
             mesh.batches.push_back({material, first, count});
         }
     };
-    mesh.vertices.reserve(6 * (section.strips.size() + 3 * section.surface.size()));
-    for (const auto& strip : section.strips) {
+    mesh.vertices.reserve(section.plates.size() + 6 * ((section.plates.empty() ? section.strips.size() : 0) +
+                                                       3 * section.surface.size()));
+    // Segmented faces already cover the original strips. Reuse the geological vertex
+    // layout for metric joint distance, drop, top elevation, pigment and local shelter.
+    for (const auto& v : section.plates) {
+        mesh.vertices.push_back(
+            {v.x, v.y, v.u, v.v, v.distance, v.reliefM, v.elevationM, v.pigment, v.shelter, 6.f});
+    }
+    const auto strips =
+        section.plates.empty() ? std::span(section.strips) : std::span<const terrain::Strip>{};
+    for (const auto& strip : strips) {
         if (strip.layer == terrain::Layer::Through) {
             continue;
         }

@@ -13,7 +13,7 @@ using organic::Ring;
 using terrain::Mesh;
 
 std::shared_ptr<Mesh> rockFace(const terrain::RockSurface& rock, const terrain::RockPart& part,
-                               const Ring* receiver, double bedrock) {
+                               const Ring* receiver, double bedrock, std::uint32_t seed) {
     auto mesh = std::make_shared<Mesh>();
     mesh->bounds = rock.bounds;
     mesh->windCarved = true;
@@ -50,6 +50,7 @@ std::shared_ptr<Mesh> rockFace(const terrain::RockSurface& rock, const terrain::
             mesh->strips.push_back({point(0), point(3), point(2), point(1), terrain::Layer::Support});
         }
     });
+    mesh->plates = terrain::segmentRock(mesh->strips, rock.bounds, !part.bank, seed);
     return mesh;
 }
 std::shared_ptr<Mesh> walkingBand(const Ring& walk, const std::vector<organic::Bounds>& spaces,
@@ -174,15 +175,20 @@ UpdateStats ConstructionIslands::update(const LevelDocument& doc) {
                 clearance({child.leftRootX, child.rightRootX, bounds.top - 1, bounds.bottom});
             }
         }
-        // Only shape or nearby clearance changes invalidate the registered face and tread.
+        // Shape changes invalidate the face and tread. Nearby clearance changes affect only the tread.
         const auto old = sections.find(part.id);
         if (old != sections.end() && old->second.source == entry.source &&
             old->second.clearances == entry.clearances) {
             entry.layers = old->second.layers;
         } else {
-            entry.layers.push_back(rockFace(*entry.source, part,
-                                            part.onWorldBedrock ? nullptr : next.walkProfile(part.receiver),
-                                            doc.bedrockY));
+            if (old != sections.end() && old->second.source == entry.source) {
+                // A clearance-only edit clips the tread. The solid face and every fracture retain identity.
+                entry.layers.push_back(old->second.layers.front());
+            } else {
+                entry.layers.push_back(rockFace(
+                    *entry.source, part, part.onWorldBedrock ? nullptr : next.walkProfile(part.receiver),
+                    doc.bedrockY, localSeed(part.seed.value_or(doc.authored.seed), {part.id})));
+            }
             for (const auto& id : part.walks) {
                 entry.layers.push_back(walkingBand(*next.walkProfile(id), entry.clearances, *entry.source,
                                                    localSeed(part.seed.value_or(doc.authored.seed), {id})));

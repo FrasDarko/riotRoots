@@ -18,8 +18,9 @@ public:
     void draw(Graphics& graphics, riot::Camera& camera, const riot::Viewport& windowView, float displayScale);
     /// @brief Render a clean gallery frame using the same canvas, culling and published meshes as editing.
     /// @param widthM Horizontal world extent around the camera centre, in metres.
+    /// @param look Capture lighting and material inspection channel, applied before drawing.
     void captureCanvas(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, double widthM,
-                       bool trace);
+                       bool trace, const riot::paint::Appearance& look);
     /// @return True after the user confirms a pending window close.
     bool closing() const {
         return closeApproved;

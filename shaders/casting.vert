@@ -19,11 +19,13 @@ void main() {
 #ifdef TERRAIN_MATERIAL
     // Positions store the full envelope. A presentation-only width change displaces
     // both the edge and its metric material coordinate by the same world distance.
-    float delta = (depth.x - 1.) * cap.x;
+    // Role 6 stores local shelter in cap.x. Its face stays fixed when tread width changes.
+    float depthOffset = cap.y < 6. ? cap.x : 0.;
+    float delta = (depth.x - 1.) * depthOffset;
     point.y += delta;
     // On the exposed top, moving away from contact reveals the upper face of the
     // bed. Flip this short metric interval at its contact instead of stretching a face texture.
-    materialM.y += delta - 2.35 * (cap.x + delta);
+    materialM.y += delta - 2.35 * (depthOffset + delta);
 #endif
     gl_Position = vec4((point - camera.xy) * camera.zw, 0, 1);
     metres = materialM;

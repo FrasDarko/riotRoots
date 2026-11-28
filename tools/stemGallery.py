@@ -13,18 +13,24 @@ out=root/"docs/g1-g2"
 app=root/"build/linux-release/foundry"
 font=ImageFont.truetype(str(app.parent/"assets/Roboto-Medium.ttf"),16)
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument("task",choices=("inputs","compare","atlas","composition","planning","mixed"))
+parser.add_argument("task",choices=("inputs","compare","atlas","composition","planning","mixed","segmentation"))
 parser.add_argument("--method",choices=("independent","width","blend"),default="independent")
 parser.add_argument("--reuse-captures",action="store_true",help="Rebuild contact sheets and statistics from saved native PNG files.")
 parser.add_argument("--first-three", action="store_true", help="Capture the initial G8 material studies.")
+parser.add_argument("--baseline", type=Path, help="Record baseline pairs using this installed G8 Foundry.")
 args=parser.parse_args()
+if args.task=="segmentation":
+    out=root/"docs/g8-1"
+    out.mkdir(exist_ok=True)
+    if args.baseline:
+        app=args.baseline.resolve()
 if args.task=="composition":
     out=root/"docs/g3-g5"
 if args.task=="planning":
     out=root/"docs/g6-g7"
 if args.task=="mixed":
     out=root/"docs/g8"
-for name in (() if args.task in ("mixed","planning") else ("native","reference") if args.task=="composition" else ("inputs","reproduction","clean","diagnostic")):
+for name in (() if args.task in ("mixed","planning","segmentation") else ("native","reference") if args.task=="composition" else ("inputs","reproduction","clean","diagnostic")):
     (out/name).mkdir(exist_ok=True)
 
 def write(label,cap,bank,contact,width,seed,neck=0,waist=0):
@@ -59,6 +65,77 @@ def sheet(name,tiles,width,height,cols):
         board.paste(image,(x+(width-image.width)//2,y+(height-image.height)//2))
         draw.text((x+5,y+height+2),label,font=font,fill="#eee7d8")
     board.save(out/(name+".jpg"),quality=94)
+
+if args.task == "segmentation":
+    layouts=root/"docs/g6-g7/layouts"
+    cases=[
+        ("Bank", root/"docs/g8/layouts/03-bank.json",(0,.3,23),(1.8,1.6,8)),
+        ("Stem", layouts/"01-slender-platforms.json",(-10,-2.1,20),(-10.4,-2.9,8)),
+        ("Arch", layouts/"02-broad-bridge.json",(0,-.4,34),(-8.5,-1.8,12)),
+    ]
+    cache=root/"build/segmentation-gallery"
+    folder=cache/("baseline" if args.baseline else "revised")
+    folder.mkdir(parents=True,exist_ok=True)
+    tiles = []
+    checks = []
+    background = (18, 27, 33)
+
+    def occupied(image):
+        # Compare the native sky mask, including interior openings and the scale figure.
+        delta = ImageChops.difference(image, Image.new("RGB", image.size, background))
+        r, g, b = delta.split()
+        return ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda x: 255 if x else 0)
+
+    for name, file, game, close in cases:
+        for scale, camera in (("gameplay", game), ("detail", close)):
+            label = name.lower() + "-" + scale
+            current = capture(file, None, camera, folder, label, entry="--open")
+            if args.baseline:
+                continue
+            earlier = Image.open(cache / "baseline" / (label + ".png")).convert("RGB")
+            if earlier.size != current.size or ImageChops.difference(earlier, current).getbbox() is None:
+                raise ValueError("Invalid registered comparison: " + label)
+            maskChange = ImageChops.difference(occupied(earlier), occupied(current)).histogram()[255]
+            checks.append((label, *camera, maskChange, hashlib.sha256(earlier.tobytes()).hexdigest(),
+                           hashlib.sha256(current.tobytes()).hexdigest()))
+            title = f"{name}  /  {scale}  /  {camera[2]} m"
+            tiles.extend([("G8   " + title, earlier), ("G8.1   " + title, current)])
+    if not args.baseline:
+        sheet("comparison", tiles, current.width + 4, current.height, 2)
+        metrics = out / "measurements"
+        metrics.mkdir(exist_ok=True)
+        # Use the rock-only bank detail for channel inspection. Each readback sees the
+        # same surface, seed and pixel footprint. Change just the light for the last two.
+        _, bank, _, close = cases[0]
+        channels = {}
+        for channel, light in (("albedo", "left"), ("normal", "left"), ("height", "left"),
+                               ("roughness", "left"), ("lit", "right"), ("albedo", "right")):
+            sample = capture(bank, None, close, folder, f"channel-{channel}-{light}",
+                             "--channel", channel, "--light", light, entry="--open")
+            channels[channel, light] = sample.crop((180, 110, 1010, 610))
+        lit = Image.open(folder / "bank-detail.png").convert("RGB").crop((180, 110, 1010, 610))
+        channels["lit", "left"] = lit
+        if channels["albedo", "left"].tobytes() != channels["albedo", "right"].tobytes():
+            raise ValueError("Changing light moved or shaded the albedo")
+        if channels["lit", "right"].tobytes() == lit.tobytes():
+            raise ValueError("The fracture relief did not respond to the second light")
+        with (metrics / "channels.csv").open("w") as stream:
+            writer = csv.writer(stream, lineterminator="\n")
+            writer.writerow(("channel", "light", "r_min", "r_max", "g_min", "g_max", "b_min", "b_max", "rgb_sha256"))
+            for (channel, light), sample in channels.items():
+                extrema = sample.getextrema()
+                if channel in ("height", "roughness"):
+                    red, green, blue = sample.split()
+                    if red.tobytes() != green.tobytes() or red.tobytes() != blue.tobytes() or extrema[0][0] == extrema[0][1]:
+                        raise ValueError("Invalid scalar inspection channel: " + channel)
+                writer.writerow((channel, light, *(v for pair in extrema for v in pair),
+                                 hashlib.sha256(sample.tobytes()).hexdigest()))
+        with (metrics / "captures.csv").open("w") as stream:
+            writer = csv.writer(stream, lineterminator="\n")
+            writer.writerow(("capture", "center_x_m", "center_y_m", "span_m", "sky_mask_changed_px",
+                             "g8_rgb_sha256", "revised_rgb_sha256"))
+            writer.writerows(checks)
+    raise SystemExit(0)
 
 if args.task == "mixed":
     studies = root / "docs/g6-g7/layouts"
