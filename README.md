@@ -34,6 +34,16 @@ Keyboard shortcuts include V/P/A/R/B for Select, Surface, Mount, Reserve and Reg
 
 The recorded level contains four surfaces, three explicit mounts and a protected reservation. The [N3A report](docs/N3A-VERIFICATION.md) includes the live recording, file compatibility, interactive timings and reconstruction checks.
 
+### Inspect grounded natural terrain
+
+From the native project directory, open the reference walking lines in the land inspector.
+
+```sh
+./build/linux-release/foundry --terrain
+```
+
+Use **1–5** or the formation menu to compare the five interpretations without moving the camera. Choose **Walking lines**, **Silhouette**, **Diagnostics** or **Neutral collision** in the view menu. Enter a seed and press Enter. **Why?** lists each route's receiving surface and ultimate ground owner, or the reason it has no generated rock. Middle-drag pans, the wheel zooms, and Home fits the document. To inspect the sloping bank, protected passage and unsupported shelf, run `./build/linux-release/foundry --terrain-file assets/terrain/ravine.json`. [Comparison gallery](docs/n7a/GALLERY.md) · [Land specification](docs/NATURAL-TERRAIN.md) · [N7A verification](docs/N7A-VERIFICATION.md)
+
 ### Inspect painterly materials
 
 Open the recorded [Switchback Yard](docs/examples/switchback-yard.foundry.json) or draw a new supported surface. The default view paints both depth planes. **M** cycles through lit paint, silhouette, coverage, albedo, a 10 cm UV checker, world normals, height, roughness and the brass mask. **L** moves the preview light between upper left, upper right and grazing left. **H** toggles texture relief. **G** toggles construction guides. **W** identifies actual supports and shows their graph with guides enabled. These controls work during an edit and leave the authored file intact. A system without a hardware GPU can edit in the labeled silhouette view.

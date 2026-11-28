@@ -59,3 +59,7 @@ Run `node tools/organic-reference.mjs A 37` from Native. The tool reads committe
 - **Lost identity.** Exercise Unicode IDs, input permutations, field disappearance/reappearance and old generator versions. A changed key can silently reassign a local override.
 - **Regeneration cost.** The 4.2 reference limits each input group to 80 items, each path to 256 vertices and span to 100 m. Keep versioned diagnostics. Measure before imposing engine-wide limits. Historic CPU p95 release-to-final-image was 347.4 ms, with zero new structural computations on camera movement. [Historic measurements](../../Kovnica/prikazi/faza-4-6-1/odziv.json)
 - **Mismatched visual and physical evidence.** Compare registration, mask, neutral bodies and final image independently. A larger source texture can displace a mount, nonlinear normal-map processing can change lighting, and background infill can accidentally become a gameplay obstacle.
+
+## Native land development
+
+N7A introduces the geometry inspection mode and the shared grounded land grammar. Its standalone metric fixture keeps v3 industrial documents compatible. N7B addresses geometric refinement and complex bearings after silhouette review. N7C through N7F cover depth, materials, full authoring integration, then production verification. [Land decisions and phase sequence](NATURAL-TERRAIN.md) · [N7A acceptance evidence](N7A-VERIFICATION.md)

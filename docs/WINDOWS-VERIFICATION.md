@@ -41,3 +41,7 @@ Pending explicit Windows verification. Build the shared C++20 planner, accepted 
 ### N6 local authoring
 
 Pending explicit x64 verification. Exercise private temporary history directory creation and cleanup, archive I/O failure, 140-step Undo/Redo and an NTFS save/reopen with Unicode field keys. Check narrow/fractional-DPI field controls, Ctrl+click grouping, both polyline directions and input focus after a seed dialog. Compare the constant 1 × 1 linear textures, single-mip upload and cached scene composition across supported SDL GPU drivers. Run the five recorded N6 document checks and the 27/60 acceptance gates. The Xwayland recorder and GNU-time memory measurements are Linux development tools.
+
+## N7A land inspection
+
+On Windows x64, check the staged terrain JSON next to foundry.exe, Unicode file paths and owner round-tripping, SDL drawable size and 1.75 m ruler at fractional DPI. Compare deterministic terrain strips, support contacts, protected clearances and both comparison cameras with Linux. Exercise the unsigned seed field, keyboard interpretation switching, camera navigation and Why? with an unresolved shelf. Verify clean and incremental builds, the terrain tests and diagnostic triangles on the selected Windows GPU backend. These checks await an explicit Windows verification request.

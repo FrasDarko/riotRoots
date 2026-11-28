@@ -83,3 +83,9 @@ The workspace, selected owner inspector and region/field inspector share one set
 The naming and braces target runs Clang-Tidy 13 once per translation unit to isolate analyzer state. Named references replaced structured-binding captures that this tooling could not analyze reliably. The full native formatting and style targets passed.
 
 The layout failure was reproducible when a header changed after preprocessing and before its object was written. Stable header edits propagated normally. The verification build wrapper detects a changing source tree and retries a clean build. Timing populations, coverage, compiler checks and remaining platform limitations are recorded in the [N6 verification](N6-VERIFICATION.md).
+
+## N7A review
+
+The land API owns immutable section meshes and publishes neutral collision separately. A metric height edit stages its horizontal component before replacing cached results. Window controls and SDL batches consume the resulting geometry. The existing UTF-8 owner decoder now serves both document readers. The protected casting source and regression fixtures retain their existing bytes.
+
+The contact review found a flat buttress footprint on sloping land. Both terminal rows now incorporate the receiving polyline and its interior corners. A regression measures contact across the width of a sloping foot. Other checks cover adjacent section equality, clearance between close shelves, missing bearings, reservations, authored vertex order, strict cache reuse and equivalence to a fresh build. [Verification and code-quality results](N7A-VERIFICATION.md)

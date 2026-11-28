@@ -1,0 +1,65 @@
+N7A native Linux verification
+Implementation commit 45c55ac. Acceptance reference 89b0875.
+GCC 11.4.0, C++20, CMake 3.22.1, Ninja 1.10.1, SDL 3.4.2. Both build trees used -Werror.
+foundry 0.9.0 (N7A)
+riot-roots 0.9.0 (N7A)
+tools/verifyBuild.py completed both configured Linux builds.
+Native formatting passed across the project. Clang-Tidy 13 naming/braces and Clang documentation diagnostics passed on the nine changed or added C++ translation units. The final profile sampling change and its exact-corner assertion were also checked.
+
+Metric reference check
+37/37 source vertices and 10/10 route IDs matched after diagram-to-metre conversion. Both authored gaps remained open. Version 1 input has no authored supports.
+Every strip matched on independent runs for 5 styles x 3 seeds. All 7 elevated shelves per case had crown and foot contact with generated rock.
+Independent fixture sweep, seeds 0 through 63 in each of the five styles: 3,200/3,200 grounded route instances.
+The CPU terrain measurements contain 1,212 observations. Each of six scenarios has 101 fresh builds and 101 local edits.
+The actual Foundry window produced 23 gallery frames at 1200 x 720. An additional live screenshot records the keyboard/mouse and Why? check. Both used the SDL Vulkan backend on Intel HD Graphics 5500, Mesa 23.2.1.
+
+Industrial controls
+27/27 SHA-256 organic structural fingerprints and all 60 locked architectural cases passed. The extended reference suite verified 127 native requests.
+Industrial controls used the existing organic A/D benchmark and 24 local connected-assembly edits. The native industrial generator and the protected fixture directories have an empty tracked diff from 89b0875.
+
+Linux Debug CTest
+1/15 Test  #4: architecture.reference-4.6.1 .....................   Passed   52.83 sec
+2/15 Test #12: organic.reference-full ...........................   Passed   36.76 sec
+3/15 Test  #6: foundry.level-and-local-edits ....................   Passed   17.50 sec
+4/15 Test #11: organic.reference-plan ...........................   Passed   21.72 sec
+5/15 Test #14: organic.reference-levels .........................   Passed    5.97 sec
+6/15 Test  #5: foundry.recorded-advanced-yard ...................   Passed    1.35 sec
+7/15 Test  #7: terrain.metric-grammar-and-grounding .............   Passed    0.30 sec
+8/15 Test #10: organic.reference-sections .......................   Passed    0.23 sec
+9/15 Test  #3: painter.metric-registration-and-reconstruction ...   Passed    0.16 sec
+10/15 Test #15: core.locked-javascript-reference .................   Passed    0.13 sec
+11/15 Test  #9: organic.native-invariants ........................   Passed    0.13 sec
+12/15 Test  #1: foundry.version ..................................   Passed    0.06 sec
+13/15 Test  #8: core.metric-reference-and-camera .................   Passed    0.00 sec
+14/15 Test  #2: riot-roots.startup ...............................   Passed    0.02 sec
+15/15 Test #13: organic.reference-extended .......................   Passed  191.10 sec
+100% tests passed, 0 tests failed out of 15
+Total Test time (real) = 191.18 sec
+
+Linux Release CTest
+1/15 Test #11: organic.reference-plan ...........................   Passed   26.10 sec
+2/15 Test #12: organic.reference-full ...........................   Passed   58.16 sec
+3/15 Test #14: organic.reference-levels .........................   Passed   12.83 sec
+4/15 Test  #4: architecture.reference-4.6.1 .....................   Passed    3.71 sec
+5/15 Test #10: organic.reference-sections .......................   Passed    0.33 sec
+6/15 Test  #6: foundry.level-and-local-edits ....................   Passed    2.80 sec
+7/15 Test  #5: foundry.recorded-advanced-yard ...................   Passed    0.41 sec
+8/15 Test  #7: terrain.metric-grammar-and-grounding .............   Passed    0.22 sec
+9/15 Test #15: core.locked-javascript-reference .................   Passed    0.51 sec
+10/15 Test  #1: foundry.version ..................................   Passed    0.01 sec
+11/15 Test  #3: painter.metric-registration-and-reconstruction ...   Passed    0.21 sec
+12/15 Test  #9: organic.native-invariants ........................   Passed    0.09 sec
+13/15 Test  #2: riot-roots.startup ...............................   Passed    0.01 sec
+14/15 Test  #8: core.metric-reference-and-camera .................   Passed    0.03 sec
+15/15 Test #13: organic.reference-extended .......................   Passed  199.25 sec
+100% tests passed, 0 tests failed out of 15
+Total Test time (real) = 199.27 sec
+
+Sanitizers
+GCC AddressSanitizer and UndefinedBehaviorSanitizer, detect_leaks=1 and halt_on_error=1.
+1/1 Test #7: terrain.metric-grammar-and-grounding ... Passed 1.87 sec
+100% tests passed, 0 tests failed out of 1
+Total Test time (real) = 1.88 sec
+LeakSanitizer required normal access to the local process table. The final run completed outside the restricted process sandbox.
+
+Windows x64 and Wine remain pending explicit user verification.
