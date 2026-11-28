@@ -21,7 +21,9 @@ struct RockMap {
 /// @details Boundary R encodes solid-positive signed distance over ±4 m. G, B and A encode
 /// unsigned distances to walking lines, exterior edges and openings, saturated at 4 m.
 /// Relief RGBA stores plane height, mineral blend, fracture occlusion and bedding angle.
-/// The approved source triangles or strips alone determine visible coverage and collision.
+/// Joint height and occlusion depend on both adjacent sites. Walking distance suppresses fine crest splits.
+/// The approved source defines collision and the maximum paint mask. The contour stage may
+/// inset the painted edge locally where a joint meets an exposed shoulder or opening.
 struct RockField {
     organic::Bounds bounds{};
     RockMap boundary, relief;

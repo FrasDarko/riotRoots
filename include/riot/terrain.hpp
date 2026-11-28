@@ -79,6 +79,9 @@ struct Mesh {
     organic::Bounds bounds{};
     std::vector<SurfaceDepth> surface{}; ///< Visual stations only; bounds include their rear extent.
     bool windCarved{}; ///< Select the erosion-relative paint coordinates for this immutable mesh.
+    /// Depth in metres from bounds.top to the highest underlying receiver in this owner's X interval.
+    /// Painted contour chips fade out above this level. Zero protects the entire face.
+    double contourFloorM{};
     std::shared_ptr<const RockBake>
         field{}; ///< Owner-local boundary and relief maps. Walking bands leave both empty.
 };

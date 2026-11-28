@@ -1,0 +1,28 @@
+Internal ctest changing into directory: /home/darko/projects/riotRoots/Native/build/linux-debug
+Test project /home/darko/projects/riotRoots/Native/build/linux-debug
+      Start  3: painter.metric-registration-and-reconstruction
+ 1/11 Test  #3: painter.metric-registration-and-reconstruction ...   Passed    0.11 sec
+      Start  4: survey.bundled-examples
+ 2/11 Test  #4: survey.bundled-examples ..........................   Passed    2.53 sec
+      Start  7: foundry.level-and-local-edits
+ 3/11 Test  #7: foundry.level-and-local-edits ....................   Passed   11.98 sec
+      Start  8: foundry.mixed-environments
+ 4/11 Test  #8: foundry.mixed-environments .......................   Passed    1.69 sec
+      Start  9: terrain.automatic-geology
+ 5/11 Test  #9: terrain.automatic-geology ........................   Passed    0.26 sec
+      Start 10: terrain.geological-composition
+ 6/11 Test #10: terrain.geological-composition ...................   Passed    0.23 sec
+      Start 11: terrain.parametric-stems
+ 7/11 Test #11: terrain.parametric-stems .........................   Passed    0.14 sec
+      Start 12: terrain.metric-grammar-and-grounding
+ 8/11 Test #12: terrain.metric-grammar-and-grounding .............   Passed    0.23 sec
+      Start 13: terrain.advanced-geology
+ 9/11 Test #13: terrain.advanced-geology .........................   Passed    4.56 sec
+      Start 16: survey.integrated-reference
+10/11 Test #16: survey.integrated-reference ......................   Passed   14.45 sec
+      Start 22: organic.reference-levels
+11/11 Test #22: organic.reference-levels .........................   Passed    5.08 sec
+
+100% tests passed, 0 tests failed out of 11
+
+Total Test time (real) =  41.26 sec

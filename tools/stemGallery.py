@@ -1,4 +1,4 @@
-"""Reproduce the RIOT Engine G2 evaluation with native Foundry captures and fixed metric cameras."""
+"""Reproduce RIOT Engine geological studies with native Foundry captures and fixed metric cameras."""
 import argparse
 import csv
 import hashlib
@@ -6,21 +6,21 @@ import json
 import math
 import subprocess
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageChops, ImageFont, ImageFilter
+from PIL import Image, ImageDraw, ImageChops, ImageFont, ImageFilter, ImageStat
 
 root=Path(__file__).resolve().parents[1]
 out=root/"docs/g1-g2"
 app=root/"build/linux-release/foundry"
 font=ImageFont.truetype(str(app.parent/"assets/Roboto-Medium.ttf"),16)
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument("task",choices=("inputs","compare","atlas","composition","planning","mixed","segmentation"))
+parser.add_argument("task",choices=("inputs","compare","atlas","composition","planning","mixed","segmentation","relief"))
 parser.add_argument("--method",choices=("independent","width","blend"),default="independent")
 parser.add_argument("--reuse-captures",action="store_true",help="Rebuild contact sheets and statistics from saved native PNG files.")
 parser.add_argument("--first-three", action="store_true", help="Capture the initial G8 material studies.")
-parser.add_argument("--baseline", type=Path, help="Record baseline pairs using this installed G8 Foundry.")
+parser.add_argument("--baseline", type=Path, help="Record baseline pairs using the installed predecessor Foundry and its staged assets.")
 args=parser.parse_args()
-if args.task=="segmentation":
-    out=root/"docs/g8-1"
+if args.task in ("segmentation", "relief"):
+    out=root/("docs/g8-2" if args.task == "relief" else "docs/g8-1")
     out.mkdir(exist_ok=True)
     if args.baseline:
         app=args.baseline.resolve()
@@ -30,7 +30,7 @@ if args.task=="planning":
     out=root/"docs/g6-g7"
 if args.task=="mixed":
     out=root/"docs/g8"
-for name in (() if args.task in ("mixed","planning","segmentation") else ("native","reference") if args.task=="composition" else ("inputs","reproduction","clean","diagnostic")):
+for name in (() if args.task in ("mixed","planning","segmentation","relief") else ("native","reference") if args.task=="composition" else ("inputs","reproduction","clean","diagnostic")):
     (out/name).mkdir(exist_ok=True)
 
 def write(label,cap,bank,contact,width,seed,neck=0,waist=0):
@@ -55,26 +55,31 @@ def capture(file,method,camera,folder,label,*extra,entry="--stem-file"):
     if "GPU: vulkan" not in result.stderr: raise RuntimeError(result.stderr)
     return Image.open(path).convert("RGB")
 
-def sheet(name,tiles,width,height,cols,references=()):
+def sheet(name,tiles,width,height,cols,references=(),footerHeight=None):
     header = 244 if references else 0
-    board=Image.new("RGB",(cols*width,header+math.ceil(len(tiles)/cols)*(height+26)),"#222a2b")
+    labelFont = font.font_variant(size=27) if footerHeight else font
+    captionHeight = labelFont.size + 10
+    rows = math.ceil(len(tiles)/cols)
+    lastHeight = footerHeight or height
+    board=Image.new("RGB",(cols*width,header+(rows-1)*(height+captionHeight)+lastHeight+captionHeight),"#222a2b")
     draw=ImageDraw.Draw(board)
     for i,(label,path) in enumerate(references):
         box = board.width // len(references)
         image = Image.open(path).convert("RGB")
-        scale = min((box-8)/image.width, (header-32)/image.height)
+        scale = min((box-8)/image.width, (header-captionHeight-6)/image.height)
         thumb = image.resize((round(image.width*scale), round(image.height*scale)), Image.LANCZOS)
-        board.paste(thumb, (i*box+(box-thumb.width)//2, (header-32-thumb.height)//2))
-        draw.text((i*box+5,header-28),label,font=font,fill="#eee7d8")
+        board.paste(thumb, (i*box+(box-thumb.width)//2, (header-captionHeight-6-thumb.height)//2))
+        draw.text((i*box+5,header-captionHeight-2),label,font=labelFont,fill="#eee7d8")
     for i,(label,image) in enumerate(tiles):
-        x=i%cols*width;y=header+i//cols*(height+26)
-        scale=min((width-4)/image.width,height/image.height)
+        x=i%cols*width;y=header+i//cols*(height+captionHeight)
+        tileHeight = lastHeight if i//cols == rows-1 else height
+        scale=min((width-4)/image.width,tileHeight/image.height)
         image=image.resize((max(1,round(image.width*scale)),max(1,round(image.height*scale))),Image.LANCZOS)
-        board.paste(image,(x+(width-image.width)//2,y+(height-image.height)//2))
-        draw.text((x+5,y+height+2),label,font=font,fill="#eee7d8")
+        board.paste(image,(x+(width-image.width)//2,y+(tileHeight-image.height)//2))
+        draw.text((x+5,y+tileHeight+2),label,font=labelFont,fill="#eee7d8")
     board.save(out/(name+".jpg"),quality=94)
 
-if args.task == "segmentation":
+if args.task in ("segmentation", "relief"):
     layouts=root/"docs/g6-g7/layouts"
     cases=[
         ("Bank", root/"docs/g8/layouts/03-bank.json",(0,.3,23),(1.8,1.6,8)),
@@ -82,8 +87,6 @@ if args.task == "segmentation":
         ("Arch", layouts/"02-broad-bridge.json",(0,-.4,34),(-8.5,-1.8,12)),
     ]
     cache=root/"build/segmentation-gallery"
-    folder=cache/("baseline" if args.baseline else "revised")
-    folder.mkdir(parents=True,exist_ok=True)
     tiles = []
     checks = []
     background = (18, 27, 33)
@@ -94,6 +97,130 @@ if args.task == "segmentation":
         r, g, b = delta.split()
         return ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda x: 255 if x else 0)
 
+    references = root / "docs/g3-g5/reference"
+    crops = (
+        ("N01  /  Turning arch and shaded soffit", references / "02-broad-bridge.png"),
+        ("N02  /  Erosion openings", references / "03-erosion-openings.png"),
+        ("N03  /  Slender stems", references / "01-slender-platforms.png"),
+        ("N04  /  Dipping planes", root / "docs/g1-g2/reference/G09-crop.png"),
+    )
+
+if args.task == "relief":
+    # Pin A to the published native G8.1 captures. A fresh checkout can record the
+    # same cameras with --baseline pointing to an installed f6dbb7d build.
+    folder = root / "build/relief-gallery"
+    folder.mkdir(exist_ok=True)
+    metrics = out / "measurements"
+    metrics.mkdir(exist_ok=True)
+    with (root / "docs/g8-1/measurements/captures.csv").open() as stream:
+        approved = {row["capture"]: row["revised_rgb_sha256"] for row in csv.DictReader(stream)}
+    controls = []
+    measured = []
+    for name, file, game, close in cases:
+        for scale, camera in (("gameplay", game), ("detail", close)):
+            label = name.lower() + "-" + scale
+            title = f"{name}  /  {scale}  /  {camera[2]} m"
+            if args.baseline:
+                a = capture(file, None, camera, folder, label + "-A", entry="--open")
+            else:
+                baseline = folder / (label + "-A.png")
+                if not baseline.exists():
+                    baseline = cache / "revised" / (label + ".png")
+                a = Image.open(baseline).convert("RGB")
+            if hashlib.sha256(a.tobytes()).hexdigest() != approved[label]:
+                raise ValueError("G8.1 reference hash mismatch: " + label)
+            if args.baseline:
+                continue
+            b = capture(file, None, camera, folder, label + "-B", "--composition", "recess", entry="--open")
+            c = capture(file, None, camera, folder, label + "-C", entry="--open")
+            masks = [occupied(im) for im in (a, b, c)]
+            if ImageChops.difference(masks[0], masks[1]).getbbox() or ImageChops.subtract(masks[2], masks[0]).getbbox():
+                raise ValueError("Unexpected growth or a coverage change before contour refinement: " + label)
+            cuts = ImageChops.subtract(masks[0], masks[2])
+            protected = Image.new("L", a.size)
+            draw = ImageDraw.Draw(protected)
+            pixels = a.width / camera[2]
+            for path in json.loads(file.read_text())["paths"]:
+                coords = [((p["x"] - camera[0])*pixels + a.width/2, (p["y"] - camera[1])*pixels + a.height/2)
+                          for p in path["points"]]
+                draw.line(coords, fill=255, width=max(1, round(.5*pixels)))
+            if ImageChops.multiply(cuts, protected).getbbox():
+                raise ValueError("Chipping reached a walking contact: " + label)
+            # Erode a binary copy, counting 8-connected pixel layers to the original sky.
+            # This also catches holes accidentally punched well inside the parent rock.
+            interior = masks[0]
+            layers = 0
+            while ImageChops.multiply(cuts, interior).getbbox():
+                interior = interior.filter(ImageFilter.MinFilter(3))
+                layers += 1
+                if layers > math.ceil(.21*pixels) + 1:
+                    raise ValueError("Chip exceeded its silhouette envelope: " + label)
+            tiles.extend([("A  /  G8.1     " + title, a), ("B  /  Upper rim and fracture relief     " + title, b),
+                          ("C  /  Contour facets and five-band light     " + title, c)])
+            fullDelta = ImageStat.Stat(ImageChops.difference(a, b)).mean
+            if max(fullDelta) < .05:
+                raise ValueError("Relief treatment is missing: " + label)
+            measured.append([label, *camera, cuts.histogram()[255], layers, round(layers/pixels, 3),
+                             *[round(v, 3) for v in fullDelta]])
+            if scale == "detail":
+                continuous = capture(file, None, camera, folder, label + "-continuous",
+                                     "--composition", "contours", entry="--open")
+                if ImageChops.difference(occupied(continuous), masks[2]).getbbox():
+                    raise ValueError("Lighting changed the contour: " + label)
+                # Same region, footprint and relief on both sides of this lighting-only pair.
+                box = (a.width//4, a.height//4, 3*a.width//4, 3*a.height//4)
+                pair = [im.crop(box) for im in (continuous, c)]
+                delta = ImageStat.Stat(ImageChops.difference(*pair)).mean
+                if max(delta) < .05:
+                    raise ValueError("Lighting control is ineffective: " + label)
+                board = Image.new("RGB", (2*pair[0].width, pair[0].height))
+                for index, im in enumerate(pair):
+                    board.paste(im, (index*im.width, 0))
+                controls.append((name + "  /  Continuous (left) and five-band (right)", board))
+                measured[-1].extend(round(v, 3) for v in delta)
+    if args.baseline:
+        raise SystemExit(0)
+    if not any(row[4] for row in measured):
+        raise ValueError("No visible contour refinement in the six registered views")
+    # Reverse the actual sun vector over the same bank facets. The diagnostic normal's
+    # green channel encodes -Y, while the renderer's metric light has +Y down.
+    _, bank, _, close = cases[0]
+    channels = {}
+    box = (180, 110, 1010, 610)
+    for view, light in (("albedo", "left"), ("albedo", "right"), ("normal", "left"), ("lit", "right")):
+        channels[view, light] = capture(bank, None, close, folder, f"{view}-{light}",
+                                         "--channel", view, "--light", light, entry="--open").crop(box)
+    if ImageChops.difference(channels["albedo", "left"], channels["albedo", "right"]).getbbox():
+        raise ValueError("The light is baked into the albedo")
+    left = Image.open(folder / "bank-detail-C.png").convert("L").crop(box)
+    right = channels["lit", "right"].convert("L")
+    sums = [0, 0]
+    counts = [0, 0]
+    for (r, g, _), lumaLeft, lumaRight in zip(channels["normal", "left"].getdata(), left.getdata(), right.getdata()):
+        towardRight = 1.34*(r-127.5) - 1.15*(g-127.5)
+        if abs(towardRight) > 55:
+            group = int(towardRight > 0)
+            sums[group] += lumaRight - lumaLeft
+            counts[group] += 1
+    means = [s/n if n else 0 for s, n in zip(sums, counts)]
+    if means[0] > -4 or means[1] < 4:
+        raise ValueError("Opposing facets failed to exchange illumination")
+    with (metrics / "relighting.csv").open("w") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(("normal_group", "samples", "mean_right_minus_left_luma_8bit"))
+        for k, name in enumerate(("left-facing", "right-facing")):
+            writer.writerow((name, counts[k], round(means[k], 3)))
+    sheet("comparison", tiles + controls, c.width + 4, c.height, 3, crops, footerHeight=controls[0][1].height)
+    with (metrics / "studies.csv").open("w") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(("capture", "center_x_m", "center_y_m", "span_m", "removed_pixels", "max_chebyshev_px",
+                         "max_chebyshev_m", "ab_mean_r", "ab_mean_g", "ab_mean_b", "band_mean_r", "band_mean_g", "band_mean_b"))
+        writer.writerows(row + [""]*(13-len(row)) for row in measured)
+    raise SystemExit(0)
+
+if args.task == "segmentation":
+    folder=cache/("baseline" if args.baseline else "revised")
+    folder.mkdir(parents=True,exist_ok=True)
     for name, file, game, close in cases:
         for scale, camera in (("gameplay", game), ("detail", close)):
             label = name.lower() + "-" + scale
@@ -111,13 +238,7 @@ if args.task == "segmentation":
             title = f"{name}  /  {scale}  /  {camera[2]} m"
             tiles.extend([("G8   " + title, earlier), ("G8.1   SDF / Voronoi   " + title, current)])
     if not args.baseline:
-        references = root / "docs/g3-g5/reference"
-        sheet("comparison", tiles, current.width + 4, current.height, 2, (
-            ("N01  /  Turning arch and shaded soffit", references / "02-broad-bridge.png"),
-            ("N02  /  Erosion openings", references / "03-erosion-openings.png"),
-            ("N03  /  Slender stems", references / "01-slender-platforms.png"),
-            ("N04  /  Dipping planes", root / "docs/g1-g2/reference/G09-crop.png"),
-        ))
+        sheet("comparison", tiles, current.width + 4, current.height, 2, crops)
         metrics = out / "measurements"
         metrics.mkdir(exist_ok=True)
         # Use the rock-only bank detail for channel inspection. Each readback sees the

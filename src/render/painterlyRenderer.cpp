@@ -14,6 +14,7 @@ double since(Uint64 start) {
 struct Geometry {
     std::shared_ptr<const void> identity;
     bool facade{}, geology{}, windCarved{}, needsField{};
+    float contourFloorM{};
     Mesh mesh;
     PaintPartition partition;
     Buffer buffer;
@@ -312,6 +313,7 @@ struct PainterlyRenderer::Impl {
                 g.identity = object.world;
                 g.geology = bool(object.geology);
                 g.needsField = g.geology && bool(object.geology->field);
+                g.contourFloorM = g.needsField ? float(object.geology->contourFloorM) : 0.f;
                 g.windCarved = g.geology && object.geology->windCarved;
                 if (g.geology) {
                     g.identity = object.geology;
@@ -531,7 +533,7 @@ struct PainterlyRenderer::Impl {
                                                    float(treatment),
                                                    float(g.windCarved),
                                                    float(look.composition),
-                                                   0,
+                                                   g.contourFloorM,
                                                    0};
                 SDL_PushGPUFragmentUniformData(cmd, 0, params.data(),
                                                g.geology ? sizeof(params) : 12 * sizeof(float));

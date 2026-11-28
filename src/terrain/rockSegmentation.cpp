@@ -178,10 +178,21 @@ unsigned key(int x, int y, unsigned seed) {
     h *= 0x7feb352du;
     return h ^ (h >> 15);
 }
+struct SiteHit {
+    unsigned id{};
+    float along{}, across{};
+
+    const Site& site() const {
+        return sitePalette[id & 255];
+    }
+    float plane() const {
+        return .29f + .35f * site().height + .42f * along * site().tilt +
+               .48f * across * (site().pigment - .5f);
+    }
+};
 struct Cell {
-    Site site;
-    unsigned id;
-    float gap, along, across;
+    SiteHit first, second;
+    float gap{};
 };
 Cell nearest(float u, float v, unsigned seed) {
     const int ix = int(std::floor(u)), iy = int(std::floor(v));
@@ -194,10 +205,12 @@ Cell nearest(float u, float v, unsigned seed) {
         const float du = x - float(i) - site.x, dv = y - float(j) - site.y, d = du * du + dv * dv;
         if (d < first) {
             second = first;
+            cell.second = cell.first;
             first = d;
-            cell = {site, id, 0, du, dv};
-        } else {
-            second = std::min(second, d);
+            cell.first = {id, du, dv};
+        } else if (d < second) {
+            second = d;
+            cell.second = {id, du, dv};
         }
     };
     for (int j = -1; j <= 1; ++j) {
@@ -286,29 +299,53 @@ void bakePlates(RockField& field, std::span<const Strip> strips, bool stem, unsi
             const float along = (u + .86f * ripple + .19f * v) / (stem ? 3.25f : 4.6f);
             const float across = (v + .49f * ripple + .22f * weave) / (stem ? 1.06f : 1.30f);
             const auto primary = nearest(along, across, seed);
-            const float pigment = primary.site.pigment;
-            float height = .29f + .35f * primary.site.height + .42f * primary.along * primary.site.tilt +
-                           .48f * primary.across * (pigment - .5f);
+            const auto& site = primary.first.site();
+            const float pigment = site.pigment;
+            float height = primary.first.plane();
             float mineral = pigment;
-            float turn = .46f * primary.site.tilt;
-            // An asymmetric heel on the low side and a short lip on the high side create a
-            // projected step. F2-F1 is zero at their shared break, in the warped metric.
-            const float width = .10f + .28f * (1 - primary.site.height);
+            float turn = .46f * site.tilt;
+            // Two sites share a joint. The higher bed projects a short, irregular lip, and
+            // the lower bed receives a deeper contact pocket in proportion to the actual step.
+            // Absolute site height alone cannot distinguish adjacent near-level beds.
+            const float step = site.height - primary.second.site().height;
+            const float high = std::max(0.f, step), low = std::max(0.f, -step);
+            // At the shared bisector the two planes meet at the same filtered height.
+            // Resolve the transition over a metric footprint before sampling the grid, so
+            // a sub-texel diagonal cannot alternate between two disjoint elevations.
+            const float blend = .5f * (1.f - float(geology::smooth(primary.gap / .20f)));
+            height = std::lerp(height, primary.second.plane(), blend);
+            const float width = .14f + .17f * low + .035f * ripple;
             const float joint = 1.f - float(geology::smooth(primary.gap / width));
-            float recess = joint * (.43f + .46f * (1 - primary.site.height));
-            height -= joint * (.12f + .19f * (1 - primary.site.height));
+            const float shoulder = 1.f - float(geology::smooth(primary.gap / (.25f + .13f * high)));
+            const float away = 1.f - 2.f * blend;
+            height += away * (.17f * high * shoulder - joint * .15f * low) - .058f * joint;
+            float recess = joint * (.19f + .35f * std::abs(step) + .32f * low * away);
+
+            // Preserve the parent pattern across a walking crest. On resistant capstones the
+            // shallow child splits peter out within the first metre below the authored path.
+            auto walkingDistance = [&](unsigned rowIndex) {
+                const auto* line = boundary.rgba.data() + 4 * size_t(rowIndex) * boundary.width;
+                return std::lerp(float(line[4 * col.left + 1]), float(line[4 * col.right + 1]), col.fraction);
+            };
+            const float walkM =
+                std::lerp(walkingDistance(row.left), walkingDistance(row.right), row.fraction) *
+                (distanceBandM / 255.f);
+            const float crest = float(geology::smooth((walkM - .20f) / .77f));
             // Child sites are keyed to their parent, selectively exposed and tapered before
             // the parent edge. Secondary breaks terminate at the primary geological joint.
-            if (primary.site.height > .32f && primary.gap > .025f) {
-                const auto child = nearest(2.27f * along + .34f * across, 1.83f * across, primary.id);
-                const float amount = float(geology::smooth(primary.gap / .24f));
-                const float small = 1.f - float(geology::smooth(child.gap / .17f));
-                const float childPlane = .055f * (child.site.height - .5f) +
-                                         .06f * child.along * child.site.tilt +
-                                         .065f * child.across * (child.site.pigment - .5f);
+            if (site.height > .32f && primary.gap > .025f) {
+                const auto children =
+                    nearest(2.27f * along + .34f * across, 1.83f * across, primary.first.id);
+                const auto& child = children.first;
+                const float amount = float(geology::smooth(primary.gap / .24f)) *
+                                     std::lerp(crest, 1.f, .30f * (1.f - pigment));
+                const float small = 1.f - float(geology::smooth(children.gap / .17f));
+                const float childPlane = .055f * (child.site().height - .5f) +
+                                         .06f * child.along * child.site().tilt +
+                                         .065f * child.across * (child.site().pigment - .5f);
                 height += amount * (childPlane - .065f * small);
-                turn += amount * .19f * child.site.tilt;
-                mineral += amount * .16f * (child.site.pigment - .5f);
+                turn += amount * .19f * child.site().tilt;
+                mineral += amount * .16f * (child.site().pigment - .5f);
                 recess += amount * .22f * small;
             }
             const size_t i = 4 * (size_t(y) * map.width + x);

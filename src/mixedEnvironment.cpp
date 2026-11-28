@@ -15,10 +15,12 @@ using terrain::Mesh;
 
 std::shared_ptr<Mesh> rockFace(std::shared_ptr<const terrain::RockSurface> source,
                                const terrain::RockPart& part, const Ring* receiver, double bedrock,
-                               std::uint32_t seed, const terrain::GeologicalPlan& plan) {
+                               double contourFloorM, std::uint32_t seed,
+                               const terrain::GeologicalPlan& plan) {
     const auto& rock = *source;
     auto mesh = std::make_shared<Mesh>();
     mesh->bounds = rock.bounds;
+    mesh->contourFloorM = contourFloorM;
     mesh->windCarved = true;
     // Slice a stem horizontally so the paint coordinate follows the changing distance
     // between its flanks. Banks use vertical sections from roof to exposed underside.
@@ -183,19 +185,33 @@ UpdateStats ConstructionIslands::update(const LevelDocument& doc) {
                 clearance({child.leftRootX, child.rightRootX, bounds.top - 1, bounds.bottom});
             }
         }
+        // Use the highest receiver point under the face, including interpolated end stations.
+        // This conservative horizontal guard also protects an inclined foot crossing several strips.
+        const Ring* receiver = part.onWorldBedrock ? nullptr : next.walkProfile(part.receiver);
+        double floor = doc.bedrockY;
+        if (receiver) {
+            floor = std::min(terrain::profileHeight(*receiver, bounds.left),
+                             terrain::profileHeight(*receiver, bounds.right));
+            const auto first = std::ranges::lower_bound(*receiver, bounds.left, {}, &WorldPoint::x);
+            for (auto it = first; it != receiver->end() && it->x < bounds.right; ++it) {
+                floor = std::min(floor, it->y);
+            }
+        }
+        const double contourFloorM = floor - bounds.top;
         // Shape changes invalidate the face and tread. Nearby clearance changes affect only the tread.
         const auto old = sections.find(part.id);
-        if (old != sections.end() && old->second.source == entry.source &&
-            old->second.clearances == entry.clearances) {
+        const bool sameFace = old != sections.end() && old->second.source == entry.source &&
+                              old->second.layers.front()->contourFloorM == contourFloorM;
+        if (sameFace && old->second.clearances == entry.clearances) {
             entry.layers = old->second.layers;
         } else {
-            if (old != sections.end() && old->second.source == entry.source) {
+            if (sameFace) {
                 // A clearance-only edit clips the tread. The solid face and every fracture retain identity.
                 entry.layers.push_back(old->second.layers.front());
             } else {
-                entry.layers.push_back(rockFace(
-                    entry.source, part, part.onWorldBedrock ? nullptr : next.walkProfile(part.receiver),
-                    doc.bedrockY, localSeed(part.seed.value_or(doc.authored.seed), {part.id}), next));
+                entry.layers.push_back(rockFace(entry.source, part, receiver, doc.bedrockY, contourFloorM,
+                                                localSeed(part.seed.value_or(doc.authored.seed), {part.id}),
+                                                next));
             }
             for (const auto& id : part.walks) {
                 entry.layers.push_back(walkingBand(*next.walkProfile(id), entry.clearances, *entry.source,

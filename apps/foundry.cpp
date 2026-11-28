@@ -322,8 +322,8 @@ int main(int argc, char** argv) {
             }
             terrain.variation = static_cast<riot::terrain::Variation>(it - names.begin());
         } else if (option == "--composition" && i + 1 < argc) {
-            constexpr std::array<std::string_view, 7> names{"base", "beds",   "faces",   "edges",
-                                                            "soil", "recess", "complete"};
+            constexpr std::array<std::string_view, 8> names{"base", "beds",   "faces",    "edges",
+                                                            "soil", "recess", "contours", "complete"};
             const auto it = std::find(names.begin(), names.end(), argv[++i]);
             if (it == names.end()) {
                 return 2;
@@ -416,7 +416,7 @@ int main(int argc, char** argv) {
                        "baseline|double|deep|adaptive|refined|open|scour|network|wind] [--formation "
                        "compact|bridges|branched|cavernous|mixed] [--view "
                        "clean|painted|routes|diagnostic|collision] [--depth none|minimal|moderate|adaptive] "
-                       "[--composition base|beds|faces|edges|soil|recess|complete] [--rock "
+                       "[--composition base|beds|faces|edges|soil|recess|contours|complete] [--rock "
                        "golden|weathered|mineral] "
                        "[--focus x y widthM] [--seed uint32] "
                        "[--trace] [--capture image.png]\n",

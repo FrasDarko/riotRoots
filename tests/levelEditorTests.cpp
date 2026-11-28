@@ -162,6 +162,28 @@ void verifyBoundaryField() {
     auto alternate = terrain::segmentRock(rock, walks, strips, false, 28);
     require(alternate.boundary == field.boundary && alternate.relief != field.relief,
             "Changing the plate seed altered the mask or failed to alter the cells");
+    // A crest changes shallow splits on this flat bank. Removing the walk must not
+    // perturb the deep parent and child diagrams when there is no erosion opening.
+    rock.holes.clear();
+    const auto capped = terrain::segmentRock(rock, walks, strips, false, 27);
+    const auto bare = terrain::segmentRock(rock, {}, strips, false, 27);
+    int suppressed = 0, upperDark = 0, bareDark = 0;
+    for (unsigned y = 0; y < capped.relief.height; ++y) {
+        const auto py = std::lerp(b.top, b.bottom, (y + .5) / capped.relief.height);
+        for (unsigned x = 0; x < capped.relief.width; ++x) {
+            const size_t i = 4 * (size_t(y) * capped.relief.width + x);
+            if (py > 1.4) {
+                require(std::equal(capped.relief.rgba.begin() + i, capped.relief.rgba.begin() + i + 4,
+                                   bare.relief.rgba.begin() + i),
+                        "Crest changed deep bedding");
+            } else if (py >= 0 && py < .45) {
+                upperDark += capped.relief.rgba[i + 2];
+                bareDark += bare.relief.rgba[i + 2];
+                suppressed += capped.relief.rgba[i + 2] < bare.relief.rgba[i + 2];
+            }
+        }
+    }
+    require(suppressed > 0 && upperDark < bareDark, "Walking crest retained all secondary fracture depth");
 }
 // Measure only the CPU publication payload. File loading, planning, rendering and timed
 // output run outside each interval so the segmentation cost can be compared across owners.

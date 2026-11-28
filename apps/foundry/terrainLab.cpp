@@ -258,15 +258,17 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
             rebuildScene();
         }
         if (options.variation >= riot::terrain::Variation::OpenBeds) {
-            constexpr std::array labels{"Base pigment", "Bedding",      "Exposed faces", "Eroded edges",
-                                        "Sediment",     "Recess walls", "Complete"};
-            constexpr std::array help{"Inspect the primary pigment registration.",
-                                      "Include dipping resistant beds.",
-                                      "Include tilted exposed planes.",
-                                      "Include localized wind-polished edges.",
-                                      "Include sediment collected on sheltered crests.",
-                                      "Include relief of the inner walls.",
-                                      "Include local mineral weathering and the full face response."};
+            constexpr std::array labels{"Base pigment", "Bedding",      "Exposed faces",  "Eroded edges",
+                                        "Sediment",     "Recess walls", "Contour facets", "Complete"};
+            constexpr std::array help{
+                "Inspect the primary pigment registration.",
+                "Include dipping resistant beds.",
+                "Include tilted exposed planes.",
+                "Include localized wind-polished edges.",
+                "Include sediment collected on sheltered crests.",
+                "Inspect sheltered inner walls, capstones and fracture relief in continuous light.",
+                "On segmented formations, expose shallow chipped contour facets in continuous light.",
+                "Include mineral weathering and five softened lighting bands on segmented rock."};
             if (ImGui::BeginCombo("Composition", labels.at(size_t(options.appearance.composition)))) {
                 for (size_t i = 0; i < labels.size(); ++i) {
                     if (option(labels[i], help[i], i == size_t(options.appearance.composition))) {
