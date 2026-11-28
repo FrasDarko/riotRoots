@@ -2,7 +2,7 @@
 /// @brief Authored Foundry v3 data, independent of editor history and generated structures.
 #pragma once
 
-#include "riot/organic.hpp"
+#include "riot/architecture.hpp"
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -35,6 +35,13 @@ struct LevelDocument {
     GeneratorVersions versions;
     organic::Input authored{37, {}, {}, {}};
     std::vector<FoundationBed> beds;
+    std::vector<architecture::Region> regions; ///< Authored intent. Architectural output is always derived.
+    std::map<organic::Id, std::string>
+        fieldCorrections; ///< Stable field keys, including unresolved overrides.
+    /// @return Whether this document explicitly selects the supported spatial and architectural generators.
+    bool hasArchitecture() const {
+        return versions.space == "3.2" && versions.architecture == "industrija-1.3";
+    }
     std::map<organic::Id, SurfaceSettings> settings; ///< Missing entries use front-plane defaults.
     std::map<organic::Id, std::string>
         reservationLayers; ///< An absent layer reserves gameplay space on both planes.

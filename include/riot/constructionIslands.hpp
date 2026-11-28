@@ -7,6 +7,7 @@ namespace riot {
 /// @brief Exclusive monotonic measurements in milliseconds for the latest successful update.
 struct UpdateStats {
     size_t generated{}, reused{};
+    architecture::Timings architecture; ///< Separate facade generation and reuse counters.
     double dependencyMs{}, generationMs{}, unionMs{};
 };
 /// @brief Cache of current 4.2 assembly results. References remain valid until the next update.
@@ -29,7 +30,18 @@ public:
         return entries;
     }
 
+    /// @return Functional architectural components, independently cached from primary geometry.
+    const auto& architectureSites() const {
+        return sites;
+    }
+    /// @return Recorded exposure of supported routes outside all enclosing spaces.
+    const auto& openRoutes() const {
+        return open;
+    }
+
 private:
+    std::vector<architecture::Decision> open;
+    std::map<organic::Id, architecture::Assembly> sites;
     std::map<organic::Id, Assembly> entries;
 };
 } // namespace riot

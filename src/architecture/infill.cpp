@@ -1,0 +1,305 @@
+#include "organization.hpp"
+#include <numbers>
+#include <set>
+
+namespace riot::architecture {
+namespace {
+struct Axis {
+    double x;
+    Id root;
+    double top{}, bottom{};
+};
+
+void opening(Panel& panel, double left, double right, double top, double bottom, const std::string& purpose,
+             double noise) {
+    // The outer rim and inset seat share their sampling. Their paired points form a continuous reveal.
+    const double width = right - left, height = bottom - top, cx = (left + right) / 2,
+                 cy = (top + bottom) / 2;
+    const bool arched = purpose == "hall" || purpose == "atrium" || purpose == "wing";
+    if (arched) {
+        const double rise = std::min(width * .46, height * .38),
+                     skew = purpose == "wing" ? .24 * width * (noise - .5) : 0;
+        for (int i = 0; i <= 24; ++i) {
+            const auto angle = i * std::numbers::pi / 24;
+            panel.rim.push_back({cx - width * .5 * std::cos(angle) + skew * std::sin(angle),
+                                 top + rise - rise * std::sin(angle)});
+        }
+    } else {
+        panel.rim = {{left, top}, {right, top}};
+    }
+    panel.rim.push_back({right, bottom});
+    panel.rim.push_back({left, bottom});
+    const double inset = std::min({.23, width * .07, height * .07});
+    for (auto p : panel.rim)
+        panel.seat.push_back(
+            {cx + (p.x - cx) * (1 - 2 * inset / width), cy + (p.y - cy) * (1 - 2 * inset / height)});
+    panel.recess = .48 + .6 * noise;
+}
+
+void selectField(Building& building, const Volume& volume, const Room& room, const Site& site,
+                 const Axis& left, const Axis& right, const Id& mount, const Id& target,
+                 const std::vector<Id>& roots, bool partition, double apron,
+                 std::vector<Decision>& decisions) {
+    const double gap = right.x - left.x, mid = (left.x + right.x) / 2;
+    std::vector<double> xs{left.x};
+    for (auto p : building.roof)
+        if (p.x > left.x && p.x < right.x)
+            xs.push_back(p.x);
+    xs.push_back(right.x);
+    Panel panel;
+    double top = -INFINITY, base = INFINITY;
+    Bounds bounds{left.x, right.x, INFINITY, -INFINITY};
+    for (auto x : xs) {
+        double y = partition ? room.mark.bounds.top : heightAt(building.roof, x);
+        panel.outline.push_back({x, y});
+        top = std::max(top, y);
+        bounds.top = std::min(bounds.top, y);
+    }
+    for (auto it = xs.rbegin(); it != xs.rend(); ++it) {
+        double y = partition ? room.mark.bounds.bottom : std::min(heightAt(building.floor, *it), apron);
+        panel.outline.push_back({*it, y});
+        base = std::min(base, y);
+        bounds.bottom = std::max(bounds.bottom, y);
+    }
+    double height = base - top;
+    if (height <= .3 || gap < .4)
+        return;
+    // Field identity uses room, roof section and the actual bounding axes. Browser-era key strings are
+    // part of the serialized correction format, including its nested JSON array.
+    Id roomSection = compositeId({room.mark.id});
+    roomSection.pop_back();
+    roomSection += building.id.substr(compositeId({building.owner}).size() - 1);
+    panel.id = compositeId({roomSection, left.root, right.root});
+    auto override = site.fields.find(panel.id);
+    const auto entrances = partition ? room.mark.bounds : volume.bounds;
+    const Route* crossing = nullptr;
+    for (const auto* route : room.routes) {
+        const auto& points = route->path.points;
+        for (double x : {entrances.left, entrances.right}) {
+            if (x >= left.x && x <= right.x && points.front().x < x && points.back().x > x) {
+                double y = heightAt(points, x);
+                if (y > top + 2.15 && y <= base) {
+                    crossing = route;
+                    break;
+                }
+            }
+        }
+        if (crossing)
+            break;
+    }
+    const bool light = gap >= 2.1 && height >= 3.2, covered = room.profile == "covered";
+    int best = -1;
+    auto offer = [&](std::string_view role, std::string_view reason, bool eligible, int score) {
+        if (eligible && score > best && (override == site.fields.end() || override->second == role)) {
+            panel.role = role;
+            panel.reason = reason;
+            best = score;
+        }
+    };
+    bool forced = override != site.fields.end();
+    // Constraints reject unsuitable candidates before scoring. A local correction cannot create an
+    // opening in a field too short for the sill and head, or close the sides of a covered passage.
+    offer("open", "covered-sides", covered, 10);
+    offer("solid", partition ? "interior-divider" : "weather-wall", !covered,
+          room.profile == "storage" ? 9 : 3);
+    offer("glass", partition ? "borrowed-light" : "daylight", !covered && light,
+          room.profile == "storage" ? 2 : 8);
+    offer("portal", partition ? "interior-access" : "route-access",
+          !covered && light && (crossing || (forced && override->second == "portal")), 10);
+    offer("niche", "author-field", !covered && light && forced && override->second == "niche", 10);
+    if (best < 0 || panel.role == "open") {
+        decisions.push_back({room.mark.id, best < 0 ? "no-infill" : "covered-sides", bounds, {}, panel.id});
+        return;
+    }
+    panel.room = room.mark.id;
+    panel.mount = mount;
+    panel.roots = roots;
+    panel.target = panel.role == "niche" ? room.mark.id : target;
+    panel.depth = partition ? building.frameDepth + .65 : building.wallDepth;
+    if (forced)
+        panel.reason = "author-field";
+    if (panel.role != "solid") {
+        const bool portal = panel.role == "portal";
+        const double inset = std::min(.72, gap * .16);
+        const double width = portal ? std::min(3.2, gap - 2 * inset) : gap - 2 * inset;
+        double center = mid;
+        if (crossing && portal)
+            center = mid < (room.mark.bounds.left + room.mark.bounds.right) / 2 ? left.x + inset + width / 2
+                                                                                : right.x - inset - width / 2;
+        double threshold = crossing ? heightAt(crossing->path.points, center) : base - .2;
+        double sill = portal                    ? std::min(base, std::max(top + 2, threshold))
+                      : room.profile == "tower" ? base - .55
+                                                : top + height * (room.profile == "hall" ? .79 : .73);
+        double head = portal ? std::max(top + .28, sill - 2.55) : top + std::min(1.05, height * .15);
+        opening(panel, center - width / 2, center + width / 2, head, sill, room.profile,
+                variation(site.seed, building.owner, panel.id));
+    }
+    decisions.push_back({room.mark.id, panel.reason, bounds, mount, panel.id});
+    building.panels.push_back(std::move(panel));
+}
+} // namespace
+
+void populate(Building& building, const Volume& volume, const std::vector<Room>& rooms, const Site& site,
+              std::vector<Decision>& decisions) {
+    const auto left = building.roof.front().x, right = building.roof.back().x;
+    const auto& roofId = building.frame->built.front();
+    std::vector<Id> roots;
+    for (const auto& a : building.roots)
+        roots.push_back(a.justification.empty() ? a.id : a.justification);
+    std::vector<Axis> trunks;
+    for (const auto& part : building.frame->parts) {
+        if (part.kind != "trunk" || part.guide.empty())
+            continue;
+        double x = part.guide.front().x;
+        auto root = std::find_if(building.roots.begin(), building.roots.end(),
+                                 [&](const auto& a) { return std::abs(x - a.position.x) < .001; });
+        if (root == building.roots.end())
+            continue;
+        auto [top, bottom] = std::minmax_element(part.guide.begin(), part.guide.end(),
+                                                 [](auto a, auto b) { return a.y < b.y; });
+        trunks.push_back({x, root->id, top->y, bottom->y});
+    }
+    std::sort(trunks.begin(), trunks.end(), [](const auto& a, const auto& b) { return a.x < b.x; });
+    std::set<Id> mounted;
+    for (auto index : volume.members) {
+        const auto& room = rooms[index];
+        mounted.insert(room.mark.id);
+        double l = std::max(left, room.mark.bounds.left), r = std::min(right, room.mark.bounds.right);
+        if (r - l < 1)
+            continue;
+        std::vector<Axis> axes{{l, u"lijevi rub"}};
+        for (auto& axis : trunks)
+            if (axis.x > l + 1.5 && axis.x < r - 1.5)
+                axes.push_back(axis);
+        if (room.profile == "works" && axes.size() == 1)
+            axes.push_back({(l + r) / 2, u"granica radnog boka"});
+        axes.push_back({r, u"desni rub"});
+        size_t count = 0;
+        for (const auto* route : room.routes)
+            count += route->path.points.size();
+        double centroid = 0;
+        for (const auto* route : room.routes)
+            for (auto p : route->path.points)
+                centroid += p.x / count;
+        const bool closedLeft = room.routes.empty() || centroid <= (l + r) / 2;
+        // Tall halls span intermediate columns. Service spaces expose the side away from their landings.
+        for (size_t i = 0; i + 1 < axes.size();) {
+            size_t j = std::min(axes.size() - 1,
+                                i + ((room.profile == "hall" || room.profile == "storage") ? 2 : 1));
+            auto& a = axes[i];
+            auto& z = axes[j];
+            double mid = (a.x + z.x) / 2;
+            if (room.profile == "works" && (closedLeft ? mid > (l + r) / 2 : mid < (l + r) / 2)) {
+                auto bounds = room.mark.bounds;
+                bounds.left = a.x;
+                bounds.right = z.x;
+                decisions.push_back({room.mark.id, "service-front", bounds});
+            } else {
+                std::vector<double> landings;
+                for (auto* route : room.routes)
+                    if (mid >= route->path.points.front().x && mid <= route->path.points.back().x)
+                        landings.push_back(heightAt(route->path.points, mid));
+                std::sort(landings.begin(), landings.end());
+                double apron = INFINITY;
+                if (!landings.empty() && (room.profile == "tower" || room.profile == "wing"))
+                    apron = landings[room.profile == "tower" ? std::min<size_t>(1, landings.size() - 1) : 0] +
+                            .72;
+                selectField(building, volume, room, site, a, z, roofId, u"exterior", roots, false, apron,
+                            decisions);
+                if (std::isfinite(apron)) {
+                    double floor = heightAt(building.floor, mid);
+                    decisions.push_back(
+                        {room.mark.id, "cantilever-open", {a.x, z.x, std::min(apron, floor), floor}});
+                }
+            }
+            i = j;
+        }
+    }
+    // A shared boundary hangs once. Its bottom stops 2.1 m above the highest crossing landing.
+    for (size_t i = 1; i < volume.members.size(); ++i) {
+        auto& prev = rooms[volume.members[i - 1]].mark;
+        auto& room = rooms[volume.members[i]].mark;
+        double x = room.bounds.left;
+        if (x <= left || x >= right)
+            continue;
+        double top = heightAt(building.roof, x), floor = heightAt(building.floor, x), bottom = floor;
+        for (auto& route : site.routes)
+            if (route.path.points.front().x < x && route.path.points.back().x > x) {
+                double y = heightAt(route.path.points, x);
+                if (y >= top && y <= floor)
+                    bottom = std::min(bottom, y - 2.1);
+            }
+        decisions.push_back({prev.id, "shared-boundary", {x, x, top, floor}, room.id});
+        decisions.push_back({room.id, "shared-boundary", {x, x, top, floor}, prev.id});
+        if (bottom > top + .2)
+            building.dividers.push_back(
+                {compositeId({prev.id, room.id, u"granica"}), {roofId}, {x, top}, {x, bottom}});
+    }
+    for (auto index : volume.children) {
+        const auto& room = rooms[index];
+        int parent = room.parent;
+        while (parent >= 0 && !mounted.contains(rooms[parent].mark.id) &&
+               std::any_of(decisions.begin(), decisions.end(), [&](auto& d) {
+                   return d.owner == rooms[parent].mark.id && d.reason == "common-volume";
+               }))
+            parent = rooms[parent].parent;
+        if (parent < 0 || !mounted.contains(rooms[parent].mark.id))
+            continue;
+        const auto b = room.mark.bounds;
+        std::vector<Axis> ends;
+        for (auto& t : trunks)
+            if (t.x >= b.left && t.x <= b.right && t.top <= b.top && t.bottom >= b.bottom - .1)
+                ends.push_back(t);
+        if (ends.size() < 2)
+            continue;
+        const auto& a = ends.front();
+        const auto& z = ends.back();
+        Id mount = compositeId({u"prečka", room.mark.id, a.root, z.root});
+        building.dividers.push_back({mount, {a.root, z.root}, {a.x, b.top}, {z.x, b.top}});
+        selectField(building, volume, room, site, a, z, mount, rooms[room.parent].mark.id, {a.root, z.root},
+                    true, INFINITY, decisions);
+        mounted.insert(room.mark.id);
+        decisions.push_back(
+            {room.mark.id, "mounted-partition", {a.x, z.x, b.top, b.bottom}, rooms[room.parent].mark.id});
+    }
+}
+
+const char* explanation(std::string_view reason) {
+    static constexpr std::pair<std::string_view, const char*> explanations[] = {
+        {"open-sky", "No enclosing function occupies this span. It stays exposed to the sky."},
+        {"atrium-sky", "The middle of the atrium is reserved for open sky."},
+        {"built", "The secondary roof has a verified load path to the listed physical bearings."},
+        {"overlap", "Same-depth regions overlap without a unique enclosing owner."},
+        {"common-volume", "The enclosing or adjacent room already supplies this roof."},
+        {"mounted-partition", "Two full-height bearing columns support this internal partition."},
+        {"no-partition-seat", "Two suitable columns were unavailable for the nested partition."},
+        {"shared-boundary", "The adjoining rooms share one hanging boundary with crossing headroom."},
+        {"covered-sides", "Only a roof is needed to shelter this passage."},
+        {"cantilever-open", "The upper landing bounds the occupied crown. The remaining span stays open."},
+        {"no-occupied-span", "No occupied upper landing defines a supported crown."},
+        {"service-front", "The service side away from the occupied landings stays open."},
+        {"daylight", "A supported field has sufficient width and height for external daylight."},
+        {"adjacent-light", "The opening faces another built architectural plane."},
+        {"borrowed-light", "The internal partition admits light from the enclosing room."},
+        {"interior-access", "A crossing landing meets this partition entrance."},
+        {"route-access", "A crossing gameplay landing supplies the entrance threshold."},
+        {"weather-wall", "An enclosed field needs a supported weather wall."},
+        {"interior-divider", "The interior function requires a solid field."},
+        {"author-field", "An authored field correction selected an eligible supported treatment."},
+        {"reservation", "The authored reservation excludes the overlapping roof span."},
+        {"reserved-envelope", "The supported casting envelope would intrude into a reservation."},
+        {"no-anchor", "No confirmed physical bearing is available in this span."},
+        {"span", "The available span cannot accommodate the approved structural section."},
+        {"no-infill", "No eligible treatment satisfies the field dimensions and requested correction."},
+        {"organic-budget", "The request exceeds the supported local structural generation budget."},
+        {"unresolved", "The saved field correction has no eligible matching field."},
+        {"small-region", "The authored region is smaller than the two-metre architectural minimum."},
+        {"foreground-intent", "Foreground intent is preserved without adding a foreground enclosure."},
+        {"room-range", "The region exceeds the supported metric coordinate range."},
+        {"unsupported-intent", "This version cannot interpret the saved functional intent."}};
+    for (auto& [code, text] : explanations)
+        if (reason == code)
+            return text;
+    return "The structural planner rejected the roof. Its recorded reason code is shown.";
+}
+} // namespace riot::architecture

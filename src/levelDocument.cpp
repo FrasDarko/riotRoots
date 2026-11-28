@@ -117,7 +117,7 @@ organic::Id LevelDocument::allocateId(std::string_view prefix) {
             return std::any_of(group.begin(), group.end(), [&](const auto& item) { return item.id == id; });
         };
         return retainedIds.contains(id) || has(authored.paths) || has(authored.anchors) ||
-               has(authored.reservations) || has(beds) || has(placedMounts);
+               has(authored.reservations) || has(regions) || has(beds) || has(placedMounts);
     };
     for (;;) {
         ensure(nextId < UINT64_MAX, "Object ID range exhausted");
@@ -154,6 +154,13 @@ void LevelDocument::validate() const {
         ensure(reservations.contains(id) && (layer == "gameplay" || layer == "background" ||
                                              layer == "background-architecture" || layer == "foreground"),
                "Invalid reservation owner or depth layer");
+    }
+    for (const auto& region : regions) {
+        const auto& b = region.bounds;
+        ensure(!region.id.empty() && ids.insert(region.id).second && std::isfinite(b.left) &&
+                   std::isfinite(b.right) && std::isfinite(b.top) && std::isfinite(b.bottom) &&
+                   b.right - b.left >= minimumPointSpacingM && b.bottom - b.top >= minimumPointSpacingM,
+               "Invalid or duplicate functional region");
     }
     for (const auto& bed : beds) {
         ensure(!bed.id.empty() && ids.insert(bed.id).second && std::abs(bed.left) < 1e6 &&
@@ -273,9 +280,27 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         doc.reservationLayers[id] = item.value("layer", std::string("gameplay"));
         doc.authored.reservations.push_back({id, bounds(item.at("bounds"))});
     }
+    if (doc.hasArchitecture()) {
+        for (const auto& item : array(environment, "areas")) {
+            architecture::Region region{owner(item),
+                                        bounds(item.at("bounds")),
+                                        item.value("purpose", std::string("auto")),
+                                        item.value("openness", std::string("auto")),
+                                        item.value("depthLayer", std::string{}),
+                                        item.value("snap", true),
+                                        item.value("reservationOnly", false),
+                                        item.value("constraints", std::vector<std::string>{})};
+            doc.regions.push_back(std::move(region));
+        }
+        if (raw.contains("organicFields")) {
+            for (const auto& [field, role] : raw.at("organicFields").items())
+                doc.fieldCorrections.emplace(utf16(field), role.get<std::string>());
+        }
+    }
     // Inventory the remaining fields for the Why inspector. The immutable source retains their values.
     for (auto it = environment.begin(); it != environment.end(); ++it) {
-        if (it.key() != "reservations" && !it.value().empty()) {
+        if (it.key() != "reservations" && !(doc.hasArchitecture() && it.key() == "areas") &&
+            !it.value().empty()) {
             doc.preservedFields.push_back("environment." + it.key());
         }
     }
@@ -404,6 +429,36 @@ std::string LevelDocument::serialize() const {
                          b["top"] = r.bounds.top;
                          b["bottom"] = r.bounds.bottom;
                      });
+    }
+    if (hasArchitecture() && (!regions.empty() || raw.contains("environment"))) {
+        patchRecords(
+            raw["environment"], "areas", regions, [](const Json&) { return true; },
+            [](Json& item, const architecture::Region& r) {
+                auto& b = item["bounds"];
+                b["left"] = r.bounds.left;
+                b["right"] = r.bounds.right;
+                b["top"] = r.bounds.top;
+                b["bottom"] = r.bounds.bottom;
+                if (r.purpose != "auto" || item.contains("purpose"))
+                    item["purpose"] = r.purpose;
+                if (r.openness != "auto" || item.contains("openness"))
+                    item["openness"] = r.openness;
+                if (!r.layer.empty())
+                    item["depthLayer"] = r.layer;
+                else
+                    item.erase("depthLayer");
+                if (!r.snap || item.contains("snap"))
+                    item["snap"] = r.snap;
+                if (r.reservationOnly || item.contains("reservationOnly"))
+                    item["reservationOnly"] = r.reservationOnly;
+                if (!r.constraints.empty() || item.contains("constraints"))
+                    item["constraints"] = r.constraints;
+            });
+    }
+    if (hasArchitecture() && (!fieldCorrections.empty() || raw.contains("organicFields"))) {
+        raw["organicFields"] = Json::object();
+        for (const auto& [field, role] : fieldCorrections)
+            raw["organicFields"][idText(field)] = role;
     }
     return raw.dump(2) + "\n";
 }

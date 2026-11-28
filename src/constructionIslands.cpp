@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 namespace riot {
 namespace {
@@ -75,8 +76,8 @@ std::vector<Group> groupsFor(const LevelDocument& document) {
     }
     return groups;
 }
-void addBedMounts(const FoundationBed& bed, std::span<const Path> paths, std::set<Id>& used,
-                  std::vector<Mount>& mounts) {
+void addBedMounts(const FoundationBed& bed, std::span<const std::pair<double, double>> spans,
+                  std::set<Id>& used, std::vector<Mount>& mounts) {
     // Only authored bearing beds qualify. Sample their stable lattice where a deck could use a mount.
     const double width = bed.right - bed.left;
     if (width < 5) {
@@ -85,17 +86,11 @@ void addBedMounts(const FoundationBed& bed, std::span<const Path> paths, std::se
     const int count = int(std::ceil((width - 5) / 8)) + 1;
     const double step = count == 1 ? 1 : (width - 5) / (count - 1),
                  start = count == 1 ? (bed.left + bed.right) / 2 : bed.left + 2.5;
-    for (const auto& path : paths) {
-        // Overlong drafts claim no bed stations. Otherwise one unfinished line could exhaust the
-        // island's bearing budget and reject a neighboring, valid deck.
-        if (path.points.back().x - path.points.front().x > 100) {
-            continue;
-        }
+    for (const auto& [left, right] : spans) {
         // Clamp in binary64 before converting the index: a bed just over 5 m wide can have a tiny step.
-        const int first =
-            int(std::clamp(std::ceil((path.points.front().x - 5 - start) / step), 0., double(count)));
-        const int last = int(std::clamp(std::floor((path.points.back().x + 5 - start) / step), -1.,
-                                        double(std::min(count - 1, first + 80))));
+        const int first = int(std::clamp(std::ceil((left - start) / step), 0., double(count)));
+        const int last =
+            int(std::clamp(std::floor((right - start) / step), -1., double(std::min(count - 1, first + 80))));
         for (int i = first; i <= last; ++i) {
             const auto id = compositeId({u"dosjed", bed.id, std::int64_t(i)});
             if (used.insert(id).second) {
@@ -104,7 +99,7 @@ void addBedMounts(const FoundationBed& bed, std::span<const Path> paths, std::se
         }
     }
 }
-std::vector<Mount> physicalMounts(const LevelDocument& doc) {
+std::vector<Mount> physicalMounts(const LevelDocument& doc, bool includeRegions = false) {
     auto mounts = doc.authored.anchors;
     mounts.insert(mounts.end(), doc.moduleMounts().begin(), doc.moduleMounts().end());
     if (doc.beds.empty()) {
@@ -129,8 +124,16 @@ std::vector<Mount> physicalMounts(const LevelDocument& doc) {
         beds.push_back(&bed);
     }
     std::sort(beds.begin(), beds.end(), [](auto a, auto b) { return a->id < b->id; });
+    std::vector<std::pair<double, double>> spans;
+    for (const auto& path : doc.authored.paths) {
+        if (path.points.back().x - path.points.front().x <= 100)
+            spans.emplace_back(path.points.front().x - 5, path.points.back().x + 5);
+    }
+    if (includeRegions)
+        for (const auto& region : doc.regions)
+            spans.emplace_back(region.bounds.left - .5, region.bounds.right + .5);
     for (const auto* bed : beds) {
-        addBedMounts(*bed, doc.authored.paths, used, mounts);
+        addBedMounts(*bed, spans, used, mounts);
     }
     return mounts;
 }
@@ -245,6 +248,83 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
     }
     return world;
 }
+// Spatially independent room footprints retain separate immutable plans. Include overlapping
+// depth planes because a window can look into another built room. Selection and camera never enter a key.
+auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIslands::Assembly>& structures,
+                   const std::map<Id, architecture::Assembly>& previous, architecture::Timings& timings) {
+    std::map<Id, architecture::Assembly> result;
+    if (!doc.hasArchitecture() || doc.regions.empty())
+        return result;
+    const auto mounts = physicalMounts(doc, true);
+    std::vector<architecture::Region> sorted = doc.regions;
+    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
+        return std::tie(a.bounds.left, a.id) < std::tie(b.bounds.left, b.id);
+    });
+    for (size_t first = 0; first < sorted.size();) {
+        size_t end = first + 1;
+        const double left = sorted[first].bounds.left - 8;
+        double right = sorted[first].bounds.right + 8;
+        while (end < sorted.size() && sorted[end].bounds.left - 8 <= right) {
+            right = std::max(right, sorted[end].bounds.right + 8);
+            ++end;
+        }
+        architecture::Site site;
+        site.seed = doc.authored.seed;
+        site.regions.assign(sorted.begin() + first, sorted.begin() + end);
+        std::set<Id> owners;
+        for (const auto& r : site.regions)
+            owners.insert(r.id);
+        for (const auto& m : mounts)
+            if (m.position.x >= left && m.position.x <= right)
+                site.mounts.push_back(m);
+        for (const auto& [id, a] : structures) {
+            if (settingsFor(doc, id).rear)
+                continue;
+            for (const auto& p : a.world->gameplay) {
+                if (p.points.back().x < left || p.points.front().x > right)
+                    continue;
+                if (std::any_of(site.regions.begin(), site.regions.end(),
+                                [](const auto& r) { return r.snap; })) {
+                    site.fitSurfaces.push_back(p);
+                }
+                auto d = std::find_if(a.world->decisions.begin(), a.world->decisions.end(),
+                                      [&](const auto& v) { return v.pathId == p.id; });
+                if (d != a.world->decisions.end() && d->rejection.empty()) {
+                    site.routes.push_back({p, d->anchors});
+                    site.seed = a.input.seed;
+                }
+            }
+        }
+        for (const auto& r : doc.authored.reservations) {
+            auto layer = doc.reservationLayers.find(r.id);
+            if (layer != doc.reservationLayers.end() && layer->second.starts_with("background") &&
+                r.bounds.right >= left && r.bounds.left <= right)
+                site.barriers.push_back(r);
+        }
+        for (const auto& [key, role] : doc.fieldCorrections) {
+            auto field = nlohmann::json::parse(idText(key), nullptr, false);
+            if (!field.is_array() || field.empty() || !field[0].is_string())
+                continue;
+            auto host = nlohmann::json::parse(field[0].get<std::string>(), nullptr, false);
+            if (host.is_array() && !host.empty() && host[0].is_string() &&
+                std::any_of(owners.begin(), owners.end(),
+                            [&](const Id& id) { return host[0] == idText(id); }))
+                site.fields.emplace(key, role);
+        }
+        const Id id = *owners.begin();
+        auto old = previous.find(id);
+        if (old != previous.end() && old->second.input == site) {
+            result.emplace(id, old->second);
+            ++timings.reused;
+        } else {
+            result.emplace(id, architecture::organize(
+                                   std::move(site), old == previous.end() ? nullptr : &old->second, timings));
+            ++timings.generated;
+        }
+        first = end;
+    }
+    return result;
+}
 } // namespace
 UpdateStats ConstructionIslands::update(const LevelDocument& document) {
     auto start = Clock::now();
@@ -269,8 +349,30 @@ UpdateStats ConstructionIslands::update(const LevelDocument& document) {
         }
         next.emplace(id, std::move(entry));
     }
-    entries.swap(next);
     stats.dependencyMs = milliseconds(start) - stats.generationMs;
+    auto nextSites = organizeSites(document, next, sites, stats.architecture);
+    // Occupancy is a union across sites. One long route may pass through several independent volumes.
+    std::set<Id> occupied;
+    for (const auto& [key, site] : nextSites)
+        occupied.insert(site.plan->occupiedRoutes.begin(), site.plan->occupiedRoutes.end());
+    std::vector<architecture::Decision> exposed;
+    if (document.hasArchitecture())
+        for (const auto& [key, a] : next)
+            if (!settingsFor(document, key).rear) {
+                for (const auto& path : a.world->gameplay)
+                    if (!occupied.contains(path.id) && std::find(a.world->built.begin(), a.world->built.end(),
+                                                                 path.id) != a.world->built.end()) {
+                        auto [hi, lo] = std::minmax_element(path.points.begin(), path.points.end(),
+                                                            [](auto p, auto q) { return p.y < q.y; });
+                        exposed.push_back(
+                            {path.id,
+                             "open-sky",
+                             {path.points.front().x, path.points.back().x, hi->y - 1.75, lo->y}});
+                    }
+            }
+    open.swap(exposed);
+    sites.swap(nextSites);
+    entries.swap(next);
     stats.generationMs -= stats.unionMs;
     return stats;
 }
