@@ -30,6 +30,7 @@ void verifyYard(const std::filesystem::path& folder) {
     islands.update(document);
     require(islands.assemblies().size() == 2, "The recorded yard lost its independent primary structures");
     size_t endpoints = 0;
+    riot::organic::Id crossing;
     bool partition = false, lockedGlass = false, galleries = false;
     for (const auto& [key, site] : islands.architectureSites()) {
         for (const auto& room : site.plan->spaces) {
@@ -41,12 +42,25 @@ void verifyYard(const std::filesystem::path& folder) {
         for (const auto& building : site.plan->buildings) {
             endpoints += building.entrances.size();
             for (const auto& panel : building.panels) {
+                if (panel.crossing && panel.role == "portal") {
+                    crossing = panel.id;
+                }
                 lockedGlass |= panel.id == field && panel.role == "glass" && panel.reason == "locked-role";
             }
         }
     }
     require(endpoints >= 2 && galleries && partition && lockedGlass,
             "Missing connection, nested workshop, occupied galleries or compatible lock");
+    require(!crossing.empty(), "The connected route has no protected portal");
+    document.fieldChoices[crossing] = {"", true, {}};
+    islands.update(document);
+    bool protectedRoute = false;
+    for (const auto& [key, site] : islands.architectureSites()) {
+        for (const auto& decision : site.plan->decisions) {
+            protectedRoute |= decision.field == crossing && decision.reason == "protected-crossing";
+        }
+    }
+    require(protectedRoute, "A suppression request bypassed a crossing route");
     islands.update(suppressed);
     bool wall = false;
     for (const auto& [key, site] : islands.architectureSites()) {

@@ -45,13 +45,14 @@ void EditSession::prepareHistory(std::vector<Snapshot>& history) {
         if (!std::filesystem::create_directory(path)) {
             throw std::runtime_error("Cannot create undo archive");
         }
-        historyDirectory = std::shared_ptr<const std::filesystem::path>(
+        auto directory = std::shared_ptr<const std::filesystem::path>(
             new std::filesystem::path(path), [](const auto* entry) {
                 std::error_code ignored;
                 std::filesystem::remove(*entry, ignored);
                 delete entry;
             });
         std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+        historyDirectory = std::move(directory);
     }
     auto archive = std::shared_ptr<const std::filesystem::path>(
         new std::filesystem::path(*historyDirectory / (std::to_string(cold.revision) + ".json")),

@@ -386,6 +386,9 @@ int main(int argc, char** argv) {
                 "Vertex removal lost source metadata or history");
         // Full-document revisions age out of the hot window in both directions. The temporary archive
         // must reconstruct every old revision and the original extension-bearing vertex.
+        auto archiveFixture = Json::parse(LevelDocument{}.serialize());
+        archiveFixture["paths"] = Json::array({points.at("paths").front()});
+        topology.replace(LevelDocument::parse(archiveFixture.dump()));
         auto initial = topology.document().serialize();
         for (unsigned seed = 100; seed < 240; ++seed) {
             topology.setSeed(seed);
@@ -397,6 +400,30 @@ int main(int argc, char** argv) {
         for (unsigned seed = 100; seed < 240; ++seed) {
             require(topology.redo() && topology.document().authored.seed == seed, "Cold redo lost revision");
         }
+        const auto key = riot::idText(route.id);
+        for (const auto& overrideTable : {Json::array({"future"}), Json{{key, Json::array({"opaque"})}},
+                                          Json{{key, {{"variant", "future-rules"}}}}}) {
+            auto foreign = points;
+            foreign["elementOverrides"] = overrideTable;
+            topology.replace(LevelDocument::parse(foreign.dump()));
+            auto settings = topology.document().settings.at(route.id);
+            settings.variant = 1;
+            rejected([&] { topology.configureSurface(route.id, settings); });
+            require(Json::parse(topology.document().serialize())["elementOverrides"] == overrideTable,
+                    "A structural variant destroyed a foreign source record");
+        }
+        auto orphan = Json::parse(LevelDocument{}.serialize());
+        orphan.erase("nextObjectId");
+        const auto roomKey = Json::array({"region-1", 0}).dump();
+        const auto fieldKey = Json::array({roomKey, "mount-2", "edge"}).dump();
+        orphan["nativeFieldChoicesV1"][fieldKey] = {{"lock", "glass"}};
+        auto legacyCursor = LevelDocument::parse(orphan.dump());
+        require(legacyCursor.allocateId("region") != u"region-1",
+                "A new room inherited an orphan field lock");
+        legacyCursor = LevelDocument::parse(orphan.dump());
+        legacyCursor.allocateId("surface");
+        require(legacyCursor.allocateId("mount") != u"mount-2",
+                "A new mount inherited an orphan bounding axis");
         documents(argv[1]);
         edits(argv[2]);
         functionalEdits();

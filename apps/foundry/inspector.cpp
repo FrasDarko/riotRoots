@@ -83,7 +83,9 @@ void LevelEditor::inspect(riot::Camera& camera) {
                         value("Local variant",
                               settings.variant ? std::to_string(*settings.variant) : "Automatic");
                         if (button("Regenerate structure",
-                                   "Change the local variant for this connected structural assembly.")) {
+                                   "Change the local variant for this connected structural assembly.",
+                                   doc.canVarySurface(selected),
+                                   "An unsupported structural override is preserved for this route.")) {
                             settings.variant = settings.variant.value_or(0) + 1;
                             changed = true;
                         }

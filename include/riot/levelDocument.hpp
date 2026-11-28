@@ -45,6 +45,8 @@ struct LevelDocument {
     std::map<organic::Id, std::string>
         fieldCorrections; ///< Stable field keys, including unresolved overrides.
     std::map<organic::Id, architecture::FieldChoice> fieldChoices; ///< Native field exceptions only.
+    /// @return Whether this route's original override record accepts the native numeric variant.
+    bool canVarySurface(const organic::Id& owner) const;
     /// @return Whether both correction formats are understood for this owner.
     bool canEditChoice(const organic::Id& field) const {
         return canCorrectField(field) && !opaqueChoices && !opaqueChoiceIds.contains(field);

@@ -755,7 +755,9 @@ Assembly organize(Site site, const Assembly* previous, Timings& times) {
             plan->decisions.push_back({correction.first, "unresolved", {}});
         }
     }
-    for (const auto& [field, choice] : site.choices) {
+    for (const auto& record : site.choices) {
+        const auto& field = record.first;
+        const auto& choice = record.second;
         const bool applied = std::any_of(plan->decisions.begin(), plan->decisions.end(), [&](const auto& d) {
             if (d.field != field || d.alternatives.empty()) {
                 return false;

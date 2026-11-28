@@ -147,6 +147,15 @@ void LevelDocument::editVertex(const Id& owner, size_t index, std::optional<Worl
         links.erase(links.begin() + index);
     }
 }
+bool LevelDocument::canVarySurface(const Id& id) const {
+    if (preservedFields.empty()) {
+        return true;
+    }
+    const auto protectedOwner = "elementOverrides." + idText(id);
+    return std::none_of(preservedFields.begin(), preservedFields.end(), [&](const auto& field) {
+        return field == "Unsupported structural override table" || field == protectedOwner;
+    });
+}
 void LevelDocument::validate() const {
     // The core owns the metric and identity checks. Its budget applies to each connected island.
     organic::validateGeometry(authored, false);
@@ -163,6 +172,8 @@ void LevelDocument::validate() const {
         ids.insert(p.id);
     }
     for (const auto& [id, options] : settings) {
+        ensure(!options.variant || canVarySurface(id),
+               "The source structural override uses an unsupported format");
         ensure(ids.contains(id) && options.roundingM >= 0 && options.roundingM <= 6 &&
                    (!options.seed || *options.seed <= 999999),
                "Invalid surface settings");
@@ -217,6 +228,35 @@ LevelDocument LevelDocument::parse(std::string_view json) {
     doc.versions.architecture = generation.value("architecture", std::string("none"));
     doc.source = std::make_shared<const std::string>(json);
     collectOwners(raw, doc.retainedIds);
+    // Older files may omit the allocation cursor. A saved, currently absent room or column still
+    // owns its historical field key; a newly drawn owner must never acquire that correction by accident.
+    for (const auto* name : {"organicFields", "nativeFieldChoicesV1"}) {
+        if (!raw.contains(name) || !raw.at(name).is_object()) {
+            continue;
+        }
+        for (const auto& record : raw.at(name).items()) {
+            const auto field = Json::parse(record.key(), nullptr, false);
+            if (!field.is_array() || field.size() != 3 || !field[0].is_string()) {
+                continue;
+            }
+            const auto host = Json::parse(field[0].get<std::string>(), nullptr, false);
+            if (host.is_array() && !host.empty() && host[0].is_string()) {
+                doc.retainedIds.insert(utf16(host[0]));
+            }
+            for (size_t axis = 1; axis < 3; ++axis) {
+                if (!field[axis].is_string()) {
+                    continue;
+                }
+                const auto key = field[axis].get<std::string>();
+                doc.retainedIds.insert(utf16(key));
+                // Synthetic deck/foundation seats additionally name their physical receiver.
+                const auto seat = Json::parse(key, nullptr, false);
+                if (seat.is_array() && seat.size() > 1 && seat[1].is_string()) {
+                    doc.retainedIds.insert(utf16(seat[1]));
+                }
+            }
+        }
+    }
     doc.authored.seed = seedValue(generation.at("seed"));
     if (raw.contains("nextObjectId")) {
         ensure(raw.at("nextObjectId").is_number_unsigned(), "Invalid next object ID");
@@ -224,9 +264,17 @@ LevelDocument LevelDocument::parse(std::string_view json) {
     }
     ensure(raw.contains("paths"), "Missing paths array");
     const auto overrides = raw.value("elementOverrides", Json::object());
-    ensure(overrides.is_object(), "Invalid element override map");
-    for (auto it = overrides.begin(); it != overrides.end(); ++it) {
-        doc.retainedIds.insert(utf16(it.key()));
+    if (!overrides.is_object()) {
+        doc.preservedFields.push_back("Unsupported structural override table");
+    } else {
+        for (const auto& [key, record] : overrides.items()) {
+            doc.retainedIds.insert(utf16(key));
+            if (!record.is_object() ||
+                (record.contains("variant") &&
+                 (!record["variant"].is_number_unsigned() || record["variant"] > UINT32_MAX))) {
+                doc.preservedFields.push_back("elementOverrides." + key);
+            }
+        }
     }
     // The reference uses one owner namespace across authored records. Nested module sockets are
     // local to their module and have composite IDs after placement.
@@ -261,8 +309,10 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         }
         if (item.contains("anchorId")) {
             settings.requiredAnchor = utf16(item.at("anchorId"));
+            doc.retainedIds.insert(settings.requiredAnchor);
         }
-        if (overrides.contains(idText(path.id)) && overrides.at(idText(path.id)).contains("variant")) {
+        if (doc.canVarySurface(path.id) && overrides.contains(idText(path.id)) &&
+            overrides.at(idText(path.id)).contains("variant")) {
             settings.variant = seedValue(overrides.at(idText(path.id)).at("variant"));
         }
         doc.authored.paths.push_back(std::move(path));
@@ -467,7 +517,9 @@ std::string LevelDocument::serialize() const {
             const auto key = idText(path.id);
             if (options.variant) {
                 raw["elementOverrides"][key]["variant"] = *options.variant;
-            } else if (raw.contains("elementOverrides") && raw.at("elementOverrides").contains(key)) {
+            } else if (canVarySurface(path.id) && raw.contains("elementOverrides") &&
+                       raw.at("elementOverrides").contains(key) &&
+                       raw.at("elementOverrides").at(key).contains("variant")) {
                 auto& overrides = raw["elementOverrides"];
                 overrides[key].erase("variant");
                 if (overrides[key].empty()) {

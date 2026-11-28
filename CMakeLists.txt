@@ -98,7 +98,13 @@ if(CLANG_TIDY AND NOT CMAKE_CROSSCOMPILING)
         endif()
         list(APPEND analysis_inputs ${test_analysis_inputs})
     endif()
-    add_custom_target(check-style COMMAND "${CLANG_TIDY}" -p "${CMAKE_BINARY_DIR}" ${analysis_inputs} VERBATIM)
+    # Isolate each translation unit. LLVM 13 can exhaust its diagnostic state when processing all
+    # native and test compile commands in one process, hiding the original source location.
+    set(analysis_commands)
+    foreach(source IN LISTS analysis_inputs)
+        list(APPEND analysis_commands COMMAND "${CLANG_TIDY}" -p "${CMAKE_BINARY_DIR}" "${source}")
+    endforeach()
+    add_custom_target(check-style ${analysis_commands} VERBATIM)
 endif()
 
 if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR))

@@ -454,7 +454,7 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     }
     if (tool == Tool::Surface) {
         if (button("Finish", "Commit the drafted surface. Enter", draft.size() >= 2,
-                   "Place at least two vertices from left to right.")) {
+                   "Place at least two vertices advancing in either horizontal direction.")) {
             action(SDLK_RETURN, camera);
         }
         ImGui::SameLine();
