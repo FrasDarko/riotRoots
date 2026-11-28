@@ -37,6 +37,10 @@ private:
     Prompt prompt = Prompt::None;
     std::filesystem::path file;
     riot::organic::Id selected, fieldSelection;
+    std::set<riot::organic::Id> group;
+    std::optional<size_t> selectedVertex;
+    /// @brief Inspect a stable generated field and commit supported exceptions after reading its evidence.
+    void inspectField();
     unsigned resizeEdges{}; ///< Left, right, top and bottom handle bits for the current metric drag.
     riot::organic::Bounds regionPreview(riot::organic::Bounds bounds) const;
     void inspectRegion(const riot::architecture::Region& region);
@@ -66,10 +70,13 @@ private:
     riot::Viewport canvasView{1, 1, 1, 1};
     riot::Camera lastCamera{};
     float lastScale{};
+    riot::paint::Appearance paintedAppearance;
+    int paintedWidth{}, paintedHeight{};
+
     double uiMs{}, sceneMs{};
     bool repainted{};
     void cancelGesture();
-    void selectAt(riot::WorldPoint point, double tolerance, bool cycleSpaces);
+    void selectAt(riot::WorldPoint point, double tolerance, bool cycleSpaces, bool inspectFields);
     riot::organic::Ring preview() const;
     void action(SDL_Keycode key, riot::Camera& camera, bool saveAs = false);
     void accept(riot::Camera& camera);

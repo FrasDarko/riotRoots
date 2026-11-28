@@ -743,12 +743,34 @@ Assembly organize(Site site, const Assembly* previous, Timings& times) {
         }
     }
     for (const auto& correction : site.fields) {
-        if (std::none_of(plan->buildings.begin(), plan->buildings.end(), [&](auto& h) {
+        const bool open = correction.second == "open" &&
+                          std::any_of(plan->decisions.begin(), plan->decisions.end(), [&](const auto& d) {
+                              return d.field == correction.first && d.reason == "covered-sides";
+                          });
+        if (!open && std::none_of(plan->buildings.begin(), plan->buildings.end(), [&](auto& h) {
                 return std::any_of(h.panels.begin(), h.panels.end(), [&](auto& p) {
                     return p.id == correction.first && p.role == correction.second;
                 });
             })) {
             plan->decisions.push_back({correction.first, "unresolved", {}});
+        }
+    }
+    for (const auto& [field, choice] : site.choices) {
+        const bool applied = std::any_of(plan->decisions.begin(), plan->decisions.end(), [&](const auto& d) {
+            if (d.field != field || d.alternatives.empty()) {
+                return false;
+            }
+            if (choice.suppressOpening) {
+                return d.reason == "suppressed-opening";
+            }
+            if (!choice.lockedRole.empty()) {
+                return d.reason == "locked-role" ||
+                       (choice.lockedRole == "open" && d.reason == "covered-sides");
+            }
+            return d.reason != "no-infill";
+        });
+        if (!applied) {
+            plan->decisions.push_back({field, "unresolved", {}});
         }
     }
     connectBuildings(*plan, site);

@@ -254,6 +254,78 @@ void functionalEdits() {
             "Reopened field identity changed");
     session.correctField(field, "");
     require(session.document().fieldCorrections.empty(), "Automatic selection retained an override");
+    // A role lock follows the historical field key, including the room and both axis owners.
+    auto matching = [&]() -> const riot::architecture::Panel* {
+        for (const auto& [id, site] : sites) {
+            for (const auto& building : site.plan->buildings) {
+                for (const auto& panel : building.panels) {
+                    if (panel.id == field) {
+                        return &panel;
+                    }
+                }
+            }
+        }
+        return nullptr;
+    };
+    require(matching() && !matching()->crossing && matching()->daylightEligible,
+            "Expected an optional lit field");
+    auto automatic = matching()->role;
+    session.setFieldChoice(field, "", {automatic, false, 73});
+    auto locked = session.document().serialize();
+    auto recess = matching()->recess;
+    session.setSeed(4242);
+    require(!matching() && session.document().fieldChoices.contains(field),
+            "A changed bearing axis must leave the original correction unresolved");
+    session.setSeed(38);
+    require(matching() && matching()->role == automatic && matching()->recess == recess,
+            "Compatible lock or opening seed lost");
+    auto peer = sites.at(east).plan;
+    session.setFieldChoice(field, "", {"", true, {}});
+    require(matching() && matching()->role == "solid" && matching()->rim.empty() &&
+                sites.at(east).plan == peer && session.stats().changedStructures.empty() &&
+                session.stats().changedSites == std::vector{west},
+            "Suppression escaped its field dependencies");
+    require(session.undo() && matching()->role == automatic && session.redo() && matching()->role == "solid",
+            "Suppression history mismatch");
+    session.correctField(field, "");
+    require(session.document().fieldChoices.empty() && matching()->role == automatic,
+            "Reset retained a hidden lock");
+    session.replace(LevelDocument::parse(locked));
+    require(matching() && matching()->role == automatic && matching()->recess == recess,
+            "Reopen lost local variation");
+    auto moved = session.document().regions.front();
+    moved.bounds.top -= .25;
+    session.updateRegion(moved);
+    require(matching() && matching()->role == automatic, "A compatible resize lost the lock");
+    session.translateMany({west, u"West gallery"}, {.1, 0});
+    require(matching() && session.undo() && session.document().regions.front().bounds == moved.bounds,
+            "Group movement was not one transaction");
+    auto bridge = session.addSurface({{13, 0}, {84, 0}});
+    require(session.islands().assemblies().size() == 1 && session.document().fieldChoices.contains(field),
+            "Merge discarded choice");
+    session.erase(bridge);
+    require(session.islands().assemblies().size() == 2 && matching() && matching()->role == automatic,
+            "Split failed to recover field identity");
+    moved.purpose = "passage";
+    session.updateRegion(moved);
+    require(!matching() && session.document().fieldChoices.contains(field),
+            "Closed a protected open passage");
+    const auto& records = sites.at(west).plan->decisions;
+    require(std::any_of(records.begin(), records.end(),
+                        [&](const auto& d) { return d.owner == field && d.reason == "unresolved"; }),
+            "Incompatible choice lacked a diagnostic");
+    session.erase(west);
+    auto unresolved = session.document().serialize();
+    require(LevelDocument::parse(unresolved).fieldChoices.contains(field) && session.undo() &&
+                session.undo() && matching(),
+            "Absent field did not survive save or restore");
+    auto future = Json::parse(locked);
+    future["nativeFieldChoicesV1"][riot::idText(field)]["future"] = 42;
+    session.replace(LevelDocument::parse(future.dump()));
+    rejected([&] { session.correctField(field, ""); });
+    require(Json::parse(session.document().serialize())["nativeFieldChoicesV1"] ==
+                future["nativeFieldChoicesV1"],
+            "Unknown field-choice extension changed");
     auto opaque = Json::parse(corrected);
     for (const auto& table :
          {Json::array({"future-table"}), Json{{riot::idText(field), Json{{"futureRole", "screen"}}}}}) {
@@ -295,6 +367,35 @@ int main(int argc, char** argv) {
     try {
         if (argc < 3) {
             throw std::runtime_error("Expected fixture directory and output file");
+        }
+        auto points =
+            Json::parse(LevelDocument::load(std::filesystem::path(argv[1]) / "platform.json").serialize());
+        auto& vertices = points["paths"][0]["points"];
+        vertices[1]["socket"] = "original";
+        EditSession topology;
+        topology.replace(LevelDocument::parse(points.dump()));
+        const auto route = topology.document().authored.paths.front();
+        topology.editVertex(route.id, 1,
+                            riot::WorldPoint{(route.points[0].x + route.points[1].x) / 2, route.points[0].y});
+        auto split = Json::parse(topology.document().serialize())["paths"][0]["points"];
+        require(!split[1].contains("socket") && split[2]["socket"] == "original",
+                "Inserted vertex inherited another vertex's extension");
+        topology.editVertex(route.id, 1, std::nullopt);
+        require(Json::parse(topology.document().serialize())["paths"][0]["points"] == vertices &&
+                    topology.undo() && topology.redo(),
+                "Vertex removal lost source metadata or history");
+        // Full-document revisions age out of the hot window in both directions. The temporary archive
+        // must reconstruct every old revision and the original extension-bearing vertex.
+        auto initial = topology.document().serialize();
+        for (unsigned seed = 100; seed < 240; ++seed) {
+            topology.setSeed(seed);
+        }
+        for (unsigned i = 0; i < 140; ++i) {
+            require(topology.undo(), "Cold undo missing");
+        }
+        require(topology.document().serialize() == initial, "Archived undo lost imported data");
+        for (unsigned seed = 100; seed < 240; ++seed) {
+            require(topology.redo() && topology.document().authored.seed == seed, "Cold redo lost revision");
         }
         documents(argv[1]);
         edits(argv[2]);

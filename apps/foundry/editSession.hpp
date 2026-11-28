@@ -30,6 +30,18 @@ public:
     /// @brief Set or clear a local, stable facade field correction. An empty role restores automatic
     /// selection.
     void correctField(const riot::organic::Id& field, std::string role);
+    /// @brief Set a lock, optional aperture suppression or opening variation atomically with its role.
+    /// @details Empty role and default choice restore Auto. Missing owners retain their authored exceptions.
+    void setFieldChoice(const riot::organic::Id& field, std::string role,
+                        riot::architecture::FieldChoice choice);
+    /// @brief Update one route's supported depth, curvature, local seed and physical bearing settings.
+    void configureSurface(const riot::organic::Id& owner, riot::SurfaceSettings settings);
+    /// @brief Set the collision or architectural plane of an authored reservation.
+    void setReservationLayer(const riot::organic::Id& owner, std::string layer);
+    /// @brief Insert before the given index or remove the vertex. Coordinates are in world metres.
+    void editVertex(const riot::organic::Id& owner, size_t index, std::optional<riot::WorldPoint> position);
+    /// @brief Translate all selected authored owners by the same metric displacement in one transaction.
+    void translateMany(const std::set<riot::organic::Id>& owners, riot::WorldPoint delta);
     /// @brief Change the global generation seed.
     void setSeed(std::uint32_t seed);
     /// @return True when a previous or subsequent state was restored.
@@ -74,12 +86,25 @@ public:
     }
 
 private:
-    struct Snapshot {
-        riot::LevelDocument document;
-        std::uint64_t revision;
+    using RestoreGeometry = std::function<void(riot::LevelDocument&)>;
+    struct GeometryStep {
+        RestoreGeometry before, after;
     };
+    struct Snapshot {
+        std::unique_ptr<riot::LevelDocument> document;
+
+        std::uint64_t revision;
+        std::shared_ptr<const std::filesystem::path> archive{};
+        std::shared_ptr<const GeometryStep> geometry{};
+    };
+    /// Older authored snapshots spill to private, session-owned temporary files; undo never evicts them.
+    /// Restore reads and validates before changing live state. Archive lifetime follows its history entry.
+    void prepareHistory(std::vector<Snapshot>& history);
+    std::shared_ptr<const std::filesystem::path> historyDirectory;
     static void reserveSnapshot(std::vector<Snapshot>& history);
-    void edit(const std::function<void(riot::LevelDocument&)>& operation);
+    void edit(const std::function<void(riot::LevelDocument&)>& operation,
+              const riot::organic::Id& geometryOwner = {});
+    static RestoreGeometry captureGeometry(const riot::LevelDocument& doc, const riot::organic::Id& owner);
     bool restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to);
     riot::LevelDocument current;
     riot::ConstructionIslands cache;

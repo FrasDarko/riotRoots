@@ -1,6 +1,7 @@
 #include "editSession.hpp"
 #include <algorithm>
 #include <chrono>
+#include <random>
 #include <stdexcept>
 namespace foundry {
 namespace {
@@ -26,15 +27,109 @@ void EditSession::reserveSnapshot(std::vector<Snapshot>& history) {
                             : std::max<size_t>(1, 2 * history.capacity()));
     }
 }
-void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operation) {
+void EditSession::prepareHistory(std::vector<Snapshot>& history) {
+    reserveSnapshot(history);
+    constexpr size_t hotRevisions = 64;
+    if (history.size() < hotRevisions) {
+        return;
+    }
+    auto& cold = history[history.size() - hotRevisions];
+    if (!cold.document) {
+        return;
+    }
+    if (!historyDirectory) {
+        // Atomic creation prevents two processes sharing a session archive.
+        std::random_device entropy;
+        auto path = std::filesystem::temp_directory_path() /
+                    ("riot-foundry-history-" + std::to_string(entropy()) + "-" + std::to_string(entropy()));
+        if (!std::filesystem::create_directory(path)) {
+            throw std::runtime_error("Cannot create undo archive");
+        }
+        historyDirectory = std::shared_ptr<const std::filesystem::path>(
+            new std::filesystem::path(path), [](const auto* entry) {
+                std::error_code ignored;
+                std::filesystem::remove(*entry, ignored);
+                delete entry;
+            });
+        std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+    }
+    auto archive = std::shared_ptr<const std::filesystem::path>(
+        new std::filesystem::path(*historyDirectory / (std::to_string(cold.revision) + ".json")),
+        [directory = historyDirectory](const auto* entry) {
+            std::error_code ignored;
+            std::filesystem::remove(*entry, ignored);
+            delete entry;
+        });
+    cold.document->save(*archive);
+    cold.archive = std::move(archive);
+    cold.document.reset();
+}
+EditSession::RestoreGeometry EditSession::captureGeometry(const riot::LevelDocument& doc,
+                                                          const riot::organic::Id& owner) {
+    // Store the exact metric values on both sides of a common drag. Subtracting its delta during undo
+    // would not recover the original doubles after rounding. Larger/group edits use the spillable snapshot.
+    auto capture = [&](auto collection, auto coordinates) -> RestoreGeometry {
+        const auto& items = collection(doc);
+        auto it =
+            std::find_if(items.begin(), items.end(), [&](const auto& item) { return item.id == owner; });
+        if (it == items.end()) {
+            return {};
+        }
+        if constexpr (std::is_same_v<std::decay_t<decltype((*it).*coordinates)>, riot::organic::Ring>) {
+            if (((*it).*coordinates).size() > 32) {
+                return {};
+            }
+        }
+        return [collection, coordinates, owner, value = (*it).*coordinates](riot::LevelDocument& target) {
+            auto& group = collection(target);
+            auto item = std::find_if(group.begin(), group.end(),
+                                     [&](const auto& record) { return record.id == owner; });
+            if (item == group.end()) {
+                throw std::logic_error("History owner is missing");
+            }
+            (*item).*coordinates = value;
+        };
+    };
+    if (auto geometry = capture(
+            [](auto& d) -> auto& { return d.authored.reservations; }, &riot::organic::Reservation::bounds)) {
+        return geometry;
+    }
+    if (auto geometry = capture(
+            [](auto& d) -> auto& { return d.authored.anchors; }, &riot::Mount::position)) {
+        return geometry;
+    }
+    if (auto geometry = capture(
+            [](auto& d) -> auto& { return d.regions; }, &riot::architecture::Region::bounds)) {
+        return geometry;
+    }
+    return capture(
+        [](auto& d) -> auto& { return d.authored.paths; }, &riot::organic::Path::points);
+}
+void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operation,
+                       const riot::organic::Id& geometryOwner) {
     const auto start = Clock::now();
     auto next = current;
     operation(next);
     // Reserve history capacity before cache publication so a failed allocation cannot split the transaction.
-    reserveSnapshot(past);
+    prepareHistory(past);
+    Snapshot snapshot{{}, revision};
+    if (!geometryOwner.empty()) {
+        auto before = captureGeometry(current, geometryOwner);
+        auto after = captureGeometry(next, geometryOwner);
+        if (before && after) {
+            snapshot.geometry =
+                std::make_shared<GeometryStep>(GeometryStep{std::move(before), std::move(after)});
+        }
+    }
+    if (!snapshot.geometry) {
+        snapshot.document = std::make_unique<riot::LevelDocument>();
+    }
     modificationMs = elapsed(start);
     latest = cache.update(next);
-    past.push_back({std::move(current), revision});
+    if (snapshot.document) {
+        *snapshot.document = std::move(current);
+    }
+    past.push_back(std::move(snapshot));
     future.clear();
     current = std::move(next);
     revision = ++sequence;
@@ -63,27 +158,91 @@ void EditSession::reserve(riot::organic::Bounds bounds) {
     edit([&](auto& doc) { doc.authored.reservations.push_back({doc.allocateId("space"), bounds}); });
 }
 void EditSession::reshape(const riot::organic::Id& id, riot::organic::Ring points) {
-    edit([&](auto& doc) { findSurface(doc, id)->points = std::move(points); });
+    const bool sameCount = findSurface(current, id)->points.size() == points.size();
+    edit(
+        [&](auto& doc) {
+            auto path = findSurface(doc, id);
+            // The legacy bulk replacement preserves slots by index. Explicit topology operations track
+            // individual insertions/removals and keep imported vertex extensions on surviving vertices.
+            while (path->points.size() > points.size()) {
+                doc.editVertex(id, path->points.size() - 1, std::nullopt);
+            }
+            while (path->points.size() < points.size()) {
+                doc.editVertex(id, path->points.size(), points[path->points.size()]);
+            }
+            path->points = std::move(points);
+        },
+        sameCount ? id : riot::organic::Id{});
 }
 void EditSession::translate(const riot::organic::Id& id, riot::WorldPoint delta) {
+    translateMany({id}, delta);
+}
+void EditSession::translateMany(const std::set<riot::organic::Id>& owners, riot::WorldPoint delta) {
+    if (owners.empty()) {
+        throw std::invalid_argument("Select authored owners to move");
+    }
+    edit(
+        [&](auto& doc) {
+            size_t moved = 0;
+            auto movePoint = [&](auto& point) {
+                point.x += delta.x;
+                point.y += delta.y;
+            };
+            auto moveBounds = [&](auto& box) {
+                box.left += delta.x;
+                box.right += delta.x;
+                box.top += delta.y;
+                box.bottom += delta.y;
+            };
+            for (auto& path : doc.authored.paths) {
+                if (owners.contains(path.id)) {
+                    for (auto& point : path.points) {
+                        movePoint(point);
+                    }
+                    ++moved;
+                }
+            }
+            for (auto& mount : doc.authored.anchors) {
+                if (owners.contains(mount.id)) {
+                    movePoint(mount.position);
+                    ++moved;
+                }
+            }
+            for (auto& area : doc.authored.reservations) {
+                if (owners.contains(area.id)) {
+                    moveBounds(area.bounds);
+                    ++moved;
+                }
+            }
+            for (auto& region : doc.regions) {
+                if (owners.contains(region.id)) {
+                    moveBounds(region.bounds);
+                    ++moved;
+                }
+            }
+            if (moved != owners.size()) {
+                throw std::invalid_argument("A selected owner no longer exists");
+            }
+        },
+        owners.size() == 1 ? *owners.begin() : riot::organic::Id{});
+}
+void EditSession::editVertex(const riot::organic::Id& owner, size_t index,
+                             std::optional<riot::WorldPoint> position) {
+    edit([&](auto& doc) { doc.editVertex(owner, index, position); });
+}
+void EditSession::configureSurface(const riot::organic::Id& owner, riot::SurfaceSettings settings) {
     edit([&](auto& doc) {
-        for (auto& mount : doc.authored.anchors) {
-            if (mount.id == id) {
-                mount.position.x += delta.x;
-                mount.position.y += delta.y;
-                return;
-            }
+        findSurface(doc, owner);
+        doc.settings[owner] = std::move(settings);
+    });
+}
+void EditSession::setReservationLayer(const riot::organic::Id& owner, std::string layer) {
+    edit([&](auto& doc) {
+        if (layer.empty()) {
+            doc.reservationLayers.erase(owner);
+        } else {
+            doc.reservationLayers[owner] = std::move(layer);
         }
-        for (auto& space : doc.authored.reservations) {
-            if (space.id == id) {
-                space.bounds.left += delta.x;
-                space.bounds.right += delta.x;
-                space.bounds.top += delta.y;
-                space.bounds.bottom += delta.y;
-                return;
-            }
-        }
-        throw std::invalid_argument("Select an authored mount or reservation");
     });
 }
 void EditSession::erase(const riot::organic::Id& id) {
@@ -127,9 +286,21 @@ void EditSession::updateRegion(riot::architecture::Region region) {
     });
 }
 void EditSession::correctField(const riot::organic::Id& field, std::string role) {
+    setFieldChoice(field, std::move(role), {});
+}
+void EditSession::setFieldChoice(const riot::organic::Id& field, std::string role,
+                                 riot::architecture::FieldChoice choice) {
     edit([&](auto& doc) {
-        if (!doc.hasArchitecture()) {
-            throw std::invalid_argument("Unsupported architectural version.");
+        if (!doc.canEditChoice(field)) {
+            throw std::invalid_argument("Unsupported architectural field or correction format.");
+        }
+        if (!role.empty() && (!choice.lockedRole.empty() || choice.suppressOpening)) {
+            throw std::invalid_argument("Choose one field mode: override, lock or suppression.");
+        }
+        if (choice == riot::architecture::FieldChoice{}) {
+            doc.fieldChoices.erase(field);
+        } else {
+            doc.fieldChoices[field] = std::move(choice);
         }
         if (role.empty()) {
             doc.fieldCorrections.erase(field);
@@ -146,11 +317,28 @@ bool EditSession::restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to
         return false;
     }
     const auto start = Clock::now();
-    reserveSnapshot(to);
+    auto& snapshot = from.back();
+    std::optional<riot::LevelDocument> loaded;
+    if (snapshot.geometry) {
+        loaded = current;
+        const auto& restoreGeometry = &from == &past ? snapshot.geometry->before : snapshot.geometry->after;
+        restoreGeometry(*loaded);
+    } else if (!snapshot.document) {
+        loaded = riot::LevelDocument::load(*snapshot.archive);
+    }
+    auto& restored = snapshot.document ? *snapshot.document : *loaded;
+    prepareHistory(to);
+    Snapshot inverse{{}, revision, {}, snapshot.geometry};
+    if (!inverse.geometry) {
+        inverse.document = std::make_unique<riot::LevelDocument>();
+    }
     modificationMs = elapsed(start);
-    latest = cache.update(from.back().document);
-    to.push_back({std::move(current), revision});
-    current = std::move(from.back().document);
+    latest = cache.update(restored);
+    if (inverse.document) {
+        *inverse.document = std::move(current);
+    }
+    to.push_back(std::move(inverse));
+    current = std::move(restored);
     revision = from.back().revision;
     from.pop_back();
     return true;

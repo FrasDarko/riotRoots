@@ -44,6 +44,14 @@ struct LevelDocument {
     std::vector<architecture::Region> regions; ///< Authored intent. Architectural output is always derived.
     std::map<organic::Id, std::string>
         fieldCorrections; ///< Stable field keys, including unresolved overrides.
+    std::map<organic::Id, architecture::FieldChoice> fieldChoices; ///< Native field exceptions only.
+    /// @return Whether both correction formats are understood for this owner.
+    bool canEditChoice(const organic::Id& field) const {
+        return canCorrectField(field) && !opaqueChoices && !opaqueChoiceIds.contains(field);
+    }
+    /// @brief Insert or remove a vertex while keeping opaque per-vertex metadata on surviving vertices.
+    /// @param index Insert before this index, or remove at this index. Coordinates are metres, +Y down.
+    void editVertex(const organic::Id& owner, size_t index, std::optional<WorldPoint> position);
     /// @return Whether this document explicitly selects the supported spatial and architectural generators.
     bool hasArchitecture() const {
         return versions.space == "3.2" && versions.architecture == "industrija-1.3";
@@ -83,7 +91,10 @@ struct LevelDocument {
     void save(const std::filesystem::path& path) const;
 
 private:
-    bool opaqueCorrectionTable{};
+    bool opaqueCorrectionTable{}, opaqueChoices{};
+    std::set<organic::Id> opaqueChoiceIds;
+    std::map<organic::Id, std::vector<std::optional<size_t>>> vertexSources;
+
     std::set<organic::Id> opaqueFieldIds;
     std::vector<Mount> placedMounts;
     std::vector<SurveyedSolid> solids;

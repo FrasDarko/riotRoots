@@ -378,18 +378,22 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
                 site.barriers.push_back(r);
             }
         }
-        for (const auto& [key, role] : doc.fieldCorrections) {
-            auto field = nlohmann::json::parse(idText(key), nullptr, false);
-            if (!field.is_array() || field.empty() || !field[0].is_string()) {
-                continue;
+        auto collect = [&](const auto& records, auto& destination) {
+            for (const auto& [key, role] : records) {
+                const nlohmann::json field = nlohmann::json::parse(idText(key), nullptr, false);
+                if (!field.is_array() || field.empty() || !field[0].is_string()) {
+                    continue;
+                }
+                auto host = nlohmann::json::parse(field[0].get<std::string>(), nullptr, false);
+                if (host.is_array() && !host.empty() && host[0].is_string() &&
+                    std::any_of(owners.begin(), owners.end(),
+                                [&](const Id& id) { return host[0] == idText(id); })) {
+                    destination.emplace(key, role);
+                }
             }
-            auto host = nlohmann::json::parse(field[0].get<std::string>(), nullptr, false);
-            if (host.is_array() && !host.empty() && host[0].is_string() &&
-                std::any_of(owners.begin(), owners.end(),
-                            [&](const Id& id) { return host[0] == idText(id); })) {
-                site.fields.emplace(key, role);
-            }
-        }
+        };
+        collect(doc.fieldCorrections, site.fields);
+        collect(doc.fieldChoices, site.choices);
         const Id id = *owners.begin();
         auto old = previous.find(id);
         if (old != previous.end() && old->second.input == site) {
@@ -429,6 +433,27 @@ UpdateStats ConstructionIslands::update(const LevelDocument& document) {
     }
     stats.dependencyMs = milliseconds(start) - stats.generationMs;
     auto nextSites = organizeSites(document, next, sites, stats.architecture);
+    // Compare actual output identities after dependency evaluation, including vanished components.
+    for (const auto& [key, entry] : next) {
+        if (!entries.contains(key) || entries.at(key).world != entry.world) {
+            stats.changedStructures.push_back(key);
+        }
+    }
+    for (const auto& [key, prior] : entries) {
+        if (!next.contains(key)) {
+            stats.changedStructures.push_back(key);
+        }
+    }
+    for (const auto& [key, site] : nextSites) {
+        if (!sites.contains(key) || sites.at(key).plan != site.plan) {
+            stats.changedSites.push_back(key);
+        }
+    }
+    for (const auto& [key, prior] : sites) {
+        if (!nextSites.contains(key)) {
+            stats.changedSites.push_back(key);
+        }
+    }
     // Occupancy is a union across sites. One long route may pass through several independent volumes.
     std::set<Id> occupied;
     std::multimap<Id, const architecture::Entrance*> laps;

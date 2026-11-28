@@ -127,11 +127,36 @@ organic::Id LevelDocument::allocateId(std::string_view prefix) {
         }
     }
 }
+void LevelDocument::editVertex(const Id& owner, size_t index, std::optional<WorldPoint> position) {
+    auto path = std::find_if(authored.paths.begin(), authored.paths.end(),
+                             [&](const auto& p) { return p.id == owner; });
+    ensure(path != authored.paths.end() && index <= path->points.size(), "Unknown surface vertex");
+    ensure(position || (index < path->points.size() && path->points.size() > 2),
+           "A surface needs two vertices");
+    auto& links = vertexSources[owner];
+    if (links.empty()) {
+        for (size_t i = 0; i < path->points.size(); ++i) {
+            links.emplace_back(i);
+        }
+    }
+    if (position) {
+        path->points.insert(path->points.begin() + index, *position);
+        links.insert(links.begin() + index, std::nullopt);
+    } else {
+        path->points.erase(path->points.begin() + index);
+        links.erase(links.begin() + index);
+    }
+}
 void LevelDocument::validate() const {
     // The core owns the metric and identity checks. Its budget applies to each connected island.
     organic::validateGeometry(authored, false);
     for (const auto& entry : fieldCorrections) {
         ensure(canCorrectField(entry.first), "The original field correction uses an unsupported format");
+    }
+    for (const auto& [id, choice] : fieldChoices) {
+        ensure(hasArchitecture() && !opaqueChoices && !opaqueChoiceIds.contains(id) &&
+                   !(choice.suppressOpening && !choice.lockedRole.empty()),
+               "Unsupported or conflicting field choice");
     }
     std::set<Id> ids;
     for (const auto& p : authored.paths) {
@@ -307,6 +332,34 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                                         item.value("constraints", std::vector<std::string>{})};
             doc.regions.push_back(std::move(region));
         }
+        if (raw.contains("nativeFieldChoicesV1")) {
+            const auto& table = raw.at("nativeFieldChoicesV1");
+            doc.opaqueChoices = !table.is_object();
+            if (table.is_object()) {
+                for (const auto& [key, record] : table.items()) {
+                    // Treat a future record atomically. Editing recognised members could contradict
+                    // constraints encoded by an unknown sibling, so preserve the original bytes' values.
+                    architecture::FieldChoice choice;
+                    bool understood = record.is_object();
+                    for (const auto& [name, value] : record.items()) {
+                        if (name == "lock" && value.is_string()) {
+                            choice.lockedRole = value.get<std::string>();
+                        } else if (name == "suppressOpening" && value.is_boolean()) {
+                            choice.suppressOpening = value.get<bool>();
+                        } else if (name == "variation" && value.is_number_unsigned() && value <= UINT32_MAX) {
+                            choice.variation = value.get<std::uint32_t>();
+                        } else {
+                            understood = false;
+                        }
+                    }
+                    if (understood && !(choice.suppressOpening && !choice.lockedRole.empty())) {
+                        doc.fieldChoices.emplace(utf16(key), std::move(choice));
+                    } else {
+                        doc.opaqueChoiceIds.insert(utf16(key));
+                    }
+                }
+            }
+        }
         if (raw.contains("organicFields") && raw.at("organicFields").is_object()) {
             for (const auto& [field, role] : raw.at("organicFields").items()) {
                 if (role.is_string()) {
@@ -332,7 +385,10 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         static const std::set<std::string> interpreted{"version",        "units",          "generation",
                                                        "paths",          "supportAnchors", "externalModules",
                                                        "foundationBeds", "environment",    "nextObjectId"};
-        if (!interpreted.contains(it.key()) && !(doc.hasArchitecture() && it.key() == "organicFields")) {
+        if (!interpreted.contains(it.key()) &&
+            !(doc.hasArchitecture() &&
+              (it.key() == "organicFields" ||
+               (it.key() == "nativeFieldChoicesV1" && !doc.opaqueChoices && doc.opaqueChoiceIds.empty())))) {
             doc.preservedFields.push_back(it.key());
         }
     }
@@ -378,9 +434,13 @@ std::string LevelDocument::serialize() const {
             if (!item.contains("name")) {
                 item["name"] = idText(path.id);
             }
-            auto vertices = item.value("points", Json::array());
-            vertices.get_ref<Json::array_t&>().resize(path.points.size());
+            const auto original = item.value("points", Json::array());
+            auto vertices = Json::array();
+            const auto links = vertexSources.find(path.id);
             for (size_t i = 0; i < path.points.size(); ++i) {
+                auto previous = links == vertexSources.end() ? std::optional<size_t>(i) : links->second.at(i);
+                vertices.push_back(previous && *previous < original.size() ? original[*previous]
+                                                                           : Json::object());
                 vertices[i]["x"] = path.points[i].x;
                 vertices[i]["y"] = path.points[i].y;
             }
@@ -485,6 +545,32 @@ std::string LevelDocument::serialize() const {
                     item["constraints"] = r.constraints;
                 }
             });
+    }
+    if (hasArchitecture() && !opaqueChoices &&
+        (!fieldChoices.empty() || raw.contains("nativeFieldChoicesV1"))) {
+        auto previous = raw.value("nativeFieldChoicesV1", Json::object());
+        auto table = Json::object();
+        for (const auto& id : opaqueChoiceIds) {
+            table[idText(id)] = previous.at(idText(id));
+        }
+        for (const auto& [id, choice] : fieldChoices) {
+            auto record = Json::object();
+            if (!choice.lockedRole.empty()) {
+                record["lock"] = choice.lockedRole;
+            }
+            if (choice.suppressOpening) {
+                record["suppressOpening"] = true;
+            }
+            if (choice.variation) {
+                record["variation"] = *choice.variation;
+            }
+            table[idText(id)] = std::move(record);
+        }
+        if (table.empty()) {
+            raw.erase("nativeFieldChoicesV1");
+        } else {
+            raw["nativeFieldChoicesV1"] = std::move(table);
+        }
     }
     if (hasArchitecture() && (!fieldCorrections.empty() || raw.contains("organicFields"))) {
         if (raw.contains("organicFields") && !raw.at("organicFields").is_object()) {

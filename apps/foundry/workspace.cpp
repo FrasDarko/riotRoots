@@ -1,4 +1,5 @@
 #include "levelEditor.hpp"
+#include "workspaceControls.hpp"
 #include <algorithm>
 #include <cmath>
 #include <imgui.h>
@@ -7,20 +8,6 @@
 namespace foundry {
 namespace {
 constexpr ImVec4 brass{.94f, .73f, .40f, 1}, muted{.62f, .70f, .69f, 1};
-constexpr const char* viewHints[] = {"Paint with the registered textures and directional preview light.",
-                                     "Inspect the exact filled structure and its openings.",
-                                     "Identify the material covering each visible pixel.",
-                                     "Inspect pigmentation without directional lighting.",
-                                     "Inspect material registration using 0.1 metre cells.",
-                                     "Inspect the surface normal in world coordinates.",
-                                     "Inspect registered material height.",
-                                     "Inspect the roughness driving specular highlights.",
-                                     "Inspect the exposed brass material mask."};
-constexpr const char* lightNames[] = {"Upper left", "Upper right", "Grazing left"};
-constexpr const char* lightHints[] = {
-    "Light the Lit view from above and to the left. L cycles lights.",
-    "Light the Lit view from above and to the right. L cycles lights.",
-    "Light relief and profile steps at a shallow angle in the Lit view. L cycles lights."};
 struct ToolInfo {
     const char* name;
     const char* key;
@@ -29,9 +16,11 @@ struct ToolInfo {
 constexpr ToolInfo tools[] = {
     {"Select", "V",
      "Select a deck, mount, reservation edge or functional space. Drag a deck vertex or room edge to "
-     "reshape it. Shift+click cycles spaces under the pointer, including rear rooms. V"},
+     "reshape it. Ctrl+click groups authored owners for a single drag. Shift+click cycles spaces under the "
+     "pointer, including rear rooms. V"},
     {"Surface", "P",
-     "Click two or more vertices from left to right for a flat or sloped gameplay surface. Enter commits. "
+     "Click two or more vertices in either horizontal direction for a flat or sloped gameplay surface. Enter "
+     "commits. "
      "Escape cancels. P"},
     {"Mount", "A",
      "Click a physical bearing below a deck. Only reachable mounts can support construction. A"},
@@ -39,6 +28,15 @@ constexpr ToolInfo tools[] = {
     {"Region", "B",
      "Drag opposite corners to define a functional room in metres. Select its interior to move it or drag "
      "its edges and corners to resize. B"}};
+} // namespace
+// Verification can request visible item rectangles using F12 while pointer input remains ordinary SDL
+// input. This reads no authored data and performs no editor command.
+void traceItem(const char* label) {
+    if (ImGui::IsKeyDown(ImGuiKey_F12) && ImGui::IsItemVisible()) {
+        const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        SDL_Log("control %.0f %.0f %s", (a.x + b.x) * .5f, (a.y + b.y) * .5f, label);
+    }
+}
 void tip(const char* text) {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_NoNavOverride) ||
         (ImGui::GetIO().NavVisible && ImGui::IsItemFocused())) {
@@ -49,9 +47,10 @@ void tip(const char* text) {
         ImGui::EndTooltip();
     }
 }
-bool button(const char* label, const char* hint, bool enabled = true, const char* disabled = nullptr) {
+bool button(const char* label, const char* hint, bool enabled, const char* disabled) {
     ImGui::BeginDisabled(!enabled);
     bool clicked = ImGui::Button(label);
+    traceItem(label);
     ImGui::EndDisabled();
     tip(!enabled && disabled ? disabled : hint);
     return clicked;
@@ -66,12 +65,12 @@ void value(const char* label, const std::string& content) {
     ImGui::SameLine();
     ImGui::TextWrapped("%s", content.c_str());
 }
-bool option(const char* label, const char* hint, bool selected = false) {
+bool option(const char* label, const char* hint, bool selected) {
     bool picked = ImGui::Selectable(label, selected);
+    traceItem(label);
     tip(hint);
     return picked;
 }
-} // namespace
 void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, float scale, bool hovered) {
     const auto& io = ImGui::GetIO();
     if (hovered && io.MouseWheel != 0) {
@@ -96,15 +95,41 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
         switch (tool) {
         case Tool::Select:
             cancelGesture();
-            selectAt(point, 9 * scale / camera.pixelsPerMeter(canvasView), io.KeyShift);
+            {
+                const auto previous = fieldSelection.empty() ? selected : riot::organic::Id{};
+                selectAt(point, 9 * scale / camera.pixelsPerMeter(canvasView), io.KeyShift,
+                         why && !io.KeyCtrl && group.empty());
+                selectedVertex = vertex;
+                if (io.KeyCtrl && !selected.empty() && fieldSelection.empty()) {
+                    if (group.empty() && !previous.empty() && previous != selected) {
+                        group.insert(previous);
+                    }
+                    if (!group.erase(selected)) {
+                        group.insert(selected);
+                    } else {
+                        selected = group.empty() ? riot::organic::Id{} : *group.begin();
+                    }
+                    dragging = false;
+                } else if (!group.contains(selected) || !fieldSelection.empty()) {
+                    group.clear();
+                }
+                if (group.size() > 1) {
+                    resizeEdges = 0;
+                    vertex.reset();
+                    selectedVertex.reset();
+                }
+            }
             break;
         case Tool::Surface:
-            if (draft.empty() || point.x - draft.back().x >= riot::minimumPointSpacingM) {
+            if (draft.empty() ||
+                ((draft.size() == 1 || ((point.x > draft.back().x) == (draft[1].x > draft[0].x))) &&
+                 std::abs(point.x - draft.back().x) >= riot::minimumPointSpacingM)) {
                 draft.push_back(point);
                 dirtyCanvas = true;
                 message = "Enter finishes the surface.";
             } else {
-                message = "Place the next vertex farther right.";
+                message = "The tread needs 0.025 m of horizontal advance in the chosen direction. Its height "
+                          "is unrestricted by this tool.";
             }
             break;
         case Tool::Anchor:
@@ -129,7 +154,9 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
         if (hovered) {
             editStart = SDL_GetTicksNS();
             if (tool == Tool::Select && std::hypot(pointer.x - origin.x, pointer.y - origin.y) > 1e-8) {
-                if (kind == Kind::Surface) {
+                if (group.size() > 1) {
+                    session.translateMany(group, {pointer.x - origin.x, pointer.y - origin.y});
+                } else if (kind == Kind::Surface) {
                     session.reshape(selected, preview());
                 } else if (kind == Kind::Region) {
                     for (auto region : session.document().regions) {
@@ -206,447 +233,6 @@ void LevelEditor::shortcuts(riot::Camera& camera, bool hovered) {
             camera.pan(canvasView.toPixels(40 * dx, 40 * dy), canvasView);
         }
     }
-}
-void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
-    auto next = region;
-    std::optional<std::pair<riot::organic::Id, std::string>> correction;
-    section("FUNCTIONAL SPACE");
-    value("ID", riot::idText(region.id));
-    const auto b = region.bounds;
-    ImGui::Text("Size   %.2f x %.2f m", b.right - b.left, b.bottom - b.top);
-    struct Choice {
-        const char* key;
-        const char* label;
-        const char* hint;
-    };
-    auto choices = [&](const char* label, std::string& current, const char* hint,
-                       std::initializer_list<Choice> list) {
-        const auto match =
-            std::find_if(list.begin(), list.end(), [&](const auto& c) { return current == c.key; });
-        ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 4.5f);
-        if (ImGui::BeginCombo(label, match == list.end() ? current.c_str() : match->label)) {
-            for (const auto& c : list) {
-                if (option(c.label, c.hint, current == c.key)) {
-                    current = c.key;
-                }
-            }
-            ImGui::EndCombo();
-        } else {
-            tip(hint);
-        }
-    };
-    choices("Purpose", next.purpose, "Choose the function used to organize this metric region.",
-            {{"auto", "Automatic", "Use the default exposed industrial site."},
-             {"inherit", "Inherit", "Use the enclosing room's function, or exterior at the root."},
-             {"exterior", "Exterior", "Preserve an open-to-sky span."},
-             {"passage", "Passage", "Shelter the route while leaving its sides open."},
-             {"service", "Service bay", "Enclose the occupied side and preserve the working frontage."},
-             {"workshop", "Workshop", "Use a supported enclosure, or borrow a parent hall's columns."},
-             {"room", "Room", "Enclose a supported general-purpose workshop."},
-             {"hall", "Hall", "Span multiple gallery levels with a common arched roof."},
-             {"storage", "Storage", "Favor solid walls unless a crossing calls for an entrance."},
-             {"tower", "Tower", "Follow an occupied upper landing and keep lower spans open."},
-             {"wing", "Wing", "Fit an asymmetric crown to the highest occupied landing."},
-             {"atrium", "Atrium", "Keep the central 42 percent of the footprint open to the sky."}});
-    choices("Shelter", next.openness, "Override the functional profile's normal exposure.",
-            {{"auto", "Automatic", "Inherit the enclosing exposure or use the purpose default."},
-             {"open", "Open", "Suppress enclosure and preserve sky above this span."},
-             {"covered", "Covered", "Request a supported roof with open sides."},
-             {"semi-enclosed", "Semi-open", "Close the occupied working side while exposing its frontage."},
-             {"enclosed", "Enclosed", "Request enclosure and allow supported facade fields."}});
-    choices("Plane", next.layer, "Set the planning depth while preserving metric gameplay geometry.",
-            {{"", "Inherit", "Use the enclosing plane, or the gameplay plane at the root."},
-             {"gameplay", "Gameplay", "Organize the near architectural volume behind the playable surfaces."},
-             {"background-architecture", "Rear architecture",
-              "Place architectural planes five metres farther back."},
-             {"background", "Background", "Place architectural planes ten metres farther back."},
-             {"foreground", "Foreground intent",
-              "Retain a foreground mark and report its unsupported enclosure."}});
-    if (ImGui::CollapsingHeader("Space constraints")) {
-        tip("Control fitting and reserved space attached to this region.");
-        ImGui::Checkbox("Fit nearby edges", &next.snap);
-        tip("Fit each edge to a front authored surface within half a metre.");
-        ImGui::Checkbox("Reservation only", &next.reservationOnly);
-        tip("Apply only the checked constraints and suppress a functional room.");
-        for (const Choice c :
-             {Choice{"keep-open", "Keep sky open", "Protect the column of sky above the marked extent."},
-              Choice{"keep-empty", "Keep empty",
-                     "Exclude secondary architectural framing in the marked envelope."},
-              Choice{"route", "Gameplay route",
-                     "Record a clear travel corridor. A rear-plane corridor also cuts rear architecture."},
-              Choice{"mechanism", "Mechanism clearance",
-                     "Preserve the indicated clearance for machinery. Rear clearance excludes facade "
-                     "framing."}}) {
-            bool enabled =
-                std::find(next.constraints.begin(), next.constraints.end(), c.key) != next.constraints.end();
-            if (ImGui::Checkbox(c.label, &enabled)) {
-                if (enabled) {
-                    next.constraints.emplace_back(c.key);
-                } else {
-                    std::erase(next.constraints, std::string(c.key));
-                }
-            }
-            tip(c.hint);
-        }
-    } else {
-        tip("Inspect region fitting, roof exclusions and clearance intent.");
-    }
-    bool remove =
-        button("Remove region", "Delete this functional space. Undo restores its settings and position.");
-    ImGui::SameLine();
-    if (ImGui::Checkbox("Why?", &why)) {
-        dirtyCanvas = true;
-    }
-    tip("Show recorded room, opening, mounting and rejection decisions. Click a field to inspect it. W");
-    if (why) {
-        section("PLANNING DECISIONS");
-        for (const auto& [siteKey, assembly] : session.islands().architectureSites()) {
-            for (const auto& space : assembly.plan->spaces) {
-                if (space.owner != region.id) {
-                    continue;
-                }
-                value("Effective function", space.profile);
-                value("Effective plane", space.layer);
-                if (!space.parent.empty()) {
-                    value("Enclosing space", riot::idText(space.parent));
-                }
-                for (const auto& route : space.routes) {
-                    value("Occupied route", riot::idText(route));
-                }
-            }
-            for (const auto& d : assembly.plan->decisions) {
-                if (d.owner != region.id ||
-                    (!fieldSelection.empty() && !d.field.empty() && d.field != fieldSelection)) {
-                    continue;
-                }
-                ImGui::TextWrapped("%s", riot::architecture::explanation(d.reason));
-                value("Decision", d.reason);
-                if (!d.source.empty()) {
-                    value("Source", riot::idText(d.source));
-                }
-                if (!d.field.empty() && button(("Inspect field##" + riot::idText(d.field)).c_str(),
-                                               "Select this exact generated field and inspect its roots, "
-                                               "sightline and local correction.")) {
-                    fieldSelection = d.field;
-                    dirtyCanvas = true;
-                }
-            }
-            for (const auto& building : assembly.plan->buildings) {
-                if (building.owner == region.id) {
-                    value("Roof", riot::idText(building.id));
-                    for (const auto& contact : building.entrances) {
-                        value("Connecting route", riot::idText(contact.route));
-                        value("Shared physical root", riot::idText(contact.root));
-                        if (!contact.receiver.empty()) {
-                            value("Receiving landing", riot::idText(contact.receiver));
-                        }
-                    }
-                    for (const auto& root : building.roots) {
-                        value("Bearing", riot::idText(root.id));
-                    }
-                }
-                for (const auto& p : building.panels) {
-                    if (p.room != region.id || p.id != fieldSelection) {
-                        continue;
-                    }
-                    section("SELECTED FIELD");
-                    value("Field", riot::idText(p.id));
-                    value("Function", p.role);
-                    value("Opening clearance", p.daylightEligible ? "At least 2.1 m wide and 3.2 m high"
-                                                                  : "Below opening minimum");
-                    value("Route crossing",
-                          p.crossing ? "Entrance threshold found" : "No crossing at the field edges");
-                    value("Attached to", riot::idText(p.mount));
-                    value("Faces", riot::idText(p.target));
-                    for (const auto& root : p.roots) {
-                        value("Root", riot::idText(root));
-                    }
-                }
-            }
-        }
-        if (!fieldSelection.empty()) {
-            auto saved = session.document().fieldCorrections.find(fieldSelection);
-            std::string original = saved == session.document().fieldCorrections.end() ? "" : saved->second,
-                        role = original;
-            const bool editable = session.document().canCorrectField(fieldSelection);
-            if (!editable) {
-                ImGui::TextWrapped("The source uses a different correction format for this field.");
-            }
-            ImGui::BeginDisabled(!editable);
-            choices("Field", role,
-                    "Override the selected field while respecting span and support requirements.",
-                    {{"", "Auto", "Restore scored automatic selection."},
-                     {"glass", "Glass", "Request a transmissive mounted window."},
-                     {"solid", "Solid", "Request a supported wall."},
-                     {"portal", "Portal", "Request a clear access opening."},
-                     {"niche", "Niche", "Request a recessed closed seat."}});
-            ImGui::EndDisabled();
-            if (role != original) {
-                correction.emplace(fieldSelection, role);
-            }
-            if (button("Show all fields",
-                       "Clear the field filter and show decisions for the whole functional region.")) {
-                fieldSelection.clear();
-                dirtyCanvas = true;
-            }
-        }
-    }
-    // Publish after visiting all borrowed panels and room decisions. Rebuilding can invalidate them.
-    try {
-        if (remove) {
-            session.erase(region.id);
-            selected.clear();
-            fieldSelection.clear();
-            kind = Kind::None;
-            editName = "delete-region";
-        } else if (next != region) {
-            editStart = SDL_GetTicksNS();
-            session.updateRegion(std::move(next));
-            editName = "region-properties";
-        } else if (correction) {
-            editStart = SDL_GetTicksNS();
-            session.correctField(correction->first, correction->second);
-            editName = "field-correction";
-        }
-    } catch (const std::exception& error) {
-        message = error.what();
-    }
-}
-void LevelEditor::inspect(riot::Camera& camera) {
-    ImGui::PushFont(ui.title());
-    ImGui::TextUnformatted("Inspector");
-    ImGui::PopFont();
-    ImGui::Spacing();
-    bool remove = false;
-    std::optional<riot::organic::Id> clearCorrection;
-    const auto& doc = session.document();
-    const auto idMatches = [&](const auto& item) { return item.id == selected; };
-    const auto surface = std::find_if(doc.authored.paths.begin(), doc.authored.paths.end(), idMatches);
-    const auto mount = std::find_if(doc.authored.anchors.begin(), doc.authored.anchors.end(), idMatches);
-    const auto space =
-        std::find_if(doc.authored.reservations.begin(), doc.authored.reservations.end(), idMatches);
-    const bool hasSelection = surface != doc.authored.paths.end() || mount != doc.authored.anchors.end() ||
-                              space != doc.authored.reservations.end();
-    if (ImGui::BeginTabBar("Inspector tabs")) {
-        bool selectedTab =
-            ImGui::BeginTabItem("Selection", nullptr, focusSelection ? ImGuiTabItemFlags_SetSelected : 0);
-        tip("Inspect authored dimensions, structural decisions and unresolved elements.");
-        if (selectedTab) {
-            const auto region = std::find_if(doc.regions.begin(), doc.regions.end(), idMatches);
-            if (region == doc.regions.end()) {
-                if (hasSelection) {
-                    section(surface != doc.authored.paths.end()   ? "GAMEPLAY SURFACE"
-                            : mount != doc.authored.anchors.end() ? "STRUCTURAL MOUNT"
-                                                                  : "SPATIAL RESERVATION");
-                    value("ID", riot::idText(selected));
-                    if (surface != doc.authored.paths.end()) {
-                        const auto& a = surface->points.front();
-                        const auto& b = surface->points.back();
-                        ImGui::Text("Horizontal span   %.2f m", b.x - a.x);
-                        ImGui::Text("Start   %.2f, %.2f m", a.x, a.y);
-                        ImGui::Text("End     %.2f, %.2f m", b.x, b.y);
-                        ImGui::Text("Vertices   %zu", surface->points.size());
-                        const auto setting = doc.settings.find(selected);
-                        value("Plane",
-                              setting != doc.settings.end() && setting->second.rear ? "Rear" : "Front");
-                    } else if (mount != doc.authored.anchors.end()) {
-                        ImGui::Text("Position   %.2f, %.2f m", mount->position.x, mount->position.y);
-                    } else {
-                        const auto layer = doc.reservationLayers.find(selected);
-                        value("Layer", layer == doc.reservationLayers.end() ? "gameplay" : layer->second);
-                        const auto b = space->bounds;
-                        ImGui::Text("Origin   %.2f, %.2f m", b.left, b.top);
-                        ImGui::Text("Size   %.2f x %.2f m", b.right - b.left, b.bottom - b.top);
-                    }
-                    if (button("Remove", "Delete this authored element. Undo restores it. Delete")) {
-                        remove = true;
-                    }
-                    if (surface != doc.authored.paths.end()) {
-                        if (ImGui::Checkbox("Why?", &why)) {
-                            dirtyCanvas = true;
-                        }
-                        tip("Show the selected surface's planner decision, physical bearings and support "
-                            "graph. "
-                            "With guides enabled, the graph is drawn on the canvas. W");
-                        if (why) {
-                            bool found = false;
-                            for (const auto& [key, island] : session.islands().assemblies()) {
-                                for (const auto& d : island.world->decisions) {
-                                    if (d.pathId != selected) {
-                                        continue;
-                                    }
-                                    found = true;
-                                    ImGui::TextWrapped("%s", d.rejection.empty()
-                                                                 ? "Built on a verified support chain."
-                                                                 : reasonText(d.rejection));
-                                    if (!d.rejection.empty()) {
-                                        value("Reason", d.rejection);
-                                    }
-                                    ImGui::Text("Deck bearings   %d", d.contacts);
-                                    ImGui::Text("Arches   %d      Branches   %d", d.arches, d.branches);
-                                    for (const auto& id : d.anchors) {
-                                        value("Mount", riot::idText(id));
-                                    }
-                                    value("Assembly", riot::idText(key));
-                                }
-                            }
-                            for (const auto& d : session.islands().openRoutes()) {
-                                if (d.owner == selected) {
-                                    ImGui::TextWrapped("%s", riot::architecture::explanation(d.reason));
-                                }
-                            }
-                            if (!found) {
-                                ImGui::TextWrapped("No planner decision is available for this surface.");
-                            }
-                        }
-                    }
-                } else {
-                    section("DOCUMENT");
-                    ImGui::Text("Surfaces   %zu     Mounts   %zu", doc.authored.paths.size(),
-                                doc.authored.anchors.size());
-                    ImGui::Text("Reservations   %zu", doc.authored.reservations.size());
-                    ImGui::Spacing();
-                    ImGui::TextWrapped("Select a surface, mount, reservation edge or functional space. "
-                                       "Shift+click cycles overlapping spaces.");
-                }
-                section("CONSTRUCTION");
-                size_t rejected = 0, built = 0;
-                bool mountInUse = false;
-                for (const auto& [key, island] : session.islands().assemblies()) {
-                    built += island.world->built.size();
-                    for (const auto& d : island.world->decisions) {
-                        if (mount != doc.authored.anchors.end() && d.rejection.empty() &&
-                            std::find(d.anchors.begin(), d.anchors.end(), selected) != d.anchors.end()) {
-                            value("Supports", riot::idText(d.pathId));
-                            mountInUse = true;
-                        }
-                        if (!d.rejection.empty()) {
-                            ++rejected;
-                            ImGui::PushID(riot::idText(d.pathId).c_str());
-                            if (option(riot::idText(d.pathId).c_str(),
-                                       "Select the unresolved surface and inspect its actual rejection.")) {
-                                cancelGesture();
-                                selected = d.pathId;
-                                kind = Kind::Surface;
-                                why = true;
-                                dirtyCanvas = true;
-                            }
-                            ImGui::TextWrapped("%s", reasonText(d.rejection));
-                            ImGui::PopID();
-                        }
-                    }
-                }
-                if (mount != doc.authored.anchors.end() && !mountInUse) {
-                    ImGui::TextWrapped("No deck currently uses this mount.");
-                }
-                ImGui::Text("%zu built   /   %zu unresolved", built, rejected);
-                ImGui::Text("Seed   %u", doc.authored.seed);
-                ImGui::SameLine();
-                if (button("Change",
-                           "Set the global unsigned 32-bit seed and regenerate affected geometry. S")) {
-                    action(SDLK_S, camera);
-                }
-                if (!doc.fieldCorrections.empty()) {
-                    bool show = ImGui::CollapsingHeader("Saved field corrections");
-                    tip("Inspect persistent local field choices, including corrections whose original field "
-                        "is absent.");
-                    if (show) {
-                        for (const auto& [id, role] : doc.fieldCorrections) {
-                            ImGui::PushID(riot::idText(id).c_str());
-                            value("Field", riot::idText(id));
-                            value("Requested", role);
-                            bool applied = false;
-                            for (const auto& [key, site] : session.islands().architectureSites()) {
-                                for (const auto& h : site.plan->buildings) {
-                                    for (const auto& p : h.panels) {
-                                        applied |= p.id == id && p.role == role;
-                                    }
-                                }
-                            }
-                            if (!applied) {
-                                ImGui::TextWrapped("No eligible field matches this saved correction.");
-                            }
-                            if (button("Restore automatic",
-                                       "Remove this saved local choice. Undo restores it.")) {
-                                clearCorrection = id;
-                            }
-                            ImGui::PopID();
-                        }
-                    }
-                }
-                if (!doc.retainedFields().empty()) {
-                    bool open = ImGui::CollapsingHeader("Preserved fields");
-                    tip("Inspect imported document fields retained for round-trip compatibility.");
-                    if (open) {
-                        for (const auto& field : doc.retainedFields()) {
-                            ImGui::TextWrapped("%s", field.c_str());
-                        }
-                    }
-                }
-            } else {
-                inspectRegion(*region);
-            }
-            ImGui::EndTabItem();
-        }
-        bool display = ImGui::BeginTabItem("Display");
-        tip("Inspect the view's materials, directional light and structural guides.");
-        if (display) {
-            if (!materialAvailable) {
-                ImGui::TextWrapped("Structural silhouette only. Material inspection requires a supported GPU "
-                                   "and the registered material set.");
-            }
-            section("MATERIAL");
-            ImGui::BeginDisabled(!materialAvailable);
-            ImGui::SetNextItemWidth(-1);
-            bool opened = ImGui::BeginCombo("##material", riot::paint::viewName(appearance.view));
-            if (opened) {
-                for (int i = 0; i < int(riot::paint::View::Count); ++i) {
-                    auto v = static_cast<riot::paint::View>(i);
-                    if (option(riot::paint::viewName(v), viewHints[i], appearance.view == v) &&
-                        appearance.view != v) {
-                        appearance.view = v;
-                        dirtyCanvas = true;
-                    }
-                }
-                ImGui::EndCombo();
-            } else {
-                tip(materialAvailable ? "Choose a material inspection channel. M cycles channels."
-                                      : "Material channels require a supported GPU and material version.");
-            }
-            section("PREVIEW LIGHT");
-            for (size_t i = 0; i < std::size(lightNames); ++i) {
-                if (ImGui::RadioButton(lightNames[i], lightIndex == i) && lightIndex != i) {
-                    lightIndex = i;
-                    appearance.light = lightDirections[i];
-                    dirtyCanvas = true;
-                }
-                tip(materialAvailable ? lightHints[i]
-                                      : "Preview lighting requires a supported GPU and material version.");
-            }
-            bool relief = appearance.relief != 0;
-            if (ImGui::Checkbox("Normal and height relief", &relief)) {
-                action(SDLK_H, camera);
-            }
-            tip(materialAvailable ? "Apply the registered normal and height maps to the lighting preview. H"
-                                  : "Relief requires a supported GPU and material version.");
-            ImGui::EndDisabled();
-            if (ImGui::Checkbox("Structural guides", &overlays)) {
-                dirtyCanvas = true;
-            }
-            tip("Show authored lines, mounts and protected spaces. Rejections remain visible. G");
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
-    }
-    if (clearCorrection) {
-        editStart = SDL_GetTicksNS();
-        session.correctField(*clearCorrection, "");
-        editName = "field-correction";
-    }
-    if (remove) {
-        action(SDLK_DELETE, camera);
-    }
-    focusSelection = false;
 }
 void LevelEditor::dialogs(riot::Camera& camera) {
     if (showConfirmation) {
@@ -905,6 +491,10 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     // coordinates to this canvas's drawable pixels before applying any metric transform.
     ImGui::InvisibleButton("Metric authoring canvas", {width, height},
                            ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
+    if (ImGui::IsKeyDown(ImGuiKey_F12)) {
+        SDL_Log("canvas %.3f %.3f %.8f %.8f %.8f", pos.x + width * .5f, pos.y + height * .5f, camera.center.x,
+                camera.center.y, camera.pixelsPerMeter(canvasView) * width / next.pixelWidth);
+    }
     bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride);
     auto cursor = canvasView.toPixels(io.MousePos.x - pos.x, io.MousePos.y - pos.y);
     try {

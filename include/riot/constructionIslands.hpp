@@ -7,6 +7,7 @@ namespace riot {
 /// @brief Exclusive monotonic measurements in milliseconds for the latest successful update.
 struct UpdateStats {
     size_t generated{}, reused{};
+    std::vector<organic::Id> changedStructures, changedSites; ///< Rebuilt or removed component keys.
     architecture::Timings architecture; ///< Separate facade generation and reuse counters.
     double dependencyMs{}, generationMs{}, unionMs{};
 };

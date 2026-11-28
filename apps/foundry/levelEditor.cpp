@@ -44,7 +44,7 @@ bool LevelEditor::confirm(std::string requested) {
     message = "Unsaved changes.";
     return false;
 }
-void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces) {
+void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces, bool inspectFields) {
     auto previous = std::move(selected);
     selected.clear();
     fieldSelection.clear();
@@ -134,7 +134,7 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces)
             }
         }
         if (kind == Kind::Region) {
-            if (why && !resizeEdges) {
+            if (inspectFields && !resizeEdges) {
                 // Test the projected field outline in its own plane, nearest partition first.
                 double nearest = std::numeric_limits<double>::infinity();
                 const bool keepOwner = previous == selected;
@@ -309,7 +309,11 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
         return;
     }
     if (key == SDLK_RETURN && tool == Tool::Surface) {
-        selected = session.addSurface(draft);
+        auto points = draft;
+        if (points.size() >= 2 && points.front().x > points.back().x) {
+            std::reverse(points.begin(), points.end());
+        }
+        selected = session.addSurface(std::move(points));
         kind = Kind::Surface;
         editName = "draw";
         cancelGesture();
@@ -329,6 +333,15 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
     if (key != SDLK_N && key != SDLK_O) {
         confirmation.clear();
     }
+    if (key == SDLK_DELETE && group.size() > 1) {
+        message = "Select a single authored owner to delete.";
+        return;
+    }
+    if (key == SDLK_N || key == SDLK_O || key == SDLK_Z || key == SDLK_Y || key == SDLK_DELETE ||
+        key == SDLK_P || key == SDLK_A || key == SDLK_B || key == SDLK_R) {
+        group.clear();
+        selectedVertex.reset();
+    }
     switch (key) {
     case SDLK_V:
         tool = Tool::Select;
@@ -336,7 +349,7 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
         break;
     case SDLK_P:
         tool = Tool::Surface;
-        message = "Place vertices from left to right. Enter finishes the surface.";
+        message = "Draw in either horizontal direction. Enter finishes the surface.";
         break;
     case SDLK_A:
         tool = Tool::Anchor;
@@ -368,6 +381,10 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
         fit(camera, canvasView);
         break;
     case SDLK_DELETE:
+        if (!fieldSelection.empty() && why) {
+            message = "Select the owning region to delete it. Field corrections have Reset to Auto.";
+            break;
+        }
         if (selected.empty()) {
             message = "Select an element to remove.";
             break;
@@ -477,9 +494,10 @@ void LevelEditor::presented(double frameMs, bool trace) {
                 renderStats.reused, renderStats.visible, renderStats.draws, renderStats.mapUploads);
     }
     if (trace) {
-        SDL_Log("workspace scene_repaint=%d scene_ms=%.4f ui_ms=%.4f revision=%llu prompt=%d tool=%d",
+        SDL_Log("workspace scene_repaint=%d scene_ms=%.4f ui_ms=%.4f revision=%llu prompt=%d tool=%d "
+                "material_draws=%zu",
                 repainted, sceneMs, uiMs, static_cast<unsigned long long>(session.currentRevision()),
-                int(prompt), int(tool));
+                int(prompt), int(tool), repainted ? renderStats.draws : size_t{});
     }
     editName = nullptr;
 }
@@ -540,7 +558,30 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             }
             sceneRevision = session.currentRevision();
         }
-        renderStats = painter->draw(scene, camera, view, appearance);
+        const bool reuse = paintedRevision == sceneRevision && paintedAppearance == appearance &&
+                           lastCamera.center == camera.center && lastCamera.zoom == camera.zoom &&
+                           paintedWidth == view.pixelWidth && paintedHeight == view.pixelHeight &&
+                           !painter->hasReadyMaps();
+        if (reuse) {
+            // Overlay selection, handles and drag previews only need the previously shaded scene.
+            if (renderStats.visible) {
+                painter->compositeCached();
+            }
+            // Counters describe this overlay frame; do not attribute previous uploads or waits to it.
+            const auto previous = renderStats;
+            renderStats = {};
+            renderStats.visible = previous.visible;
+            renderStats.pending = previous.pending;
+            renderStats.meshBytes = previous.meshBytes;
+            renderStats.textureBytes = previous.textureBytes;
+            renderStats.targetBytes = previous.targetBytes;
+            renderStats.indexBytes = previous.indexBytes;
+        } else {
+            renderStats = painter->draw(scene, camera, view, appearance);
+            paintedAppearance = appearance;
+            paintedWidth = view.pixelWidth;
+            paintedHeight = view.pixelHeight;
+        }
     } else if (painter) {
         // Unsupported retained asset versions are still editable without presenting another set as theirs.
         scene.clear();
@@ -582,7 +623,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     if (overlays) {
         color(renderer, {232, 191, 102, 255});
         for (const auto& a : doc.authored.anchors) {
-            const bool current = a.id == selected;
+            const bool current = a.id == selected || group.contains(a.id);
             color(renderer, current ? SDL_Color{255, 226, 159, 255} : SDL_Color{232, 191, 102, 255});
             auto position = a.position;
             if (current && dragging) {
@@ -599,7 +640,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         }
         color(renderer, {194, 138, 219, 255});
         for (const auto& r : doc.authored.reservations) {
-            const bool current = r.id == selected;
+            const bool current = r.id == selected || group.contains(r.id);
             const auto dx = current && dragging ? pointer.x - origin.x : 0,
                        dy = current && dragging ? pointer.y - origin.y : 0;
             color(renderer, current ? SDL_Color{255, 226, 159, 255} : SDL_Color{194, 138, 219, 255});
@@ -608,7 +649,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     }
     if (overlays) {
         for (const auto& r : doc.regions) {
-            const bool current = selected == r.id;
+            const bool current = selected == r.id || group.contains(r.id);
             auto b = current && dragging && tool == Tool::Select ? regionPreview(r.bounds) : r.bounds;
             color(renderer, current ? SDL_Color{255, 213, 128, 255} : SDL_Color{108, 173, 189, 255});
             rect({b.left, b.top}, {b.right, b.bottom});
@@ -657,10 +698,17 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         rect(origin, pointer);
     }
     for (const auto& path : doc.authored.paths) {
-        if (path.id == selected) {
+        if (path.id == selected || group.contains(path.id)) {
             color(renderer, {255, 221, 150, 255});
-            pathLine(path.points);
-            for (auto q : path.points) {
+            auto points = path.points;
+            if (group.size() > 1 && dragging) {
+                for (auto& point : points) {
+                    point.x += pointer.x - origin.x;
+                    point.y += pointer.y - origin.y;
+                }
+            }
+            pathLine(points);
+            for (auto q : points) {
                 mark(q);
             }
         }

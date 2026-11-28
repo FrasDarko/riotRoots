@@ -18,12 +18,23 @@ struct Region {
     std::vector<std::string> constraints;
     bool operator==(const Region&) const = default;
 };
+/// @brief Optional edits to one stable facade field. A lock fixes the role, not its metric outline.
+/// @details Suppression closes an optional aperture. The planner still checks crossings, room function
+/// and measured clearance. Variation selects the opening profile without changing roof or level seeds.
+struct FieldChoice {
+    std::string lockedRole;
+    bool suppressOpening{};
+    std::optional<std::uint32_t> variation;
+    bool operator==(const FieldChoice&) const = default;
+};
 /// @brief A recorded planning decision. Source identifies the peer, bearing or reservation when applicable.
 struct Decision {
     Id owner;
     std::string reason;
     Bounds bounds{};
     Id source{}, field{};
+    std::vector<std::string> alternatives{}; ///< Constraint-eligible roles at the time of scoring.
+    bool optionalOpening{};                  ///< Whether this bay can safely omit an aperture.
 };
 /// @brief One supported facade field. The upper outline runs left to right, the lower outline returns.
 struct Panel {
@@ -99,6 +110,7 @@ struct Site {
     std::vector<Mount> mounts;
     std::vector<organic::Reservation> barriers;
     std::map<Id, std::string> fields;
+    std::map<Id, FieldChoice> choices{};
     bool operator==(const Site&) const = default;
 };
 /// @brief Exclusive stage times in milliseconds, using a technical monotonic clock.

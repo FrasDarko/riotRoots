@@ -74,7 +74,17 @@ void selectField(Building& building, const Volume& volume, const Room& room, con
     roomSection.pop_back();
     roomSection += building.id.substr(compositeId({building.owner}).size() - 1);
     panel.id = compositeId({roomSection, left.root, right.root});
-    auto override = site.fields.find(panel.id);
+    const auto correction = site.fields.find(panel.id);
+    const auto local = site.choices.find(panel.id);
+    const FieldChoice automatic{};
+    const auto& choice = local == site.choices.end() ? automatic : local->second;
+    std::string requested = correction == site.fields.end() ? "" : correction->second;
+    if (!choice.lockedRole.empty()) {
+        requested = choice.lockedRole;
+    }
+    if (choice.suppressOpening) {
+        requested = "solid";
+    }
     const auto entrances = partition ? room.mark.bounds : volume.bounds;
     const Route* crossing = nullptr;
     for (const auto* route : room.routes) {
@@ -96,26 +106,43 @@ void selectField(Building& building, const Volume& volume, const Room& room, con
     panel.daylightEligible = light;
     panel.crossing = crossing != nullptr;
     int best = -1;
-    auto offer = [&](std::string_view role, std::string_view reason, bool eligible, int score) {
-        if (eligible && score > best && (override == site.fields.end() || override->second == role)) {
+    Decision evidence{room.mark.id, {}, bounds, mount, panel.id};
+    evidence.optionalOpening = !covered && light && !crossing;
+    const bool forced = !requested.empty();
+    auto offer = [&](std::string_view role, std::string_view reason, bool eligible, bool automaticRole,
+                     int score) {
+        if (!eligible) {
+            return;
+        }
+        evidence.alternatives.emplace_back(role);
+        if ((forced ? requested == role : automaticRole) && score > best) {
             panel.role = role;
             panel.reason = reason;
             best = score;
         }
     };
-    bool forced = override != site.fields.end();
-    // Constraints reject unsuitable candidates before scoring. A local correction cannot create an
-    // opening in a field too short for the sill and head, or close the sides of a covered passage.
-    offer("open", "covered-sides", covered, 10);
-    offer("solid", partition ? "interior-divider" : "weather-wall", !covered,
+    // Preserve the automatic score ordering. A crossing with a usable threshold must remain open;
+    // an explicit correction can never wall it off. Covered sides carry no wall or glass.
+    const bool mandatoryPortal = light && crossing && !covered;
+    offer("open", "covered-sides", covered, true, 10);
+    offer("solid", partition ? "interior-divider" : "weather-wall", !covered && !mandatoryPortal, true,
           room.profile == "storage" ? 9 : 3);
-    offer("glass", partition ? "borrowed-light" : "daylight", !covered && light,
+    offer("glass", partition ? "borrowed-light" : "daylight", !covered && light && !mandatoryPortal, true,
           room.profile == "storage" ? 2 : 8);
-    offer("portal", partition ? "interior-access" : "route-access",
-          !covered && light && (crossing || (forced && override->second == "portal")), 10);
-    offer("niche", "author-field", !covered && light && forced && override->second == "niche", 10);
+    offer("portal", partition ? "interior-access" : "route-access", !covered && light, crossing, 10);
+    offer("niche", "author-field", !covered && light && !mandatoryPortal, false, 10);
+    if (choice.suppressOpening && !evidence.optionalOpening) {
+        best = -1;
+    }
+    if (choice.variation && (panel.role == "solid" || panel.role == "open") && best >= 0) {
+        decisions.push_back({room.mark.id, "variation-inactive", bounds, mount, panel.id});
+    }
     if (best < 0 || panel.role == "open") {
-        decisions.push_back({room.mark.id, best < 0 ? "no-infill" : "covered-sides", bounds, {}, panel.id});
+        evidence.reason = best >= 0         ? "covered-sides"
+                          : covered         ? "protected-open-side"
+                          : mandatoryPortal ? "protected-crossing"
+                                            : "no-infill";
+        decisions.push_back(std::move(evidence));
         return;
     }
     panel.room = room.mark.id;
@@ -124,7 +151,9 @@ void selectField(Building& building, const Volume& volume, const Room& room, con
     panel.target = panel.role == "niche" ? room.mark.id : target;
     panel.depth = partition ? building.frameDepth + .65 : building.wallDepth;
     if (forced) {
-        panel.reason = "author-field";
+        panel.reason = choice.suppressOpening       ? "suppressed-opening"
+                       : !choice.lockedRole.empty() ? "locked-role"
+                                                    : "author-field";
     }
     if (panel.role != "solid") {
         const bool portal = panel.role == "portal";
@@ -141,9 +170,10 @@ void selectField(Building& building, const Volume& volume, const Room& room, con
                                                 : top + height * (room.profile == "hall" ? .79 : .73);
         double head = portal ? std::max(top + .28, sill - 2.55) : top + std::min(1.05, height * .15);
         opening(panel, center - width / 2, center + width / 2, head, sill, room.profile,
-                variation(site.seed, building.owner, panel.id));
+                variation(choice.variation.value_or(site.seed), building.owner, panel.id));
     }
-    decisions.push_back({room.mark.id, panel.reason, bounds, mount, panel.id});
+    evidence.reason = panel.reason;
+    decisions.push_back(std::move(evidence));
     building.panels.push_back(std::move(panel));
 }
 } // namespace
@@ -329,6 +359,12 @@ const char* explanation(std::string_view reason) {
         {"span", "The available span cannot accommodate the approved structural section."},
         {"no-infill", "No eligible treatment satisfies the field dimensions and requested correction."},
         {"organic-budget", "The request exceeds the supported local structural generation budget."},
+        {"protected-open-side", "Covered passage sides must stay open."},
+        {"protected-crossing", "The crossing route requires an open portal at this threshold."},
+        {"suppressed-opening", "The optional opening is suppressed. Its supported wall remains."},
+        {"locked-role",
+         "The saved role still satisfies the field constraints. Its outline follows its bearings."},
+        {"variation-inactive", "The current treatment has no aperture to vary. Its local seed is retained."},
         {"unresolved", "The saved field correction has no eligible matching field."},
         {"small-region", "The authored region is smaller than the two-metre architectural minimum."},
         {"foreground-intent", "Foreground intent is preserved without adding a foreground enclosure."},
