@@ -18,9 +18,11 @@ cmake --build --preset linux --target check-format
 
 Choose **Surface**, click two or more vertices from left to right and choose **Finish** or press Enter. Vary their height for a slope. Select **Mount** to place a physical bearing beneath the deck. Unsupported surfaces display the actual construction failure. Use **Select** to drag a vertex, a surface, a mount or the edge of a reservation. Use **Reserve** to drag a protected rectangle. The Selection inspector shows metric properties, stable identities and the **Why?** decision for a selected gameplay surface. **Remove**, **Undo** and **Redo** operate on authored elements.
 
+Choose **Region** (B) and drag opposite corners. The inspector sets the purpose, shelter, depth plane and reserved space. The default hall requests a supported common roof. Select the interior to move a region or drag its edge or corner to change either dimension. Shift+click cycles spaces under the pointer, including rooms with identical bounds on different depth planes. With **Why?** active, click a generated field or choose **Inspect field** to inspect its attachment and sightline or restore automatic infill. Try `--open docs/n5/bearing-yard.foundry.json`.
+
 The **File** menu offers New, Open, Save and Save As. The title and status bar show the filename, modification state and save feedback. Open and Save As take a path. Opening, creating or closing a document with unsaved changes asks whether to discard them. Use **Change** in the inspector to set the unsigned procedural seed. The **Display** tab controls materials, lighting and guides. Hover a control or focus it with Tab for help. The **Help** button opens tool and navigation instructions.
 
-Keyboard shortcuts include V/P/A/R for the four tools, W for Why?, Ctrl+S to save, Ctrl+O to open, Shift+F2 for Save As, Ctrl+Z and Ctrl+Shift+Z for history, and F1 for help. Use middle-drag or the arrow keys over the canvas to pan, the wheel to zoom about the pointer, and **Fit** or Home to frame authored elements. Escape cancels a draft or dialog.
+Keyboard shortcuts include V/P/A/R/B for Select, Surface, Mount, Reserve and Region, W for Why?, Ctrl+S to save, Ctrl+O to open, Shift+F2 for Save As, Ctrl+Z and Ctrl+Shift+Z for history, and F1 for help. Use middle-drag or the arrow keys over the canvas to pan, the wheel to zoom about the pointer, and **Fit** or Home to frame authored elements. Escape cancels a draft or dialog.
 
 ```sh
 ./build/linux-debug/foundry --open docs/examples/gantry-yard.foundry.json
@@ -72,6 +74,7 @@ Use Node 24 and the adjacent locked reference repository for the last two develo
 ## Development documents
 
 - [Contributor rules](AGENTS.md), [coding standards](docs/CODING-STANDARDS.md) and [retrospective review](docs/CODE-QUALITY-REVIEW.md)
+- [N5 architecture, reference comparisons, editing recording and timings](docs/N5-VERIFICATION.md)
 - [N4 production measurements, screenshots and native editing recording](docs/N4-VERIFICATION.md)
 - [N3C hardware backend comparison, reproducible stress tests and recommendation](docs/N3C-VERIFICATION.md)
 - [N3A editing workflow, verification and recording](docs/N3A-VERIFICATION.md)

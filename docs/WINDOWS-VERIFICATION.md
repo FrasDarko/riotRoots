@@ -33,3 +33,7 @@ On a physical Windows x64 PC, record the GPU, WDDM driver, native DPI, OpenGL co
 ### N4 pending checks
 
 Build the pinned ImGui core, SDL3 input and SDL_Renderer3 backends for x64 and stage Roboto Medium with both licenses. Verify the shared SDL GPU device, SPIR-V on Vulkan, UI text input and NTFS paths, DPI and pointer transforms across two monitors, keyboard help, clipped panels, modal cancellation and closing a dirty document. Compare source and optimized pixels, run the unique-structure Full HD window workload, and measure UI-only composition and idle wakeups. Capture adapter and presentation evidence on physical Windows. Cross-builds and Wine remain subject to explicit user request.
+
+### N5 functional architecture
+
+Pending explicit Windows verification. Build the shared C++20 planner, accepted UTF-16 section and field keys, facade painter and region inspector with the existing x64 preset. Check the 60 semantic/metric reference cases without a JavaScript runtime. Repeat a Unicode room and correction save/overwrite on NTFS. Exercise all four corner/edge resize handles at fractional DPI, Why field picking through depth projection, translucent glass, source-order parity and local GPU buffer reuse. The X11 gesture recorder and getrusage benchmark are Linux verification tools and are excluded from Windows runtime targets.

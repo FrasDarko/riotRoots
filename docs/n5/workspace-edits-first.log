@@ -1,0 +1,17 @@
+edit=draw generated=1 reused=0 document_ms=0.0267 dependency_ms=0.0124 generation_ms=0.0176 union_ms=0.0007 visualization_ms=2.3748 total_ms=2.3415 paint_ready=1
+edit=draw generated=1 reused=0 document_ms=0.0093 dependency_ms=0.0119 generation_ms=0.0168 union_ms=0.0006 visualization_ms=1.0264 total_ms=0.9617 paint_ready=1
+edit=anchor generated=1 reused=0 document_ms=0.0127 dependency_ms=0.0134 generation_ms=0.0370 union_ms=0.0006 visualization_ms=1.0660 total_ms=1.0041 paint_ready=1
+edit=anchor generated=1 reused=0 document_ms=0.0104 dependency_ms=0.0143 generation_ms=0.6248 union_ms=6.1517 visualization_ms=11.6954 total_ms=11.6371 paint_ready=0
+full_edit=anchor total_ms=319.2087
+edit=anchor generated=1 reused=0 document_ms=0.0151 dependency_ms=0.0174 generation_ms=0.7082 union_ms=6.3964 visualization_ms=11.7272 total_ms=11.6628 paint_ready=1
+edit=region generated=0 reused=1 document_ms=0.0083 dependency_ms=0.0138 generation_ms=0.0000 union_ms=0.0000 visualization_ms=13.7860 total_ms=13.5930 paint_ready=0
+full_edit=region total_ms=209.7211
+edit=region generated=0 reused=1 document_ms=0.0106 dependency_ms=0.0189 generation_ms=0.0000 union_ms=0.0000 visualization_ms=1.4543 total_ms=1.2847 paint_ready=1
+edit=reshape generated=0 reused=1 document_ms=0.0048 dependency_ms=0.0169 generation_ms=0.0000 union_ms=0.0000 visualization_ms=18.9437 total_ms=18.5498 paint_ready=1
+edit=reshape generated=0 reused=1 document_ms=0.0081 dependency_ms=0.0187 generation_ms=0.0000 union_ms=0.0000 visualization_ms=25.5664 total_ms=25.2946 paint_ready=1
+edit=undo generated=0 reused=1 document_ms=0.0007 dependency_ms=0.0199 generation_ms=0.0000 union_ms=0.0000 visualization_ms=32.7443 total_ms=32.6699 paint_ready=1
+edit=redo generated=0 reused=1 document_ms=0.0002 dependency_ms=0.0219 generation_ms=0.0000 union_ms=0.0000 visualization_ms=23.7402 total_ms=23.6639 paint_ready=1
+edit=draw generated=1 reused=0 document_ms=0.0095 dependency_ms=0.0210 generation_ms=0.8493 union_ms=10.1263 visualization_ms=16.1759 total_ms=16.1029 paint_ready=1
+edit=anchor generated=1 reused=0 document_ms=0.0120 dependency_ms=0.0372 generation_ms=1.1492 union_ms=19.6549 visualization_ms=30.0054 total_ms=29.9317 paint_ready=1
+edit=anchor generated=1 reused=0 document_ms=0.0099 dependency_ms=0.0244 generation_ms=1.1631 union_ms=14.2270 visualization_ms=22.1001 total_ms=22.0379 paint_ready=1
+edit=region generated=0 reused=1 document_ms=0.0108 dependency_ms=0.0239 generation_ms=0.0000 union_ms=0.0000 visualization_ms=11.7261 total_ms=10.9456 paint_ready=1
