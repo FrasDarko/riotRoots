@@ -21,6 +21,10 @@ enum class Material {
     Wall,
     Reveal,
     Plinth,
+    Sandstone,
+    WeatheredRock,
+    Earth,
+    MineralStone,
     Count
 };
 /// @brief Both/Along tile the source in metres. EndsFixed preserves caps and repeats the centre; None clamps.

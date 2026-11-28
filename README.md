@@ -120,3 +120,13 @@ Use Node 24 and the adjacent locked reference repository for the last two develo
 - [Reference inventory, migration criteria and roadmap](docs/MIGRATION.md)
 - [N0 verification](docs/N0-VERIFICATION.md) and [N1 verification, screenshots and limits](docs/N1-VERIFICATION.md)
 - [Windows x64 verification policy and checklist](docs/WINDOWS-VERIFICATION.md)
+
+### Painterly natural terrain
+
+```sh
+./build/linux-release/foundry --terrain
+./build/linux-release/foundry --terrain --formation bridges --rock weathered --focus 11 1 24
+./build/linux-release/foundry --terrain-file assets/terrain/shelter.json --view painted --light right --focus 0 3 13
+```
+
+Choose **Painted terrain** to compare Golden sandstone, Weathered stone and Mineral beds. Inspect pigment, normal, height, roughness or metric coordinates in **Map**. **Sample local mineral** applies a temporary section override near the view centre. **Clear sample** restores the common palette. **Surface depth** and **Scale proxy** control visual depth and a 1.75 m standing reference. The geometry, diagnostic and collision views remain available. [Combined native gallery](docs/n7d/GALLERY.md) · [Material catalog](docs/GEOLOGY-MATERIALS.md) · [Verification](docs/N7D-VERIFICATION.md)

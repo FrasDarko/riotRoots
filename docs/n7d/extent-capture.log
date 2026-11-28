@@ -1,0 +1,88 @@
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation adaptive --depth none --seed 37 --view clean --focus 29.6 21 155 --capture /home/darko/projects/riotRoots/Native/docs/n7d/images/extent-n7b.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=43.09
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth none --seed 37 --view clean --focus 29.6 21 155 --capture /home/darko/projects/riotRoots/Native/docs/n7d/images/extent-refined.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=72.85
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth minimal --seed 37 --view clean --focus 29.6 21 155 --capture /home/darko/projects/riotRoots/Native/docs/n7d/images/extent-minimal.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=93.43
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth moderate --seed 37 --view clean --focus 29.6 21 155 --capture /home/darko/projects/riotRoots/Native/docs/n7d/images/extent-moderate.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=83.61
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth adaptive --seed 37 --view clean --focus 29.6 21 155 --capture /home/darko/projects/riotRoots/Native/docs/n7d/images/extent-adaptive.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=52.16
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth adaptive --seed 37 --view painted --focus 29.6 21 155 --capture /home/darko/projects/riotRoots/Native/docs/n7d/images/extent-painted.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=45.77
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=3.61
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=2.05
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=4.25
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=4.49
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=1.87
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=4.25
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=2.79
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=2.37
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=2.76
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=2.46
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=2.19
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=3.20
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=3.70
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=5.48
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=1.34
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=1.37
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=1.07
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=0.53
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=0.74
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=0.57
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,21.0000) zoom=0.1075 frame_ms=66.72
+--terrain-file /tmp/riot-bank-nqdgl5fd/bank.json --formation mixed --rock mineral --focus 640 2 1380 --capture /home/darko/projects/riotRoots/Native/docs/n7d/images/long-overview.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=83.20
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=7.44
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=2.16
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=2.04
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=2.70
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=2.11
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=2.65
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=1.81
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=2.41
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=2.37
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=4.06
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=3.03
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=3.59
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=1.83
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=2.30
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=4.18
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=1.42
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=0.64
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=0.38
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=1.00
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=0.33
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.0121 frame_ms=46.13
+--terrain-file /tmp/riot-bank-nqdgl5fd/bank.json --formation mixed --rock mineral --focus 640 2 26 --capture /home/darko/projects/riotRoots/Native/docs/n7d/images/long-detail.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=25.95
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=2.92
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=2.36
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=3.41
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=5.08
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=4.72
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=2.40
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=3.67
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=1.95
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=2.92
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=3.44
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=2.72
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=3.68
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=0.78
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=5.02
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=2.22
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=0.52
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=0.39
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=0.71
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=0.49
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=0.32
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=4.75
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(640.0000,2.0000) zoom=0.6410 frame_ms=135.04

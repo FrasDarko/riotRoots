@@ -46,6 +46,68 @@ def inspect():
         assert ImageChops.difference(after.crop(area), ui.shot(handle).crop(area)).getbbox() is None
 
 
+def painted():
+    args = ("--terrain", "--formation", "compact", "--focus", "3", "0", "12")
+    area = (605, 360, 1100, 625)
+
+    def waitForCanvas(handle, predicate, name):
+        # The SDL event, asynchronous map upload and window presentation each cross a
+        # separate boundary. Wait for the requested pixels on two consecutive captures.
+        deadline = time.monotonic() + 9
+        previous = None
+        while time.monotonic() < deadline:
+            frame = ui.shot(handle)
+            crop = frame.crop(area)
+            if predicate(frame, crop) and previous is not None:
+                if ImageChops.difference(crop, previous).getbbox() is None:
+                    return frame
+            previous = crop
+            time.sleep(.18)
+        frame.save(ui.work / (name + ".png"))
+        raise RuntimeError(f"Timed out waiting for {name}. Last window capture in {ui.work}")
+
+    def paintedPixel(frame):
+        red, green, blue = frame.getpixel((900, 550))
+        return red > green + 12 and green > blue + 10
+
+    with ui.window("painted", arguments=args, ready_marker="center=(") as handle:
+        ui.move(handle, 900, 640)
+        before = waitForCanvas(handle, lambda frame, crop: paintedPixel(frame), "painted-control")
+        before.save(ui.out / "controls.png")
+        control = before.crop(area)
+
+        def changed(frame, crop):
+            return paintedPixel(frame) and bool(ImageChops.difference(control, crop).getbbox())
+
+        def restored(frame, crop):
+            return ImageChops.difference(control, crop).getbbox() is None
+
+        # Apply a section-local palette through the actual controls, then remove it.
+        ui.click(handle, 88, 189)
+        ui.move(handle, 900, 640)
+        waitForCanvas(handle, changed, "mineral").save(ui.out / "local-sample.png")
+        ui.click(handle, 220, 189)
+        ui.move(handle, 900, 640)
+        waitForCanvas(handle, restored, "clear-sample")
+        ui.click(handle, 150, 253)
+        ui.move(handle, 900, 640)
+        waitForCanvas(handle, changed, "right-light")
+        ui.click(handle, 60, 253)
+        ui.move(handle, 900, 640)
+        waitForCanvas(handle, restored, "left-light")
+        ui.key(handle, "F1")
+        time.sleep(.35)
+        ui.shot(handle).save(ui.out / "why.png")
+        ui.key(handle, "F1")
+        ui.key(handle, "2")
+        waitForCanvas(handle, lambda frame, crop: not restored(frame, crop), "bridge")
+        ui.key(handle, "1")
+        waitForCanvas(handle, restored, "compact")
+
+
 if __name__ == "__main__":
     with ui.dedicated_display():
-        inspect()
+        if ui.options.case=="painted":
+            painted()
+        else:
+            inspect()

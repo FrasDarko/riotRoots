@@ -5,7 +5,7 @@
 #include "terrainCanvas.hpp"
 namespace foundry {
 /// Geometry-only views. Collision shows the neutral segments from the authored route document.
-enum class TerrainView { Silhouette, Routes, Diagnostics, Collision };
+enum class TerrainView { Silhouette, Routes, Diagnostics, Collision, Painted };
 /// @brief Command-line initial inspection state. Focus width is in metres, zero fits all routes.
 struct TerrainOptions {
     std::filesystem::path file;
@@ -14,7 +14,8 @@ struct TerrainOptions {
     riot::terrain::Variation variation = riot::terrain::Variation::Refined;
     riot::terrain::Depth depth = riot::terrain::Depth::Adaptive;
     bool proxy = true;
-    TerrainView view = TerrainView::Silhouette;
+    TerrainView view = TerrainView::Painted;
+    riot::paint::Appearance appearance;
     std::uint32_t seed = 37;
     riot::WorldPoint center{};
     double widthM{};
@@ -30,14 +31,31 @@ public:
     /// @brief Process UI and inspector shortcuts. Return true if the event belongs to this inspector.
     bool event(const SDL_Event& event, riot::Camera& camera, const riot::Viewport& view);
     /// @brief Draw cached strips and selected evidence, then composite the native inspector controls.
-    void draw(const Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, float scale,
+    void draw(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, float scale,
               bool capture);
 
-    /// @brief Replay a fixed pan and zoom at the given drawable size, recording CPU and present boundaries.
+    /// @brief Replay a Full HD fixed pan and zoom, recording CPU and present boundaries.
     /// @details Runs only on explicit benchmark requests. CSV output is owned by the caller's selected path.
-    void benchmark(Graphics& graphics, riot::Camera camera, const riot::Viewport& view);
+    void benchmark(Graphics& graphics, riot::Camera camera);
+
+    /// @return Whether one or more geological map triples are being prepared on the device worker.
+    bool loadingMaterials() const {
+        return materialStats.pending;
+    }
 
 private:
+    void rebuildScene();
+    [[nodiscard]] std::optional<riot::terrain::Land::Key> closestSection(const riot::Camera& camera) const;
+    void sampleLocalMaterial(const riot::Camera& camera);
+    std::optional<riot::terrain::Land::Key>
+        mineralSample; ///< Stable section override for this inspection session.
+
+    std::vector<riot::paint::Instance> paintedScene;
+    riot::paint::RenderStats materialStats{};
+    riot::paint::Appearance previousAppearance{};
+    riot::Camera previousCamera{};
+    int previousWidth{}, previousHeight{};
+    bool cached{}, profiling{};
     void panel(riot::Camera& camera, const riot::Viewport& view);
     TerrainOptions options;
     riot::terrain::Document document;

@@ -48,11 +48,15 @@ struct SurfaceDepth {
     bool operator==(const SurfaceDepth&) const = default;
 };
 /// @brief Scale the enclosed metric depth without crossing a protected boundary.
+inline double depthScale(Depth treatment) {
+    return treatment == Depth::None       ? 0.
+           : treatment == Depth::Minimal  ? .23
+           : treatment == Depth::Moderate ? .61
+                                          : 1.;
+}
+/// @brief Apply a visual preset to a copy of one station. Contact remains in world metres.
 inline SurfaceDepth treatedDepth(SurfaceDepth station, Depth treatment) {
-    const double scale = treatment == Depth::None       ? 0.
-                         : treatment == Depth::Minimal  ? .23
-                         : treatment == Depth::Moderate ? .61
-                                                        : 1.;
+    const double scale = depthScale(treatment);
     station.rearM *= scale;
     station.frontM *= scale;
     return station;

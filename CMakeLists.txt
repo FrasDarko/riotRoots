@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
-project(riot_roots VERSION 0.10.0 LANGUAGES CXX)
+project(riot_roots VERSION 0.12.0 LANGUAGES CXX)
+set(RIOT_PHASE "N7D")
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 function(riot_warnings target)
@@ -21,7 +22,8 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 target_compile_features(riot_core PUBLIC cxx_std_20)
 target_include_directories(riot_core PUBLIC include)
-target_compile_definitions(riot_core PRIVATE RIOT_VERSION="${PROJECT_VERSION}")
+set_property(SOURCE src/buildInfo.cpp PROPERTY COMPILE_DEFINITIONS
+    RIOT_VERSION="${PROJECT_VERSION}" RIOT_PHASE="${RIOT_PHASE}")
 riot_warnings(riot_core)
 
 find_package(SDL3 3.4.2 EXACT CONFIG REQUIRED)
@@ -34,7 +36,7 @@ add_custom_command(OUTPUT "${asset_dir}/sprite.spv" "${asset_dir}/foot-plate.png
     DEPENDS shaders/sprite.frag assets/foot-plate.png VERBATIM)
 add_custom_target(foundry_assets DEPENDS "${asset_dir}/sprite.spv" "${asset_dir}/foot-plate.png")
 
-file(GLOB material_files CONFIGURE_DEPENDS assets/materials/*)
+file(GLOB material_files CONFIGURE_DEPENDS assets/materials/* assets/materials/geology/*)
 foreach(shader casting.vert casting.frag parity.frag)
     add_custom_command(OUTPUT "${asset_dir}/${shader}.spv"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${asset_dir}"
@@ -45,8 +47,16 @@ endforeach()
 add_custom_command(OUTPUT "${asset_dir}/materials.stamp"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/materials" "${asset_dir}/materials"
     COMMAND "${CMAKE_COMMAND}" -E touch "${asset_dir}/materials.stamp" DEPENDS ${material_files} VERBATIM)
+# Compile the geological material branch from the same pigment, normal and lighting shader.
+foreach(stage vert frag)
+    add_custom_command(OUTPUT "${asset_dir}/geology.${stage}.spv"
+        COMMAND "${GLSLANG_VALIDATOR}" -V -DTERRAIN_MATERIAL=1
+            "${CMAKE_CURRENT_SOURCE_DIR}/shaders/casting.${stage}" -o "${asset_dir}/geology.${stage}.spv"
+        DEPENDS "shaders/casting.${stage}" VERBATIM)
+    list(APPEND painter_assets "${asset_dir}/geology.${stage}.spv")
+endforeach()
 add_custom_target(painter_assets DEPENDS ${painter_assets} "${asset_dir}/materials.stamp")
-add_library(riot_render STATIC src/render/materials.cpp src/render/facadeMesh.cpp src/render/painterlyMesh.cpp src/render/paintLayout.cpp
+add_library(riot_render STATIC src/render/materials.cpp src/render/geologyMesh.cpp src/render/facadeMesh.cpp src/render/painterlyMesh.cpp src/render/paintLayout.cpp
     src/render/gpuResources.cpp src/render/painterlyRenderer.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(riot_render PUBLIC riot_core SDL3::SDL3 PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
@@ -116,8 +126,8 @@ endif()
 if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR))
     add_test(NAME foundry.version COMMAND foundry --version)
     add_test(NAME riot-roots.startup COMMAND riot-roots)
-    set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${PROJECT_VERSION} [(]N7B[)]")
-    set_tests_properties(riot-roots.startup PROPERTIES PASS_REGULAR_EXPRESSION "^riot-roots ${PROJECT_VERSION} [(]N7B[)]")
+    set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${PROJECT_VERSION} [(]${RIOT_PHASE}[)]")
+    set_tests_properties(riot-roots.startup PROPERTIES PASS_REGULAR_EXPRESSION "^riot-roots ${PROJECT_VERSION} [(]${RIOT_PHASE}[)]")
     add_executable(painter_tests tests/painterTests.cpp)
     target_link_libraries(painter_tests PRIVATE riot_render)
     riot_warnings(painter_tests)
@@ -182,7 +192,7 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
     add_test(NAME terrain.advanced-geology COMMAND terrain_tests --geology
         "${asset_dir}/terrain/land.json" "${asset_dir}/terrain/rift.json" "${asset_dir}/terrain/needles.json")
     add_executable(terrain_probe tests/terrainProbe.cpp apps/foundry/terrainCanvas.cpp)
-    target_link_libraries(terrain_probe PRIVATE riot_core SDL3::SDL3)
+    target_link_libraries(terrain_probe PRIVATE riot_core SDL3::SDL3 nlohmann_json::nlohmann_json)
     riot_warnings(terrain_probe)
     add_executable(metric_tests tests/metricTests.cpp)
     target_link_libraries(metric_tests PRIVATE riot_core)

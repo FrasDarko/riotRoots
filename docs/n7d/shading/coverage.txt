@@ -1,0 +1,1 @@
+Full 1200 x 720 native RGBA captures matched pixel for pixel.

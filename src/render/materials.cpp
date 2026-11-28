@@ -12,10 +12,22 @@ Catalog loadCatalog(const std::filesystem::path& file) {
     if (root.at("version") != "slikarski-c-1") {
         throw std::runtime_error("Unsupported material registration");
     }
-    const auto& rows = root.at("materials");
-    constexpr std::array names{"cast-steel",         "brass-lip",   "deck-nose",   "shaft-band",
-                               "foot-plate",         "fork-saddle", "rivet-head",  "window-spring",
-                               "glass-transmission", "hall-wall",   "hall-reveal", "hall-plinth"};
+    auto rows = root.at("materials");
+    // The twelve immutable industrial registrations retain their historical manifest and slot order.
+    // Natural sources use the same loader, validation and device-scoped map cache.
+    std::ifstream naturalFile(file.parent_path() / "geology.json");
+    Json natural;
+    naturalFile >> natural;
+    if (natural.at("version") != "natural-1") {
+        throw std::runtime_error("Unsupported geology registration");
+    }
+    for (const auto& row : natural.at("materials")) {
+        rows.push_back(row);
+    }
+    constexpr std::array names{"cast-steel",         "brass-lip",      "deck-nose",   "shaft-band",
+                               "foot-plate",         "fork-saddle",    "rivet-head",  "window-spring",
+                               "glass-transmission", "hall-wall",      "hall-reveal", "hall-plinth",
+                               "sandstone",          "weathered-rock", "earth",       "mineral-stone"};
     const std::map<std::string, Repeat> repeats{{"both", Repeat::Both},
                                                 {"along", Repeat::Along},
                                                 {"ends-fixed", Repeat::EndsFixed},
@@ -37,6 +49,11 @@ Catalog loadCatalog(const std::filesystem::path& file) {
         d.pixels = row.at("masterPx").get<std::array<int, 2>>();
         d.maps = row.at("maps").get<decltype(d.maps)>();
         d.repeat = repeats.at(row.at("repeat").get<std::string>());
+        if (i >= size_t(Material::Sandstone) &&
+            (d.repeat != Repeat::Both || d.sizeM != catalog[size_t(Material::Sandstone)].sizeM ||
+             !d.maps.contains("height") || !d.maps.contains("normal") || !d.maps.contains("roughness"))) {
+            throw std::runtime_error("Incompatible registered geological maps: " + d.id);
+        }
         for (const auto& bolt : row.at("boltsUV")) {
             d.bolts.push_back(point(bolt));
         }

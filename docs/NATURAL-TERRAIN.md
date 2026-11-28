@@ -30,8 +30,8 @@ Generation takes a 32-bit seed, an interpretation and metric geometry. Through o
 | Phase | Remaining work |
 | --- | --- |
 | N7B | Evaluate the delivered A–D studies, deep abutments, connected undercuts, internal arch and shared trunk contacts. [Native gallery](n7b/GALLERY.md) · [Measurements and limits](N7B-VERIFICATION.md) |
-| N7C | Develop walking-surface depth, the edge in front of the feet and independent rear and foreground layers. |
-| N7D | Develop painterly rock and soil registration, continuity and lighting response. |
+| N7C | Compare the delivered metric envelopes, grounded abutments and front and rear depth treatments. [Geometry gallery](n7c/GALLERY.md) |
+| N7D | Review Golden, Weathered and Mineral at matched gameplay scales. [Combined gallery](n7d/GALLERY.md) · [Technical verification](N7D-VERIFICATION.md) |
 | N7E | Integrate natural authoring, local choices and persistence throughout Foundry. |
 | N7F | Verify production-scale performance, final acceptance and platform behaviour. |
 

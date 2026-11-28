@@ -53,3 +53,7 @@ Pending explicit Windows x64 verification. Compare the four studies at a fixed m
 ## Walking-surface depth
 
 On an authorized x64 run, compare all four depth settings at identical cameras against Linux. Check seams at 8 m intervals, descending authored routes, the sheltered floor, the scale figure and device-pixel scaling. Verify that reservations in the Unicode-path fixture remain clear and that the neutral collision view is identical across depth settings. Verification is pending.
+
+## N7D materials
+
+Pending authorized Windows x64 verification. Package casting and geology SPIR-V, the original industrial catalog, geology.json and all registered geological runtime maps beside the executable. Preserve nested asset paths on extraction, including installation directories with Unicode characters. Verify SDL path decoding, shader format support on the actual device, RGBA8 sRGB pigment and linear map formats, mip generation, supported stencil format and the shared material worker lifetime at shutdown. Compare coverage at section joins, normal orientation, the three palettes, explicit light directions and DPI-independent scale against Linux. Measure first-visible latency, texture memory including mip levels, 1920 × 1080 targets and local mesh replacement on that adapter.

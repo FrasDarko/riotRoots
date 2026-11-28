@@ -1,0 +1,7 @@
+Coverage difference at the geometry control camera: 0 pixels.
+bridge-golden / bridge-weathered: mean absolute RGB difference on covered pixels [32.83207624227135, 34.77801960338303, 17.80910740503319]
+bridge-golden / bridge-mineral: mean absolute RGB difference on covered pixels [12.646151698753076, 15.27904578258442, 21.42183461196468]
+bridge-mineral / bridge-weathered: mean absolute RGB difference on covered pixels [27.024129427821087, 31.768556525155606, 24.347026923633656]
+light-left / light-right: mean absolute RGB difference on covered pixels [15.127456938204206, 10.998630191573934, 7.441999820679624]
+light-front / light-left: mean absolute RGB difference on covered pixels [29.69802697775431, 23.5839294075454, 18.07822602337142]
+channel-normal / channel-height: mean absolute RGB difference on covered pixels [16.529149523306668, 27.285632453003117, 140.31332001713506]

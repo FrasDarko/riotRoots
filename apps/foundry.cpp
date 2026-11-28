@@ -138,7 +138,7 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
         terrain.emplace(terrainOptions, window.get(), graphics.drawTarget());
         terrain->fit(controls.camera, measure(window.get()));
         if (!terrainOptions.frameReport.empty()) {
-            terrain->benchmark(graphics, controls.camera, measure(window.get()));
+            terrain->benchmark(graphics, controls.camera);
             return 0;
         }
     }
@@ -179,7 +179,8 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
             } else {
                 drawScene(graphics, scene, controls.camera, view, showHelp, hudScale);
             }
-            if (capturePath && !(editor && editor->loadingMaterials())) {
+            if (capturePath && !(editor && editor->loadingMaterials()) &&
+                !(terrain && terrain->loadingMaterials())) {
                 foundry::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(
                     SDL_RenderReadPixels(graphics.drawTarget(), nullptr));
                 checkSdl(pixels != nullptr, "Read rendered frame");
@@ -197,12 +198,14 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
                         controls.camera.center.x, controls.camera.center.y, controls.camera.zoom,
                         double(SDL_GetTicksNS() - startNs) / 1.0e6);
             }
-            if (capturePath && !(editor && editor->loadingMaterials())) {
+            if (capturePath && !(editor && editor->loadingMaterials()) &&
+                !(terrain && terrain->loadingMaterials())) {
                 break;
             }
         }
         SDL_Event event;
-        if (((editor && editor->loadingMaterials()) || ((terrain || editor) && settleFrames > 0)) &&
+        if (((editor && editor->loadingMaterials()) || (terrain && terrain->loadingMaterials()) ||
+             ((terrain || editor) && settleFrames > 0)) &&
             drawable(view) && !(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
             // Allow ImGui input transitions to settle and asynchronous material publication to finish.
             // A warm idle editor then blocks on SDL events.
@@ -298,8 +301,33 @@ int main(int argc, char** argv) {
                 return 2;
             }
             terrain.style = static_cast<riot::terrain::Style>(it - names.begin());
+        } else if (option == "--rock" && i + 1 < argc) {
+            const std::array<std::string_view, 3> names{"golden", "weathered", "mineral"};
+            const auto it = std::find(names.begin(), names.end(), argv[++i]);
+            if (it == names.end()) {
+                return 2;
+            }
+            terrain.appearance.rock = static_cast<riot::paint::RockTreatment>(it - names.begin());
+        } else if (option == "--channel" && i + 1 < argc) {
+            const std::array<std::string_view, 8> names{"lit", "silhouette", "coverage", "albedo",
+                                                        "uv",  "normal",     "height",   "roughness"};
+            const auto it = std::find(names.begin(), names.end(), argv[++i]);
+            if (it == names.end()) {
+                return 2;
+            }
+            terrain.appearance.view = static_cast<riot::paint::View>(it - names.begin());
+        } else if (option == "--light" && i + 1 < argc) {
+            const std::string_view light = argv[++i];
+            if (light == "right") {
+                terrain.appearance.light = {.69f, .54f, .48f};
+            } else if (light == "front") {
+                terrain.appearance.light = {0, 0, 1};
+            } else if (light != "left") {
+                return 2;
+            }
         } else if (option == "--view" && i + 1 < argc) {
-            const std::array<std::string_view, 4> names{"clean", "routes", "diagnostic", "collision"};
+            const std::array<std::string_view, 5> names{"clean", "routes", "diagnostic", "collision",
+                                                        "painted"};
             const auto it = std::find(names.begin(), names.end(), argv[++i]);
             if (it == names.end()) {
                 return 2;

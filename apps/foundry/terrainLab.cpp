@@ -17,12 +17,14 @@ constexpr std::array descriptions{
     "Divide openings with slanted rock ligaments and fork compatible elevated buttresses.",
     "Carve asymmetric chambers, including through openings and recessed inner walls.",
     "Vary local bank thickness, aperture and branching continuously along the same route."};
-constexpr std::array views{"Silhouette", "Walking lines", "Diagnostics", "Neutral collision"};
+constexpr std::array views{"Silhouette", "Walking lines", "Diagnostics", "Neutral collision",
+                           "Painted terrain"};
 constexpr std::array viewHints{
     "Show rock masses and the darker inner walls of recesses.",
     "Show only the exact open lines authored by the designer.",
     "Show walking lines, support contacts, protected space, through openings and unresolved owners.",
-    "Show the exact neutral collision segments and endpoints without decorative rock."};
+    "Show the exact neutral collision segments and endpoints without decorative rock.",
+    "Inspect the shared GPU painter, pigment, relief and explicit lighting."};
 void line(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view, riot::WorldPoint a,
           riot::WorldPoint b) {
     const auto p = camera.project(a, view), q = camera.project(b, view);
@@ -37,6 +39,54 @@ TerrainLab::TerrainLab(TerrainOptions initial, SDL_Window* window, SDL_Renderer*
                                                                   : options.file)),
       ui(window, renderer) {
     land.update(document, options.style, options.seed, options.variation);
+    rebuildScene();
+}
+void TerrainLab::rebuildScene() {
+    paintedScene.clear();
+    riot::paint::appendGeology(paintedScene, land);
+    if (mineralSample && land.sections().contains(*mineralSample)) {
+        const auto& mesh = land.sections().at(*mineralSample);
+        for (auto& item : paintedScene) {
+            if (item.geology == mesh) {
+                item.localRock = riot::paint::RockTreatment::Mineral;
+                break;
+            }
+        }
+    }
+    cached = false;
+}
+std::optional<riot::terrain::Land::Key> TerrainLab::closestSection(const riot::Camera& camera) const {
+    std::optional<riot::terrain::Land::Key> closest;
+    // Select the nearest occupied section by its walking contact, including near an authored gap.
+    // The override follows the stable authored owner and metric cell when that section is regenerated.
+    double best = std::numeric_limits<double>::infinity();
+    for (const auto& [key, mesh] : land.sections()) {
+        if (mesh->surface.empty()) {
+            continue;
+        }
+        const auto x =
+            std::clamp(camera.center.x, mesh->surface.front().contact.x, mesh->surface.back().contact.x);
+        // Prune by horizontal distance before sampling the two local contact stations.
+        if (std::abs(x - camera.center.x) >= best) {
+            continue;
+        }
+        const auto right =
+            std::lower_bound(mesh->surface.begin() + 1, mesh->surface.end(), x,
+                             [](const auto& station, double target) { return station.contact.x < target; });
+        const std::array segment{(right - 1)->contact, right->contact};
+        if (const auto y = riot::sampleSurface(segment, x)) {
+            const double distance = std::hypot(x - camera.center.x, *y - camera.center.y);
+            if (distance < best) {
+                best = distance;
+                closest = key;
+            }
+        }
+    }
+    return closest;
+}
+void TerrainLab::sampleLocalMaterial(const riot::Camera& camera) {
+    mineralSample = closestSection(camera);
+    rebuildScene();
 }
 void TerrainLab::fit(riot::Camera& camera, const riot::Viewport& view) const {
     if (options.widthM > 0) {
@@ -78,6 +128,7 @@ bool TerrainLab::event(const SDL_Event& event, riot::Camera& camera, const riot:
         if (event.key.key >= SDLK_1 && event.key.key <= SDLK_5) {
             options.style = static_cast<riot::terrain::Style>(event.key.key - SDLK_1);
             land.update(document, options.style, options.seed, options.variation);
+            rebuildScene();
             return true;
         }
         if (event.key.key == SDLK_F1) {
@@ -179,10 +230,81 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
         ImGui::Checkbox("Scale proxy", &options.proxy);
         tip("Seat a neutral 1.75 m figure at the grounded walking line nearest the view centre.");
     }
+    if (options.view == TerrainView::Painted) {
+        constexpr std::array treatments{"Golden sandstone", "Weathered stone", "Mineral beds"};
+        constexpr std::array notes{"Golden sandstone with sparse weathered rock and dry sediment.",
+                                   "Muted fractured faces, ochre inclusions and stronger clay deposits.",
+                                   "Mixed mineral seams across pale sandstone with exposed rocky edges."};
+        if (ImGui::BeginCombo("Material", treatments.at(size_t(options.appearance.rock)))) {
+            for (size_t i = 0; i < treatments.size(); ++i) {
+                if (option(treatments[i], notes[i], i == size_t(options.appearance.rock))) {
+                    options.appearance.rock = static_cast<riot::paint::RockTreatment>(i);
+                }
+            }
+            ImGui::EndCombo();
+        }
+        tip("Compare treatments on identical rock geometry and metric coordinates.");
+        if (button("Sample local mineral", "Apply mineral beds to the body section nearest the view centre, "
+                                           "including after a local height edit.")) {
+            sampleLocalMaterial(camera);
+        }
+        ImGui::SameLine();
+        if (button("Clear sample", "Restore the common palette for the previously sampled section.")) {
+            mineralSample.reset();
+            rebuildScene();
+        }
+        constexpr std::array channels{riot::paint::View::Lit,       riot::paint::View::Albedo,
+                                      riot::paint::View::Normal,    riot::paint::View::Height,
+                                      riot::paint::View::Roughness, riot::paint::View::MetricUv};
+        constexpr std::array hints{"Evaluate pigment in explicit preview lighting.",
+                                   "Display unlit registered pigment.",
+                                   "Show the world-space normal used for shading.",
+                                   "Inspect blended material relief.",
+                                   "Show the linear roughness controlling the reflected light.",
+                                   "Check the continuous ten-centimetre grid."};
+        if (ImGui::BeginCombo("Map", riot::paint::viewName(options.appearance.view))) {
+            for (size_t i = 0; i < channels.size(); ++i) {
+                if (option(riot::paint::viewName(channels[i]), hints[i],
+                           options.appearance.view == channels[i])) {
+                    options.appearance.view = channels[i];
+                }
+            }
+            ImGui::EndCombo();
+        }
+        tip("Inspect each registered channel on the actual visible formation.");
+        if (button("Left light", "Illuminate from above left at a fixed world direction.")) {
+            options.appearance.light = {-.65f, -.61f, .55f};
+        }
+        ImGui::SameLine();
+        if (button("Right light", "Illuminate from below right to inspect relief orientation.")) {
+            options.appearance.light = {.69f, .54f, .48f};
+        }
+        ImGui::SameLine();
+        if (button("Front light", "Illuminate along the viewing axis.")) {
+            options.appearance.light = {0, 0, 1};
+        }
+    }
     if (changed) {
         land.update(document, options.style, options.seed, options.variation);
+        rebuildScene();
     }
     if (showWhy) {
+        if (const auto key = closestSection(camera)) {
+            const auto& surface = land.sections().at(*key)->surface;
+            const auto station =
+                std::min_element(surface.begin(), surface.end(), [&](const auto& a, const auto& b) {
+                    return std::abs(a.contact.x - camera.center.x) < std::abs(b.contact.x - camera.center.x);
+                });
+            const auto depth = riot::terrain::treatedDepth(*station, options.depth);
+            ImGui::TextWrapped(
+                "%s, section %lld: at x %.2f m the authored surface is y %.2f m. "
+                "The selected envelope rises %.2f m behind the contact and extends %.2f m down the face.",
+                riot::idText(key->first).c_str(), static_cast<long long>(key->second), depth.contact.x,
+                depth.contact.y, depth.rearM, depth.frontM);
+            if (mineralSample == key) {
+                ImGui::TextWrapped("This section uses the local mineral sample.");
+            }
+        }
         for (const auto& [id, d] : land.decisions()) {
             const std::string reason =
                 d.reason.empty()
@@ -201,7 +323,7 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
     }
     ImGui::End();
 }
-void TerrainLab::draw(const Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, float scale,
+void TerrainLab::draw(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, float scale,
                       bool capture) {
     auto* renderer = graphics.drawTarget();
     ui.begin(float(view.pixelWidth) / view.windowWidth, scale);
@@ -212,7 +334,30 @@ void TerrainLab::draw(const Graphics& graphics, riot::Camera& camera, const riot
     const bool collision = options.view == TerrainView::Collision;
     SDL_SetRenderDrawColor(renderer, 33, 39, 42, 255);
     checkSdl(SDL_RenderClear(renderer), "Clear terrain canvas");
-    if (diagnostics || options.view == TerrainView::Silhouette) {
+    const bool painted = options.view == TerrainView::Painted;
+    auto* painter = painted ? graphics.materialRenderer() : nullptr;
+    if (painter) {
+        options.appearance.depthScale = float(riot::terrain::depthScale(options.depth));
+        if (!profiling && cached && previousWidth == view.pixelWidth && previousHeight == view.pixelHeight &&
+            previousCamera.center == camera.center && previousCamera.zoom == camera.zoom &&
+            previousAppearance == options.appearance &&
+            (!materialStats.pending || !painter->hasReadyMaps())) {
+            painter->compositeCached();
+        } else {
+            materialStats = painter->draw(paintedScene, camera, view, options.appearance, profiling);
+            // Until the worker has completed a map batch, the last silhouette is still
+            // the correct visible result for this exact camera and immutable scene.
+            cached = materialStats.visible != 0;
+            previousWidth = view.pixelWidth;
+            previousHeight = view.pixelHeight;
+            previousCamera = camera;
+            previousAppearance = options.appearance;
+        }
+    } else {
+        cached = false;
+        materialStats = {};
+    }
+    if (diagnostics || options.view == TerrainView::Silhouette || (painted && !painter)) {
         vertices.clear();
         for (const auto& [id, mesh] : land.supports()) {
             projectTerrain(*mesh, camera, view, diagnostics, vertices, options.depth);
@@ -230,7 +375,7 @@ void TerrainLab::draw(const Graphics& graphics, riot::Camera& camera, const riot
         }
     }
     if (options.proxy && options.variation == riot::terrain::Variation::Refined &&
-        (diagnostics || options.view == TerrainView::Silhouette)) {
+        (diagnostics || painted || options.view == TerrainView::Silhouette)) {
         // Place the proxy only on an authored segment directly under the horizontal camera centre.
         // Use the closest height at that X when shelves overlap. Its foot is the contact witness.
         std::optional<double> seat;
@@ -259,7 +404,7 @@ void TerrainLab::draw(const Graphics& graphics, riot::Camera& camera, const riot
             part(.03f, .82f, .10f, .82f);
         }
     }
-    if (options.view != TerrainView::Silhouette) {
+    if (!painted && options.view != TerrainView::Silhouette) {
         for (const auto& route : document.routes) {
             const auto& points = collision ? land.collision().at(route.id).vertices : route.points;
             const bool unresolved = !land.decisions().at(route.id).reason.empty();
@@ -335,9 +480,12 @@ void TerrainLab::draw(const Graphics& graphics, riot::Camera& camera, const riot
             narrow ? "Gold: route  Teal: support  Red: unresolved"
                    : "Gold: walk  Teal: support  Blue: rear  Rose: lip  Orange: contact/space");
     }
+    if (painted && !painter) {
+        SDL_RenderDebugText(renderer, 24, 8, "GPU materials unavailable on this device");
+    }
     ui.finish();
 }
-void TerrainLab::benchmark(Graphics& graphics, riot::Camera camera, const riot::Viewport&) {
+void TerrainLab::benchmark(Graphics& graphics, riot::Camera camera) {
     // Desktop shells may shrink decorated windows to the work area. Render every benchmark
     // pixel at Full HD, then send that target through the ordinary window compositor.
     const riot::Viewport view{1920, 1080, 1920, 1080};
@@ -348,13 +496,48 @@ void TerrainLab::benchmark(Graphics& graphics, riot::Camera camera, const riot::
     checkSdl(bool(target), "Allocate Full HD benchmark target");
     std::ofstream out(options.frameReport);
     out.exceptions(std::ios::badbit | std::ios::failbit);
-    out << "sample,width,height,draw_ms,present_ms,total_ms,vertices\n";
+    const bool painted = options.view == TerrainView::Painted;
+    profiling = painted;
+    out << "sample,width,height,draw_ms,present_ms,total_ms,vertices";
+    if (painted) {
+        out << ",operation,edit_ms,pending,visible,draws,triangles,builds,reused,map_uploads,mesh_bytes,"
+               "texture_bytes,target_bytes,index_bytes,uv_ms,layout_ms,decode_ms,upload_ms,encode_ms,submit_"
+               "ms,fence_ms,cold_elapsed_ms";
+    }
+    out << '\n';
+    const auto coldBegin = SDL_GetTicksNS();
+    bool ready = false;
     const auto origin = camera;
-    for (int i = 0; i < 121; ++i) {
+    for (int i = painted ? -1 : 0; i < 121;) {
         // Sweep fixed world coordinates, keeping zoom and pan independent of generation and frame rate.
-        camera.center.x = origin.center.x + 4. * std::sin(i * .08);
-        camera.zoom = origin.zoom * (1. + .19 * std::sin(i * .11));
+        const auto station = painted && (i == 36 || i == 60 || i == 90) ? i - 1 : i;
+        camera.center.x = origin.center.x + 4. * std::sin(station * .08);
+        camera.zoom = origin.zoom * (1. + .19 * std::sin(station * .11));
         const auto begin = SDL_GetTicksNS();
+        const char* operation = i <= 0 ? "cold" : "navigate";
+        double editMs = 0.;
+        if (painted && i == 36) {
+            options.appearance.light = {.69f, .54f, .48f};
+            operation = "light";
+        } else if (painted && i == 60) {
+            sampleLocalMaterial(camera);
+            operation = "local-material";
+        } else if (painted && i == 90 && !document.routes.empty()) {
+            const auto found =
+                std::find_if(document.routes.begin(), document.routes.end(),
+                             [&](const auto& r) { return mineralSample && mineralSample->first == r.id; });
+            const auto& route = found == document.routes.end() ? document.routes.front() : *found;
+            if (!route.points.empty()) {
+                const auto closest =
+                    std::min_element(route.points.begin(), route.points.end(), [&](auto a, auto b) {
+                        return std::abs(a.x - camera.center.x) < std::abs(b.x - camera.center.x);
+                    });
+                land.editHeight(route.id, size_t(closest - route.points.begin()), closest->y + .13);
+                rebuildScene();
+                operation = "local-height";
+                editMs = double(SDL_GetTicksNS() - begin) / 1e6;
+            }
+        }
         checkSdl(SDL_SetRenderTarget(renderer, target.get()), "Select Full HD benchmark target");
         draw(graphics, camera, view, 1, true);
         checkSdl(SDL_SetRenderTarget(renderer, nullptr), "Restore benchmark window");
@@ -363,7 +546,24 @@ void TerrainLab::benchmark(Graphics& graphics, riot::Camera camera, const riot::
         checkSdl(SDL_RenderPresent(graphics.drawTarget()), "Present benchmark frame");
         const auto done = SDL_GetTicksNS();
         out << i << ',' << view.pixelWidth << ',' << view.pixelHeight << ',' << (encoded - begin) / 1e6 << ','
-            << (done - encoded) / 1e6 << ',' << (done - begin) / 1e6 << ',' << vertices.size() << '\n';
+            << (done - encoded) / 1e6 << ',' << (done - begin) / 1e6 << ','
+            << (painted ? materialStats.vertices : vertices.size());
+        if (painted) {
+            const auto& s = materialStats;
+            const double cold = !ready && !s.pending ? double(done - coldBegin) / 1e6 : 0.;
+            ready |= !s.pending;
+            out << ',' << operation << ',' << editMs << ',' << s.pending << ',' << s.visible << ',' << s.draws
+                << ',' << s.vertices / 3 << ',' << s.builds << ',' << s.reused << ',' << s.mapUploads << ','
+                << s.meshBytes << ',' << s.textureBytes << ',' << s.targetBytes << ',' << s.indexBytes << ','
+                << s.uvMs << ',' << s.layoutMs << ',' << s.decodeMs << ',' << s.uploadMs << ',' << s.encodeMs
+                << ',' << s.submitMs << ',' << s.fenceMs << ',' << cold;
+        }
+        out << '\n';
+        // Keep each asynchronous cold frame in the raw log. Begin the fixed navigation
+        // workload only after the first visible painted frame, independent of machine speed.
+        if (i != -1 || ready) {
+            ++i;
+        }
     }
 }
 } // namespace foundry

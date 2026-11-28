@@ -114,3 +114,7 @@ Grounding policy owns the six-metre neighbour search and the verified contact gr
 ## Walking contact and decorative depth
 
 Grounded land owns immutable section geometry. A section can also carry metric contact stations with independent rear and front relief limits. The section cache includes the physical neighbours and reservations that can constrain these limits. Render consumers may narrow the available depth without changing the rock, contact segments or grounded graph. The shared walk-contact query exposes segment orientation and endpoints independently of the natural terrain grammar. [N7C study](N7C-VERIFICATION.md)
+
+## Registered natural material rendering
+
+The production SDL3 GPU painter accepts immutable geological sections alongside structural and architectural instances. Land planning has no graphics dependency. The mesh adapter emits only visible material roles in metric coordinates and uses the existing vertex format. Consecutive rock sections share one render pass. Industrial parity masks retain a separate stencil clear per casting. The shared fragment source implements linear pigment evaluation, world-space normals, registered height relief, roughness and explicit light. Its geological specialization samples and blends a second registered material. The same renderer owns the async worker, mipmapped textures, vertex cache, visibility checks and compositor for all three kinds of geometry. [Material catalog](GEOLOGY-MATERIALS.md)

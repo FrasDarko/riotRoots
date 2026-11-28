@@ -4,6 +4,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <nlohmann/json.hpp>
 namespace {
 using namespace riot;
 using namespace riot::terrain;
@@ -38,6 +39,31 @@ Document workload(std::string_view scenario, const char* fixture) {
 }
 } // namespace
 int main(int argc, char** argv) {
+    if (argc == 5 && std::string_view(argv[1]) == "--write-workload") {
+        const auto data = workload(argv[2], argv[3]);
+        nlohmann::json rows = nlohmann::json::array();
+        for (const auto& route : data.routes) {
+            nlohmann::json points = nlohmann::json::array();
+            for (auto point : route.points) {
+                points.push_back({point.x, point.y});
+            }
+            rows.push_back({{"id", riot::idText(route.id)},
+                            {"role", route.role == Role::Elevated ? "elevated"
+                                     : route.role == Role::Ground ? "ground"
+                                                                  : "auto"},
+                            {"points", std::move(points)}});
+        }
+        nlohmann::json boxes = nlohmann::json::array();
+        for (const auto& reservation : data.reservations) {
+            const auto b = reservation.bounds;
+            boxes.push_back(
+                {{"id", riot::idText(reservation.id)}, {"bounds", {b.left, b.top, b.right, b.bottom}}});
+        }
+        std::ofstream out(argv[4]);
+        out.exceptions(std::ios::badbit | std::ios::failbit);
+        out << nlohmann::json{{"terrainVersion", 1}, {"routes", rows}, {"reservations", boxes}};
+        return 0;
+    }
     if ((argc == 3 || argc == 4) && std::string_view(argv[1]) == "--contacts") {
         riot::terrain::Land model;
         model.update(riot::terrain::Document::load(argv[2]), riot::terrain::Style::Branched, 37,

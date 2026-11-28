@@ -1,0 +1,9 @@
+run,revision,operation,samples,median_total_ms
+0,before,cold,101,20.3537
+0,before,edit,101,4.60416
+1,after,cold,101,20.7393
+1,after,edit,101,4.93709
+2,after,cold,101,20.8093
+2,after,edit,101,4.75544
+3,before,cold,101,20.5161
+3,before,edit,101,4.73449

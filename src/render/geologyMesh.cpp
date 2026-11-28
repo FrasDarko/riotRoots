@@ -1,0 +1,95 @@
+#include "geologyMesh.hpp"
+#include "riot/painterlyRenderer.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+namespace riot::paint {
+Mesh prepareGeology(const terrain::Mesh& section, const Catalog& catalog) {
+    const auto begin = std::chrono::steady_clock::now();
+    Mesh mesh;
+    mesh.bounds = section.bounds;
+    mesh.origin = {section.bounds.left, section.bounds.top};
+    const auto tile = catalog[size_t(Material::Sandstone)].sizeM;
+    // Reduce a whole shader superperiod before narrowing to float. A rock body and its separate
+    // trunk therefore sample the same bed at the same world point, including after distant edits.
+    const WorldPoint phase{std::remainder(mesh.origin.x, 16. * tile.x),
+                           std::remainder(mesh.origin.y, 16. * tile.y)};
+    auto vertex = [&](WorldPoint p, double offset, float slope, float opacity, float ambient) {
+        const double x = p.x - mesh.origin.x, y = p.y - mesh.origin.y;
+        return Vertex{float(x),
+                      float(y + offset),
+                      float(x + phase.x),
+                      float(y + offset + phase.y),
+                      1,
+                      0,
+                      slope,
+                      opacity,
+                      float(offset),
+                      ambient};
+    };
+    auto quad = [&](Vertex a, Vertex b, Vertex c, Vertex d) {
+        mesh.vertices.insert(mesh.vertices.end(), {a, b, c, a, c, d});
+    };
+    auto finish = [&](Material material) {
+        const auto first = mesh.batches.empty() ? 0u : mesh.batches.back().first + mesh.batches.back().count;
+        const auto count = static_cast<std::uint32_t>(mesh.vertices.size()) - first;
+        if (count) {
+            mesh.batches.push_back({material, first, count});
+        }
+    };
+    mesh.vertices.reserve(6 * (section.strips.size() + 3 * section.surface.size()));
+    for (const auto& strip : section.strips) {
+        if (strip.layer == terrain::Layer::Through) {
+            continue;
+        }
+        const bool inside = strip.layer == terrain::Layer::Recess;
+        const auto rock = [&](WorldPoint p) {
+            return vertex(p, 0, inside ? -.14f : 0.f, 1, inside ? .43f : 1.f);
+        };
+        quad(rock(strip.a), rock(strip.b), rock(strip.c), rock(strip.d));
+    }
+    // The rear ledge is solid up to contact. Its raised top and orientation expose the width.
+    // Each section is opaque here, so a joint between supports never doubles the color.
+    for (size_t i = 1; i < section.surface.size(); ++i) {
+        const auto& a = section.surface[i - 1];
+        const auto& b = section.surface[i];
+        quad(vertex(a.contact, -a.rearM, .52f, 1, .74f), vertex(b.contact, -b.rearM, .52f, 1, .74f),
+             vertex(b.contact, 0, .29f, 1, .96f), vertex(a.contact, 0, .29f, 1, .96f));
+    }
+    finish(Material::Sandstone);
+    // The soil deposit feathers into its host face. The amount scales with the locally
+    // available envelope, exposing rock at steep lips and gathering earth on broader benches.
+    for (size_t i = 1; i < section.surface.size(); ++i) {
+        const auto& a = section.surface[i - 1];
+        const auto& b = section.surface[i];
+        auto soil = [&](const terrain::SurfaceDepth& p, double fraction, float tilt, float weight,
+                        float ambient) {
+            const float deposit = float(std::clamp((p.frontM + .48 * p.rearM - .075) * 2.4, 0., 1.));
+            const auto dy = fraction < 0. ? fraction * p.rearM : fraction * p.frontM;
+            return vertex(p.contact, dy, tilt, weight * deposit, ambient);
+        };
+        // A shallow upper deposit turns down into a crumbling front lip. The inner row
+        // is shared; the outer rows fade to exposed host rock on both sides of contact.
+        const auto leftCrest = soil(a, .18, .68f, 1.f, 1.f), rightCrest = soil(b, .18, .68f, 1.f, 1.f);
+        quad(soil(a, -.87, .35f, .28f, .70f), soil(b, -.87, .35f, .28f, .70f), rightCrest, leftCrest);
+        quad(leftCrest, rightCrest, soil(b, 1., -.74f, 0.f, .72f), soil(a, 1., -.74f, 0.f, .72f));
+    }
+    finish(Material::Earth);
+    mesh.uvMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+    return mesh;
+}
+void appendGeology(std::vector<Instance>& scene, const terrain::Land& land) {
+    // Preserve the same support-before-body order as the geometry inspector. Holding immutable
+    // handles allows the device cache to survive local updates, camera movement and palette changes.
+    auto append = [&](const auto& parts) {
+        for (const auto& [key, part] : parts) {
+            Instance item{};
+            item.geology = part;
+            scene.push_back(std::move(item));
+        }
+    };
+    append(land.supports());
+    append(land.branches());
+    append(land.sections());
+}
+} // namespace riot::paint

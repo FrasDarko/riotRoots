@@ -1,0 +1,5 @@
+run,shader,warm_frames,encode_median_ms,fence_median_ms,frame_median_ms
+0,full,105,0.241263,9.12734,11.2178
+1,conditional,105,0.333729,11.601,14.1792
+2,conditional,106,0.341704,10.28375,13.251249999999999
+3,full,102,0.3491835,9.713875,12.72375
