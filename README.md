@@ -42,6 +42,14 @@ Keyboard shortcuts include V/P/A/R/B for Select, Surface, Mount, Reserve and Reg
 
 The recorded level contains four surfaces, three explicit mounts and a protected reservation. The [N3A report](docs/N3A-VERIFICATION.md) includes the live recording, file compatibility, interactive timings and reconstruction checks.
 
+### Inspect the G3–G5 geological composition
+
+```sh
+./build/linux-release/foundry --composition-file docs/g3-g5/studies/06-horizontal-landscape.json
+```
+
+Open any of the six study files with the same command. Middle-drag or scroll to inspect a boundary. **Home** restores the review camera, **Diagnostics** shows authored walks and clearances, and **F1** explains the support chain. [Reference and Foundry gallery](docs/g3-g5/comparison.jpg) · [Verification](docs/G3-G5-VERIFICATION.md)
+
 ### Inspect the G2 geological stems
 
 Open the reference-driven tall stem from the Native directory.

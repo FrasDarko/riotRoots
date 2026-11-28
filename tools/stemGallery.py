@@ -12,11 +12,13 @@ out=root/"docs/g1-g2"
 app=root/"build/linux-release/foundry"
 font=ImageFont.truetype(str(app.parent/"assets/Roboto-Medium.ttf"),16)
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument("task",choices=("inputs","compare","atlas"))
+parser.add_argument("task",choices=("inputs","compare","atlas","composition"))
 parser.add_argument("--method",choices=("independent","width","blend"),default="independent")
 parser.add_argument("--reuse-captures",action="store_true",help="Rebuild contact sheets and statistics from saved native PNG files.")
 args=parser.parse_args()
-for name in ("inputs","reproduction","clean","diagnostic"):
+if args.task=="composition":
+    out=root/"docs/g3-g5"
+for name in (("native","reference") if args.task=="composition" else ("inputs","reproduction","clean","diagnostic")):
     (out/name).mkdir(exist_ok=True)
 
 def write(label,cap,bank,contact,width,seed,neck=0,waist=0):
@@ -29,12 +31,13 @@ def write(label,cap,bank,contact,width,seed,neck=0,waist=0):
         file.write_text(json.dumps(data,indent=2)+"\n")
     return file
 
-def capture(file,method,camera,folder,label,*extra):
+def capture(file,method,camera,folder,label,*extra,entry="--stem-file"):
     path=out/folder/(label+".png")
     if args.reuse_captures:
         return Image.open(path).convert("RGB")
-    result=subprocess.run([app,"--stem-file",file,"--stem-method",method,"--focus",*map(str,camera),
-                           *extra,"--capture",path],capture_output=True,text=True,check=True)
+    options=([ "--stem-method",method ] if method else [])+(["--focus",*map(str,camera)] if camera else [])
+    result=subprocess.run([app,entry,file,*options,*extra,"--capture",path],capture_output=True,text=True)
+    if result.returncode: raise RuntimeError(f"{label}: {result.stderr}")
     if "GPU: vulkan" not in result.stderr: raise RuntimeError(result.stderr)
     return Image.open(path).convert("RGB")
 
@@ -48,6 +51,28 @@ def sheet(name,tiles,width,height,cols):
         board.paste(image,(x+(width-image.width)//2,y+(height-image.height)//2))
         draw.text((x+5,y+height+2),label,font=font,fill="#eee7d8")
     board.save(out/(name+".jpg"),quality=94)
+
+if args.task=="composition":
+    tiles=[]
+    for file in sorted((out/"studies").glob("*.json")):
+        study=json.loads(file.read_text())
+        label=file.stem
+        ref=study["reference"]
+        original=next((root/"references/naturalTerrain/references").glob(ref["source"]+"_*.png"))
+        with Image.open(original) as image:
+            crop=image.crop(ref["regionPx"]).convert("RGB")
+        crop.save(out/"reference"/(label+".png"))
+        native=capture(file,None,None,"native",label,entry="--composition-file")
+        # Keep the actual full drawable in native/. Remove only excess sky and
+        # subsurface from the comparison plate, with fixed metric Y extents.
+        cx,cy,width=study["reviewView"]
+        top,bottom=ref["verticalBandM"]
+        rows=[max(0,min(native.height,round(native.height/2+(y-cy)*native.width/width))) for y in (top,bottom)]
+        displayed=native.crop((0,rows[0],native.width,rows[1]))
+        tiles.extend([(ref["source"]+"  /  "+ref["title"],crop),("Foundry  /  "+ref["title"],displayed)])
+    if len(tiles)!=12: raise ValueError("Expected six composition studies")
+    sheet("comparison",tiles,572,215,2)
+    raise SystemExit(0)
 
 references=json.loads((out/"reference/traces.json").read_text())
 ratios={r["id"]:r for r in csv.DictReader((out/"reference/proportions.csv").open())}

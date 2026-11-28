@@ -65,3 +65,7 @@ Windows x64 verification awaits explicit authorization. Package the compiled geo
 ## G2 parametric stems
 
 Pending explicit Windows x64 verification. Build the shared RIOT Engine geometry and native Foundry, run `terrain.parametric-stems` and the industrial, architectural and terrain oracles. Open a study from a Unicode path. Compare both path directions, thin waists, topology, positive triangle area and the four fixed cameras with Linux. Inspect the 1.75 m proxy and diagnostic markers at fractional DPI, exercise keys 1–3 and Why?, and record the actual adapter and output coverage.
+
+## G3–G5 composition studies
+
+Pending explicit authorization. Run `terrain.geological-composition`, open the six study JSON files with the native Foundry, compare the neutral silhouettes at the supplied cameras and verify Why?, diagnostics and DPI scaling on the target adapter.

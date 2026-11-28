@@ -1,0 +1,150 @@
+RIOT Engine geological composition | Linux x86-64 | 2026-11-28
+
+Targeted Release terrain tests
+
+Test project /home/darko/projects/riotRoots/Native/build/linux-release
+    Start  8: terrain.geological-composition
+1/4 Test  #8: terrain.geological-composition .........   Passed    0.04 sec
+    Start  9: terrain.parametric-stems
+2/4 Test  #9: terrain.parametric-stems ...............   Passed    0.03 sec
+    Start 10: terrain.metric-grammar-and-grounding
+3/4 Test #10: terrain.metric-grammar-and-grounding ...   Passed    0.05 sec
+    Start 11: terrain.advanced-geology
+4/4 Test #11: terrain.advanced-geology ...............   Passed    0.71 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Total Test time (real) =   0.82 sec
+
+Integration Debug, serial CTest
+
+Test project /home/darko/projects/riotRoots/Native/build/linux-debug
+      Start  1: foundry.version
+ 1/21 Test  #1: foundry.version ..................................   Passed    0.00 sec
+      Start  2: riot-roots.startup
+ 2/21 Test  #2: riot-roots.startup ...............................   Passed    0.00 sec
+      Start  3: painter.metric-registration-and-reconstruction
+ 3/21 Test  #3: painter.metric-registration-and-reconstruction ...   Passed    0.09 sec
+      Start  4: survey.bundled-examples
+ 4/21 Test  #4: survey.bundled-examples ..........................   Passed    2.32 sec
+      Start  5: architecture.reference-4.6.1
+ 5/21 Test  #5: architecture.reference-4.6.1 .....................   Passed   18.91 sec
+      Start  6: foundry.recorded-advanced-yard
+ 6/21 Test  #6: foundry.recorded-advanced-yard ...................   Passed    0.98 sec
+      Start  7: foundry.level-and-local-edits
+ 7/21 Test  #7: foundry.level-and-local-edits ....................   Passed   11.63 sec
+      Start  8: terrain.geological-composition
+ 8/21 Test  #8: terrain.geological-composition ...................   Passed    0.23 sec
+      Start  9: terrain.parametric-stems
+ 9/21 Test  #9: terrain.parametric-stems .........................   Passed    0.14 sec
+      Start 10: terrain.metric-grammar-and-grounding
+10/21 Test #10: terrain.metric-grammar-and-grounding .............   Passed    0.26 sec
+      Start 11: terrain.advanced-geology
+11/21 Test #11: terrain.advanced-geology .........................   Passed    4.58 sec
+      Start 12: core.metric-reference-and-camera
+12/21 Test #12: core.metric-reference-and-camera .................   Passed    0.00 sec
+      Start 13: organic.native-invariants
+13/21 Test #13: organic.native-invariants ........................   Passed    0.08 sec
+      Start 14: survey.integrated-reference
+14/21 Test #14: survey.integrated-reference ......................   Passed   14.74 sec
+      Start 15: survey.locked-reference
+15/21 Test #15: survey.locked-reference ..........................   Passed    0.08 sec
+      Start 16: organic.reference-sections
+16/21 Test #16: organic.reference-sections .......................   Passed    0.18 sec
+      Start 17: organic.reference-plan
+17/21 Test #17: organic.reference-plan ...........................   Passed   13.25 sec
+      Start 18: organic.reference-full
+18/21 Test #18: organic.reference-full ...........................   Passed   17.48 sec
+      Start 19: organic.reference-extended
+19/21 Test #19: organic.reference-extended .......................   Passed  112.34 sec
+      Start 20: organic.reference-levels
+20/21 Test #20: organic.reference-levels .........................   Passed    4.00 sec
+      Start 21: core.locked-javascript-reference
+21/21 Test #21: core.locked-javascript-reference .................   Passed    0.09 sec
+
+100% tests passed, 0 tests failed out of 21
+
+Total Test time (real) = 201.46 sec
+
+Integration Release, serial CTest
+
+Test project /home/darko/projects/riotRoots/Native/build/linux-release
+      Start  1: foundry.version
+ 1/21 Test  #1: foundry.version ..................................   Passed    0.00 sec
+      Start  2: riot-roots.startup
+ 2/21 Test  #2: riot-roots.startup ...............................   Passed    0.00 sec
+      Start  3: painter.metric-registration-and-reconstruction
+ 3/21 Test  #3: painter.metric-registration-and-reconstruction ...   Passed    0.05 sec
+      Start  4: survey.bundled-examples
+ 4/21 Test  #4: survey.bundled-examples ..........................   Passed    0.21 sec
+      Start  5: architecture.reference-4.6.1
+ 5/21 Test  #5: architecture.reference-4.6.1 .....................   Passed    1.58 sec
+      Start  6: foundry.recorded-advanced-yard
+ 6/21 Test  #6: foundry.recorded-advanced-yard ...................   Passed    0.13 sec
+      Start  7: foundry.level-and-local-edits
+ 7/21 Test  #7: foundry.level-and-local-edits ....................   Passed    0.97 sec
+      Start  8: terrain.geological-composition
+ 8/21 Test  #8: terrain.geological-composition ...................   Passed    0.03 sec
+      Start  9: terrain.parametric-stems
+ 9/21 Test  #9: terrain.parametric-stems .........................   Passed    0.06 sec
+      Start 10: terrain.metric-grammar-and-grounding
+10/21 Test #10: terrain.metric-grammar-and-grounding .............   Passed    0.06 sec
+      Start 11: terrain.advanced-geology
+11/21 Test #11: terrain.advanced-geology .........................   Passed    0.64 sec
+      Start 12: core.metric-reference-and-camera
+12/21 Test #12: core.metric-reference-and-camera .................   Passed    0.01 sec
+      Start 13: organic.native-invariants
+13/21 Test #13: organic.native-invariants ........................   Passed    0.04 sec
+      Start 14: survey.integrated-reference
+14/21 Test #14: survey.integrated-reference ......................   Passed   11.81 sec
+      Start 15: survey.locked-reference
+15/21 Test #15: survey.locked-reference ..........................   Passed    0.08 sec
+      Start 16: organic.reference-sections
+16/21 Test #16: organic.reference-sections .......................   Passed    0.17 sec
+      Start 17: organic.reference-plan
+17/21 Test #17: organic.reference-plan ...........................   Passed   13.41 sec
+      Start 18: organic.reference-full
+18/21 Test #18: organic.reference-full ...........................   Passed   13.88 sec
+      Start 19: organic.reference-extended
+19/21 Test #19: organic.reference-extended .......................   Passed   97.58 sec
+      Start 20: organic.reference-levels
+20/21 Test #20: organic.reference-levels .........................   Passed    3.61 sec
+      Start 21: core.locked-javascript-reference
+21/21 Test #21: core.locked-javascript-reference .................   Passed    0.09 sec
+
+100% tests passed, 0 tests failed out of 21
+
+Total Test time (real) = 144.46 sec
+
+ASan with leak detection and UBSan with halt-on-error
+
+Test project /home/darko/projects/riotRoots/Native/build/linux-sanitize
+    Start  3: painter.metric-registration-and-reconstruction
+1/5 Test  #3: painter.metric-registration-and-reconstruction ...   Passed    0.55 sec
+    Start  8: terrain.geological-composition
+2/5 Test  #8: terrain.geological-composition ...................   Passed    0.73 sec
+    Start  9: terrain.parametric-stems
+3/5 Test  #9: terrain.parametric-stems .........................   Passed    0.61 sec
+    Start 10: terrain.metric-grammar-and-grounding
+4/5 Test #10: terrain.metric-grammar-and-grounding .............   Passed    1.25 sec
+    Start 11: terrain.advanced-geology
+5/5 Test #11: terrain.advanced-geology .........................   Passed   18.43 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Total Test time (real) =  21.63 sec
+
+Native Vulkan interaction
+
+Linux Vulkan window: pan, exact Home restoration, Why? and surveyed diagnostics passed.
+
+Same-device capture replay after single-pass tessellation
+
+docs/g3-g5/native/01-slender-platforms.png: OK
+docs/g3-g5/native/02-broad-bridge.png: OK
+docs/g3-g5/native/03-erosion-openings.png: OK
+docs/g3-g5/native/04-branching-levels.png: OK
+docs/g3-g5/native/05-cliff-cantilever.png: OK
+docs/g3-g5/native/06-horizontal-landscape.png: OK
+
+Project-wide clang-format, configured clang-tidy checks on affected translation units and Python syntax checks passed.

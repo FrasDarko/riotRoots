@@ -11,12 +11,35 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 output = root / "docs/g1-g2/measurements"
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=("summarize", "industrial"))
+parser.add_argument("mode", choices=("summarize", "industrial", "composition"))
 parser.add_argument("source", type=Path)
+parser.add_argument("--output", type=Path, help="Directory for verification results.")
 args = parser.parse_args()
+if args.output:
+    output = args.output
+elif args.mode == "composition":
+    output = root / "docs/g3-g5/measurements"
 output.mkdir(parents=True, exist_ok=True)
 
-if args.mode == "industrial":
+def distribution(values):
+    ordered = sorted(map(float, values))
+    percentiles = [ordered[math.ceil(len(ordered) * q) - 1] for q in (.95, .99)]
+    return (statistics.median(ordered), *percentiles, ordered[-1])
+
+
+if args.mode == "composition":
+    groups = defaultdict(list)
+    with args.source.open() as stream:
+        for row in csv.DictReader(stream):
+            groups[row["study"], row["action"]].append(row)
+    if len(groups) != 18 or any(len(rows) != 101 for rows in groups.values()):
+        raise ValueError("Expected 101 samples for each of three operations on six studies")
+    with (output / "summary.csv").open("w") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(("study", "action", "samples", "median_us", "p95_us", "p99_us", "max_us"))
+        for (study, action), rows in sorted(groups.items()):
+            writer.writerow((study, action, len(rows), *distribution(r["generation_us"] for r in rows)))
+elif args.mode == "industrial":
     from PIL import Image
 
     baseline = root / "docs/n7-revision/measurements/industrial/pixels.csv"
@@ -49,7 +72,6 @@ else:
         writer.writerow(("method", "owners", "operation", "metric", "samples", "median", "p95", "p99", "max"))
         for (method, count, operation), rows in sorted(groups.items()):
             for metric in list(rows[0])[4:]:
-                values = sorted(float(row[metric]) for row in rows)
-                quantiles = [values[math.ceil(len(values) * q) - 1] for q in (.95, .99)]
+                values = [float(row[metric]) for row in rows]
                 writer.writerow((("independent", "width", "blend")[method], count, operation, metric,
-                                 len(values), statistics.median(values), *quantiles, values[-1]))
+                                 len(values), *distribution(values)))
