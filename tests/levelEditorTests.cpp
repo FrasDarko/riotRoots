@@ -270,7 +270,7 @@ void measureRockPlates(const std::filesystem::path& file) {
         for (int trial = 0; trial < 51; ++trial) {
             const auto start = std::chrono::steady_clock::now();
             const riot::terrain::RockBake recipe(world.rockSections().at(part.id).source, walks, face.strips,
-                                                 !part.bank, seed);
+                                                 !part.bank, seed, world.rockSections().at(part.id).contacts);
             const auto ready = std::chrono::steady_clock::now();
             const auto& field = recipe.get();
             const auto done = std::chrono::steady_clock::now();
@@ -318,12 +318,27 @@ void verifyRockSections(const std::filesystem::path& file) {
         const auto& field = face.field->get();
         const auto seed = riot::localSeed(part.seed.value_or(doc.authored.seed), {part.id});
         const auto walks = walkingProfiles(world, part);
-        require(field == riot::terrain::segmentRock(*section.source, walks, face.strips, !part.bank, seed),
+        require(field == riot::terrain::segmentRock(*section.source, walks, face.strips, !part.bank, seed,
+                                                    section.contacts),
                 "Distance and relief fields changed on identical input");
         for (const auto* map : {&field.boundary, &field.relief, &field.surface}) {
             require(map->rgba.size() == 4ull * map->width * map->height && map->width >= 2 &&
                         map->height >= 2,
                     "Malformed cached field");
+        }
+        // Both owners must select the same world-space material at a bearing midpoint. Their
+        // independent atlas origins, sizes and seeds may differ.
+        for (const auto& bearing : section.contacts) {
+            for (size_t i = 1; i < bearing.size(); ++i) {
+                const auto p = std::midpoint(bearing[i - 1].x, bearing[i].x);
+                const auto q = std::midpoint(bearing[i - 1].y, bearing[i].y);
+                const auto b = field.bounds;
+                const auto x = unsigned((p - b.left) * field.relief.width / (b.right - b.left));
+                const auto y = unsigned((q - b.top) * field.relief.height / (b.bottom - b.top));
+                require(x < field.relief.width && y < field.relief.height &&
+                            field.relief.rgba[4 * (size_t(y) * field.relief.width + x) + 3] == 255,
+                        "A shared bearing retained a discontinuous owner-local material");
+            }
         }
         for (size_t i = 0; i < part.walks.size(); ++i) {
             const auto& profile = *world.geology().walkProfile(part.walks[i]);
@@ -338,6 +353,30 @@ void verifyRockSections(const std::filesystem::path& file) {
     }
     require(supported == doc.authored.paths.size(), "A gallery walk was duplicated or unsupported");
     require(world.update(doc).generated == 0, "Unchanged mixed document rebuilt geometry");
+    if (file.stem() == "01-slender-platforms") {
+        // Moving only the west cap relocates its contact on the same approved bank. Repaint
+        // that receiver and the edited cap, preserving the independent eastern material cache.
+        const auto bank = world.rockSections().at(u"rock/valley-floor");
+        const auto east = world.rockSections().at(u"rock/east-cap").layers.front();
+        const auto& west = world.rockSections().at(u"rock/west-cap");
+        require(!west.contacts.empty() &&
+                    std::ranges::find(bank.contacts, west.contacts.front()) != bank.contacts.end(),
+                "The cap and receiver did not share their surveyed bearing");
+        auto edited = doc;
+        for (auto& path : edited.authored.paths) {
+            if (path.id == u"west-cap") {
+                for (auto& p : path.points) {
+                    p.x += .23;
+                }
+            }
+        }
+        world.update(edited);
+        const auto& changed = world.rockSections().at(u"rock/valley-floor");
+        require(changed.contacts != bank.contacts && changed.layers.front() != bank.layers.front() &&
+                    changed.source == bank.source &&
+                    world.rockSections().at(u"rock/east-cap").layers.front() == east,
+                "A moved bearing did not limit repainting to the touching owners");
+    }
     if (file.stem() == "03-bank") {
         const auto owner = world.geology().parts().front().id;
         const auto prior = world.rockSections().at(owner).layers;

@@ -67,6 +67,7 @@ private:
     struct PaintedRock {
         std::shared_ptr<const terrain::RockSurface> source;
         std::vector<organic::Bounds> clearances;
+        std::vector<organic::Ring> contacts; ///< Shared receiver intervals that affect this owner's paint.
         std::vector<std::shared_ptr<const terrain::Mesh>> layers;
     };
     std::map<organic::Id, PaintedRock> sections;

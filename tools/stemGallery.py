@@ -13,14 +13,14 @@ out=root/"docs/g1-g2"
 app=root/"build/linux-release/foundry"
 font=ImageFont.truetype(str(app.parent/"assets/Roboto-Medium.ttf"),16)
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument("task",choices=("inputs","compare","atlas","composition","planning","mixed","segmentation","relief","morphology"))
+parser.add_argument("task",choices=("inputs","compare","atlas","composition","planning","mixed","segmentation","relief","morphology","gameplay"))
 parser.add_argument("--method",choices=("independent","width","blend"),default="independent")
 parser.add_argument("--reuse-captures",action="store_true",help="Rebuild contact sheets and statistics from saved native PNG files.")
 parser.add_argument("--first-three", action="store_true", help="Capture the initial G8 material studies.")
 parser.add_argument("--baseline", type=Path, help="Record baseline pairs using the installed predecessor Foundry and its staged assets.")
 args=parser.parse_args()
-if args.task in ("segmentation", "relief", "morphology"):
-    out=root/{"segmentation":"docs/g8-1", "relief":"docs/g8-2", "morphology":"docs/g8-3"}[args.task]
+if args.task in ("segmentation", "relief", "morphology", "gameplay"):
+    out=root/{"segmentation":"docs/g8-1", "relief":"docs/g8-2", "morphology":"docs/g8-3", "gameplay":"docs/g8-4"}[args.task]
     out.mkdir(exist_ok=True)
     if args.baseline:
         app=args.baseline.resolve()
@@ -30,7 +30,7 @@ if args.task=="planning":
     out=root/"docs/g6-g7"
 if args.task=="mixed":
     out=root/"docs/g8"
-for name in (() if args.task in ("mixed","planning","segmentation","relief","morphology") else ("native","reference") if args.task=="composition" else ("inputs","reproduction","clean","diagnostic")):
+for name in (() if args.task in ("mixed","planning","segmentation","relief","morphology","gameplay") else ("native","reference") if args.task=="composition" else ("inputs","reproduction","clean","diagnostic")):
     (out/name).mkdir(exist_ok=True)
 
 def write(label,cap,bank,contact,width,seed,neck=0,waist=0):
@@ -79,7 +79,7 @@ def sheet(name,tiles,width,height,cols,references=(),footerHeight=None):
         draw.text((x+5,y+tileHeight+2),label,font=labelFont,fill="#eee7d8")
     board.save(out/(name+".jpg"),quality=94)
 
-if args.task in ("segmentation", "relief", "morphology"):
+if args.task in ("segmentation", "relief", "morphology", "gameplay"):
     layouts=root/"docs/g6-g7/layouts"
     cases=[
         ("Bank", root/"docs/g8/layouts/03-bank.json",(0,.3,23),(1.8,1.6,8)),
@@ -104,6 +104,74 @@ if args.task in ("segmentation", "relief", "morphology"):
         ("N03  /  Slender stems", references / "01-slender-platforms.png"),
         ("N04  /  Dipping planes", root / "docs/g1-g2/reference/G09-crop.png"),
     )
+
+if args.task == "gameplay":
+    folder = root / "build/gameplay-gallery"
+    folder.mkdir(exist_ok=True)
+    # The native frame spans exactly 15 m at 1200 px. Keep the character and the bearing in view.
+    centres = ((0., .15), (-10., -2.8), (-8., -2.55))
+    metrics = out / "measurements"
+    manifest = metrics / "views.csv"
+    with manifest.open() as stream:
+        registered = {r["study"]: r["rgb_sha256"] for r in csv.DictReader(stream) if r["version"] == "G8.3"}
+    measurements = []
+    bearingSteps = []
+    for (name, level, _, _), centre in zip(cases, centres):
+        label = name.lower()
+        camera = (*centre, 15.)
+        if args.baseline:
+            before = capture(level, None, camera, folder, label + "-before", entry="--open")
+        else:
+            before = Image.open(folder / (label + "-before.png")).convert("RGB")
+        if hashlib.sha256(before.tobytes()).hexdigest() != registered[name]:
+            raise ValueError("G8.3 baseline mismatch in " + name)
+        if args.baseline:
+            continue
+        current = capture(level, None, camera, folder, label + "-after", entry="--open")
+        if current.size != (1200, 720) or before.size != current.size:
+            raise ValueError("Gameplay study must preserve its registered pixel scale")
+        # The neutral figure is drawn at the same authored contact after each material pass.
+        def proxyBox(im):
+            region = im.crop((580, 0, 620, 720))
+            diff = ImageChops.difference(region, Image.new("RGB", region.size, (76, 109, 119)))
+            r, g, b = diff.split()
+            return ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda n: 0 if n else 255).getbbox()
+        proxy = proxyBox(before)
+        if not proxy or proxy != proxyBox(current) or abs(proxy[3] - proxy[1] - 140) > 1:
+            raise ValueError("Missing or displaced 1.75 m figure in " + name)
+        for version, im in (("G8.3", before), ("G8.4", current)):
+            tiles.append((f"{name}  /  {version}  /  80 px per metre  /  1.75 m figure", im))
+            measurements.append((name, version, *centre, 15, 80, proxy[1], proxy[3], hashlib.sha256(im.tobytes()).hexdigest()))
+            if name == "Stem":
+                # Sample directly across the surveyed west-cap bearing, four native pixels
+                # apart, at the same 5 cm vertical separation in both builds.
+                route = next(path for path in json.loads(level.read_text())["paths"] if path["id"] == "valley-floor")
+                points = route["points"]
+                diffs = []
+                for px in range(im.width):
+                    x = centre[0] + (px + .5 - im.width/2) / 80.
+                    if not -11.75 <= x <= -10.56:
+                        continue
+                    a, b = next((a, b) for a, b in zip(points, points[1:]) if a["x"] <= x <= b["x"])
+                    y = a["y"] + (x-a["x"]) * (b["y"]-a["y"]) / (b["x"]-a["x"])
+                    py = int(im.height/2 + (y-centre[1])*80)
+                    upper, lower = im.getpixel((px, py-2)), im.getpixel((px, py+2))
+                    diffs.append(sum(abs(u-v) for u, v in zip(upper, lower)) / 3.)
+                bearingSteps.append((version, len(diffs), sum(diffs)/len(diffs)))
+
+    if not args.baseline:
+        with manifest.open("w") as stream:
+            writer = csv.writer(stream, lineterminator="\n")
+            writer.writerow(("study", "version", "center_x_m", "center_y_m", "span_m", "px_per_m",
+                             "proxy_top_row", "proxy_bottom_exclusive", "rgb_sha256"))
+            writer.writerows(measurements)
+        with (metrics / "bearing.csv").open("w") as stream:
+            writer = csv.writer(stream, lineterminator="\n")
+            writer.writerow(("version", "columns", "mean_abs_rgb_step_8bit_across_5cm"))
+            writer.writerows(bearingSteps)
+        sheet("comparison", tiles, 1204, 720, 2,
+              (*crops, ("H01  /  Walking contact", root / "docs/g1-g2/reference/H01-contact.png")))
+    raise SystemExit(0)
 
 if args.task in ("relief", "morphology"):
     morphology = args.task == "morphology"

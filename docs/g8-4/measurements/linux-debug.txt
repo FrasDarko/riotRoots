@@ -1,0 +1,52 @@
+Internal ctest changing into directory: /home/darko/projects/riotRoots/Native/build/linux-debug
+Test project /home/darko/projects/riotRoots/Native/build/linux-debug
+      Start  1: foundry.version
+ 1/23 Test  #1: foundry.version ..................................   Passed    0.00 sec
+      Start  2: riot-roots.startup
+ 2/23 Test  #2: riot-roots.startup ...............................   Passed    0.00 sec
+      Start  3: painter.metric-registration-and-reconstruction
+ 3/23 Test  #3: painter.metric-registration-and-reconstruction ...   Passed    0.20 sec
+      Start  4: survey.bundled-examples
+ 4/23 Test  #4: survey.bundled-examples ..........................   Passed    2.48 sec
+      Start  5: architecture.reference-4.6.1
+ 5/23 Test  #5: architecture.reference-4.6.1 .....................   Passed   27.75 sec
+      Start  6: foundry.recorded-advanced-yard
+ 6/23 Test  #6: foundry.recorded-advanced-yard ...................   Passed    1.41 sec
+      Start  7: foundry.level-and-local-edits
+ 7/23 Test  #7: foundry.level-and-local-edits ....................   Passed   16.66 sec
+      Start  8: foundry.mixed-environments
+ 8/23 Test  #8: foundry.mixed-environments .......................   Passed    5.50 sec
+      Start  9: terrain.automatic-geology
+ 9/23 Test  #9: terrain.automatic-geology ........................   Passed    0.71 sec
+      Start 10: terrain.geological-composition
+10/23 Test #10: terrain.geological-composition ...................   Passed    0.45 sec
+      Start 11: terrain.parametric-stems
+11/23 Test #11: terrain.parametric-stems .........................   Passed    0.39 sec
+      Start 12: terrain.metric-grammar-and-grounding
+12/23 Test #12: terrain.metric-grammar-and-grounding .............   Passed    1.40 sec
+      Start 13: terrain.advanced-geology
+13/23 Test #13: terrain.advanced-geology .........................   Passed    6.14 sec
+      Start 14: core.metric-reference-and-camera
+14/23 Test #14: core.metric-reference-and-camera .................   Passed    0.07 sec
+      Start 15: organic.native-invariants
+15/23 Test #15: organic.native-invariants ........................   Passed    0.16 sec
+      Start 16: survey.integrated-reference
+16/23 Test #16: survey.integrated-reference ......................   Passed   26.68 sec
+      Start 17: survey.locked-reference
+17/23 Test #17: survey.locked-reference ..........................   Passed    0.15 sec
+      Start 18: organic.reference-sections
+18/23 Test #18: organic.reference-sections .......................   Passed    0.88 sec
+      Start 19: organic.reference-plan
+19/23 Test #19: organic.reference-plan ...........................   Passed   19.33 sec
+      Start 20: organic.reference-full
+20/23 Test #20: organic.reference-full ...........................   Passed   23.62 sec
+      Start 21: organic.reference-extended
+21/23 Test #21: organic.reference-extended .......................   Passed  114.34 sec
+      Start 22: organic.reference-levels
+22/23 Test #22: organic.reference-levels .........................   Passed    4.32 sec
+      Start 23: core.locked-javascript-reference
+23/23 Test #23: core.locked-javascript-reference .................   Passed    0.10 sec
+
+100% tests passed, 0 tests failed out of 23
+
+Total Test time (real) = 252.82 sec

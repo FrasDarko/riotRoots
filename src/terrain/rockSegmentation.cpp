@@ -1,10 +1,10 @@
 #include "riot/rockSegmentation.hpp"
 #include "plateMorphology.hpp"
 #include "riot/rockComposition.hpp"
+#include "windErosion.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <limits>
 
 namespace riot::terrain {
 namespace {
@@ -103,6 +103,39 @@ void bakeBoundary(RockField& field, const RockSurface& rock, std::span<const Rin
     }
 }
 
+// Paint both sides of an attachment in one registered world-space material frame. Rasterize
+// only its local bounding box. The common core spans the filtering footprint of both owners.
+void markContacts(RockField& field, std::span<const Ring> contacts) {
+    auto& map = field.relief;
+    const auto b = field.bounds;
+    const double dx = (b.right - b.left) / map.width, dy = (b.bottom - b.top) / map.height;
+    const double core = 1.55 * std::max(dx, dy);
+    const double radius = core + .53;
+    auto index = [](double value, unsigned limit) { return int(std::clamp(value, 0., double(limit))); };
+    for (const auto& contact : contacts) {
+        for (size_t i = 1; i < contact.size(); ++i) {
+            const auto a = contact[i - 1], end = contact[i];
+            const double vx = end.x - a.x, vy = end.y - a.y, length2 = vx * vx + vy * vy;
+            if (length2 == 0.) {
+                continue;
+            }
+            const int x0 = index((std::min(a.x, end.x) - radius - b.left) / dx, map.width);
+            const int x1 = index((std::max(a.x, end.x) + radius - b.left) / dx + 1, map.width);
+            const int y0 = index((std::min(a.y, end.y) - radius - b.top) / dy, map.height);
+            const int y1 = index((std::max(a.y, end.y) + radius - b.top) / dy + 1, map.height);
+            for (int y = y0; y < y1; ++y) {
+                for (int x = x0; x < x1; ++x) {
+                    const double px = (x + .5) * dx - (a.x - b.left), py = (y + .5) * dy - (a.y - b.top);
+                    const double t = std::clamp((px * vx + py * vy) / length2, 0., 1.);
+                    const double dist = std::hypot(px - t * vx, py - t * vy);
+                    auto& weight = map.rgba[4 * (size_t(y) * map.width + x) + 3];
+                    weight =
+                        std::max(weight, byte(float(geology::smooth((radius - dist) / (radius - core)))));
+                }
+            }
+        }
+    }
+}
 double reliefPitch(Bounds b) {
     return std::max({.105, (b.right - b.left) / 1018., (b.bottom - b.top) / 1018.});
 }
@@ -113,7 +146,8 @@ Bounds fieldBounds(Bounds b) {
 } // namespace
 
 RockField segmentRock(const RockSurface& rock, std::span<const Ring* const> walks,
-                      std::span<const Strip> strips, bool stem, std::uint32_t seed) {
+                      std::span<const Strip> strips, bool stem, std::uint32_t seed,
+                      std::span<const Ring> contacts) {
     if (rock.exterior.size() < 3 || strips.empty()) {
         return {};
     }
@@ -129,10 +163,12 @@ RockField segmentRock(const RockSurface& rock, std::span<const Ring* const> walk
     bakeBoundary(field, rock, walks, strips);
     field.surface = grid(field.bounds, facetPitch, 1536);
     bakeRockPlates(field, rock, strips, stem, seed);
+    markContacts(field, contacts);
     return field;
 }
 RockBake::RockBake(std::shared_ptr<const RockSurface> rock, std::span<const Ring* const> walks,
-                   std::span<const Strip> strips, bool stem, std::uint32_t seed)
+                   std::span<const Strip> strips, bool stem, std::uint32_t seed,
+                   std::span<const Ring> contacts)
     : domain(fieldBounds(rock->bounds)) {
     std::vector<Ring> profiles;
     for (const auto* walk : walks) {
@@ -142,7 +178,9 @@ RockBake::RockBake(std::shared_ptr<const RockSurface> rock, std::span<const Ring
     // resolves the recipe. The deferred result executes once even across two renderers.
     result = std::async(std::launch::deferred, [rock = std::move(rock), profiles = std::move(profiles),
                                                 sections = std::vector<Strip>(strips.begin(), strips.end()),
-                                                stem, seed]() mutable {
+                                                stem, seed,
+                                                bearings = std::vector<Ring>(contacts.begin(),
+                                                                             contacts.end())]() mutable {
                  const auto source = std::move(rock);
                  const auto paths = std::move(profiles);
                  const auto intervals = std::move(sections);
@@ -150,7 +188,7 @@ RockBake::RockBake(std::shared_ptr<const RockSurface> rock, std::span<const Ring
                  for (const auto& path : paths) {
                      refs.push_back(&path);
                  }
-                 return segmentRock(*source, refs, intervals, stem, seed);
+                 return segmentRock(*source, refs, intervals, stem, seed, bearings);
              }).share();
 }
 } // namespace riot::terrain

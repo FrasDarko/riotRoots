@@ -39,7 +39,7 @@ struct RockFacet {
 /// @brief Immutable owner-local polygon facets and their orthographic material projection.
 /// @details Boundary R encodes solid-positive signed distance over ±4 m. G, B and A encode
 /// unsigned distances to walking lines, exterior edges and openings, saturated at 4 m.
-/// Relief RGBA stores visible Z over 0–2 m, mineral, contact occlusion and brush orientation.
+/// Relief RGBA stores visible Z over 0–2 m, mineral, contact occlusion and shared bearing weight.
 /// Surface RGBA stores the signed XY normal remapped to [0,1] and fracture exposure. Near a walk, A
 /// encodes the cap thickness limit (0–0.5 m in [0,0.25]). At depth it encodes 0–16 m below
 /// the local solid roof in [0.25,1], with a transition beyond the cap. The three maps share the padded world
@@ -56,10 +56,12 @@ struct RockField {
 /// result, which lives until the last recipe owner unloads. GPU eviction leaves this CPU cache intact.
 class RockBake {
 public:
-    /// @brief Retain the approved source and copy the borrowed profiles and strips before returning.
+    /// @brief Retain the approved source and copy the borrowed profiles, contacts and strips before
+    /// returning.
     /// @pre rock is non-null and its strips, profiles and stable seed describe the same formation revision.
     RockBake(std::shared_ptr<const RockSurface> rock, std::span<const organic::Ring* const> walks,
-             std::span<const Strip> strips, bool stem, std::uint32_t seed);
+             std::span<const Strip> strips, bool stem, std::uint32_t seed,
+             std::span<const organic::Ring> contacts = {});
     /// @return Padded metric sampling bounds, available before any expensive work.
     const organic::Bounds& bounds() const {
         return domain;
@@ -80,8 +82,10 @@ private:
 /// @param strips G8 sections identifying exposed undersides of open arches.
 /// @param stem Use a shaft-aligned bedding frame through a stem, or dipping strata through a bank.
 /// @param seed Stable formation-local variation. No camera, editor or clock dependency.
+/// @param contacts Open receiver polylines in world metres shared by touching rock owners.
 /// @return Owned polygon facets and CPU grids. The fine grid is bounded to 1536 per axis and the boundary
 /// grid to 256. Empty geometry returns empty maps. No input is modified.
 RockField segmentRock(const RockSurface& rock, std::span<const organic::Ring* const> walks,
-                      std::span<const Strip> strips, bool stem, std::uint32_t seed);
+                      std::span<const Strip> strips, bool stem, std::uint32_t seed,
+                      std::span<const organic::Ring> contacts = {});
 } // namespace riot::terrain

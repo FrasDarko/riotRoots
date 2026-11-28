@@ -82,6 +82,12 @@ vec4 rockPlate() {
     bool complete = stage >= 7;
     vec3 distanceM = 4. * boundary.gba;
     float solidM = (2. * boundary.r - 1.) * 4.;
+    // Within a surveyed bearing both owners expose the same registered stone. Blending the
+    // physical inputs first keeps directional light, material inspectors and pigment continuous.
+    float bearing = plate.a;
+    plate.rgb = mix(plate.rgb, vec3(.36, .51, .0), bearing);
+    facet = mix(facet, vec4(.46, .51, 0., .46), bearing);
+    distanceM = mix(distanceM, vec3(4.), bearing);
     float wall = smoothstep(.26, .84, facet.b);
     float bevel = smoothstep(.07, .38, facet.b) * (1. - wall);
     float height = 2. * plate.r;
@@ -91,23 +97,30 @@ vec4 rockPlate() {
     vec2 phase = metres * (6.2831853 / (16. * sizeReliefPlane.xy));
     float macro = .57 * sin(dot(phase, vec2(8., 1.))) + .43 * cos(dot(phase, vec2(2., -7.)));
     float opening = 1. - smoothstep(.08, 1.55, distanceM.z);
-    float deep = complete ? smoothstep(2., 9., depthM) * smoothstep(.35, 1.7, distanceM.z) : 0.;
+    float deep = complete ? smoothstep(1.45, 5.8, depthM) * smoothstep(.35, 1.7, distanceM.z) : 0.;
     float mineral = mix(plate.g, .51 + .23 * macro, .78 * deep);
-    vec2 base = surface.z > .5 ? metres.yx : metres;
-    vec2 brush = vec2(base.x, base.y + .125 * base.x);
-    vec2 shift = vec2(2.04, -1.47) * mineral + vec2(.36, -.17) * plate.a * (1. - deep);
+    // Keep equal physical scale on both axes, also on a narrow shaft. Plate geometry supplies
+    // its orientation; the painted grain continues through the actual receiver underneath.
+    vec2 brush = 2. * metres;
+    vec2 shift = vec2(.29, -.18) * mineral;
     if (complete) {
-        shift += vec2(.85, -.54) * macro;
+        shift += vec2(.62, -.42) * macro;
     }
     vec2 uv = (brush + shift) / sizeReliefPlane.xy;
     vec2 dx = dFdx(brush) / sizeReliefPlane.xy, dy = dFdy(brush) / sizeReliefPlane.xy;
     vec4 fresh = textureGrad(pigment, uv, dx, dy);
-    vec4 worn = textureGrad(secondaryPigment, uv + vec2(.31, .67), dx, dy);
+    // Rotate and scale the worn exposure isotropically. Its independent recurrence breaks the
+    // primary tile's diagonal repeats. Integer sixteenths meet at the wrapped world coordinates.
+    const mat2 wornFrame = mat2(12., 4., -4., 12.) / 16.;
+    vec2 wornUv = wornFrame * uv + vec2(.31, .67);
+    vec2 wornDx = wornFrame * dx, wornDy = wornFrame * dy;
+    vec4 worn = textureGrad(secondaryPigment, wornUv, wornDx, wornDy);
     float mixPaint =
-        stage >= 1 ? clamp(.13 + .55 * mineral + .16 * wall + (complete ? .16 * macro : 0.), 0., 1.) : 0.;
+        stage >= 1 ? clamp(.16 + .52 * mineral + .14 * wall + (complete ? .23 * macro : 0.), 0., 1.) : 0.;
     vec4 paint = mix(fresh, worn, mixPaint);
-    vec4 detail = mix(textureGrad(reliefMap, uv, dx, dy),
-                      textureGrad(secondaryRelief, uv + vec2(.31, .67), dx, dy), mixPaint);
+    vec4 freshRelief = textureGrad(reliefMap, uv, dx, dy);
+    vec4 wornRelief = textureGrad(secondaryRelief, wornUv, wornDx, wornDy);
+    vec4 detail = mix(freshRelief, wornRelief, mixPaint);
 
     // Signed metric gradients distinguish the inner soffit from an exposed walking crest.
     vec2 pixelM = vec2(dFdx(positionM.x), dFdy(positionM.y));
@@ -149,12 +162,12 @@ vec4 rockPlate() {
         vec3 soffit = normalize(vec3(-1.85 * inward, .57));
         n = mix(n, soffit, .74 * lining);
     }
-    n = normalize(mix(vec3(0., 0., 1.), n, stage >= 2 ? slotScale.y * (1. - .55 * deep) : 0.) +
+    n = normalize(mix(vec3(0., 0., 1.), n, stage >= 2 ? slotScale.y * (1. - .77 * deep) : 0.) +
                   vec3(-.60 * cavity * inward + awayFromWalk * (.62 * contact - .69 * cap), 0.));
-    float angle = plate.a * 5.340708 - 1.85354;
-    vec2 along = vec2(cos(angle), sin(angle));
-    vec2 micro = mat2(along, vec2(-along.y, along.x)) * ((detail.rg * 2. - 1.) * vec2(1., -1.));
-    n = normalize(n + vec3(micro * slotScale.y * (.35 - .16 * deep), 0.));
+    vec2 freshSlope = (freshRelief.rg * 2. - 1.) * vec2(1., -1.);
+    vec2 wornSlope = (wornRelief.rg * 2. - 1.) * vec2(1., -1.);
+    vec2 micro = mix(freshSlope, transpose(wornFrame) * wornSlope, mixPaint);
+    n = normalize(n + vec3(micro * slotScale.y * (.36 - .22 * deep), 0.));
     vec3 light = normalize(lightMode.xyz);
     float key = max(dot(n, light), 0.);
     float shelter =
@@ -163,7 +176,7 @@ vec4 rockPlate() {
     albedo *= mix(vec3(1.), vec3(1.33, 1.20, 1.01), cap);
     if (complete) {
         albedo *= 1. + macro * .094;
-        albedo = mix(albedo, vec3(.41, .26, .155), .34 * deep);
+        albedo = mix(albedo, vec3(.39, .255, .16), .51 * deep);
     }
     float rough = clamp(paint.a + .06 * wall, .06, 1.);
     vec3 fill = mix(vec3(.46, .44, .41), vec3(.24, .275, .34), shelter);
@@ -233,6 +246,11 @@ void main() {
             float joint = .72 * sin(2. * phase.x + 5. * phase.y + 1.6 * fold)
                         + .43 * sin(6. * phase.x - 3. * phase.y);
             plate = smoothstep(-.14, .13, joint + .47 * across);
+        }
+        // Compact grain across the exposed tread and soil pockets. The integer tile frequency
+        // is continuous across the world-origin reduction used for every owner.
+        if (role == 4 || role == 5) {
+            uv = (role == 5 ? 4. : 3.) * world + vec2(.12 * fold, -.08 * outcrop);
         }
         // Changing paint stages affects only material evaluation on the same mesh.
         if (stage >= 2 && role <= 3) {
@@ -395,7 +413,7 @@ void main() {
     if (soil) {
         // Exposed sediment is a matte, granular lamina. Darker ferruginous pigment
         // separates the lip from its host where the CPU supplied an actual deposit.
-        albedo.rgb *= vec3(.76, .67, .58);
+        albedo.rgb *= wind && treatment > 2.5 ? vec3(.61, .52, .46) : vec3(.76, .67, .58);
     }
 #endif
     vec3 diffuse = albedo.rgb * (.60 * visibility + .85 * max(dot(n, l), 0.));
@@ -406,8 +424,11 @@ void main() {
     color = inspectSurface(color, albedo.rgb, n, detail.a, rough, metal);
     float weight = surface.w;
 #ifdef TERRAIN_MATERIAL
-    if (wind && !soil) {
+    if (wind && !soil && role != 4) {
         weight = 1.;
+    }
+    if (wind && role == 4) {
+        weight = smoothstep(0., .56, weight);
     }
     if (soil) {
         weight *= treatment < .5 ? .76 : treatment < 1.5 ? 1.32 : .92;

@@ -13,7 +13,7 @@ double since(Uint64 start) {
 }
 struct Geometry {
     std::shared_ptr<const void> identity;
-    bool facade{}, geology{}, windCarved{}, needsField{};
+    bool facade{}, geology{}, windCarved{}, walkingFace{}, needsField{};
     float contourFloorM{};
     Mesh mesh;
     PaintPartition partition;
@@ -245,12 +245,17 @@ struct PainterlyRenderer::Impl {
     }
     // Rock and soil each sample two registered map triples. Changing these bindings leaves
     // position, UVs and the immutable vertex buffer intact (including section-local overrides).
-    static std::pair<Material, Material> facies(Material source, RockTreatment treatment, bool windCarved) {
+    static std::pair<Material, Material> facies(Material source, RockTreatment treatment,
+                                                const Geometry& geometry) {
         if (source == Material::Earth) {
             return {source,
                     treatment == RockTreatment::Weathered ? Material::WeatheredRock : Material::Sandstone};
         }
-        if (windCarved) {
+        if (geometry.walkingFace && treatment == RockTreatment::Stratified) {
+            // The horizontal bed exposes worn sandstone. The adjoining cut face reveals strata.
+            return {Material::Sandstone, Material::WeatheredRock};
+        }
+        if (geometry.windCarved) {
             // One quiet master covers exposed rock. Weathered bands and cool inclusions
             // occupy different geological regions, while historical pairs retain their registration.
             switch (treatment) {
@@ -277,7 +282,7 @@ struct PainterlyRenderer::Impl {
         Slots slots;
         for (auto source : {Material::Sandstone, Material::Earth}) {
             if (g.needed.test(size_t(source))) {
-                const auto [a, b] = facies(source, treatment, g.windCarved);
+                const auto [a, b] = facies(source, treatment, g);
                 slots.set(size_t(a));
                 slots.set(size_t(b));
             }
@@ -317,6 +322,7 @@ struct PainterlyRenderer::Impl {
                 g.needsField = g.geology && bool(object.geology->field);
                 g.contourFloorM = g.needsField ? float(object.geology->contourFloorM) : 0.f;
                 g.windCarved = g.geology && object.geology->windCarved;
+                g.walkingFace = g.windCarved && object.geology->strips.empty();
                 if (g.geology) {
                     g.identity = object.geology;
                 } else if (g.facade) {
@@ -504,8 +510,7 @@ struct PainterlyRenderer::Impl {
             }
             if (bound != batch.material) {
                 bound = batch.material;
-                const auto pair =
-                    g.geology ? facies(bound, treatment, g.windCarved) : std::pair{bound, bound};
+                const auto pair = g.geology ? facies(bound, treatment, g) : std::pair{bound, bound};
                 const auto i = size_t(pair.first);
                 const auto& m = *materials[i];
                 const auto& d = catalog[i];

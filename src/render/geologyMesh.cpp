@@ -88,13 +88,26 @@ Mesh prepareGeology(const terrain::Mesh& section, const Catalog& catalog) {
     }
     // The rear ledge is solid up to contact. Its raised top and orientation expose the width.
     // Each section is opaque here, so a joint between supports never doubles the color.
+    const bool walkingFace = section.windCarved && section.strips.empty();
     for (size_t i = 1; i < section.surface.size(); ++i) {
         const auto& a = section.surface[i - 1];
         const auto& b = section.surface[i];
         const float ridge = section.windCarved ? 4.f : .74f;
         const float contact = section.windCarved ? 4.f : .96f;
-        quad(vertex(a.contact, -a.rearM, .52f, 1, ridge), vertex(b.contact, -b.rearM, .52f, 1, ridge),
-             vertex(b.contact, 0, .29f, 1, contact), vertex(a.contact, 0, .29f, 1, contact));
+        // On an exposed walk the soles lie inside the top plane. Its broken front lip
+        // turns back into the rock within the clearance-checked foreground envelope.
+        const double leftLip = walkingFace ? a.frontM * (.52 + .19 * (1. - a.soilCover)) : 0.;
+        const double rightLip = walkingFace ? b.frontM * (.52 + .19 * (1. - b.soilCover)) : 0.;
+        const auto left = vertex(a.contact, leftLip, walkingFace ? .68f : .29f, 1, contact);
+        const auto right = vertex(b.contact, rightLip, walkingFace ? .68f : .29f, 1, contact);
+        quad(vertex(a.contact, -a.rearM, walkingFace ? .61f : .52f, 1, ridge),
+             vertex(b.contact, -b.rearM, walkingFace ? .61f : .52f, 1, ridge), right, left);
+        if (walkingFace) {
+            quad(vertex(a.contact, leftLip, -.24f, 1, contact),
+                 vertex(b.contact, rightLip, -.24f, 1, contact),
+                 vertex(b.contact, b.frontM, -.26f, 0, contact),
+                 vertex(a.contact, a.frontM, -.26f, 0, contact));
+        }
     }
     finish(Material::Sandstone);
     // The soil deposit feathers into its host face. The amount scales with the locally
@@ -114,9 +127,15 @@ Mesh prepareGeology(const terrain::Mesh& section, const Catalog& catalog) {
         };
         // A shallow upper deposit turns down into a crumbling front lip. The inner row
         // is shared; the outer rows fade to exposed host rock on both sides of contact.
-        const auto leftCrest = soil(a, .18, .68f, 1.f, 1.f), rightCrest = soil(b, .18, .68f, 1.f, 1.f);
-        quad(soil(a, -.87, .35f, .28f, .70f), soil(b, -.87, .35f, .28f, .70f), rightCrest, leftCrest);
-        quad(leftCrest, rightCrest, soil(b, 1., -.74f, 0.f, .72f), soil(a, 1., -.74f, 0.f, .72f));
+        // On an authored walk earth settles behind the soles. Leave the front bevel exposed.
+        const double depositPeak = walkingFace ? -.27 : .18, depositEnd = walkingFace ? .49 : 1.;
+        const float rearCover = walkingFace ? .65f : .28f;
+        const auto leftCrest = soil(a, depositPeak, .68f, 1.f, 1.f),
+                   rightCrest = soil(b, depositPeak, .68f, 1.f, 1.f);
+        quad(soil(a, -.87, .35f, rearCover, .70f), soil(b, -.87, .35f, rearCover, .70f), rightCrest,
+             leftCrest);
+        quad(leftCrest, rightCrest, soil(b, depositEnd, -.74f, 0.f, .72f),
+             soil(a, depositEnd, -.74f, 0.f, .72f));
     }
     finish(Material::Earth);
     mesh.uvMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();

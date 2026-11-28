@@ -213,17 +213,17 @@ void extrude(RockField& field, const BeddingChart& chart, const Polygon& polygon
     const double w = b.right - b.left, h = b.bottom - b.top;
     const auto angle = chart.station(centreChart.x * chart.lengthM).angle + rotation;
     const float scale = float(chart.widthM / (chart.stem ? 1.10 : 1.52));
-    const float shiftX = scale * (.12f + .35f * site.tilt);
-    const float shiftY = scale * (.37f + .29f * site.height);
+    const float shiftX = scale * (.09f + .24f * site.tilt);
+    const float shiftY = scale * (.23f + .19f * site.height);
     auto top = [&](WorldPoint uv, WorldPoint p, double roll) {
         // The dominant slope is planar in the bedding frame. Only the interior crown
         // deviates slightly. A different tilt or step does not bend the adjoining plate.
-        const double z = std::clamp(.40 + .72 * site.height + lift + (uv.x - origin.x) * 1.17 * site.tilt +
-                                        (uv.y - origin.y) * 1.07 * (site.pigment - .46) + roll,
+        const double z = std::clamp(.37 + .55 * site.height + lift + (uv.x - origin.x) * .81 * site.tilt +
+                                        (uv.y - origin.y) * .70 * (site.pigment - .46) + roll,
                                     .13, 1.65);
         return PlatePoint{float(p.x - shiftX * z), float(p.y - shiftY * z), float(z)};
     };
-    auto summit = top(centreChart, centreM, .035 * site.height);
+    auto summit = top(centreChart, centreM, .018 * site.height);
     auto emit = [&](PlatePoint a, PlatePoint c, PlatePoint d, PlateFace face) {
         if (std::max({a.x, c.x, d.x}) < 0 || std::min({a.x, c.x, d.x}) > w || std::max({a.y, c.y, d.y}) < 0 ||
             std::min({a.y, c.y, d.y}) > h) {
@@ -240,7 +240,7 @@ void extrude(RockField& field, const BeddingChart& chart, const Polygon& polygon
         // Thicker up-dip shoulders and occasional chipped corners give the bevel a varied
         // width. Both rings are polygonal. Their connecting quads have their own normals.
         const float inset =
-            float(std::clamp(.09 + .11 * site.height + .15 * (uv.y - centreChart.y), .045, .32));
+            float(std::clamp(.045 + .065 * site.height + .085 * (uv.y - centreChart.y), .025, .19));
         const float drop = .055f + .12f * inset + .09f * site.height;
         const PlatePoint edge{raised.x + shiftX * drop, raised.y + shiftY * drop, raised.z - drop};
         const PlatePoint crown{std::lerp(raised.x, summit.x, inset), std::lerp(raised.y, summit.y, inset),
@@ -268,7 +268,7 @@ std::uint8_t byte(double v) {
 struct ProjectedFace {
     double x, y, z, ux, uy, vx, vy, zx, zy;
     int left, right, top, bottom;
-    float normalX, normalY, exposure, mineral, angle;
+    float normalX, normalY, exposure, mineral;
 };
 std::vector<ProjectedFace> project(const RockField& field, int width, int height) {
     const auto bounds = field.bounds;
@@ -296,7 +296,7 @@ std::vector<ProjectedFace> project(const RockField& field, int width, int height
                           limit(std::max({a.x, b.x, c.x}) / dx, width),
                           limit(std::min({a.y, b.y, c.y}) / dy, height),
                           limit(std::max({a.y, b.y, c.y}) / dy, height), float(-zx * nz), float(-zy * nz),
-                          exposure, facet.mineral, facet.angleRad});
+                          exposure, facet.mineral});
     }
     return result;
 }
@@ -349,11 +349,22 @@ void projectFacets(RockField& field, const BeddingChart& chart, const RockSurfac
         unsigned face{};
     };
     constexpr int rowsPerStrip = 16;
+    // Bin the finer plates once. A raster strip then visits only its intersecting facets,
+    // retaining their original order for reproducible depth ties.
+    std::vector<std::vector<unsigned>> stripFaces((h + rowsPerStrip - 1) / rowsPerStrip);
+    for (unsigned id = 0; id < faces.size(); ++id) {
+        const auto& f = faces[id];
+        if (f.top < f.bottom && f.left < f.right) {
+            for (int row = f.top / (2 * rowsPerStrip); row <= (f.bottom - 1) / (2 * rowsPerStrip); ++row) {
+                stripFaces[row].push_back(id);
+            }
+        }
+    }
     std::vector<Hit> hits(size_t(subWidth) * 2 * rowsPerStrip);
     for (int baseY = 0; baseY < h; baseY += rowsPerStrip) {
         std::ranges::fill(hits, Hit{});
         const int endY = std::min(baseY + rowsPerStrip, h);
-        for (unsigned id = 0; id < faces.size(); ++id) {
+        for (const auto id : stripFaces[baseY / rowsPerStrip]) {
             const auto& f = faces[id];
             for (int y = std::max(f.top, 2 * baseY); y < std::min(f.bottom, 2 * endY); ++y) {
                 auto* row = hits.data() + size_t(y - 2 * baseY) * subWidth;
@@ -373,7 +384,7 @@ void projectFacets(RockField& field, const BeddingChart& chart, const RockSurfac
         const auto& boundary = field.boundary;
         for (int y = baseY; y < endY; ++y) {
             for (int x = 0; x < w; ++x) {
-                float z = 0, nx = 0, ny = 0, side = 0, occlusion = 0, mineral = 0, angle = 0;
+                float z = 0, nx = 0, ny = 0, side = 0, occlusion = 0, mineral = 0;
                 for (int j = 0; j < 2; ++j) {
                     const auto* pair = hits.data() + size_t(2 * (y - baseY) + j) * subWidth + 2 * x;
                     for (int k = 0; k < 2; ++k) {
@@ -388,7 +399,6 @@ void projectFacets(RockField& field, const BeddingChart& chart, const RockSurfac
                         side += f.exposure;
                         occlusion += f.exposure * std::clamp(1.13f - .64f * hit.z, .18f, 1.f);
                         mineral += f.mineral;
-                        angle += f.angle;
                     }
                 }
                 const size_t i = 4 * (size_t(y) * w + x);
@@ -414,7 +424,8 @@ void projectFacets(RockField& field, const BeddingChart& chart, const RockSurfac
                 relief[0] = byte(z * .125);
                 relief[1] = byte(mineral * .25);
                 relief[2] = byte(occlusion * .25 * (.35 + .65 * geology::smooth((walkM - .2) / .65)));
-                relief[3] = byte((angle * .25 + 1.85354) / 5.340708);
+                // Shared bearing weights are filled only around surveyed contacts after projection.
+                relief[3] = 0;
                 auto* face = field.surface.rgba.data() + i;
                 face[0] = byte(.5 + .125 * nx);
                 face[1] = byte(.5 + .125 * ny);
@@ -444,8 +455,8 @@ void bakeRockPlates(RockField& field, const RockSurface& rock, std::span<const S
                        beds,
                        warp,
                        stem,
-                       (stem ? 3.35 : 4.9) * scale,
-                       (stem ? 1.10 : 1.52) * scale,
+                       (stem ? 1.75 : 2.65) * scale,
+                       (stem ? .68 : .92) * scale,
                        along / beds.size(),
                        seed};
     Polygon scratch;
@@ -469,11 +480,15 @@ void bakeRockPlates(RockField& field, const RockSurface& rock, std::span<const S
             const float turn = .54f * site.tilt;
             // Only selected exposed plates split. A skewed planar cut terminates at the
             // parent boundary. Deep beds and shallow capstones retain longer unbroken faces.
-            if (site.height > .49 && depth > .6 && depth < 6.8) {
+            const double outcrop = geology::noise(p.x + .37 * p.y, 3.4, seed, 73);
+            if (site.height + .63 * outcrop > .75 && depth > .35 && depth < 5.2) {
                 Polygon a = polygon, c = polygon;
                 const WorldPoint normal{1., .72 * (site.pigment - .5)};
-                clip(a, scratch, normal, centreChart);
-                clip(c, scratch, {-normal.x, -normal.y}, centreChart);
+                // A joint can break off a short projecting toe rather than bisecting each slab.
+                const WorldPoint cut{std::lerp(centreChart.x, polygon.front().x, .54 * site.pigment),
+                                     centreChart.y};
+                clip(a, scratch, normal, cut);
+                clip(c, scratch, {-normal.x, -normal.y}, cut);
                 extrude(field, chart, a, origin, site, .09f, turn + .06f, site.pigment);
                 extrude(field, chart, c, origin, site, -.07f, turn - .11f, .84f * site.pigment + .06f);
             } else {

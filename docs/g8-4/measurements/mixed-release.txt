@@ -1,0 +1,8 @@
+Internal ctest changing into directory: /home/darko/projects/riotRoots/Native/build/linux-release
+Test project /home/darko/projects/riotRoots/Native/build/linux-release
+    Start 8: foundry.mixed-environments
+1/1 Test #8: foundry.mixed-environments .......   Passed    0.98 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.98 sec

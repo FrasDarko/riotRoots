@@ -2,6 +2,7 @@
 #include "riot/localSeed.hpp"
 #include "riot/polygonSlabs.hpp"
 #include "riot/rockSegmentation.hpp"
+#include "terrain/bearings.hpp"
 #include "terrain/profile.hpp"
 #include "terrain/windErosion.hpp"
 #include <chrono>
@@ -15,8 +16,8 @@ using terrain::Mesh;
 
 std::shared_ptr<Mesh> rockFace(std::shared_ptr<const terrain::RockSurface> source,
                                const terrain::RockPart& part, const Ring* receiver, double bedrock,
-                               double contourFloorM, std::uint32_t seed,
-                               const terrain::GeologicalPlan& plan) {
+                               double contourFloorM, std::uint32_t seed, const terrain::GeologicalPlan& plan,
+                               std::span<const Ring> contacts) {
     const auto& rock = *source;
     auto mesh = std::make_shared<Mesh>();
     mesh->bounds = rock.bounds;
@@ -59,8 +60,8 @@ std::shared_ptr<Mesh> rockFace(std::shared_ptr<const terrain::RockSurface> sourc
     for (const auto& id : part.walks) {
         walks.push_back(plan.walkProfile(id));
     }
-    mesh->field =
-        std::make_shared<terrain::RockBake>(std::move(source), walks, mesh->strips, !part.bank, seed);
+    mesh->field = std::make_shared<terrain::RockBake>(std::move(source), walks, mesh->strips, !part.bank,
+                                                      seed, contacts);
     return mesh;
 }
 std::shared_ptr<Mesh> walkingBand(const Ring& walk, const std::vector<organic::Bounds>& spaces,
@@ -76,10 +77,14 @@ std::shared_ptr<Mesh> walkingBand(const Ring& walk, const std::vector<organic::B
             const auto t = double(j) / steps;
             WorldPoint p{std::lerp(a.x, b.x, t), std::lerp(a.y, b.y, t)};
             const double taper = std::clamp(std::min(p.x - walk.front().x, walk.back().x - p.x) / .7, 0., 1.);
-            const double soil =
-                taper *
-                std::clamp((terrain::geology::noise(p.x, 3.6, seed, 95) - .22) * 1.9 - .55 * slope, 0., 1.);
-            double rear = taper * (.14 + .34 * soil) / (1. + slope), front = taper * (.045 + .30 * soil);
+            // Sediment collects in sheltered benches. Two metric scales break up its edge
+            // independently of the broader rock tread, leaving bare stone between deposits.
+            const auto pocket = .74 * terrain::geology::noise(p.x, 2.7, seed, 95) +
+                                .26 * terrain::geology::noise(p.x, .83, seed, 96);
+            const double soil = taper * terrain::geology::smooth((pocket - .32 - .24 * slope) / .33);
+            const auto ledge = terrain::geology::noise(p.x, 1.25, seed, 98);
+            double rear = taper * (.23 + .19 * ledge + .12 * soil) / (1. + slope);
+            double front = taper * (.13 + .13 * ledge + .07 * soil);
             // The front lip fits within the first solid interval beneath the contact.
             auto limit = [&](const Ring& ring) {
                 auto prev = ring.back();
@@ -162,6 +167,45 @@ UpdateStats ConstructionIslands::update(const LevelDocument& doc) {
     for (const auto& mark : doc.surveyMarks()) {
         used.insert(mark.id);
     }
+    // Both paint recipes receive exactly the same surveyed polyline. Split at each sky opening
+    // so the floor of an arch retains its exposed walking surface between the two bearings.
+    std::map<Id, Id> walkOwners;
+    for (const auto& part : next.parts()) {
+        for (const auto& walk : part.walks) {
+            walkOwners.emplace(walk, part.id);
+        }
+    }
+    for (const auto& child : next.parts()) {
+        if (child.onWorldBedrock) {
+            continue;
+        }
+        const auto& parent = walkOwners.at(child.receiver);
+        const auto bounds = next.surfaces().at(parent)->bounds;
+        // Keep the previous conservative tread clearance underneath the entire upper mass.
+        painted[parent].clearances.push_back(
+            {child.leftRootX, child.rightRootX, bounds.top - 1, bounds.bottom});
+        const auto& line = *next.walkProfile(child.receiver);
+        auto bearing = [&](double left, double right) {
+            if (right <= left) {
+                return;
+            }
+            Ring contact{{left, terrain::profileHeight(line, left)}};
+            for (const auto p : terrain::detail::interval(line, left, right)) {
+                if (p.x > left && p.x < right) {
+                    contact.push_back(p);
+                }
+            }
+            contact.push_back({right, terrain::profileHeight(line, right)});
+            painted[child.id].contacts.push_back(contact);
+            painted[parent].contacts.push_back(std::move(contact));
+        };
+        double left = child.leftRootX;
+        for (const auto& mouth : child.mouths) {
+            bearing(left, mouth.leftX);
+            left = mouth.rightX;
+        }
+        bearing(left, child.rightRootX);
+    }
     for (const auto& part : next.parts()) {
         auto& entry = painted[part.id];
         entry.source = next.surfaces().at(part.id);
@@ -180,11 +224,6 @@ UpdateStats ConstructionIslands::update(const LevelDocument& doc) {
                 clearance(r.bounds);
             }
         }
-        for (const auto& child : next.parts()) {
-            if (!child.onWorldBedrock && std::ranges::find(part.walks, child.receiver) != part.walks.end()) {
-                clearance({child.leftRootX, child.rightRootX, bounds.top - 1, bounds.bottom});
-            }
-        }
         // Use the highest receiver point under the face, including interpolated end stations.
         // This conservative horizontal guard also protects an inclined foot crossing several strips.
         const Ring* receiver = part.onWorldBedrock ? nullptr : next.walkProfile(part.receiver);
@@ -201,6 +240,7 @@ UpdateStats ConstructionIslands::update(const LevelDocument& doc) {
         // Shape changes invalidate the face and tread. Nearby clearance changes affect only the tread.
         const auto old = sections.find(part.id);
         const bool sameFace = old != sections.end() && old->second.source == entry.source &&
+                              old->second.contacts == entry.contacts &&
                               old->second.layers.front()->contourFloorM == contourFloorM;
         if (sameFace && old->second.clearances == entry.clearances) {
             entry.layers = old->second.layers;
@@ -211,7 +251,7 @@ UpdateStats ConstructionIslands::update(const LevelDocument& doc) {
             } else {
                 entry.layers.push_back(rockFace(entry.source, part, receiver, doc.bedrockY, contourFloorM,
                                                 localSeed(part.seed.value_or(doc.authored.seed), {part.id}),
-                                                next));
+                                                next, entry.contacts));
             }
             for (const auto& id : part.walks) {
                 entry.layers.push_back(walkingBand(*next.walkProfile(id), entry.clearances, *entry.source,
