@@ -3,8 +3,8 @@
 #include "profile.hpp"
 #include "riot/localSeed.hpp"
 #include "riot/metricCurve.hpp"
-#include "riot/polygonSlabs.hpp"
 #include "riot/walkContact.hpp"
+#include "stemContour.hpp"
 #include "windErosion.hpp"
 #include <numeric>
 
@@ -201,7 +201,7 @@ RockSurface compositionShape(const RockPart& part, const std::vector<organic::Pa
             outer.pop_back();
         }
     } else {
-        RockStem stem;
+        StemTimings times;
         const StemInput input{{walks.size() == 1 ? walks.front().id : part.id, crown},
                               receiver,
                               {},
@@ -210,11 +210,11 @@ RockSurface compositionShape(const RockPart& part, const std::vector<organic::Pa
                               part.neckRatio,
                               part.waistDepth,
                               seed};
-        const auto& rock = stem.update(input, StemMethod::Independent);
+        auto rock = stemContour(input, StemMethod::Independent, times);
         if (!rock.diagnostic.empty()) {
             throw std::invalid_argument(rock.diagnostic);
         }
-        outer = rock.outline;
+        outer = std::move(rock.outline);
         if (!part.mouths.empty()) {
             const auto underside = lowerBoundary(ground, rock.root[0], rock.root[1], part.mouths, local);
             auto first = std::find(outer.begin(), outer.end(), rock.root[1]);
@@ -222,15 +222,17 @@ RockSurface compositionShape(const RockPart& part, const std::vector<organic::Pa
             const auto index = first - outer.begin();
             outer.erase(first, last + 1);
             outer.insert(outer.begin() + index, underside.rbegin(), underside.rend());
-        } else if (part.cells.empty()) {
-            surface.triangles = rock.triangles;
         }
     }
-    ensure(outer.size() >= 3, "Rock has no finite exterior");
-    auto closed = outer;
-    closed.push_back(outer.front());
-    ensure(clearsGround(closed, ground), "Rock crosses below its supporting surface");
-    ensure(simple(outer), "Exterior boundary folds onto itself");
+    // G2 already checked an uncut stem exterior. Only a bank or a new mouth
+    // changes that boundary. Erosion cells receive separate topology checks below.
+    if (part.bank || !part.mouths.empty()) {
+        ensure(outer.size() >= 3, "Rock has no finite exterior");
+        auto closed = outer;
+        closed.push_back(outer.front());
+        ensure(clearsGround(closed, ground), "Rock crosses below its supporting surface");
+        ensure(simple(outer), "Exterior boundary folds onto itself");
+    }
     auto first = outer.front();
     surface.bounds = {first.x, first.x, first.y, first.y};
     for (auto p : outer) {
@@ -252,19 +254,11 @@ RockSurface compositionShape(const RockPart& part, const std::vector<organic::Pa
         }
         surface.holes.push_back(std::move(rim));
     }
-    if (surface.triangles.empty()) {
-        std::vector<const Ring*> bounds{&outer};
-        for (const auto& h : surface.holes) {
-            bounds.push_back(&h);
-        }
-        geometry::ringSlabs(bounds, [&](const Ring& quad) {
-            for (const auto i : {1, 2}) {
-                if (turn(quad[0], quad[i], quad[i + 1]) > 0) {
-                    surface.triangles.push_back({quad[0], quad[i], quad[i + 1]});
-                }
-            }
-        });
+    std::vector<const Ring*> bounds{&outer};
+    for (const auto& h : surface.holes) {
+        bounds.push_back(&h);
     }
+    surface.triangles = rockTriangles(bounds);
     ensure(!surface.triangles.empty(), "No solid geological surface remains");
     return surface;
 }

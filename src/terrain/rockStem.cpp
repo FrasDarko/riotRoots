@@ -5,6 +5,7 @@
 #include "riot/metricCurve.hpp"
 #include "riot/polygonSlabs.hpp"
 #include "riot/walkContact.hpp"
+#include "stemContour.hpp"
 #include "terrainJson.hpp"
 #include "windErosion.hpp"
 #include <chrono>
@@ -57,7 +58,8 @@ StemGeometry failure(const char* reason) {
     return result;
 }
 
-StemGeometry generate(const StemInput& input, StemMethod method, StemTimings& times) {
+} // namespace
+StemGeometry detail::stemContour(const StemInput& input, StemMethod method, StemTimings& times) {
     auto start = Clock::now();
     if (!detail::validProfile(input.platform.points) || !detail::validProfile(input.ground.points) ||
         input.platform.id.empty() || input.ground.id.empty() || input.platform.id == input.ground.id) {
@@ -246,29 +248,37 @@ StemGeometry generate(const StemInput& input, StemMethod method, StemTimings& ti
         }
     }
     times.validation = elapsed(start);
-    start = Clock::now();
-    geometry::slabs(ring, {}, [&](const organic::Ring& quad) {
+    return result;
+}
+std::vector<std::array<WorldPoint, 3>>
+detail::rockTriangles(std::span<const organic::Ring* const> boundaries) {
+    std::vector<std::array<WorldPoint, 3>> triangles;
+    geometry::ringSlabs(boundaries, [&](const organic::Ring& quad) {
         for (const auto i : {1, 2}) {
             // At a free polygon tip a slab can collapse to a triangle. Only positive
             // area triangles belong to the visual surface; the authored top stays exact.
             if (detail::turn(quad[0], quad[i], quad[i + 1]) > 0) {
-                result.triangles.push_back({quad[0], quad[i], quad[i + 1]});
+                triangles.push_back({quad[0], quad[i], quad[i + 1]});
             }
         }
     });
-    times.triangulation = elapsed(start);
-    if (result.triangles.empty()) {
-        return failure("No positive-area rock can be triangulated.");
-    }
-    return result;
+    return triangles;
 }
-} // namespace
 const StemGeometry& RockStem::update(const StemInput& input, StemMethod method, StemTimings* timings) {
     StemTimings measured;
     if (previous && *previous == input && family == method) {
         measured.reused = true;
     } else {
-        auto next = generate(input, method, measured);
+        auto next = detail::stemContour(input, method, measured);
+        if (next.diagnostic.empty()) {
+            const auto start = Clock::now();
+            const std::array<const organic::Ring*, 1> ring{&next.outline};
+            next.triangles = detail::rockTriangles(ring);
+            measured.triangulation = elapsed(start);
+            if (next.triangles.empty()) {
+                next = failure("No positive-area rock can be triangulated.");
+            }
+        }
         auto key = input;
         previous = std::move(key);
         current = std::move(next);
