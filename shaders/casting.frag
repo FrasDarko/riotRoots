@@ -70,7 +70,7 @@ void main() {
         } else if (role == 3) {
             uv += vec2(.37 + .13*crossBed, -.23+.12*fold);
         } else {
-            uv.y += .13*fold + .10*across;
+            uv.y += .13*fold;
         }
         // Changing paint stages affects only material evaluation on the same mesh.
         if (stage >= 2 && role <= 3) {
@@ -92,7 +92,7 @@ void main() {
     float transition = soil ? .17 : treatment < .5 ? .20 : treatment < 1.5 ? .57 : .73;
     float factor = smoothstep(.04,.91,transition + .32*bedding + .17*(detail.a-.5));
     if (wind) {
-        float junction = treatment < .5 ? .28*bed+.38*plate : treatment < 1.5 ?
+        float junction = treatment < .5 ? .19+.38*bed+.41*plate : treatment < 1.5 ?
                          .33+.53*bed-.26*plate : .13+.61*plate+.28*edge;
         factor = stage==0 ? 0. : smoothstep(.13,.85,junction+.11*(detail.a-.5));
         if (role==2) { factor *= .65; }

@@ -1,0 +1,16 @@
+camera,comparison,changed_pixels,covered_pixels
+fork,neutral vs GPU coverage,0,71897
+cavern,neutral vs GPU coverage,1,618258
+span,neutral vs GPU coverage,0,153920
+cape,base to beds,190420,194201
+cape,beds to faces,176788,194201
+cape,faces to edges,84286,194201
+cape,edges to soil,10841,194201
+cape,soil to recess,0,194201
+cape,recess to complete,18739,194201
+cavern,base to beds,614259,619399
+cavern,beds to faces,602287,619399
+cavern,faces to edges,186213,619399
+cavern,edges to soil,16252,619399
+cavern,soil to recess,305249,619399
+cavern,recess to complete,215888,619399

@@ -11,12 +11,14 @@ folder = root / "assets/materials/geology"
 folder.mkdir(exist_ok=True)
 atlas = Image.open(masters / "pigment-master.png").convert("RGB")
 sandstone = Image.open(masters / "sandstone-master.png").convert("RGB")
+scoured = Image.open(masters / "scoured-face-master.png").convert("RGB")
 half = atlas.width // 2
 tiles = (
     ("sandstone", sandstone, .075),
     ("weathered-rock", atlas.crop((half, 0, 2 * half, half)), .10),
     ("earth", atlas.crop((0, half, half, 2 * half)), .045),
     ("mineral-stone", atlas.crop((half, half, 2 * half, 2 * half)), .065),
+    ("scoured-face", scoured, .043),
 )
 extent = 6.4
 resolution = 512

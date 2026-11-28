@@ -76,9 +76,14 @@ Section windSection(double x, double top, double depth, double start, double end
     const double v = std::clamp((warped - left) / (right - left), 0., 1.);
     const double opening = std::sqrt(std::max(0., 4. * v * (1. - v)));
     const double resistance = noise(x, 2.85, seed, 119);
-    const double flank = openBed ? opening
-                                 : std::min(smooth(v / (.12 + .25 * bay.resistance)),
-                                            smooth((1. - v) / (.16 + .29 * (1. - bay.resistance))));
+    double flank = openBed ? opening
+                           : std::min(smooth(v / (.12 + .25 * bay.resistance)),
+                                      smooth((1. - v) / (.16 + .29 * (1. - bay.resistance))));
+    if (study == Variation::WindCarved) {
+        // A pocket at an exterior cliff loses its overlying face before a paper-thin
+        // spur can turn back into the slope. Preserve some resistant side wall at the rim.
+        flank *= smooth(std::min(x - start, end - x) / (1.20 + 1.60 * resistance));
+    }
     const double tilt = (v - .5) * bay.inclination;
     const double axis = std::clamp(.54 + .32 * tilt + .14 * (resistance - .5), .30, .76);
     const double core = style == Style::Compact ? .55 : .94;

@@ -141,7 +141,8 @@ Section erodedBank(double x, double top, double depth, double start, double end,
 }
 Section slice(std::span<const WorldPoint> profile, std::span<const organic::Bounds> spaces,
               std::span<const organic::Ring> lowerProfiles, double x, double start, double end, double crownX,
-              bool elevated, Style style, std::uint32_t seed, Variation variation) {
+              bool elevated, Style style, std::uint32_t seed, Variation variation,
+              const std::optional<std::pair<double, double>>& arch) {
     const double top = profileHeight(profile, x);
     const double edge = std::min(x - start, end - x);
     // Nearby lower ground thickens a shoulder under a hill. These probes bound the profile dependency
@@ -195,6 +196,19 @@ Section slice(std::span<const WorldPoint> profile, std::span<const organic::Boun
             const double bed = 14. + std::min(19., (end - start) * .38) + 5.5 * noise(x, 12., seed, 91);
             depth += bed * (.63 + .37 * smooth(edge / (2.1 + 2.8 * noise(x, 17., seed, 72))));
         }
+    }
+    if (arch) {
+        // Two measured spring points shape the soffit. Inside the span the elliptical
+        // opening rises quickly from the shoulders and eases into the thin central deck.
+        // The outer shoulders feather back into the existing bed before clearance clipping.
+        const auto [left, right] = *arch;
+        const double span = right - left;
+        const double u = std::clamp((x - left) / span, 0., 1.);
+        const double tilt = u + .13 * u * (1. - u);
+        const double rise = 1. - std::sqrt(std::max(0., 4. * tilt * (1. - tilt)));
+        const double outside = std::max({left - x, x - right, 0.});
+        depth += std::min(3.85, .22 * span) * rise * (1. - smooth(outside / 1.6)) *
+                 smooth(std::min(x - start, end - x) / .9);
     }
     // Open the underside continuously before a protected box. Keeping all remaining rock above
     // its ceiling avoids enclosed stray fragments. The authored line itself is checked by planning.
@@ -321,7 +335,7 @@ Mesh geology::buildSection(const SectionInput& section, Metrics& stats) {
     for (double x : stations) {
         slices.push_back(slice(section.profile, section.spaces, section.lowerProfiles, x, section.start,
                                section.end, section.crownX, section.elevated, section.style, section.seed,
-                               section.variation));
+                               section.variation, section.arch));
     }
     stats.constructionMs += elapsed(begin);
     const auto triangulation = Clock::now();

@@ -1,4 +1,5 @@
 """Measure each registered channel's contribution to the native lit terrain."""
+import argparse
 import csv
 import json
 import shutil
@@ -10,7 +11,10 @@ from PIL import Image, ImageChops, ImageStat
 
 root = Path(__file__).resolve().parents[1]
 build = root / "build/linux-release"
-out = root / "docs/n7d"
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--study", choices=("refined","wind"), default="refined")
+args = parser.parse_args()
+out = root / "docs" / ("n7-revision/measurements" if args.study == "wind" else "n7d")
 out.mkdir(exist_ok=True, parents=True)
 materials = json.loads((build / "assets/materials/geology.json").read_text())["materials"]
 flatValues = {"albedo": (128, 128, 128), "normal": (128, 128, 255), "height": 128, "roughness": 30}
@@ -31,7 +35,7 @@ def capture(app, localMaterials, channel=None):
                 destination.symlink_to(build / "assets/materials" / relative)
 
     frame = app.parent / "frame.png"
-    subprocess.run([app, "--terrain", "--formation", "compact", "--focus", "3", "0", "8", "--no-proxy",
+    subprocess.run([app, "--terrain", "--variation", args.study, "--formation", "compact", "--focus", "3", "0", "8", "--no-proxy",
                     "--light", "right", "--capture", frame], check=True, capture_output=True)
     with Image.open(frame) as image:
         return image.convert("RGB").crop((0, 0, image.width, image.height - 48))

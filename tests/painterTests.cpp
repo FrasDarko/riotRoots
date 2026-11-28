@@ -20,8 +20,8 @@ bool near(double a, double b) {
 }
 void verifyGeology(const Catalog& catalog) {
     using terrain::Layer;
-    for (const auto slot :
-         {Material::Sandstone, Material::WeatheredRock, Material::Earth, Material::MineralStone}) {
+    for (const auto slot : {Material::Sandstone, Material::WeatheredRock, Material::Earth,
+                            Material::MineralStone, Material::ScouredFace}) {
         const auto& entry = catalog[size_t(slot)];
         require(entry.repeat == Repeat::Both && entry.sizeM == catalog[size_t(Material::Sandstone)].sizeM &&
                     entry.maps.contains("normal") && entry.maps.contains("height") &&

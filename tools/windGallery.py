@@ -2,6 +2,7 @@
 import argparse
 import csv
 import math
+import os
 from pathlib import Path
 import subprocess
 
@@ -9,9 +10,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 root = Path(__file__).resolve().parents[1]
 output = root / "docs/n7-revision"
-app = root / "build/linux-release/foundry"
+app = Path(os.environ.get("RIOT_FOUNDRY_BINARY", root / "build/linux-release/foundry")).resolve()
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("stage", choices=("geometry", "depth", "composition", "paint"))
+parser.add_argument("stage", choices=("geometry", "selected", "depth", "composition", "paint"))
 stage = parser.parse_args().stage
 folder = output / stage
 folder.mkdir(parents=True, exist_ok=True)
@@ -68,6 +69,9 @@ if stage == "geometry":
         sheet(scene, labels, 2)
     sheet("formations", [capture("selected-" + s, s, args=("--no-proxy",))
                          for s in ("cliff", "fork", "shelf", "bank", "cape", "overlap")])
+elif stage == "selected":
+    sheet("final-geometry", [capture("wind-" + scene, scene, args=("--no-proxy",))
+                             for scene in scenes], 2)
 elif stage == "depth":
     for scene in ("cape", "shelf", "span", "bank"):
         labels = [capture("previous-" + scene, scene, "refined", depth="adaptive")]
@@ -85,13 +89,17 @@ elif stage == "composition":
         sheet(scene, labels, 2)
 else:
     for scene in ("level", "fork", "cape"):
-        labels = [capture("geometry-" + scene, scene, depth="adaptive")]
+        labels = [capture("N7D-" + scene, scene, "refined", depth="adaptive", view="painted"),
+                  capture("geometry-" + scene, scene, depth="adaptive")]
         labels.extend(capture(rock + "-" + scene, scene, depth="adaptive", view="painted", args=("--rock", rock))
                       for rock in ("golden", "weathered", "mineral"))
         sheet(scene, labels, 2)
     sheet("landforms", [capture("painted-" + s, s, depth="adaptive", view="painted", seed=seed)
                         for s, seed in (("span", 37), ("bank", 7), ("cavern", 144),
                                         ("cliff", 37), ("shelf", 7), ("overlap", 144))])
+    for scene in ("fork", "cavern", "span"):
+        capture("neutral-mask-" + scene, scene, depth="adaptive", args=("--no-proxy",))
+        capture("gpu-mask-" + scene, scene, depth="adaptive", view="painted", args=("--no-proxy","--channel","silhouette"))
     sheet("lighting", [capture(light + "-face", "cape", depth="adaptive", view="painted", args=("--light", light))
                        for light in ("left", "right", "front")])
 

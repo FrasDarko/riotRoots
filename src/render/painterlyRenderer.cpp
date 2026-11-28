@@ -207,10 +207,22 @@ struct PainterlyRenderer::Impl {
     }
     // Rock and soil each sample two registered map triples. Changing these bindings leaves
     // position, UVs and the immutable vertex buffer intact (including section-local overrides).
-    static std::pair<Material, Material> facies(Material source, RockTreatment treatment) {
+    static std::pair<Material, Material> facies(Material source, RockTreatment treatment, bool windCarved) {
         if (source == Material::Earth) {
             return {source,
                     treatment == RockTreatment::Weathered ? Material::WeatheredRock : Material::Sandstone};
+        }
+        if (windCarved) {
+            // One quiet master covers exposed rock. Weathered bands and cool inclusions
+            // occupy different geological regions, while historical pairs retain their registration.
+            switch (treatment) {
+            case RockTreatment::Golden:
+                return {Material::ScouredFace, Material::Sandstone};
+            case RockTreatment::Weathered:
+                return {Material::WeatheredRock, Material::ScouredFace};
+            case RockTreatment::Mineral:
+                return {Material::ScouredFace, Material::MineralStone};
+            }
         }
         if (treatment == RockTreatment::Weathered) {
             return {Material::WeatheredRock, Material::Sandstone};
@@ -225,7 +237,7 @@ struct PainterlyRenderer::Impl {
         Slots slots;
         for (auto source : {Material::Sandstone, Material::Earth}) {
             if (g.needed.test(size_t(source))) {
-                const auto [a, b] = facies(source, treatment);
+                const auto [a, b] = facies(source, treatment, g.windCarved);
                 slots.set(size_t(a));
                 slots.set(size_t(b));
             }
@@ -435,7 +447,8 @@ struct PainterlyRenderer::Impl {
             }
             if (bound != batch.material) {
                 bound = batch.material;
-                const auto pair = g.geology ? facies(bound, treatment) : std::pair{bound, bound};
+                const auto pair =
+                    g.geology ? facies(bound, treatment, g.windCarved) : std::pair{bound, bound};
                 const auto i = size_t(pair.first);
                 const auto& m = *materials[i];
                 const auto& d = catalog[i];

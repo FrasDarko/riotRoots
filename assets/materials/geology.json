@@ -100,6 +100,31 @@
         "height": "geology/mineral-stone.height.png",
         "roughness": "geology/mineral-stone.roughness.png"
       }
+    },
+    {
+      "id": "scoured-face",
+      "sizeM": [
+        6.4,
+        6.4
+      ],
+      "pivot": [
+        0,
+        0
+      ],
+      "repeat": "both",
+      "capM": 0,
+      "boltsUV": [],
+      "masterPx": [
+        512,
+        512
+      ],
+      "reliefM": 0.043,
+      "maps": {
+        "albedo": "geology/scoured-face.albedo.png",
+        "normal": "geology/scoured-face.normal.png",
+        "height": "geology/scoured-face.height.png",
+        "roughness": "geology/scoured-face.roughness.png"
+      }
     }
   ]
 }

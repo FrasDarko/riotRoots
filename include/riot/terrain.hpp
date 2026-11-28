@@ -117,6 +117,8 @@ struct SectionInput {
     std::uint32_t seed;
     Variation variation = Variation::Baseline;
     std::vector<organic::Ring> overhead{}; ///< Nearby profiles that can constrain decorative rear relief.
+    /// Metric crown stations of a long two-bearing shelf. Both determine its inner arch.
+    std::optional<std::pair<double, double>> arch{};
     bool operator==(const SectionInput&) const = default;
 };
 /// @brief Contact footprints and shape of an already seated buttress, in metres.

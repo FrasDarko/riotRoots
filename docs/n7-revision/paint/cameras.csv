@@ -1,0 +1,31 @@
+capture,document,formation,study,seed,depth,view,center_x_m,center_y_m,width_m,options
+N7D-level,land,mixed,refined,37,adaptive,painted,29.6,1,72,
+geometry-level,land,mixed,wind,37,adaptive,clean,29.6,1,72,
+golden-level,land,mixed,wind,37,adaptive,painted,29.6,1,72,--rock golden
+weathered-level,land,mixed,wind,37,adaptive,painted,29.6,1,72,--rock weathered
+mineral-level,land,mixed,wind,37,adaptive,painted,29.6,1,72,--rock mineral
+N7D-fork,needles,branched,refined,37,adaptive,painted,0,-6,23,
+geometry-fork,needles,branched,wind,37,adaptive,clean,0,-6,23,
+golden-fork,needles,branched,wind,37,adaptive,painted,0,-6,23,--rock golden
+weathered-fork,needles,branched,wind,37,adaptive,painted,0,-6,23,--rock weathered
+mineral-fork,needles,branched,wind,37,adaptive,painted,0,-6,23,--rock mineral
+N7D-cape,land,mixed,refined,37,adaptive,painted,4,0.4,13,
+geometry-cape,land,mixed,wind,37,adaptive,clean,4,0.4,13,
+golden-cape,land,mixed,wind,37,adaptive,painted,4,0.4,13,--rock golden
+weathered-cape,land,mixed,wind,37,adaptive,painted,4,0.4,13,--rock weathered
+mineral-cape,land,mixed,wind,37,adaptive,painted,4,0.4,13,--rock mineral
+painted-span,rift,bridges,wind,37,adaptive,painted,0,2,44,
+painted-bank,land,compact,wind,7,adaptive,painted,9,2,25,
+painted-cavern,land,cavernous,wind,144,adaptive,painted,10,2.5,19,
+painted-cliff,rift,mixed,wind,37,adaptive,painted,17,3.5,21,
+painted-shelf,needles,branched,wind,7,adaptive,painted,-5,-9.3,12,
+painted-overlap,shelter,compact,wind,144,adaptive,painted,0,3,13,
+neutral-mask-fork,needles,branched,wind,37,adaptive,clean,0,-6,23,--no-proxy
+gpu-mask-fork,needles,branched,wind,37,adaptive,painted,0,-6,23,--no-proxy --channel silhouette
+neutral-mask-cavern,land,cavernous,wind,37,adaptive,clean,10,2.5,19,--no-proxy
+gpu-mask-cavern,land,cavernous,wind,37,adaptive,painted,10,2.5,19,--no-proxy --channel silhouette
+neutral-mask-span,rift,bridges,wind,37,adaptive,clean,0,2,44,--no-proxy
+gpu-mask-span,rift,bridges,wind,37,adaptive,painted,0,2,44,--no-proxy --channel silhouette
+left-face,land,mixed,wind,37,adaptive,painted,4,0.4,13,--light left
+right-face,land,mixed,wind,37,adaptive,painted,4,0.4,13,--light right
+front-face,land,mixed,wind,37,adaptive,painted,4,0.4,13,--light front

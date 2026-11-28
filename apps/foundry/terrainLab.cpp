@@ -236,8 +236,8 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
     }
     if (options.view == TerrainView::Painted) {
         constexpr std::array treatments{"Golden sandstone", "Weathered stone", "Mineral beds"};
-        constexpr std::array notes{"Golden sandstone with sparse weathered rock and dry sediment.",
-                                   "Muted fractured faces, ochre inclusions and stronger clay deposits.",
+        constexpr std::array notes{"Warm exposed beds, pale scoured faces and dry sediment.",
+                                   "Muted fractured stone, chalky exposed beds and stronger clay deposits.",
                                    "Mixed mineral seams across pale sandstone with exposed rocky edges."};
         if (ImGui::BeginCombo("Material", treatments.at(size_t(options.appearance.rock)))) {
             for (size_t i = 0; i < treatments.size(); ++i) {

@@ -456,6 +456,12 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
                                         style,
                                         state,
                                         variation};
+            if (variation == Variation::WindCarved && decision.bearings.size() == 2) {
+                const auto a = decision.bearings[0].crown.x, b = decision.bearings[1].crown.x;
+                if (std::abs(a - b) > 5. && right >= std::min(a, b) - 2. && left <= std::max(a, b) + 2.) {
+                    input.arch = std::minmax(a, b);
+                }
+            }
             const double highPoint =
                 std::min_element(samples.begin(), samples.end(), [](auto a, auto b) { return a.y < b.y; })->y;
             // A shelf must keep space above a lower walking line. Only intersecting, potentially
