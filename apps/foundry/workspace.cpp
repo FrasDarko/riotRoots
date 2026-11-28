@@ -586,8 +586,12 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
         ImGui::SameLine();
         if (button(drawRoomEnvelope ? "Room envelope" : "Framed infill",
                    "Switch the next region between a space-first gameplay room and the historical framed "
-                   "facade generator.")) {
+                   "facade generator. A frame-only purpose becomes Hall when switching to rooms.")) {
             drawRoomEnvelope = !drawRoomEnvelope;
+            if (drawRoomEnvelope &&
+                (newPurpose == "tower" || newPurpose == "atrium" || newPurpose == "inherit")) {
+                newPurpose = "hall";
+            }
         }
         ImGui::SameLine();
     }
