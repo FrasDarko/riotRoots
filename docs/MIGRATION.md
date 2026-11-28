@@ -63,3 +63,7 @@ Run `node tools/organic-reference.mjs A 37` from Native. The tool reads committe
 ## Native land development
 
 N7A introduces the geometry inspection mode and the shared grounded land grammar. Its standalone metric fixture keeps v3 industrial documents compatible. N7B addresses geometric refinement and complex bearings after silhouette review. N7C through N7F cover depth, materials, full authoring integration, then production verification. [Land decisions and phase sequence](NATURAL-TERRAIN.md) · [N7A acceptance evidence](N7A-VERIFICATION.md)
+
+## N6.1 interactive parity review
+
+The [feature matrix](FOUNDRY-FEATURE-PARITY.md) compares the actual integrated editor controls, generated menu choices and standalone study controls with their native entry points. [N6.1 verification](N6.1-VERIFICATION.md) records the practical findings, physical-space oracle, recorded window interaction, code-reuse decisions and open boundaries. The first-party native project owns its example files. The historical editor remains read-only.

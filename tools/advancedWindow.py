@@ -23,36 +23,7 @@ def demonstrate():
                 stop.wait(.4)
 
         def controls():
-            offset = log.stat().st_size
-            ui.require_focus(handle)
-            ui.x("keydown", "F12")
-            try:
-                deadline=time.monotonic()+8
-                lines=[]
-                # Device initialization, readback and a cold edit may postpone the next SDL frame.
-                # Wait for a complete traced frame rather than assuming a fixed wall-clock delay.
-                while time.monotonic()<deadline:
-                    with log.open() as stream:
-                        stream.seek(offset)
-                        trace=stream.read()
-                    canvas=trace.find("canvas ")
-                    if canvas>=0 and trace.find("workspace ",canvas)>=0:
-                        lines=trace.splitlines()
-                        break
-                    time.sleep(.04)
-            finally:
-                ui.x("keyup", "F12")
-            items = {}
-            viewport = None
-            for line in lines:
-                if line.startswith("control "):
-                    _, x, y, label = line.split(" ", 3)
-                    items[label] = (round(float(x)), round(float(y)))
-                elif line.startswith("canvas "):
-                    viewport = list(map(float, line.split()[1:]))
-            if not viewport:
-                raise RuntimeError("No viewport trace in " + str(ui.work))
-            return items, viewport
+            return ui.traced_controls(handle, log)
 
         def press(label=None, predicate=None):
             items, _ = controls()

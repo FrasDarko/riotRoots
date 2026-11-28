@@ -14,9 +14,17 @@ cmake --build --preset linux --target check-format
 ./build/linux-debug/foundry
 ```
 
+### Try the native Foundry
+
+Launch `./build/linux-release/foundry` from this directory. Choose **File → Examples → Rounded viaduct**, then drag **Selection → Rounding (m)** to change the trim. Release commits one undoable edit. The small crosses are the authored vertices. The selectable curve follows the generated walking surface.
+
+Choose **File → Examples → Gallery tower** to see a seated crown above an occupied landing. To author another one, choose **Region → Purpose → Tower** before dragging the room. The same purpose list is available on a selected room. **Why?** explains when a roof lacks a valid bearing or upper landing.
+
+Open **Inspector → Survey** for measured enclosures, side openings, attachment faces, soil-rooted candidates, constraints and architectural decisions. Use **File → Export spatial survey** to save the measurements. **File → Export canvas PNG** saves the drawable canvas at its current scale. The [feature matrix](docs/FOUNDRY-FEATURE-PARITY.md) and [window verification and recording](docs/N6.1-VERIFICATION.md) describe the comparison with the integrated reference.
+
 ### Edit a level
 
-Choose **Surface**, click two or more vertices advancing in either horizontal direction and choose **Finish** or press Enter. Vary their height for a slope. Select **Mount** to place a physical bearing beneath the deck. Unsupported surfaces display the actual construction failure. Use **Select** to drag a vertex, a surface, a mount or the edge of a reservation. Use **Reserve** to drag a protected rectangle. The Selection inspector shows metric properties, stable identities and the **Why?** decision for a selected gameplay surface. **Remove**, **Undo** and **Redo** operate on authored elements.
+Choose **Surface** and drag once for a straight segment, or click two or more vertices advancing in either horizontal direction and choose **Finish** or press Enter. Vary their height for a slope. Select **Mount** to place a physical bearing beneath the deck. Unsupported surfaces display the actual construction failure. Use **Select** to drag a vertex, a surface, a mount or the edge of a reservation. Use **Reserve** to drag a protected rectangle. The Selection inspector shows metric properties, stable identities and the **Why?** decision for a selected gameplay surface. **Remove**, **Undo** and **Redo** operate on authored elements.
 
 Choose **Region** (B) and drag opposite corners. The inspector sets the purpose, shelter, depth plane and reserved space. The default hall requests a supported common roof. Select the interior to move a region or drag its edge or corner to change either dimension. Shift+click cycles spaces under the pointer, including rooms with identical bounds on different depth planes. With **Why?** active, click a generated field or choose **Inspect field** to inspect its attachment and sightline or restore automatic infill. Try `--open docs/n5/bearing-yard.foundry.json`.
 

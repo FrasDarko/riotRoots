@@ -1,0 +1,19 @@
+{
+  "roundedMetres": 1.1,
+  "undoMetres": 3,
+  "regionPurpose": "tower",
+  "measuredSpaces": 2,
+  "mountingFaces": 71,
+  "capturedFrames": 73,
+  "canvasPngPixels": [
+    914,
+    598
+  ],
+  "draggedSurfaces": 1,
+  "insertedVertexCount": 3,
+  "pinUndoneTogether": true,
+  "conflictOwnerCenterM": [
+    1.5,
+    2.25
+  ]
+}
