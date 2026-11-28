@@ -56,6 +56,18 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
         if (!validRoom(room)) {
             room.refusal = "room-profile-conflict";
         }
+        // A historical gameplay enclosure already occupies its fitted volume. Preserve its original
+        // frame and allow a separate rear-layer building to remain visible through the new room.
+        for (const auto& occupied : plan.spaces) {
+            const auto b = occupied.fittedBounds, a = mark.bounds;
+            if (occupied.layer == "gameplay" && overlaps(a.left, a.right, b.left, b.right) &&
+                overlaps(a.top, a.bottom, b.top, b.bottom) &&
+                std::ranges::any_of(plan.buildings,
+                                    [&](const auto& built) { return built.owner == occupied.owner; })) {
+                room.refusal = "room-existing-enclosure";
+                break;
+            }
+        }
         for (const auto& other : marks) {
             if (other.id == mark.id || other.reservationOnly || other.purpose == "exterior") {
                 continue;

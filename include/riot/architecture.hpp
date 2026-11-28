@@ -66,7 +66,7 @@ struct Entrance {
     Ring upperLap, lowerLap; ///< Optional measured overlap with the receiving landing.
     bool operator==(const Entrance&) const = default;
 };
-/// @brief One verified secondary roof assembly. Its immutable frame never enters primary gameplay geometry.
+/// @brief A supported building with a physical room envelope or an immutable historical rear roof frame.
 struct Building {
     Id id, owner;
     Bounds bounds{};

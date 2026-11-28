@@ -52,29 +52,55 @@ void backWall(Room& r) {
     if (width < 3.1 || height < 2.35) {
         return;
     }
-    // One opening spans the useful unbroken wall face. The asymmetric shoulder follows the
-    // available crown height and leaves a real metal lintel between the crown and ceiling.
-    const double w = std::clamp(edit.openingSizeM > 0 ? edit.openingSizeM : (airy ? .76 : .49) * width, 1.1,
+    // Service rooms admit light above equipment. Low, wide storeys use a horizontal light
+    // below their slab. The forge takes its head from the sloping roof and its solid returns.
+    const bool service = r.mark->purpose == "service", wing = r.mark->purpose == "wing";
+    const bool ribbon = height < 3.4 && width > 2.2 * height;
+    const double proportion = airy ? .76 : ribbon ? .66 : (wing || service) ? .62 : .49;
+    const double w = std::clamp(edit.openingSizeM > 0 ? edit.openingSizeM : proportion * width, 1.1,
                                 std::min(.80 * width, width - 1.10));
-    const double center = std::clamp((bounds.left + bounds.right) * .5 + edit.openingOffsetM,
-                                     bounds.left + .55 + w * .5, bounds.right - .55 - w * .5);
-    const double sill = bounds.bottom - std::clamp(.22 * height, .65, 1.55);
-    const double head = bounds.top + std::clamp(.18 * height, .43, 1.15);
+    const double center =
+        std::clamp((bounds.left + bounds.right) * .5 + (wing ? .09 * width : 0.) + edit.openingOffsetM,
+                   bounds.left + .55 + w * .5, bounds.right - .55 - w * .5);
+    const double sill = bounds.bottom - (service ? .46 * height : std::clamp(.22 * height, .65, 1.55));
+    const double lintel = std::clamp(.18 * height, .43, 1.15);
+    const double head = bounds.top + lintel;
     const double arch = std::min(.42 * (sill - head), .26 * w);
     Ring aperture{{center - w * .5, sill}};
-    for (int i = 0; i <= 20; ++i) {
-        const double angle = 3.141592653589793 * (1. - i / 20.);
-        aperture.push_back({center + .5 * w * std::cos(angle), head + arch * (1. - std::sin(angle))});
+    if (wing || ribbon || service) {
+        // Two clipped shoulders carry one continuous lintel. Include the roof's actual
+        // interior stations so a curved or pitched wing window retains the metric clearance.
+        const double x0 = center - .5 * w, x1 = center + .5 * w;
+        const double shoulder = std::min(.19 * w, service ? .38 : .66);
+        auto crown = profileSpan(p.at("roof"), false, x0 + shoulder, x1 - shoulder);
+        if (crown.size() < 2) {
+            return;
+        }
+        for (auto& point : crown) {
+            point.y += lintel;
+        }
+        aperture.push_back({x0, crown.front().y + shoulder});
+        aperture.insert(aperture.end(), crown.begin(), crown.end());
+        aperture.push_back({x1, crown.back().y + shoulder});
+    } else {
+        // A broad hall or workshop can spring a single arched head without an intermediate post.
+        for (int i = 0; i <= 20; ++i) {
+            const double angle = 3.141592653589793 * (1. - i / 20.);
+            aperture.push_back({center + .5 * w * std::cos(angle), head + arch * (1. - std::sin(angle))});
+        }
     }
     aperture.push_back({center + w * .5, sill});
-    if (std::ranges::any_of(aperture, [&](auto point) { return !insidePolygon(point, back.outline); })) {
+    if (std::ranges::any_of(aperture, [&](auto point) { return !insidePolygon(point, back.outline); }) ||
+        std::ranges::any_of(std::span(aperture).subspan(1, aperture.size() - 2),
+                            [&](auto point) { return point.y >= sill - .15; })) {
         return;
     }
     back.holes.push_back(aperture);
+    const auto headProfile = std::span(aperture).subspan(1, aperture.size() - 2);
     r.building.openings.push_back({r.mark->id,
                                    {},
                                    "rear",
-                                   {center, head},
+                                   {center, sampleSurface(headProfile, center).value_or(head)},
                                    {center, sill},
                                    edit.opening == "glazed" || (edit.opening == "auto" && !airy)});
     if (edit.opening == "glazed" || (edit.opening == "auto" && !airy)) {
@@ -281,19 +307,24 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 return y && std::abs(*y - hi) <= .35;
             });
             const bool passage = edit.opening == "passage" || (edit.opening == "auto" && west && grade);
-            const bool window = edit.opening == "open-window" || edit.opening == "glazed";
+            const bool daylight =
+                edit.opening == "auto" && !west && !grade && !b.excavation &&
+                (r.mark->purpose == "workshop" || r.mark->purpose == "wing" || r.mark->purpose == "room") &&
+                hi - lo >= 2.8;
+            const bool window = daylight || edit.opening == "open-window" || edit.opening == "glazed";
             if ((passage || window) && hi - lo > personM + .45) {
                 const double size = edit.openingSizeM > 0 ? edit.openingSizeM : (passage ? 2.13 : 1.10);
                 const double sill = std::clamp(hi - (window ? 1.05 : 0.) - edit.openingOffsetM, lo + .36, hi);
                 const double head = std::max(lo + .20, sill - size);
-                const bool sealedByRock =
-                    b.excavation && std::ranges::any_of(site.rock, [&](const auto& entry) {
-                        const double outside = west ? b.excavation->left - .04 : b.excavation->right + .04;
-                        return stoneAt(*entry.second, {outside, head + .05}) ||
-                               stoneAt(*entry.second, {outside, sill - .05});
-                    });
+                const bool sealedByRock = std::ranges::any_of(site.rock, [&](const auto& entry) {
+                    const double outside = b.excavation
+                                               ? (west ? b.excavation->left - .04 : b.excavation->right + .04)
+                                               : approach;
+                    return stoneAt(*entry.second, {outside, head + .05}) ||
+                           stoneAt(*entry.second, {outside, sill - .05});
+                });
                 if (!sealedByRock && sill - head >= (passage ? personM : .35)) {
-                    const bool glazed = edit.opening == "glazed";
+                    const bool glazed = edit.opening == "glazed" || (daylight && r.mark->purpose != "wing");
                     cuts.push_back({head, sill, u"exterior", glazed});
                     b.openings.push_back({r.mark->id, u"exterior", side, {x, head}, {x, sill}, glazed});
                 }

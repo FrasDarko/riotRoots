@@ -334,6 +334,8 @@ const char* explanation(std::string_view reason) {
         {"room-rock-conflict",
          "The interior occupies solid rock. Enable local excavation to test this placement."},
         {"room-plane", "A physical room requires the gameplay plane. Adjust rear optical depth separately."},
+        {"room-existing-enclosure", "A built historical enclosure owns the same gameplay space. Move this "
+                                    "room or place the historical region on a rear layer."},
         {"room-profile-conflict",
          "The boundary coordinates do not meet at a usable enclosure. Adjust the shape or release its lock."},
         {"room-excavation",

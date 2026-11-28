@@ -32,7 +32,11 @@
           "bottom": 5
         },
         "roomEnvelopeV1": {
-          "boundaries": {}
+          "boundaries": {
+            "rear": {
+              "opening": "closed"
+            }
+          }
         }
       }
     ]

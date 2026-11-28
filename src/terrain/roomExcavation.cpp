@@ -21,6 +21,9 @@ bool solid(const RockSurface& r, WorldPoint p) {
 bool inside(Bounds b, WorldPoint p) {
     return p.x > b.left && p.x < b.right && p.y > b.top && p.y < b.bottom;
 }
+Bounds installation(Bounds room) {
+    return {room.left - .42, room.right + .42, room.top - .18, room.bottom + .20};
+}
 std::array<WorldPoint, 4> corners(Bounds b) {
     return {{{b.left, b.top}, {b.right, b.top}, {b.right, b.bottom}, {b.left, b.bottom}}};
 }
@@ -207,7 +210,7 @@ size_t GeologicalPlan::excavateRooms(const LevelDocument& document) {
         // Reserve a small installation joint around the structural plates. An authored route,
         // a narrow severed neck or a cut spanning separate owners rejects the entire room operation.
         const auto b = region.bounds;
-        Bounds box{b.left - .42, b.right + .42, b.top - .18, b.bottom + .20};
+        const auto box = installation(b);
         Id target;
         for (const auto& [id, surface] : geometry.surfaces()) {
             if (touches(*surface, box)) {
@@ -235,13 +238,19 @@ size_t GeologicalPlan::excavateRooms(const LevelDocument& document) {
             compatible = false;
         }
         for (const auto& other : document.regions) {
-            if (other.id == region.id || other.reservationOnly || !other.envelope ||
-                other.purpose == "exterior") {
+            if (other.id == region.id || other.reservationOnly || other.purpose == "exterior" ||
+                (!other.layer.empty() && other.layer != "gameplay")) {
                 continue;
             }
-            const auto o = other.bounds;
-            if (std::min(b.right, o.right) > std::max(b.left, o.left) &&
-                std::min(b.bottom, o.bottom) > std::max(b.top, o.top)) {
+            auto o = other.bounds;
+            if (other.envelope && other.envelope->excavate) {
+                // Two installation cuts need independent surviving feet. Keep their joints clear
+                // as well as the authored volumes so the second subtraction cannot unseat the first.
+                o = installation(o);
+                o.bottom += .04;
+            }
+            if (std::min(box.right, o.right) > std::max(box.left, o.left) &&
+                std::min(box.bottom + .04, o.bottom) > std::max(box.top, o.top)) {
                 compatible = false;
             }
         }

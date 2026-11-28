@@ -163,6 +163,10 @@ void otherLayouts(const std::filesystem::path& assets) {
         if (std::string_view(name) == "multilevel") {
             const auto& upper = built(session, u"gallery");
             require(std::ranges::any_of(
+                        upper.shell,
+                        [](const auto& p) { return p.boundary == "right-glazing" && p.properties.physical; }),
+                    "Exposed workshop has no automatic side glazing");
+            require(std::ranges::any_of(
                         upper.openings,
                         [](const auto& o) { return o.boundary == "floor" && o.peer == u"lower"; }),
                     "No shared shaft");
@@ -173,6 +177,10 @@ void otherLayouts(const std::filesystem::path& assets) {
         }
         if (std::string_view(name) == "asymmetric") {
             const auto& b = built(session, doc.regions.front().id);
+            const auto& aperture = std::ranges::find(b.shell, RoomRole::Back, &RoomPiece::role)->holes.at(0);
+            // Away from the two spring shoulders, the wing window follows the pitched roof's clearance.
+            require(std::abs(aperture[2].y - aperture[aperture.size() - 3].y) > .1,
+                    "Wing rear light lost its roof pitch");
             require(std::ranges::any_of(b.shell,
                                         [](auto& p) {
                                             return p.role == RoomRole::Glass && p.properties.physical &&
@@ -204,8 +212,44 @@ void otherLayouts(const std::filesystem::path& assets) {
             session.updateRegion(illegal);
             require(session.geology().roomCavities().empty() && !building(session, id),
                     "Cut crossed an authored walking surface");
+            auto underground = doc.regions.front();
+            underground.bounds = {-16., -11., -.65, 2.2};
+            session.updateRegion(underground);
+            require(building(session, id) && session.geology().roomCavities().contains(id) &&
+                        session.geology().surfaces().begin()->second->holes.size() == rock->holes.size() + 1,
+                    "Fully buried room failed to cut one interior rock opening");
+            auto neighbor = underground;
+            neighbor.id = u"adjacent-cut";
+            neighbor.bounds.left += 5.2;
+            neighbor.bounds.right += 5.2;
+            auto conflict = session.document();
+            conflict.regions.push_back(neighbor);
+            session.replace(conflict);
+            require(session.geology().roomCavities().empty() &&
+                        session.geology().surfaces().begin()->second->exterior == rock->exterior &&
+                        session.geology().surfaces().begin()->second->holes == rock->holes,
+                    "Conflicting rock installation joints left an unowned excavation");
         }
     }
+}
+void historicalRoom(const std::filesystem::path& assets) {
+    EditSession session;
+    const auto original = LevelDocument::load(assets / "hall.json");
+    session.replace(original);
+    const Id historical = original.regions.front().id;
+    const auto frame = built(session, historical).frame;
+    const auto overlay = session.addRegion({-6., 6., -2.5, 1.}, "workshop", true);
+    require(!building(session, overlay), "An overlapping room duplicated the historical enclosure");
+    require(built(session, historical).frame == frame,
+            "Inserting a room discarded the historical roof cache");
+    bool explained = false;
+    for (const auto& [id, site] : session.islands().architectureSites()) {
+        explained |= std::ranges::any_of(site.plan->decisions, [&](const auto& d) {
+            return d.owner == overlay && d.reason == "room-existing-enclosure";
+        });
+    }
+    require(explained && session.undo() && session.document().regions == original.regions,
+            "Overlapping historical space lost its explanation or reversibility");
 }
 void measure(const std::filesystem::path& assets) {
     using Clock = std::chrono::steady_clock;
@@ -243,6 +287,7 @@ int main(int argc, char** argv) try {
     adjacent(argv[1]);
     layoutsFromGestures(argv[1]);
     otherLayouts(argv[1]);
+    historicalRoom(argv[1]);
     std::cout << "Seven editable layouts, physical openings, support, undo/redo, local identity and "
                  "excavation verified.\n";
     return 0;

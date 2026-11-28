@@ -32,18 +32,19 @@ void choices(const char* label, std::string& current, const char* hint, std::ini
 } // namespace
 void LevelEditor::choosePurpose(std::string& purpose, bool envelope) {
     if (envelope) {
-        choices("Purpose", purpose, "Choose how this space encloses activities and admits light.",
-                {{"auto", "Automatic", "Fit a general occupied room to its surrounding walking surfaces."},
-                 {"workshop", "Workshop",
-                  "Build a continuous working enclosure with an optional daylight window."},
-                 {"room", "Room", "Enclose a general-purpose interior."},
-                 {"storage", "Storage", "Favor a solid rear wall and protect authored access."},
-                 {"hall", "Hall", "Use one broad volume around multiple platforms and a large rear opening."},
-                 {"service", "Service bay",
-                  "Keep the east working frontage open where there is no neighboring room."},
-                 {"passage", "Passage", "Shelter the walking surface and open the sides for through travel."},
-                 {"wing", "Asymmetric wing", "Lean a side wall and form a shallow roof crown."},
-                 {"exterior", "Exterior", "Keep the region as open space."}});
+        choices(
+            "Purpose", purpose, "Choose how this space encloses activities and admits light.",
+            {{"auto", "Automatic", "Fit a general occupied room to its surrounding walking surfaces."},
+             {"workshop", "Workshop",
+              "Build a continuous working enclosure with an optional daylight window."},
+             {"room", "Room", "Enclose a general-purpose interior."},
+             {"storage", "Storage", "Favor a solid rear wall and protect authored access."},
+             {"hall", "Hall", "Use one broad volume around multiple platforms and a large rear opening."},
+             {"service", "Service bay",
+              "Keep the east working frontage open and place rear daylight above the working area."},
+             {"passage", "Passage", "Shelter the walking surface and open the sides for through travel."},
+             {"wing", "Asymmetric wing", "Lean a side wall and follow the roof crown with the rear light."},
+             {"exterior", "Exterior", "Keep the region as open space."}});
         return;
     }
     choices("Purpose", purpose, "Choose the function used to organize this metric region.",

@@ -182,41 +182,42 @@ struct FacadePaint {
         }
         const auto extent = contourBounds(std::span(&piece.outline, 1));
         const double sill = extent.bottom - std::clamp((extent.bottom - extent.top) * .18, .35, 1.05);
-        geometry::ringSlabs(rings, [&](const Ring& quad) {
-            const auto first = mesh.vertices.size();
-            if (piece.role == Role::Back) {
-                // Break the large sheet only at the abrasion plinth. The wall and plinth share
-                // one world-space grain registration, including where the window crosses the seam.
+        // The parity cuts are disjoint. Group their pigment by material before submitting the
+        // mesh, keeping details that physically overlap in the original back-to-front order.
+        std::vector<Ring> plates;
+        geometry::ringSlabs(rings, [&](Ring polygon) { plates.push_back(std::move(polygon)); });
+        const auto first = mesh.vertices.size();
+        if (piece.role == Role::Back) {
+            for (const auto& quad : plates) {
                 polygon(Material::Wall, halfPlane(quad, sill, false), 0);
-                polygon(Material::Plinth, halfPlane(quad, sill, true), 0);
-                for (size_t i = first; i < mesh.vertices.size(); ++i) {
-                    auto& v = mesh.vertices[i];
-                    v.capShift = float((v.x + mesh.origin.x - extent.left) / (extent.right - extent.left));
-                    v.capBlend =
-                        -3.f - float((v.y + mesh.origin.y - extent.top) / (extent.bottom - extent.top));
-                    v.weight = float(std::clamp(.98 - .031 * building.wallDepth, .66, .93));
-                }
-            } else {
-                polygon(material, quad, 0);
-                if (piece.boundary == "rear-glass") {
-                    // The negative blend marker is reserved for daylight transmitted by this pane.
-                    // Keep the pigment, roughness and transmission maps in their existing metric UVs.
-                    for (size_t i = first; i < mesh.vertices.size(); ++i) {
-                        auto& v = mesh.vertices[i];
-                        v.capBlend =
-                            -1.f - float((v.y + mesh.origin.y - extent.top) / (extent.bottom - extent.top));
-                        v.capShift =
-                            float((v.x + mesh.origin.x - extent.left) / (extent.right - extent.left));
-                    }
-                }
             }
-        });
+            for (const auto& quad : plates) {
+                polygon(Material::Plinth, halfPlane(quad, sill, true), 0);
+            }
+            for (size_t i = first; i < mesh.vertices.size(); ++i) {
+                auto& v = mesh.vertices[i];
+                v.capShift = float((v.x + mesh.origin.x - extent.left) / (extent.right - extent.left));
+                v.capBlend = -3.f - float((v.y + mesh.origin.y - extent.top) / (extent.bottom - extent.top));
+                v.weight = float(std::clamp(.98 - .031 * building.wallDepth, .66, .93));
+            }
+        } else {
+            for (const auto& quad : plates) {
+                polygon(material, quad, 0);
+            }
+        }
         if (piece.boundary == "rear-glass") {
+            // The negative blend marker carries transmission depth. Keep the pigment,
+            // roughness and transmission maps in their registered metric UVs.
+            for (size_t i = first; i < mesh.vertices.size(); ++i) {
+                auto& v = mesh.vertices[i];
+                v.capBlend = -1.f - float((v.y + mesh.origin.y - extent.top) / (extent.bottom - extent.top));
+                v.capShift = float((v.x + mesh.origin.x - extent.left) / (extent.right - extent.left));
+            }
             // One horizontal rail and a pair of mullions for large high windows. Clip their
             // ends to the curved pane. The rolled window seat is the only continuous brass surround.
             const double width = extent.right - extent.left, height = extent.bottom - extent.top;
             const unsigned divisions = width > 4.8 ? 3 : width > 2.8 ? 2 : 1;
-            geometry::ringSlabs(rings, [&](const Ring& quad) {
+            for (const auto& quad : plates) {
                 for (unsigned i = 1; i < divisions; ++i) {
                     const double x = extent.left + width * i / divisions;
                     const double l = std::max(quad[0].x, x - .033), r = std::min(quad[1].x, x + .033);
@@ -230,11 +231,13 @@ struct FacadePaint {
                                 0);
                     }
                 }
-                if (height > 2.1) {
-                    double y = extent.top + .39 * height;
+            }
+            if (height > 2.1) {
+                double y = extent.top + .39 * height;
+                for (const auto& quad : plates) {
                     polygon(Material::Reveal, halfPlane(halfPlane(quad, y - .034, true), y + .034, false), 0);
                 }
-            });
+            }
             perimeter(piece.outline, 0, .145);
             auto left = piece.outline[1], right = piece.outline[piece.outline.size() - 2];
             fitting(Material::Spring, left, .36, .25);
@@ -278,9 +281,9 @@ struct FacadePaint {
             // A seat clamp occurs at the end of a load-bearing plate, away from the doorway.
             const bool west = piece.boundary == "left";
             const auto y = extent.top + .23;
-            geometry::ringSlabs(rings, [&](const Ring& quad) {
+            for (const auto& quad : plates) {
                 polygon(Material::Reveal, halfPlane(halfPlane(quad, y - .095, true), y + .095, false), 0);
-            });
+            }
             auto mid = piece.outline.front();
             mid.x += west ? -.11 : .11;
             mid.y += .20;

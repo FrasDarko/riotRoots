@@ -356,6 +356,12 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
     if (!doc.hasArchitecture() || doc.regions.empty()) {
         return result;
     }
+    std::map<Id, const architecture::Assembly*> previousOwner;
+    for (const auto& [key, prior] : previous) {
+        for (const auto& region : prior.input.regions) {
+            previousOwner.emplace(region.id, &prior);
+        }
+    }
     const auto mounts = physicalMounts(doc, true);
     // A long supported passage can couple two disjoint envelopes. Sweep both room and front
     // route intervals, while keeping primary generation keyed exclusively by its structural inputs.
@@ -511,8 +517,34 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
             result.emplace(id, old->second);
             ++timings.reused;
         } else {
-            result.emplace(id, architecture::organize(
-                                   std::move(site), old == previous.end() ? nullptr : &old->second, timings));
+            // The sweep key is the smallest surviving ID. Inserting a room or splitting a
+            // site can change that key while every roof and physical boundary still has its owner.
+            std::vector<const architecture::Assembly*> sources;
+            for (const auto& owner : owners) {
+                auto prior = previousOwner.find(owner);
+                if (prior != previousOwner.end() &&
+                    std::ranges::find(sources, prior->second) == sources.end()) {
+                    sources.push_back(prior->second);
+                }
+            }
+            const auto* reuse = sources.empty() ? nullptr : sources.front();
+            architecture::Assembly merged;
+            if (sources.size() > 1) {
+                // Only a real site merge needs a combined history. The exact-input checks in organize
+                // still decide whether each cached frame or mesh fits the new support relationships.
+                auto plan = std::make_shared<architecture::Plan>();
+                for (const auto* source : sources) {
+                    for (const auto& building : source->plan->buildings) {
+                        if (owners.contains(building.owner)) {
+                            plan->buildings.push_back(building);
+                        }
+                    }
+                    merged.roofs.insert(merged.roofs.end(), source->roofs.begin(), source->roofs.end());
+                }
+                merged.plan = std::move(plan);
+                reuse = &merged;
+            }
+            result.emplace(id, architecture::organize(std::move(site), reuse, timings));
             ++timings.generated;
         }
     }
