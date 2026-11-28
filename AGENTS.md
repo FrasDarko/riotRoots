@@ -52,4 +52,4 @@ SDL3 GPU is the shared production graphics foundation. Linux Vulkan is the verif
 
 ## Natural terrain art direction
 
-The user rejected the N7A–N7D terrain appearances. Preserve those revisions for comparison. The active wind-carved study uses exposed sedimentary beds, asymmetrical eroded openings and thin, verifiably grounded stems. Evaluate primary silhouette and geological composition separately at a fixed metric camera. Keep authored walking geometry, gaps and protected space exact. The artist's final decision remains pending. [Revision evidence](docs/N7-REVISION-VERIFICATION.md)
+The user rejected the appearance of N7A–D and the Wind-carved revision. Preserve them as comparisons. Use actual N01–N04 contours for artistic development, keep authored walking geometry exact and seek the user's visual decision after G2. RIOT Engine is the shared engine, Foundry its authoring tool and RIOT ROOTS the game. [Reference atlas and measurements](docs/G1-REFERENCE-GEOMETRY.md)
