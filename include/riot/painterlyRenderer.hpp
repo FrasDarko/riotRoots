@@ -47,7 +47,7 @@ void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<cons
 void appendGeology(std::vector<Instance>& scene, const terrain::Land& land);
 /// @brief Cumulative geological paint stages used by the native comparison inspector.
 /// @details On segmented rock, Recess uses continuous lighting and full fracture relief.
-/// Contours adds chipped faces. Complete also bands the incident light on broad planes.
+/// Contours adds plate-linked chips. Complete adds capstones, cavity walls and bedrock variation.
 enum class GeologyStage { Base, Beds, Faces, Edges, Soil, Recess, Contours, Complete };
 /// @brief Explicit preview controls. Direction points from the surface to the light, with +Y down and +Z out.
 struct Appearance {

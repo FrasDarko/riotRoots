@@ -1,0 +1,7 @@
+capture,center_x_m,center_y_m,span_m,removed_pixels,max_chebyshev_px,max_chebyshev_m,ab_mean_r,ab_mean_g,ab_mean_b,light_mean_r,light_mean_g,light_mean_b
+bank-gameplay,0,0.3,23,0,0,0.0,22.372,18.234,13.299,,,
+bank-detail,1.8,1.6,8,0,0,0.0,38.464,31.545,23.472,39.23,28.525,20.105
+stem-gameplay,-10,-2.1,20,325,7,0.117,11.354,10.164,7.528,,,
+stem-detail,-10.4,-2.9,8,124,7,0.047,9.374,9.184,7.035,12.056,8.982,6.738
+arch-gameplay,0,-0.4,34,447,4,0.113,19.967,15.884,11.231,,,
+arch-detail,-8.5,-1.8,12,2360,10,0.1,20.218,15.688,10.906,24.115,15.014,9.181

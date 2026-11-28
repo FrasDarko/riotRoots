@@ -47,13 +47,14 @@ Mesh prepareGeology(const terrain::Mesh& section, const Catalog& catalog) {
         const bool inside = strip.layer == terrain::Layer::Recess;
         if (section.field) {
             // Keep the original G8 triangles, including their shared hole and silhouette edges.
-            // The two derived maps share the padded face's normalized coordinate frame.
+            // The derived maps share the padded face's normalized coordinate frame.
             const auto& bounds = section.field->bounds();
             auto face = [&](WorldPoint p) {
                 auto v = vertex(p, 0, strip.layer == terrain::Layer::Support ? 1.f : 0.f, 1, 6);
                 v.tx = float((p.x - bounds.left) / (bounds.right - bounds.left));
                 v.ty = float((p.y - bounds.top) / (bounds.bottom - bounds.top));
-                // Inverse metric extents convert a texture-space height difference to a world normal.
+                // Inverse extents recover the SDF pitch and metric distances used to protect chipped
+                // contours.
                 v.capShift = float(1. / (bounds.right - bounds.left));
                 v.weight = float(1. / (bounds.bottom - bounds.top));
                 return v;

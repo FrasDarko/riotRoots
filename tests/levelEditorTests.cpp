@@ -127,6 +127,66 @@ std::vector<const riot::organic::Ring*> walkingProfiles(const riot::Construction
     }
     return walks;
 }
+// Independently intersect orthographic rays with cached polygon triangles. Check the
+// foremost height and facet classification, including samples with a second hidden surface.
+void verifyPlateProjection(const riot::terrain::RockField& field) {
+    using riot::terrain::PlateFace;
+    const auto& map = field.relief;
+    std::array<unsigned, 3> hits{};
+    unsigned overlaps = 0;
+    auto intersect = [&](double px, double py) {
+        double front = -1, back = -1;
+        PlateFace visible{};
+        for (const auto& facet : field.facets) {
+            const auto& p = facet.points;
+            auto cross = [&](int a, int b) {
+                return (p[a].x - px) * (p[b].y - py) - (p[a].y - py) * (p[b].x - px);
+            };
+            const double u = cross(1, 2), v = cross(2, 0), w = cross(0, 1);
+            if (std::min({u, v, w}) < 0. && std::max({u, v, w}) > 0.) {
+                continue;
+            }
+            const double sum = u + v + w;
+            if (std::abs(sum) < 1e-9) {
+                continue;
+            }
+            const double z = (u * p[0].z + v * p[1].z + w * p[2].z) / sum;
+            if (z > front) {
+                back = front;
+                front = z;
+                visible = facet.face;
+            } else {
+                back = std::max(z, back);
+            }
+        }
+        if (front < 0) {
+            return std::pair{0., 0.};
+        }
+        overlaps += back >= 0 && front - back > .025;
+        ++hits[size_t(visible)];
+        return std::pair{front, visible == PlateFace::Wall ? 1. : visible == PlateFace::Bevel ? .36 : 0.};
+    };
+    for (unsigned y = 2; y < map.height; y += 5) {
+        for (unsigned x = 2; x < map.width; x += 5) {
+            double height = 0, exposure = 0;
+            for (const double sy : {.25, .75}) {
+                for (const double sx : {.25, .75}) {
+                    const auto [z, wall] =
+                        intersect((x + sx) * (field.bounds.right - field.bounds.left) / map.width,
+                                  (y + sy) * (field.bounds.bottom - field.bounds.top) / map.height);
+                    height += .25 * z;
+                    exposure += .25 * wall;
+                }
+            }
+            const size_t i = 4 * (size_t(y) * map.width + x);
+            require(std::abs(2. * map.rgba[i] / 255. - height) <= .0041 &&
+                        std::abs(field.surface.rgba[i + 2] / 255. - exposure) < .0021,
+                    "Polygon height or exposed fracture coverage disagrees with supersampled rays");
+        }
+    }
+    require(std::ranges::all_of(hits, [](auto n) { return n > 0; }) && overlaps > 0,
+            "Projection did not expose tops, bevels, fracture walls and overlapping plates");
+}
 void verifyBoundaryField() {
     using namespace riot;
     // A flat crest above a square erosion window gives exact independent distance oracles.
@@ -138,6 +198,7 @@ void verifyBoundaryField() {
     const std::array walks{&crest};
     const std::array strips{terrain::Strip{{0, 0}, {12, 0}, {12, 7}, {0, 7}, terrain::Layer::Rock}};
     const auto field = terrain::segmentRock(rock, walks, strips, false, 27);
+    verifyPlateProjection(field);
     const auto& map = field.boundary;
     const auto b = field.bounds;
     for (unsigned y = 0; y < map.height; ++y) {
@@ -184,6 +245,17 @@ void verifyBoundaryField() {
         }
     }
     require(suppressed > 0 && upperDark < bareDark, "Walking crest retained all secondary fracture depth");
+    // A shelf only 55 cm deep must retain exposed rock beneath its authored walking cap.
+    rock.bounds.bottom = .55;
+    rock.holes.clear();
+    rock.exterior[2].y = rock.exterior.back().y = .55;
+    auto thinStrips = strips;
+    thinStrips[0].c.y = thinStrips[0].d.y = .55;
+    const auto shelf = terrain::segmentRock(rock, walks, thinStrips, false, 27);
+    const auto centre =
+        4 * (size_t(shelf.surface.height / 2) * shelf.surface.width + shelf.surface.width / 2);
+    require(std::abs(2. * shelf.surface.rgba[centre + 3] / 255. - .42 * .55) < .005,
+            "Cap depth did not respect the local solid interval");
 }
 // Measure only the CPU publication payload. File loading, planning, rendering and timed
 // output run outside each interval so the segmentation cost can be compared across owners.
@@ -204,11 +276,15 @@ void measureRockPlates(const std::filesystem::path& file) {
             const auto done = std::chrono::steady_clock::now();
             require(field == face.field->get() && &field == &recipe.get(),
                     "Benchmark changed or repeated the cached bake");
-            std::printf(
-                "%s,%s,%d,%.3f,%.3f,%zu,%zu\n", file.stem().string().c_str(), riot::idText(part.id).c_str(),
-                trial, std::chrono::duration<double, std::micro>(ready - start).count(),
-                std::chrono::duration<double, std::micro>(done - ready).count(), field.relief.rgba.size() / 4,
-                field.relief.rgba.capacity() + field.boundary.rgba.capacity());
+            std::printf("%s,%s,%d,%.3f,%.3f,%zu,%zu,%zu\n", file.stem().string().c_str(),
+                        riot::idText(part.id).c_str(), trial,
+                        std::chrono::duration<double, std::micro>(ready - start).count(),
+                        std::chrono::duration<double, std::micro>(done - ready).count(),
+                        field.relief.rgba.size() / 4,
+                        field.relief.rgba.capacity() + field.boundary.rgba.capacity() +
+                            field.surface.rgba.capacity() +
+                            field.facets.capacity() * sizeof(riot::terrain::RockFacet),
+                        field.facets.size());
         }
     }
 }
@@ -244,7 +320,7 @@ void verifyRockSections(const std::filesystem::path& file) {
         const auto walks = walkingProfiles(world, part);
         require(field == riot::terrain::segmentRock(*section.source, walks, face.strips, !part.bank, seed),
                 "Distance and relief fields changed on identical input");
-        for (const auto* map : {&field.boundary, &field.relief}) {
+        for (const auto* map : {&field.boundary, &field.relief, &field.surface}) {
             require(map->rgba.size() == 4ull * map->width * map->height && map->width >= 2 &&
                         map->height >= 2,
                     "Malformed cached field");
@@ -678,7 +754,7 @@ void spatialReference(const std::filesystem::path& fixtures) {
 int main(int argc, char** argv) {
     try {
         if (argc >= 3 && std::string_view(argv[1]) == "--plate-bench") {
-            std::puts("layout,owner,trial,recipe_us,generation_us,relief_texels,capacity_bytes");
+            std::puts("layout,owner,trial,recipe_us,generation_us,relief_texels,capacity_bytes,triangles");
             for (int i = 2; i < argc; ++i) {
                 measureRockPlates(argv[i]);
             }

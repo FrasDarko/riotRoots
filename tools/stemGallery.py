@@ -13,14 +13,14 @@ out=root/"docs/g1-g2"
 app=root/"build/linux-release/foundry"
 font=ImageFont.truetype(str(app.parent/"assets/Roboto-Medium.ttf"),16)
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument("task",choices=("inputs","compare","atlas","composition","planning","mixed","segmentation","relief"))
+parser.add_argument("task",choices=("inputs","compare","atlas","composition","planning","mixed","segmentation","relief","morphology"))
 parser.add_argument("--method",choices=("independent","width","blend"),default="independent")
 parser.add_argument("--reuse-captures",action="store_true",help="Rebuild contact sheets and statistics from saved native PNG files.")
 parser.add_argument("--first-three", action="store_true", help="Capture the initial G8 material studies.")
 parser.add_argument("--baseline", type=Path, help="Record baseline pairs using the installed predecessor Foundry and its staged assets.")
 args=parser.parse_args()
-if args.task in ("segmentation", "relief"):
-    out=root/("docs/g8-2" if args.task == "relief" else "docs/g8-1")
+if args.task in ("segmentation", "relief", "morphology"):
+    out=root/{"segmentation":"docs/g8-1", "relief":"docs/g8-2", "morphology":"docs/g8-3"}[args.task]
     out.mkdir(exist_ok=True)
     if args.baseline:
         app=args.baseline.resolve()
@@ -30,7 +30,7 @@ if args.task=="planning":
     out=root/"docs/g6-g7"
 if args.task=="mixed":
     out=root/"docs/g8"
-for name in (() if args.task in ("mixed","planning","segmentation","relief") else ("native","reference") if args.task=="composition" else ("inputs","reproduction","clean","diagnostic")):
+for name in (() if args.task in ("mixed","planning","segmentation","relief","morphology") else ("native","reference") if args.task=="composition" else ("inputs","reproduction","clean","diagnostic")):
     (out/name).mkdir(exist_ok=True)
 
 def write(label,cap,bank,contact,width,seed,neck=0,waist=0):
@@ -79,7 +79,7 @@ def sheet(name,tiles,width,height,cols,references=(),footerHeight=None):
         draw.text((x+5,y+tileHeight+2),label,font=labelFont,fill="#eee7d8")
     board.save(out/(name+".jpg"),quality=94)
 
-if args.task in ("segmentation", "relief"):
+if args.task in ("segmentation", "relief", "morphology"):
     layouts=root/"docs/g6-g7/layouts"
     cases=[
         ("Bank", root/"docs/g8/layouts/03-bank.json",(0,.3,23),(1.8,1.6,8)),
@@ -105,15 +105,18 @@ if args.task in ("segmentation", "relief"):
         ("N04  /  Dipping planes", root / "docs/g1-g2/reference/G09-crop.png"),
     )
 
-if args.task == "relief":
-    # Pin A to the published native G8.1 captures. A fresh checkout can record the
-    # same cameras with --baseline pointing to an installed f6dbb7d build.
-    folder = root / "build/relief-gallery"
+if args.task in ("relief", "morphology"):
+    morphology = args.task == "morphology"
+    # Pin A to the published predecessor pixels. A fresh checkout can record the
+    # same cameras with --baseline pointing to its matching native build and assets.
+    folder = root / ("build/morphology-gallery" if morphology else "build/relief-gallery")
     folder.mkdir(exist_ok=True)
     metrics = out / "measurements"
     metrics.mkdir(exist_ok=True)
-    with (root / "docs/g8-1/measurements/captures.csv").open() as stream:
-        approved = {row["capture"]: row["revised_rgb_sha256"] for row in csv.DictReader(stream)}
+    manifest = metrics / "baseline.csv" if morphology else root / "docs/g8-1/measurements/captures.csv"
+    with manifest.open() as stream:
+        key = "g82_b_rgb_sha256" if morphology else "revised_rgb_sha256"
+        approved = {row["capture"]: row[key] for row in csv.DictReader(stream)}
     controls = []
     measured = []
     for name, file, game, close in cases:
@@ -121,14 +124,16 @@ if args.task == "relief":
             label = name.lower() + "-" + scale
             title = f"{name}  /  {scale}  /  {camera[2]} m"
             if args.baseline:
-                a = capture(file, None, camera, folder, label + "-A", entry="--open")
+                stage = ("--composition", "recess") if morphology else ()
+                a = capture(file, None, camera, folder, label + "-A", *stage, entry="--open")
             else:
                 baseline = folder / (label + "-A.png")
                 if not baseline.exists():
-                    baseline = cache / "revised" / (label + ".png")
+                    baseline = (root / "build/relief-gallery" / (label + "-B.png") if morphology
+                                else cache / "revised" / (label + ".png"))
                 a = Image.open(baseline).convert("RGB")
             if hashlib.sha256(a.tobytes()).hexdigest() != approved[label]:
-                raise ValueError("G8.1 reference hash mismatch: " + label)
+                raise ValueError("Predecessor reference hash mismatch: " + label)
             if args.baseline:
                 continue
             b = capture(file, None, camera, folder, label + "-B", "--composition", "recess", entry="--open")
@@ -155,28 +160,31 @@ if args.task == "relief":
                 layers += 1
                 if layers > math.ceil(.21*pixels) + 1:
                     raise ValueError("Chip exceeded its silhouette envelope: " + label)
-            tiles.extend([("A  /  G8.1     " + title, a), ("B  /  Upper rim and fracture relief     " + title, b),
-                          ("C  /  Contour facets and five-band light     " + title, c)])
+            labels = (("A  /  G8.2 B", "B  /  Polygon plates", "C  /  Cap, cavities and bedrock") if morphology
+                      else ("A  /  G8.1", "B  /  Upper rim and fracture relief", "C  /  Contour facets and five-band light"))
+            tiles.extend((text + "     " + title, im) for text, im in zip(labels, (a,b,c)))
             fullDelta = ImageStat.Stat(ImageChops.difference(a, b)).mean
             if max(fullDelta) < .05:
                 raise ValueError("Relief treatment is missing: " + label)
             measured.append([label, *camera, cuts.histogram()[255], layers, round(layers/pixels, 3),
                              *[round(v, 3) for v in fullDelta]])
             if scale == "detail":
-                continuous = capture(file, None, camera, folder, label + "-continuous",
-                                     "--composition", "contours", entry="--open")
+                controlArgs = ("--light", "right") if morphology else ("--composition", "contours")
+                suffix = "-right" if morphology else "-continuous"
+                continuous = capture(file, None, camera, folder, label + suffix, *controlArgs, entry="--open")
                 if ImageChops.difference(occupied(continuous), masks[2]).getbbox():
                     raise ValueError("Lighting changed the contour: " + label)
                 # Same region, footprint and relief on both sides of this lighting-only pair.
                 box = (a.width//4, a.height//4, 3*a.width//4, 3*a.height//4)
-                pair = [im.crop(box) for im in (continuous, c)]
+                pair = [im.crop(box) for im in ((c, continuous) if morphology else (continuous, c))]
                 delta = ImageStat.Stat(ImageChops.difference(*pair)).mean
                 if max(delta) < .05:
                     raise ValueError("Lighting control is ineffective: " + label)
                 board = Image.new("RGB", (2*pair[0].width, pair[0].height))
                 for index, im in enumerate(pair):
                     board.paste(im, (index*im.width, 0))
-                controls.append((name + "  /  Continuous (left) and five-band (right)", board))
+                legend = "Complete  /  Opposing light" if morphology else "Continuous (left) and five-band (right)"
+                controls.append((name + "  /  " + legend, board))
                 measured[-1].extend(round(v, 3) for v in delta)
     if args.baseline:
         raise SystemExit(0)
@@ -214,7 +222,8 @@ if args.task == "relief":
     with (metrics / "studies.csv").open("w") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(("capture", "center_x_m", "center_y_m", "span_m", "removed_pixels", "max_chebyshev_px",
-                         "max_chebyshev_m", "ab_mean_r", "ab_mean_g", "ab_mean_b", "band_mean_r", "band_mean_g", "band_mean_b"))
+                         "max_chebyshev_m", "ab_mean_r", "ab_mean_g", "ab_mean_b",
+                         *[(("light" if morphology else "band") + "_mean_" + c) for c in "rgb"]))
         writer.writerows(row + [""]*(13-len(row)) for row in measured)
     raise SystemExit(0)
 

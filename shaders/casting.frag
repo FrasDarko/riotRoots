@@ -11,6 +11,7 @@ layout(set = 2, binding = 2) uniform sampler2D secondaryPigment;
 layout(set = 2, binding = 3) uniform sampler2D secondaryRelief;
 layout(set = 2, binding = 4) uniform sampler2D boundaryField;
 layout(set = 2, binding = 5) uniform sampler2D plateField;
+layout(set = 2, binding = 6) uniform sampler2D facetField;
 #else
 layout(set = 2, binding = 2) uniform sampler2D responseMap;
 #endif
@@ -71,136 +72,113 @@ vec3 inspectSurface(vec3 color, vec3 pigmentRgb, vec3 n, float height, float rou
     return color;
 }
 #ifdef TERRAIN_MATERIAL
-// The authoritative G8 strips bound all coverage. These two linear reads fetch the complete
-// static distance and Voronoi solution, independent of camera scale or light direction.
+// The polygon bake resolves overlaps once. All projections, including fracture sidewalls,
+// are sampled through the authoritative triangles so a real opening stays empty.
 vec4 rockPlate() {
-    vec4 distances = texture(boundaryField, surface.xy);
+    vec4 boundary = texture(boundaryField, surface.xy);
     vec4 plate = texture(plateField, surface.xy);
-    float solidM = (distances.r * 2. - 1.) * 4.;
-    vec3 distanceM = distances.gba * 4.;
-    float walk = 1. - smoothstep(.05, .85, distanceM.x);
-    float exterior = 1. - smoothstep(.04, .96, distanceM.y);
-    float opening = 1. - smoothstep(.08, 1.62, distanceM.z);
+    vec4 facet = texture(facetField, surface.xy);
     int stage = int(geologicalStage.y);
-    float angle = plate.a * 5.340708 - 1.85354;
-    vec2 direction = vec2(cos(angle), sin(angle));
-    vec2 base = surface.z > .5 ? vec2(positionM.y, positionM.x) : positionM;
-    vec2 brush = base + vec2(.43 * sin(.61 * base.y), .24 * base.x + .59 * sin(.48 * base.x)) +
-                 vec2(.38, -.27) * plate.g + .18 * direction;
-    vec2 uv = brush / sizeReliefPlane.xy;
-    // Select mips by the continuous base footprint. A mineral change at a joint should
-    // reveal another registered patch without blurring a whole strip of neighbouring paint.
-    vec2 dx = dFdx(base) / sizeReliefPlane.xy, dy = dFdy(base) / sizeReliefPlane.xy;
-    vec4 fresh = textureGrad(pigment, uv, dx, dy), freshDetail = textureGrad(reliefMap, uv, dx, dy);
+    bool complete = stage >= 7;
+    vec3 distanceM = 4. * boundary.gba;
+    float solidM = (2. * boundary.r - 1.) * 4.;
+    float wall = smoothstep(.26, .84, facet.b);
+    float bevel = smoothstep(.07, .38, facet.b) * (1. - wall);
+    float height = 2. * plate.r;
+    float depthM = max(0., facet.a - .25) * (16. / .75);
+    // Integer harmonics on the CPU-reduced 16-tile world period meet exactly at section
+    // boundaries. The two dominant wavelengths are 12.7 and 14.1 m with the 6.4 m registration.
+    vec2 phase = metres * (6.2831853 / (16. * sizeReliefPlane.xy));
+    float macro = .57 * sin(dot(phase, vec2(8., 1.))) + .43 * cos(dot(phase, vec2(2., -7.)));
+    float opening = 1. - smoothstep(.08, 1.55, distanceM.z);
+    float deep = complete ? smoothstep(2., 9., depthM) * smoothstep(.35, 1.7, distanceM.z) : 0.;
+    float mineral = mix(plate.g, .51 + .23 * macro, .78 * deep);
+    vec2 base = surface.z > .5 ? metres.yx : metres;
+    vec2 brush = vec2(base.x, base.y + .125 * base.x);
+    vec2 shift = vec2(2.04, -1.47) * mineral + vec2(.36, -.17) * plate.a * (1. - deep);
+    if (complete) {
+        shift += vec2(.85, -.54) * macro;
+    }
+    vec2 uv = (brush + shift) / sizeReliefPlane.xy;
+    vec2 dx = dFdx(brush) / sizeReliefPlane.xy, dy = dFdy(brush) / sizeReliefPlane.xy;
+    vec4 fresh = textureGrad(pigment, uv, dx, dy);
     vec4 worn = textureGrad(secondaryPigment, uv + vec2(.31, .67), dx, dy);
-    vec4 wornDetail = textureGrad(secondaryRelief, uv + vec2(.31, .67), dx, dy);
-    float fracture = stage >= 3 ? plate.b : 0.;
-    float facies = stage >= 1 ? clamp(.05 + .60 * plate.g + .17 * fracture, 0., 1.) : 0.;
-    vec4 paint = mix(fresh, worn, facies), detail = mix(freshDetail, wornDetail, facies);
+    float mixPaint =
+        stage >= 1 ? clamp(.13 + .55 * mineral + .16 * wall + (complete ? .16 * macro : 0.), 0., 1.) : 0.;
+    vec4 paint = mix(fresh, worn, mixPaint);
+    vec4 detail = mix(textureGrad(reliefMap, uv, dx, dy),
+                      textureGrad(secondaryRelief, uv + vec2(.31, .67), dx, dy), mixPaint);
 
-    // A face recedes into an opening, while a walking rim retains direct sky light.
-    // The signed gradient points into the solid. The walking gradient points away from contact.
-    // Sample at a fixed metric footprint. A screen derivative of bilinearly filtered
-    // low-resolution height produces square highlights under close inspection.
-    vec2 invExtent = vec2(capTransition.x, surface.w);
-    vec2 boundaryPitchM = 1. / (vec2(textureSize(boundaryField, 0)) * invExtent);
-    vec2 dp = 1.05 / vec2(textureSize(plateField, 0));
-    vec2 hx = vec2(dp.x, 0.), hy = vec2(0., dp.y);
-    // Orthographic world axes coincide with screen axes. Derivatives of the two smooth
-    // distance fields recover their metric directions from the centre sample alone.
-    // The less regular plate heights still use centred, fixed-world-footprint differences.
+    // Signed metric gradients distinguish the inner soffit from an exposed walking crest.
     vec2 pixelM = vec2(dFdx(positionM.x), dFdy(positionM.y));
-    // Subtracting the local origin on the CPU normally preserves subpixel precision.
-    // A very long owner can still lose a pixel step in float; use zero slope on that axis.
-    vec2 boundaryX = dFdx(distances.rg) * (abs(pixelM.x) > 1e-7 ? 4. / pixelM.x : 0.);
-    vec2 boundaryY = dFdy(distances.rg) * (abs(pixelM.y) > 1e-7 ? 4. / pixelM.y : 0.);
-    vec2 boundaryGradient = 2. * vec2(boundaryX.r, boundaryY.r);
-    vec2 walkGradient = vec2(boundaryX.g, boundaryY.g);
-    vec2 fieldX = (texture(plateField, surface.xy + hx).rb - texture(plateField, surface.xy - hx).rb) *
-                  (.5 * invExtent.x / dp.x);
-    vec2 fieldY = (texture(plateField, surface.xy + hy).rb - texture(plateField, surface.xy - hy).rb) *
-                  (.5 * invExtent.y / dp.y);
-    // The cache already holds neighbour-relative projections, inclines and undercuts.
-    // Differentiate that same physical height for either light direction. The pocket
-    // channel adds a short recessed toe only where the adjacent plate actually projects.
-    float toe = smoothstep(.14, .64, fracture);
-    vec2 slope = -1.42 * vec2(fieldX.r, fieldY.r);
-    float t = clamp((fracture - .14) / .50, 0., 1.);
-    slope += (.085 * 6. / .50) * t * (1. - t) * vec2(fieldX.g, fieldY.g);
-    float height = 1.42 * (plate.r - .46) - .085 * toe;
-
-    // A broken resistant bed follows the authored walking distance, including inclined
-    // paths. Its thickness is in metres. Low, jointed pieces interrupt the projecting rim.
-    float resistant = smoothstep(.16, .62, .64 * plate.r + .43 * plate.g - .54 * fracture);
-    float thicknessM = .23 + .63 * resistant + .10 * (detail.a - .5);
-    float fromLipM = distanceM.x - thicknessM;
-    float crest = stage >= 3 ? resistant * (1. - smoothstep(-.12, .04, fromLipM)) : 0.;
-    float contact = stage >= 5 ? resistant * smoothstep(-.035, .065, fromLipM) *
-                                 (1. - smoothstep(.065, .27, fromLipM)) : 0.;
-    height += .18 * crest - .065 * contact;
-    slope += walkGradient * (.82 * contact - .68 * crest);
-
-    // Roll the inner wall and exterior shoulder into the existing mask. Pocket shelter
-    // is independent of sun direction. The orientation of the incline supplies the key light.
-    float flank = exterior * (1. - walk);
-    float sheltered = stage >= 5 ? clamp(.92 * opening * (1. - .67 * walk) + .23 * flank, 0., 1.) : 0.;
-    float rim = stage >= 5 ? 1. - smoothstep(.12, 1.45, max(0., solidM)) : 0.;
-    slope -= boundaryGradient * rim * (.98 * opening + .48 * exterior);
-    height -= .24 * sheltered;
-
-    // Expose shallow steps only where existing plate joints run into a free flank or
-    // soffit. Guard authored contact, stem anchors and unresolved thin necks. Removing
-    // pigment at the outermost step leaves the gameplay and survey meshes untouched.
-    float chipM = 0.;
-    if (stage >= 6 && solidM < .32) {
-        float side = smoothstep(.37, .83, abs(boundaryGradient.x)) * exterior;
-        float endM = min(surface.y, 1. - surface.y) / invExtent.y;
-        float anchorGuard = surface.z > .5 ? smoothstep(.55, 1.15, endM) : 1.;
-        float receiverGuard = smoothstep(.42, .82, geologicalStage.z - positionM.y);
-        float resolved = 1. - smoothstep(.36, .55, max(boundaryPitchM.x, boundaryPitchM.y));
-        float exposed = resolved * receiverGuard * max(opening, side) * smoothstep(.52, .94, distanceM.x) * anchorGuard
-                       * smoothstep(.63, .90, length(boundaryGradient));
-        // Two terraces share the mineral boundary. Filter between them over a narrow
-        // interval in the plate field, preserving straight facets between intersections.
-        float joint = fracture + .32 * (1. - plate.r) + .14 * plate.g;
-        chipM = exposed * (.052 * smoothstep(.31, .37, joint) + .070 * smoothstep(.50, .57, joint));
-        float facet = smoothstep(.012, .064, chipM) *
-                      (1. - smoothstep(.025, .19, max(0., solidM - chipM)));
-        slope -= 1.16 * facet * boundaryGradient;
-        height -= .11 * facet;
+    vec2 invPixel =
+        vec2(abs(pixelM.x) > 1e-7 ? 1. / pixelM.x : 0., abs(pixelM.y) > 1e-7 ? 1. / pixelM.y : 0.);
+    vec2 inward = vec2(dFdx(solidM), dFdy(solidM)) * invPixel;
+    vec2 awayFromWalk = vec2(dFdx(distanceM.x), dFdy(distanceM.x)) * invPixel;
+    float stock = smoothstep(.17, .67, .59 * mineral + .46 * plate.r - .44 * wall);
+    float thicknessM = min(.30 + .20 * stock, 2. * facet.a);
+    float below = distanceM.x - thicknessM;
+    float cap = complete ? stock * (1. - smoothstep(-.055, .04, below)) : 0.;
+    float contact =
+        complete ? stock * smoothstep(-.035, .04, below) * (1. - smoothstep(.05, .19, below)) : 0.;
+    float cavity = complete ? opening * smoothstep(.16, .65, distanceM.x) : 0.;
+    // A low fracture side exposes a small notch into sky. Protect crests and grounded feet.
+    float coverage = 1.;
+    // A chip can extend at most 0.105 m. Skip the boundary work over the body of the rock.
+    if (stage >= 6 && solidM < .105 && wall > 0.) {
+        vec2 invExtent = vec2(capTransition.x, surface.w);
+        vec2 pitchM = 1. / (vec2(textureSize(boundaryField, 0)) * invExtent);
+        float exposed =
+            smoothstep(.66, .92, length(inward)) * max(opening, smoothstep(.38, .85, abs(inward.x))) *
+            smoothstep(.55, .96, distanceM.x) * smoothstep(.45, .85, geologicalStage.z - positionM.y) *
+            (1. - smoothstep(.36, .55, max(pitchM.x, pitchM.y)));
+        if (surface.z > .5) {
+            exposed *= smoothstep(.55, 1.15, min(surface.y, 1. - surface.y) / invExtent.y);
+        }
+        float cutM = exposed * wall * clamp(.135 - .08 * plate.r, .035, .105);
+        coverage = cutM > .015 && solidM < cutM ? 0. : 1.;
     }
-    if (stage < 2) {
-        slope = vec2(0.);
-        height = 0.;
+
+    // Decode the normal of the winning triangle including its exposed side. On the
+    // inner arch rotate it into the cavity. Direct response always follows the light.
+    vec2 nxy = facet.rg * 2. - 1.;
+    vec3 n = normalize(vec3(nxy, sqrt(max(.002, 1. - dot(nxy, nxy)))));
+    if (cavity > 0.) {
+        float liningM = .26 + .38 * stock + .12 * wall;
+        float lining = cavity * (1. - smoothstep(liningM - .06, liningM + .11, distanceM.z));
+        vec3 soffit = normalize(vec3(-1.85 * inward, .57));
+        n = mix(n, soffit, .74 * lining);
     }
-    float grain = (detail.a - .5) * sizeReliefPlane.z;
-    vec2 micro = mat2(direction, vec2(-direction.y, direction.x)) * ((detail.rg * 2. - 1.) * vec2(1., -1.));
-    vec3 planeNormal = normalize(vec3(slotScale.y * clamp(slope, -3., 3.), 1.));
-    vec3 normal = normalize(vec3(slotScale.y * (clamp(slope, -3., 3.) + .80 * micro), 1.));
+    n = normalize(mix(vec3(0., 0., 1.), n, stage >= 2 ? slotScale.y * (1. - .55 * deep) : 0.) +
+                  vec3(-.60 * cavity * inward + awayFromWalk * (.62 * contact - .69 * cap), 0.));
+    float angle = plate.a * 5.340708 - 1.85354;
+    vec2 along = vec2(cos(angle), sin(angle));
+    vec2 micro = mat2(along, vec2(-along.y, along.x)) * ((detail.rg * 2. - 1.) * vec2(1., -1.));
+    n = normalize(n + vec3(micro * slotScale.y * (.35 - .16 * deep), 0.));
     vec3 light = normalize(lightMode.xyz);
-    float planeLight = max(dot(planeNormal, light), 0.);
-    // Quantize only direct plane illumination. Narrow softened thresholds retain five
-    // readable values. The painterly albedo and deviation of the grain normal stay continuous.
-    float q = 4. * planeLight;
-    float bands = (floor(q) + smoothstep(.32, .68, fract(q))) * .25;
-    float key = stage >= 7 ? mix(planeLight, bands, .72) : planeLight;
-    float diffuse = key + .55 * (max(dot(normal, light), 0.) - planeLight);
-    float occlusion = clamp(.52 * fracture + .20 * toe + .83 * sheltered + .58 * contact, 0., .94);
-    // Cooler bounced light is strongest in sheltered planes. Only incident illumination
-    // carries the direction of the preview light. The pigment inspector stays intrinsic.
-    vec3 reflected = mix(vec3(.43, .41, .39), vec3(.135, .165, .215), occlusion);
-    vec3 direct = mix(vec3(.91, .97, 1.04), vec3(1.13, 1.025, .89), key);
-    vec3 albedo = paint.rgb * mix(vec3(.69, .73, .78), vec3(1.22, 1.10, .96), smoothstep(.12, .90, plate.g));
-    albedo *= mix(vec3(1.), vec3(1.28, 1.16, .98), crest);
-    float rough = clamp(paint.a + .105 * fracture, .06, 1.);
-    float spec = .043 *
-                 pow(max(dot(normal, normalize(light + vec3(0, 0, 1))), 0.), mix(95., 5., rough * rough)) *
-                 (1. - .72 * rough);
-    vec3 lit = displayColor((albedo * (reflected + direct * 1.12 * max(diffuse, 0.) * (1. - .70 * occlusion)) + spec) *
-                            sizeReliefPlane.w);
-    // The existing source-alpha compositor can expose the previous layer directly.
-    float coverage = chipM > .018 && solidM < chipM ? 0. : 1.;
-    return vec4(inspectSurface(lit, albedo, normal, clamp(.5 + height + grain, 0., 1.), rough, 0.), coverage);
+    float key = max(dot(n, light), 0.);
+    float shelter =
+        clamp((stage >= 3 ? .63 * plate.b * (1. - .63 * deep) : 0.) + .68 * cavity + .45 * contact, 0., .9);
+    vec3 albedo = paint.rgb * mix(vec3(.70, .75, .80), vec3(1.28, 1.14, .94), mineral);
+    albedo *= mix(vec3(1.), vec3(1.33, 1.20, 1.01), cap);
+    if (complete) {
+        albedo *= 1. + macro * .094;
+        albedo = mix(albedo, vec3(.41, .26, .155), .34 * deep);
+    }
+    float rough = clamp(paint.a + .06 * wall, .06, 1.);
+    vec3 fill = mix(vec3(.46, .44, .41), vec3(.24, .275, .34), shelter);
+    vec3 sun = vec3(1.10, 1.025, .92) * key * (1. - .66 * shelter);
+    float sheen = (.018 + .027 * bevel) *
+                  pow(max(0., dot(n, normalize(light + vec3(0., 0., 1.)))), mix(80., 6., rough * rough));
+    // Diffuse sky bounce in the turning soffit carries less of the ochre key colour.
+    // The painterly grain survives in luminance and remains intrinsic in the albedo view.
+    vec3 bounce =
+        mix(albedo * fill, dot(albedo, vec3(.2126, .7152, .0722)) * vec3(.26, .275, .35), .69 * cavity);
+    vec3 lit = displayColor((bounce + albedo * sun + sheen) * sizeReliefPlane.w);
+    // The height inspector retains the registered fine grain on the two-metre plate range.
+    float grainM = (detail.a - .5) * sizeReliefPlane.z;
+    float relief = clamp(.5 * (height + grainM) + .07 * cap - .10 * cavity, 0., 1.);
+    return vec4(inspectSurface(lit, albedo, n, relief, rough, 0.), coverage);
 }
 #endif
 void main() {

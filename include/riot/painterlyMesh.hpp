@@ -64,7 +64,8 @@ enum class View {
 /// @return English inspection label suitable for an editor or a capture caption.
 const char* viewName(View view);
 /// @brief One GPU vertex. Position is relative to the island origin in meters. U/V are source meters.
-/// @note Segmented geological role 6 uses tx/ty as UV coordinates into its shared boundary and relief grids.
+/// @note Segmented geological role 6 uses tx/ty to address its boundary, height and facet grids in one UV
+/// frame.
 struct Vertex {
     float x, y, u, v; ///< Island-relative position and material coordinates, both in metres.
     float tx, ty;     ///< World unit tangent for increasing longitudinal U, with +Y down.

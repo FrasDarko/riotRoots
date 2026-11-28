@@ -83,7 +83,7 @@ struct Mesh {
     /// Painted contour chips fade out above this level. Zero protects the entire face.
     double contourFloorM{};
     std::shared_ptr<const RockBake>
-        field{}; ///< Owner-local boundary and relief maps. Walking bands leave both empty.
+        field{}; ///< Owner-local plate geometry and baked material maps. Walking bands have no recipe.
 };
 /// @brief A verified geological connection. A junction foot lies inside the receiver's support mesh.
 struct Bearing {

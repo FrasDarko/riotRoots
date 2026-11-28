@@ -18,7 +18,7 @@ struct Geometry {
     Mesh mesh;
     PaintPartition partition;
     Buffer buffer;
-    Texture boundaries, plates;
+    Texture boundaries, plates, facets;
     size_t bytes{}, fieldBytes{};
     organic::Bounds bounds{};
     std::uint64_t present{}, lastVisible{};
@@ -98,7 +98,7 @@ struct PainterlyRenderer::Impl {
     using Faces = std::vector<std::shared_ptr<const terrain::Mesh>>;
     struct FieldMaps {
         std::shared_ptr<const terrain::Mesh> owner;
-        Texture boundary, plates;
+        Texture boundary, plates, facets;
         size_t bytes{};
     };
     struct Loaded {
@@ -131,7 +131,7 @@ struct PainterlyRenderer::Impl {
         // Industrial-only scenes pay no geological pipeline creation or texture upload costs.
         const auto vertex = loadShader(device, assets / "geology.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         const auto fragment =
-            loadShader(device, assets / "geology.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 1);
+            loadShader(device, assets / "geology.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 1);
         const auto flat = loadShader(device, assets / "parity.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
         auto painted = pipeline(device, vertex.get(), fragment.get(), stencilFormat, false, false);
         geologicalSolid = pipeline(device, vertex.get(), flat.get(), stencilFormat, false, false);
@@ -187,7 +187,8 @@ struct PainterlyRenderer::Impl {
             size_t bytes = 0;
             auto boundary = uploadRockMap(device, field.boundary, bytes);
             auto plates = uploadRockMap(device, field.relief, bytes);
-            result.fields.push_back({face, std::move(boundary), std::move(plates), bytes});
+            auto facets = uploadRockMap(device, field.surface, bytes);
+            result.fields.push_back({face, std::move(boundary), std::move(plates), std::move(facets), bytes});
             result.timing.uploadMs += since(start);
         }
         return result;
@@ -203,12 +204,13 @@ struct PainterlyRenderer::Impl {
         for (auto& field : loaded.fields) {
             // Identity pins the exact immutable revision. Discard a completed edit that is
             // no longer present without ever binding its maps to a replacement formation.
-            stats.mapUploads += 2;
+            stats.mapUploads += 3;
             const auto it = cache.find(field.owner.get());
             if (it != cache.end() && it->second.buffer) {
                 auto& g = it->second;
                 g.boundaries = std::move(field.boundary);
                 g.plates = std::move(field.plates);
+                g.facets = std::move(field.facets);
                 g.fieldBytes = field.bytes;
             }
         }
@@ -410,6 +412,7 @@ struct PainterlyRenderer::Impl {
             oldest->fieldBytes = 0;
             oldest->boundaries.reset();
             oldest->plates.reset();
+            oldest->facets.reset();
             oldest->mesh = {};
             stats.indexBytes -= oldest->partition.bytes();
             oldest->partition = {};
@@ -516,8 +519,9 @@ struct PainterlyRenderer::Impl {
                         {other.albedo.get(), other.sampler.get()},
                         {other.relief.get(), other.sampler.get()},
                         {g.boundaries ? g.boundaries.get() : other.relief.get(), fieldSampler.get()},
-                        {g.plates ? g.plates.get() : other.relief.get(), fieldSampler.get()}};
-                    SDL_BindGPUFragmentSamplers(pass, 2, extra, 4);
+                        {g.plates ? g.plates.get() : other.relief.get(), fieldSampler.get()},
+                        {g.facets ? g.facets.get() : other.relief.get(), fieldSampler.get()}};
+                    SDL_BindGPUFragmentSamplers(pass, 2, extra, 5);
                 }
                 const std::array<float, 16> params{float(d.sizeM.x),
                                                    float(d.sizeM.y),

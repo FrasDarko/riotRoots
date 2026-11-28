@@ -266,9 +266,9 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
                 "Include tilted exposed planes.",
                 "Include localized wind-polished edges.",
                 "Include sediment collected on sheltered crests.",
-                "Inspect sheltered inner walls, capstones and fracture relief in continuous light.",
+                "Inspect plate tops, bevels and exposed fracture walls under continuous light.",
                 "On segmented formations, expose shallow chipped contour facets in continuous light.",
-                "Include mineral weathering and five softened lighting bands on segmented rock."};
+                "Include capstones, local cavity shade and world-scale variation in the bedrock."};
             if (ImGui::BeginCombo("Composition", labels.at(size_t(options.appearance.composition)))) {
                 for (size_t i = 0; i < labels.size(); ++i) {
                     if (option(labels[i], help[i], i == size_t(options.appearance.composition))) {
