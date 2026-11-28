@@ -49,3 +49,7 @@ On Windows x64, check the staged terrain JSON next to foundry.exe, Unicode file 
 ## N7B geological studies
 
 Pending explicit Windows x64 verification. Compare the four studies at a fixed metric camera, inspect the second bearing of the ravine span and both endpoints of a shared trunk joint. Check project-relative terrain file loading, the v1 document role and reservation names, the N7A baseline, adaptive topology CTest, keyboard help and the ruler at fractional display scaling. Record the device/backend separately from Linux timings.
+
+## Walking-surface depth
+
+On an authorized x64 run, compare all four depth settings at identical cameras against Linux. Check seams at 8 m intervals, descending authored routes, the sheltered floor, the scale figure and device-pixel scaling. Verify that reservations in the Unicode-path fixture remain clear and that the neutral collision view is identical across depth settings. Verification is pending.

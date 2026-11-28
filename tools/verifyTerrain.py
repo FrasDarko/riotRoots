@@ -122,7 +122,7 @@ def gallery(build, output, advanced=False):
     sheet.save(output / "comparison.png", optimize=True)
 
 
-def benchmark(build, output, advanced=False):
+def benchmark(build, output, advanced=False, refined=False):
     raw = output / "measurements"
     raw.mkdir(parents=True, exist_ok=True)
     rows = []
@@ -131,7 +131,7 @@ def benchmark(build, output, advanced=False):
         runs = [(variation + "-" + name, scenario, source, variation)
                 for name, scenario, source in ([(n, n, fixture) for n in scenarios] +
                     [(n, "reference", root / "assets/terrain" / (n + ".json")) for n in ("rift", "needles")])
-                for variation in ("baseline", "adaptive")]
+                for variation in (("adaptive", "refined") if refined else ("baseline", "adaptive"))]
     for name, scenario, source, variation in runs:
         path = raw / (name + ".csv")
         subprocess.run(["/usr/bin/time", "-f", "%M", "-o", raw / (name + ".rss-kib"),
@@ -158,15 +158,15 @@ def benchmark(build, output, advanced=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("fixture", "gallery", "benchmark", "geology-gallery", "geology-benchmark"))
+    parser.add_argument("action", choices=("fixture", "gallery", "benchmark", "geology-gallery", "geology-benchmark", "depth-benchmark"))
     parser.add_argument("--build", default=root / "build/linux-release", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    advanced = args.action.startswith("geology-")
-    output = (args.output or root / "docs" / ("n7b" if advanced else "n7a")).resolve()
+    advanced = args.action.startswith(("geology-", "depth-"))
+    output = (args.output or root / "docs" / ("n7c" if args.action == "depth-benchmark" else "n7b" if advanced else "n7a")).resolve()
     if args.action == "fixture":
         compare_fixture()
     elif args.action.endswith("gallery"):
         gallery(args.build.resolve(), output, advanced)
     else:
-        benchmark(args.build.resolve(), output, advanced)
+        benchmark(args.build.resolve(), output, advanced, args.action == "depth-benchmark")

@@ -57,7 +57,7 @@ struct Candidate {
 std::optional<SeatedBearing> seatBearing(const Profile& route, const std::vector<Profile>& profiles,
                                          const std::map<organic::Id, Decision>& grounded,
                                          const std::map<organic::Id, std::shared_ptr<const Mesh>>& supports,
-                                         Style style, double jitter, const Bearing* previous,
+                                         Style style, double jitter, bool refined, const Bearing* previous,
                                          const geology::ColumnInput* cachedShape,
                                          std::shared_ptr<const Mesh> cachedMesh, std::string* rejection) {
     const double width = route.right - route.left;
@@ -145,7 +145,9 @@ std::optional<SeatedBearing> seatBearing(const Profile& route, const std::vector
                                    false,
                                    {upper.begin(), upper.end()},
                                    std::move(lower),
-                                   true};
+                                   true,
+                                   refined,
+                                   c.junction};
         auto mesh = cachedShape && *cachedShape == shape
                         ? cachedMesh
                         : std::make_shared<const Mesh>(geology::buildButtress(shape));

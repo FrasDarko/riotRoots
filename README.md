@@ -62,7 +62,7 @@ Open the ten authored routes with the A–D study selector, or start directly on
 ./build/linux-release/foundry --terrain-file assets/terrain/needles.json --variation adaptive --formation branched --view diagnostic
 ```
 
-**Geometry study** changes the mass and support policy. **1–5** change the geological interpretation. Both keep the same seed, routes and camera. **Why?** lists each direct bearing or shared trunk junction, the actual contact in metres and its grounded owner. The default study is the preserved N7A baseline. [Comparison gallery](docs/n7b/GALLERY.md) · [Engineering verification](docs/N7B-VERIFICATION.md)
+**Geometry study** changes the mass and support policy. **1–5** change the geological interpretation. Both keep the same seed, routes and camera. **Why?** lists each direct bearing or shared trunk junction, the actual contact in metres and its grounded owner. The inspection default is the refined study. Select A to reproduce the N7A baseline. [Comparison gallery](docs/n7b/GALLERY.md) · [Engineering verification](docs/N7B-VERIFICATION.md)
 
 ### Inspect painterly materials
 

@@ -100,7 +100,8 @@ bool hasLower(const Profile& route, const Profile& other) {
 } // namespace detail
 using namespace detail;
 std::string_view name(Variation variation) {
-    constexpr std::array labels{"A / N7A", "B / Double depth", "C / Deep land", "D / Adaptive"};
+    constexpr std::array labels{"A / N7A", "B / Double depth", "C / Deep land", "D / Adaptive",
+                                "E / Refined"};
     return labels.at(static_cast<size_t>(variation));
 }
 std::string_view name(Style style) {
@@ -192,7 +193,7 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
     std::sort(profiles.begin(), profiles.end(), [](const auto& a, const auto& b) {
         return std::tie(a.left, a.route->id) < std::tie(b.left, b.route->id);
     });
-    const bool adaptive = variation == Variation::Adaptive;
+    const bool adaptive = variation >= Variation::Adaptive;
     // An offset foot can reach a receiver across at most six metres of empty horizontal extent.
     const double reach = adaptive ? 6. : 0.;
     std::vector<size_t> pending;
@@ -263,6 +264,7 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
             const double jitter = localSeed(seed, {id, std::u16string_view(u"bearing")}) / 4294967296.;
             if (adaptive) {
                 auto inputs = bearingContext(p, profiles, nextEvidence, nextColumns, style, seed);
+                inputs.refined = variation == Variation::Refined;
                 const auto saved = bearingContexts.find(id);
                 if (saved != bearingContexts.end() && *saved->second == inputs) {
                     // The same receivers, blocker geometry and available trunks imply the same
@@ -284,10 +286,10 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
                     progress = true;
                     continue;
                 }
-                const auto first =
-                    seatBearing(p, profiles, nextEvidence, nextColumns, style, jitter, nullptr,
-                                columnInputs.contains(id) ? &columnInputs.at(id) : nullptr,
-                                columns.contains(id) ? columns.at(id) : nullptr, &decision.reason);
+                const auto first = seatBearing(
+                    p, profiles, nextEvidence, nextColumns, style, jitter, variation == Variation::Refined,
+                    nullptr, columnInputs.contains(id) ? &columnInputs.at(id) : nullptr,
+                    columns.contains(id) ? columns.at(id) : nullptr, &decision.reason);
                 if (!first) {
                     ++it;
                     continue;
@@ -308,7 +310,8 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
                 if (p.right - p.left >= 7.) {
                     const Key key{id, 1};
                     auto second =
-                        seatBearing(p, profiles, nextEvidence, nextColumns, style, jitter, &seat,
+                        seatBearing(p, profiles, nextEvidence, nextColumns, style, jitter,
+                                    variation == Variation::Refined, &seat,
                                     secondaryInputs.contains(key) ? &secondaryInputs.at(key) : nullptr,
                                     secondary.contains(key) ? secondary.at(key) : nullptr);
                     if (second) {
@@ -453,6 +456,8 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
                                         style,
                                         state,
                                         variation};
+            const double highPoint =
+                std::min_element(samples.begin(), samples.end(), [](auto a, auto b) { return a.y < b.y; })->y;
             // A shelf must keep space above a lower walking line. Only intersecting, potentially
             // lower samples enter this signature. Elevated neighbours above a ground bank have no effect.
             for (auto j : p.neighbours) {
@@ -461,9 +466,15 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
                     continue;
                 }
                 const auto lowProfile = interval(other.points, left - 1., right + 1.);
-                const double highPoint = std::min_element(samples.begin(), samples.end(), [](auto a, auto b) {
-                                             return a.y < b.y;
-                                         })->y;
+                // Only overhead surfaces within a metre can clip the maximum rear envelope.
+                // Keep the bracketing samples for sloping routes whose endpoints straddle that zone.
+                if (variation == Variation::Refined &&
+                    std::any_of(lowProfile.begin(), lowProfile.end(),
+                                [&](auto pt) { return pt.y <= p.low; }) &&
+                    std::any_of(lowProfile.begin(), lowProfile.end(),
+                                [&](auto pt) { return pt.y >= highPoint - 1.; })) {
+                    input.overhead.emplace_back(lowProfile.begin(), lowProfile.end());
+                }
                 if (std::any_of(lowProfile.begin(), lowProfile.end(),
                                 [&](auto point) { return point.y > highPoint; })) {
                     input.lowerProfiles.emplace_back(lowProfile.begin(), lowProfile.end());
@@ -605,7 +616,8 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed, 
     currentVariation = variation;
     currentSeed = seed;
     walking.swap(nextWalking);
-    stats.planningMs += std::max(0., elapsed(stage) - stats.meshMs - stats.constructionMs - stats.junctionMs);
+    stats.planningMs +=
+        std::max(0., elapsed(stage) - stats.meshMs - stats.constructionMs - stats.junctionMs - stats.depthMs);
     bodies.swap(nextBodies);
     signatures.swap(nextSignatures);
     bearingContexts.swap(nextContexts);

@@ -10,7 +10,9 @@ namespace foundry {
 /// @param camera Side-view orthographic camera. Never participates in procedural generation.
 /// @param view Positive drawable extent.
 /// @param diagnostics Tint geological evidence by role.
+/// @param depth Select the cached visual surface envelope; collision always uses the authored line.
 /// @param vertices Caller-owned reusable frame buffer. Fully invisible sections append nothing.
 void projectTerrain(const riot::terrain::Mesh& mesh, const riot::Camera& camera, const riot::Viewport& view,
-                    bool diagnostics, std::vector<SDL_Vertex>& vertices);
+                    bool diagnostics, std::vector<SDL_Vertex>& vertices,
+                    riot::terrain::Depth depth = riot::terrain::Depth::None);
 } // namespace foundry

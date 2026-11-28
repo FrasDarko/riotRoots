@@ -69,7 +69,7 @@ configure_file("${RIOT_IMGUI_DIR}/LICENSE.txt" "${asset_dir}/licenses/Dear-ImGui
 foreach(sample rounded bridge hall tower works gallery yard)
     configure_file("assets/examples/${sample}.json" "${asset_dir}/examples/${sample}.json" COPYONLY)
 endforeach()
-foreach(fixture land ravine escarpment rift needles)
+foreach(fixture land ravine escarpment rift needles shelter)
     configure_file("assets/terrain/${fixture}.json" "${asset_dir}/terrain/${fixture}.json" COPYONLY)
 endforeach()
 configure_file(assets/licenses/Roboto-Apache-2.0.txt "${asset_dir}/licenses/Roboto-Apache-2.0.txt" COPYONLY)

@@ -1,10 +1,12 @@
 #include "terrainLab.hpp"
 #include "numericInput.hpp"
 #include "riot/levelDocument.hpp"
+#include "riot/walkContact.hpp"
 #include "workspaceControls.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <fstream>
 #include <imgui.h>
 #include <limits>
 namespace foundry {
@@ -147,7 +149,8 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
             "B: double the depth of main land before applying protected spaces; retain N7A shelves.",
             "C: use deep cliffs, wide chambers and bottomless bridge spans with the original shelf supports.",
             "D: adapt the strata to local relief and span; permit multiple bearings and shared rock "
-            "junctions."};
+            "junctions.",
+            "E: extend deep bedrock, taper branch contacts and inspect the walking surface in metres."};
         for (size_t i = 0; i < hints.size(); ++i) {
             const auto study = static_cast<riot::terrain::Variation>(i);
             if (option(riot::terrain::name(study).data(), hints[i], study == options.variation)) {
@@ -158,6 +161,24 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
         ImGui::EndCombo();
     }
     tip("Compare these experimental geometries on the same input, seed and camera.");
+    if (options.variation == riot::terrain::Variation::Refined) {
+        constexpr std::array labels{"No depth", "Minimal", "Moderate", "Adaptive"};
+        constexpr std::array help{
+            "Inspect the exposed rock silhouette.", "Show 23 percent of the local depth envelope.",
+            "Show 61 percent of the local envelope.", "Use the full locally available depth."};
+        if (ImGui::BeginCombo("Surface depth", labels.at(size_t(options.depth)))) {
+            for (size_t i = 0; i < labels.size(); ++i) {
+                if (option(labels[i], help[i], i == size_t(options.depth))) {
+                    options.depth = static_cast<riot::terrain::Depth>(i);
+                }
+            }
+            ImGui::EndCombo();
+        }
+        tip("Compare visual width at fixed collision, seed and camera.");
+        ImGui::SameLine();
+        ImGui::Checkbox("Scale proxy", &options.proxy);
+        tip("Seat a neutral 1.75 m figure at the grounded walking line nearest the view centre.");
+    }
     if (changed) {
         land.update(document, options.style, options.seed, options.variation);
     }
@@ -194,18 +215,48 @@ void TerrainLab::draw(const Graphics& graphics, riot::Camera& camera, const riot
     if (diagnostics || options.view == TerrainView::Silhouette) {
         vertices.clear();
         for (const auto& [id, mesh] : land.supports()) {
-            projectTerrain(*mesh, camera, view, diagnostics, vertices);
+            projectTerrain(*mesh, camera, view, diagnostics, vertices, options.depth);
         }
         for (const auto& [key, mesh] : land.branches()) {
-            projectTerrain(*mesh, camera, view, diagnostics, vertices);
+            projectTerrain(*mesh, camera, view, diagnostics, vertices, options.depth);
         }
         for (const auto& [key, mesh] : land.sections()) {
-            projectTerrain(*mesh, camera, view, diagnostics, vertices);
+            projectTerrain(*mesh, camera, view, diagnostics, vertices, options.depth);
         }
         if (!vertices.empty()) {
             checkSdl(SDL_RenderGeometry(renderer, nullptr, vertices.data(), static_cast<int>(vertices.size()),
                                         nullptr, 0),
                      "Draw native rock strips");
+        }
+    }
+    if (options.proxy && options.variation == riot::terrain::Variation::Refined &&
+        (diagnostics || options.view == TerrainView::Silhouette)) {
+        // Place the proxy only on an authored segment directly under the horizontal camera centre.
+        // Use the closest height at that X when shelves overlap. Its foot is the contact witness.
+        std::optional<double> seat;
+        for (const auto& [owner, surface] : land.collision()) {
+            if (!surface.grounded) {
+                continue;
+            }
+            const auto contact = riot::walkContact(surface.vertices, camera.center.x);
+            if (contact &&
+                (!seat || std::abs(contact->point.y - camera.center.y) < std::abs(*seat - camera.center.y))) {
+                seat = contact->point.y;
+            }
+        }
+        if (seat) {
+            const auto foot = camera.project({camera.center.x, *seat}, view);
+            const float ppm = float(camera.pixelsPerMeter(view));
+            auto part = [&](float x, float up, float width, float height) {
+                const SDL_FRect rect{float(foot.x) + x * ppm, float(foot.y) - up * ppm, width * ppm,
+                                     height * ppm};
+                SDL_RenderFillRect(renderer, &rect);
+            };
+            SDL_SetRenderDrawColor(renderer, 76, 109, 119, 255);
+            part(-.09f, 1.75f, .18f, .23f);
+            part(-.16f, 1.52f, .32f, .70f);
+            part(-.13f, .82f, .10f, .82f);
+            part(.03f, .82f, .10f, .82f);
         }
     }
     if (options.view != TerrainView::Silhouette) {
@@ -282,8 +333,37 @@ void TerrainLab::draw(const Graphics& graphics, riot::Camera& camera, const riot
         SDL_RenderDebugText(
             renderer, narrow ? 24 : float(view.pixelWidth) - 602, float(view.pixelHeight) - 22,
             narrow ? "Gold: route  Teal: support  Red: unresolved"
-                   : "Gold: route   Teal: support   Orange: contacts / reserved   Red: unresolved");
+                   : "Gold: walk  Teal: support  Blue: rear  Rose: lip  Orange: contact/space");
     }
     ui.finish();
+}
+void TerrainLab::benchmark(Graphics& graphics, riot::Camera camera, const riot::Viewport&) {
+    // Desktop shells may shrink decorated windows to the work area. Render every benchmark
+    // pixel at Full HD, then send that target through the ordinary window compositor.
+    const riot::Viewport view{1920, 1080, 1920, 1080};
+    fit(camera, view);
+    auto* renderer = graphics.drawTarget();
+    SdlOwner<SDL_Texture, SDL_DestroyTexture> target(SDL_CreateTexture(
+        renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, view.pixelWidth, view.pixelHeight));
+    checkSdl(bool(target), "Allocate Full HD benchmark target");
+    std::ofstream out(options.frameReport);
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    out << "sample,width,height,draw_ms,present_ms,total_ms,vertices\n";
+    const auto origin = camera;
+    for (int i = 0; i < 121; ++i) {
+        // Sweep fixed world coordinates, keeping zoom and pan independent of generation and frame rate.
+        camera.center.x = origin.center.x + 4. * std::sin(i * .08);
+        camera.zoom = origin.zoom * (1. + .19 * std::sin(i * .11));
+        const auto begin = SDL_GetTicksNS();
+        checkSdl(SDL_SetRenderTarget(renderer, target.get()), "Select Full HD benchmark target");
+        draw(graphics, camera, view, 1, true);
+        checkSdl(SDL_SetRenderTarget(renderer, nullptr), "Restore benchmark window");
+        checkSdl(SDL_RenderTexture(renderer, target.get(), nullptr, nullptr), "Composite Full HD frame");
+        const auto encoded = SDL_GetTicksNS();
+        checkSdl(SDL_RenderPresent(graphics.drawTarget()), "Present benchmark frame");
+        const auto done = SDL_GetTicksNS();
+        out << i << ',' << view.pixelWidth << ',' << view.pixelHeight << ',' << (encoded - begin) / 1e6 << ','
+            << (done - encoded) / 1e6 << ',' << (done - begin) / 1e6 << ',' << vertices.size() << '\n';
+    }
 }
 } // namespace foundry

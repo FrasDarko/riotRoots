@@ -110,3 +110,7 @@ Foundry reads the inspection document, chooses a seed and interpretation, and co
 `Land::update` takes a geological variation independently of interpretation. A is the N7A contract. B controls the depth of main land only. C and D can express a single rock interval above a bottomless channel, an internally bounded cave, a backed recess and a curved ligament inside a chamber. These shapes share metric station sampling, per-section caching, strip emission and the orthographic inspection renderer.
 
 Grounding policy owns the six-metre neighbour search and the verified contact graph. A long authored shelf can carry two independent bearings. An adaptive foot can terminate inside a previously grounded support mesh. The contact graph follows seating order, validates both ends against real material and retains each root. Pure geological builders receive only section and contact geometry. The neutral collision owner remains the authored route. [Engineering evidence](N7B-VERIFICATION.md)
+
+## Walking contact and decorative depth
+
+Grounded land owns immutable section geometry. A section can also carry metric contact stations with independent rear and front relief limits. The section cache includes the physical neighbours and reservations that can constrain these limits. Render consumers may narrow the available depth without changing the rock, contact segments or grounded graph. The shared walk-contact query exposes segment orientation and endpoints independently of the natural terrain grammar. [N7C study](N7C-VERIFICATION.md)

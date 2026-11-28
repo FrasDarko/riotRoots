@@ -1,4 +1,5 @@
 #include "riot/terrain.hpp"
+#include "riot/walkContact.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -38,7 +39,7 @@ bool same(const Land& a, const Land& b) {
         return false;
     }
     for (const auto& [key, mesh] : a.sections()) {
-        if (mesh->strips != b.sections().at(key)->strips) {
+        if (mesh->strips != b.sections().at(key)->strips || mesh->surface != b.sections().at(key)->surface) {
             return false;
         }
     }
@@ -259,14 +260,15 @@ bool supportContains(const Mesh& mesh, WorldPoint point) {
         return insidePolygon(point, std::array{s.a, s.b, s.c, s.d});
     });
 }
-void testAdaptive(const Document& doc, Style style, std::uint32_t seed) {
+void testAdaptive(const Document& doc, Style style, std::uint32_t seed,
+                  Variation study = Variation::Adaptive) {
     Land land, repeat;
-    land.update(doc, style, seed, Variation::Adaptive);
+    land.update(doc, style, seed, study);
     auto reordered = doc;
     std::reverse(reordered.routes.begin(), reordered.routes.end());
-    repeat.update(reordered, style, seed, Variation::Adaptive);
+    repeat.update(reordered, style, seed, study);
     check(same(land, repeat), "Advanced seed depends on owner ordering");
-    const auto metrics = land.update(doc, style, seed, Variation::Adaptive);
+    const auto metrics = land.update(doc, style, seed, study);
     check(metrics.bearingPlansReused == land.supports().size(),
           "Warm valid contacts were unnecessarily ranked");
     check(!metrics.built && !metrics.supportBuilt, "Identical advanced update rebuilt meshes");
@@ -309,8 +311,28 @@ void testAdaptive(const Document& doc, Style style, std::uint32_t seed) {
         return spans;
     };
     for (const auto& [key, mesh] : land.sections()) {
+        if (study == Variation::Refined) {
+            for (auto station : mesh->surface) {
+                const auto contact = walkContact(land.collision().at(key.first).vertices, station.contact.x);
+                check(contact && std::abs(contact->point.y - station.contact.y) < 1e-9 &&
+                          contact->normal.y < 0 && station.rearM >= 0 && station.frontM >= 0,
+                      "Invalid depth or contact frame");
+                for (const auto& r : doc.reservations) {
+                    auto box = r.bounds;
+                    if (station.contact.x > box.left && station.contact.x < box.right) {
+                        check(station.contact.y - station.rearM >= box.bottom - 1e-9 ||
+                                  station.contact.y + station.frontM <= box.top + 1e-9,
+                              "Depth entered protected space");
+                    }
+                }
+            }
+        }
         auto next = land.sections().find({key.first, key.second + 1});
         if (next != land.sections().end()) {
+            if (study == Variation::Refined) {
+                check(mesh->surface.back() == next->second->surface.front(),
+                      "Depth envelope split at boundary");
+            }
             check(side(*mesh, true) == side(*next->second, false),
                   "Advanced rock intervals split at chunk boundary");
         }
@@ -322,7 +344,7 @@ void testAdaptive(const Document& doc, Style style, std::uint32_t seed) {
     auto changed = doc;
     changed.routes.front().points[index].y = height;
     Land fresh;
-    fresh.update(changed, style, seed, Variation::Adaptive);
+    fresh.update(changed, style, seed, study);
     check(same(land, fresh), "Edited advanced support graph differs from full reconstruction");
 }
 void geologicalStudies(const Document& original, const Document& rift, const Document& needles) {
@@ -348,6 +370,7 @@ void geologicalStudies(const Document& original, const Document& rift, const Doc
         for (auto style :
              {Style::Compact, Style::NaturalBridges, Style::Branched, Style::Cavernous, Style::Mixed}) {
             testAdaptive(original, style, seed);
+            testAdaptive(original, style, seed, Variation::Refined);
         }
     }
     // Preserve the control: increasing main-land depth cannot change the elevated mesh or its bearings.
@@ -383,6 +406,11 @@ void geologicalStudies(const Document& original, const Document& rift, const Doc
             }
         }
     }
+    testAdaptive(rift, Style::NaturalBridges, 37, Variation::Refined);
+    testAdaptive(needles, Style::Branched, 37, Variation::Refined);
+    Document reserved{{{u"slope", Role::Ground, {{24., .3}, {12., 0.}, {0., .2}}}},
+                      {{u"overhead", {6., 17., -1., -.08}}}};
+    testAdaptive(reserved, Style::Mixed, 37, Variation::Refined);
     testAdaptive(rift, Style::NaturalBridges, 37);
     testAdaptive(needles, Style::Branched, 37);
     Land land;
@@ -452,6 +480,21 @@ void geologicalStudies(const Document& original, const Document& rift, const Doc
         land.update(flat, Style::Compact, 37, study);
         return land.sections().at({u"plateau", 1})->bounds.bottom;
     };
+    // A closed bank at the same station has room for deeper surface deposits than a bridge deck.
+    auto envelope = [&](Style style) {
+        land.update(flat, style, 37, Variation::Refined);
+        const auto& section = land.sections().at({u"plateau", 1})->surface;
+        return section.at(section.size() / 2);
+    };
+    const auto bank = envelope(Style::Compact), bridge = envelope(Style::NaturalBridges);
+    check(bank.contact == bridge.contact && bank.rearM > bridge.rearM && bank.frontM > bridge.frontM &&
+              treatedDepth(bank, Depth::Minimal).rearM < treatedDepth(bank, Depth::Moderate).rearM &&
+              treatedDepth(bank, Depth::None).frontM == 0.,
+          "Surface width lost the local geological dependency");
+    land.update(rift, Style::NaturalBridges, 37, Variation::Refined);
+    const auto& crossing = land.decisions().at(u"authored crossing").bearings;
+    check(crossing.size() == 2 && crossing.front().root != crossing.back().root,
+          "Refined span lost a rooted contact");
     const double baseline = depth(Variation::Baseline);
     check(std::abs(depth(Variation::DoubleDepth) - 2 * baseline) < 1e-10, "Thickness control B diverged");
     check(depth(Variation::Deep) > 2 * baseline, "Deep plateau remained shallow");

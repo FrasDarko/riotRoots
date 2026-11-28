@@ -122,9 +122,10 @@ bool handleEvent(const SDL_Event& event, Controls& controls, const riot::Viewpor
 int run(const char* capturePath, bool trace, int example, unsigned seed, const char* filename,
         const foundry::TerrainOptions& terrainOptions) {
     const VideoSession video;
-    foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(
-        SDL_CreateWindow("RIOT ROOTS Foundry", example <= -2 ? 1200 : 960, example <= -2 ? 720 : 600,
-                         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY));
+    foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow(
+        "RIOT ROOTS Foundry", terrainOptions.frameReport.empty() ? (example <= -2 ? 1200 : 960) : 1920,
+        terrainOptions.frameReport.empty() ? (example <= -2 ? 720 : 600) : 1080,
+        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY));
     checkSdl(window != nullptr, "Create Foundry window");
     checkSdl(SDL_SetWindowMinimumSize(window.get(), 480, 300), "Set minimum viewport size");
     foundry::Graphics graphics(window.get());
@@ -136,6 +137,10 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
     if (example == -3) {
         terrain.emplace(terrainOptions, window.get(), graphics.drawTarget());
         terrain->fit(controls.camera, measure(window.get()));
+        if (!terrainOptions.frameReport.empty()) {
+            terrain->benchmark(graphics, controls.camera, measure(window.get()));
+            return 0;
+        }
     }
     if (example == -2) {
         editor.emplace(filename, window.get(), graphics);
@@ -267,12 +272,24 @@ int main(int argc, char** argv) {
             example = -3;
             terrain.file = argv[++i];
         } else if (option == "--variation" && i + 1 < argc) {
-            const std::array<std::string_view, 4> names{"baseline", "double", "deep", "adaptive"};
+            const std::array<std::string_view, 5> names{"baseline", "double", "deep", "adaptive", "refined"};
             const auto it = std::find(names.begin(), names.end(), argv[++i]);
             if (it == names.end()) {
                 return 2;
             }
             terrain.variation = static_cast<riot::terrain::Variation>(it - names.begin());
+        } else if (option == "--depth" && i + 1 < argc) {
+            const std::array<std::string_view, 4> names{"none", "minimal", "moderate", "adaptive"};
+            const auto it = std::find(names.begin(), names.end(), argv[++i]);
+            if (it == names.end()) {
+                return 2;
+            }
+            terrain.depth = static_cast<riot::terrain::Depth>(it - names.begin());
+        } else if (option == "--terrain-benchmark" && i + 1 < argc) {
+            example = -3;
+            terrain.frameReport = argv[++i];
+        } else if (option == "--no-proxy") {
+            terrain.proxy = false;
         } else if (option == "--formation" && i + 1 < argc) {
             const std::array<std::string_view, 5> names{"compact", "bridges", "branched", "cavernous",
                                                         "mixed"};

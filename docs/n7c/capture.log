@@ -1,0 +1,93 @@
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation adaptive --depth none --seed 37 --view clean --focus 29.6 5 74 --no-proxy --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/overview-n7b.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=155.80
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth none --seed 37 --view clean --focus 29.6 5 74 --no-proxy --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/overview-none.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=156.84
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth minimal --seed 37 --view clean --focus 29.6 5 74 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/overview-minimal.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=129.79
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth moderate --seed 37 --view clean --focus 29.6 5 74 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/overview-moderate.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=116.63
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth adaptive --seed 37 --view clean --focus 29.6 5 74 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/overview-adaptive.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=166.16
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation adaptive --depth none --seed 37 --view clean --focus 11 1 24 --no-proxy --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/crossing-n7b.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(11.0000,1.0000) zoom=0.6944 frame_ms=134.02
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth none --seed 37 --view clean --focus 11 1 24 --no-proxy --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/crossing-none.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(11.0000,1.0000) zoom=0.6944 frame_ms=121.80
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth minimal --seed 37 --view clean --focus 11 1 24 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/crossing-minimal.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(11.0000,1.0000) zoom=0.6944 frame_ms=110.33
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth moderate --seed 37 --view clean --focus 11 1 24 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/crossing-moderate.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(11.0000,1.0000) zoom=0.6944 frame_ms=109.79
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth adaptive --seed 37 --view clean --focus 11 1 24 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/crossing-adaptive.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(11.0000,1.0000) zoom=0.6944 frame_ms=108.59
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation adaptive --depth none --seed 37 --view clean --focus 8 -0.4 9 --no-proxy --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/slope-n7b.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(8.0000,-0.4000) zoom=1.8519 frame_ms=98.48
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth none --seed 37 --view clean --focus 8 -0.4 9 --no-proxy --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/slope-none.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(8.0000,-0.4000) zoom=1.8519 frame_ms=117.15
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth minimal --seed 37 --view clean --focus 8 -0.4 9 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/slope-minimal.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(8.0000,-0.4000) zoom=1.8519 frame_ms=93.85
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth moderate --seed 37 --view clean --focus 8 -0.4 9 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/slope-moderate.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(8.0000,-0.4000) zoom=1.8519 frame_ms=113.13
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation bridges --variation refined --depth adaptive --seed 37 --view clean --focus 8 -0.4 9 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/slope-adaptive.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(8.0000,-0.4000) zoom=1.8519 frame_ms=117.47
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/needles.json --formation branched --variation refined --depth adaptive --seed 37 --view clean --focus 0 -6 24 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/fork.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(0.0000,-6.0000) zoom=0.6944 frame_ms=233.78
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/needles.json --formation branched --variation refined --depth adaptive --seed 37 --view diagnostic --focus 0 -6 24 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/fork-diagnostic.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(0.0000,-6.0000) zoom=0.6944 frame_ms=169.77
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/needles.json --formation mixed --variation refined --depth adaptive --seed 7 --view clean --focus -4 -8 17 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/cantilever.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(-4.0000,-8.0000) zoom=0.9804 frame_ms=141.22
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/needles.json --formation mixed --variation refined --depth adaptive --seed 7 --view diagnostic --focus -4 -8 17 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/cantilever-diagnostic.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(-4.0000,-8.0000) zoom=0.9804 frame_ms=126.30
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation mixed --variation refined --depth adaptive --seed 37 --view clean --focus 11 5 23 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/arch.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(11.0000,5.0000) zoom=0.7246 frame_ms=122.67
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation cavernous --variation refined --depth adaptive --seed 7 --view clean --focus 12 5 26 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/cavern.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(12.0000,5.0000) zoom=0.6410 frame_ms=110.71
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/rift.json --formation compact --variation refined --depth adaptive --seed 37 --view clean --focus 13 7 22 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/cliff.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(13.0000,7.0000) zoom=0.7576 frame_ms=101.14
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/needles.json --formation branched --variation refined --depth adaptive --seed 37 --view clean --focus -4.2 -9.5 8 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/shelf.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(-4.2000,-9.5000) zoom=2.0833 frame_ms=111.89
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/shelter.json --formation compact --variation refined --depth adaptive --seed 37 --view clean --focus 0 3 13 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/chamber-floor.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(0.0000,3.0000) zoom=1.2821 frame_ms=246.38
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation compact --variation refined --depth adaptive --seed 37 --view clean --focus 3 0 8 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/flat.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(3.0000,0.0000) zoom=2.0833 frame_ms=93.33
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation compact --variation refined --depth adaptive --seed 37 --view diagnostic --focus 3 0 8 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/flat-diagnostic.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(3.0000,0.0000) zoom=2.0833 frame_ms=105.84
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/rift.json --formation bridges --variation refined --depth adaptive --seed 37 --view clean --focus 0 0.8 42 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/rift.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(0.0000,0.8000) zoom=0.3968 frame_ms=148.47
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/rift.json --formation bridges --variation refined --depth adaptive --seed 37 --view diagnostic --focus 0 0.8 42 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/rift-diagnostic.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(0.0000,0.8000) zoom=0.3968 frame_ms=122.66
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/rift.json --formation bridges --variation refined --depth adaptive --seed 37 --view collision --focus 0 0.8 42 --capture /home/darko/projects/riotRoots/Native/docs/n7c/images/neutral-collision.png
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(0.0000,0.8000) zoom=0.3968 frame_ms=102.82
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/land.json --formation compact --focus 29.6 5 74 --terrain-benchmark /home/darko/projects/riotRoots/Native/docs/n7c/bank-frames.csv
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/needles.json --formation branched --focus 0 -6 24 --terrain-benchmark /home/darko/projects/riotRoots/Native/docs/n7c/junction-frames.csv
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+--terrain-file /home/darko/projects/riotRoots/Native/assets/terrain/rift.json --formation bridges --focus 0 0.8 42 --terrain-benchmark /home/darko/projects/riotRoots/Native/docs/n7c/span-frames.csv
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2

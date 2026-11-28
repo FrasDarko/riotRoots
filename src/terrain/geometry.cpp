@@ -90,14 +90,21 @@ Section erodedBank(double x, double top, double depth, double start, double end,
     // A short lateral undercut intersects the exposed cliff face. Its lip projects from one
     // bonded side; the lower toe can emerge again at depth. Neither edge adds a walking line.
     const double cut = std::min(.055 * bayWidth, 1.1 + 1.75 * noise(x, 12., seed, 83));
-    if (variation == Variation::Adaptive && edge < cut && width > 5.) {
+    if (variation >= Variation::Adaptive && edge < cut && width > 5.) {
         const double mouth = 1 - smooth(edge / cut);
         const double upper = top + std::min(depth, 1.25 + .15 * depth * (1 - mouth));
-        const double lower = upper + (depth - (upper - top)) * mouth * (.61 + .18 * noise(x, 7., seed, 84));
+        // At a refined cliff only the lip reaches the exact endpoint. The wall behind it
+        // slopes into deep rock, with a resistant bench interrupting the vertical cut.
+        const double cutDepth =
+            variation == Variation::Refined
+                ? std::lerp(std::min(depth, 7. + 3. * facies), depth, smooth((mouth - .52) / .48))
+                : depth;
+        const double lower =
+            upper + std::max(0., cutDepth - (upper - top)) * mouth * (.61 + .18 * noise(x, 7., seed, 84));
         return {x, top, upper, upper, upper, lower, bottom, Layer::Through};
     }
     // Short headlands have room for a buttressed lip, but do not contain a full ravine crossing.
-    const double spanThreshold = variation == Variation::Adaptive ? 13.5 + 1.2 * facies : 6.;
+    const double spanThreshold = variation >= Variation::Adaptive ? 13.5 + 1.2 * facies : 6.;
     const bool bridge =
         width > spanThreshold && (style == Style::NaturalBridges || (style == Style::Mixed && facies < .36));
     if (bridge) {
@@ -117,9 +124,15 @@ Section erodedBank(double x, double top, double depth, double start, double end,
     const double notch = noise(x, 3.4, seed, 79);
     const double shelf = noise(x + 2.4, 7.2, seed, 88);
     const double ceiling =
-        top + std::min(depth, ledge + .067 * depth + 1.35 * notch + 1.15 * smooth((shelf - .3) * 1.9));
-    const double height =
-        std::max(0., depth - (ceiling - top)) * (.38 + .34 * noise(x, 8.3, seed, 80)) * throat;
+        top + std::min(depth, ledge + .067 * std::min(depth, variation == Variation::Refined ? 24. : depth) +
+                                  1.35 * notch + 1.15 * smooth((shelf - .3) * 1.9));
+    // In deep land the erodible bed has its own finite thickness. Deepening bedrock must
+    // not excavate an equally tall opening. A resistant bench breaks up the chamber floor.
+    const double available = std::max(0., depth - (ceiling - top));
+    const double erodible = variation == Variation::Refined
+                                ? std::min(available, 7. + 5.5 * shelf + 1.6 * smooth((notch - .35) * 3.))
+                                : available;
+    const double height = erodible * (.38 + .34 * noise(x, 8.3, seed, 80)) * throat;
     const double floor = ceiling + height;
     const bool branched = style == Style::Branched || (style == Style::Mixed && facies > .62);
     const double ligament = smooth((opening - .13 - facies * .18) / .57);
@@ -154,12 +167,17 @@ Section slice(std::span<const WorldPoint> profile, std::span<const organic::Boun
     const double edge = std::min(x - start, end - x);
     // Nearby lower ground thickens a shoulder under a hill. These probes bound the profile dependency
     // to six metres on either side, irrespective of the length of the route or the viewport size.
-    const double base = std::max({top, profileHeight(profile, x - 6), profileHeight(profile, x + 6),
-                                  profileHeight(profile, x - 3), profileHeight(profile, x + 3)});
-    // A substantial basal bed line reads as a section through land even at a discontinuity.
-    // The roof follows the authored polyline. The eroded underground edge follows slower strata.
-    double depth = (base - top + 3.35 + .65 * noise(x, 7.8, seed, 1) + .30 * noise(x, 1.7, seed, 2)) *
-                   (.26 + .74 * std::pow(smooth(edge / (.95 + 1.35 * noise(x, 3, seed, 3))), .62));
+    const double base = elevated
+                            ? top
+                            : std::max({top, profileHeight(profile, x - 6), profileHeight(profile, x + 6),
+                                        profileHeight(profile, x - 3), profileHeight(profile, x + 3)});
+    // The advanced bank replaces the shallow erosion rule entirely. Avoid hashing and
+    // evaluating the historical taper at every station just to overwrite its result.
+    double depth = 0.;
+    if (!elevated && variation < Variation::Deep) {
+        depth = (base - top + 3.35 + .65 * noise(x, 7.8, seed, 1) + .30 * noise(x, 1.7, seed, 2)) *
+                (.26 + .74 * std::pow(smooth(edge / (.95 + 1.35 * noise(x, 3, seed, 3))), .62));
+    }
     if (elevated) {
         // The shelf thickens beside its actual buttress, then tapers toward the free lips. A displaced
         // second shoulder avoids a symmetric mushroom even on an exactly horizontal authored top.
@@ -167,7 +185,7 @@ Section slice(std::span<const WorldPoint> profile, std::span<const organic::Boun
         depth = (.23 + .44 * noise(x, 2.4, seed, 4) + .16 * noise(x, .75, seed, 7) + .64 * knuckle) *
                 (.19 + .81 * smooth(edge / (.45 + .75 * noise(x, 2., seed, 8))));
     }
-    const bool advanced = variation == Variation::Deep || variation == Variation::Adaptive;
+    const bool advanced = variation >= Variation::Deep;
     if (!elevated && variation == Variation::DoubleDepth) {
         depth *= 2;
     }
@@ -178,10 +196,23 @@ Section slice(std::span<const WorldPoint> profile, std::span<const organic::Boun
         const double relief = base - top;
         const double basin = noise(x, 17., seed, 72);
         depth = 8.5 + std::min(13., width * .35) + 2.1 * relief + 3.4 * basin;
-        if (variation == Variation::Adaptive) {
+        if (variation >= Variation::Adaptive) {
             const double cliff = smooth(edge / (1.4 + 2.5 * basin));
             depth = (8.0 + std::min(14., width * .32) + 2.7 * relief + 6.8 * basin) * (.66 + .34 * cliff) +
                     .65 * noise(x, 4., seed, 73);
+        }
+    }
+    if (variation == Variation::Refined) {
+        if (elevated) {
+            // Extend the haunch down one side of the bearing. Free tips keep their thin profile.
+            const double reach = 1.0 + 1.6 * noise(crownX, 4., seed, 93);
+            const double shoulder = smooth(1. - std::abs(x - crownX) / reach);
+            depth += shoulder * (.16 + .37 * noise(x, 2.1, seed, 94));
+        } else {
+            // The irregular deep stratum extends beneath the local cliff, including its ends.
+            // Thickness is independent of the erodible layer, the display and other land owners.
+            const double bed = 14. + std::min(19., (end - start) * .38) + 5.5 * noise(x, 12., seed, 91);
+            depth += bed * (.63 + .37 * smooth(edge / (2.1 + 2.8 * noise(x, 17., seed, 72))));
         }
     }
     // Open the underside continuously before a protected box. Keeping all remaining rock above
@@ -206,6 +237,11 @@ Section slice(std::span<const WorldPoint> profile, std::span<const organic::Boun
         }
     }
     const double bottom = top + depth;
+    if (variation == Variation::Refined && elevated) {
+        // A solid shelf has just one occupied interval. Its full thickness also controls
+        // decorative depth; there is no interior chamber ceiling to compute or sample.
+        return {x, top, bottom, bottom, bottom, bottom, bottom, Layer::Rock};
+    }
     if (advanced && !elevated) {
         return erodedBank(x, top, depth, start, end, style, seed, variation);
     }
@@ -285,6 +321,11 @@ Mesh geology::buildSection(const SectionInput& section, Metrics& stats) {
             insert(p.x);
         }
     }
+    for (const auto& upper : section.overhead) {
+        for (auto p : upper) {
+            insert(p.x);
+        }
+    }
     for (auto box : section.spaces) {
         insert(box.left);
         insert(box.right);
@@ -323,6 +364,44 @@ Mesh geology::buildSection(const SectionInput& section, Metrics& stats) {
         band(a.floor, b.floor, a.bottom, b.bottom, Layer::Rock);
     }
     stats.meshMs += elapsed(triangulation);
+    if (section.variation == Variation::Refined) {
+        const auto depthStart = Clock::now();
+        mesh.surface.reserve(slices.size());
+        for (const auto& s : slices) {
+            // Deck thickness measures how much material lies below this very station. This keeps
+            // the middle of a span narrow even when its two abutments carry broad deposits.
+            const double roof = s.ceiling - s.top;
+            const double edge = std::min(s.x - section.start, section.end - s.x);
+            const double slope = std::abs(profileHeight(section.profile, s.x + .32) -
+                                          profileHeight(section.profile, s.x - .32)) /
+                                 .64;
+            const double deposit = noise(s.x, 3.6, section.seed, 95);
+            const double width =
+                (.22 + .83 * smooth(roof / 5.5)) * (.27 + .73 * smooth(edge / 1.35)) / (1. + .65 * slope);
+            double rear = width * (.20 + .56 * deposit + .12 * noise(s.x, .93, section.seed, 96));
+            double front = std::min(roof * .58, width * (.12 + .39 * noise(s.x, 2.35, section.seed, 97)));
+            for (const auto& box : section.spaces) {
+                if (box.bottom <= s.top) {
+                    const double distance = std::max({0., box.left - s.x, s.x - box.right});
+                    const double cap = std::min(rear, s.top - box.bottom);
+                    // Feather outward from each protected edge. Inside the reservation its
+                    // exact cap applies; a hard transition here looks like a cut in a road.
+                    rear = std::lerp(cap, rear, smooth(distance));
+                }
+            }
+            for (const auto& upper : section.overhead) {
+                const double distance = std::max({0., upper.front().x - s.x, s.x - upper.back().x});
+                const double clearance = s.top - profileHeight(upper, s.x);
+                if (distance < 1. && clearance >= 0.) {
+                    const double cap = std::min(rear, std::max(0., clearance - .05));
+                    rear = std::lerp(cap, rear, smooth(distance));
+                }
+            }
+            mesh.surface.push_back({{s.x, s.top}, rear, front});
+            mesh.bounds.top = std::min(mesh.bounds.top, s.top - rear);
+        }
+        stats.depthMs += elapsed(depthStart);
+    }
     return mesh;
 }
 Mesh geology::buildButtress(const ColumnInput& input) {
@@ -344,6 +423,15 @@ Mesh geology::buildButtress(const ColumnInput& input) {
                 // Compress the neck toward the higher contact and open a broad fan at the receiver.
                 center += .44 * radius * bend * (1 - 2 * t);
                 half += radius * bend * (.16 + .39 * t);
+            }
+            if (input.refined) {
+                // Shift the shaft progressively into the terminal tangent. At a shared joint the
+                // last cross section narrows inside the receiving trunk, removing a projecting toe.
+                center += (foot.x - head.x) * .10 * bend * (1. - 2. * t);
+                half *= 1. + .18 * bend * std::cos(t * 4.2);
+                if (input.junction) {
+                    half *= 1. - .87 * smooth((t - .68) / .32);
+                }
             }
             if (limb == 1) {
                 center += lean * 1.20 * (1 - smooth(t / .76));

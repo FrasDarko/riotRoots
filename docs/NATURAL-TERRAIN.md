@@ -36,3 +36,7 @@ Generation takes a 32-bit seed, an interpretation and metric geometry. Through o
 | N7F | Verify production-scale performance, final acceptance and platform behaviour. |
 
 The types and numerical parameters of final collision, character motion, texture resolution, geological art, long-range support budgets and production hardware limits remain open. Vegetation, seasonal state, floating islands and gameplay time retain their existing owners. [N7A verification](N7A-VERIFICATION.md)
+
+## Refined bedrock and contact depth
+
+The refined study extends adaptive bedrock below the erodible formation. Broad land, a central bridge deck and a sheltered chamber floor each keep different available material thickness. For visual inspection choose **Surface depth** or pass `--depth none|minimal|moderate|adaptive`. All settings share the same measured envelope. The line through the neutral proxy's feet remains the authored contact. Rock, rear relief and the front lip share section endpoints in world metres. Only authored segments supply walking contact. [Comparison and measurements](N7C-VERIFICATION.md)

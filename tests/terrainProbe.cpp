@@ -38,10 +38,10 @@ Document workload(std::string_view scenario, const char* fixture) {
 }
 } // namespace
 int main(int argc, char** argv) {
-    if (argc == 3 && std::string_view(argv[1]) == "--contacts") {
+    if ((argc == 3 || argc == 4) && std::string_view(argv[1]) == "--contacts") {
         riot::terrain::Land model;
         model.update(riot::terrain::Document::load(argv[2]), riot::terrain::Style::Branched, 37,
-                     riot::terrain::Variation::Adaptive);
+                     argc == 4 ? riot::terrain::Variation::Refined : riot::terrain::Variation::Adaptive);
         for (const auto& [owner, d] : model.decisions()) {
             std::cout << riot::idText(owner) << " / " << riot::idText(d.root) << " / "
                       << (d.reason.empty() ? "grounded" : d.reason) << '\n';
@@ -59,18 +59,20 @@ int main(int argc, char** argv) {
     }
     using namespace riot;
     using namespace riot::terrain;
-    if (argc == 5 && std::string_view(argv[4]) != "adaptive" && std::string_view(argv[4]) != "baseline") {
+    if (argc == 5 && std::string_view(argv[4]) != "adaptive" && std::string_view(argv[4]) != "refined" &&
+        std::string_view(argv[4]) != "baseline") {
         return 2;
     }
-    const auto variation =
-        argc == 5 && std::string_view(argv[4]) == "adaptive" ? Variation::Adaptive : Variation::Baseline;
+    const auto variation = argc == 5 && std::string_view(argv[4]) == "refined"    ? Variation::Refined
+                           : argc == 5 && std::string_view(argv[4]) == "adaptive" ? Variation::Adaptive
+                                                                                  : Variation::Baseline;
     auto doc = workload(argv[2], argv[1]);
     std::ofstream out(argv[3]);
     out.exceptions(std::ios::badbit | std::ios::failbit);
     out << "sample,operation,routes,points,sections,supports,strips,mesh_capacity_bytes,visible_vertices,"
            "validation_ms,plan_ms,support_ms,construction_ms,mesh_ms,total_ms,projection_ms,built,reused,"
            "support_built,support_reused,junction_ms,solid_vertices,solid_triangles,additional_bearings,"
-           "reused_bearing_plans\n";
+           "reused_bearing_plans,depth_ms,depth_stations,draws,upload_vertex_bytes\n";
     size_t points = 0;
     for (const auto& route : doc.routes) {
         points += route.points.size();
@@ -99,12 +101,14 @@ int main(int argc, char** argv) {
                                 : land.editHeight(route.id, index, route.points[index].y);
         const auto generated = Clock::now();
         vertices.clear();
-        size_t strips = 0, bytes = 0;
+        size_t strips = 0, bytes = 0, stations = 0;
         auto project = [&](const auto& objects) {
             for (const auto& [key, mesh] : objects) {
                 strips += mesh->strips.size();
-                bytes += sizeof(Mesh) + mesh->strips.capacity() * sizeof(Strip);
-                foundry::projectTerrain(*mesh, camera, view, false, vertices);
+                stations += mesh->surface.size();
+                bytes += mesh->surface.capacity() * sizeof(SurfaceDepth) + sizeof(Mesh) +
+                         mesh->strips.capacity() * sizeof(Strip);
+                foundry::projectTerrain(*mesh, camera, view, false, vertices, Depth::Adaptive);
             }
         };
         project(land.supports());
@@ -139,7 +143,8 @@ int main(int argc, char** argv) {
             << ms(generated - begin) << ',' << ms(prepared - generated) << ',' << stats.built << ','
             << stats.reused << ',' << stats.supportBuilt << ',' << stats.supportReused << ','
             << stats.junctionMs << ',' << verticesInStrips << ',' << triangles << ','
-            << land.branches().size() << ',' << stats.bearingPlansReused << '\n';
+            << land.branches().size() << ',' << stats.bearingPlansReused << ',' << stats.depthMs << ','
+            << stations << ',' << !vertices.empty() << ',' << vertices.size() * sizeof(SDL_Vertex) << '\n';
         route.points[index] = original;
     }
 }

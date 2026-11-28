@@ -9,8 +9,11 @@ enum class TerrainView { Silhouette, Routes, Diagnostics, Collision };
 /// @brief Command-line initial inspection state. Focus width is in metres, zero fits all routes.
 struct TerrainOptions {
     std::filesystem::path file;
+    std::filesystem::path frameReport; ///< Optional explicit Full HD benchmark output.
     riot::terrain::Style style = riot::terrain::Style::Mixed;
-    riot::terrain::Variation variation = riot::terrain::Variation::Baseline;
+    riot::terrain::Variation variation = riot::terrain::Variation::Refined;
+    riot::terrain::Depth depth = riot::terrain::Depth::Adaptive;
+    bool proxy = true;
     TerrainView view = TerrainView::Silhouette;
     std::uint32_t seed = 37;
     riot::WorldPoint center{};
@@ -29,6 +32,10 @@ public:
     /// @brief Draw cached strips and selected evidence, then composite the native inspector controls.
     void draw(const Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, float scale,
               bool capture);
+
+    /// @brief Replay a fixed pan and zoom at the given drawable size, recording CPU and present boundaries.
+    /// @details Runs only on explicit benchmark requests. CSV output is owned by the caller's selected path.
+    void benchmark(Graphics& graphics, riot::Camera camera, const riot::Viewport& view);
 
 private:
     void panel(riot::Camera& camera, const riot::Viewport& view);

@@ -12,7 +12,7 @@ enum class Role { Auto, Ground, Elevated };
 /// Geometric settings of the same stratified cross-section grammar.
 enum class Style { Compact, NaturalBridges, Branched, Cavernous, Mixed };
 /// Controlled geological study. Baseline keeps the N7A geometry and remains the API default.
-enum class Variation { Baseline, DoubleDepth, Deep, Adaptive };
+enum class Variation { Baseline, DoubleDepth, Deep, Adaptive, Refined };
 /// @return English study label suitable for diagnostics and capture captions.
 std::string_view name(Variation variation);
 /// @return English presentation name with stable ordering compatible with the inspection controls.
@@ -39,10 +39,29 @@ struct Strip {
     Layer layer;
     bool operator==(const Strip&) const = default;
 };
+/// Orthographic depth treatments. The same cached metric envelope supports every setting.
+enum class Depth { None, Minimal, Moderate, Adaptive };
+/// @brief Decorative cross section at one authored horizontal station. Distances are metres, +Y down.
+struct SurfaceDepth {
+    WorldPoint contact;
+    double rearM{}, frontM{}; ///< Available thickness behind and in front of the contact, already clipped.
+    bool operator==(const SurfaceDepth&) const = default;
+};
+/// @brief Scale the enclosed metric depth without crossing a protected boundary.
+inline SurfaceDepth treatedDepth(SurfaceDepth station, Depth treatment) {
+    const double scale = treatment == Depth::None       ? 0.
+                         : treatment == Depth::Minimal  ? .23
+                         : treatment == Depth::Moderate ? .61
+                                                        : 1.;
+    station.rearM *= scale;
+    station.frontM *= scale;
+    return station;
+}
 /// @brief Immutable part of a rock body or supporting column. Sections meet at exact shared stations.
 struct Mesh {
     std::vector<Strip> strips;
     organic::Bounds bounds{};
+    std::vector<SurfaceDepth> surface{}; ///< Visual stations only; bounds include their rear extent.
 };
 /// @brief A verified geological connection. A junction foot lies inside the receiver's support mesh.
 struct Bearing {
@@ -67,7 +86,7 @@ struct NeutralSurface {
 };
 /// @brief Exclusive CPU milliseconds and cache traffic per update, independent of camera and GPU.
 struct Metrics {
-    double validationMs{}, planningMs{}, supportMs{}, constructionMs{}, meshMs{}, junctionMs{};
+    double validationMs{}, planningMs{}, supportMs{}, constructionMs{}, meshMs{}, junctionMs{}, depthMs{};
     size_t built{}, reused{}, supportBuilt{}, supportReused{}, bearingPlansReused{};
 };
 namespace geology {
@@ -81,6 +100,7 @@ struct SectionInput {
     Style style;
     std::uint32_t seed;
     Variation variation = Variation::Baseline;
+    std::vector<organic::Ring> overhead{}; ///< Nearby profiles that can constrain decorative rear relief.
     bool operator==(const SectionInput&) const = default;
 };
 /// @brief Contact footprints and shape of an already seated buttress, in metres.
@@ -90,6 +110,7 @@ struct ColumnInput {
     bool fork;
     organic::Ring upper, lower; ///< Local receiving slopes for the curved crown and root contact rows.
     bool adaptive{};            ///< Broader taper and asymmetric curved trunk in the adaptive study.
+    bool refined{}, junction{}; ///< Refine the swept trunk and inset its terminal contact at a shared joint.
     bool operator==(const ColumnInput&) const = default;
 };
 /// @brief Tessellate a bounded metric rock section after planning. Adds construction and mesh timings.
