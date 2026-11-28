@@ -238,7 +238,7 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
     stats.planningMs = elapsed(stage);
     stage = Clock::now();
     std::map<Id, std::shared_ptr<const Mesh>> nextColumns;
-    std::map<Id, ColumnInput> nextColumnInputs;
+    std::map<Id, geology::ColumnInput> nextColumnInputs;
     std::sort(pending.begin(), pending.end(),
               [&](auto a, auto b) { return profiles[a].low > profiles[b].low; });
     // Resolve lower ledges first. Revisit stalled candidates only when another receiver became grounded.
@@ -293,20 +293,21 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
                         const auto upper = interval(p.points, crownLeft, crownRight);
                         const auto lower =
                             interval(parent.points, footX - base - .26 * radius, footX + base + .26 * radius);
-                        ColumnInput signature{{headX, at(p, headX) + .018},
-                                              {footX, at(parent, footX) + .018},
-                                              radius,
-                                              base,
-                                              lean,
-                                              fork,
-                                              {upper.begin(), upper.end()},
-                                              {lower.begin(), lower.end()}};
+                        geology::ColumnInput signature{{headX, at(p, headX) + .018},
+                                                       {footX, at(parent, footX) + .018},
+                                                       radius,
+                                                       base,
+                                                       lean,
+                                                       fork,
+                                                       {upper.begin(), upper.end()},
+                                                       {lower.begin(), lower.end()}};
                         if (range.second + .05 >= signature.foot.y ||
                             signature.foot.y <= signature.crown.y + .04) {
                             continue;
                         }
                         const bool reuse = columnInputs.contains(id) && columnInputs.at(id) == signature;
-                        auto mesh = reuse ? columns.at(id) : std::make_shared<const Mesh>(column(signature));
+                        auto mesh = reuse ? columns.at(id)
+                                          : std::make_shared<const Mesh>(geology::buildButtress(signature));
                         if (mesh->bounds.left < left || mesh->bounds.right > right ||
                             std::any_of(p.spaces.begin(), p.spaces.end(),
                                         [&](const Bounds& s) { return obstructs(*mesh, s); }) ||
@@ -349,7 +350,7 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
     }
     stats.supportMs = elapsed(stage);
     std::map<Key, std::shared_ptr<const Mesh>> nextBodies;
-    std::map<Key, SectionInput> nextSignatures;
+    std::map<Key, geology::SectionInput> nextSignatures;
     stage = Clock::now();
     for (const auto& p : profiles) {
         const auto& id = p.route->id;
@@ -364,17 +365,17 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
             const double left = std::max(p.left, k * sectionM), right = std::min(p.right, (k + 1) * sectionM);
             const auto samples = interval(p.points, left - 6, right + 6);
             // Taper depends on the true endpoint only within its short influence radius.
-            SectionInput input{{samples.begin(), samples.end()},
-                               {},
-                               {},
-                               left,
-                               right,
-                               std::max(p.left, left - 3),
-                               std::min(p.right, right + 3),
-                               elevated ? std::clamp(decision.crown.x, left - 4., right + 4.) : 0.,
-                               elevated,
-                               style,
-                               state};
+            geology::SectionInput input{{samples.begin(), samples.end()},
+                                        {},
+                                        {},
+                                        left,
+                                        right,
+                                        std::max(p.left, left - 3),
+                                        std::min(p.right, right + 3),
+                                        elevated ? std::clamp(decision.crown.x, left - 4., right + 4.) : 0.,
+                                        elevated,
+                                        style,
+                                        state};
             // A shelf must keep space above a lower walking line. Only intersecting, potentially
             // lower samples enter this signature. Elevated neighbours above a ground bank have no effect.
             for (auto j : p.neighbours) {
@@ -401,7 +402,7 @@ Metrics Land::update(const Document& document, Style style, std::uint32_t seed) 
                 nextBodies.emplace(key, bodies.at(key));
                 ++stats.reused;
             } else {
-                nextBodies.emplace(key, std::make_shared<const Mesh>(body(input, stats)));
+                nextBodies.emplace(key, std::make_shared<const Mesh>(geology::buildSection(input, stats)));
                 ++stats.built;
             }
             nextSignatures.emplace(key, std::move(input));

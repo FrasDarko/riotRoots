@@ -158,7 +158,7 @@ Section slice(std::span<const WorldPoint> profile, std::span<const organic::Boun
     return {x, top, ceiling, ribTop, ribBottom, floor, bottom, hollow};
 }
 } // namespace
-Mesh Land::body(const SectionInput& section, Metrics& stats) {
+Mesh geology::buildSection(const SectionInput& section, Metrics& stats) {
     const auto begin = Clock::now();
     // Six-centimetre longitudinal stations are in world metres. Exact authored corners, protected
     // box sides and both chunk ends are inserted separately, including sub-station walking segments.
@@ -218,7 +218,7 @@ Mesh Land::body(const SectionInput& section, Metrics& stats) {
     stats.meshMs += elapsed(triangulation);
     return mesh;
 }
-Mesh Land::column(const ColumnInput& input) {
+Mesh geology::buildButtress(const ColumnInput& input) {
     Mesh mesh;
     // Shear the ends of each curved buttress onto the actual walking profiles. Include each
     // receiver corner in its final footprint so a change of slope leaves no suspended flat lip.

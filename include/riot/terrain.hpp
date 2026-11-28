@@ -58,6 +58,31 @@ struct Metrics {
     double validationMs{}, planningMs{}, supportMs{}, constructionMs{}, meshMs{};
     size_t built{}, reused{}, supportBuilt{}, supportReused{};
 };
+namespace geology {
+/// @brief Exact dependencies of a geological cross section. Extents and sampled profiles use metres, Y down.
+struct SectionInput {
+    std::vector<WorldPoint> profile;
+    std::vector<organic::Bounds> spaces;
+    std::vector<organic::Ring> lowerProfiles;
+    double left, right, start, end, crownX;
+    bool elevated;
+    Style style;
+    std::uint32_t seed;
+    bool operator==(const SectionInput&) const = default;
+};
+/// @brief Contact footprints and shape of an already seated buttress, in metres.
+struct ColumnInput {
+    WorldPoint crown, foot;
+    double radius, footRadius, lean;
+    bool fork;
+    organic::Ring upper, lower; ///< Local receiving slopes for the curved crown and root contact rows.
+    bool operator==(const ColumnInput&) const = default;
+};
+/// @brief Tessellate a bounded metric rock section after planning. Adds construction and mesh timings.
+Mesh buildSection(const SectionInput& section, Metrics& stats);
+/// @brief Mesh a validated buttress between two receiving slopes, without deciding whether either bears load.
+Mesh buildButtress(const ColumnInput& input);
+} // namespace geology
 /// @brief Reusable deterministic land geometry. Mutable on one owning thread.
 /// @details Each body section retains only its local profile halo, extent, constraints and seed.
 /// Support dependencies follow actual receiving routes. The output owns all geometry.
@@ -97,29 +122,10 @@ public:
     }
 
 private:
-    struct SectionInput {
-        std::vector<WorldPoint> profile;
-        std::vector<organic::Bounds> spaces;
-        std::vector<organic::Ring> lowerProfiles;
-        double left, right, start, end, crownX;
-        bool elevated;
-        Style style;
-        std::uint32_t seed;
-        bool operator==(const SectionInput&) const = default;
-    };
-    struct ColumnInput {
-        WorldPoint crown, foot;
-        double radius, footRadius, lean;
-        bool fork;
-        organic::Ring upper, lower; ///< Local receiving slopes for the curved crown and root contact rows.
-        bool operator==(const ColumnInput&) const = default;
-    };
-    static Mesh body(const SectionInput& section, Metrics& stats);
-    static Mesh column(const ColumnInput& input);
     std::map<Key, std::shared_ptr<const Mesh>> bodies;
-    std::map<Key, SectionInput> signatures;
+    std::map<Key, geology::SectionInput> signatures;
     std::map<organic::Id, std::shared_ptr<const Mesh>> columns;
-    std::map<organic::Id, ColumnInput> columnInputs;
+    std::map<organic::Id, geology::ColumnInput> columnInputs;
     std::map<organic::Id, Decision> evidence;
     std::map<organic::Id, NeutralSurface> walking;
     struct Component {
