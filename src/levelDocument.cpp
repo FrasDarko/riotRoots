@@ -9,6 +9,9 @@
 #include <stdexcept>
 
 namespace riot {
+organic::Id idFromText(const std::string& text) {
+    return std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.from_bytes(text);
+}
 namespace {
 using Json = nlohmann::json;
 using organic::Id;
@@ -17,11 +20,8 @@ void ensure(bool test, std::string message) {
         throw std::invalid_argument(std::move(message));
     }
 }
-Id utf16(const std::string& text) {
-    return std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>{}.from_bytes(text);
-}
 Id owner(const Json& object) {
-    return utf16(object.at("id").get<std::string>());
+    return idFromText(object.at("id").get<std::string>());
 }
 std::uint32_t seedValue(const Json& value) {
     ensure(value.is_number_unsigned() && value.get<std::uint64_t>() <= UINT32_MAX,
@@ -121,7 +121,7 @@ organic::Id LevelDocument::allocateId(std::string_view prefix) {
     };
     for (;;) {
         ensure(nextId < UINT64_MAX, "Object ID range exhausted");
-        auto id = utf16(std::string(prefix) + "-" + std::to_string(nextId++));
+        auto id = idFromText(std::string(prefix) + "-" + std::to_string(nextId++));
         if (!used(id)) {
             return id;
         }
@@ -241,18 +241,18 @@ LevelDocument LevelDocument::parse(std::string_view json) {
             }
             const auto host = Json::parse(field[0].get<std::string>(), nullptr, false);
             if (host.is_array() && !host.empty() && host[0].is_string()) {
-                doc.retainedIds.insert(utf16(host[0]));
+                doc.retainedIds.insert(idFromText(host[0]));
             }
             for (size_t axis = 1; axis < 3; ++axis) {
                 if (!field[axis].is_string()) {
                     continue;
                 }
                 const auto key = field[axis].get<std::string>();
-                doc.retainedIds.insert(utf16(key));
+                doc.retainedIds.insert(idFromText(key));
                 // Synthetic deck/foundation seats additionally name their physical receiver.
                 const auto seat = Json::parse(key, nullptr, false);
                 if (seat.is_array() && seat.size() > 1 && seat[1].is_string()) {
-                    doc.retainedIds.insert(utf16(seat[1]));
+                    doc.retainedIds.insert(idFromText(seat[1]));
                 }
             }
         }
@@ -268,7 +268,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         doc.preservedFields.push_back("Unsupported structural override table");
     } else {
         for (const auto& [key, record] : overrides.items()) {
-            doc.retainedIds.insert(utf16(key));
+            doc.retainedIds.insert(idFromText(key));
             if (!record.is_object() ||
                 (record.contains("variant") &&
                  (!record["variant"].is_number_unsigned() || record["variant"] > UINT32_MAX))) {
@@ -308,7 +308,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
             settings.seed = seedValue(item.at("seed"));
         }
         if (item.contains("anchorId")) {
-            settings.requiredAnchor = utf16(item.at("anchorId"));
+            settings.requiredAnchor = idFromText(item.at("anchorId"));
             doc.retainedIds.insert(settings.requiredAnchor);
         }
         if (doc.canVarySurface(path.id) && overrides.contains(idText(path.id)) &&
@@ -403,9 +403,9 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                         }
                     }
                     if (understood && !(choice.suppressOpening && !choice.lockedRole.empty())) {
-                        doc.fieldChoices.emplace(utf16(key), std::move(choice));
+                        doc.fieldChoices.emplace(idFromText(key), std::move(choice));
                     } else {
-                        doc.opaqueChoiceIds.insert(utf16(key));
+                        doc.opaqueChoiceIds.insert(idFromText(key));
                     }
                 }
             }
@@ -413,9 +413,9 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         if (raw.contains("organicFields") && raw.at("organicFields").is_object()) {
             for (const auto& [field, role] : raw.at("organicFields").items()) {
                 if (role.is_string()) {
-                    doc.fieldCorrections.emplace(utf16(field), role.get<std::string>());
+                    doc.fieldCorrections.emplace(idFromText(field), role.get<std::string>());
                 } else {
-                    doc.opaqueFieldIds.insert(utf16(field));
+                    doc.opaqueFieldIds.insert(idFromText(field));
                     doc.preservedFields.push_back("organicFields." + field);
                 }
             }

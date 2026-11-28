@@ -1,6 +1,6 @@
 Checks: '-*,readability-identifier-naming,readability-braces-around-statements'
 WarningsAsErrors: 'readability-*'
-HeaderFilterRegex: '(include/riot|apps/foundry|src/organic|src/render|src/architecture|tests)/'
+HeaderFilterRegex: '(include/riot|apps/foundry|src/organic|src/render|src/architecture|src/terrain|tests)/'
 CheckOptions:
   - {key: readability-identifier-naming.FunctionCase, value: camelBack}
   - {key: readability-identifier-naming.VariableCase, value: camelBack}

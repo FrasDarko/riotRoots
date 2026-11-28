@@ -105,6 +105,8 @@ private:
     std::uint64_t nextId{1}; ///< Persisted allocation cursor. Never derive identity from array position.
     std::shared_ptr<const std::string> source; ///< Immutable source shared across authored history snapshots.
 };
+/// @brief Decode a UTF-8 authored owner name without normalization. Invalid encodings throw.
+organic::Id idFromText(const std::string& text);
 /// @brief Convert a stable UTF-16 ID to UTF-8 for serialization or inspection.
 std::string idText(const organic::Id& id);
 } // namespace riot

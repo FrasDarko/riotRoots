@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(riot_roots VERSION 0.8.0 LANGUAGES CXX)
+project(riot_roots VERSION 0.9.0 LANGUAGES CXX)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 function(riot_warnings target)
@@ -12,7 +12,7 @@ endfunction()
 
 add_library(riot_core STATIC src/buildInfo.cpp src/worldScale.cpp src/localSeed.cpp src/camera.cpp
     src/organic/contours.cpp src/organic/planner.cpp src/organic/sections.cpp
-    src/levelDocument.cpp src/constructionIslands.cpp src/architecture/organization.cpp
+    src/terrain/land.cpp src/terrain/geometry.cpp src/levelDocument.cpp src/constructionIslands.cpp src/architecture/organization.cpp
     src/architecture/infill.cpp src/architecture/connections.cpp)
 find_package(nlohmann_json 3.10.5 EXACT CONFIG REQUIRED HINTS "${CMAKE_CURRENT_SOURCE_DIR}/.local/tools/usr/lib/cmake/nlohmann_json")
 target_link_libraries(riot_core PRIVATE nlohmann_json::nlohmann_json)
@@ -66,12 +66,15 @@ target_include_directories(foundry_imgui SYSTEM PUBLIC "${RIOT_IMGUI_DIR}")
 target_link_libraries(foundry_imgui PRIVATE SDL3::SDL3)
 file(MAKE_DIRECTORY "${asset_dir}/licenses")
 configure_file("${RIOT_IMGUI_DIR}/LICENSE.txt" "${asset_dir}/licenses/Dear-ImGui-MIT.txt" COPYONLY)
+foreach(fixture land ravine escarpment)
+    configure_file("assets/terrain/${fixture}.json" "${asset_dir}/terrain/${fixture}.json" COPYONLY)
+endforeach()
 configure_file(assets/licenses/Roboto-Apache-2.0.txt "${asset_dir}/licenses/Roboto-Apache-2.0.txt" COPYONLY)
 configure_file("${RIOT_IMGUI_DIR}/misc/fonts/Roboto-Medium.ttf" "${asset_dir}/Roboto-Medium.ttf" COPYONLY)
 add_executable(foundry apps/foundry.cpp apps/foundry/graphics.cpp apps/foundry/scene.cpp
     apps/foundry/lab.cpp apps/foundry/labCases.cpp apps/foundry/organicView.cpp
     apps/foundry/editSession.cpp apps/foundry/levelEditor.cpp apps/foundry/editorUi.cpp apps/foundry/workspace.cpp
-    apps/foundry/inspector.cpp apps/foundry/regionInspector.cpp)
+    apps/foundry/inspector.cpp apps/foundry/regionInspector.cpp apps/foundry/terrainCanvas.cpp apps/foundry/terrainLab.cpp)
 target_link_libraries(foundry PRIVATE riot_render foundry_imgui)
 add_dependencies(foundry foundry_assets)
 riot_warnings(foundry)
@@ -110,8 +113,8 @@ endif()
 if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR))
     add_test(NAME foundry.version COMMAND foundry --version)
     add_test(NAME riot-roots.startup COMMAND riot-roots)
-    set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${PROJECT_VERSION} [(]N6[)]")
-    set_tests_properties(riot-roots.startup PROPERTIES PASS_REGULAR_EXPRESSION "^riot-roots ${PROJECT_VERSION} [(]N6[)]")
+    set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${PROJECT_VERSION} [(]N7A[)]")
+    set_tests_properties(riot-roots.startup PROPERTIES PASS_REGULAR_EXPRESSION "^riot-roots ${PROJECT_VERSION} [(]N7A[)]")
     add_executable(painter_tests tests/painterTests.cpp)
     target_link_libraries(painter_tests PRIVATE riot_render)
     riot_warnings(painter_tests)
@@ -161,6 +164,14 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
     target_link_libraries(level_tests PRIVATE riot_core nlohmann_json::nlohmann_json)
     riot_warnings(level_tests)
     add_test(NAME foundry.level-and-local-edits COMMAND level_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/levels" "${CMAKE_CURRENT_BINARY_DIR}/roundtrip.foundry.json")
+    add_executable(terrain_tests tests/terrainTests.cpp)
+    target_link_libraries(terrain_tests PRIVATE riot_core)
+    riot_warnings(terrain_tests)
+    add_test(NAME terrain.metric-grammar-and-grounding COMMAND terrain_tests
+        "${asset_dir}/terrain/land.json" "${asset_dir}/terrain/ravine.json")
+    add_executable(terrain_probe tests/terrainProbe.cpp apps/foundry/terrainCanvas.cpp)
+    target_link_libraries(terrain_probe PRIVATE riot_core SDL3::SDL3)
+    riot_warnings(terrain_probe)
     add_executable(metric_tests tests/metricTests.cpp)
     target_link_libraries(metric_tests PRIVATE riot_core)
     riot_warnings(metric_tests)

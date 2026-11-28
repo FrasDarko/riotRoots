@@ -1,0 +1,118 @@
+{
+  "terrainVersion": 1,
+  "routes": [
+    {
+      "id": "west bank",
+      "role": "ground",
+      "points": [
+        [
+          -14,
+          1
+        ],
+        [
+          -11,
+          0.8
+        ],
+        [
+          -8,
+          -1.8
+        ],
+        [
+          -5,
+          -4
+        ],
+        [
+          -1,
+          -3.3
+        ],
+        [
+          1,
+          -1
+        ]
+      ]
+    },
+    {
+      "id": "east bank",
+      "role": "auto",
+      "points": [
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          1.2
+        ],
+        [
+          6,
+          2.9
+        ],
+        [
+          10,
+          3.2
+        ],
+        [
+          13,
+          2.4
+        ]
+      ]
+    },
+    {
+      "id": "tilted ledge",
+      "role": "auto",
+      "points": [
+        [
+          -9,
+          -5.9
+        ],
+        [
+          -7,
+          -6.1
+        ],
+        [
+          -4,
+          -6.8
+        ]
+      ]
+    },
+    {
+      "id": "high ledge",
+      "role": "elevated",
+      "points": [
+        [
+          -8.2,
+          -10
+        ],
+        [
+          -5.2,
+          -9.8
+        ]
+      ]
+    },
+    {
+      "id": "no bearing",
+      "role": "elevated",
+      "points": [
+        [
+          16,
+          -5
+        ],
+        [
+          18,
+          -6
+        ]
+      ]
+    }
+  ],
+  "reservations": [
+    {
+      "id": "protected passage",
+      "bounds": [
+        -6,
+        -2.3,
+        -4,
+        -0.5
+      ]
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+#include "../apps/foundry/terrainCanvas.hpp"
+#include <chrono>
+#include <cmath>
+#include <fstream>
+#include <iostream>
+namespace {
+using namespace riot;
+using namespace riot::terrain;
+using Clock = std::chrono::steady_clock;
+Document workload(std::string_view scenario, const char* fixture) {
+    if (scenario == "reference") {
+        return Document::load(fixture);
+    }
+    Document doc;
+    const bool separate = scenario == "independent" || scenario == "sparse";
+    const int owners = separate ? 60 : 1;
+    for (int i = 0; i < owners; ++i) {
+        const double start = i * (scenario == "sparse" ? 100000. : 24.);
+        Route bank{std::u16string(u"bank") + char16_t(65 + i), Role::Ground, {}};
+        const int segments = separate ? 18 : scenario == "long" ? 1600 : 320;
+        for (int j = 0; j <= segments; ++j) {
+            bank.points.push_back({start + j * .8, 2 * std::sin(j * .073) + .46 * std::sin(j * .37)});
+        }
+        doc.routes.push_back(std::move(bank));
+    }
+    if (scenario == "platforms" || scenario == "connected") {
+        for (int i = 0; i < 50; ++i) {
+            const double x = 2 + 4.8 * i;
+            for (int level = 0; level < (scenario == "connected" ? 3 : 1); ++level) {
+                doc.routes.push_back({std::u16string(u"ledge") + char16_t(65 + i) + char16_t(65 + level),
+                                      Role::Elevated,
+                                      {{x, -5. - level * 3}, {x + 3.6, -5. - level * 3}}});
+            }
+        }
+    }
+    return doc;
+}
+} // namespace
+int main(int argc, char** argv) {
+    if (argc != 4) {
+        std::cerr << "terrain_probe fixture scenario output.csv\n";
+        return 2;
+    }
+    using namespace riot;
+    using namespace riot::terrain;
+    auto doc = workload(argv[2], argv[1]);
+    std::ofstream out(argv[3]);
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    out << "sample,operation,routes,points,sections,supports,strips,mesh_capacity_bytes,visible_vertices,"
+           "validation_ms,plan_ms,support_ms,construction_ms,mesh_ms,total_ms,projection_ms,built,reused,"
+           "support_built,support_reused\n";
+    size_t points = 0;
+    for (const auto& route : doc.routes) {
+        points += route.points.size();
+    }
+    Land land;
+    Camera camera;
+    Viewport view{1920, 1080, 1920, 1080};
+    std::vector<SDL_Vertex> vertices;
+    for (int i = 0; i < 202; ++i) {
+        const bool cold = i % 2 == 0;
+        if (cold) {
+            land = Land{};
+        }
+        auto& route = doc.routes[doc.routes.size() > 20 && doc.routes[1].role == Role::Ground
+                                     ? static_cast<size_t>(i / 2) % doc.routes.size()
+                                     : 0];
+        const auto index = static_cast<size_t>((i / 2) * 71 + 1) % route.points.size();
+        const auto original = route.points[index];
+        if (!cold) {
+            route.points[index].y += .13;
+        }
+        camera.center = original;
+        camera.zoom = .7;
+        const auto begin = Clock::now();
+        const auto stats = cold ? land.update(doc, Style::Mixed, 37)
+                                : land.editHeight(route.id, index, route.points[index].y);
+        const auto generated = Clock::now();
+        vertices.clear();
+        size_t strips = 0, bytes = 0;
+        auto project = [&](const auto& objects) {
+            for (const auto& [key, mesh] : objects) {
+                strips += mesh->strips.size();
+                bytes += sizeof(Mesh) + mesh->strips.capacity() * sizeof(Strip);
+                foundry::projectTerrain(*mesh, camera, view, false, vertices);
+            }
+        };
+        project(land.supports());
+        project(land.sections());
+        const auto prepared = Clock::now();
+        const auto ms = [](auto span) { return std::chrono::duration<double, std::milli>(span).count(); };
+        out << i << ',' << (cold ? "cold" : "edit") << ',' << doc.routes.size() << ',' << points << ','
+            << land.sections().size() << ',' << land.supports().size() << ',' << strips << ',' << bytes << ','
+            << vertices.size() << ',' << stats.validationMs << ',' << stats.planningMs << ','
+            << stats.supportMs << ',' << stats.constructionMs << ',' << stats.meshMs << ','
+            << ms(generated - begin) << ',' << ms(prepared - generated) << ',' << stats.built << ','
+            << stats.reused << ',' << stats.supportBuilt << ',' << stats.supportReused << '\n';
+        route.points[index] = original;
+    }
+}
