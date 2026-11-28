@@ -1,6 +1,7 @@
 """Reproduce the RIOT Engine G2 evaluation with native Foundry captures and fixed metric cameras."""
 import argparse
 import csv
+import hashlib
 import json
 import math
 import subprocess
@@ -12,13 +13,15 @@ out=root/"docs/g1-g2"
 app=root/"build/linux-release/foundry"
 font=ImageFont.truetype(str(app.parent/"assets/Roboto-Medium.ttf"),16)
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument("task",choices=("inputs","compare","atlas","composition"))
+parser.add_argument("task",choices=("inputs","compare","atlas","composition","planning"))
 parser.add_argument("--method",choices=("independent","width","blend"),default="independent")
 parser.add_argument("--reuse-captures",action="store_true",help="Rebuild contact sheets and statistics from saved native PNG files.")
 args=parser.parse_args()
 if args.task=="composition":
     out=root/"docs/g3-g5"
-for name in (("native","reference") if args.task=="composition" else ("inputs","reproduction","clean","diagnostic")):
+if args.task=="planning":
+    out=root/"docs/g6-g7"
+for name in (() if args.task=="planning" else ("native","reference") if args.task=="composition" else ("inputs","reproduction","clean","diagnostic")):
     (out/name).mkdir(exist_ok=True)
 
 def write(label,cap,bank,contact,width,seed,neck=0,waist=0):
@@ -51,6 +54,63 @@ def sheet(name,tiles,width,height,cols):
         board.paste(image,(x+(width-image.width)//2,y+(height-image.height)//2))
         draw.text((x+5,y+height+2),label,font=font,fill="#eee7d8")
     board.save(out/(name+".jpg"),quality=94)
+
+if args.task == "planning":
+    # The same editor canvas and fixed metric camera serve each pair. The first six
+    # compare against committed manual G3-G5 silhouettes; held-out inputs show only authoring.
+    tiles = []
+    cache = root / "build/geology-gallery"
+    cache.mkdir(exist_ok=True)
+    parity = []
+    heldOut = {
+        "07-split-ravine": ((0, 2, 46), (-6.2, 11.5)),
+        "08-offset-tunnel": ((0, -1, 38), (-8.1, 5.3)),
+        "09-terraced-seam": ((122, 0, 43), (-6.5, 6.3)),
+    }
+    for file in sorted((out / "layouts").glob("*.json")):
+        label = file.stem
+        doc = json.loads(file.read_text())
+        if label in heldOut:
+            camera, band = heldOut[label]
+            baseline = Image.new("RGB", (1200,720), "#121b21")
+            source = "New layout"
+        else:
+            study = json.loads((root/"docs/g3-g5/studies"/file.name).read_text())
+            camera, band = study["reviewView"], study["reference"]["verticalBandM"]
+            baseline = Image.open(root/"docs/g3-g5/native"/(label+".png")).convert("RGB")
+            current = capture(root/"docs/g3-g5/studies"/file.name, None, None, cache, "manual-"+label,
+                              entry="--composition-file")
+            if current.size!=baseline.size or ImageChops.difference(current,baseline).getbbox():
+                raise ValueError("G3-G5 baseline changed: "+label)
+            parity.append((label,*current.size,hashlib.sha256(current.tobytes()).hexdigest()))
+            source = "G3-G5 study"
+        native = capture(file, None, camera, cache, label, entry="--open")
+        if native.size != baseline.size:
+            raise ValueError("Camera registration requires matching drawable sizes")
+        cx,cy,width = camera
+        def pixels(x,y):
+            return (round(native.width/2+(x-cx)*native.width/width),
+                    round(native.height/2+(y-cy)*native.width/width))
+        guides = ImageDraw.Draw(baseline)
+        for walk in doc["paths"]:
+            guides.line([pixels(p["x"],p["y"]) for p in walk["points"]],fill="#ffbf50",width=3)
+        for space in doc["environment"]["reservations"]:
+            b=space["bounds"]
+            guides.rectangle([pixels(b["left"],b["top"]),pixels(b["right"],b["bottom"])],
+                             outline="#50d3eb",width=2)
+        crop = (0,pixels(cx,band[0])[1],native.width,pixels(cx,band[1])[1])
+        title = label.replace("-"," ").capitalize()
+        tiles.extend([(source+"  /  "+title,baseline.crop(crop)),
+                      ("Automatic geology  /  "+title,native.crop(crop))])
+    if len(tiles)!=18:
+        raise ValueError("Expected nine pairs")
+    (out/"measurements").mkdir(exist_ok=True)
+    with (out/"measurements/manual-parity.csv").open("w") as stream:
+        writer=csv.writer(stream,lineterminator="\n")
+        writer.writerow(("study","width","height","matching_rgb_sha256"))
+        writer.writerows(parity)
+    sheet("comparison",tiles,590,214,2)
+    raise SystemExit(0)
 
 if args.task=="composition":
     tiles=[]

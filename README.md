@@ -2,6 +2,8 @@
 
 Foundry is a native C++20 procedural level editor in development. The default window opens an empty metric level. Draw surfaces, place real bearings and edit the resulting construction. Open an existing document with `--open path/to/level.foundry.json`. Use `--case A` through `--case I` for the N2 laboratory. Run with `--metric` to open the N1 profile and registered foot plate. The Linux editor paints the registered C material set using SDL 3.4.2, Vulkan and build-time SPIR-V shaders. The reusable `riot_render` library consumes immutable metric geometry. `riot_core` supplies the geometry, seed and camera functions. The `riot-roots` executable remains a minimal entry point.
 
+Open **File → Examples → Natural geological landscape** to edit an automatically grounded level. Draw or move a gameplay surface, or reserve air with the reservation tool. Select a walk and enable **Why?** to see its receiver, bearing interval and openings. **Separate stem** is an optional per-walk override. **File → Use natural geology** enables the same workflow on a new level. [G6–G7 gallery and verification](docs/G6-G7-VERIFICATION.md)
+
 ## Build on Linux
 
 On this workstation the persistent SDK is already in `.local/`. From the Native checkout:

@@ -1,0 +1,12 @@
+Internal ctest changing into directory: /home/darko/projects/riotRoots/Native/build/linux-debug
+Test project /home/darko/projects/riotRoots/Native/build/linux-debug
+    Start 7: foundry.level-and-local-edits
+1/3 Test #7: foundry.level-and-local-edits ....   Passed   11.84 sec
+    Start 8: terrain.automatic-geology
+2/3 Test #8: terrain.automatic-geology ........   Passed    0.26 sec
+    Start 9: terrain.geological-composition
+3/3 Test #9: terrain.geological-composition ...   Passed    0.24 sec
+
+100% tests passed, 0 tests failed out of 3
+
+Total Test time (real) =  12.34 sec

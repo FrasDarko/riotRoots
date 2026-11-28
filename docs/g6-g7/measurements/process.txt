@@ -1,0 +1,2 @@
+peak_rss_kib=5248
+elapsed_s=1.26

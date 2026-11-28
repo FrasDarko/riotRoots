@@ -1,0 +1,36 @@
+rock/west-cap on valley-floor at -12.3161..-7.55807 walks 1 arches 0 cells 0
+rock/low-cap on valley-floor at -3.40289..0.575108 walks 1 arches 0 cells 0
+rock/east-cap on valley-floor at 5.12144..11.5954 walks 1 arches 0 cells 0
+rock/valley-floor on world-bedrock at -43.5125..43.5125 walks 1 arches 0 cells 0
+01-slender-platforms.json passed
+rock/bridge-walk on valley-floor at -23..23 walks 1 arches 1 cells 1
+rock/valley-floor on world-bedrock at -42.6248..43.6248 walks 1 arches 0 cells 0
+02-broad-bridge.json passed
+rock/ridge on valley-floor at -28..28 walks 1 arches 3 cells 1
+rock/valley-floor on world-bedrock at -48.2648..48.2648 walks 1 arches 0 cells 0
+03-erosion-openings.json passed
+rock/summit on east-arm at 2.08108..5.90308 walks 1 arches 0 cells 0
+rock/west-arm on valley-floor at -8.04069..5.96031 walks 2 arches 0 cells 1
+rock/valley-floor on world-bedrock at -33.6167..33.6167 walks 1 arches 0 cells 0
+04-branching-levels.json passed
+rock/cape on valley-floor at -22.0418..0.125812 walks 1 arches 1 cells 1
+rock/valley-floor on world-bedrock at -43.5885..43.5885 walks 1 arches 0 cells 0
+05-cliff-cantilever.json passed
+rock/eastern-head on long-stratum at 12.405..22.4046 walks 1 arches 0 cells 1
+rock/long-stratum on valley-floor at -38..26.8 walks 1 arches 2 cells 0
+rock/valley-floor on world-bedrock at -86.6104..86.6104 walks 1 arches 0 cells 0
+06-horizontal-landscape.json passed
+rock/step on east at 6.44222..9.56222 walks 1 arches 0 cells 0
+rock/landing on west at -11.616..-6.15602 walks 1 arches 0 cells 0
+rock/west on world-bedrock at -23.4..-6.6 walks 1 arches 0 cells 0
+rock/east on world-bedrock at 4.4904..24.5096 walks 1 arches 0 cells 0
+07-split-ravine.json passed
+rock/roof on floor at -15..17 walks 1 arches 1 cells 1
+rock/lookout on roof at 5.81348..11.2735 walks 1 arches 0 cells 0
+rock/floor on world-bedrock at -19.632..20.632 walks 1 arches 0 cells 0
+08-offset-tunnel.json passed
+rock/ledge on basin at 115.252..123.832 walks 1 arches 0 cells 0
+rock/step on basin at 131.402..134.522 walks 1 arches 0 cells 0
+rock/high on ledge at 118.547..122.447 walks 1 arches 0 cells 0
+rock/basin on world-bedrock at 103.248..141.752 walks 1 arches 0 cells 0
+09-terraced-seam.json passed
