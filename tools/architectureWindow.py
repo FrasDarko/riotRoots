@@ -34,9 +34,9 @@ def x(*args):
 
 
 @contextmanager
-def window(name, document=None):
+def window(name, document=None, *, arguments=(), ready_marker="workspace "):
     with (work / (name + ".log")).open("w") as log:
-        process = subprocess.Popen([app, "--trace", *(["--open", document] if document else [])],
+        process = subprocess.Popen([app, "--trace", *arguments, *(["--open", document] if document else [])],
                                    stderr=log, env=dict(os.environ, SDL_VIDEO_DRIVER="x11"))
         try:
             handle = x("search", "--sync", "--onlyvisible", "--all", "--pid", process.pid,
@@ -46,7 +46,7 @@ def window(name, document=None):
             # Wait for the actual device selection before sending any editor input.
             for _ in range(150):
                 startup=(work / (name + ".log")).read_text()
-                if "GPU: vulkan" in startup and "workspace " in startup:
+                if "GPU: vulkan" in startup and ready_marker in startup:
                     break
                 if process.poll() is not None:
                     raise RuntimeError("Foundry exited during graphics initialization")

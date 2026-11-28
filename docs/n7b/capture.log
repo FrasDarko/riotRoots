@@ -1,0 +1,67 @@
+study-baseline
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=317.35
+study-double
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=196.74
+study-deep
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=125.14
+study-adaptive
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=163.88
+adaptive-compact
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=132.25
+adaptive-branched
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=176.99
+adaptive-cavernous
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=161.24
+adaptive-mixed
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=168.07
+baseline-parity
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,-2.4700) zoom=0.2618 frame_ms=123.16
+Baseline N7A pixel comparison: identical above the study caption.
+gameplay-bridge
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(11.0000,1.0000) zoom=0.6944 frame_ms=146.01
+gameplay-cliff
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(13.0000,7.0000) zoom=0.7576 frame_ms=109.14
+cavern
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(12.0000,5.0000) zoom=0.6410 frame_ms=161.61
+geological-arch
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(11.0000,5.0000) zoom=0.7246 frame_ms=110.76
+recess
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(30.0000,5.0000) zoom=0.6667 frame_ms=133.72
+rift-overview
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(14.0000,4.0000) zoom=0.1543 frame_ms=113.95
+rift-crossing
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(0.0000,0.8000) zoom=0.3968 frame_ms=190.30
+needles
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(3.0000,5.0000) zoom=0.2083 frame_ms=124.67
+fork-detail
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(0.0000,-6.0000) zoom=0.6944 frame_ms=122.82
+cantilever
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(-4.0000,-8.0000) zoom=0.9804 frame_ms=106.93
+collision
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(14.0000,4.0000) zoom=0.1543 frame_ms=114.10
+seed-7
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=154.17
+seed-144
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(29.6000,5.0000) zoom=0.2252 frame_ms=145.78

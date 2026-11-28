@@ -45,3 +45,7 @@ Pending explicit x64 verification. Exercise private temporary history directory 
 ## N7A land inspection
 
 On Windows x64, check the staged terrain JSON next to foundry.exe, Unicode file paths and owner round-tripping, SDL drawable size and 1.75 m ruler at fractional DPI. Compare deterministic terrain strips, support contacts, protected clearances and both comparison cameras with Linux. Exercise the unsigned seed field, keyboard interpretation switching, camera navigation and Why? with an unresolved shelf. Verify clean and incremental builds, the terrain tests and diagnostic triangles on the selected Windows GPU backend. These checks await an explicit Windows verification request.
+
+## N7B geological studies
+
+Pending explicit Windows x64 verification. Compare the four studies at a fixed metric camera, inspect the second bearing of the ravine span and both endpoints of a shared trunk joint. Check project-relative terrain file loading, the v1 document role and reservation names, the N7A baseline, adaptive topology CTest, keyboard help and the ruler at fractional display scaling. Record the device/backend separately from Linux timings.

@@ -26,15 +26,16 @@ def compare_fixture():
     print(f"{sum(len(route['points']) for route in original)} original vertices and 10 owner IDs matched.")
 
 
-def gallery(build, output):
+def gallery(build, output, advanced=False):
     import re
     from PIL import Image, ImageDraw, ImageFont
 
     images = output / "images"
     images.mkdir(parents=True, exist_ok=True)
     log = []
-    def capture(label, style, view, *, seed=37, center=None, alternate=None):
-        args = [build / "foundry", "--terrain", "--formation", style, "--seed", str(seed), "--view", view]
+    def capture(label, style, view, *, seed=37, center=None, alternate=None, variation="baseline"):
+        args = [build / "foundry", "--terrain", "--formation", style, "--seed", str(seed), "--view", view,
+                "--variation", variation]
         if alternate:
             args += ["--terrain-file", root / "assets/terrain" / (alternate + ".json")]
         if center:
@@ -45,6 +46,48 @@ def gallery(build, output):
             assert image.width > 800 and image.height > 400
         log.append(label + "\n" + result.stderr.strip())
         return re.search(r"center=\(.*?\) zoom=[\d.]+", result.stderr).group()
+
+    if advanced:
+        # Both comparison families share exact authored input, projection and scale.
+        focus = (29.6, 5, 74)
+        cameras = {capture("study-" + v, "bridges", "clean", center=focus, variation=v)
+                   for v in ("baseline", "double", "deep", "adaptive")}
+        cameras.update(capture("adaptive-" + style, style, "clean", center=focus, variation="adaptive")
+                       for style in styles if style != "bridges")
+        assert len(cameras) == 1
+        capture("baseline-parity", "bridges", "clean")
+        from PIL import ImageChops
+        with Image.open(images / "baseline-parity.png") as actual, Image.open(root / "docs/n7a/images/bridges-clean.png") as expected:
+            # The last 30 pixels contain the caption, which now names the selected study.
+            area = (0, 0, actual.width, actual.height - 30)
+            assert ImageChops.difference(actual.convert("RGB").crop(area),
+                                         expected.convert("RGB").crop(area)).getbbox() is None
+        log.append("Baseline N7A pixel comparison: identical above the study caption.")
+        for label, style, view, source, seed, center in (
+            ("gameplay-bridge", "bridges", "clean", "land", 37, (11, 1, 24)),
+            ("gameplay-cliff", "compact", "clean", "rift", 37, (13, 7, 22)),
+            ("cavern", "cavernous", "clean", "land", 7, (12, 5, 26)),
+            ("geological-arch", "mixed", "clean", "land", 37, (11, 5, 23)),
+            ("recess", "cavernous", "clean", "land", 144, (30, 5, 25)),
+            ("rift-overview", "mixed", "diagnostic", "rift", 37, (14, 4, 108)),
+            ("rift-crossing", "bridges", "diagnostic", "rift", 37, (0, .8, 42)),
+            ("needles", "branched", "diagnostic", "needles", 37, (3, 5, 80)),
+            ("fork-detail", "branched", "clean", "needles", 37, (0, -6, 24)),
+            ("cantilever", "mixed", "clean", "needles", 7, (-4, -8, 17)),
+            ("collision", "mixed", "collision", "rift", 37, (14, 4, 108)),
+            ("seed-7", "mixed", "clean", "land", 7, focus),
+            ("seed-144", "mixed", "clean", "land", 144, focus),
+        ):
+            capture(label, style, view, alternate=source, seed=seed, center=center, variation="adaptive")
+        (output / "capture.log").write_text("\n".join(log) + "\n")
+        # Downscale whole captures so every row retains its native scale ruler and full-world context.
+        sheet = Image.new("RGB", (1200, 720))
+        for i, name in enumerate(("baseline", "double", "deep", "adaptive")):
+            with Image.open(images / ("study-" + name + ".png")) as frame:
+                sheet.paste(frame.convert("RGB").resize((600, 360), Image.LANCZOS),
+                            (i % 2 * 600, i // 2 * 360))
+        sheet.save(output / "comparison.png")
+        return
 
     common = capture("routes", "mixed", "routes")
     assert capture("collision", "mixed", "collision") == common
@@ -79,14 +122,20 @@ def gallery(build, output):
     sheet.save(output / "comparison.png", optimize=True)
 
 
-def benchmark(build, output):
+def benchmark(build, output, advanced=False):
     raw = output / "measurements"
     raw.mkdir(parents=True, exist_ok=True)
     rows = []
-    for name in scenarios:
+    runs = [(name, name, fixture, "baseline") for name in scenarios]
+    if advanced:
+        runs = [(variation + "-" + name, scenario, source, variation)
+                for name, scenario, source in ([(n, n, fixture) for n in scenarios] +
+                    [(n, "reference", root / "assets/terrain" / (n + ".json")) for n in ("rift", "needles")])
+                for variation in ("baseline", "adaptive")]
+    for name, scenario, source, variation in runs:
         path = raw / (name + ".csv")
         subprocess.run(["/usr/bin/time", "-f", "%M", "-o", raw / (name + ".rss-kib"),
-                        build / "terrain_probe", fixture, name, path], check=True)
+                        build / "terrain_probe", source, scenario, path, variation], check=True)
         with path.open() as stream:
             samples = list(csv.DictReader(stream))
         (raw / (name + ".csv.gz")).write_bytes(gzip.compress(path.read_bytes(), mtime=0))
@@ -109,13 +158,15 @@ def benchmark(build, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("fixture", "gallery", "benchmark"))
+    parser.add_argument("action", choices=("fixture", "gallery", "benchmark", "geology-gallery", "geology-benchmark"))
     parser.add_argument("--build", default=root / "build/linux-release", type=Path)
-    parser.add_argument("--output", default=root / "docs/n7a", type=Path)
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    advanced = args.action.startswith("geology-")
+    output = (args.output or root / "docs" / ("n7b" if advanced else "n7a")).resolve()
     if args.action == "fixture":
         compare_fixture()
-    elif args.action == "gallery":
-        gallery(args.build.resolve(), args.output.resolve())
+    elif args.action.endswith("gallery"):
+        gallery(args.build.resolve(), output, advanced)
     else:
-        benchmark(args.build.resolve(), args.output.resolve())
+        benchmark(args.build.resolve(), output, advanced)

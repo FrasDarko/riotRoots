@@ -1,4 +1,5 @@
 #include "../apps/foundry/terrainCanvas.hpp"
+#include "riot/levelDocument.hpp"
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -37,18 +38,39 @@ Document workload(std::string_view scenario, const char* fixture) {
 }
 } // namespace
 int main(int argc, char** argv) {
-    if (argc != 4) {
-        std::cerr << "terrain_probe fixture scenario output.csv\n";
+    if (argc == 3 && std::string_view(argv[1]) == "--contacts") {
+        riot::terrain::Land model;
+        model.update(riot::terrain::Document::load(argv[2]), riot::terrain::Style::Branched, 37,
+                     riot::terrain::Variation::Adaptive);
+        for (const auto& [owner, d] : model.decisions()) {
+            std::cout << riot::idText(owner) << " / " << riot::idText(d.root) << " / "
+                      << (d.reason.empty() ? "grounded" : d.reason) << '\n';
+            for (const auto& b : d.bearings) {
+                std::cout << "  " << (b.junction ? "junction" : "bearing") << " on "
+                          << riot::idText(b.receiver) << " head " << b.crown.x << ' ' << b.crown.y << " foot "
+                          << b.foot.x << ' ' << b.foot.y << '\n';
+            }
+        }
+        return 0;
+    }
+    if (argc != 4 && argc != 5) {
+        std::cerr << "terrain_probe fixture scenario output.csv [baseline|adaptive]\n";
         return 2;
     }
     using namespace riot;
     using namespace riot::terrain;
+    if (argc == 5 && std::string_view(argv[4]) != "adaptive" && std::string_view(argv[4]) != "baseline") {
+        return 2;
+    }
+    const auto variation =
+        argc == 5 && std::string_view(argv[4]) == "adaptive" ? Variation::Adaptive : Variation::Baseline;
     auto doc = workload(argv[2], argv[1]);
     std::ofstream out(argv[3]);
     out.exceptions(std::ios::badbit | std::ios::failbit);
     out << "sample,operation,routes,points,sections,supports,strips,mesh_capacity_bytes,visible_vertices,"
            "validation_ms,plan_ms,support_ms,construction_ms,mesh_ms,total_ms,projection_ms,built,reused,"
-           "support_built,support_reused\n";
+           "support_built,support_reused,junction_ms,solid_vertices,solid_triangles,additional_bearings,"
+           "reused_bearing_plans\n";
     size_t points = 0;
     for (const auto& route : doc.routes) {
         points += route.points.size();
@@ -73,7 +95,7 @@ int main(int argc, char** argv) {
         camera.center = original;
         camera.zoom = .7;
         const auto begin = Clock::now();
-        const auto stats = cold ? land.update(doc, Style::Mixed, 37)
+        const auto stats = cold ? land.update(doc, Style::Mixed, 37, variation)
                                 : land.editHeight(route.id, index, route.points[index].y);
         const auto generated = Clock::now();
         vertices.clear();
@@ -87,14 +109,37 @@ int main(int argc, char** argv) {
         };
         project(land.supports());
         project(land.sections());
+        project(land.branches());
         const auto prepared = Clock::now();
+        // Count material triangles after timing projection. Through-space diagnostic quads and
+        // collapsed end triangles contribute neither solid area nor production geometry here.
+        size_t triangles = 0, verticesInStrips = 0;
+        auto inventory = [&](const auto& parts) {
+            for (const auto& [id, mesh] : parts) {
+                for (const auto& s : mesh->strips) {
+                    if (s.layer == Layer::Through) {
+                        continue;
+                    }
+                    auto area = [](auto a, auto b, auto c) {
+                        return (b.x - a.x) * (c.y - a.y) != (b.y - a.y) * (c.x - a.x);
+                    };
+                    triangles += area(s.a, s.b, s.c) + area(s.a, s.c, s.d);
+                    verticesInStrips += 4;
+                }
+            }
+        };
+        inventory(land.supports());
+        inventory(land.sections());
+        inventory(land.branches());
         const auto ms = [](auto span) { return std::chrono::duration<double, std::milli>(span).count(); };
         out << i << ',' << (cold ? "cold" : "edit") << ',' << doc.routes.size() << ',' << points << ','
             << land.sections().size() << ',' << land.supports().size() << ',' << strips << ',' << bytes << ','
             << vertices.size() << ',' << stats.validationMs << ',' << stats.planningMs << ','
             << stats.supportMs << ',' << stats.constructionMs << ',' << stats.meshMs << ','
             << ms(generated - begin) << ',' << ms(prepared - generated) << ',' << stats.built << ','
-            << stats.reused << ',' << stats.supportBuilt << ',' << stats.supportReused << '\n';
+            << stats.reused << ',' << stats.supportBuilt << ',' << stats.supportReused << ','
+            << stats.junctionMs << ',' << verticesInStrips << ',' << triangles << ','
+            << land.branches().size() << ',' << stats.bearingPlansReused << '\n';
         route.points[index] = original;
     }
 }

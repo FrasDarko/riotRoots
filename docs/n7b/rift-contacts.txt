@@ -1,0 +1,11 @@
+authored crossing / western bluff / grounded
+  bearing on western bluff head -9.16095 -2.86516 foot -9.72 5.83971
+  bearing on eastern cliff head 10.8581 -2.37794 foot 12.0619 5.97688
+eastern cliff / eastern cliff / grounded
+high rim / eastern cliff / grounded
+  bearing on eastern cliff head 26.6752 -6.24604 foot 25.4287 -1.06764
+  bearing on eastern cliff head 31.9852 -6.778 foot 30.7387 -1.37107
+unseated intent /  / No lower grounded receiver is within the lateral reach.
+west shelf / western bluff / grounded
+  bearing on western bluff head -25.2539 -5.678 foot -24.5776 0.129519
+western bluff / western bluff / grounded

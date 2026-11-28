@@ -29,7 +29,7 @@ Generation takes a 32-bit seed, an interpretation and metric geometry. Through o
 
 | Phase | Remaining work |
 | --- | --- |
-| N7B | Review these silhouettes, develop lateral and shared supports, refine root and crown joins, and test difficult ownership, folded profiles and tall multi-level arrangements. |
+| N7B | Evaluate the delivered A–D studies, deep abutments, connected undercuts, internal arch and shared trunk contacts. [Native gallery](n7b/GALLERY.md) · [Measurements and limits](N7B-VERIFICATION.md) |
 | N7C | Develop walking-surface depth, the edge in front of the feet and independent rear and foreground layers. |
 | N7D | Develop painterly rock and soil registration, continuity and lighting response. |
 | N7E | Integrate natural authoring, local choices and persistence throughout Foundry. |

@@ -1,0 +1,11 @@
+deep bed / deep bed / grounded
+main shoulder / deep bed / grounded
+  bearing on deep bed head 0.378515 -5.66726 foot -0.650663 7.26003
+offset spur / deep bed / grounded
+  bearing on deep bed head 12.679 -6.56477 foot 10.78 8.0835
+upper fork / deep bed / grounded
+  bearing on main shoulder head 4.61848 -11.8682 foot 2.85 -5.986
+upper shelf / deep bed / grounded
+  junction on upper fork head 0.176122 -15.9428 foot 2.41067 -7.82432
+west cantilever / deep bed / grounded
+  junction on main shoulder head -4.27628 -9.62054 foot -0.242245 0.172534

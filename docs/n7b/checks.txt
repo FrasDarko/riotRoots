@@ -1,0 +1,25 @@
+Phase N7B verification on Linux x86-64
+Native starting revision: 56ad158
+Candidate-selection revision: c31a7b3
+GCC 11.4.0, C++20, CMake/Ninja. Both ordinary builds use -Werror; Release adds -O3 -DNDEBUG.
+
+Linux Debug CTest: 19/19 passed, 229.49 s.
+Linux Release CTest: 19/19 passed, 236.14 s.
+Final ASan, LeakSanitizer and UBSan terrain CTest: 2/2 passed, 14.07 s.
+First-party clang-format dry run: passed.
+Configured clang-tidy naming and braces on changed translation units: passed.
+Python verification tools compiled; Git whitespace check passed.
+15/15 immutable natural-terrain reference package SHA-256 entries matched.
+37 vertices and 10 IDs matched the source walking-lines fixture.
+27 approved industrial fingerprints and 60 locked architecture cases passed in both Linux suites.
+Native N6.1 industrial editing, spatial reference and existing N7A terrain tests passed.
+64 adaptive seeds x 5 styles x 10 original routes: 3,200 grounded instances.
+Fixed-seed topology tests verified positive material contacts, independent roots, clearance, multi-level junctions, exact collision lines, incremental reconstruction, local plan reuse and reservation invalidation.
+Rift/seed 37: two independent roots under the authored crossing; the remote authored route remains unresolved.
+Offset shelves/seed 37: two distinct verified trunk junctions.
+22 native geometry captures reproduced before and after candidate-selection caching, identical PNG bytes.
+N7A control: the entire geometry viewport above the 30-pixel caption matched archived Natural Bridges pixels.
+2 further live window screenshots show the actual study selector and grounded-contact inspector.
+Final raw benchmark: 16 processes, 101 cold and 101 edit samples per process; 3,232 rows.
+Stored geometry counts, buffer capacities and projected counts agreed with the pre-optimization runs for all 3,232 rows.
+No Windows or Wine run. Artistic review is pending.
