@@ -1,7 +1,7 @@
 # Native project status
 
-G6–G7 automatic geology is available in the native Foundry workspace. Open **File → Examples → Natural geological landscape** or run `./build/linux-release/foundry --open docs/g6-g7/layouts/06-horizontal-landscape.json` from Native. Edit the gameplay walks and reservations. Select a walk and enable **Why?** to inspect its support.
+G8 is ready for visual evaluation. In Foundry, open **File → Examples → Mixed quarry crossing**. Choose a generator beside the Surface tool for new walks, or assign selected walks together in the inspector. The mixed example includes an industrial deck seated on the natural rock bank. To open it directly from Native, run `./build/linux-release/foundry --open docs/g8/layouts/05-quarry-crossing.json`.
 
-The [comparison gallery](docs/g6-g7/comparison.jpg) covers six G3–G5 layouts and three new levels. All 28 walks have grounded support. Linux Debug and Release each passed 22/22 tests. [Verification, raw measurements and reproduction](docs/G6-G7-VERIFICATION.md)
+The [comparison gallery](docs/g8/comparison.jpg) contains six native captures with 1.75 m figures and N01–N04 references. Review the broad bank's plate scale, fracture rhythm and soil lip. Linux Debug and Release passed all 23 tests. The 20 industrial reference images matched. Mixed navigation at 1080p measured 13.80 ms median and 16.43 ms p95 on Intel HD 5500. [Verification and raw measurements](docs/G8-VERIFICATION.md)
 
-The next decision is the user's visual evaluation, particularly the small eastern opening in the horizontal landscape and the balance of solid rock under the cantilever. G8 and material development await that decision.
+The next decision is the user's visual evaluation of G8.

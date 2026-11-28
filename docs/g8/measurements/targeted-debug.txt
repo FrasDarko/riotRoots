@@ -1,0 +1,10 @@
+Internal ctest changing into directory: /home/darko/projects/riotRoots/Native/build/linux-debug
+Test project /home/darko/projects/riotRoots/Native/build/linux-debug
+    Start 3: painter.metric-registration-and-reconstruction
+1/2 Test #3: painter.metric-registration-and-reconstruction ...   Passed    0.20 sec
+    Start 8: foundry.mixed-environments
+2/2 Test #8: foundry.mixed-environments .......................   Passed    0.46 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =   0.70 sec

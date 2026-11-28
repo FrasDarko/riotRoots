@@ -1,0 +1,20 @@
+operation,metric,samples,median,p95,p99,max
+navigation,frame_ms,291,13.7958,16.4297,17.9892,19.2226
+navigation,draw_ms,291,0.688271,1.37128,2.36741,11.3919
+navigation,present_ms,291,12.9385,15.9039,17.3969,19.0171
+navigation,visible,291,7.0,7.0,7.0,7.0
+navigation,draws,291,36.0,36.0,36.0,36.0
+navigation,vertices,291,16098.0,16194.0,16194.0,16194.0
+navigation,builds,291,0.0,0.0,0.0,0.0
+navigation,uploads,291,0.0,0.0,0.0,0.0
+local edit,edit_ms,3,7.13403,8.50498,8.50498,8.50498
+local edit,generated,3,1.0,1.0,1.0,1.0
+local edit,builds,3,1.0,1.0,1.0,1.0
+local edit,frame_ms,3,16.8482,17.3109,17.3109,17.3109
+synchronized,wait_ms,5,20.9474,21.2639,21.2639,21.2639
+synchronized,encode_ms,5,0.822639,1.48187,1.48187,1.48187
+synchronized,submit_ms,5,0.371318,0.64234,0.64234,0.64234
+all frames,mesh_bytes,300,647760.0,647760.0,647760.0,647760.0
+all frames,map_bytes,300,50144912.0,50144912.0,50144912.0,50144912.0
+all frames,target_bytes,300,16588800.0,16588800.0,16588800.0,16588800.0
+all frames,peak_rss_kib,300,105028.0,105028.0,105028.0,105028.0

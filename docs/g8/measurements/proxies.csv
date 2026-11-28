@@ -1,0 +1,7 @@
+capture,contact_owner,contact_x_m,contact_y_m,view_width_m,expected_height_px,observed_height_px,matching_pixels
+01-slender-platforms,west-cap,-10.0,-5.19379,20,105.0,105,1568
+02-broad-bridge,valley-floor,0.0,4.33182,34,61.765,62,580
+03-bank,river-bank,0.0,-1.075,23,91.304,91,1126
+04-quarry-deck,service-deck,-1.0,-2.5,23,91.304,91,1132
+05-quarry-crossing,transfer-deck,1,-1.9,46,45.652,45,252
+06-horizontal-landscape,long-stratum,0,-4.75,66,31.818,32,124

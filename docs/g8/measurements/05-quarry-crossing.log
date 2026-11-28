@@ -1,0 +1,157 @@
+GPU: vulkan | Intel(R) HD Graphics 5500 (BDW GT2) | Intel open-source Mesa driver | Mesa 23.2.1-1ubuntu3.1~22.04.4 | shader format mask 0x2
+capture visible=7 builds=7 reused=0 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.2376 uv_ms=1.8213 decode_ms=0.0000 upload_ms=3.2110 frame_ms=2.5741 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=12.89
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=2.6995 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=6.79
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2609 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=3.11
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.4604 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=2.98
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.3109 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=4.48
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.1884 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=4.06
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2515 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=6.92
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.4040 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=4.99
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2874 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=3.36
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2350 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=6.51
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.4841 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=3.02
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.5802 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=1.59
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.7487 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=8.85
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2086 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=2.57
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2308 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=4.85
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2610 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=2.85
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.4420 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=5.06
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.3694 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=0.89
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2470 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=0.95
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2045 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=0.64
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.4152 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=4.00
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2301 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=2.11
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2218 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=0.69
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2152 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=0.58
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2853 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=1.23
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2335 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=0.73
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2639 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=1.03
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=3.1150 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=4.45
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.4691 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=4.89
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.4464 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=3.67
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2583 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=1.18
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2044 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=0.71
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.5209 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=5.09
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2482 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=0.78
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.4888 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=1.11
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2692 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=3.73
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.6101 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=1.30
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=1.0135 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=3.04
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2279 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=3.95
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.6719 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=2.52
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2282 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=1.86
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2205 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=0.61
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.3523 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=1.03
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2077 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=0.66
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2158 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=0.63
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=8.9055 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=10.23
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2787 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=2.03
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2383 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=0.89
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.5800 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=3.61
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2062 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=1.73
+capture visible=7 builds=0 reused=7 draws=11 vertices=8214 mesh_bytes=643920 texture_bytes=0 mask_ms=0.0000 uv_ms=0.0000 decode_ms=0.0000 upload_ms=0.0000 frame_ms=0.2510 pending=1
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=1.98
+capture visible=7 builds=0 reused=7 draws=36 vertices=16098 mesh_bytes=643920 texture_bytes=50144912 mask_ms=0.0000 uv_ms=0.0000 decode_ms=638.8378 upload_ms=72.8507 frame_ms=0.6767 pending=0
+workspace scene_repaint=0 scene_ms=0.0000 ui_ms=0.0000 revision=1 prompt=0 tool=0 material_draws=0
+video=x11 window=1200x720 pixels=1200x720 density=1.00 displayScale=1.00 focus=1 center=(1.0000,0.0000) zoom=0.3623 frame_ms=191.17

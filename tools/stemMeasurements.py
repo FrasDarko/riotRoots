@@ -1,4 +1,4 @@
-"""Summarize the native stem benchmark or compare industrial captures to the locked N7 pixels."""
+"""Summarize native geometry and mixed-frame benchmarks or verify locked industrial pixels."""
 import argparse
 import csv
 import gzip
@@ -11,7 +11,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 output = root / "docs/g1-g2/measurements"
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=("summarize", "industrial", "composition", "planning"))
+parser.add_argument("mode", choices=("summarize", "industrial", "composition", "planning", "mixed"))
 parser.add_argument("source", type=Path)
 parser.add_argument("--output", type=Path, help="Directory for verification results.")
 args = parser.parse_args()
@@ -19,6 +19,8 @@ if args.output:
     output = args.output
 elif args.mode == "composition":
     output = root / "docs/g3-g5/measurements"
+elif args.mode == "mixed":
+    output = root / "docs/g8/measurements"
 elif args.mode == "planning":
     output = root / "docs/g6-g7/measurements"
 output.mkdir(parents=True, exist_ok=True)
@@ -41,6 +43,26 @@ if args.mode in ("composition","planning"):
         writer.writerow(("study", "action", "samples", "median_us", "p95_us", "p99_us", "max_us"))
         for (study, action), rows in sorted(groups.items()):
             writer.writerow((study, action, len(rows), *distribution(r["generation_us"] for r in rows)))
+elif args.mode == "mixed":
+    with args.source.open() as stream:
+        frames = list(csv.DictReader(stream))
+    warm = [r for r in frames if int(r["frame"]) > 0]
+    editing = [r for r in warm if int(r["generated"])]
+    waiting = [r for r in warm if int(r["frame"]) % 60 == 30]
+    moving = [r for r in warm if r not in editing and r not in waiting]
+    if not editing or not waiting or any(int(r["generated"]) != 1 for r in editing):
+        raise ValueError("Expected committed local edits and explicitly synchronized frames")
+    with (output / "pacing-summary.csv").open("w") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(("operation", "metric", "samples", "median", "p95", "p99", "max"))
+        for operation, samples, fields in (
+            ("navigation", moving, ("frame_ms","draw_ms","present_ms","visible","draws","vertices","builds","uploads")),
+            ("local edit", editing, ("edit_ms","generated","builds","frame_ms")),
+            ("synchronized", waiting, ("wait_ms","encode_ms","submit_ms")),
+            ("all frames", frames, ("mesh_bytes","map_bytes","target_bytes","peak_rss_kib")),
+        ):
+            for field in fields:
+                writer.writerow((operation, field, len(samples), *distribution(row[field] for row in samples)))
 elif args.mode == "industrial":
     from PIL import Image
 
