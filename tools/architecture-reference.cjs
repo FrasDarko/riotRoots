@@ -36,3 +36,30 @@ for(const purpose of ['passage','service','storage']) {
 }
 const deep=JSON.parse(JSON.stringify(cases[3].doc));deep.environment.areas.push({...deep.environment.areas[0],id:'Rear shop',purpose:'workshop',depthLayer:'background'});save('rear',deep);
 const sky=JSON.parse(JSON.stringify(cases[3].doc));sky.environment.areas.push({id:'Sky',purpose:'exterior',openness:'open',bounds:{left:-3,right:3,top:-3,bottom:5}});save('sky',sky);
+// A supported gallery reaches two separate envelopes in the earlier interactive regression.
+const bridgeDoc=JSON.parse(JSON.stringify(cases[3].doc));
+bridgeDoc.paths=[['West landing',-21,-12],['East landing',11,21],['Connecting deck',-17,17]]
+    .map(([id,l,r])=>({id,name:id,points:[{x:l,y:0},{x:r,y:0}]}));
+bridgeDoc.environment.areas=[['West hall','hall',-23,-10,-10],['East shop','workshop',10,23,-13]]
+    .map(([id,purpose,left,right,top])=>({id,purpose,bounds:{left,right,top,bottom:5},openness:'auto',snap:false}));
+// Place real surveyed mounts within reach of both envelope edges. A deck without two shared
+// roots is a negative case, even if the endpoints visually reach the neighboring halls.
+bridgeDoc.foundationBeds=[];
+bridgeDoc.supportAnchors=[-15,0,15].map(x=>({id:'Bearing '+x,x,y:5,kind:'mount'}));
+let joined;
+for(const width of [13,11,10,9,8,7]){
+    bridgeDoc.paths[2].points=[{x:-width-2,y:0},{x:width+2,y:0}];
+    bridgeDoc.paths[0].points=[{x:-width-6,y:0},{x:-width+1,y:0}];
+    bridgeDoc.paths[1].points=[{x:width-1,y:0},{x:width+6,y:0}];
+    bridgeDoc.supportAnchors[0].x=-width;bridgeDoc.supportAnchors[2].x=width;
+    bridgeDoc.environment.areas[0].bounds.left=-width-6;bridgeDoc.environment.areas[0].bounds.right=-width+2;
+    bridgeDoc.environment.areas[1].bounds.left=width-2;bridgeDoc.environment.areas[1].bounds.right=width+6;
+    joined=api.generateLevel(api.validate(JSON.parse(JSON.stringify(bridgeDoc)))).organic.joins;
+    if(joined.length)break;
+}
+if(!joined.length)throw Error('No shared-root passage in the positive connection fixture');
+save('connection',bridgeDoc);
+const connection=JSON.parse(fs.readFileSync(path.join(out,'connection.json')));
+connection.joins=joined.flatMap(join=>join.ends.map(e=>({
+    connection:join.id,building:e.building,root:e.root,route:join.route,receiver:e.lap?.receiver??'',x:e.x,y:e.y})));
+fs.writeFileSync(path.join(out,'connection.json'),JSON.stringify(connection));

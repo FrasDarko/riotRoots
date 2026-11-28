@@ -20,6 +20,9 @@ public:
         organic::Input input; ///< Complete geometry dependency signature for this island.
         std::map<organic::Id, organic::Id> required; ///< Explicit per-surface support requirements.
         std::shared_ptr<const organic::Structure> world;
+        /// Verified overlaps on this island's built routes. Identity changes with the world or its overlap
+        /// samples. The renderer uses them for surface fittings inside the original casting stencil.
+        std::shared_ptr<const std::vector<architecture::Entrance>> landingFinishes{};
     };
     /// @brief Derive connected components and regenerate exactly those with changed dependencies.
     /// @param document Valid metric v3 authored data, borrowed for this call.

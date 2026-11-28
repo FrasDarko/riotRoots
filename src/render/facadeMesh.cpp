@@ -109,11 +109,59 @@ struct FacadePaint {
         if (ring.empty()) {
             return;
         }
-        auto a = ring.back();
-        for (auto b : ring) {
-            strip(Material::Steel, a, b, width, depth);
-            strip(Material::Brass, a, b, width * .38, depth);
-            a = b;
+        // Continuous mitered lands carry longitudinal UV and the machined cross-slope around the
+        // crown. Independent axis-aligned strips leave gaps at corners and lose the brass profile.
+        Ring tangents, normals;
+        std::vector<double> lengths;
+        for (size_t i = 0; i < ring.size(); ++i) {
+            const auto a = ring[i], b = ring[(i + 1) % ring.size()];
+            const auto length = std::hypot(b.x - a.x, b.y - a.y);
+            if (length < 1e-9) {
+                return;
+            }
+            lengths.push_back(length);
+            tangents.push_back({(b.x - a.x) / length, (b.y - a.y) / length});
+        }
+        for (size_t i = 0; i < ring.size(); ++i) {
+            const auto t = tangents[i], p = tangents[(i + ring.size() - 1) % ring.size()];
+            const auto denominator = std::max(.42, 1 + t.x * p.x + t.y * p.y);
+            normals.push_back({(t.y + p.y) / denominator, -(t.x + p.x) / denominator});
+        }
+        struct Land {
+            double low, high;
+            Material material;
+            double slope;
+        };
+        constexpr Land lands[] = {{-.16, 0, Material::Steel, -.45},
+                                  {0, .24, Material::Brass, -.75},
+                                  {.24, .62, Material::Brass, .15},
+                                  {.62, .82, Material::Brass, .8},
+                                  {.82, 1, Material::Steel, .35}};
+        for (auto land : lands) {
+            double arc = 0;
+            for (size_t i = 0; i < ring.size(); ++i) {
+                const auto j = (i + 1) % ring.size();
+                const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
+                auto offset = [&](size_t k, double h) {
+                    return WorldPoint{ring[k].x + normals[k].x * width * h,
+                                      ring[k].y + normals[k].y * width * h};
+                };
+                polygon(
+                    land.material,
+                    {offset(i, land.low), offset(j, land.low), offset(j, land.high), offset(i, land.high)},
+                    depth);
+                constexpr WorldPoint uv[] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
+                for (size_t k = 0; k < 6; ++k) {
+                    auto& vertex = mesh.vertices[first + k];
+                    vertex.u = float(arc + uv[k].x * lengths[i]);
+                    vertex.v = float((land.low + uv[k].y * (land.high - land.low)) *
+                                     catalog[size_t(land.material)].sizeM.y);
+                    vertex.tx = float(tangents[i].x);
+                    vertex.ty = float(tangents[i].y);
+                    vertex.slope = float(land.slope);
+                }
+                arc += lengths[i];
+            }
         }
     }
     void field(const architecture::Panel& p) {
@@ -174,7 +222,7 @@ struct FacadePaint {
             polygon(Material::Wall, halfPlane(quad, sill, false), depth);
             polygon(Material::Plinth, halfPlane(quad, sill, true), depth);
         });
-        perimeter(p.rim, depth, .20);
+        perimeter(p.rim, depth, .29);
         if (p.rim.size() > 4) {
             for (auto spring : {p.rim.front(), p.rim[p.rim.size() - 3]}) {
                 // The registered spring is a mounted sprite. Map its complete UV rectangle onto the jamb.
@@ -200,9 +248,42 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog) {
     mesh.bounds = b.bounds;
     // This assembly has explicit perforated triangles. One bounding stencil permits its batches to
     // share the production casting pass. Its silhouette is drawn from the actual material triangles.
-    paint.polygon(Material::Steel, rectangle(b.bounds.left, b.bounds.right, b.bounds.top, b.bounds.bottom),
-                  0);
-    mesh.maskCount = 6;
+    std::vector<organic::Bounds> cuts;
+    std::vector<double> xs{b.bounds.left, b.bounds.right};
+    for (const auto& contact : b.entrances) {
+        const auto q = architecture::projectBehind(contact.point, b.eye, b.wallDepth);
+        const double k = 27 / (27 + b.wallDepth), left = q.x - (contact.right ? 1.45 : .4) * k;
+        cuts.push_back({left, left + 1.85 * k, q.y - 2.05 * k, q.y + .13 * k});
+        xs.push_back(std::clamp(left, b.bounds.left, b.bounds.right));
+        xs.push_back(std::clamp(left + 1.85 * k, b.bounds.left, b.bounds.right));
+    }
+    std::sort(xs.begin(), xs.end());
+    for (size_t i = 1; i < xs.size(); ++i) {
+        if (xs[i] == xs[i - 1]) {
+            continue;
+        }
+        const double mid = (xs[i] + xs[i - 1]) / 2;
+        std::vector<std::pair<double, double>> removed;
+        for (auto cut : cuts) {
+            if (mid >= cut.left && mid <= cut.right) {
+                removed.emplace_back(cut.top, cut.bottom);
+            }
+        }
+        std::sort(removed.begin(), removed.end());
+        double top = b.bounds.top;
+        for (auto [low, high] : removed) {
+            low = std::clamp(low, b.bounds.top, b.bounds.bottom);
+            high = std::clamp(high, b.bounds.top, b.bounds.bottom);
+            if (low > top) {
+                paint.polygon(Material::Steel, rectangle(xs[i - 1], xs[i], top, low), 0);
+            }
+            top = std::max(top, high);
+        }
+        if (top < b.bounds.bottom) {
+            paint.polygon(Material::Steel, rectangle(xs[i - 1], xs[i], top, b.bounds.bottom), 0);
+        }
+    }
+    mesh.maskCount = static_cast<std::uint32_t>(mesh.vertices.size());
     mesh.batches.clear();
     for (size_t i = 1; i < b.roof.size(); ++i) {
         auto a = b.roof[i - 1], z = b.roof[i];

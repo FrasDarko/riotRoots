@@ -301,6 +301,19 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
     if (why) {
         section("PLANNING DECISIONS");
         for (const auto& [siteKey, assembly] : session.islands().architectureSites()) {
+            for (const auto& space : assembly.plan->spaces) {
+                if (space.owner != region.id) {
+                    continue;
+                }
+                value("Effective function", space.profile);
+                value("Effective plane", space.layer);
+                if (!space.parent.empty()) {
+                    value("Enclosing space", riot::idText(space.parent));
+                }
+                for (const auto& route : space.routes) {
+                    value("Occupied route", riot::idText(route));
+                }
+            }
             for (const auto& d : assembly.plan->decisions) {
                 if (d.owner != region.id ||
                     (!fieldSelection.empty() && !d.field.empty() && d.field != fieldSelection)) {
@@ -321,6 +334,13 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
             for (const auto& building : assembly.plan->buildings) {
                 if (building.owner == region.id) {
                     value("Roof", riot::idText(building.id));
+                    for (const auto& contact : building.entrances) {
+                        value("Connecting route", riot::idText(contact.route));
+                        value("Shared physical root", riot::idText(contact.root));
+                        if (!contact.receiver.empty()) {
+                            value("Receiving landing", riot::idText(contact.receiver));
+                        }
+                    }
                     for (const auto& root : building.roots) {
                         value("Bearing", riot::idText(root.id));
                     }
@@ -332,6 +352,10 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
                     section("SELECTED FIELD");
                     value("Field", riot::idText(p.id));
                     value("Function", p.role);
+                    value("Opening clearance", p.daylightEligible ? "At least 2.1 m wide and 3.2 m high"
+                                                                  : "Below opening minimum");
+                    value("Route crossing",
+                          p.crossing ? "Entrance threshold found" : "No crossing at the field edges");
                     value("Attached to", riot::idText(p.mount));
                     value("Faces", riot::idText(p.target));
                     for (const auto& root : p.roots) {
@@ -344,6 +368,11 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
             auto saved = session.document().fieldCorrections.find(fieldSelection);
             std::string original = saved == session.document().fieldCorrections.end() ? "" : saved->second,
                         role = original;
+            const bool editable = session.document().canCorrectField(fieldSelection);
+            if (!editable) {
+                ImGui::TextWrapped("The source uses a different correction format for this field.");
+            }
+            ImGui::BeginDisabled(!editable);
             choices("Field", role,
                     "Override the selected field while respecting span and support requirements.",
                     {{"", "Auto", "Restore scored automatic selection."},
@@ -351,6 +380,7 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
                      {"solid", "Solid", "Request a supported wall."},
                      {"portal", "Portal", "Request a clear access opening."},
                      {"niche", "Niche", "Request a recessed closed seat."}});
+            ImGui::EndDisabled();
             if (role != original) {
                 correction.emplace(fieldSelection, role);
             }
@@ -388,6 +418,7 @@ void LevelEditor::inspect(riot::Camera& camera) {
     ImGui::PopFont();
     ImGui::Spacing();
     bool remove = false;
+    std::optional<riot::organic::Id> clearCorrection;
     const auto& doc = session.document();
     const auto idMatches = [&](const auto& item) { return item.id == selected; };
     const auto surface = std::find_if(doc.authored.paths.begin(), doc.authored.paths.end(), idMatches);
@@ -459,6 +490,11 @@ void LevelEditor::inspect(riot::Camera& camera) {
                                     value("Assembly", riot::idText(key));
                                 }
                             }
+                            for (const auto& d : session.islands().openRoutes()) {
+                                if (d.owner == selected) {
+                                    ImGui::TextWrapped("%s", riot::architecture::explanation(d.reason));
+                                }
+                            }
                             if (!found) {
                                 ImGui::TextWrapped("No planner decision is available for this surface.");
                             }
@@ -508,6 +544,34 @@ void LevelEditor::inspect(riot::Camera& camera) {
                 if (button("Change",
                            "Set the global unsigned 32-bit seed and regenerate affected geometry. S")) {
                     action(SDLK_S, camera);
+                }
+                if (!doc.fieldCorrections.empty()) {
+                    bool show = ImGui::CollapsingHeader("Saved field corrections");
+                    tip("Inspect persistent local field choices, including corrections whose original field "
+                        "is absent.");
+                    if (show) {
+                        for (const auto& [id, role] : doc.fieldCorrections) {
+                            ImGui::PushID(riot::idText(id).c_str());
+                            value("Field", riot::idText(id));
+                            value("Requested", role);
+                            bool applied = false;
+                            for (const auto& [key, site] : session.islands().architectureSites()) {
+                                for (const auto& h : site.plan->buildings) {
+                                    for (const auto& p : h.panels) {
+                                        applied |= p.id == id && p.role == role;
+                                    }
+                                }
+                            }
+                            if (!applied) {
+                                ImGui::TextWrapped("No eligible field matches this saved correction.");
+                            }
+                            if (button("Restore automatic",
+                                       "Remove this saved local choice. Undo restores it.")) {
+                                clearCorrection = id;
+                            }
+                            ImGui::PopID();
+                        }
+                    }
                 }
                 if (!doc.retainedFields().empty()) {
                     bool open = ImGui::CollapsingHeader("Preserved fields");
@@ -572,6 +636,11 @@ void LevelEditor::inspect(riot::Camera& camera) {
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
+    }
+    if (clearCorrection) {
+        editStart = SDL_GetTicksNS();
+        session.correctField(*clearCorrection, "");
+        editName = "field-correction";
     }
     if (remove) {
         action(SDLK_DELETE, camera);

@@ -102,7 +102,7 @@ void addBedMounts(const FoundationBed& bed, std::span<const std::pair<double, do
 std::vector<Mount> physicalMounts(const LevelDocument& doc, bool includeRegions = false) {
     auto mounts = doc.authored.anchors;
     mounts.insert(mounts.end(), doc.moduleMounts().begin(), doc.moduleMounts().end());
-    if (doc.beds.empty()) {
+    if (doc.beds.empty() && doc.surveyedSolids().empty()) {
         return mounts;
     }
 
@@ -119,30 +119,92 @@ std::vector<Mount> physicalMounts(const LevelDocument& doc, bool includeRegions 
         used.insert(reservation.id);
     }
     // The reference survey sorts confirmed beds by UTF-16 owner before assigning candidate order.
-    std::vector<const FoundationBed*> beds;
-    for (const auto& bed : doc.beds) {
-        beds.push_back(&bed);
+    auto beds = doc.beds;
+    std::set<Id> surveyed;
+    auto append = [&](const SurveyedSolid& solid) {
+        const auto b = solid.bounds;
+        beds.push_back({solid.id, b.left, b.right, b.top, b.bottom - b.top});
+        surveyed.insert(solid.id);
+    };
+    for (const auto& solid : doc.surveyedSolids()) {
+        if (solid.geological) {
+            append(solid);
+        }
     }
-    std::sort(beds.begin(), beds.end(), [](auto a, auto b) { return a->id < b->id; });
+    // A surveyed slab or barrier requires support beneath its centre, possibly on two already rooted
+    // faces. Resolve stacked slabs to closure, independent of their declaration order.
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (const auto& solid : doc.surveyedSolids()) {
+            if (surveyed.contains(solid.id)) {
+                continue;
+            }
+            const auto b = solid.bounds;
+            const double center = (b.left + b.right) / 2;
+            bool left = false, right = false;
+            for (const auto& face : beds) {
+                if (std::abs(b.bottom - face.top) >= .025 || b.right <= face.left || b.left >= face.right) {
+                    continue;
+                }
+                left |= face.left <= center;
+                right |= face.right >= center;
+            }
+            if (left && right) {
+                append(solid);
+                changed = true;
+            }
+        }
+    }
+    std::sort(beds.begin(), beds.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
     std::vector<std::pair<double, double>> spans;
     for (const auto& path : doc.authored.paths) {
-        if (path.points.back().x - path.points.front().x <= 100)
+        if (path.points.back().x - path.points.front().x <= 100) {
             spans.emplace_back(path.points.front().x - 5, path.points.back().x + 5);
+        }
     }
-    if (includeRegions)
-        for (const auto& region : doc.regions)
+    if (includeRegions) {
+        for (const auto& region : doc.regions) {
             spans.emplace_back(region.bounds.left - .5, region.bounds.right + .5);
-    for (const auto* bed : beds) {
-        addBedMounts(*bed, spans, used, mounts);
+        }
+    }
+    for (const auto& bed : beds) {
+        addBedMounts(bed, spans, used, mounts);
     }
     return mounts;
+}
+// Encode explicit rerolls in stable UTF-16 owner order, across all paths influencing this component.
+std::uint32_t assemblySeed(const LevelDocument& doc, const std::vector<Id>& paths) {
+    std::map<Id, std::uint32_t> overrides;
+    for (const auto& id : paths) {
+        const auto& settings = settingsFor(doc, id);
+        auto seed = settings.variant;
+        if (!seed && settings.seed &&
+            *settings.seed != localSeed(doc.authored.seed, {id, u"terrain"}) % 1000000) {
+            seed = settings.seed;
+        }
+        if (seed) {
+            overrides.emplace(id, *seed);
+        }
+    }
+    if (overrides.empty()) {
+        return doc.authored.seed;
+    }
+    Id key = u"[";
+    for (const auto& [id, seed] : overrides) {
+        if (key.size() > 1) {
+            key += u',';
+        }
+        key += compositeId({id, std::int64_t(seed)});
+    }
+    key += u']';
+    return localSeed(doc.authored.seed, {key});
 }
 ConstructionIslands::Assembly dependencies(const LevelDocument& doc, Group& group,
                                            std::span<const Mount> mounts) {
     ConstructionIslands::Assembly entry;
     auto& input = entry.input;
-    input.seed = doc.authored.seed;
-    std::map<Id, std::uint32_t> overrides;
+    std::vector<Id> seedOwners;
     std::sort(group.members.begin(), group.members.end());
     for (auto index : group.members) {
         const auto& path = doc.authored.paths[index];
@@ -151,26 +213,9 @@ ConstructionIslands::Assembly dependencies(const LevelDocument& doc, Group& grou
         if (!settings.requiredAnchor.empty()) {
             entry.required[path.id] = settings.requiredAnchor;
         }
-        auto seed = settings.variant;
-        if (!seed && settings.seed &&
-            *settings.seed != localSeed(input.seed, {path.id, u"terrain"}) % 1000000) {
-            seed = settings.seed;
-        }
-        if (seed) {
-            overrides[path.id] = *seed;
-        }
+        seedOwners.push_back(path.id);
     }
-    if (!overrides.empty()) {
-        Id key = u"[";
-        for (const auto& [id, seed] : overrides) {
-            if (key.size() > 1) {
-                key += u',';
-            }
-            key += compositeId({id, std::int64_t(seed)});
-        }
-        key += u']';
-        input.seed = localSeed(input.seed, {key});
-    }
+    input.seed = assemblySeed(doc, seedOwners);
     auto accept = [&](const Mount& mount) {
         if (mount.position.x < group.left || mount.position.x > group.right) {
             return;
@@ -253,36 +298,67 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
 auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIslands::Assembly>& structures,
                    const std::map<Id, architecture::Assembly>& previous, architecture::Timings& timings) {
     std::map<Id, architecture::Assembly> result;
-    if (!doc.hasArchitecture() || doc.regions.empty())
+    if (!doc.hasArchitecture() || doc.regions.empty()) {
         return result;
+    }
     const auto mounts = physicalMounts(doc, true);
-    std::vector<architecture::Region> sorted = doc.regions;
-    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
-        return std::tie(a.bounds.left, a.id) < std::tie(b.bounds.left, b.id);
-    });
-    for (size_t first = 0; first < sorted.size();) {
+    // A long supported passage can couple two disjoint envelopes. Sweep both room and front
+    // route intervals, while keeping primary generation keyed exclusively by its structural inputs.
+    struct Interval {
+        double left, right;
+        const architecture::Region* region;
+    };
+    std::vector<Interval> intervals;
+    for (const auto& r : doc.regions) {
+        // A roof only consumes bearings inside its footprint. Carry the fitting tolerance, not the
+        // primary generator's 8 m search radius that merged independent buildings in the measured yard.
+        const double margin = r.snap ? .5 : .025;
+        intervals.push_back({r.bounds.left - margin, r.bounds.right + margin, &r});
+    }
+    for (const auto& path : doc.authored.paths) {
+        if (!settingsFor(doc, path.id).rear) {
+            intervals.push_back({path.points.front().x, path.points.back().x, nullptr});
+        }
+    }
+    std::stable_sort(intervals.begin(), intervals.end(),
+                     [](const auto& a, const auto& b) { return a.left < b.left; });
+    for (size_t first = 0; first < intervals.size();) {
         size_t end = first + 1;
-        const double left = sorted[first].bounds.left - 8;
-        double right = sorted[first].bounds.right + 8;
-        while (end < sorted.size() && sorted[end].bounds.left - 8 <= right) {
-            right = std::max(right, sorted[end].bounds.right + 8);
+        const double left = intervals[first].left;
+        double right = intervals[first].right;
+        while (end < intervals.size() && intervals[end].left <= right) {
+            right = std::max(right, intervals[end].right);
             ++end;
         }
         architecture::Site site;
-        site.seed = doc.authored.seed;
-        site.regions.assign(sorted.begin() + first, sorted.begin() + end);
+        for (auto i = first; i < end; ++i) {
+            if (intervals[i].region) {
+                site.regions.push_back(*intervals[i].region);
+            }
+        }
+        first = end;
+        if (site.regions.empty()) {
+            continue;
+        }
+        std::vector<Id> seedOwners;
         std::set<Id> owners;
-        for (const auto& r : site.regions)
+        for (const auto& r : site.regions) {
             owners.insert(r.id);
-        for (const auto& m : mounts)
-            if (m.position.x >= left && m.position.x <= right)
+        }
+        for (const auto& m : mounts) {
+            if (m.position.x >= left && m.position.x <= right) {
                 site.mounts.push_back(m);
+            }
+        }
         for (const auto& [id, a] : structures) {
-            if (settingsFor(doc, id).rear)
+            if (settingsFor(doc, id).rear) {
                 continue;
+            }
             for (const auto& p : a.world->gameplay) {
-                if (p.points.back().x < left || p.points.front().x > right)
+                if (p.points.back().x < left || p.points.front().x > right) {
                     continue;
+                }
+                seedOwners.push_back(p.id);
                 if (std::any_of(site.regions.begin(), site.regions.end(),
                                 [](const auto& r) { return r.snap; })) {
                     site.fitSurfaces.push_back(p);
@@ -291,25 +367,28 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
                                       [&](const auto& v) { return v.pathId == p.id; });
                 if (d != a.world->decisions.end() && d->rejection.empty()) {
                     site.routes.push_back({p, d->anchors});
-                    site.seed = a.input.seed;
                 }
             }
         }
+        site.seed = assemblySeed(doc, seedOwners);
         for (const auto& r : doc.authored.reservations) {
             auto layer = doc.reservationLayers.find(r.id);
             if (layer != doc.reservationLayers.end() && layer->second.starts_with("background") &&
-                r.bounds.right >= left && r.bounds.left <= right)
+                r.bounds.right >= left && r.bounds.left <= right) {
                 site.barriers.push_back(r);
+            }
         }
         for (const auto& [key, role] : doc.fieldCorrections) {
             auto field = nlohmann::json::parse(idText(key), nullptr, false);
-            if (!field.is_array() || field.empty() || !field[0].is_string())
+            if (!field.is_array() || field.empty() || !field[0].is_string()) {
                 continue;
+            }
             auto host = nlohmann::json::parse(field[0].get<std::string>(), nullptr, false);
             if (host.is_array() && !host.empty() && host[0].is_string() &&
                 std::any_of(owners.begin(), owners.end(),
-                            [&](const Id& id) { return host[0] == idText(id); }))
+                            [&](const Id& id) { return host[0] == idText(id); })) {
                 site.fields.emplace(key, role);
+            }
         }
         const Id id = *owners.begin();
         auto old = previous.find(id);
@@ -321,7 +400,6 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
                                    std::move(site), old == previous.end() ? nullptr : &old->second, timings));
             ++timings.generated;
         }
-        first = end;
     }
     return result;
 }
@@ -353,13 +431,43 @@ UpdateStats ConstructionIslands::update(const LevelDocument& document) {
     auto nextSites = organizeSites(document, next, sites, stats.architecture);
     // Occupancy is a union across sites. One long route may pass through several independent volumes.
     std::set<Id> occupied;
-    for (const auto& [key, site] : nextSites)
+    std::multimap<Id, const architecture::Entrance*> laps;
+    for (const auto& [key, site] : nextSites) {
         occupied.insert(site.plan->occupiedRoutes.begin(), site.plan->occupiedRoutes.end());
+        for (const auto& building : site.plan->buildings) {
+            for (const auto& end : building.entrances) {
+                if (!end.upperLap.empty()) {
+                    laps.emplace(end.route, &end);
+                }
+            }
+        }
+    }
     std::vector<architecture::Decision> exposed;
-    if (document.hasArchitecture())
-        for (const auto& [key, a] : next)
+    if (document.hasArchitecture()) {
+        for (auto& [key, a] : next) {
             if (!settingsFor(document, key).rear) {
-                for (const auto& path : a.world->gameplay)
+                if (!laps.empty()) {
+                    // Only a confirmed, built connecting deck receives the metal splice. Reuse its
+                    // visual identity through unrelated field edits without invalidating primary geometry.
+                    std::vector<architecture::Entrance> finishes;
+                    for (const auto& route : a.world->built) {
+                        auto [first, last] = laps.equal_range(route);
+                        for (auto it = first; it != last; ++it) {
+                            finishes.push_back(*it->second);
+                        }
+                    }
+                    if (!finishes.empty()) {
+                        const auto old = entries.find(key);
+                        if (old != entries.end() && old->second.world == a.world &&
+                            old->second.landingFinishes && *old->second.landingFinishes == finishes) {
+                            a.landingFinishes = old->second.landingFinishes;
+                        } else {
+                            a.landingFinishes =
+                                std::make_shared<const decltype(finishes)>(std::move(finishes));
+                        }
+                    }
+                }
+                for (const auto& path : a.world->gameplay) {
                     if (!occupied.contains(path.id) && std::find(a.world->built.begin(), a.world->built.end(),
                                                                  path.id) != a.world->built.end()) {
                         auto [hi, lo] = std::minmax_element(path.points.begin(), path.points.end(),
@@ -369,7 +477,10 @@ UpdateStats ConstructionIslands::update(const LevelDocument& document) {
                              "open-sky",
                              {path.points.front().x, path.points.back().x, hi->y - 1.75, lo->y}});
                     }
+                }
             }
+        }
+    }
     open.swap(exposed);
     sites.swap(nextSites);
     entries.swap(next);

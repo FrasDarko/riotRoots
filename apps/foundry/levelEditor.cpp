@@ -452,8 +452,9 @@ void LevelEditor::presented(double frameMs, bool trace) {
                 renderStats.reused, renderStats.visible, renderStats.draws, renderStats.mapUploads);
     }
     if (trace) {
-        SDL_Log("workspace scene_repaint=%d scene_ms=%.4f ui_ms=%.4f revision=%llu", repainted, sceneMs, uiMs,
-                static_cast<unsigned long long>(session.currentRevision()));
+        SDL_Log("workspace scene_repaint=%d scene_ms=%.4f ui_ms=%.4f revision=%llu prompt=%d tool=%d",
+                repainted, sceneMs, uiMs, static_cast<unsigned long long>(session.currentRevision()),
+                int(prompt), int(tool));
     }
     editName = nullptr;
 }
@@ -505,7 +506,12 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             scene.reserve(scene.size() + session.islands().assemblies().size());
             for (const auto& [id, assembly] : session.islands().assemblies()) {
                 auto settings = doc.settings.find(id);
-                scene.push_back({assembly.world, settings != doc.settings.end() && settings->second.rear});
+                scene.push_back({assembly.world,
+                                 settings != doc.settings.end() && settings->second.rear,
+                                 {},
+                                 1,
+                                 {},
+                                 assembly.landingFinishes});
             }
             sceneRevision = session.currentRevision();
         }

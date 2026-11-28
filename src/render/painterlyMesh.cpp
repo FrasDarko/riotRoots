@@ -466,8 +466,75 @@ organic::Bounds contourBounds(std::span<const organic::Ring> contours) {
     }
     return bounds;
 }
+namespace {
+// Join the two existing deck noses below tread level. Every triangle remains subject to the
+// original island stencil, so neither the splice nor its fittings can fill an organic opening.
+void paintLanding(Mesh& mesh, const Catalog& catalog, const architecture::Entrance& end) {
+    const auto& upper = end.upperLap;
+    const auto& lower = end.lowerLap;
+    const double left = upper.front().x, right = upper.back().x, length = right - left;
+    const double taper = std::min(.22, length * .13);
+    const auto bandSize = catalog[size_t(Material::Band)].sizeM;
+    const auto rivetSize = catalog[size_t(Material::Rivet)].sizeM;
+    std::vector<double> stations{left + taper, right - taper};
+    for (auto p : upper) {
+        stations.push_back(p.x);
+    }
+    // Split at the clipped cheeks as well as the original tread vertices. Sloped receivers and
+    // the final bevel then share exactly the same interpolated upper and lower edges.
+    for (double center : {left + taper, right - taper}) {
+        stations.push_back(std::max(left, center - .11));
+        stations.push_back(std::min(right, center + .11));
+    }
+    std::sort(stations.begin(), stations.end());
+    stations.erase(std::unique(stations.begin(), stations.end()), stations.end());
+    auto at = [&](double x, double across, double u, double v, double slope) {
+        const double bevel = 1 - std::clamp(std::min(x - left, right - x) / taper, 0., 1.);
+        const double top = *sampleSurface(upper, x) + .105 + .065 * bevel;
+        const double bottom = *sampleSurface(lower, x) + .24 - .055 * bevel;
+        return vertex(mesh, {x, std::lerp(top, bottom, across)}, u, v, {1, 0}, slope);
+    };
+    for (size_t i = 1; i < stations.size(); ++i) {
+        const double a = stations[i - 1], b = stations[i];
+        const double mid = (a + b) / 2;
+        const bool west = std::abs(mid - (left + taper)) < .11;
+        const bool east = std::abs(mid - (right - taper)) < .11;
+        if (west || east) {
+            const double center = east ? right - taper : left + taper;
+            auto u = [&](double x) {
+                return bandSize.x * ((east ? .8 : 0.) + .2 * std::clamp((x - center + .11) / .22, 0., 1.));
+            };
+            const auto first = mesh.vertices.size();
+            quad(mesh, at(a, 0, u(a), 0, 0), at(b, 0, u(b), 0, 0), at(b, 1, u(b), bandSize.y, 0),
+                 at(a, 1, u(a), bandSize.y, 0));
+            batch(mesh, Material::Band, first);
+        } else {
+            // Three machined lands respond to the current preview light in the shared shader.
+            constexpr double edges[] = {0., .16, .79, 1.}, slopes[] = {-.45, 0., .45};
+            const auto first = mesh.vertices.size();
+            for (size_t j = 0; j < 3; ++j) {
+                auto side = [&](double x, double t) { return at(x, t, x - left, .3 * t, slopes[j]); };
+                quad(mesh, side(a, edges[j]), side(b, edges[j]), side(b, edges[j + 1]),
+                     side(a, edges[j + 1]));
+            }
+            batch(mesh, Material::Steel, first);
+        }
+    }
+    const int count = std::max(2, int(std::round(length / .78)));
+    const auto first = mesh.vertices.size();
+    for (int i = 0; i < count; ++i) {
+        const double x = left + length * (i + .5) / count;
+        const double y = (*sampleSurface(upper, x) + *sampleSurface(lower, x)) / 2 + .17;
+        auto corner = [&](double u, double v) {
+            return vertex(mesh, {x + .134 * (u - .5), y + .134 * (v - .5)}, u * rivetSize.x, v * rivetSize.y);
+        };
+        quad(mesh, corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1));
+    }
+    batch(mesh, Material::Rivet, first);
+}
+} // namespace
 Mesh prepareMesh(const organic::Structure& world, const Catalog& catalog,
-                 std::optional<organic::Bounds> measured) {
+                 std::optional<organic::Bounds> measured, std::span<const architecture::Entrance> landings) {
 
     Mesh mesh;
     if (world.contours.empty()) {
@@ -501,6 +568,11 @@ Mesh prepareMesh(const organic::Structure& world, const Catalog& catalog,
     stiffeners(mesh, world, catalog[size_t(Material::Brass)]);
     rims(mesh, world.contours, catalog[size_t(Material::Brass)]);
     attachments(mesh, world, catalog);
+    for (const auto& end : landings) {
+        if (end.upperLap.size() >= 2 && end.upperLap.size() == end.lowerLap.size()) {
+            paintLanding(mesh, catalog, end);
+        }
+    }
     mesh.uvMs = elapsed(uvStart);
     return mesh;
 }

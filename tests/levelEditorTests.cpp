@@ -254,6 +254,34 @@ void functionalEdits() {
             "Reopened field identity changed");
     session.correctField(field, "");
     require(session.document().fieldCorrections.empty(), "Automatic selection retained an override");
+    auto opaque = Json::parse(corrected);
+    for (const auto& table :
+         {Json::array({"future-table"}), Json{{riot::idText(field), Json{{"futureRole", "screen"}}}}}) {
+        opaque["organicFields"] = table;
+        session.replace(LevelDocument::parse(opaque.dump()));
+        rejected([&] { session.correctField(field, "solid"); });
+        require(Json::parse(session.document().serialize()).at("organicFields") == table && !session.dirty(),
+                "Editing a retained field format corrupted source data or created edit history");
+    }
+    // A suspended surveyed slab is decoration until a rock and every intermediate shelf carry it.
+    // The declaration order deliberately lists the upper slab first.
+    auto survey = Json::parse(doc.serialize());
+    survey["foundationBeds"] = Json::array();
+    auto solid = [](std::string id, std::string kind, double top, double bottom) -> Json {
+        return {{"id", id},
+                {"kind", kind},
+                {"bounds", {{"left", -27}, {"right", 27}, {"top", top}, {"bottom", bottom}}}};
+    };
+    auto& solids = survey["environment"]["solids"];
+    solids = Json::array({solid("Upper", "slab", 5, 6), solid("Base", "barrier", 6, 7)});
+    session.replace(LevelDocument::parse(survey.dump()));
+    require(result(session, u"West gallery")->built.empty(), "An unsupported slab became a foundation");
+    solids.push_back(solid("Ground", "rock", 7, 9));
+    session.replace(LevelDocument::parse(survey.dump()));
+    const auto& mounts = session.islands().assemblies().at(u"West gallery").input.anchors;
+    require(
+        std::any_of(mounts.begin(), mounts.end(), [](const auto& mount) { return mount.position.y == 5; }),
+        "Rooted stacked survey failed to expose the upper bearing surface");
     auto old = Json::parse(corrected);
     old["generation"]["architecture"] = "industrija-1.2";
     session.replace(LevelDocument::parse(old.dump()));

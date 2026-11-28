@@ -32,4 +32,6 @@ inline double variation(std::uint32_t seed, const Id& owner, const Id& key) {
 /// @brief Select fields and attach partitions using the accepted roof and real bearing columns.
 void populate(Building& building, const Volume& volume, const std::vector<Room>& rooms, const Site& site,
               std::vector<Decision>& decisions);
+/// @brief Resolve crossing decks, common physical bearings and correctly aligned landing overlaps.
+void connectBuildings(Plan& plan, const Site& site);
 } // namespace riot::architecture

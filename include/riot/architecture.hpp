@@ -12,7 +12,7 @@ using organic::Ring;
 /// @brief Authored v3 area. The serialized profile, openness and layer spellings belong to the file format.
 struct Region {
     Id id;
-    Bounds bounds;
+    Bounds bounds{};
     std::string purpose = "hall", openness = "auto", layer;
     bool snap = false, reservationOnly = false;
     std::vector<std::string> constraints;
@@ -31,13 +31,24 @@ struct Panel {
     std::vector<Id> roots;
     std::string role, reason;
     Ring outline, rim, seat;
-    double depth{}, recess{};
+    double depth{}, recess{};            ///< Metric wall plane and distance from rim to seat.
+    bool daylightEligible{}, crossing{}; ///< Measured candidate predicates recorded before score selection.
+    bool operator==(const Panel&) const = default;
 };
 /// @brief Shared hanging boundary or a crossbar fixed to two real columns.
 struct Divider {
     Id id;
     std::vector<Id> mounts;
     WorldPoint a, b;
+    bool operator==(const Divider&) const = default;
+};
+/// @brief Route contact at the side of an envelope. A shared primary root and headroom are required.
+struct Entrance {
+    Id connection, route, root, receiver;
+    WorldPoint point;        ///< Crossing in unprojected metric coordinates.
+    bool right{};            ///< Right edge when leaving the western building.
+    Ring upperLap, lowerLap; ///< Optional measured overlap with the receiving landing.
+    bool operator==(const Entrance&) const = default;
 };
 /// @brief One verified secondary roof assembly. Its immutable frame never enters primary gameplay geometry.
 struct Building {
@@ -45,14 +56,27 @@ struct Building {
     Bounds bounds{};
     Ring roof, floor;
     std::vector<Mount> roots;
+    std::map<Id, Id> deckReceivers; ///< Synthetic seat ID to the actual supporting, built gameplay route.
     std::shared_ptr<const organic::Structure> frame;
     std::vector<Panel> panels;
     std::vector<Divider> dividers;
+    std::vector<Entrance> entrances;
     double frameDepth{}, wallDepth{};
     WorldPoint eye{};
+    /// Stable identity for identical rendered envelopes across site revisions. Geometry owns this tag.
+    std::shared_ptr<const int> meshIdentity;
+};
+/// @brief Effective room after fitting and inheritance. A contained deck supplies occupancy, not a floor.
+struct Space {
+    Id owner, parent;
+    Bounds fittedBounds;
+    std::string profile, layer;
+    std::vector<Id> routes;
+    bool conflict{};
 };
 /// @brief Immutable dependency-local output. Renderers and inspectors may retain it across unrelated edits.
 struct Plan {
+    std::vector<Space> spaces;
     std::vector<Id> occupiedRoutes; ///< Built routes inside an unblocked, non-exterior room.
     std::vector<Building> buildings;
     std::vector<Decision> decisions;
@@ -64,6 +88,8 @@ struct Route {
     bool operator==(const Route&) const = default;
 };
 /// @brief Independent planning input. Regions use the original declarative coordinates.
+/// @details All points are metres with +X right and +Y down. Only confirmed front routes may
+/// supply a synthetic deck seat. Fitting surfaces may include drafts and never grant a bearing.
 struct Site {
     std::uint32_t seed{};
     std::vector<Region> regions;
@@ -77,7 +103,7 @@ struct Site {
 };
 /// @brief Exclusive stage times in milliseconds, using a technical monotonic clock.
 struct Timings {
-    double spatialMs{}, attachmentMs{}, frameMs{}, infillMs{};
+    double spatialMs{}, organizationMs{}, boundaryMs{}, attachmentMs{}, frameMs{}, infillMs{};
     size_t generated{}, reused{}, framesBuilt{}, framesReused{};
 };
 /// @brief One cached roof with the full inputs needed for deterministic reuse.
@@ -99,6 +125,10 @@ struct Assembly {
 Assembly organize(Site site, const Assembly* previous, Timings& timings);
 /// @brief Project unshifted metric geometry onto a visual plane behind gameplay, using the historic 27 m
 /// lens.
+/// @param point Metric world point, +Y down.
+/// @param eye Vanishing point fixed by the envelope's verified bearings.
+/// @param depth Nonnegative setback in metres. Zero preserves the original point.
+/// @return Metric preview position before the camera transform. Collision and authored data are unaffected.
 WorldPoint projectBehind(WorldPoint point, WorldPoint eye, double depth);
 /// @brief Return English inspector text for a recorded procedural decision code.
 const char* explanation(std::string_view reason);

@@ -42,6 +42,17 @@ void verify(const std::filesystem::path& assets, const std::filesystem::path& fi
         triangles += ring.size() - 2;
     }
     require(mesh.maskCount == triangles * 3, "Stencil omitted a ring");
+    architecture::Entrance landing;
+    landing.upperLap = {{-2, .5}, {2, -.5}};
+    landing.lowerLap = {{-2, .6}, {2, -.4}};
+    const auto dressed = prepareMesh(world, catalog, mesh.bounds, std::span(&landing, 1));
+    require(dressed.maskCount == mesh.maskCount && dressed.vertices.size() > mesh.vertices.size() &&
+                dressed.batches.back().material == Material::Rivet,
+            "A verified lap must add its fittings inside the original casting mask");
+    for (size_t i = 0; i < mesh.maskCount; ++i) {
+        require(dressed.vertices[i].x == mesh.vertices[i].x && dressed.vertices[i].y == mesh.vertices[i].y,
+                "A landing fitting displaced an approved contour");
+    }
     auto batch = std::find_if(mesh.batches.begin(), mesh.batches.end(),
                               [](auto b) { return b.material == Material::Deck; });
     require(batch != mesh.batches.end(), "Missing registered deck");

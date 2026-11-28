@@ -130,6 +130,9 @@ organic::Id LevelDocument::allocateId(std::string_view prefix) {
 void LevelDocument::validate() const {
     // The core owns the metric and identity checks. Its budget applies to each connected island.
     organic::validateGeometry(authored, false);
+    for (const auto& entry : fieldCorrections) {
+        ensure(canCorrectField(entry.first), "The original field correction uses an unsupported format");
+    }
     std::set<Id> ids;
     for (const auto& p : authored.paths) {
         ids.insert(p.id);
@@ -281,6 +284,18 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         doc.authored.reservations.push_back({id, bounds(item.at("bounds"))});
     }
     if (doc.hasArchitecture()) {
+        for (const auto& item : array(environment, "solids")) {
+            const auto kind = item.value("kind", std::string{});
+            if (kind != "rock" && kind != "soil" && kind != "barrier" && kind != "slab") {
+                continue;
+            }
+            const auto b = bounds(item.at("bounds"));
+            ensure(std::abs(b.left) < 1e6 && std::abs(b.right) < 1e6 && std::abs(b.top) < 1e6 &&
+                       std::abs(b.bottom) < 1e6 && b.right - b.left >= minimumPointSpacingM &&
+                       b.bottom - b.top >= minimumPointSpacingM,
+                   "Invalid surveyed solid bounds");
+            doc.solids.push_back({owner(item), b, kind == "rock" || kind == "soil"});
+        }
         for (const auto& item : array(environment, "areas")) {
             architecture::Region region{owner(item),
                                         bounds(item.at("bounds")),
@@ -292,9 +307,18 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                                         item.value("constraints", std::vector<std::string>{})};
             doc.regions.push_back(std::move(region));
         }
-        if (raw.contains("organicFields")) {
-            for (const auto& [field, role] : raw.at("organicFields").items())
-                doc.fieldCorrections.emplace(utf16(field), role.get<std::string>());
+        if (raw.contains("organicFields") && raw.at("organicFields").is_object()) {
+            for (const auto& [field, role] : raw.at("organicFields").items()) {
+                if (role.is_string()) {
+                    doc.fieldCorrections.emplace(utf16(field), role.get<std::string>());
+                } else {
+                    doc.opaqueFieldIds.insert(utf16(field));
+                    doc.preservedFields.push_back("organicFields." + field);
+                }
+            }
+        } else if (raw.contains("organicFields")) {
+            doc.opaqueCorrectionTable = true;
+            doc.preservedFields.push_back("Unsupported organic field correction table");
         }
     }
     // Inventory the remaining fields for the Why inspector. The immutable source retains their values.
@@ -308,7 +332,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         static const std::set<std::string> interpreted{"version",        "units",          "generation",
                                                        "paths",          "supportAnchors", "externalModules",
                                                        "foundationBeds", "environment",    "nextObjectId"};
-        if (!interpreted.contains(it.key())) {
+        if (!interpreted.contains(it.key()) && !(doc.hasArchitecture() && it.key() == "organicFields")) {
             doc.preservedFields.push_back(it.key());
         }
     }
@@ -434,31 +458,55 @@ std::string LevelDocument::serialize() const {
         patchRecords(
             raw["environment"], "areas", regions, [](const Json&) { return true; },
             [](Json& item, const architecture::Region& r) {
+                const bool fresh = !item.contains("bounds");
                 auto& b = item["bounds"];
                 b["left"] = r.bounds.left;
                 b["right"] = r.bounds.right;
                 b["top"] = r.bounds.top;
                 b["bottom"] = r.bounds.bottom;
-                if (r.purpose != "auto" || item.contains("purpose"))
+                if (fresh || r.purpose != "auto" || item.contains("purpose")) {
                     item["purpose"] = r.purpose;
-                if (r.openness != "auto" || item.contains("openness"))
+                }
+                if (fresh || r.openness != "auto" || item.contains("openness")) {
                     item["openness"] = r.openness;
-                if (!r.layer.empty())
+                }
+                if (!r.layer.empty()) {
                     item["depthLayer"] = r.layer;
-                else
+                } else {
                     item.erase("depthLayer");
-                if (!r.snap || item.contains("snap"))
+                }
+                if (!r.snap || item.contains("snap")) {
                     item["snap"] = r.snap;
-                if (r.reservationOnly || item.contains("reservationOnly"))
+                }
+                if (r.reservationOnly || item.contains("reservationOnly")) {
                     item["reservationOnly"] = r.reservationOnly;
-                if (!r.constraints.empty() || item.contains("constraints"))
+                }
+                if (!r.constraints.empty() || item.contains("constraints")) {
                     item["constraints"] = r.constraints;
+                }
             });
     }
     if (hasArchitecture() && (!fieldCorrections.empty() || raw.contains("organicFields"))) {
-        raw["organicFields"] = Json::object();
-        for (const auto& [field, role] : fieldCorrections)
+        if (raw.contains("organicFields") && !raw.at("organicFields").is_object()) {
+            ensure(fieldCorrections.empty(),
+                   "Cannot merge field edits into an unsupported correction format");
+            return raw.dump(2) + "\n";
+        }
+        auto& stored = raw["organicFields"];
+        if (stored.is_null()) {
+            stored = Json::object();
+        }
+        for (auto it = stored.begin(); it != stored.end();) {
+            if (it.value().is_string()) {
+                it = stored.erase(it);
+            } else {
+                ++it;
+            }
+        }
+
+        for (const auto& [field, role] : fieldCorrections) {
             raw["organicFields"][idText(field)] = role;
+        }
     }
     return raw.dump(2) + "\n";
 }

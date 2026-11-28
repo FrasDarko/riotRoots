@@ -155,7 +155,7 @@ std::shared_ptr<const organic::Structure> roofFrame(const organic::Input& input,
 struct Barrier {
     organic::Reservation space;
     std::string layer;
-    bool sky{};
+    bool sky{}, explicitConstraint{};
 };
 std::vector<Room> classify(const Site& site, Plan& plan, std::vector<Barrier>& barriers) {
     std::vector<Region> sorted = site.regions;
@@ -201,7 +201,10 @@ std::vector<Room> classify(const Site& site, Plan& plan, std::vector<Barrier>& b
         if (r.layer != "foreground" &&
             (has("keep-open") || has("keep-empty") ||
              (r.layer.starts_with("background") && (has("route") || has("mechanism"))))) {
-            barriers.push_back({{r.id, r.bounds}, r.layer, has("keep-open")});
+            barriers.push_back({{r.id, r.bounds}, r.layer, has("keep-open"), true});
+        }
+        if ((has("route") || has("mechanism")) && r.layer == "gameplay") {
+            plan.decisions.push_back({r.id, "gameplay-clearance", r.bounds});
         }
         if (r.reservationOnly) {
             continue;
@@ -348,21 +351,31 @@ std::vector<Volume> volumesFor(std::vector<Room>& rooms, Plan& plan, std::vector
 }
 Id deckSeat(const Id& owner, const Id& route, double x) {
     char buffer[64];
-    auto [end, error] = std::to_chars(buffer, buffer + sizeof(buffer), x, std::chars_format::fixed);
+    // The coordinate is part of a persisted JS JSON key. Use its decimal/exponent transition
+    // and normalize negative zero and zero-padded C++ exponents.
+    const bool scientific = x != 0 && std::abs(x) < 1e-6;
+    auto [end, error] = std::to_chars(buffer, buffer + sizeof(buffer), x == 0 ? 0. : x,
+                                      scientific ? std::chars_format::scientific : std::chars_format::fixed);
     if (error != std::errc{}) {
         throw std::runtime_error("Invalid deck seat coordinate");
     }
     auto id = compositeId({owner, route});
     id.pop_back();
     id += u',';
-    id.append(buffer, end);
+    std::string coordinate(buffer, end);
+    if (scientific) {
+        const auto digits = coordinate.find('e') + 2;
+        while (coordinate[digits] == '0' && digits + 1 < coordinate.size()) {
+            coordinate.erase(digits, 1);
+        }
+    }
+    id.append(coordinate.begin(), coordinate.end());
     return id + u']';
 }
 void assemble(const Volume& v, const std::vector<Room>& rooms, const Site& site,
               const std::vector<Barrier>& barriers, Plan& plan, Assembly& out, const Assembly* previous,
               Timings& times) {
-    auto start = Clock::now();
-    const double frameStart = times.frameMs, infillStart = times.infillMs;
+
     const auto& owner = rooms[v.owner];
     const auto b = v.bounds;
     const auto id = owner.mark.id;
@@ -426,23 +439,49 @@ void assemble(const Volume& v, const std::vector<Room>& rooms, const Site& site,
         }
     }
     const double firstSpan = spans.front().first;
-    std::vector<organic::Reservation> cuts = site.barriers;
-    for (const auto& barrier : barriers) {
-        if (barrier.sky && barrier.layer != "gameplay" && barrier.layer != owner.mark.layer) {
-            continue;
+    std::vector<organic::Reservation> cuts;
+    std::map<Id, size_t> cutIndices;
+    auto addCut = [&](organic::Reservation cut) {
+        // Authored regions can extend beyond the structural solver's domain. Intersect their
+        // reservation with that domain before handing it to the versioned roof generator.
+        const double limit = std::nextafter(1e6, 0.);
+        cut.bounds.left = std::max(cut.bounds.left, -limit);
+        cut.bounds.right = std::min(cut.bounds.right, limit);
+        cut.bounds.top = std::max(cut.bounds.top, -limit);
+        cut.bounds.bottom = std::min(cut.bounds.bottom, limit);
+        auto [entry, inserted] = cutIndices.try_emplace(cut.id, cuts.size());
+        if (inserted) {
+            cuts.push_back(std::move(cut));
+        } else {
+            cuts[entry->second] = std::move(cut);
         }
-        if (std::any_of(v.members.begin(), v.members.end(), [&](auto m) {
-                return rooms[m].mark.id == barrier.space.id ||
-                       (barrier.sky && rooms[m].mark.openness == "enclosed" &&
-                        contains(barrier.space.bounds, rooms[m].mark.bounds));
-            })) {
-            continue;
+    };
+    // One region may both request open sky and explicitly reserve the route. The explicit
+    // reservation replaces the implicit one at its original ordered position, as in the source Map.
+    for (bool explicitConstraint : {false, true}) {
+        for (const auto& barrier : barriers) {
+            if (barrier.explicitConstraint != explicitConstraint) {
+                continue;
+            }
+            if (barrier.sky && barrier.layer != "gameplay" && barrier.layer != owner.mark.layer) {
+                continue;
+            }
+            if (!barrier.explicitConstraint && std::any_of(v.members.begin(), v.members.end(), [&](auto m) {
+                    return rooms[m].mark.id == barrier.space.id ||
+                           (barrier.sky && rooms[m].mark.openness == "enclosed" &&
+                            contains(barrier.space.bounds, rooms[m].mark.bounds));
+                })) {
+                continue;
+            }
+            auto cut = barrier.space;
+            if (barrier.sky) {
+                cut.bounds.top = -999999.999;
+            }
+            addCut(std::move(cut));
         }
-        auto cut = barrier.space;
-        if (barrier.sky) {
-            cut.bounds.top = -999999.999;
-        }
-        cuts.push_back(cut);
+    }
+    for (const auto& cut : site.barriers) {
+        addCut(cut);
     }
     std::erase_if(cuts, [&](const auto& cut) { return !overlaps(b, cut.bounds); });
     if (cuts.size() > 80) {
@@ -554,7 +593,7 @@ void assemble(const Volume& v, const std::vector<Room>& rooms, const Site& site,
         for (auto a : local) {
             if (std::find(used.begin(), used.end(), a.id) != used.end()) {
                 if (receivers.contains(a.id)) {
-                    a.justification = receivers[a.id];
+                    h.deckReceivers.emplace(a.id, receivers.at(a.id));
                 }
                 h.roots.push_back(a);
             }
@@ -597,7 +636,6 @@ void assemble(const Volume& v, const std::vector<Room>& rooms, const Site& site,
         plan.buildings.push_back(std::move(h));
         why("built", b);
     }
-    times.attachmentMs += elapsed(start) - (times.frameMs - frameStart) - (times.infillMs - infillStart);
 }
 } // namespace
 WorldPoint projectBehind(WorldPoint p, WorldPoint eye, double depth) {
@@ -610,18 +648,32 @@ Assembly organize(Site site, const Assembly* previous, Timings& times) {
     auto started = Clock::now();
     std::vector<Barrier> barriers;
     auto rooms = classify(site, *plan, barriers);
+    times.spatialMs += elapsed(started);
+    started = Clock::now();
     auto volumes = volumesFor(rooms, *plan, barriers);
     for (const auto& room : rooms) {
+        Space space{room.mark.id,     room.parent < 0 ? Id{} : rooms[room.parent].mark.id,
+                    room.mark.bounds, room.profile,
+                    room.mark.layer,  {},
+                    room.blocked};
+        for (const auto* route : room.routes) {
+            space.routes.push_back(route->path.id);
+        }
+        plan->spaces.push_back(std::move(space));
         if (!room.blocked && room.profile != "open") {
             for (auto route : room.routes) {
                 plan->occupiedRoutes.push_back(route->path.id);
             }
         }
     }
-    times.spatialMs += elapsed(started);
+    times.organizationMs += elapsed(started);
     for (const auto& v : volumes) {
+        const double frame = times.frameMs, fill = times.infillMs;
+        started = Clock::now();
         assemble(v, rooms, site, barriers, *plan, out, previous, times);
+        times.attachmentMs += elapsed(started) - (times.frameMs - frame) - (times.infillMs - fill);
     }
+    started = Clock::now();
     // A real built plane behind a window can provide borrowed light. Camera position is irrelevant.
     std::sort(plan->buildings.begin(), plan->buildings.end(), [](const auto& a, const auto& b) {
         return a.frameDepth != b.frameDepth ? a.frameDepth > b.frameDepth : a.id < b.id;
@@ -697,6 +749,27 @@ Assembly organize(Site site, const Assembly* previous, Timings& times) {
                 });
             })) {
             plan->decisions.push_back({correction.first, "unresolved", {}});
+        }
+    }
+    connectBuildings(*plan, site);
+    times.boundaryMs += elapsed(started);
+    // The Full HD two-plane benchmark measured two facade uploads on a one-field edit. Retain the
+    // render identity of untouched envelopes even when a shared boundary or sightline groups their plans.
+    for (auto& b : plan->buildings) {
+        if (previous) {
+            const auto& old = previous->plan->buildings;
+            auto match = std::find_if(old.begin(), old.end(), [&](const auto& prior) {
+                return prior.id == b.id && prior.frame == b.frame && prior.panels == b.panels &&
+                       prior.dividers == b.dividers && prior.entrances == b.entrances &&
+                       prior.frameDepth == b.frameDepth && prior.wallDepth == b.wallDepth &&
+                       prior.eye == b.eye;
+            });
+            if (match != old.end()) {
+                b.meshIdentity = match->meshIdentity;
+            }
+        }
+        if (!b.meshIdentity) {
+            b.meshIdentity = std::make_shared<const int>(0);
         }
     }
     out.input = std::move(site);

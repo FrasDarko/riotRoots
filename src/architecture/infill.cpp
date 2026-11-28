@@ -30,9 +30,10 @@ void opening(Panel& panel, double left, double right, double top, double bottom,
     panel.rim.push_back({right, bottom});
     panel.rim.push_back({left, bottom});
     const double inset = std::min({.23, width * .07, height * .07});
-    for (auto p : panel.rim)
+    for (auto p : panel.rim) {
         panel.seat.push_back(
             {cx + (p.x - cx) * (1 - 2 * inset / width), cy + (p.y - cy) * (1 - 2 * inset / height)});
+    }
     panel.recess = .48 + .6 * noise;
 }
 
@@ -42,9 +43,11 @@ void selectField(Building& building, const Volume& volume, const Room& room, con
                  std::vector<Decision>& decisions) {
     const double gap = right.x - left.x, mid = (left.x + right.x) / 2;
     std::vector<double> xs{left.x};
-    for (auto p : building.roof)
-        if (p.x > left.x && p.x < right.x)
+    for (auto p : building.roof) {
+        if (p.x > left.x && p.x < right.x) {
             xs.push_back(p.x);
+        }
+    }
     xs.push_back(right.x);
     Panel panel;
     double top = -INFINITY, base = INFINITY;
@@ -62,8 +65,9 @@ void selectField(Building& building, const Volume& volume, const Room& room, con
         bounds.bottom = std::max(bounds.bottom, y);
     }
     double height = base - top;
-    if (height <= .3 || gap < .4)
+    if (height <= .3 || gap < .4) {
         return;
+    }
     // Field identity uses room, roof section and the actual bounding axes. Browser-era key strings are
     // part of the serialized correction format, including its nested JSON array.
     Id roomSection = compositeId({room.mark.id});
@@ -84,10 +88,13 @@ void selectField(Building& building, const Volume& volume, const Room& room, con
                 }
             }
         }
-        if (crossing)
+        if (crossing) {
             break;
+        }
     }
     const bool light = gap >= 2.1 && height >= 3.2, covered = room.profile == "covered";
+    panel.daylightEligible = light;
+    panel.crossing = crossing != nullptr;
     int best = -1;
     auto offer = [&](std::string_view role, std::string_view reason, bool eligible, int score) {
         if (eligible && score > best && (override == site.fields.end() || override->second == role)) {
@@ -116,16 +123,18 @@ void selectField(Building& building, const Volume& volume, const Room& room, con
     panel.roots = roots;
     panel.target = panel.role == "niche" ? room.mark.id : target;
     panel.depth = partition ? building.frameDepth + .65 : building.wallDepth;
-    if (forced)
+    if (forced) {
         panel.reason = "author-field";
+    }
     if (panel.role != "solid") {
         const bool portal = panel.role == "portal";
         const double inset = std::min(.72, gap * .16);
         const double width = portal ? std::min(3.2, gap - 2 * inset) : gap - 2 * inset;
         double center = mid;
-        if (crossing && portal)
+        if (crossing && portal) {
             center = mid < (room.mark.bounds.left + room.mark.bounds.right) / 2 ? left.x + inset + width / 2
                                                                                 : right.x - inset - width / 2;
+        }
         double threshold = crossing ? heightAt(crossing->path.points, center) : base - .2;
         double sill = portal                    ? std::min(base, std::max(top + 2, threshold))
                       : room.profile == "tower" ? base - .55
@@ -144,17 +153,21 @@ void populate(Building& building, const Volume& volume, const std::vector<Room>&
     const auto left = building.roof.front().x, right = building.roof.back().x;
     const auto& roofId = building.frame->built.front();
     std::vector<Id> roots;
-    for (const auto& a : building.roots)
-        roots.push_back(a.justification.empty() ? a.id : a.justification);
+    for (const auto& a : building.roots) {
+        auto receiver = building.deckReceivers.find(a.id);
+        roots.push_back(receiver == building.deckReceivers.end() ? a.id : receiver->second);
+    }
     std::vector<Axis> trunks;
     for (const auto& part : building.frame->parts) {
-        if (part.kind != "trunk" || part.guide.empty())
+        if (part.kind != "trunk" || part.guide.empty()) {
             continue;
+        }
         double x = part.guide.front().x;
         auto root = std::find_if(building.roots.begin(), building.roots.end(),
                                  [&](const auto& a) { return std::abs(x - a.position.x) < .001; });
-        if (root == building.roots.end())
+        if (root == building.roots.end()) {
             continue;
+        }
         auto [top, bottom] = std::minmax_element(part.guide.begin(), part.guide.end(),
                                                  [](auto a, auto b) { return a.y < b.y; });
         trunks.push_back({x, root->id, top->y, bottom->y});
@@ -165,22 +178,29 @@ void populate(Building& building, const Volume& volume, const std::vector<Room>&
         const auto& room = rooms[index];
         mounted.insert(room.mark.id);
         double l = std::max(left, room.mark.bounds.left), r = std::min(right, room.mark.bounds.right);
-        if (r - l < 1)
+        if (r - l < 1) {
             continue;
+        }
         std::vector<Axis> axes{{l, u"lijevi rub"}};
-        for (auto& axis : trunks)
-            if (axis.x > l + 1.5 && axis.x < r - 1.5)
+        for (auto& axis : trunks) {
+            if (axis.x > l + 1.5 && axis.x < r - 1.5) {
                 axes.push_back(axis);
-        if (room.profile == "works" && axes.size() == 1)
+            }
+        }
+        if (room.profile == "works" && axes.size() == 1) {
             axes.push_back({(l + r) / 2, u"granica radnog boka"});
+        }
         axes.push_back({r, u"desni rub"});
         size_t count = 0;
-        for (const auto* route : room.routes)
+        for (const auto* route : room.routes) {
             count += route->path.points.size();
+        }
         double centroid = 0;
-        for (const auto* route : room.routes)
-            for (auto p : route->path.points)
+        for (const auto* route : room.routes) {
+            for (auto p : route->path.points) {
                 centroid += p.x / count;
+            }
+        }
         const bool closedLeft = room.routes.empty() || centroid <= (l + r) / 2;
         // Tall halls span intermediate columns. Service spaces expose the side away from their landings.
         for (size_t i = 0; i + 1 < axes.size();) {
@@ -196,14 +216,17 @@ void populate(Building& building, const Volume& volume, const std::vector<Room>&
                 decisions.push_back({room.mark.id, "service-front", bounds});
             } else {
                 std::vector<double> landings;
-                for (auto* route : room.routes)
-                    if (mid >= route->path.points.front().x && mid <= route->path.points.back().x)
+                for (auto* route : room.routes) {
+                    if (mid >= route->path.points.front().x && mid <= route->path.points.back().x) {
                         landings.push_back(heightAt(route->path.points, mid));
+                    }
+                }
                 std::sort(landings.begin(), landings.end());
                 double apron = INFINITY;
-                if (!landings.empty() && (room.profile == "tower" || room.profile == "wing"))
+                if (!landings.empty() && (room.profile == "tower" || room.profile == "wing")) {
                     apron = landings[room.profile == "tower" ? std::min<size_t>(1, landings.size() - 1) : 0] +
                             .72;
+                }
                 selectField(building, volume, room, site, a, z, roofId, u"exterior", roots, false, apron,
                             decisions);
                 if (std::isfinite(apron)) {
@@ -220,20 +243,24 @@ void populate(Building& building, const Volume& volume, const std::vector<Room>&
         auto& prev = rooms[volume.members[i - 1]].mark;
         auto& room = rooms[volume.members[i]].mark;
         double x = room.bounds.left;
-        if (x <= left || x >= right)
+        if (x <= left || x >= right) {
             continue;
+        }
         double top = heightAt(building.roof, x), floor = heightAt(building.floor, x), bottom = floor;
-        for (auto& route : site.routes)
+        for (auto& route : site.routes) {
             if (route.path.points.front().x < x && route.path.points.back().x > x) {
                 double y = heightAt(route.path.points, x);
-                if (y >= top && y <= floor)
+                if (y >= top && y <= floor) {
                     bottom = std::min(bottom, y - 2.1);
+                }
             }
+        }
         decisions.push_back({prev.id, "shared-boundary", {x, x, top, floor}, room.id});
         decisions.push_back({room.id, "shared-boundary", {x, x, top, floor}, prev.id});
-        if (bottom > top + .2)
+        if (bottom > top + .2) {
             building.dividers.push_back(
                 {compositeId({prev.id, room.id, u"granica"}), {roofId}, {x, top}, {x, bottom}});
+        }
     }
     for (auto index : volume.children) {
         const auto& room = rooms[index];
@@ -241,17 +268,22 @@ void populate(Building& building, const Volume& volume, const std::vector<Room>&
         while (parent >= 0 && !mounted.contains(rooms[parent].mark.id) &&
                std::any_of(decisions.begin(), decisions.end(), [&](auto& d) {
                    return d.owner == rooms[parent].mark.id && d.reason == "common-volume";
-               }))
+               })) {
             parent = rooms[parent].parent;
-        if (parent < 0 || !mounted.contains(rooms[parent].mark.id))
+        }
+        if (parent < 0 || !mounted.contains(rooms[parent].mark.id)) {
             continue;
+        }
         const auto b = room.mark.bounds;
         std::vector<Axis> ends;
-        for (auto& t : trunks)
-            if (t.x >= b.left && t.x <= b.right && t.top <= b.top && t.bottom >= b.bottom - .1)
+        for (auto& t : trunks) {
+            if (t.x >= b.left && t.x <= b.right && t.top <= b.top && t.bottom >= b.bottom - .1) {
                 ends.push_back(t);
-        if (ends.size() < 2)
+            }
+        }
+        if (ends.size() < 2) {
             continue;
+        }
         const auto& a = ends.front();
         const auto& z = ends.back();
         Id mount = compositeId({u"prečka", room.mark.id, a.root, z.root});
@@ -266,6 +298,8 @@ void populate(Building& building, const Volume& volume, const std::vector<Room>&
 
 const char* explanation(std::string_view reason) {
     static constexpr std::pair<std::string_view, const char*> explanations[] = {
+        {"gameplay-clearance",
+         "Access is reserved on the gameplay plane. Supported architecture on deeper planes is permitted."},
         {"open-sky", "No enclosing function occupies this span. It stays exposed to the sky."},
         {"atrium-sky", "The middle of the atrium is reserved for open sky."},
         {"built", "The secondary roof has a verified load path to the listed physical bearings."},
@@ -288,6 +322,9 @@ const char* explanation(std::string_view reason) {
         {"author-field", "An authored field correction selected an eligible supported treatment."},
         {"reservation", "The authored reservation excludes the overlapping roof span."},
         {"reserved-envelope", "The supported casting envelope would intrude into a reservation."},
+        {"reserved-support", "The load path or its casting clearance intersects a reserved volume."},
+        {"reserved-deck", "A reserved volume crosses the requested roof profile."},
+        {"shallow", "The vertical distance to the physical bearing is too small for this section."},
         {"no-anchor", "No confirmed physical bearing is available in this span."},
         {"span", "The available span cannot accommodate the approved structural section."},
         {"no-infill", "No eligible treatment satisfies the field dimensions and requested correction."},
@@ -297,9 +334,11 @@ const char* explanation(std::string_view reason) {
         {"foreground-intent", "Foreground intent is preserved without adding a foreground enclosure."},
         {"room-range", "The region exceeds the supported metric coordinate range."},
         {"unsupported-intent", "This version cannot interpret the saved functional intent."}};
-    for (auto& [code, text] : explanations)
-        if (reason == code)
+    for (auto& [code, text] : explanations) {
+        if (reason == code) {
             return text;
+        }
+    }
     return "The structural planner rejected the roof. Its recorded reason code is shown.";
 }
 } // namespace riot::architecture

@@ -122,7 +122,7 @@ PackedMaps packMaps(const std::filesystem::path& folder, const Registration& d) 
     auto* height = image("height");
     auto* rough = image("roughness");
     auto* brass = image("brass-mask");
-    auto* transmission=image("transmission");
+    auto* transmission = image("transmission");
     for (int y = 0; y < h; ++y) {
         auto row = [&](SDL_Surface* s) {
             return s ? static_cast<const Uint8*>(s->pixels) + size_t(y) * s->pitch : nullptr;
@@ -131,7 +131,7 @@ PackedMaps packMaps(const std::filesystem::path& folder, const Registration& d) 
         const auto* z = row(height);
         const auto* r = row(rough);
         const auto* m = row(brass);
-        const auto* t=row(transmission);
+        const auto* t = row(transmission);
         std::memcpy(color.data() + size_t(y) * w * 4, row(pigment), size_t(w) * 4);
         for (int x = 0; x < w; ++x) {
             const auto k = (size_t(y) * w + x) * 4;
@@ -141,7 +141,7 @@ PackedMaps packMaps(const std::filesystem::path& folder, const Registration& d) 
             detail[k + 3] = z ? z[x * 4] : 0;
             response[k] = r ? r[x * 4] : 179;
             response[k + 1] = m ? m[x * 4] : 0;
-            response[k+2]=t?t[x*4]:0;
+            response[k + 2] = t ? t[x * 4] : 0;
             response[k + 3] = 255;
         }
     }
