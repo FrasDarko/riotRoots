@@ -145,6 +145,36 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
         return;
     }
     if (selected.empty()) {
+        // Resolve generated tread and wall hits to their persistent authored boundary controls.
+        for (const auto& [key, site] : session.islands().architectureSites()) {
+            for (const auto& building : site.plan->buildings) {
+                for (const auto& piece : building.shell) {
+                    if (!piece.properties.physical) {
+                        continue;
+                    }
+                    auto prior = piece.outline.back();
+                    for (auto p : piece.outline) {
+                        const auto d = segmentDistance(point, prior, p);
+                        if (d <= best) {
+                            const auto& regions = session.document().regions;
+                            auto it =
+                                std::ranges::find(regions, building.owner, &riot::architecture::Region::id);
+                            if (it != regions.end()) {
+                                pickRegion(*it);
+                                roomBoundary = piece.boundary.substr(0, piece.boundary.find('-'));
+                                best = d;
+                            }
+                        }
+                        prior = p;
+                    }
+                }
+            }
+        }
+        if (kind == Kind::Region) {
+            dragging = true;
+            focusSelection = true;
+            return;
+        }
         // Select the most specific room under the pointer. Edges and corners resize independently.
         double area = std::numeric_limits<double>::infinity();
         for (const auto& region : session.document().regions) {
@@ -565,12 +595,14 @@ void LevelEditor::presented(double frameMs, bool trace) {
     editName = nullptr;
 }
 void LevelEditor::captureCanvas(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view,
-                                double widthM, bool trace, const riot::paint::Appearance& look) {
+                                double widthM, bool trace, const riot::paint::Appearance& look,
+                                bool diagnostics) {
     appearance = look;
     camera.zoom = 1.;
     camera.zoom = view.pixelWidth / (widthM * camera.pixelsPerMeter(view));
     measureScale = true;
-    overlays = false;
+    overlays = diagnostics;
+    why = diagnostics;
     showGrid = false;
     drawCanvas(graphics, camera, view, 1.f);
     if (trace) {
@@ -723,16 +755,53 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         // Seat the scale figure on the nearest visible, supported tread in either system.
         double best = std::numeric_limits<double>::infinity();
         WorldPoint contact{};
-        auto candidate = [&](const Ring& profile) {
+        const bool inspectingRoom =
+            std::ranges::any_of(doc.regions, [](const auto& region) { return region.envelope.has_value(); });
+        auto clearHead = [&](double x, double foot) {
+            if (!inspectingRoom) {
+                return true;
+            }
+            for (const auto& [id, rock] : session.geology().surfaces()) {
+                const auto bounds = rock->bounds;
+                if (x < bounds.left || x > bounds.right || foot < bounds.top || foot - 1.75 > bounds.bottom) {
+                    continue;
+                }
+                for (double height : {.10, .85, 1.70}) {
+                    WorldPoint p{x, foot - height};
+                    if (riot::insidePolygon(p, rock->exterior) &&
+                        std::ranges::none_of(
+                            rock->holes, [&](const auto& hole) { return riot::insidePolygon(p, hole); })) {
+                        return false;
+                    }
+                }
+            }
+            for (const auto& [key, site] : session.islands().architectureSites()) {
+                for (const auto& house : site.plan->buildings) {
+                    for (const auto& piece : house.shell) {
+                        if (!piece.properties.physical) {
+                            continue;
+                        }
+                        for (double height : {.08, .85, 1.72}) {
+                            if (riot::insidePolygon({x, foot - height}, piece.outline)) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+            return true;
+        };
+        auto candidate = [&](const Ring& profile, double penalty = 0.) {
             for (size_t i = 1; i < profile.size(); ++i) {
                 const auto a = profile[i - 1], b = profile[i];
                 if (b.x <= a.x || a.x > hi.x || b.x < lo.x) {
                     continue;
                 }
-                const double x = std::clamp(camera.center.x, a.x, b.x);
+                const double margin = inspectingRoom ? std::min(.18, .5 * (b.x - a.x)) : 0.;
+                const double x = std::clamp(camera.center.x, a.x + margin, b.x - margin);
                 const double y = std::lerp(a.y, b.y, (x - a.x) / (b.x - a.x));
-                const double score = std::hypot(2 * (camera.center.x - x), camera.center.y - y);
-                if (y >= lo.y && y <= hi.y && score < best) {
+                const double score = penalty + std::hypot(2 * (camera.center.x - x), camera.center.y - y);
+                if (y - 1.75 >= lo.y && y <= hi.y && score < best && clearHead(x, y)) {
                     best = score;
                     contact = {x, y};
                 }
@@ -754,7 +823,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             for (const auto& building : site.plan->buildings) {
                 for (const auto& piece : building.shell) {
                     if (piece.properties.traversable) {
-                        candidate(piece.walk);
+                        candidate(piece.walk, piece.role == riot::architecture::RoomRole::Roof ? 2.3 : 0.);
                     }
                 }
             }
@@ -807,6 +876,31 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         if (why) {
             for (const auto& [key, site] : session.islands().architectureSites()) {
                 for (const auto& h : site.plan->buildings) {
+                    if (selected.empty() || h.owner == selected) {
+                        for (const auto& piece : h.shell) {
+                            if (!piece.properties.physical || piece.outline.empty()) {
+                                continue;
+                            }
+                            color(renderer, {109, 194, 217, 255});
+                            pathLine(piece.outline);
+                            line(piece.outline.back(), piece.outline.front());
+                            color(renderer, {139, 240, 158, 255});
+                            pathLine(piece.walk);
+                        }
+                        color(renderer, {255, 188, 85, 255});
+                        for (const auto& aperture : h.openings) {
+                            if (aperture.boundary == "rear") {
+                                continue;
+                            }
+                            line(aperture.a, aperture.b);
+                            mark(aperture.a);
+                            mark(aperture.b);
+                        }
+                        color(renderer, {246, 124, 96, 255});
+                        for (const auto& root : h.roots) {
+                            mark(root.position);
+                        }
+                    }
                     for (const auto& p : h.panels) {
                         if (p.room != selected || (!fieldSelection.empty() && fieldSelection != p.id)) {
                             continue;

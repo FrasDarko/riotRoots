@@ -421,6 +421,26 @@ void main() {
                 pow(max(dot(n, halfway), 0.), mix(95., 5., rough * rough)) * (1. - rough * .72);
     vec3 color = displayColor((diffuse + spec) * sizeReliefPlane.w);
 
+#ifndef TERRAIN_MATERIAL
+    // An exposed rear window transmits exterior light into the room. The original glass map
+    // controls its distribution; the crown receives more sky than the sheltered sill.
+    if (slotScale.x == 8. && capTransition.y < 0.) {
+        vec2 pane = clamp(vec2(capTransition.x, -1. - capTransition.y), 0., 1.);
+        float jamb = smoothstep(.0, .19, min(pane.x, 1. - pane.x));
+        float sky = response.b * (.34 + .66 * jamb) * (.56 + .44 * sin(3.14159 * pane.y));
+        vec3 transmitted = vec3(.98, .53, .19) * sky * (.68 + .32 * max(l.z, 0.));
+        color = displayColor((diffuse + spec) * sizeReliefPlane.w + transmitted);
+        albedo.a = max(albedo.a, .90);
+        response.b *= .18;
+    } else if (capTransition.y < -2.5) {
+        // The rear sheet receives less indirect light beside its returns and under the ceiling.
+        vec2 room = clamp(vec2(capTransition.x, -3. - capTransition.y), 0., 1.);
+        float exposed = smoothstep(.0, .16, min(room.x, 1. - room.x)) *
+                        smoothstep(.0, .14, min(room.y, 1. - room.y));
+        color = displayColor((diffuse * mix(vec3(.48,.53,.55), vec3(1.05,1.10,1.08), exposed) + spec) *
+                             sizeReliefPlane.w);
+    }
+#endif
     color = inspectSurface(color, albedo.rgb, n, detail.a, rough, metal);
     float weight = surface.w;
 #ifdef TERRAIN_MATERIAL

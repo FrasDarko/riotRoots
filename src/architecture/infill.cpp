@@ -328,6 +328,20 @@ void populate(Building& building, const Volume& volume, const std::vector<Room>&
 
 const char* explanation(std::string_view reason) {
     static constexpr std::pair<std::string_view, const char*> explanations[] = {
+        {"room-rear-clearance", "A protected rear volume keeps the optical wall clear."},
+        {"room-cut-conflict",
+         "Excavation would interrupt an authored walk, divide the substrate or lose its footing."},
+        {"room-rock-conflict",
+         "The interior occupies solid rock. Enable local excavation to test this placement."},
+        {"room-plane", "A physical room requires the gameplay plane. Adjust rear optical depth separately."},
+        {"room-profile-conflict",
+         "The boundary coordinates do not meet at a usable enclosure. Adjust the shape or release its lock."},
+        {"room-excavation",
+         "The room occupies a reversible cut in grounded rock. Its surviving foot carries the floor."},
+        {"room-floor-reuse",
+         "This confirmed authored surface supplies the floor at its exact walking coordinates."},
+        {"room-roof-reuse",
+         "The existing upper platform is the roof. Its authored walking line remains continuous."},
         {"room-no-bearing", "The proposed room needs clear headroom and confirmed bearings under its floor."},
         {"room-bearing", "The continuous floor transfers the room load to this confirmed receiver."},
         {"room-clearance", "This common boundary leaves a measured opening to the named room or route."},

@@ -126,6 +126,38 @@ struct FacadePaint {
             }
         }
     }
+    // A registered fixing uses the whole source rectangle. Never wrap the sprite as a tile.
+    void fitting(Material slot, WorldPoint centre, double width, double height) {
+        const auto first = mesh.vertices.size();
+        const auto size = catalog[size_t(slot)].sizeM;
+        polygon(slot,
+                rectangle(centre.x - width * .5, centre.x + width * .5, centre.y - height * .5,
+                          centre.y + height * .5),
+                0);
+        constexpr WorldPoint corners[] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
+        for (size_t i = 0; i < 6; ++i) {
+            mesh.vertices[first + i].u = float(corners[i].x * size.x);
+            mesh.vertices[first + i].v = float(corners[i].y * size.y);
+        }
+    }
+    void deckLand(Material material, WorldPoint a, WorldPoint b, double width, double start, double slope) {
+        // Longitudinal UVs keep the registered tread nose and its height ramp upright on slopes.
+        const auto first = mesh.vertices.size();
+        strip(material, a, b, width, 0);
+        const double length = std::hypot(b.x - a.x, b.y - a.y);
+        if (mesh.vertices.size() == first) {
+            return;
+        }
+        constexpr WorldPoint corners[] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
+        for (size_t i = 0; i < 6; ++i) {
+            auto& v = mesh.vertices[first + i];
+            v.u = float(start + corners[i].x * length);
+            v.v = float(corners[i].y * catalog[size_t(material)].sizeM.y);
+            v.tx = float((b.x - a.x) / length);
+            v.ty = float((b.y - a.y) / length);
+            v.slope = float(slope);
+        }
+    }
     void envelope(const architecture::RoomPiece& piece) {
         using Role = architecture::RoomRole;
         Material material = Material::Steel;
@@ -138,6 +170,9 @@ struct FacadePaint {
         if (piece.role == Role::Glass) {
             material = Material::Glass;
         }
+        if (piece.boundary == "footing") {
+            material = Material::Plinth;
+        }
         if (!piece.properties.visible) {
             return;
         }
@@ -145,25 +180,142 @@ struct FacadePaint {
         for (const auto& hole : piece.holes) {
             rings.push_back(&hole);
         }
+        const auto extent = contourBounds(std::span(&piece.outline, 1));
+        const double sill = extent.bottom - std::clamp((extent.bottom - extent.top) * .18, .35, 1.05);
         geometry::ringSlabs(rings, [&](const Ring& quad) {
             const auto first = mesh.vertices.size();
-            polygon(material, quad, 0);
             if (piece.role == Role::Back) {
-                // Optical depth attenuates the rear paint within the original orthographic silhouette.
+                // Break the large sheet only at the abrasion plinth. The wall and plinth share
+                // one world-space grain registration, including where the window crosses the seam.
+                polygon(Material::Wall, halfPlane(quad, sill, false), 0);
+                polygon(Material::Plinth, halfPlane(quad, sill, true), 0);
                 for (size_t i = first; i < mesh.vertices.size(); ++i) {
-                    mesh.vertices[i].weight = float(std::clamp(.86 - .045 * building.wallDepth, .46, .84));
+                    auto& v = mesh.vertices[i];
+                    v.capShift = float((v.x + mesh.origin.x - extent.left) / (extent.right - extent.left));
+                    v.capBlend =
+                        -3.f - float((v.y + mesh.origin.y - extent.top) / (extent.bottom - extent.top));
+                    v.weight = float(std::clamp(.98 - .031 * building.wallDepth, .66, .93));
+                }
+            } else {
+                polygon(material, quad, 0);
+                if (piece.boundary == "rear-glass") {
+                    // The negative blend marker is reserved for daylight transmitted by this pane.
+                    // Keep the pigment, roughness and transmission maps in their existing metric UVs.
+                    for (size_t i = first; i < mesh.vertices.size(); ++i) {
+                        auto& v = mesh.vertices[i];
+                        v.capBlend =
+                            -1.f - float((v.y + mesh.origin.y - extent.top) / (extent.bottom - extent.top));
+                        v.capShift =
+                            float((v.x + mesh.origin.x - extent.left) / (extent.right - extent.left));
+                    }
                 }
             }
         });
-        // Roll a single exposed metal lip along a deck. Wall fields keep uninterrupted steel faces.
+        if (piece.boundary == "rear-glass") {
+            // One horizontal rail and a pair of mullions for large high windows. Clip their
+            // ends to the curved pane. The rolled window seat is the only continuous brass surround.
+            const double width = extent.right - extent.left, height = extent.bottom - extent.top;
+            const unsigned divisions = width > 4.8 ? 3 : width > 2.8 ? 2 : 1;
+            geometry::ringSlabs(rings, [&](const Ring& quad) {
+                for (unsigned i = 1; i < divisions; ++i) {
+                    const double x = extent.left + width * i / divisions;
+                    const double l = std::max(quad[0].x, x - .033), r = std::min(quad[1].x, x + .033);
+                    if (r > l) {
+                        Edge top{quad[0], quad[1]}, bottom{quad[3], quad[2]};
+                        polygon(Material::Steel,
+                                {{l, interpolate(top, l)},
+                                 {r, interpolate(top, r)},
+                                 {r, interpolate(bottom, r)},
+                                 {l, interpolate(bottom, l)}},
+                                0);
+                    }
+                }
+                if (height > 2.1) {
+                    double y = extent.top + .39 * height;
+                    polygon(Material::Reveal, halfPlane(halfPlane(quad, y - .034, true), y + .034, false), 0);
+                }
+            });
+            perimeter(piece.outline, 0, .145);
+            auto left = piece.outline[1], right = piece.outline[piece.outline.size() - 2];
+            fitting(Material::Spring, left, .36, .25);
+            fitting(Material::Spring, right, .36, .25);
+        }
+        if (piece.role == Role::Back) {
+            // Wide sheets meet at restrained lap seams clear of the window. Each joint has
+            // one fixing at either end. These fastening details never become gameplay obstacles.
+            const double width = extent.right - extent.left, height = extent.bottom - extent.top;
+            if (width > 4.5 && height > 2.3) {
+                for (double t : {.16, .84}) {
+                    const double x = std::lerp(extent.left, extent.right, t);
+                    double top = extent.top + .32, bottom = sill - .04;
+                    const auto* outer = &piece.outline;
+                    geometry::ringSlabs(std::span(&outer, 1), [&](const Ring& quad) {
+                        if (x < quad[0].x || x > quad[1].x) {
+                            return;
+                        }
+                        top = std::max(top, interpolate({quad[0], quad[1]}, x) + .20);
+                        bottom = std::min(bottom, interpolate({quad[3], quad[2]}, x) - .22);
+                    });
+                    bool clear = bottom > top + .45;
+                    for (const auto& hole : piece.holes) {
+                        auto aperture = contourBounds(std::span(&hole, 1));
+                        clear &= x < aperture.left - .12 || x > aperture.right + .12;
+                    }
+                    if (clear) {
+                        deckLand(Material::Steel, {x, top}, {x, bottom}, .042, 0., .65);
+                        fitting(Material::Rivet, {x, top + .15}, .095, .095);
+                        fitting(Material::Rivet, {x, bottom - .14}, .095, .095);
+                    }
+                }
+            }
+        }
+        if (piece.role == Role::Back && !piece.holes.empty()) {
+            for (const auto& hole : piece.holes) {
+                perimeter(hole, 0, .19);
+            }
+        }
+        if (piece.role == Role::Bearing && extent.bottom - extent.top > 1.15) {
+            // A seat clamp occurs at the end of a load-bearing plate, away from the doorway.
+            const bool west = piece.boundary == "left";
+            const auto y = extent.top + .23;
+            geometry::ringSlabs(rings, [&](const Ring& quad) {
+                polygon(Material::Reveal, halfPlane(halfPlane(quad, y - .095, true), y + .095, false), 0);
+            });
+            auto mid = piece.outline.front();
+            mid.x += west ? -.11 : .11;
+            mid.y += .20;
+            fitting(Material::Rivet, mid, .11, .11);
+        }
+        if (piece.properties.physical && (piece.role == Role::Bearing || piece.role == Role::Partition)) {
+            // Lighting follows the cross-section, including an inclined or curved inner haunch.
+            // Form a narrow turned steel edge; the material normal remains registered to each tangent.
+            auto prior = piece.outline.back();
+            double winding = 0.;
+            for (auto p : piece.outline) {
+                winding += prior.x * p.y - p.x * prior.y;
+                prior = p;
+            }
+            for (auto p : piece.outline) {
+                const double len = std::hypot(p.x - prior.x, p.y - prior.y);
+                if (len > .09) {
+                    const double sign = winding > 0 ? 1. : -1.;
+                    WorldPoint n{(prior.y - p.y) * sign * .034 / len, (p.x - prior.x) * sign * .034 / len};
+                    deckLand(Material::Steel, {prior.x + n.x, prior.y + n.y}, {p.x + n.x, p.y + n.y}, .067,
+                             0., -.76 * sign);
+                }
+                prior = p;
+            }
+        }
+        double arc = 0.;
         for (size_t i = 1; i < piece.walk.size(); ++i) {
             auto a = piece.walk[i - 1], b = piece.walk[i];
-            a.y += .046;
-            b.y += .046;
-            strip(Material::Brass, a, b, .058, 0);
-            a.y += .074;
-            b.y += .074;
-            strip(Material::Reveal, a, b, .068, 0);
+            a.y += .073;
+            b.y += .073;
+            deckLand(Material::Deck, a, b, .146, arc, -.18);
+            a.y += .102;
+            b.y += .102;
+            deckLand(Material::Reveal, a, b, .054, arc, .45);
+            arc += std::hypot(b.x - a.x, b.y - a.y);
         }
     }
     void field(const architecture::Panel& p) {
@@ -242,7 +394,7 @@ struct FacadePaint {
     }
 };
 } // namespace
-Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog) {
+Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool rearEnvelope) {
     auto start = std::chrono::steady_clock::now();
     FacadePaint paint{{}, b, catalog};
     auto& mesh = paint.mesh;
@@ -289,7 +441,9 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog) {
     mesh.batches.clear();
     if (!b.shell.empty()) {
         for (const auto& piece : b.shell) {
-            paint.envelope(piece);
+            if (rearEnvelope == !piece.properties.physical) {
+                paint.envelope(piece);
+            }
         }
         mesh.uvMs =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -329,6 +483,19 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog) {
 }
 void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<const architecture::Plan>& plan) {
     for (const auto& b : plan->buildings) {
+        if (!b.rearIdentity ||
+            std::ranges::none_of(b.shell, [](const auto& p) { return !p.properties.physical; })) {
+            continue;
+        }
+        Instance rear{{}, true, {}, 1, std::shared_ptr<const architecture::Building>(plan, &b)};
+        rear.rearEnvelope = true;
+        scene.push_back(std::move(rear));
+    }
+    for (const auto& b : plan->buildings) {
+        if (b.rearIdentity &&
+            std::ranges::none_of(b.shell, [](const auto& p) { return p.properties.physical; })) {
+            continue;
+        }
         scene.push_back({{}, true, {}, 1, std::shared_ptr<const architecture::Building>(plan, &b)});
         if (!b.frame) {
             continue;

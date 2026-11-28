@@ -20,7 +20,7 @@ public:
     /// @param widthM Horizontal world extent around the camera centre, in metres.
     /// @param look Capture lighting and material inspection channel, applied before drawing.
     void captureCanvas(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, double widthM,
-                       bool trace, const riot::paint::Appearance& look);
+                       bool trace, const riot::paint::Appearance& look, bool diagnostics);
     /// @return True after the user confirms a pending window close.
     bool closing() const {
         return closeApproved;
@@ -46,13 +46,14 @@ private:
     Prompt prompt = Prompt::None;
     std::filesystem::path file;
     riot::organic::Id selected, fieldSelection;
+    std::string roomBoundary = "floor";
     std::set<riot::organic::Id> group;
     std::optional<size_t> selectedVertex;
     /// @brief Inspect a stable generated field and commit supported exceptions after reading its evidence.
     void inspectField();
     unsigned resizeEdges{}; ///< Left, right, top and bottom handle bits for the current metric drag.
     riot::organic::Bounds regionPreview(riot::organic::Bounds bounds) const;
-    void choosePurpose(std::string& purpose);
+    void choosePurpose(std::string& purpose, bool envelope = true);
     void inspectRegion(const riot::architecture::Region& region);
     riot::organic::Ring draft;
     riot::WorldPoint origin{}, pointer{};
@@ -66,6 +67,7 @@ private:
     static constexpr std::array<std::array<float, 3>, 3> lightDirections{
         {{-.65f, -.61f, .55f}, {.65f, -.61f, .55f}, {-.93f, .17f, .32f}}};
     size_t lightIndex{};
+    bool drawRoomEnvelope = true;          ///< Default to the physical room grammar when drawing a region.
     std::string newPurpose = "hall";       ///< Purpose chosen before drawing the region rectangle.
     std::optional<double> roundingPreview; ///< Transient trim in metres until the slider is released.
     void surveyPanel(riot::Camera& camera);

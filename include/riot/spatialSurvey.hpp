@@ -28,6 +28,14 @@ struct SurveyFace {
     WorldPoint a, b, normal;
     double clearance{};
 };
+/// @brief Exposed endpoint of a traversable architectural surface, in metres.
+/// @details The side sign is -1 on the left. Reach is the surveyed vertical clearance (capped at 6 m).
+struct RoomLedge {
+    organic::Id owner;
+    WorldPoint position;
+    int side{};
+    double clearanceM{};
+};
 /// @brief Soil-rooted candidate envelope. No living object is generated.
 struct GrowthSite {
     std::string owner;
@@ -78,6 +86,8 @@ struct SpatialSurvey {
     std::vector<SurveyTransition> transitions;
     std::map<organic::Id, std::string> unsupported; ///< Unseated routes and surveyed solids keyed by owner.
     std::vector<SurveyFace> faces;
+    std::vector<RoomLedge>
+        roomLedges; ///< Open ends of generated floors and roofs, independent of controller thresholds.
     std::vector<SurveyFace>
         naturalFaces; ///< Soil and rock boundaries are surveyed without providing industrial sockets.
     std::vector<GrowthSite> growth;

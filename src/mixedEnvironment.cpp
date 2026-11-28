@@ -140,7 +140,8 @@ UpdateStats ConstructionIslands::update(const LevelDocument& doc) {
         industry.settings.erase(path.id);
     }
     auto next = natural;
-    const auto changed = next.update(land);
+    auto changed = next.update(land);
+    changed += next.excavateRooms(doc);
     decltype(sections) painted;
     std::set<Id> used;
     for (const auto& p : doc.authored.paths) {
@@ -290,7 +291,7 @@ UpdateStats ConstructionIslands::update(const LevelDocument& doc) {
     auto stats = updateIndustrial(industry, next);
     stats.generationMs += geologyMs;
     stats.generated += changed;
-    stats.reused += next.surfaces().size() - changed;
+    stats.reused += next.surfaces().size() - std::min(changed, next.surfaces().size());
     natural = std::move(next);
     sections = std::move(painted);
     return stats;

@@ -7,6 +7,8 @@ namespace riot::architecture {
 /// @brief Build distinct metric wall and slab profiles from a room's spatial extent.
 /// @return A monotone boundary in world metres, left-to-right or top-to-bottom.
 Ring roomProfile(const Region& room, std::string_view side);
+/// @brief Sample the cross-axis coordinate of a monotone wall or deck in world metres.
+std::optional<double> crossCoordinate(const Ring& line, bool vertical, double station);
 /// @brief Cut a monotone profile at exact longitudinal coordinates. Both endpoints are interpolated.
 Ring profileSpan(const Ring& line, bool vertical, double low, double high);
 /// @brief Thicken a boundary away from the interior. A continuous haunch transfers wall load into its roof.

@@ -2,6 +2,7 @@
 #include "enclosure.hpp"
 #include <charconv>
 #include <chrono>
+#include <ranges>
 #include <set>
 
 namespace riot::architecture {
@@ -797,6 +798,28 @@ Assembly organize(Site site, const Assembly* previous, Timings& times) {
     // The Full HD two-plane benchmark measured two facade uploads on a one-field edit. Retain the
     // render identity of untouched envelopes even when a shared boundary or sightline groups their plans.
     for (auto& b : plan->buildings) {
+        if (!b.shell.empty()) {
+            const Building* old = nullptr;
+            if (previous) {
+                auto found = std::ranges::find(previous->plan->buildings, b.id, &Building::id);
+                if (found != previous->plan->buildings.end() && !found->shell.empty() &&
+                    found->bounds == b.bounds) {
+                    old = &*found;
+                }
+            }
+            // A depth or window edit changes only the rear mesh. Preserve the foreground GPU
+            // buffer and compare just the ordered pieces that each immutable plane actually draws.
+            auto unchanged = [&](bool physical) {
+                auto plane = std::views::filter(
+                    [physical](const auto& p) { return p.properties.physical == physical; });
+                return old && std::ranges::equal(b.shell | plane, old->shell | plane);
+            };
+            b.meshIdentity = unchanged(true) ? old->meshIdentity : std::make_shared<const int>(0);
+            b.rearIdentity = unchanged(false) && b.wallDepth == old->wallDepth
+                                 ? old->rearIdentity
+                                 : std::make_shared<const int>(0);
+            continue;
+        }
         if (previous) {
             const auto& old = previous->plan->buildings;
             auto match = std::find_if(old.begin(), old.end(), [&](const auto& prior) {

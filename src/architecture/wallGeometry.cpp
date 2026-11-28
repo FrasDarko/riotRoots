@@ -14,8 +14,8 @@ Ring roomProfile(const Region& room, std::string_view side) {
     if (!edit.lockedProfile.empty()) {
         auto result = edit.lockedProfile;
         for (auto& p : result) {
-            p.x += b.left;
-            p.y += b.top;
+            p.x += b.left - edit.lockOrigin.value_or(WorldPoint{}).x;
+            p.y += b.top - edit.lockOrigin.value_or(WorldPoint{}).y;
         }
         return result;
     }
@@ -41,6 +41,20 @@ Ring roomProfile(const Region& room, std::string_view side) {
     return line;
 }
 
+std::optional<double> crossCoordinate(const Ring& line, bool vertical, double station) {
+    if (!vertical) {
+        return sampleSurface(line, station);
+    }
+    if (line.empty() || station < line.front().y || station > line.back().y) {
+        return {};
+    }
+    const auto found = std::ranges::lower_bound(line, station, {}, &WorldPoint::y);
+    if (found->y == station) {
+        return found->x;
+    }
+    auto prev = std::prev(found);
+    return std::lerp(prev->x, found->x, (station - prev->y) / (found->y - prev->y));
+}
 Ring profileSpan(const Ring& line, bool vertical, double low, double high) {
     Ring result;
     auto station = [vertical](WorldPoint p) { return vertical ? p.y : p.x; };

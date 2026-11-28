@@ -1,6 +1,8 @@
 #include "levelEditor.hpp"
+#include "numericInput.hpp"
 #include "workspaceControls.hpp"
 #include <algorithm>
+#include <cmath>
 #include <imgui.h>
 
 namespace foundry {
@@ -28,7 +30,22 @@ void choices(const char* label, std::string& current, const char* hint, std::ini
     }
 }
 } // namespace
-void LevelEditor::choosePurpose(std::string& purpose) {
+void LevelEditor::choosePurpose(std::string& purpose, bool envelope) {
+    if (envelope) {
+        choices("Purpose", purpose, "Choose how this space encloses activities and admits light.",
+                {{"auto", "Automatic", "Fit a general occupied room to its surrounding walking surfaces."},
+                 {"workshop", "Workshop",
+                  "Build a continuous working enclosure with an optional daylight window."},
+                 {"room", "Room", "Enclose a general-purpose interior."},
+                 {"storage", "Storage", "Favor a solid rear wall and protect authored access."},
+                 {"hall", "Hall", "Use one broad volume around multiple platforms and a large rear opening."},
+                 {"service", "Service bay",
+                  "Keep the east working frontage open where there is no neighboring room."},
+                 {"passage", "Passage", "Shelter the walking surface and open the sides for through travel."},
+                 {"wing", "Asymmetric wing", "Lean a side wall and form a shallow roof crown."},
+                 {"exterior", "Exterior", "Keep the region as open space."}});
+        return;
+    }
     choices("Purpose", purpose, "Choose the function used to organize this metric region.",
             {{"auto", "Automatic", "Use the default exposed industrial site."},
              {"inherit", "Inherit", "Use the enclosing room's function, or exterior at the root."},
@@ -197,7 +214,7 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
     auto next = region;
     section("FUNCTIONAL SPACE");
     value("ID", riot::idText(region.id));
-    if (why) {
+    if (why && !region.envelope) {
         if (ImGui::BeginCombo("Inspect bay", "Choose field")) {
             for (const auto& [key, site] : session.islands().architectureSites()) {
                 for (const auto& d : site.plan->decisions) {
@@ -216,14 +233,24 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
     }
     const auto b = region.bounds;
     ImGui::Text("Size   %.2f x %.2f m", b.right - b.left, b.bottom - b.top);
-    choosePurpose(next.purpose);
-    choices("Shelter", next.openness, "Override the functional profile's normal exposure.",
+    choosePurpose(next.purpose, next.envelope.has_value());
+    if (next.envelope) {
+        choices("Shelter", next.openness, "Select which side walls enclose the gameplay space.",
+                {{"auto", "Automatic", "Use the working frontage of this room's purpose."},
+                 {"open", "Open hall", "Use an open front and an apertured rear load-bearing wall."},
+                 {"covered", "Covered", "Retain the roof, with open sides below."},
+                 {"semi-enclosed", "Partial", "Leave the east working frontage open."},
+                 {"enclosed", "Enclosed", "Plan both side walls with measured access."}});
+    } else {
+        choices(
+            "Shelter", next.openness, "Override the functional profile's normal exposure.",
             {{"auto", "Automatic", "Inherit the enclosing exposure or use the purpose default."},
              {"open", "Open", "Suppress enclosure and preserve sky above this span."},
              {"covered", "Covered", "Request a supported roof with open sides."},
              {"semi-enclosed", "Semi-open", "Close the occupied working side while exposing its frontage."},
              {"enclosed", "Enclosed", "Request enclosure and allow supported facade fields."}});
-    choices("Plane", next.layer, "Set the planning depth while preserving metric gameplay geometry.",
+        choices(
+            "Plane", next.layer, "Set the planning depth while preserving metric gameplay geometry.",
             {{"", "Inherit", "Use the enclosing plane, or the gameplay plane at the root."},
              {"gameplay", "Gameplay", "Organize the near architectural volume behind the playable surfaces."},
              {"background-architecture", "Rear architecture",
@@ -231,10 +258,98 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
              {"background", "Background", "Place architectural planes ten metres farther back."},
              {"foreground", "Foreground intent",
               "Retain a foreground mark and report its unsupported enclosure."}});
+    }
+    if (next.envelope) {
+        section("ROOM BOUNDARIES");
+        auto& design = *next.envelope;
+        inputNumber("Rear depth (m)", design.depthM);
+        tip("Enter the optical depth of the rear metal face in metres. Zero follows the connected building.");
+        ImGui::Checkbox("Excavate local rock", &design.excavate);
+        tip("Cut a local chamber only where solid footing remains and authored walking paths stay clear. "
+            "Removing this intent restores the rock.");
+        choices("Boundary", roomBoundary, "Choose the room boundary to adjust.",
+                {{"floor", "Floor", "Edit the walking line and shared vertical aperture."},
+                 {"roof", "Roof", "Edit the ceiling profile and accessible roof."},
+                 {"left", "Left wall", "Edit the west side, its inclination and clear opening."},
+                 {"right", "Right wall", "Edit the east side or shared partition."},
+                 {"rear", "Rear wall", "Adjust the integrated rear window and its glazing."}});
+        auto saved = design.boundaries.find(roomBoundary);
+        riot::architecture::BoundaryEdit edit;
+        if (saved != design.boundaries.end()) {
+            edit = saved->second;
+        }
+        auto prior = edit;
+        const bool rear = roomBoundary == "rear", side = roomBoundary == "left" || roomBoundary == "right";
+        if (!rear) {
+            inputNumber("Rise (m)", edit.riseM);
+            tip("End displacement in metres. Positive values incline a wall inward or lift the right end of "
+                "a deck.");
+            inputNumber("Bow (m)", edit.bowM);
+            tip("Midspan curvature in metres, measured inward on sides and upward on a deck.");
+            inputNumber("Thickness (m)", edit.thicknessM);
+            tip("Structural cross-section in metres. Zero chooses thickness from span and role.");
+        }
+        if (side) {
+            choices(
+                "Opening", edit.opening, "Choose how this side admits passage or light.",
+                {{"auto", "Automatic", "Use room adjacency, headroom and external approaches."},
+                 {"closed", "Closed",
+                  "Keep metal across optional openings. Authored walks retain clearance."},
+                 {"passage", "Passage", "Cut a clear passage above the adjoining floor."},
+                 {"open-window", "Open window", "Cut a raised physical opening."},
+                 {"glazed", "Glazed window", "Insert a physical glass barrier within the raised opening."}});
+        } else if (rear) {
+            choices("Opening", edit.opening, "Choose how the rear face admits light.",
+                    {{"auto", "Automatic", "Use available exposed wall and room function."},
+                     {"closed", "Solid", "Keep a continuous metal sheet."},
+                     {"open-window", "Uncovered", "Open the rear surface to the environment."},
+                     {"glazed", "Glazed", "Fit a recessed nonphysical pane in the rear face."}});
+        } else {
+            choices("Opening", edit.opening, "Control the aperture in a shared horizontal slab.",
+                    {{"auto", "Automatic", "Provide a shaft where an adjoining storey has room."},
+                     {"closed", "Continuous", "Close the optional shaft."},
+                     {"shaft", "Shaft", "Request a vertical connection in the available shared span."}});
+        }
+        inputNumber("Opening size (m)", edit.openingSizeM);
+        tip("Clear height on side walls, width on rear walls or shared floors. Zero uses the automatic "
+            "size.");
+        inputNumber("Opening offset (m)", edit.openingOffsetM);
+        tip("Move a side opening upward or a horizontal aperture rightward, within its available span.");
+        if (!rear) {
+            if (!edit.lockedProfile.empty()) {
+                if (button("Unlock profile",
+                           "Release these sampled coordinates and resume automatic fitting.")) {
+                    edit.lockedProfile.clear();
+                    edit.lockOrigin.reset();
+                }
+            } else {
+                for (const auto& [key, assembly] : session.islands().architectureSites()) {
+                    for (const auto& building : assembly.plan->buildings) {
+                        if (building.owner != region.id || !building.profiles.contains(roomBoundary)) {
+                            continue;
+                        }
+                        if (button("Lock profile",
+                                   "Keep these metric boundary samples relative to the room origin.")) {
+                            edit.lockedProfile = building.profiles.at(roomBoundary);
+                            edit.lockOrigin = riot::WorldPoint{region.bounds.left, region.bounds.top};
+                        }
+                    }
+                }
+            }
+        }
+        if (button("Restore automatic boundary",
+                   "Discard this boundary's shape, aperture and lock overrides.")) {
+            design.boundaries.erase(roomBoundary);
+        } else if (edit != prior) {
+            design.boundaries[roomBoundary] = std::move(edit);
+        }
+    }
     if (ImGui::CollapsingHeader("Space constraints")) {
         tip("Control fitting and reserved space attached to this region.");
-        ImGui::Checkbox("Fit nearby edges", &next.snap);
-        tip("Fit each edge to a front authored surface within half a metre.");
+        if (!next.envelope) {
+            ImGui::Checkbox("Fit nearby edges", &next.snap);
+            tip("Fit each edge to a front authored surface within half a metre.");
+        }
         ImGui::Checkbox("Reservation only", &next.reservationOnly);
         tip("Apply only the checked constraints and suppress a functional room.");
         for (const Choice c :
@@ -306,7 +421,13 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
             }
             for (const auto& building : assembly.plan->buildings) {
                 if (building.owner == region.id) {
-                    value("Roof", riot::idText(building.id));
+                    value("Assembly", riot::idText(building.id));
+                    for (const auto& aperture : building.openings) {
+                        ImGui::TextWrapped(
+                            "%s: %.2f m, %s (%s)", aperture.boundary.c_str(),
+                            std::hypot(aperture.b.x - aperture.a.x, aperture.b.y - aperture.a.y),
+                            aperture.glazed ? "glazed" : "open", riot::idText(aperture.peer).c_str());
+                    }
                     for (const auto& contact : building.entrances) {
                         value("Connecting route", riot::idText(contact.route));
                         value("Shared physical root", riot::idText(contact.root));

@@ -288,8 +288,15 @@ void observeArchitecture(SpatialSurvey& survey, const ConstructionIslands& islan
     for (auto& space : survey.spaces) {
         const auto bounds = space.bounds;
         std::vector<const architecture::Panel*> panels;
+        std::vector<const architecture::RoomPiece*> rearWalls;
         for (const auto& [key, site] : islands.architectureSites()) {
             for (const auto& h : site.plan->buildings) {
+                for (const auto& piece : h.shell) {
+                    if (piece.role == architecture::RoomRole::Back &&
+                        overlaps(extent(piece.outline), bounds)) {
+                        rearWalls.push_back(&piece);
+                    }
+                }
                 for (const auto& p : h.panels) {
                     if (!p.outline.empty() && overlaps(extent(p.outline), bounds)) {
                         panels.push_back(&p);
@@ -301,7 +308,7 @@ void observeArchitecture(SpatialSurvey& survey, const ConstructionIslands& islan
             return e.bounds.left <= bounds.right && e.bounds.right >= bounds.left &&
                    e.bounds.top <= bounds.bottom;
         });
-        if (!nearby && panels.empty()) {
+        if (!nearby && panels.empty() && rearWalls.empty()) {
             continue;
         }
         std::set<std::string> skies, shelters, views, lights, winds;
@@ -337,6 +344,14 @@ void observeArchitecture(SpatialSurvey& survey, const ConstructionIslands& islan
             for (const auto* panel : panels) {
                 if (insidePolygon(p, panel->outline)) {
                     const bool through = panel->role != "niche" && insidePolygon(p, panel->rim);
+                    screen |= !through;
+                    opening |= through;
+                }
+            }
+            for (const auto* wall : rearWalls) {
+                if (insidePolygon(p, wall->outline)) {
+                    const bool through = std::ranges::any_of(
+                        wall->holes, [&](const auto& hole) { return insidePolygon(p, hole); });
                     screen |= !through;
                     opening |= through;
                 }

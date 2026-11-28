@@ -104,6 +104,8 @@ Mesh prepareMesh(const organic::Structure& world, const Catalog& catalog,
 /// @brief Prepare a supported secondary envelope in projected world metres, including true through openings.
 /// @param building Immutable functional assembly. Its geometry, attachment evidence and IDs remain owned by
 /// the caller.
+/// @param rearEnvelope Emit the nonphysical rear plane of a space-first room. Historical envelopes use one
+/// mesh.
 /// @return Disposable, camera-independent triangles and registered material ranges.
-Mesh prepareFacade(const architecture::Building& building, const Catalog& catalog);
+Mesh prepareFacade(const architecture::Building& building, const Catalog& catalog, bool rearEnvelope = false);
 } // namespace riot::paint

@@ -226,7 +226,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
             } else if (tool == Tool::Region) {
                 selected = session.addRegion({std::min(origin.x, point.x), std::max(origin.x, point.x),
                                               std::min(origin.y, point.y), std::max(origin.y, point.y)},
-                                             newPurpose, true);
+                                             newPurpose, drawRoomEnvelope);
                 kind = Kind::Region;
                 fieldSelection.clear();
                 focusSelection = true;
@@ -471,6 +471,16 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
                    "Edit geological ledges and an industrial deck seated on rock."},
                   {"geology", "Natural geological landscape",
                    "Edit the walks and protected air of a complete automatically grounded landscape."},
+                  {"n62-workshop", "Enclosed workshop",
+                   "Edit a single supported room and its recessed window."},
+                  {"n62-adjacent", "Shared passage",
+                   "Inspect an actual opening cut through a common partition."},
+                  {"n62-multilevel", "Stacked workshop", "Adjust a shared floor with a vertical shaft."},
+                  {"n62-hall", "Turbine hall", "Inspect a continuous enclosure around internal landings."},
+                  {"n62-asymmetric", "Foundry wing", "Reshape inclined and curved metal boundaries."},
+                  {"n62-embedded", "Cliff workshop", "Inspect reversible excavation and bearings on rock."},
+                  {"n62-switchhouse", "Quarry switchhouse",
+                   "Inspect a new mixed building and industrial access."},
                   {"yard", "Empty bearing yard", "Begin drawing on a confirmed 48 m foundation at Y = 5 m."},
                   {"bridge", "Lower bridge", "Inspect the long flat riveted bridge on a bearing bed."},
                   {"hall", "Organic hall", "Explore a supported industrial hall and its enclosure."},
@@ -572,7 +582,13 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     }
     if (tool == Tool::Region) {
         ImGui::SetNextItemWidth(100 * u);
-        choosePurpose(newPurpose);
+        choosePurpose(newPurpose, drawRoomEnvelope);
+        ImGui::SameLine();
+        if (button(drawRoomEnvelope ? "Room envelope" : "Framed infill",
+                   "Switch the next region between a space-first gameplay room and the historical framed "
+                   "facade generator.")) {
+            drawRoomEnvelope = !drawRoomEnvelope;
+        }
         ImGui::SameLine();
     }
     if (tool == Tool::Surface) {

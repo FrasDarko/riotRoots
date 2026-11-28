@@ -305,7 +305,7 @@ struct PainterlyRenderer::Impl {
             if (object.geology) {
                 key = object.geology.get();
             } else if (object.facade) {
-                key = object.facade->meshIdentity.get();
+                key = (object.rearEnvelope ? object.facade->rearIdentity : object.facade->meshIdentity).get();
             } else if (object.landingFinishes) {
                 key = object.landingFinishes.get();
             }
@@ -326,7 +326,8 @@ struct PainterlyRenderer::Impl {
                 if (g.geology) {
                     g.identity = object.geology;
                 } else if (g.facade) {
-                    g.identity = object.facade->meshIdentity;
+                    g.identity =
+                        object.rearEnvelope ? object.facade->rearIdentity : object.facade->meshIdentity;
                 } else if (object.landingFinishes) {
                     g.identity = object.landingFinishes;
                 }
@@ -358,7 +359,7 @@ struct PainterlyRenderer::Impl {
                     landings = *object.landingFinishes;
                 }
                 auto mesh = g.geology       ? prepareGeology(*object.geology, catalog)
-                            : object.facade ? prepareFacade(*object.facade, catalog)
+                            : object.facade ? prepareFacade(*object.facade, catalog, object.rearEnvelope)
                                             : prepareMesh(*object.world, catalog, g.bounds, landings);
                 stats.maskMs += mesh.maskMs;
                 stats.uvMs += mesh.uvMs;

@@ -30,6 +30,7 @@ struct Instance {
     /// Published section or support. Its bounds include rear and front surface-depth envelopes.
     std::shared_ptr<const terrain::Mesh> geology{};
     std::optional<RockTreatment> localRock{}; ///< Overrides the scene palette for this section.
+    bool rearEnvelope{}; ///< Emit only the nonphysical rear plane of a space-first building.
 };
 /// @brief Replace the scene with cached architecture, painted rock and industrial castings in painter order.
 /// @pre The published islands correspond to the supplied document revision.

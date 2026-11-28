@@ -53,12 +53,8 @@ std::vector<Strip> collect(const LevelDocument& doc, const ConstructionIslands& 
     // A geological bridge is solid above a hole and solid below it. Preserve both
     // intervals in the shared sweep. Join adjacent trapezoids with matching endpoints
     // so ordinary contour stations do not split a room or create internal walls.
-    for (const auto& [id, rock] : islands.geology().surfaces()) {
-        const auto owner = idText(id);
-        std::vector<const organic::Ring*> rings{&rock->exterior};
-        for (const auto& hole : rock->holes) {
-            rings.push_back(&hole);
-        }
+    auto collectSolid = [&](const std::string& owner, const std::string& part,
+                            const std::vector<const organic::Ring*>& rings) {
         const size_t first = strips.size();
         geometry::ringSlabs(rings, [&](const organic::Ring& slab) {
             if (slab[1].x - slab[0].x <= epsilon) {
@@ -74,12 +70,48 @@ std::vector<Strip> collect(const LevelDocument& doc, const ConstructionIslands& 
                 }
             }
             strips.push_back({owner,
-                              "rock",
-                              Json::array({owner, "rock", strips.size() - first}).dump(),
+                              part,
+                              Json::array({owner, part, strips.size() - first}).dump(),
                               {slab[0], slab[1]},
                               0.,
                               {slab[3], slab[2]}});
         });
+    };
+    for (const auto& [id, rock] : islands.geology().surfaces()) {
+        std::vector<const organic::Ring*> rings{&rock->exterior};
+        for (const auto& hole : rock->holes) {
+            rings.push_back(&hole);
+        }
+        collectSolid(idText(id), "rock", rings);
+    }
+    for (const auto& [key, site] : islands.architectureSites()) {
+        for (const auto& building : site.plan->buildings) {
+            for (const auto& piece : building.shell) {
+                if (!piece.properties.physical) {
+                    continue;
+                }
+                std::vector<const organic::Ring*> rings{&piece.outline};
+                for (const auto& hole : piece.holes) {
+                    rings.push_back(&hole);
+                }
+                collectSolid(idText(piece.id), piece.boundary, rings);
+            }
+        }
+    }
+    std::set<organic::Id> visibleBeds;
+    for (const auto& [key, site] : islands.architectureSites()) {
+        for (const auto& building : site.plan->buildings) {
+            for (const auto& piece : building.shell) {
+                if (piece.boundary == "footing") {
+                    visibleBeds.insert(piece.peer);
+                }
+            }
+        }
+    }
+    for (const auto& bed : doc.beds) {
+        if (visibleBeds.contains(bed.id)) {
+            add(bed.id, "foundation", {{bed.left, bed.top}, {bed.right, bed.top}}, bed.depth);
+        }
     }
     for (const auto& solid : doc.surveyedSolids()) {
         const auto b = solid.bounds;
@@ -317,7 +349,7 @@ SpatialSurvey SpatialSurvey::measure(const LevelDocument& document, const Constr
     const auto xs = stations(strips);
     for (const auto& strip : strips) {
         result.bodies.push_back({idFromText(strip.id), strip.part, strip.line, strip.depth, false,
-                                 strip.part == "rock" ? strip.lower : organic::Ring{}});
+                                 strip.depth == 0. ? strip.lower : organic::Ring{}});
     }
     for (const auto& [id, island] : islands.assemblies()) {
         for (size_t i = 0; i < island.world->gameplay.size(); ++i) {
@@ -647,6 +679,42 @@ SpatialSurvey SpatialSurvey::measure(const LevelDocument& document, const Constr
         }
     }
     addSpatialEvidence(result, document, islands);
+    // Check both sides of a walk terminal against the actual occupied intervals. Shared
+    // floors and continuous authored treads therefore do not create false ledge candidates.
+    for (const auto& [key, site] : islands.architectureSites()) {
+        for (const auto& building : site.plan->buildings) {
+            for (const auto& piece : building.shell) {
+                if (!piece.properties.traversable || piece.walk.empty()) {
+                    continue;
+                }
+                for (int side : {-1, 1}) {
+                    const auto p = side < 0 ? piece.walk.front() : piece.walk.back();
+                    const double x = p.x + side * .025;
+                    bool clear = true;
+                    double headroom = 6.;
+                    for (const auto& strip : strips) {
+                        if (strip.id == idText(piece.id)) {
+                            continue;
+                        }
+                        auto top = sampleSurface(strip.line, x), bottom = sampleSurface(strip.lower, x);
+                        if (!top || !bottom) {
+                            continue;
+                        }
+                        if (*top <= p.y + .025 && *bottom >= p.y - .025) {
+                            clear = false;
+                            break;
+                        }
+                        if (*bottom < p.y) {
+                            headroom = std::min(headroom, p.y - *bottom);
+                        }
+                    }
+                    if (clear) {
+                        result.roomLedges.push_back({piece.id, p, side, headroom});
+                    }
+                }
+            }
+        }
+    }
     return result;
 }
 std::optional<std::array<WorldPoint, 4>> MeasuredSpace::treadClearance(std::array<WorldPoint, 4> cell) const {
@@ -755,6 +823,14 @@ std::string SpatialSurvey::report() const {
                                        {"code", c.effect},
                                        {"bounds", {b.left, b.right, b.top, b.bottom}},
                                        {"planned", c.planned}});
+    }
+    if (!roomLedges.empty()) {
+        for (const auto& ledge : roomLedges) {
+            report["roomLedgeCandidates"].push_back({{"owner", idText(ledge.owner)},
+                                                     {"position", point(ledge.position)},
+                                                     {"side", ledge.side},
+                                                     {"overheadClearanceM", ledge.clearanceM}});
+        }
     }
     report["transitionSuggestions"] = Json::array();
     for (const auto& transition : transitions) {

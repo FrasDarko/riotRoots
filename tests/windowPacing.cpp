@@ -42,10 +42,11 @@ void run(const std::filesystem::path& file, int frames, const char* level) {
     const auto industrial = std::ranges::find_if(doc.authored.paths, [&](const auto& p) {
         return doc.generatorFor(p.id) == SurfaceGenerator::Industrial;
     });
-    if (industrial == doc.authored.paths.end()) {
+    const bool editRoom = !doc.regions.empty() && doc.regions.front().envelope.has_value();
+    if (!editRoom && industrial == doc.authored.paths.end()) {
         throw std::runtime_error("Pacing edits require an industrial walk");
     }
-    const auto initial = *industrial;
+    const auto initial = industrial == doc.authored.paths.end() ? organic::Path{} : *industrial;
     std::vector<Instance> objects;
     auto refresh = [&]() {
         prepareLevelScene(objects, session.document(), session.islands());
@@ -61,6 +62,8 @@ void run(const std::filesystem::path& file, int frames, const char* level) {
         for (const auto& object : objects) {
             if (object.world) {
                 total += prepareMesh(*object.world, catalog).vertices.size();
+            } else if (object.facade) {
+                total += prepareFacade(*object.facade, catalog, object.rearEnvelope).vertices.size();
             } else if (object.geology) {
                 total += prepareGeology(*object.geology, catalog).vertices.size();
             }
@@ -91,7 +94,7 @@ void run(const std::filesystem::path& file, int frames, const char* level) {
         camera.zoom = 1.2 + .6 * std::sin(phase * .6);
         if (level) {
             camera.center = {3 * std::sin(phase), 0};
-            camera.zoom = .45 + .09 * std::sin(phase * .6);
+            camera.zoom = (editRoom ? .76 : .45) + .09 * std::sin(phase * .6);
         } else if (i % 360 < 90) {
             camera.center = {420, 1};
             camera.zoom = .016;
@@ -100,12 +103,18 @@ void run(const std::filesystem::path& file, int frames, const char* level) {
             camera.zoom = .22;
         }
         if (i % 90 == 45) {
-            auto points = initial.points;
-            points.front().y += (i / 90) % 2 == 0 ? .25 : -.2;
-            session.reshape(initial.id, std::move(points));
+            if (editRoom) {
+                auto region = session.document().regions.front();
+                region.envelope->depthM = (i / 90) % 2 == 0 ? 3.2 : 2.4;
+                session.updateRegion(std::move(region));
+            } else {
+                auto points = initial.points;
+                points.front().y += (i / 90) % 2 == 0 ? .25 : -.2;
+                session.reshape(initial.id, std::move(points));
+            }
             refresh();
             editMs = since(start);
-            generated = session.stats().generated;
+            generated = editRoom ? session.stats().architecture.generated : session.stats().generated;
             if (generated != 1) {
                 throw std::runtime_error("Edit invalidated independent structures");
             }

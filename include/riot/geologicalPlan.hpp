@@ -24,14 +24,36 @@ public:
     }
     /// @return Validated mesh ownership. Shared pointers survive later edits or unloading.
     const auto& surfaces() const {
-        return geometry.surfaces();
+        return excavated.empty() ? geometry.surfaces() : excavated;
     }
     /// @return Local reasons keyed by authored walk ID for every unresolved walk.
     const auto& rejections() const {
         return missing;
     }
 
+    /// @brief Subtract compatible room cavities from grounded local rock. The original walks and masses
+    /// remain owned by the base plan. Rejected or removed cuts leave their original source available.
+    size_t excavateRooms(const LevelDocument& document);
+    /// @return Accepted metric room excavations and unresolved owner IDs from the latest publication.
+    const auto& roomCavities() const {
+        return cavities;
+    }
+    /// @return Room IDs whose requested cuts would conflict with the preserved solid or walking geometry.
+    const auto& rejectedCavities() const {
+        return failedCuts;
+    }
+
 private:
+    struct Cut {
+        std::shared_ptr<const RockSurface> source;
+        std::vector<std::pair<organic::Id, organic::Bounds>> orders;
+        std::shared_ptr<const RockSurface> result;
+        std::set<organic::Id> applied;
+    };
+    std::map<organic::Id, Cut> cuts;
+    RockComposition::Surfaces excavated;
+    std::map<organic::Id, organic::Bounds> cavities;
+    std::set<organic::Id> failedCuts;
     RockComposition geometry;
     std::optional<CompositionInput> requested;
     std::vector<RockPart> accepted;

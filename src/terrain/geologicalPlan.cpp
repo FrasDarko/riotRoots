@@ -402,6 +402,9 @@ size_t GeologicalPlan::update(const LevelDocument& document) {
             } else {
                 rebuilt = geometry.update(trial);
             }
+            excavated.clear();
+            cavities.clear();
+            failedCuts.clear();
             requested = std::move(proposal);
             missing = std::move(reasons);
             accepted = std::move(visible);

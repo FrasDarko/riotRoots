@@ -428,6 +428,8 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
         if (std::ranges::any_of(site.regions, [](const auto& r) { return r.envelope.has_value(); })) {
             for (const auto& bed : confirmedBeds(doc)) {
                 if (bed.right >= left && bed.left <= right) {
+                    site.footings.emplace(bed.id,
+                                          organic::Bounds{bed.left, bed.right, bed.top, bed.top + bed.depth});
                     site.beds.push_back({bed.id, {{bed.left, bed.top}, {bed.right, bed.top}}});
                 }
             }
@@ -438,7 +440,37 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
                 }
                 site.rock.emplace(part.id, solid);
                 for (const auto& id : part.walks) {
-                    site.beds.push_back({id, *geology.walkProfile(id)});
+                    site.rockWalks.push_back({id, *geology.walkProfile(id)});
+                    site.beds.push_back(site.rockWalks.back());
+                }
+            }
+            for (const auto& r : site.regions) {
+                if (geology.rejectedCavities().contains(r.id)) {
+                    site.blockedCuts.insert(r.id);
+                }
+                if (geology.roomCavities().contains(r.id)) {
+                    site.cavities.emplace(r.id, geology.roomCavities().at(r.id));
+                }
+            }
+            for (const auto& space : doc.regions) {
+                if (space.bounds.right < left || space.bounds.left > right || space.layer == "foreground") {
+                    continue;
+                }
+                auto requests = [&](std::string_view key) {
+                    return space.purpose == key ||
+                           std::ranges::find(space.constraints, key) != space.constraints.end();
+                };
+                if (requests("keep-empty") || requests("route") || requests("mechanism") ||
+                    requests("keep-open")) {
+                    auto bounds = space.bounds;
+                    if (requests("keep-open")) {
+                        bounds.top = std::min(bounds.top, -1e6);
+                    }
+                    if (space.layer.starts_with("background")) {
+                        site.barriers.push_back({space.id, bounds});
+                    } else {
+                        site.protectedSpace.push_back({space.id, bounds});
+                    }
                 }
             }
             for (const auto& reservation : doc.authored.reservations) {

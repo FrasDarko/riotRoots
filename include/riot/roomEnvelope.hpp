@@ -7,11 +7,15 @@
 namespace riot::architecture {
 /// @brief Local control of a single named boundary. Zero dimensions select automatic sizing.
 /// @details Rise and bow displace the boundary inward (vertical sides) or upwards (horizontal profiles).
-/// Locked profiles are room-local samples of the inner wall or walking line at the time of locking.
+/// Locked profiles store sampled wall or walking coordinates. lockOrigin preserves their original world
+/// representation during stationary edits and provides the reference for translations.
 struct BoundaryEdit {
-    double riseM{}, bowM{}, thicknessM{}, openingOffsetM{}, openingSizeM{};
+    double riseM{}, bowM{}; ///< Displacement at the rising end and midspan control, in metres.
+    double thicknessM{};    ///< Metal section depth normal to its longitudinal axis, in metres.
+    double openingOffsetM{}, openingSizeM{}; ///< Sill displacement or shaft shift, and clear extent.
     std::string opening = "auto";
     organic::Ring lockedProfile;
+    std::optional<WorldPoint> lockOrigin{}; ///< Absent on legacy room-local samples.
     bool operator==(const BoundaryEdit&) const = default;
 };
 /// @brief Version-one editable room envelope. The default planner chooses all geometry and material roles.
@@ -25,7 +29,11 @@ struct RoomDesign {
 enum class RoomRole { Back, Bearing, Partition, Floor, Roof, Glass, Lining };
 /// @brief Independently queryable behaviour of one connected piece of solid architecture.
 struct RoomProperties {
-    bool structural{}, physical{}, traversable{}, shelters{}, visible = true;
+    bool structural{};   ///< Participates in the room load path.
+    bool physical{};     ///< Occupies solid area in the gameplay plane.
+    bool traversable{};  ///< Supplies a candidate upper walking line.
+    bool shelters{};     ///< Has an environmental role such as screening wind or light.
+    bool visible = true; ///< Contributes material triangles.
     bool operator==(const RoomProperties&) const = default;
 };
 /// @brief Owned geometry after resolving shared boundaries and cutting physical passages.
@@ -39,7 +47,8 @@ struct RoomPiece {
     std::vector<organic::Ring> holes;
     bool operator==(const RoomPiece&) const = default;
 };
-/// @brief Measured aperture on a physical boundary. Endpoints describe clearance, independent of movement.
+/// @brief Measured physical or rear aperture, distinguished by its named boundary. Endpoints describe
+/// clearance, independent of movement.
 struct RoomOpening {
     organic::Id owner, peer;
     std::string boundary;

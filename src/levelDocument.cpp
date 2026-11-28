@@ -231,6 +231,10 @@ void LevelDocument::validate() const {
                 ensure(edit.lockedProfile.empty() ||
                            (edit.lockedProfile.size() >= 2 && edit.lockedProfile.size() <= 1024),
                        "Invalid boundary lock");
+                ensure(!edit.lockOrigin ||
+                           (!edit.lockedProfile.empty() && std::isfinite(edit.lockOrigin->x) &&
+                            std::isfinite(edit.lockOrigin->y)),
+                       "Invalid profile lock origin");
                 double last = -INFINITY;
                 for (auto p : edit.lockedProfile) {
                     const double along = side == "left" || side == "right" ? p.y : p.x;
@@ -485,6 +489,11 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                     ensure(data.at("boundaries").is_object(), "Expected named room boundaries");
                     for (const auto& [side, record] : data.at("boundaries").items()) {
                         auto& edit = design.boundaries[side];
+                        if (record.contains("lockOrigin")) {
+                            const auto& point = record.at("lockOrigin");
+                            edit.lockOrigin =
+                                WorldPoint{point.at("x").get<double>(), point.at("y").get<double>()};
+                        }
                         edit.riseM = record.value("riseM", 0.);
                         edit.bowM = record.value("bowM", 0.);
                         edit.thicknessM = record.value("thicknessM", 0.);
@@ -761,6 +770,14 @@ std::string LevelDocument::serialize() const {
                     }
                     for (const auto& [side, edit] : r.envelope->boundaries) {
                         auto& record = records[side];
+                        if (record.is_null()) {
+                            record = Json::object();
+                        }
+                        if (edit.lockOrigin) {
+                            record["lockOrigin"] = {{"x", edit.lockOrigin->x}, {"y", edit.lockOrigin->y}};
+                        } else {
+                            record.erase("lockOrigin");
+                        }
                         record["riseM"] = edit.riseM;
                         record["bowM"] = edit.bowM;
                         record["thicknessM"] = edit.thicknessM;
