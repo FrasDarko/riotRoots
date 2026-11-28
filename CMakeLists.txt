@@ -49,6 +49,13 @@ endforeach()
 add_custom_command(OUTPUT "${asset_dir}/materials.stamp"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/materials" "${asset_dir}/materials"
     COMMAND "${CMAKE_COMMAND}" -E touch "${asset_dir}/materials.stamp" DEPENDS ${material_files} VERBATIM)
+# Build the room transmission variant from the same registered material shader. Historical
+# castings retain their original shader binary, including diagnostic-channel rounding.
+add_custom_command(OUTPUT "${asset_dir}/room.frag.spv"
+    COMMAND "${GLSLANG_VALIDATOR}" -V -DROOM_MATERIAL=1
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/casting.frag" -o "${asset_dir}/room.frag.spv"
+    DEPENDS shaders/casting.frag VERBATIM)
+list(APPEND painter_assets "${asset_dir}/room.frag.spv")
 # Compile the geological material branch from the same pigment, normal and lighting shader.
 foreach(stage vert frag)
     add_custom_command(OUTPUT "${asset_dir}/geology.${stage}.spv"

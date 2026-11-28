@@ -421,7 +421,7 @@ void main() {
                 pow(max(dot(n, halfway), 0.), mix(95., 5., rough * rough)) * (1. - rough * .72);
     vec3 color = displayColor((diffuse + spec) * sizeReliefPlane.w);
 
-#ifndef TERRAIN_MATERIAL
+#ifdef ROOM_MATERIAL
     // An exposed rear window transmits exterior light into the room. The original glass map
     // controls its distribution; the crown receives more sky than the sheltered sill.
     if (slotScale.x == 8. && capTransition.y < 0.) {

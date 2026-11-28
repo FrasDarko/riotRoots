@@ -18,14 +18,13 @@ void addPiece(Room& r, const std::string& side, RoomRole role, RoomProperties pr
     if (outline.size() < 3) {
         return;
     }
-    r.building.shell.push_back({partId(r, side, from, to),
-                                std::move(peer),
-                                side,
-                                role,
-                                properties,
-                                std::move(outline),
-                                std::move(walk),
-                                {}});
+    Id id = partId(r, side, from, to);
+    const auto occurrence = r.pieceCounts[id]++;
+    if (occurrence) {
+        id = compositeId({id, static_cast<std::int64_t>(occurrence)});
+    }
+    r.building.shell.push_back(
+        {std::move(id), std::move(peer), side, role, properties, std::move(outline), std::move(walk), {}});
 }
 void backWall(Room& r) {
     if (!r.parent.empty()) {
@@ -82,6 +81,21 @@ void backWall(Room& r) {
         addPiece(r, "rear-glass", RoomRole::Glass, {false, false, false, true, true}, std::move(aperture));
     }
 }
+// Shared ownership requires agreement of both sampled curves over their entire common span.
+static bool commonProfile(const Ring& line, const Ring& peer, bool vertical, double low, double high) {
+    if (high - low <= jointM) {
+        return false;
+    }
+    auto agrees = [&](const Ring& first, const Ring& other) {
+        const auto stations = profileSpan(first, vertical, low, high);
+        return !stations.empty() && std::ranges::all_of(stations, [&](auto point) {
+            const double station = vertical ? point.y : point.x, cross = vertical ? point.x : point.y;
+            const auto mate = crossCoordinate(other, vertical, station);
+            return mate && std::abs(*mate - cross) <= jointM;
+        });
+    };
+    return agrees(line, peer) && agrees(peer, line);
+}
 void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, const Site& site) {
     auto& b = r.building;
     const auto& line = b.profiles.at(side);
@@ -122,14 +136,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             if (end <= begin) {
                 continue;
             }
-            auto coincides = [&](const Ring& a, const Ring& otherLine) {
-                const auto stations = profileSpan(a, true, begin, end);
-                return std::ranges::all_of(stations, [&](auto point) {
-                    auto x = crossCoordinate(otherLine, true, point.y);
-                    return x && std::abs(*x - point.x) <= jointM;
-                });
-            };
-            if (!coincides(line, opposing) || !coincides(opposing, line)) {
+            if (!commonProfile(line, opposing, true, begin, end)) {
                 continue;
             }
             if (side == "left") {
@@ -165,6 +172,10 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 continue;
             }
             const double a = std::max(lo, other.left), z = std::min(hi, other.right);
+            const auto& opposite = p.building.profiles.at(floor ? "roof" : "floor");
+            if (!commonProfile(line, opposite, false, a, z)) {
+                continue;
+            }
             if (!floor) {
                 cuts.push_back({a, z, p.mark->id});
                 continue;
@@ -256,7 +267,12 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 b.openings.push_back({r.mark->id, path.id, side, {x, head}, {x, sill}});
             }
         }
-        if (shared.empty() && cuts.empty()) {
+        const bool explicitExterior =
+            edit.opening == "glazed" || edit.opening == "open-window" || edit.opening == "passage";
+        const bool claimedByRoom = std::ranges::any_of(cuts, [&](const auto& cut) {
+            return std::ranges::any_of(rooms, [&](const auto& peer) { return peer.mark->id == cut.peer; });
+        });
+        if (shared.empty() && (cuts.empty() || (explicitExterior && !claimedByRoom))) {
             // Exposed grade on the approach supplies meaningful exterior access. An upper storey
             // can instead expose a side window, without promising a reachable jump.
             const double approach = x + (west ? -.65 : .65);
@@ -324,12 +340,21 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
     }
     // The glass fills only an unobstructed requested aperture. Route and reservation openings win.
     for (const auto& cut : cuts) {
-        if (cut.glazed && std::ranges::none_of(cuts, [&](const auto& other) {
+        if (!cut.glazed) {
+            continue;
+        }
+        if (std::ranges::none_of(cuts, [&](const auto& other) {
                 return !other.glazed && overlaps(other.lo, other.hi, cut.lo, cut.hi);
             })) {
             auto pane = profileSpan(line, true, cut.lo, cut.hi);
             addPiece(r, side + "-glazing", RoomRole::Glass, {false, true, false, true, true},
                      plateOutline(pane, side, .075, bounds), {}, cut.peer);
+        } else {
+            for (auto& opening : b.openings) {
+                if (opening.boundary == side && opening.peer == cut.peer && opening.a.y == cut.lo) {
+                    opening.glazed = false;
+                }
+            }
         }
     }
     std::ranges::sort(cuts, [](const auto& a, const auto& z) {
@@ -341,6 +366,19 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
         auto profile = profileSpan(line, vertical, cursor, end);
         if (profile.size() < 2) {
             return;
+        }
+        if (vertical && cursor > lo + jointM && end < hi - jointM) {
+            // A remnant between two passages needs a real connection to the seated rear sheet.
+            const double y = (cursor + end) * .5;
+            const WorldPoint joint{*crossCoordinate(line, true, y) + (side == "left" ? .035 : -.035), y};
+            const bool tied = std::ranges::any_of(b.shell, [&](const auto& piece) {
+                return piece.role == RoomRole::Back && insidePolygon(joint, piece.outline) &&
+                       std::ranges::none_of(piece.holes,
+                                            [&](const auto& hole) { return insidePolygon(joint, hole); });
+            });
+            if (!tied) {
+                return;
+            }
         }
         auto section = profile;
         if (!vertical) {

@@ -422,6 +422,22 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
             for (const auto& building : assembly.plan->buildings) {
                 if (building.owner == region.id) {
                     value("Assembly", riot::idText(building.id));
+                    if (region.envelope) {
+                        ImGui::Text("Rear plane: %.2f m", building.wallDepth);
+                        for (const auto& piece : building.shell) {
+                            if (piece.boundary != roomBoundary) {
+                                continue;
+                            }
+                            const auto& flags = piece.properties;
+                            ImGui::TextWrapped("%s: %s, %s%s", piece.boundary.c_str(),
+                                               flags.structural ? "load-bearing" : "non-bearing",
+                                               flags.physical ? "physical section" : "optical plane",
+                                               flags.traversable ? ", walking surface" : "");
+                            if (!piece.peer.empty()) {
+                                value("Shared with", riot::idText(piece.peer));
+                            }
+                        }
+                    }
                     for (const auto& aperture : building.openings) {
                         ImGui::TextWrapped(
                             "%s: %.2f m, %s (%s)", aperture.boundary.c_str(),

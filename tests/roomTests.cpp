@@ -152,6 +152,10 @@ void otherLayouts(const std::filesystem::path& assets) {
         session.replace(doc);
         for (const auto& region : doc.regions) {
             const auto& b = built(session, region.id);
+            std::set<Id> ids;
+            for (const auto& piece : b.shell) {
+                require(ids.insert(piece.id).second, "Duplicate physical or optical owner");
+            }
             require(!b.roots.empty(), "Missing structural receivers");
             require(std::ranges::any_of(b.shell, [](auto& p) { return p.properties.physical; }),
                     "Missing physical plane");

@@ -12,6 +12,7 @@ struct Room {
     Building building;
     Id floorOwner, roofOwner, parent;
     std::map<std::string, Mount> lowerSeats;
+    std::map<Id, size_t> pieceCounts; ///< Distinguish repeated intervals between the same two source owners.
     bool grounded{};
     std::string refusal;
 };

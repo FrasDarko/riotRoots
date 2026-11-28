@@ -13,7 +13,7 @@ double since(Uint64 start) {
 }
 struct Geometry {
     std::shared_ptr<const void> identity;
-    bool facade{}, geology{}, windCarved{}, walkingFace{}, needsField{};
+    bool facade{}, roomRear{}, geology{}, windCarved{}, walkingFace{}, needsField{};
     float contourFloorM{};
     Mesh mesh;
     PaintPartition partition;
@@ -73,7 +73,7 @@ struct PainterlyRenderer::Impl {
     std::filesystem::path assets;
     Catalog catalog;
     SDL_GPUTextureFormat stencilFormat;
-    Pipeline mask, paint, solid, geologicalPaint, geologicalSolid;
+    Pipeline mask, paint, solid, roomPaint, geologicalPaint, geologicalSolid;
     Sampler fieldSampler;
     bool background;
     DrawLayout layout;
@@ -123,6 +123,15 @@ struct PainterlyRenderer::Impl {
         mask = pipeline(dev, vert.get(), parity.get(), stencilFormat, true);
         solid = pipeline(dev, vert.get(), parity.get(), stencilFormat, false);
         paint = pipeline(dev, vert.get(), frag.get(), stencilFormat, false);
+    }
+    void ensureRoomPipeline() {
+        if (roomPaint) {
+            return;
+        }
+        const auto vertex = loadShader(device, assets / "casting.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+        const auto fragment =
+            loadShader(device, assets / "room.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1);
+        roomPaint = pipeline(device, vertex.get(), fragment.get(), stencilFormat, false);
     }
     void ensureGeologyPipelines() {
         if (geologicalPaint) {
@@ -317,6 +326,7 @@ struct PainterlyRenderer::Impl {
             auto& g = it->second;
             if (added) {
                 g.facade = bool(object.facade);
+                g.roomRear = object.rearEnvelope;
                 g.identity = object.world;
                 g.geology = bool(object.geology);
                 g.needsField = g.geology && bool(object.geology->field);
@@ -351,6 +361,9 @@ struct PainterlyRenderer::Impl {
             }
             g.lastVisible = frameNumber;
             const auto treatment = object.localRock.value_or(look.rock);
+            if (g.roomRear) {
+                ensureRoomPipeline();
+            }
             placements.push_back({&g, object.offset, object.rear, object.scale, treatment});
             ++stats.visible;
             if (!g.buffer) {
@@ -502,7 +515,9 @@ struct PainterlyRenderer::Impl {
             }
             return;
         }
-        SDL_BindGPUGraphicsPipeline(pass, g.geology ? geologicalPaint.get() : paint.get());
+        SDL_BindGPUGraphicsPipeline(pass, g.geology    ? geologicalPaint.get()
+                                          : g.roomRear ? roomPaint.get()
+                                                       : paint.get());
         Material bound = Material::Count;
         for (const auto& batch : surfaces) {
             // Several visible spans can share one sampler triple and uniform block.
