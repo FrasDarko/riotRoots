@@ -1,0 +1,114 @@
+{
+  "compositionVersion": 1,
+  "terrainVersion": 1,
+  "seed": 71,
+  "bedrock": "deep-datum",
+  "reviewView": [0, -0.5, 34],
+  "reference": {
+    "title": "Broad asymmetric bridge",
+    "source": "N01",
+    "regionPx": [615, 260, 1330, 581],
+    "verticalBandM": [-6.3, 5.12]
+  },
+  "routes": [
+    {
+      "id": "deep-datum",
+      "role": "ground",
+      "points": [
+        [-110, 64],
+        [110, 64]
+      ]
+    },
+    {
+      "id": "valley-floor",
+      "role": "elevated",
+      "points": [
+        [-44, 4.9],
+        [-23, 4.48],
+        [-17, 4.1],
+        [-13, 3.82],
+        [-10, 3.2],
+        [-8, 3.55],
+        [-5, 4.05],
+        [0.5, 4.36],
+        [5, 4.15],
+        [8, 3.77],
+        [10, 3.43],
+        [13, 3.12],
+        [18, 3.56],
+        [23, 4.38],
+        [45, 5.1]
+      ]
+    },
+    {
+      "id": "bridge-walk",
+      "role": "elevated",
+      "points": [
+        [-23, 2.7],
+        [-17, -0.6],
+        [-13, -2.7],
+        [-11, -4.1],
+        [-8.2, -4.85],
+        [-3.2, -5.35],
+        [0.6, -5.37],
+        [4.5, -5.22],
+        [8, -5.1],
+        [10.9, -4.88],
+        [12, -3.95],
+        [14, -2.1],
+        [17, -0.4],
+        [23, 3.3]
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "id": "substrate",
+      "kind": "bank",
+      "walks": [
+        "valley-floor"
+      ],
+      "receiver": "deep-datum",
+      "root": [-44, 45]
+    },
+    {
+      "id": "bridge",
+      "kind": "bank",
+      "walks": [
+        "bridge-walk"
+      ],
+      "receiver": "valley-floor",
+      "root": [-23, 23],
+      "mouths": [
+        {
+          "leftX": -12,
+          "rightX": 11.5,
+          "crownY": -4,
+          "bias": 0.38
+        }
+      ],
+      "cells": [
+        {
+          "center": [11.9, -1.8],
+          "widthM": 3.0,
+          "heightM": 1.52,
+          "angleRad": 0.72,
+          "skew": -0.3
+        },
+        {
+          "center": [-14.25, -0.12],
+          "widthM": 3.1,
+          "heightM": 1.61,
+          "angleRad": -0.82,
+          "skew": -0.23
+        }
+      ]
+    }
+  ],
+  "reservations": [
+    {
+      "id": "passage",
+      "bounds": [-4, -2, 3.2, 2.15]
+    }
+  ]
+}

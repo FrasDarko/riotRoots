@@ -1,3 +1,4 @@
+#include "foundry/compositionLab.hpp"
 #include "foundry/lab.hpp"
 #include "foundry/levelEditor.hpp"
 #include "foundry/scene.hpp"
@@ -136,6 +137,11 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
     std::optional<foundry::LevelEditor> editor;
     std::optional<foundry::TerrainLab> terrain;
     std::optional<foundry::StemLab> stem;
+    std::optional<foundry::CompositionLab> composition;
+    if (example == -5) {
+        composition.emplace(terrainOptions, window.get(), graphics.drawTarget());
+        composition->fit(controls.camera, measure(window.get()));
+    }
     if (example == -4) {
         stem.emplace(terrainOptions, window.get(), graphics.drawTarget());
         stem->fit(controls.camera, measure(window.get()));
@@ -177,6 +183,8 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
                 if (editor->closing()) {
                     break;
                 }
+            } else if (composition) {
+                composition->draw(graphics, controls.camera, view, hudScale, capturePath != nullptr);
             } else if (stem) {
                 stem->draw(graphics, controls.camera, view, hudScale, capturePath != nullptr);
             } else if (terrain) {
@@ -213,7 +221,7 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
         }
         SDL_Event event;
         if (((editor && editor->loadingMaterials()) || (terrain && terrain->loadingMaterials()) ||
-             ((terrain || editor || stem) && settleFrames > 0)) &&
+             ((terrain || editor || stem || composition) && settleFrames > 0)) &&
             drawable(view) && !(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
             // Allow ImGui input transitions to settle and asynchronous material publication to finish.
             // A warm idle editor then blocks on SDL events.
@@ -242,10 +250,11 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
                 }
                 continue;
             }
-            if (terrain || stem) {
+            if (terrain || stem || composition) {
                 settleFrames = 2;
                 const bool consumed = terrain ? terrain->event(event, controls.camera, currentView)
-                                              : stem->event(event, controls.camera, currentView);
+                                      : stem  ? stem->event(event, controls.camera, currentView)
+                                              : composition->event(event, controls.camera, currentView);
                 if (!consumed) {
                     running = handleEvent(event, controls, currentView, nullptr, hudScale);
                 }
@@ -282,6 +291,9 @@ int main(int argc, char** argv) {
             example = -3;
         } else if (option == "--terrain-file" && i + 1 < argc) {
             example = -3;
+            terrain.file = argv[++i];
+        } else if (option == "--composition-file" && i + 1 < argc) {
+            example = -5;
             terrain.file = argv[++i];
         } else if (option == "--stem-file" && i + 1 < argc) {
             example = -4;
@@ -392,7 +404,8 @@ int main(int argc, char** argv) {
             terrain.stemSeed = seed;
         } else {
             std::fputs("Usage: foundry [--open level.json | --case A..I | --metric] [--terrain | "
-                       "--terrain-file path | --stem-file path] [--stem-method independent|width|blend] "
+                       "--terrain-file path | --stem-file path | --composition-file path] [--stem-method "
+                       "independent|width|blend] "
                        "[--stem-only] [--variation "
                        "baseline|double|deep|adaptive|refined|open|scour|network|wind] [--formation "
                        "compact|bridges|branched|cavernous|mixed] [--view "
@@ -405,7 +418,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (example != -3 && example != -4 && seed != 7 && seed != 37 && seed != 144) {
+    if (example != -3 && example != -4 && example != -5 && seed != 7 && seed != 37 && seed != 144) {
         std::fputs("The industrial lab accepts seeds 7, 37 and 144.\n", stderr);
         return 2;
     }

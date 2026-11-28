@@ -62,4 +62,13 @@ void projectTerrain(const riot::terrain::Mesh& mesh, const riot::Camera& camera,
         }
     }
 }
+void projectRock(std::span<const std::array<riot::WorldPoint, 3>> triangles, const riot::Camera& camera,
+                 const riot::Viewport& view, std::vector<SDL_Vertex>& vertices) {
+    for (const auto& triangle : triangles) {
+        for (auto point : triangle) {
+            auto p = camera.project(point, view);
+            vertices.push_back({{float(p.x), float(p.y)}, {.73f, .69f, .62f, 1}, {}});
+        }
+    }
+}
 } // namespace foundry

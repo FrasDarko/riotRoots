@@ -3,6 +3,7 @@
 /// @brief Vertical parity decomposition of simple metric polygons in the +Y-down world plane.
 #include "riot/organic.hpp"
 #include <algorithm>
+#include <array>
 namespace riot::geometry {
 using organic::Ring;
 /// A nonvertical edge in world metres.
@@ -12,15 +13,13 @@ inline double interpolate(Edge edge, double x) {
     auto [a, b] = edge;
     return a.y + (x - a.x) * (b.y - a.y) / (b.x - a.x);
 }
-/// @brief Visit occupied trapezoids between successive vertex X stations.
-/// @param outline Simple closed outer ring, stored without a repeated endpoint.
-/// @param hole Optional nonintersecting inner ring.
-/// @param emit Consumes each temporary four-corner ring synchronously; tips may have coincident corners.
-// Between two consecutive vertex Xs the vertical order cannot change. Pair crossings by parity
-// to tessellate an outline minus its window, including asymmetrical or nearly vertical jambs.
-template <class Visitor> void slabs(const Ring& outline, const Ring& hole, Visitor emit) {
+/// @brief Decompose the occupied parity intervals of disjoint, simple boundary rings.
+/// @param boundaries Non-owning pointers to one exterior and its strictly interior disjoint holes.
+/// @param emit Synchronously consumes each temporary trapezoid in positive world winding.
+template <class Visitor> void ringSlabs(std::span<const Ring* const> boundaries, Visitor emit) {
+    // Vertical order can change only at a vertex station for nonintersecting contours.
     std::vector<double> xs;
-    for (auto ring : {&outline, &hole}) {
+    for (auto ring : boundaries) {
         for (auto p : *ring) {
             xs.push_back(p.x);
         }
@@ -30,7 +29,7 @@ template <class Visitor> void slabs(const Ring& outline, const Ring& hole, Visit
     for (size_t j = 1; j < xs.size(); ++j) {
         double l = xs[j - 1], r = xs[j], mid = (l + r) / 2;
         std::vector<Edge> crossings;
-        for (auto ring : {&outline, &hole}) {
+        for (auto ring : boundaries) {
             if (ring->empty()) {
                 continue;
             }
@@ -52,5 +51,10 @@ template <class Visitor> void slabs(const Ring& outline, const Ring& hole, Visit
                       {l, interpolate(lower, l)}});
         }
     }
+}
+/// @brief Decompose a simple polygon with one optional aperture. Both input rings remain caller-owned.
+template <class Visitor> void slabs(const Ring& outline, const Ring& hole, Visitor emit) {
+    const std::array<const Ring*, 2> boundaries{&outline, &hole};
+    ringSlabs(boundaries, emit);
 }
 } // namespace riot::geometry

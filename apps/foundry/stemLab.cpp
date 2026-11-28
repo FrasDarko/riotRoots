@@ -133,12 +133,7 @@ void StemLab::draw(Graphics& graphics, riot::Camera& camera, const riot::Viewpor
         }
     }
     if (grounded) {
-        for (const auto& triangle : rock->triangles) {
-            for (auto point : triangle) {
-                auto p = camera.project(point, view);
-                vertices.push_back({{float(p.x), float(p.y)}, {.73f, .69f, .62f, 1}, {}});
-            }
-        }
+        projectRock(rock->triangles, camera, view, vertices);
     }
     if (!vertices.empty()) {
         checkSdl(SDL_RenderGeometry(renderer, nullptr, vertices.data(), int(vertices.size()), nullptr, 0),

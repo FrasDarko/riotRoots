@@ -1,0 +1,109 @@
+{
+  "compositionVersion": 1,
+  "terrainVersion": 1,
+  "seed": 181,
+  "bedrock": "deep-datum",
+  "reviewView": [1, -1.3, 22],
+  "reference": {
+    "title": "Undercut cliff and cantilever",
+    "source": "N01",
+    "regionPx": [1445, 144, 2090, 496],
+    "verticalBandM": [-7.1, 4.55]
+  },
+  "routes": [
+    {
+      "id": "deep-datum",
+      "role": "ground",
+      "points": [
+        [-110, 64],
+        [110, 64]
+      ]
+    },
+    {
+      "id": "valley-floor",
+      "role": "elevated",
+      "points": [
+        [-45, 4.6],
+        [-16, 3.95],
+        [-9, 4.23],
+        [-5, 4.35],
+        [1, 4.12],
+        [3, 3.98],
+        [5.5, 3.55],
+        [9, 3.72],
+        [15, 4.05],
+        [45, 5]
+      ]
+    },
+    {
+      "id": "cape",
+      "role": "elevated",
+      "points": [
+        [-24, -4],
+        [-20, -4.72],
+        [-15, -5.05],
+        [-12, -5.17],
+        [-9.3, -5.63],
+        [-6.8, -6],
+        [-4, -6.3],
+        [-2, -6.55],
+        [1, -6.35],
+        [4, -6.18],
+        [7.1, -6.14],
+        [9, -6.08]
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "id": "substrate",
+      "kind": "bank",
+      "walks": [
+        "valley-floor"
+      ],
+      "receiver": "deep-datum",
+      "root": [-45, 45]
+    },
+    {
+      "id": "cape-rock",
+      "kind": "stem",
+      "walks": [
+        "cape"
+      ],
+      "receiver": "valley-floor",
+      "root": [-23, 0.95],
+      "neckRatio": 0.58,
+      "waistDepth": 0.59,
+      "mouths": [
+        {
+          "leftX": -13,
+          "rightX": -1.1,
+          "crownY": 0.52,
+          "bias": 0.41
+        }
+      ],
+      "cells": [
+        {
+          "center": [-3.1, -3.05],
+          "widthM": 6.2,
+          "heightM": 2.65,
+          "angleRad": -0.6,
+          "skew": -0.3
+        },
+        {
+          "center": [-7.2, -1.87],
+          "widthM": 1.95,
+          "heightM": 0.78,
+          "angleRad": -1.02,
+          "skew": 0.19
+        }
+      ]
+    }
+  ],
+  "reservations": [
+    {
+      "id": "air-under-tip",
+      "bounds": [4.6, -2.1, 7.8, 1.65]
+    }
+  ]
+}

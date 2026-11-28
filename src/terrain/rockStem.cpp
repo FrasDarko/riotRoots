@@ -1,4 +1,5 @@
 #include "riot/rockStem.hpp"
+#include "contourChecks.hpp"
 #include "profile.hpp"
 #include "riot/localSeed.hpp"
 #include "riot/metricCurve.hpp"
@@ -50,93 +51,6 @@ constexpr double chordToleranceM = .004;
 double elapsed(Clock::time_point start) {
     return std::chrono::duration<double, std::micro>(Clock::now() - start).count();
 }
-double turn(WorldPoint a, WorldPoint b, WorldPoint c) {
-    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-}
-bool validProfile(const organic::Ring& points) {
-    if (points.size() < 2) {
-        return false;
-    }
-    const bool ascending = points.front().x < points.back().x;
-    for (size_t i = 0; i < points.size(); ++i) {
-        auto p = points[i];
-        if (!isResolvableCoordinate(p.x) || !isResolvableCoordinate(p.y) ||
-            (i && (ascending ? p.x - points[i - 1].x : points[i - 1].x - p.x) < minimumPointSpacingM)) {
-            return false;
-        }
-    }
-    return true;
-}
-bool intersects(WorldPoint a, WorldPoint b, WorldPoint c, WorldPoint d) {
-    if (std::max(a.x, b.x) < std::min(c.x, d.x) || std::min(a.x, b.x) > std::max(c.x, d.x) ||
-        std::max(a.y, b.y) < std::min(c.y, d.y) || std::min(a.y, b.y) > std::max(c.y, d.y)) {
-        return false;
-    }
-    auto side = [](double value) { return (value > 0.) - (value < 0.); };
-    return side(turn(a, b, c)) * side(turn(a, b, d)) <= 0 && side(turn(c, d, a)) * side(turn(c, d, b)) <= 0;
-}
-bool simple(const organic::Ring& ring) {
-    for (size_t i = 0; i < ring.size(); ++i) {
-        const auto a = ring[i], b = ring[(i + 1) % ring.size()];
-        if (a == b) {
-            return false;
-        }
-        for (size_t j = i + 2; j < ring.size(); ++j) {
-            if (i == 0 && j + 1 == ring.size()) {
-                continue;
-            }
-            if (intersects(a, b, ring[j], ring[(j + 1) % ring.size()])) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-bool obstructed(const organic::Ring& ring, const organic::Reservation& space) {
-    const auto [l, r, t, b] = space.bounds;
-    if (!isResolvableCoordinate(l) || !isResolvableCoordinate(r) || !isResolvableCoordinate(t) ||
-        !isResolvableCoordinate(b) || r <= l || b <= t) {
-        return true;
-    }
-    const std::array<WorldPoint, 4> corners{{{l, t}, {r, t}, {r, b}, {l, b}}};
-    if (insidePolygon(corners[0], ring)) {
-        return true;
-    }
-    auto a = ring.back();
-    for (auto p : ring) {
-        if (p.x >= l && p.x <= r && p.y >= t && p.y <= b) {
-            return true;
-        }
-        for (size_t i = 0; i < 4; ++i) {
-            if (intersects(a, p, corners[i], corners[(i + 1) % 4])) {
-                return true;
-            }
-        }
-        a = p;
-    }
-    return false;
-}
-bool clearsGround(const organic::Ring& line, const organic::Ring& ground) {
-    // A piecewise linear edge can enter the ground between two samples only at
-    // a receiver corner or an endpoint. Check both so a crest cannot pierce a flank.
-
-    for (size_t j = 1; j < line.size(); ++j) {
-        const auto a = line[j - 1], b = line[j];
-        for (auto p : {a, b}) {
-            if (p.x >= ground.front().x && p.x <= ground.back().x &&
-                p.y > profileHeight(ground, p.x) + 1e-8) {
-                return false;
-            }
-        }
-        for (auto p : ground) {
-            if (p.x > std::min(a.x, b.x) && p.x < std::max(a.x, b.x) &&
-                std::lerp(a.y, b.y, (p.x - a.x) / (b.x - a.x)) > p.y + 1e-8) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
 StemGeometry failure(const char* reason) {
     StemGeometry result;
     result.diagnostic = reason;
@@ -145,7 +59,7 @@ StemGeometry failure(const char* reason) {
 
 StemGeometry generate(const StemInput& input, StemMethod method, StemTimings& times) {
     auto start = Clock::now();
-    if (!validProfile(input.platform.points) || !validProfile(input.ground.points) ||
+    if (!detail::validProfile(input.platform.points) || !detail::validProfile(input.ground.points) ||
         input.platform.id.empty() || input.ground.id.empty() || input.platform.id == input.ground.id) {
         return failure("Use two distinct stable owners with finite, monotone metric walking lines.");
     }
@@ -318,16 +232,16 @@ StemGeometry generate(const StemInput& input, StemMethod method, StemTimings& ti
     ring.insert(ring.end(), flanks[0].rbegin(), flanks[0].rend() - 1);
     times.sampling = elapsed(start);
     start = Clock::now();
-    if (!simple(ring)) {
+    if (!detail::simple(ring)) {
         return failure("The available volume folds a contour onto itself.");
     }
     for (const auto& space : input.reservations) {
-        if (obstructed(ring, space)) {
+        if (detail::obstructed(ring, space)) {
             return failure("The formation intersects a protected gameplay space.");
         }
     }
     for (const auto* path : {&flanks[0], &flanks[1], &upper}) {
-        if (!clearsGround(*path, ground)) {
+        if (!detail::clearsGround(*path, ground)) {
             return failure("The receiving terrain obstructs the exposed rock boundary.");
         }
     }
@@ -337,7 +251,7 @@ StemGeometry generate(const StemInput& input, StemMethod method, StemTimings& ti
         for (const auto i : {1, 2}) {
             // At a free polygon tip a slab can collapse to a triangle. Only positive
             // area triangles belong to the visual surface; the authored top stays exact.
-            if (turn(quad[0], quad[i], quad[i + 1]) > 0) {
+            if (detail::turn(quad[0], quad[i], quad[i + 1]) > 0) {
                 result.triangles.push_back({quad[0], quad[i], quad[i + 1]});
             }
         }

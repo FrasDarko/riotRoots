@@ -18,4 +18,7 @@ void drawScaleProxy(SDL_Renderer* renderer, const riot::Camera& camera, const ri
 void projectTerrain(const riot::terrain::Mesh& mesh, const riot::Camera& camera, const riot::Viewport& view,
                     bool diagnostics, std::vector<SDL_Vertex>& vertices,
                     riot::terrain::Depth depth = riot::terrain::Depth::None);
+/// @brief Append neutral projected vertices for cached metric triangles to the caller-owned frame buffer.
+void projectRock(std::span<const std::array<riot::WorldPoint, 3>> triangles, const riot::Camera& camera,
+                 const riot::Viewport& view, std::vector<SDL_Vertex>& vertices);
 } // namespace foundry
