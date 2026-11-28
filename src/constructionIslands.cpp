@@ -350,7 +350,8 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
 // Spatially independent room footprints retain separate immutable plans. Include overlapping
 // depth planes because a window can look into another built room. Selection and camera never enter a key.
 auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIslands::Assembly>& structures,
-                   const std::map<Id, architecture::Assembly>& previous, architecture::Timings& timings) {
+                   const std::map<Id, architecture::Assembly>& previous, architecture::Timings& timings,
+                   const terrain::GeologicalPlan& geology) {
     std::map<Id, architecture::Assembly> result;
     if (!doc.hasArchitecture() || doc.regions.empty()) {
         return result;
@@ -414,13 +415,37 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
                 }
                 seedOwners.push_back(p.id);
                 if (std::any_of(site.regions.begin(), site.regions.end(),
-                                [](const auto& r) { return r.snap; })) {
+                                [](const auto& r) { return r.snap || r.envelope.has_value(); })) {
                     site.fitSurfaces.push_back(p);
                 }
                 auto d = std::find_if(a.world->decisions.begin(), a.world->decisions.end(),
                                       [&](const auto& v) { return v.pathId == p.id; });
                 if (d != a.world->decisions.end() && d->rejection.empty()) {
                     site.routes.push_back({p, d->anchors});
+                }
+            }
+        }
+        if (std::ranges::any_of(site.regions, [](const auto& r) { return r.envelope.has_value(); })) {
+            for (const auto& bed : confirmedBeds(doc)) {
+                if (bed.right >= left && bed.left <= right) {
+                    site.beds.push_back({bed.id, {{bed.left, bed.top}, {bed.right, bed.top}}});
+                }
+            }
+            for (const auto& part : geology.parts()) {
+                const auto& solid = geology.surfaces().at(part.id);
+                if (solid->bounds.right < left || solid->bounds.left > right) {
+                    continue;
+                }
+                site.rock.emplace(part.id, solid);
+                for (const auto& id : part.walks) {
+                    site.beds.push_back({id, *geology.walkProfile(id)});
+                }
+            }
+            for (const auto& reservation : doc.authored.reservations) {
+                if (reservation.bounds.right >= left && reservation.bounds.left <= right &&
+                    (!doc.reservationLayers.contains(reservation.id) ||
+                     !doc.reservationLayers.at(reservation.id).starts_with("background"))) {
+                    site.protectedSpace.push_back(reservation);
                 }
             }
         }
@@ -491,7 +516,7 @@ UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
         next.emplace(id, std::move(entry));
     }
     stats.dependencyMs = milliseconds(start) - stats.generationMs;
-    auto nextSites = organizeSites(document, next, sites, stats.architecture);
+    auto nextSites = organizeSites(document, next, sites, stats.architecture, rocks);
     // Compare actual output identities after dependency evaluation, including vanished components.
     for (const auto& [key, rock] : rocks.surfaces()) {
         const auto previous = natural.surfaces().find(key);

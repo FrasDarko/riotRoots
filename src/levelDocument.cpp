@@ -213,6 +213,33 @@ void LevelDocument::validate() const {
                    std::isfinite(b.right) && std::isfinite(b.top) && std::isfinite(b.bottom) &&
                    b.right - b.left >= minimumPointSpacingM && b.bottom - b.top >= minimumPointSpacingM,
                "Invalid or duplicate functional region");
+        if (region.envelope) {
+            const auto& design = *region.envelope;
+            ensure(design.depthM >= 0 && design.depthM <= 16, "Room depth must be between zero and 16 m");
+            for (const auto& [side, edit] : design.boundaries) {
+                ensure(side == "left" || side == "right" || side == "floor" || side == "roof" ||
+                           side == "rear",
+                       "Unknown architectural boundary");
+                ensure(std::abs(edit.riseM) <= 64 && std::abs(edit.bowM) <= 64 && edit.thicknessM >= 0 &&
+                           edit.thicknessM <= 3 && std::abs(edit.openingOffsetM) <= 100 &&
+                           edit.openingSizeM >= 0 && edit.openingSizeM <= 100,
+                       "Room boundary dimensions outside metric range");
+                ensure(edit.opening == "auto" || edit.opening == "closed" || edit.opening == "passage" ||
+                           edit.opening == "open-window" || edit.opening == "glazed" ||
+                           edit.opening == "shaft",
+                       "Unknown room opening treatment");
+                ensure(edit.lockedProfile.empty() ||
+                           (edit.lockedProfile.size() >= 2 && edit.lockedProfile.size() <= 1024),
+                       "Invalid boundary lock");
+                double last = -INFINITY;
+                for (auto p : edit.lockedProfile) {
+                    const double along = side == "left" || side == "right" ? p.y : p.x;
+                    ensure(std::abs(p.x) < 1e6 && std::abs(p.y) < 1e6 && along > last,
+                           "Invalid locked profile");
+                    last = along;
+                }
+            }
+        }
     }
     for (const auto& bed : beds) {
         ensure(!bed.id.empty() && ids.insert(bed.id).second && std::abs(bed.left) < 1e6 &&
@@ -448,6 +475,28 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                                         item.value("snap", true),
                                         item.value("reservationOnly", false),
                                         item.value("constraints", std::vector<std::string>{})};
+            if (item.contains("roomEnvelopeV1")) {
+                const auto& data = item.at("roomEnvelopeV1");
+                ensure(data.is_object(), "Expected room envelope object");
+                auto& design = region.envelope.emplace();
+                design.depthM = data.value("depthM", 0.);
+                design.excavate = data.value("excavate", false);
+                if (data.contains("boundaries")) {
+                    ensure(data.at("boundaries").is_object(), "Expected named room boundaries");
+                    for (const auto& [side, record] : data.at("boundaries").items()) {
+                        auto& edit = design.boundaries[side];
+                        edit.riseM = record.value("riseM", 0.);
+                        edit.bowM = record.value("bowM", 0.);
+                        edit.thicknessM = record.value("thicknessM", 0.);
+                        edit.opening = record.value("opening", std::string("auto"));
+                        edit.openingOffsetM = record.value("openingOffsetM", 0.);
+                        edit.openingSizeM = record.value("openingSizeM", 0.);
+                        for (const auto& vertex : array(record, "lockedProfile")) {
+                            edit.lockedProfile.push_back(point(vertex));
+                        }
+                    }
+                }
+            }
             doc.regions.push_back(std::move(region));
         }
         if (raw.contains("nativeFieldChoicesV1")) {
@@ -692,6 +741,40 @@ std::string LevelDocument::serialize() const {
                 b["right"] = r.bounds.right;
                 b["top"] = r.bounds.top;
                 b["bottom"] = r.bounds.bottom;
+                if (r.envelope) {
+                    auto& envelope = item["roomEnvelopeV1"];
+                    if (envelope.is_null()) {
+                        envelope = Json::object();
+                    }
+                    envelope["depthM"] = r.envelope->depthM;
+                    envelope["excavate"] = r.envelope->excavate;
+                    auto& records = envelope["boundaries"];
+                    if (records.is_null()) {
+                        records = Json::object();
+                    }
+                    for (auto it = records.begin(); it != records.end();) {
+                        if (!r.envelope->boundaries.contains(it.key())) {
+                            it = records.erase(it);
+                        } else {
+                            ++it;
+                        }
+                    }
+                    for (const auto& [side, edit] : r.envelope->boundaries) {
+                        auto& record = records[side];
+                        record["riseM"] = edit.riseM;
+                        record["bowM"] = edit.bowM;
+                        record["thicknessM"] = edit.thicknessM;
+                        record["opening"] = edit.opening;
+                        record["openingOffsetM"] = edit.openingOffsetM;
+                        record["openingSizeM"] = edit.openingSizeM;
+                        record["lockedProfile"] = Json::array();
+                        for (auto p : edit.lockedProfile) {
+                            record["lockedProfile"].push_back({{"x", p.x}, {"y", p.y}});
+                        }
+                    }
+                } else {
+                    item.erase("roomEnvelopeV1");
+                }
                 if (fresh || r.purpose != "auto" || item.contains("purpose")) {
                     item["purpose"] = r.purpose;
                 }

@@ -328,6 +328,9 @@ void populate(Building& building, const Volume& volume, const std::vector<Room>&
 
 const char* explanation(std::string_view reason) {
     static constexpr std::pair<std::string_view, const char*> explanations[] = {
+        {"room-no-bearing", "The proposed room needs clear headroom and confirmed bearings under its floor."},
+        {"room-bearing", "The continuous floor transfers the room load to this confirmed receiver."},
+        {"room-clearance", "This common boundary leaves a measured opening to the named room or route."},
         {"gameplay-clearance",
          "Access is reserved on the gameplay plane. Supported architecture on deeper planes is permitted."},
         {"open-sky", "No enclosing function occupies this span. It stays exposed to the sky."},

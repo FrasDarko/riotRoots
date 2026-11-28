@@ -126,6 +126,46 @@ struct FacadePaint {
             }
         }
     }
+    void envelope(const architecture::RoomPiece& piece) {
+        using Role = architecture::RoomRole;
+        Material material = Material::Steel;
+        if (piece.role == Role::Back) {
+            material = Material::Wall;
+        }
+        if (piece.role == Role::Partition || piece.role == Role::Lining) {
+            material = Material::Reveal;
+        }
+        if (piece.role == Role::Glass) {
+            material = Material::Glass;
+        }
+        if (!piece.properties.visible) {
+            return;
+        }
+        std::vector<const Ring*> rings{&piece.outline};
+        for (const auto& hole : piece.holes) {
+            rings.push_back(&hole);
+        }
+        geometry::ringSlabs(rings, [&](const Ring& quad) {
+            const auto first = mesh.vertices.size();
+            polygon(material, quad, 0);
+            if (piece.role == Role::Back) {
+                // Optical depth attenuates the rear paint within the original orthographic silhouette.
+                for (size_t i = first; i < mesh.vertices.size(); ++i) {
+                    mesh.vertices[i].weight = float(std::clamp(.86 - .045 * building.wallDepth, .46, .84));
+                }
+            }
+        });
+        // Roll a single exposed metal lip along a deck. Wall fields keep uninterrupted steel faces.
+        for (size_t i = 1; i < piece.walk.size(); ++i) {
+            auto a = piece.walk[i - 1], b = piece.walk[i];
+            a.y += .046;
+            b.y += .046;
+            strip(Material::Brass, a, b, .058, 0);
+            a.y += .074;
+            b.y += .074;
+            strip(Material::Reveal, a, b, .068, 0);
+        }
+    }
     void field(const architecture::Panel& p) {
         const auto depth = p.depth;
         double base = INFINITY;
@@ -247,6 +287,14 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog) {
     }
     mesh.maskCount = static_cast<std::uint32_t>(mesh.vertices.size());
     mesh.batches.clear();
+    if (!b.shell.empty()) {
+        for (const auto& piece : b.shell) {
+            paint.envelope(piece);
+        }
+        mesh.uvMs =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        return std::move(mesh);
+    }
     for (size_t i = 1; i < b.roof.size(); ++i) {
         auto a = b.roof[i - 1], z = b.roof[i];
         paint.polygon(Material::Steel,
@@ -282,6 +330,9 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog) {
 void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<const architecture::Plan>& plan) {
     for (const auto& b : plan->buildings) {
         scene.push_back({{}, true, {}, 1, std::shared_ptr<const architecture::Building>(plan, &b)});
+        if (!b.frame) {
+            continue;
+        }
         const double scale = 27 / (27 + b.frameDepth);
         scene.push_back({b.frame, true, {b.eye.x * (1 - scale), b.eye.y * (1 - scale)}, scale});
     }

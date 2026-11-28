@@ -750,6 +750,15 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                 }
             }
         }
+        for (const auto& [key, site] : session.islands().architectureSites()) {
+            for (const auto& building : site.plan->buildings) {
+                for (const auto& piece : building.shell) {
+                    if (piece.properties.traversable) {
+                        candidate(piece.walk);
+                    }
+                }
+            }
+        }
         if (std::isfinite(best)) {
             drawScaleProxy(renderer, camera, view, contact);
         }
@@ -814,10 +823,13 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                         std::any_of(h.panels.begin(), h.panels.end(),
                                     [&](const auto& p) { return p.room == selected; })) {
                         color(renderer, {97, 190, 178, 255});
-                        for (const auto& e : h.frame->graph.edges) {
-                            for (size_t i = 1; i < e.points.size(); ++i) {
-                                line(riot::architecture::projectBehind(e.points[i - 1], h.eye, h.frameDepth),
-                                     riot::architecture::projectBehind(e.points[i], h.eye, h.frameDepth));
+                        if (h.frame) {
+                            for (const auto& e : h.frame->graph.edges) {
+                                for (size_t i = 1; i < e.points.size(); ++i) {
+                                    line(riot::architecture::projectBehind(e.points[i - 1], h.eye,
+                                                                           h.frameDepth),
+                                         riot::architecture::projectBehind(e.points[i], h.eye, h.frameDepth));
+                                }
                             }
                         }
                         for (const auto& root : h.roots) {

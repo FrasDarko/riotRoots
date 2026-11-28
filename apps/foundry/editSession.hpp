@@ -45,7 +45,8 @@ public:
     /// @brief Delete an authored path, mount or reservation and its interpreted settings.
     void erase(const riot::organic::Id& id);
     /// @brief Create a freely sized metric functional region with an independent stable ID.
-    riot::organic::Id addRegion(riot::organic::Bounds bounds, std::string purpose = "hall");
+    riot::organic::Id addRegion(riot::organic::Bounds bounds, std::string purpose = "hall",
+                                bool spaceFirst = false);
     /// @brief Commit geometry and properties together as one undoable authored operation.
     void updateRegion(riot::architecture::Region region);
     /// @brief Set or clear a local, stable facade field correction. An empty role restores automatic

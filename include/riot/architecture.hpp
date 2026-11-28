@@ -1,10 +1,13 @@
 /// @file
 /// @brief Functional industrial spaces and derived architecture in metres, +Y down.
 #pragma once
-#include "riot/organic.hpp"
+#include "riot/roomEnvelope.hpp"
 #include <map>
 #include <memory>
 
+namespace riot::terrain {
+struct RockSurface;
+}
 namespace riot::architecture {
 using organic::Bounds;
 using organic::Id;
@@ -16,6 +19,7 @@ struct Region {
     std::string purpose = "hall", openness = "auto", layer;
     bool snap = false, reservationOnly = false;
     std::vector<std::string> constraints;
+    std::optional<RoomDesign> envelope{}; ///< Absent on historical column-and-infill regions.
     bool operator==(const Region&) const = default;
 };
 /// @brief Optional edits to one stable facade field. A lock fixes the role, not its metric outline.
@@ -76,6 +80,10 @@ struct Building {
     WorldPoint eye{};
     /// Stable identity for identical rendered envelopes across site revisions. Geometry owns this tag.
     std::shared_ptr<const int> meshIdentity;
+    std::vector<RoomPiece> shell{}; ///< Orthographic envelope pieces, ordered from rear to front.
+    std::vector<RoomOpening> openings{};
+    std::map<std::string, Ring> profiles{}; ///< Continuous editable boundaries before sharing or cutting.
+    std::optional<Bounds> excavation{};     ///< Approved room cavity in the published rock cross-section.
 };
 /// @brief Effective room after fitting and inheritance. A contained deck supplies occupancy, not a floor.
 struct Space {
@@ -111,6 +119,9 @@ struct Site {
     std::vector<organic::Reservation> barriers;
     std::map<Id, std::string> fields;
     std::map<Id, FieldChoice> choices{};
+    std::vector<organic::Path> beds{}; ///< Confirmed continuous bearings, including grounded rock walks.
+    std::map<Id, std::shared_ptr<const terrain::RockSurface>> rock{};
+    std::vector<organic::Reservation> protectedSpace{}; ///< Gameplay-plane clearance constraints.
     bool operator==(const Site&) const = default;
 };
 /// @brief Exclusive stage times in milliseconds, using a technical monotonic clock.

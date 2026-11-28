@@ -1,4 +1,5 @@
 #include "organization.hpp"
+#include "enclosure.hpp"
 #include <charconv>
 #include <chrono>
 #include <set>
@@ -647,6 +648,20 @@ Assembly organize(Site site, const Assembly* previous, Timings& times) {
     auto plan = std::make_shared<Plan>();
     auto started = Clock::now();
     std::vector<Barrier> barriers;
+    // Historical region records retain their locked generator. New rooms contribute complete
+    // occupied volumes after legacy mounting and sightline decisions have been resolved.
+    std::vector<Region> envelopes;
+    for (const auto& region : site.regions) {
+        if (region.envelope) {
+            envelopes.push_back(region);
+        }
+    }
+    auto originalRegions = std::move(site.regions);
+    for (const auto& region : originalRegions) {
+        if (!region.envelope) {
+            site.regions.push_back(region);
+        }
+    }
     auto rooms = classify(site, *plan, barriers);
     times.spatialMs += elapsed(started);
     started = Clock::now();
@@ -776,6 +791,8 @@ Assembly organize(Site site, const Assembly* previous, Timings& times) {
         }
     }
     connectBuildings(*plan, site);
+    site.regions = std::move(originalRegions);
+    planEnclosures(site, envelopes, *plan);
     times.boundaryMs += elapsed(started);
     // The Full HD two-plane benchmark measured two facade uploads on a one-field edit. Retain the
     // render identity of untouched envelopes even when a shared boundary or sightline groups their plans.
@@ -786,7 +803,7 @@ Assembly organize(Site site, const Assembly* previous, Timings& times) {
                 return prior.id == b.id && prior.frame == b.frame && prior.panels == b.panels &&
                        prior.dividers == b.dividers && prior.entrances == b.entrances &&
                        prior.frameDepth == b.frameDepth && prior.wallDepth == b.wallDepth &&
-                       prior.eye == b.eye;
+                       prior.eye == b.eye && prior.shell == b.shell && prior.bounds == b.bounds;
             });
             if (match != old.end()) {
                 b.meshIdentity = match->meshIdentity;

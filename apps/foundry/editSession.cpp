@@ -337,7 +337,7 @@ void EditSession::erase(const riot::organic::Id& id) {
         doc.settings.erase(id);
     });
 }
-riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds, std::string purpose) {
+riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds, std::string purpose, bool spaceFirst) {
     riot::organic::Id id;
     edit([&](auto& doc) {
         if (!doc.hasArchitecture()) {
@@ -346,6 +346,9 @@ riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds, std::stri
         riot::architecture::Region region;
         region.id = id = doc.allocateId("region");
         region.bounds = bounds;
+        if (spaceFirst) {
+            region.envelope.emplace();
+        }
         region.purpose = std::move(purpose);
         doc.regions.push_back(std::move(region));
     });

@@ -226,7 +226,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
             } else if (tool == Tool::Region) {
                 selected = session.addRegion({std::min(origin.x, point.x), std::max(origin.x, point.x),
                                               std::min(origin.y, point.y), std::max(origin.y, point.y)},
-                                             newPurpose);
+                                             newPurpose, true);
                 kind = Kind::Region;
                 fieldSelection.clear();
                 focusSelection = true;
