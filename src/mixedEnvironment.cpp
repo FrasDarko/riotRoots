@@ -246,17 +246,20 @@ UpdateStats ConstructionIslands::update(const LevelDocument& doc) {
         if (sameFace && old->second.clearances == entry.clearances) {
             entry.layers = old->second.layers;
         } else {
+            const auto seed = part.seed.value_or(doc.authored.seed);
             if (sameFace) {
                 // A clearance-only edit clips the tread. The solid face and every fracture retain identity.
                 entry.layers.push_back(old->second.layers.front());
             } else {
                 entry.layers.push_back(rockFace(entry.source, part, receiver, doc.bedrockY, contourFloorM,
-                                                localSeed(part.seed.value_or(doc.authored.seed), {part.id}),
+                                                part.spatialVariation ? seed : localSeed(seed, {part.id}),
                                                 next, entry.contacts));
             }
-            for (const auto& id : part.walks) {
+            for (size_t i = 0; i < part.walks.size(); ++i) {
+                const auto& id = part.walks[i];
                 entry.layers.push_back(walkingBand(*next.walkProfile(id), entry.clearances, *entry.source,
-                                                   localSeed(part.seed.value_or(doc.authored.seed), {id})));
+                                                   part.spatialVariation ? localSeed(seed, {std::int64_t(i)})
+                                                                         : localSeed(seed, {id})));
             }
         }
         // Only published walking faces can receive a casting. Sample in the route's own

@@ -60,7 +60,7 @@ StemGeometry failure(const char* reason) {
 
 } // namespace
 StemGeometry detail::stemContour(const StemInput& input, StemMethod method, StemTimings& times,
-                                 bool weathered) {
+                                 bool weathered, std::optional<std::uint32_t> spatialSeed) {
     auto start = Clock::now();
     if (!detail::validProfile(input.platform.points, weathered) ||
         !detail::validProfile(input.ground.points, weathered) || input.platform.id.empty() ||
@@ -106,7 +106,8 @@ StemGeometry detail::stemContour(const StemInput& input, StemMethod method, Stem
         result.root[1].y <= upper.back().y) {
         return failure("There is no usable vertical space above this receiver.");
     }
-    const auto seed = localSeed(input.seed, {input.platform.id, input.ground.id});
+    const auto seed =
+        spatialSeed ? *spatialSeed : localSeed(input.seed, {input.platform.id, input.ground.id});
     const double grain = geology::unit(seed, 0, 3) - .5, skew = geology::unit(seed, 1, 3) - .5;
     const double stock = std::clamp((width / rise - 1.25) / 2.8, 0., 1.);
     const double neckWidth = width * (input.neckRatio ? input.neckRatio : .15 + .26 * stock + .045 * grain);

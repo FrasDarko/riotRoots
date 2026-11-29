@@ -7,7 +7,7 @@ namespace riot::terrain::detail {
 /// @brief Build and validate the selected stem boundary in metres. Returns empty triangles.
 /// @param times Receives construction, sampling and validation times in microseconds.
 StemGeometry stemContour(const StemInput& input, StemMethod method, StemTimings& times,
-                         bool weathered = false);
+                         bool weathered = false, std::optional<std::uint32_t> spatialSeed = {});
 /// @brief Tessellate a validated outer ring and disjoint interior holes into owned positive-area triangles.
 /// @pre Boundary rings are simple and implicitly closed. The first ring is the exterior.
 std::vector<std::array<WorldPoint, 3>> rockTriangles(std::span<const organic::Ring* const> boundaries);

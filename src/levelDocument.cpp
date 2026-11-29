@@ -295,6 +295,9 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         ensure(generation.at("geology") == "contour-1", "Unsupported geological generator");
         doc.geological = true;
     }
+    if (generation.contains("geologicalComposition")) {
+        ensure(generation.at("geologicalComposition") == 2, "Unsupported geological composition version");
+    }
     doc.bedrockY = generation.value("bedrockY", 12.);
     doc.source = std::make_shared<const std::string>(json);
     collectOwners(raw, doc.retainedIds);
@@ -596,7 +599,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
     }
     for (auto it = generation.begin(); it != generation.end(); ++it) {
         if (it.key() != "seed" && it.key() != "structure" && it.key() != "geology" &&
-            it.key() != "bedrockY") {
+            it.key() != "bedrockY" && it.key() != "geologicalComposition") {
             doc.preservedFields.push_back("generation." + it.key());
         }
     }
@@ -619,6 +622,13 @@ LevelDocument LevelDocument::parse(std::string_view json) {
     std::sort(doc.preservedFields.begin(), doc.preservedFields.end());
     doc.preservedFields.erase(std::unique(doc.preservedFields.begin(), doc.preservedFields.end()),
                               doc.preservedFields.end());
+    // Preserve saved geological levels. An industrial or empty document acquires the
+    // current planner on its first natural stroke, including after a save and reopen.
+    doc.versions.contextualGeology =
+        generation.contains("geologicalComposition") ||
+        (!doc.geological && std::ranges::none_of(doc.authored.paths, [&](const auto& p) {
+            return doc.generatorFor(p.id) == SurfaceGenerator::Geological;
+        }));
     doc.validate();
     return doc;
 }
@@ -675,6 +685,13 @@ std::string LevelDocument::serialize() const {
         generation["geology"] = "contour-1";
     } else {
         generation.erase("geology");
+    }
+    if (versions.contextualGeology && (geological || std::ranges::any_of(authored.paths, [&](const auto& p) {
+                                           return generatorFor(p.id) == SurfaceGenerator::Geological;
+                                       }))) {
+        generation["geologicalComposition"] = 2;
+    } else {
+        generation.erase("geologicalComposition");
     }
     if (bedrockY != 12. || generation.contains("bedrockY")) {
         generation["bedrockY"] = bedrockY;

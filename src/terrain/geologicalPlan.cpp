@@ -1,6 +1,7 @@
 #include "riot/geologicalPlan.hpp"
 #include "bearings.hpp"
 #include "compositionShape.hpp"
+#include "geologicalLayout.hpp"
 #include "profile.hpp"
 #include "riot/constructionIslands.hpp"
 #include "riot/localSeed.hpp"
@@ -9,7 +10,7 @@
 #include <numeric>
 
 namespace riot::terrain {
-namespace {
+namespace layout {
 using organic::Id;
 using organic::Path;
 // Escape only authored names sharing a generated namespace. Loading a distant route named
@@ -21,36 +22,17 @@ Id routeKey(const Id& id) {
 Id authoredId(const Id& key) {
     return key.starts_with(u"walk/") ? key.substr(5) : key;
 }
-struct Span {
-    double left, right;
-    double width() const {
-        return right - left;
+// Compare physical profiles first. Allocation order breaks ties only for coincident walks.
+bool profileBefore(const Path& a, const Path& b) {
+    const auto xy = [](WorldPoint p) { return std::pair{p.x, p.y}; };
+    if (a.points == b.points) {
+        return a.id < b.id;
     }
-    double middle() const {
-        return std::midpoint(left, right);
-    }
-};
-Span footprint(const Path& route) {
-    return {route.points.front().x, route.points.back().x};
+    return std::ranges::lexicographical_compare(a.points, b.points, {}, xy, xy);
 }
-Span overlap(Span a, Span b) {
-    return {std::max(a.left, b.left), std::min(a.right, b.right)};
-}
-double height(const Path& p, double x) {
-    return profileHeight(p.points, x);
-}
-
-struct Walk {
-    const Path* cap;
-    const Path* receiver;
-    double cost;
-    bool separate;
-    std::optional<std::uint32_t> seed;
-};
-
 // Check every vertex of both linear profiles in the overlap. A positive midpoint alone
 // could choose an intersecting hillside, grounding the load through the wrong face.
-void consider(Walk& walk, const Path& other) {
+void consider(Walk& walk, const Path& other, bool contextual) {
     const auto& cap = *walk.cap;
     const auto span = overlap(footprint(cap), footprint(other));
     if (span.width() < std::min(.35, footprint(cap).width() * .5)) {
@@ -71,7 +53,8 @@ void consider(Walk& walk, const Path& other) {
     }
     // Prefer the closest lower ledge with useful overlap, even when the cap overhangs its end.
     const double cost = rise + .45 * std::abs(span.middle() - footprint(cap).middle());
-    if (cost < walk.cost || (cost == walk.cost && other.id < walk.receiver->id)) {
+    if (cost < walk.cost || (cost == walk.cost && (contextual ? profileBefore(other, *walk.receiver)
+                                                              : other.id < walk.receiver->id))) {
         walk.receiver = &other;
         walk.cost = cost;
     }
@@ -243,20 +226,34 @@ CompositionInput propose(const LevelDocument& doc, const std::set<Id>& separate 
                          settings.separateStem || separate.contains(cap.id),
                          settings.variant ? settings.variant : settings.seed});
     }
-    std::ranges::sort(walks, [](const Walk& a, const Walk& b) {
-        return std::tie(a.cap->points.front().x, a.cap->id) < std::tie(b.cap->points.front().x, b.cap->id);
+    std::ranges::sort(walks, [&](const Walk& a, const Walk& b) {
+        if (!doc.versions.contextualGeology) {
+            return std::tie(a.cap->points.front().x, a.cap->id) <
+                   std::tie(b.cap->points.front().x, b.cap->id);
+        }
+        return profileBefore(*a.cap, *b.cap);
     });
     // Sweep horizontal overlaps; disjoint districts never enter each other's receiver search.
     for (size_t i = 0; i < walks.size(); ++i) {
         const auto right = footprint(*walks[i].cap).right;
         for (size_t j = i + 1; j < walks.size() && footprint(*walks[j].cap).left < right; ++j) {
-            consider(walks[i], *walks[j].cap);
-            consider(walks[j], *walks[i].cap);
+            consider(walks[i], *walks[j].cap, doc.versions.contextualGeology);
+            consider(walks[j], *walks[i].cap, doc.versions.contextualGeology);
         }
     }
     std::map<Id, std::vector<const Walk*>> siblings;
     for (const auto& walk : walks) {
         siblings[walk.receiver->id].push_back(&walk);
+    }
+    if (doc.versions.contextualGeology) {
+        std::set<Id> loaded;
+        for (const auto& walk : walks) {
+            loaded.insert(walk.receiver->id);
+        }
+        for (const auto& group : siblings) {
+            composeSiblings(input, group.second, loaded);
+        }
+        return input;
     }
     for (const auto& [id, children] : siblings) {
         for (size_t i = 0; i < children.size(); ++i) {
@@ -356,8 +353,9 @@ CompositionInput propose(const LevelDocument& doc, const std::set<Id>& separate 
     }
     return input;
 }
-} // namespace
+} // namespace layout
 
+using namespace layout;
 const organic::Ring* GeologicalPlan::walkProfile(const Id& id) const {
     if (!requested) {
         return nullptr;
@@ -414,11 +412,27 @@ size_t GeologicalPlan::update(const LevelDocument& document) {
             if (!offender->cells.empty()) {
                 // A marginal perforation may escape a tapered haunch. The measured primary
                 // morphology must still clear every protected volume when retried without it.
-                offender->cells.clear();
+                if (document.versions.contextualGeology) {
+                    offender->cells.pop_back();
+                } else {
+                    offender->cells.clear();
+                }
                 continue;
             }
             if (!offender->bank && !offender->mouths.empty()) {
                 offender->mouths.clear();
+                continue;
+            }
+            // A bank or arch can intersect a steep bearing even with both toes on
+            // the surveyed line. Try an inset G2 flank before discarding its walk.
+            if (offender->spatialVariation && offender->bank && offender->walks.size() == 1) {
+                const auto route = [&](const Id& id) -> const Path& {
+                    return id == trial.bedrock.id ? trial.bedrock
+                                                  : *std::ranges::lower_bound(trial.walks, id, {}, &Path::id);
+                };
+                const auto& crest = route(offender->walks.front());
+                fitRootedFlank(*offender, crest, route(offender->receiver), footprint(crest),
+                               trial.reservations);
                 continue;
             }
             if (offender->walks.size() > 1) {

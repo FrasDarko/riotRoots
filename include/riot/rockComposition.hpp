@@ -22,7 +22,7 @@ struct ErosionCell {
 struct RockPart {
     organic::Id id, receiver; ///< Stable mass ID and the supporting route or bedrock ID.
     std::vector<organic::Id> walks;
-    std::vector<double> saddleDepthsM; ///< Depth below the lower lip of each genuine gap between walks.
+    std::vector<double> saddleDepthsM; ///< Depth below each gap's lower lip. Zero joins two coincident ends.
     bool bank{}; ///< A laterally extending geological bed. Other parts use the independent G2 contour.
     double leftRootX{}, rightRootX{}; ///< Required contact interval on the named receiver, in metres.
     double neckRatio{},
@@ -30,8 +30,10 @@ struct RockPart {
     std::vector<ArchMouth> mouths; ///< Ordered openings cut upward from the seat, leaving load-bearing webs.
     std::vector<ErosionCell> cells;
     std::optional<std::uint32_t> seed; ///< Explicit local variant, otherwise inherit the world seed.
-    bool onWorldBedrock{}; ///< Automatic plan evidence, distinguishes the world stratum from a named walk.
-    bool weathered{};      ///< Apply centimetre-scale relief only to exposed spline flanks and arch roofs.
+    bool onWorldBedrock{};   ///< Automatic plan evidence, distinguishes the world stratum from a named walk.
+    bool weathered{};        ///< Apply centimetre-scale relief only to exposed spline flanks and arch roofs.
+    bool spatialVariation{}; ///< The contour seed is spatially anchored and independent of editor-assigned
+                             ///< IDs.
     bool operator==(const RockPart&) const = default;
 };
 /// @brief Declarative study. Bedrock is a support datum independent of gameplay routes and the visible frame.

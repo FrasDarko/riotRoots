@@ -167,8 +167,10 @@ size_t RockComposition::update(const CompositionInput& input) {
                 (part->receiver != input.bedrock.id && !next.contains(carrier.at(part->receiver)))) {
                 continue;
             }
-            if (previous && previous->seed == input.seed && oldParts.contains(id) &&
-                *oldParts.at(id) == *part && sameReceiver(*part) &&
+            // The contour uses the owner's effective seed. A local variant can keep
+            // its mesh across a world reseed when its shape and bearings still match.
+            if (previous && (part->seed.has_value() || previous->seed == input.seed) &&
+                oldParts.contains(id) && *oldParts.at(id) == *part && sameReceiver(*part) &&
                 std::all_of(part->walks.begin(), part->walks.end(), sameWalk)) {
                 next.emplace(id, published.at(id));
                 continue;

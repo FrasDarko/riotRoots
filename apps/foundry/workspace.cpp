@@ -469,6 +469,9 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
                           "Inspect and adjust a 3 m trim on a multi-corner gameplay surface."},
                   {"quarry", "Mixed quarry crossing",
                    "Edit geological ledges and an industrial deck seated on rock."},
+                  {"geological-strokes", "Geology from Surface strokes",
+                   "Inspect an asymmetric landscape drawn with five ordinary strokes. Change a tip to refit "
+                   "its neighbours."},
                   {"geology", "Natural geological landscape",
                    "Edit the walks and protected air of a complete automatically grounded landscape."},
                   {"n623-switchhouse", "Cast quarry switchhouse",

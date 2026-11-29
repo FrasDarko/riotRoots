@@ -1,3 +1,4 @@
+#include "../src/terrain/compositionShape.hpp"
 #include "riot/geologicalPlan.hpp"
 #include "riot/rockComposition.hpp"
 #include <algorithm>
@@ -329,11 +330,157 @@ void automatic(const std::filesystem::path& file, std::ostream* measurements) {
     check(scene.rejections().contains(u"remote") && scene.surfaces() == local,
           "Rejected edit damaged other owners");
 }
+// The inputs are real Surface-tool saves. Each history prefix must reproduce the
+// same occupied geometry from disk and retain every individual authored segment.
+void strokes(const std::filesystem::path& file, std::ostream* measurements) {
+    const auto doc = LevelDocument::load(file);
+    check(doc.versions.contextualGeology, "Missing contextual composition version");
+    auto partial = doc;
+    partial.authored.paths.clear();
+    partial.settings.clear();
+    GeologicalPlan scene;
+    for (const auto& path : doc.authored.paths) {
+        partial.authored.paths.push_back(path);
+        partial.settings[path.id] = doc.settings.at(path.id);
+        scene.update(partial);
+        check(scene.rejections().empty(), "Rejected ordinary stroke " + idText(path.id));
+        GeologicalPlan reopened;
+        reopened.update(LevelDocument::parse(partial.serialize()));
+        check(reopened.parts() == scene.parts() && scene.update(partial) == 0,
+              "History changed an interpretation");
+        CompositionInput inspection;
+        inspection.parts = scene.parts();
+        inspection.walks = partial.authored.paths;
+        std::map<organic::Id, const RockPart*> carriers;
+        for (const auto& part : scene.parts()) {
+            for (const auto& id : part.walks) {
+                check(carriers.emplace(id, &part).second, "Walk carried twice");
+            }
+        }
+        for (const auto& walk : partial.authored.paths) {
+            const RockPart* part = carriers.at(walk.id);
+            std::set<organic::Id> chain;
+            while (!part->onWorldBedrock) {
+                check(chain.insert(part->id).second, "Cyclic geological support");
+                part = carriers.at(part->receiver);
+            }
+        }
+        verify(inspection, scene);
+        for (const auto& [id, rock] : scene.surfaces()) {
+            check(rock->triangles == reopened.surfaces().at(id)->triangles, "Reopened geometry changed");
+        }
+    }
+    const auto name = file.stem().string();
+    auto air = [&](organic::Bounds bounds) {
+        for (const auto& [id, rock] : scene.surfaces()) {
+            check(!detail::blocksSpace(*rock, {u"test-air", bounds}), "Rock occupied the measured opening");
+        }
+    };
+    if (name == "01-bank") {
+        check(scene.parts().size() == 1 && scene.parts().front().bank &&
+                  scene.parts().front().walks.size() == 3,
+              "Joined crest failed to form one grounded bank");
+        // Pull the west stroke away by 25 cm. The new seam must stay open through
+        // the rock, even though the three original strokes shared one mesh.
+        auto split = doc;
+        auto& end = split.authored.paths.front().points.back();
+        end.x -= .25;
+        scene.update(split);
+        check(scene.rejections().empty() && scene.parts().size() == 2, "Narrow gameplay gap lost");
+        air({end.x + .08, end.x + .17, end.y, doc.bedrockY - .1});
+        scene.update(doc);
+    } else if (name == "02-platforms") {
+        check(std::ranges::any_of(scene.parts(), [](const auto& p) { return p.bank && !p.onWorldBedrock; }) &&
+                  std::ranges::any_of(scene.parts(), [](const auto& p) { return !p.bank; }),
+              "Shallow shelf and high ledges all received the same support");
+    } else if (name == "04-bridge") {
+        const organic::Bounds passage{-3.8, -1.8, .1, 2.6};
+        check(std::ranges::any_of(scene.parts(), [](const auto& p) { return !p.mouths.empty(); }),
+              "No bridge opening");
+        air(passage);
+        partial.authored.reservations.push_back({u"clearance", passage});
+        scene.update(partial);
+        check(scene.rejections().empty(), "Protected passage removed its roof");
+        air(passage);
+        scene.update(doc);
+    } else if (name == "05-ravine") {
+        air({-2.5, 1.5, -2., 11.8});
+        check(std::ranges::count(scene.parts(), true, &RockPart::bank) >= 2,
+              "Opposed banks lost their overhangs");
+    } else if (name == "03-branches") {
+        const auto fork =
+            std::ranges::find_if(scene.parts(), [](const auto& p) { return p.walks.size() == 2; });
+        check(fork != scene.parts().end(), "No common fork");
+        auto independent = doc;
+        independent.settings[fork->walks.back()].separateStem = true;
+        scene.update(independent);
+        check(scene.rejections().empty() &&
+                  std::ranges::none_of(scene.parts(), [](const auto& p) { return p.walks.size() > 1; }),
+              "Local separate-stem override lost");
+        scene.update(doc);
+        GeologicalPlan reversed;
+        reversed.update(LevelDocument::load(file.parent_path() / "03-reverse.json"));
+        check(scene.surfaces().size() == reversed.surfaces().size(), "Creation order changed owner count");
+        for (const auto& [id, rock] : scene.surfaces()) {
+            check(std::ranges::any_of(
+                      reversed.surfaces(),
+                      [&](const auto& entry) { return rock->triangles == entry.second->triangles; }),
+                  "Creation order changed the occupied rock");
+        }
+    } else if (name == "06-landscape") {
+        GeologicalPlan varied;
+        varied.update(LevelDocument::load(file.parent_path() / "06-seed.json"));
+        check(std::ranges::any_of(scene.parts(),
+                                  [&](const auto& p) {
+                                      const auto mate =
+                                          std::ranges::find(varied.parts(), p.id, &RockPart::id);
+                                      return mate == varied.parts().end() ||
+                                             mate->mouths.size() != p.mouths.size() ||
+                                             std::abs(mate->leftRootX - p.leftRootX) > .35 ||
+                                             mate->cells.size() != p.cells.size();
+                                  }),
+              "Seed changed only surface noise");
+    }
+    auto distant = doc;
+    distant.authored.paths.push_back({u"outcrop", {{200., 2.}, {221., 1.}}});
+    const auto retained = scene.surfaces();
+    check(scene.update(distant) == 1, "Distant stroke regenerated existing rock");
+    for (const auto& [id, rock] : retained) {
+        check(scene.surfaces().at(id) == rock, "Lost remote mesh identity");
+    }
+    distant.settings[u"outcrop"].variant = 17;
+    scene.update(distant);
+    const auto pinned = scene.surfaces().at(u"rock/outcrop");
+    ++distant.authored.seed;
+    scene.update(distant);
+    check(scene.surfaces().at(u"rock/outcrop") == pinned, "World reseed rebuilt a pinned outcrop");
+    if (measurements) {
+        scene.update(doc);
+        auto edit = doc;
+        // Edit the rightmost free endpoint, even if its stroke was drawn first.
+        std::set<organic::Id> receivers;
+        for (const auto& part : scene.parts()) {
+            if (!part.onWorldBedrock) {
+                receivers.insert(part.receiver);
+            }
+        }
+        organic::Path* leaf = nullptr;
+        for (auto& path : edit.authored.paths) {
+            if (!receivers.contains(path.id) && (!leaf || path.points.back().x > leaf->points.back().x)) {
+                leaf = &path;
+            }
+        }
+        check(leaf != nullptr, "Expected a free crest for the edit benchmark");
+        leaf->points.back().y -= .031;
+        benchmark<GeologicalPlan>(file, *measurements, doc, edit);
+    }
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
         const bool planning = argc > 1 && std::string_view(argv[1]) == "--automatic";
-        if (planning) {
+        const bool interactive = argc > 1 && std::string_view(argv[1]) == "--strokes";
+        if (planning || interactive) {
             --argc;
             ++argv;
         }
@@ -353,10 +500,12 @@ int main(int argc, char** argv) {
                 studies.insert(file.path());
             }
         }
-        check(studies.size() == (planning ? 9u : 6u), "Unexpected layout count");
+        check(studies.size() == (interactive ? 8u : planning ? 9u : 6u), "Unexpected layout count");
         for (const auto& file : studies) {
             try {
-                if (planning) {
+                if (interactive) {
+                    strokes(file, argc == 3 ? &output : nullptr);
+                } else if (planning) {
                     automatic(file, argc == 3 ? &output : nullptr);
                 } else if (argc == 3) {
                     auto base = CompositionInput::load(file);

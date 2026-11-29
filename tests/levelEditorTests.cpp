@@ -52,7 +52,7 @@ void geologicalEdits() {
             "Undo failed to reconstruct both generators");
     require(session.redo() && session.redo() && session.geology().parts().size() == 3,
             "Redo lost local override");
-    session.replace(std::move(copy));
+    session.replace(copy);
     session.reserve({-1.9, .9, -3.1, 4.9});
     require(session.geology().rejections().empty() && session.geology().parts().size() == 3,
             "Independent stems obstructed a passage");
@@ -66,6 +66,19 @@ void geologicalEdits() {
     require(session.geology().rejections().contains(u"left") &&
                 !session.geology().rejections().contains(u"right"),
             "Gameplay region failed to protect the sky above its bounds");
+    // A saved contour-1 project keeps its original interpretation until an explicit upgrade.
+    auto legacy = copy;
+    legacy.versions.contextualGeology = false;
+    session.replace(LevelDocument::parse(legacy.serialize()));
+    const auto oldParts = session.geology().parts();
+    require(!session.document().versions.contextualGeology, "Implicitly upgraded an old landscape");
+    session.setGeology(true, legacy.bedrockY, true);
+    require(LevelDocument::parse(session.document().serialize()).versions.contextualGeology &&
+                session.geology().parts() != oldParts,
+            "Explicit composition upgrade failed to reach the planner");
+    require(session.undo() && session.geology().parts() == oldParts && session.redo() &&
+                session.document().versions.contextualGeology,
+            "Composition upgrade lost its revision history");
     LevelDocument empty;
     session.replace(empty);
     session.setGeology(true, 12.);

@@ -1,0 +1,88 @@
+{
+  "foundationY": 0.0,
+  "generation": {
+    "architecture": "industrija-1.3",
+    "assets": "slikarski-c-1",
+    "geologicalComposition": 2,
+    "seed": 37,
+    "space": "3.2",
+    "structure": "4.2"
+  },
+  "nextObjectId": 5,
+  "paths": [
+    {
+      "id": "surface-1",
+      "name": "surface-1",
+      "points": [
+        {
+          "x": -14.98468271334792,
+          "y": 2.0306345733041575
+        },
+        {
+          "x": -10.013129102844639,
+          "y": 0.9803063457330415
+        },
+        {
+          "x": -6.021881838074398,
+          "y": 3.991247264770241
+        }
+      ],
+      "surfaceGenerator": "geological"
+    },
+    {
+      "id": "surface-2",
+      "name": "surface-2",
+      "points": [
+        {
+          "x": 3.991247264770241,
+          "y": 3.991247264770241
+        },
+        {
+          "x": 9.032822757111598,
+          "y": 3.010940919037199
+        },
+        {
+          "x": 14.98468271334792,
+          "y": 2.0306345733041575
+        }
+      ],
+      "surfaceGenerator": "geological"
+    },
+    {
+      "id": "surface-3",
+      "name": "surface-3",
+      "points": [
+        {
+          "x": -13.024070021881839,
+          "y": -3.010940919037199
+        },
+        {
+          "x": -7.982494529540482,
+          "y": -3.991247264770241
+        },
+        {
+          "x": -3.010940919037199,
+          "y": -3.010940919037199
+        }
+      ],
+      "surfaceGenerator": "geological"
+    },
+    {
+      "id": "surface-4",
+      "name": "surface-4",
+      "points": [
+        {
+          "x": 2.0306345733041575,
+          "y": -2.0306345733041575
+        },
+        {
+          "x": 7.00218818380744,
+          "y": -2.0306345733041575
+        }
+      ],
+      "surfaceGenerator": "geological"
+    }
+  ],
+  "units": "m",
+  "version": 3
+}

@@ -18,7 +18,8 @@ public:
     /// @brief Assign selected walks to one generator as a single undoable edit.
     void assignGenerator(const std::set<riot::organic::Id>& owners, riot::SurfaceGenerator generator);
     /// @brief Switch the authored generator and its geological substrate in one undoable edit.
-    void setGeology(bool enabled, double bedrockY);
+    /// @param upgradeComposition Opt in to contextual composition on an existing saved landscape.
+    void setGeology(bool enabled, double bedrockY, bool upgradeComposition = false);
     /// @return Borrowed geological owners, support decisions and unresolved walks for the current revision.
     const riot::terrain::GeologicalPlan& geology() const {
         return cache.geology();

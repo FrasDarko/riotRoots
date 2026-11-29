@@ -79,6 +79,10 @@ Ring upperBoundary(const std::vector<organic::Path>& walks, const std::vector<do
     for (size_t i = 1; i < walks.size(); ++i) {
         const auto a = crown.back(), b = walks[i].points.front();
         const double width = b.x - a.x, depth = depths[i - 1];
+        if (depth == 0. && a == b) {
+            crown.insert(crown.end(), walks[i].points.begin() + 1, walks[i].points.end());
+            continue;
+        }
         ensure(width > minimumPointSpacingM && depth > 0 && isResolvableCoordinate(depth),
                "Invalid fork opening between walks");
         // The V-shaped air space divides two branches continuously above the single G2
@@ -201,7 +205,7 @@ RockSurface compositionShape(const RockPart& part, const std::vector<organic::Pa
            "Root lies outside its receiver");
     RockSurface surface;
     auto& outer = surface.exterior;
-    const auto local = localSeed(seed, {part.id, receiver.id});
+    const auto local = part.spatialVariation ? seed : localSeed(seed, {part.id, receiver.id});
     if (part.bank) {
         // Surveyed bank ends bound a larger landscape. Their lower datum can run outside
         // the inspection frame. The intervening arch roofs determine the exposed underside.
@@ -214,7 +218,10 @@ RockSurface compositionShape(const RockPart& part, const std::vector<organic::Pa
             if (part.weathered && std::abs(inset) > .02 && drop > .1) {
                 WorldPoint wall{tip.x + 1.65 * inset, tip.y + .61 * drop};
                 appendCurve(side, {tip.x, tip.y + .24 * drop}, {wall.x, wall.y - .22 * drop}, wall);
-                appendCurve(side, {wall.x, wall.y + .20 * drop}, {foot.x + .24 * inset, foot.y}, foot);
+                const double handleX = foot.x + .24 * inset;
+                // The buried toe follows the actual sloped bearing, including on bridge piers.
+                const double handleY = part.spatialVariation ? profileHeight(ground, handleX) : foot.y;
+                appendCurve(side, {wall.x, wall.y + .20 * drop}, {handleX, handleY}, foot);
             } else if (tip != foot) {
                 side.push_back(foot);
             }
@@ -243,7 +250,8 @@ RockSurface compositionShape(const RockPart& part, const std::vector<organic::Pa
                               part.neckRatio,
                               part.waistDepth,
                               seed};
-        auto rock = stemContour(input, StemMethod::Independent, times, part.weathered);
+        auto rock = stemContour(input, StemMethod::Independent, times, part.weathered,
+                                part.spatialVariation ? part.seed : std::nullopt);
         if (!rock.diagnostic.empty()) {
             throw std::invalid_argument(rock.diagnostic);
         }

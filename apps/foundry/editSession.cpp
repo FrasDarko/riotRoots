@@ -164,9 +164,10 @@ void EditSession::assignGenerator(const std::set<riot::organic::Id>& owners,
         }
     });
 }
-void EditSession::setGeology(bool enabled, double bedrockY) {
+void EditSession::setGeology(bool enabled, double bedrockY, bool upgradeComposition) {
     edit([&](auto& doc) {
         doc.geological = enabled;
+        doc.versions.contextualGeology |= upgradeComposition;
         doc.bedrockY = bedrockY;
     });
 }

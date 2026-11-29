@@ -605,6 +605,11 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                 inspectRegion(*region);
             }
             if (doc.generatorFor(selected) == riot::SurfaceGenerator::Geological) {
+                if (!doc.versions.contextualGeology &&
+                    button("Upgrade geology", "Replan this saved landscape with spatially related banks, "
+                                              "ledges and openings. Undo restores the previous generator.")) {
+                    apply = [&] { session.setGeology(doc.geological, doc.bedrockY, true); };
+                }
                 double bedrock = doc.bedrockY;
                 if (inputNumber("Bedrock Y (m)", bedrock)) {
                     apply = [&, bedrock] { session.setGeology(doc.geological, bedrock); };

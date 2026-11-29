@@ -44,6 +44,8 @@ struct SurfaceSettings {
 /// @brief Version tags for the supported metric document and its independently versioned assets.
 struct GeneratorVersions {
     static constexpr int document = 3;
+    bool contextualGeology =
+        true; ///< New documents use spatial composition. Saved contour-1 levels retain their geometry.
     static constexpr std::string_view structure = "4.2";
     std::string space = "3.2", assets = "slikarski-c-1", architecture = "industrija-1.3";
 };
