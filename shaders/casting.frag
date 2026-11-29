@@ -22,6 +22,11 @@ layout(set = 3, binding = 0, std140) uniform Material {
 #ifdef TERRAIN_MATERIAL
     vec4 geologicalStage;
 #endif
+#ifdef ROOM_MATERIAL
+    vec4 finishTintWear;
+    vec4 finishUv; // Scale in local material axes, followed by cosine and sine of the rotation.
+    vec4 finishOptics;
+#endif
 };
 vec3 displayColor(vec3 linearColor) {
     return mix(12.92 * linearColor, 1.055 * pow(max(linearColor, vec3(0)), vec3(1. / 2.4)) - .055,
@@ -202,6 +207,10 @@ void main() {
     }
 #endif
     vec2 uv = metres / sizeReliefPlane.xy;
+#ifdef ROOM_MATERIAL
+    mat2 textureRotation=mat2(finishUv.z,finishUv.w,-finishUv.w,finishUv.z);
+    uv=textureRotation*(uv/finishUv.xy);
+#endif
 #ifdef TERRAIN_MATERIAL
     // The origin is reduced by a whole 16-tile superperiod in binary64 on the CPU.
     // Integer harmonics meet exactly at that period, even across independent sections.
@@ -271,6 +280,13 @@ void main() {
     vec4 albedo = sampleMap(pigment, uv, dx, dy), detail = sampleMap(reliefMap, uv, dx, dy);
 #ifndef TERRAIN_MATERIAL
     vec3 response = sampleMap(responseMap, uv, dx, dy).rgb;
+#ifdef ROOM_MATERIAL
+    // Weathering follows the registered pigment and height instead of a second patterned overlay.
+    float wear=finishTintWear.a*(.35+.65*max(detail.a,dot(albedo.rgb,vec3(.213,.715,.072))));
+    albedo.rgb*=finishTintWear.rgb;
+    albedo.rgb=mix(albedo.rgb,albedo.rgb*.84+vec3(.035,.029,.021),wear);
+    response.r=mix(response.r,.82,wear);
+#endif
 #else
     // Warm, weathered and mineral treatments change facies coverage as well as pigment.
     // The front deposit uses its own registered earth maps. The second rock bounds exposed patches.
@@ -342,6 +358,9 @@ void main() {
     vec2 px = dFdx(positionM), py = dFdy(positionM);
     float orientation = (px.x * py.y - px.y * py.x) * (dx.x * dy.y - dx.y * dy.x) < 0. ? -1. : 1.;
     vec2 slope = (vec2(local.x, -local.y) - gradient * max(.12, local.z)) * slotScale.y;
+#ifdef ROOM_MATERIAL
+    slope=transpose(textureRotation)*slope;
+#endif
     slope.y = slope.y * orientation - surface.z * max(.12, local.z);
 #ifdef TERRAIN_MATERIAL
     if (wind) {
@@ -427,19 +446,29 @@ void main() {
     if (slotScale.x == 8. && capTransition.y < 0.) {
         vec2 pane = clamp(vec2(capTransition.x, -1. - capTransition.y), 0., 1.);
         float jamb = smoothstep(.0, .19, min(pane.x, 1. - pane.x));
-        float sky = response.b * (.34 + .66 * jamb) * (.56 + .44 * sin(3.14159 * pane.y));
-        vec3 transmitted = vec3(.98, .53, .19) * sky * (.68 + .32 * max(l.z, 0.));
+        // Rolled glass brightens toward the open upper sky, with a cooler reflected sill.
+        // The registered transmission and painterly luminance preserve variation within each light.
+        float crown=smoothstep(.04,finishOptics.w,1.-pane.y);
+        float sky=response.b*(.29+.71*jamb)*(.37+.63*crown)*
+                  (.83+.17*dot(albedo.rgb,vec3(.21,.72,.07)));
+        // Height and roughness soften the rolled glass without painting over its master pigment.
+        float haze=mix(.84,1.08,response.r);
+        vec3 transmitted = mix(vec3(.33,.44,.47),vec3(.98,.61,.30),crown) * sky * haze *
+                           finishOptics.y * (.68 + .32 * max(l.z, 0.));
         color = displayColor((diffuse + spec) * sizeReliefPlane.w + transmitted);
         albedo.a = max(albedo.a, .90);
         response.b *= .18;
     } else if (capTransition.y < -2.5) {
         // The rear sheet receives less indirect light beside its returns and under the ceiling.
         vec2 room = clamp(vec2(capTransition.x, -3. - capTransition.y), 0., 1.);
-        float exposed = smoothstep(.0, .16, min(room.x, 1. - room.x)) *
-                        smoothstep(.0, .14, min(room.y, 1. - room.y));
+        float exposed = smoothstep(.0, finishOptics.z, min(room.x, 1. - room.x)) *
+                        smoothstep(.0, .875 * finishOptics.z, min(room.y, 1. - room.y));
         color = displayColor((diffuse * mix(vec3(.48,.53,.55), vec3(1.05,1.10,1.08), exposed) + spec) *
                              sizeReliefPlane.w);
     }
+#endif
+#ifdef ROOM_MATERIAL
+    albedo.a*=finishOptics.x;
 #endif
     color = inspectSurface(color, albedo.rgb, n, detail.a, rough, metal);
     float weight = surface.w;

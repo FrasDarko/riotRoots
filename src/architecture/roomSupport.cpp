@@ -217,7 +217,11 @@ void findBearings(Room& r, const Site& site, const std::vector<Room>& rooms) {
         seat(bed.id, bed.points);
     }
     for (const auto& route : site.routes) {
-        seat(route.path.id, route.path.points);
+        // Side-carried decks may supply a walking profile. Only independently grounded routes
+        // supply footing contacts, preventing a room from being supported by its own cantilever.
+        if (!route.carriedByWall) {
+            seat(route.path.id, route.path.points);
+        }
     }
     for (const auto& m : site.mounts) {
         const auto y = sampleSurface(floor, m.position.x);
@@ -294,7 +298,9 @@ void findBearings(Room& r, const Site& site, const std::vector<Room>& rooms) {
             find(receiver);
         }
         for (const auto& route : site.routes) {
-            find(route.path);
+            if (!route.carriedByWall) {
+                find(route.path);
+            }
         }
         if (best) {
             r.lowerSeats[left ? "left" : "right"] = *best;

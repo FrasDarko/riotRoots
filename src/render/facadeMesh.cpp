@@ -36,6 +36,8 @@ struct FacadePaint {
     Mesh mesh;
     const architecture::Building& building;
     const Catalog& catalog;
+    std::uint32_t element{};
+    SkinRole role = SkinRole::Structural;
     void polygon(Material slot, const Ring& points, double depth) {
         if (points.size() < 3) {
             return;
@@ -51,8 +53,24 @@ struct FacadePaint {
                     {float(q.x - mesh.origin.x), float(q.y - mesh.origin.y), float(u), float(v), 1, 0, 0, 1});
             }
         }
-        if (mesh.batches.empty() || mesh.batches.back().material != slot) {
-            mesh.batches.push_back({slot, first, 0});
+        auto finish = role;
+        if (element) {
+            if (slot == Material::Brass) {
+                finish = SkinRole::Trim;
+            }
+            if (slot == Material::Rivet || slot == Material::Spring) {
+                finish = SkinRole::Detail;
+            }
+            if (slot == Material::Glass) {
+                finish = SkinRole::Glass;
+            }
+            if (slot == Material::Deck) {
+                finish = SkinRole::Floor;
+            }
+        }
+        const Batch batch{slot, first, 0, element, finish};
+        if (mesh.batches.empty() || !mesh.batches.back().sameFinish(batch)) {
+            mesh.batches.push_back(batch);
         }
         mesh.batches.back().count += static_cast<std::uint32_t>(mesh.vertices.size()) - first;
     }
@@ -67,7 +85,7 @@ struct FacadePaint {
             {{a.x + n.x, a.y + n.y}, {b.x + n.x, b.y + n.y}, {b.x - n.x, b.y - n.y}, {a.x - n.x, a.y - n.y}},
             depth);
     }
-    void perimeter(const Ring& ring, double depth, double width) {
+    void perimeter(const Ring& ring, double depth, double width, bool reveal = false) {
         if (ring.empty()) {
             return;
         }
@@ -100,6 +118,11 @@ struct FacadePaint {
                                   {.62, .82, Material::Brass, .8},
                                   {.82, 1, Material::Steel, .35}};
         for (auto land : lands) {
+            // Recessed apertures have a steel jamb and one warm glazing bead. An unglazed opening
+            // retains just the jamb, keeping neighbouring rooms and cut passages visually connected.
+            if (reveal) {
+                land.material = land.low < .24 ? Material::Reveal : Material::Steel;
+            }
             double arc = 0;
             for (size_t i = 0; i < ring.size(); ++i) {
                 const auto j = (i + 1) % ring.size();
@@ -160,6 +183,12 @@ struct FacadePaint {
     }
     void envelope(const architecture::RoomPiece& piece) {
         using Role = architecture::RoomRole;
+        role = piece.role == Role::Back                                       ? SkinRole::Rear
+               : piece.role == Role::Glass                                    ? SkinRole::Frame
+               : piece.role == Role::Roof                                     ? SkinRole::Ceiling
+               : piece.role == Role::Floor                                    ? SkinRole::Floor
+               : piece.role == Role::Bearing || piece.role == Role::Partition ? SkinRole::Wall
+                                                                              : SkinRole::Structural;
         Material material = Material::Steel;
         if (piece.role == Role::Back) {
             material = Material::Wall;
@@ -216,7 +245,9 @@ struct FacadePaint {
             // One horizontal rail and a pair of mullions for large high windows. Clip their
             // ends to the curved pane. The rolled window seat is the only continuous brass surround.
             const double width = extent.right - extent.left, height = extent.bottom - extent.top;
-            const unsigned divisions = width > 4.8 ? 3 : width > 2.8 ? 2 : 1;
+            // Full-height lights use slimmer panes; short ribbon windows keep an uninterrupted sill.
+            const unsigned divisions =
+                std::clamp(unsigned(std::ceil(width / (height > 2.1 ? 1.42 : 1.75))), 1u, 7u);
             for (const auto& quad : plates) {
                 for (unsigned i = 1; i < divisions; ++i) {
                     const double x = extent.left + width * i / divisions;
@@ -233,12 +264,19 @@ struct FacadePaint {
                 }
             }
             if (height > 2.1) {
-                double y = extent.top + .39 * height;
-                for (const auto& quad : plates) {
-                    polygon(Material::Reveal, halfPlane(halfPlane(quad, y - .034, true), y + .034, false), 0);
+                // A transom follows the spring line. Only tall panes receive a second lower rail.
+                for (double station : {.34, .68}) {
+                    if (station > .5 && height < 3.25) {
+                        continue;
+                    }
+                    const double y = extent.top + station * height;
+                    for (const auto& quad : plates) {
+                        polygon(Material::Reveal, halfPlane(halfPlane(quad, y - .023, true), y + .023, false),
+                                0);
+                    }
                 }
             }
-            perimeter(piece.outline, 0, .145);
+            perimeter(piece.outline, 0, .092);
             auto left = piece.outline[1], right = piece.outline[piece.outline.size() - 2];
             fitting(Material::Spring, left, .36, .25);
             fitting(Material::Spring, right, .36, .25);
@@ -248,8 +286,11 @@ struct FacadePaint {
             // one fixing at either end. These fastening details never become gameplay obstacles.
             const double width = extent.right - extent.left, height = extent.bottom - extent.top;
             if (width > 4.5 && height > 2.3) {
-                for (double t : {.16, .84}) {
-                    const double x = std::lerp(extent.left, extent.right, t);
+                // Set out full-height sheet joints on a shared building-space pitch. Adjoining rooms
+                // continue the same plate rhythm regardless of their own width or window position.
+                constexpr double pitchM = 3.6;
+                for (double x = std::ceil((extent.left + .55) / pitchM) * pitchM; x < extent.right - .55;
+                     x += pitchM) {
                     double top = extent.top + .32, bottom = sill - .04;
                     const auto* outer = &piece.outline;
                     geometry::ringSlabs(std::span(&outer, 1), [&](const Ring& quad) {
@@ -265,6 +306,7 @@ struct FacadePaint {
                         clear &= x < aperture.left - .12 || x > aperture.right + .12;
                     }
                     if (clear) {
+                        role = SkinRole::Seam;
                         deckLand(Material::Steel, {x, top}, {x, bottom}, .042, 0., .65);
                         fitting(Material::Rivet, {x, top + .15}, .095, .095);
                         fitting(Material::Rivet, {x, bottom - .14}, .095, .095);
@@ -273,16 +315,25 @@ struct FacadePaint {
             }
         }
         if (piece.role == Role::Back && !piece.holes.empty()) {
+            role = SkinRole::Frame;
             for (const auto& hole : piece.holes) {
-                perimeter(hole, 0, .19);
+                perimeter(hole, 0, .155, true);
             }
         }
+        role = SkinRole::Edge;
         if (piece.role == Role::Bearing && extent.bottom - extent.top > 1.15) {
             // A seat clamp occurs at the end of a load-bearing plate, away from the doorway.
             const bool west = piece.boundary == "left";
             const auto y = extent.top + .23;
             for (const auto& quad : plates) {
                 polygon(Material::Reveal, halfPlane(halfPlane(quad, y - .095, true), y + .095, false), 0);
+            }
+            // The collar is a short bedded steel plate. Its lip terminates at the side walls
+            // of the actual solid interval, including at an inclined passage jamb.
+            for (const auto& quad : plates) {
+                role = SkinRole::Trim;
+                const auto bed = halfPlane(halfPlane(quad, y + .058, true), y + .090, false);
+                polygon(Material::Brass, bed, 0);
             }
             auto mid = piece.outline.front();
             mid.x += west ? -.11 : .11;
@@ -309,15 +360,38 @@ struct FacadePaint {
                 prior = p;
             }
         }
+        if (piece.role == Role::Roof) {
+            // The roof soffit follows the actual lower slab face, including shafts and pitched heads.
+            // Its short turned return joins the wall on the same plane without introducing a beam.
+            role = SkinRole::Ceiling;
+            for (const auto& q : plates) {
+                if (q.size() != 4 || q[1].x - q[0].x < .02) {
+                    continue;
+                }
+                const double lip = std::min(.09, .35 * std::min(q[3].y - q[0].y, q[2].y - q[1].y));
+                if (lip > .006) {
+                    polygon(Material::Reveal, {{q[3].x, q[3].y - lip}, {q[2].x, q[2].y - lip}, q[2], q[3]},
+                            0);
+                }
+            }
+        }
         double arc = 0.;
         for (size_t i = 1; i < piece.walk.size(); ++i) {
             auto a = piece.walk[i - 1], b = piece.walk[i];
-            a.y += .073;
-            b.y += .073;
-            deckLand(Material::Deck, a, b, .146, arc, -.18);
-            a.y += .102;
-            b.y += .102;
-            deckLand(Material::Reveal, a, b, .054, arc, .45);
+            // Lay a shallow contact plane downward from the precise walk. The folded nose and
+            // shadow return sit below it, so a clear passage carries a continuous walking line.
+            role = SkinRole::Floor;
+            // The planed top carries directional steel relief and the narrower nose below it catches light.
+            a.y += .045;
+            b.y += .045;
+            deckLand(Material::Reveal, a, b, .090, arc, -.68);
+            a.y += .082;
+            b.y += .082;
+            deckLand(Material::Deck, a, b, .074, arc, -.12);
+            a.y += .067;
+            b.y += .067;
+            role = SkinRole::Edge;
+            deckLand(Material::Reveal, a, b, .060, arc, .64);
             arc += std::hypot(b.x - a.x, b.y - a.y);
         }
     }
@@ -445,6 +519,7 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool
     if (!b.shell.empty()) {
         for (const auto& piece : b.shell) {
             if (rearEnvelope == !piece.properties.physical) {
+                ++paint.element;
                 paint.envelope(piece);
             }
         }

@@ -108,7 +108,10 @@ private:
     void drawCanvas(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view, float scale);
     void workspace(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, float scale);
     void canvasInput(riot::Camera& camera, riot::PixelPoint cursor, float scale, bool hovered);
-    void inspect(riot::Camera& camera);
+    void inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* painter);
+    /// @brief Edit inherited appearance on the native inspector and reload registered PNGs on demand.
+    void inspectSkins(riot::paint::PainterlyRenderer& painter);
+    riot::organic::Id skinRoom, skinElement; ///< Stable selection in the visual inspector only.
     void dialogs(riot::Camera& camera, Graphics& graphics);
     void shortcuts(riot::Camera& camera, bool canvasHovered);
 };

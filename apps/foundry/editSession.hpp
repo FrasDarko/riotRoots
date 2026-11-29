@@ -98,6 +98,8 @@ public:
     const riot::ConstructionIslands& islands() const {
         return cache;
     }
+    /// @brief Change one appearance assignment in history without invoking structural or geological work.
+    void assignSkin(riot::SkinScope scope, const riot::organic::Id& owner, const std::string& name);
     /// @return Exclusive stage measurements for the last committed edit.
     const riot::UpdateStats& stats() const {
         return latest;
@@ -118,6 +120,7 @@ private:
         std::uint64_t revision;
         std::shared_ptr<const std::filesystem::path> archive{};
         std::shared_ptr<const GeometryStep> geometry{};
+        bool visualOnly{};
     };
     /// Older authored snapshots spill to private, session-owned temporary files; undo never evicts them.
     /// Restore reads and validates before changing live state. Archive lifetime follows its history entry.
@@ -125,7 +128,7 @@ private:
     std::shared_ptr<const std::filesystem::path> historyDirectory;
     static void reserveSnapshot(std::vector<Snapshot>& history);
     void edit(const std::function<void(riot::LevelDocument&)>& operation,
-              const riot::organic::Id& geometryOwner = {});
+              const riot::organic::Id& geometryOwner = {}, bool visualOnly = false);
     static RestoreGeometry captureGeometry(const riot::LevelDocument& doc, const riot::organic::Id& owner);
     bool restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to);
     riot::LevelDocument current;

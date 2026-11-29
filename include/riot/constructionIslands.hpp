@@ -32,6 +32,11 @@ public:
         std::map<organic::Id, organic::Id> required; ///< Explicit per-surface support requirements.
         std::vector<std::shared_ptr<const terrain::RockSurface>>
             nearbyRock; ///< Nearby solid boundaries checked before accepting castings.
+        std::vector<std::shared_ptr<const int>> faceOwners{}; ///< Physical wall revisions inside reach.
+        std::vector<organic::Bounds> faceClearance{}; ///< Local gameplay-region exclusions for side castings.
+        std::set<organic::Id> columnsOnly{};          ///< Per-route local requests to bypass lateral sockets.
+        /// Otherwise eligible sockets cut away by the final room plan; only their owners can restore them.
+        std::set<organic::Id> withdrawn{};
         /// Negative survey evidence keyed by authored deck, for the inspector only.
         std::map<organic::Id, std::vector<std::string>> faceEvidence{};
         std::shared_ptr<const organic::Structure> world;

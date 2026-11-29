@@ -38,7 +38,7 @@ void batchDisjoint(Mesh& mesh) {
             auto next = pending.begin();
             if (!batches.empty()) {
                 for (auto it = pending.begin(); it != pending.end(); ++it) {
-                    if (mesh.batches[*it].material == batches.back().material &&
+                    if (mesh.batches[*it].sameFinish(batches.back()) &&
                         std::none_of(pending.begin(), it,
                                      [&](size_t prior) { return intersects(bounds[prior], bounds[*it]); })) {
                         next = it;
@@ -47,8 +47,9 @@ void batchDisjoint(Mesh& mesh) {
                 }
             }
             const auto source = mesh.batches[*next];
-            if (batches.empty() || batches.back().material != source.material) {
-                batches.push_back({source.material, static_cast<std::uint32_t>(vertices.size()), 0});
+            if (batches.empty() || !batches.back().sameFinish(source)) {
+                batches.push_back({source.material, static_cast<std::uint32_t>(vertices.size()), 0,
+                                   source.element, source.role});
             }
             batches.back().count += source.count;
             const auto first = mesh.vertices.begin() + source.first;
@@ -71,7 +72,7 @@ void PaintPartition::build(const Mesh& mesh) {
             const auto count = std::min(96u, batch.first + batch.count - first);
             // Include all three vertices of each fan triangle, including its distant parity anchor.
             chunks.push_back({vertexBounds(std::span(mesh.vertices).subspan(first, count)),
-                              {batch.material, first, count}});
+                              {batch.material, first, count, batch.element, batch.role}});
             first += count;
         }
     };
@@ -87,7 +88,7 @@ void PaintPartition::select(const organic::Bounds& clip, std::vector<Batch>& out
             continue;
         }
         const auto batch = chunk.batch;
-        if (!output.empty() && output.back().material == batch.material &&
+        if (!output.empty() && output.back().sameFinish(batch) &&
             output.back().first + output.back().count == batch.first) {
             output.back().count += batch.count;
         } else {

@@ -24,7 +24,7 @@ constexpr const char* lightHints[] = {
     "Light the Lit view from above and to the right. L cycles lights.",
     "Light relief and profile steps at a shallow angle in the Lit view. L cycles lights."};
 } // namespace
-void LevelEditor::inspect(riot::Camera& camera) {
+void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* painter) {
     ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .49f);
     ImGui::PushFont(ui.title());
     ImGui::TextUnformatted("Inspector");
@@ -227,25 +227,46 @@ void LevelEditor::inspect(riot::Camera& camera) {
                         if (doc.generatorFor(selected) != riot::SurfaceGenerator::Geological) {
                             if (ImGui::BeginCombo("Bearing",
                                                   settings.requiredAnchor.empty()
-                                                      ? "Automatic"
+                                                      ? (settings.columnsOnly ? "Columns only" : "Automatic")
                                                       : riot::idText(settings.requiredAnchor).c_str())) {
                                 if (option("Automatic",
                                            "Accept the bearing chain chosen by the structural generator.")) {
+                                    settings.columnsOnly = false;
+                                    settings.requiredAnchor.clear();
+                                    changed = true;
+                                }
+                                if (option("Columns only",
+                                           "Use a grounded column chain for this route even when a nearby "
+                                           "wall could carry it.",
+                                           settings.columnsOnly)) {
+                                    settings.columnsOnly = true;
                                     settings.requiredAnchor.clear();
                                     changed = true;
                                 }
                                 std::set<riot::organic::Id> bearings;
+                                std::map<riot::organic::Id, std::string> faceNames;
                                 for (const auto& anchor : doc.authored.anchors) {
                                     bearings.insert(anchor.id);
                                 }
                                 for (const auto& [key, island] : session.islands().assemblies()) {
+                                    if (std::ranges::find(island.input.paths, selected,
+                                                          &riot::organic::Path::id) ==
+                                        island.input.paths.end()) {
+                                        continue;
+                                    }
                                     for (const auto& socket : island.input.sockets) {
                                         if (socket.path == selected) {
                                             bearings.insert(socket.root.id);
+                                            const bool stone =
+                                                session.geology().surfaces().contains(socket.owner);
+                                            faceNames[socket.root.id] =
+                                                std::string(stone ? "Rock: " : "Wall: ") +
+                                                riot::idText(socket.owner) +
+                                                (socket.inward > 0 ? " (left end)" : " (right end)");
                                         }
                                     }
-                                    for (const auto& mount : island.input.anchors) {
-                                        bearings.insert(mount.id);
+                                    for (const auto& candidate : island.input.anchors) {
+                                        bearings.insert(candidate.id);
                                     }
                                     for (const auto& decision : island.world->decisions) {
                                         if (decision.pathId != selected) {
@@ -257,17 +278,22 @@ void LevelEditor::inspect(riot::Camera& camera) {
                                     }
                                 }
                                 for (const auto& root : bearings) {
-                                    if (option(riot::idText(root).c_str(),
+                                    const auto label = faceNames.contains(root)
+                                                           ? faceNames.at(root) + "###" + riot::idText(root)
+                                                           : riot::idText(root);
+                                    if (option(label.c_str(),
                                                "Require this mount. Why? explains a missing or unreachable "
                                                "bearing.",
                                                root == settings.requiredAnchor)) {
+                                        settings.columnsOnly = false;
                                         settings.requiredAnchor = root;
                                         changed = true;
                                     }
                                 }
                                 ImGui::EndCombo();
                             } else {
-                                tip("Pin an authored mount or a generated bearing used by this route.");
+                                tip("Choose automatic support, columns only, or pin this route to a measured "
+                                    "receiver.");
                             }
                             if (button("Place required mount", "Click below this surface to create and pin a "
                                                                "bearing in one undo step.")) {
@@ -406,8 +432,28 @@ void LevelEditor::inspect(riot::Camera& camera) {
                                         value(used ? "Bearing face" : "Alternative face",
                                               riot::idText(socket.owner));
                                         if (!used) {
-                                            ImGui::TextWrapped(
-                                                "Bypassed by the pinned receiver, clearance or span choice.");
+                                            if (island.columnsOnly.contains(selected)) {
+                                                ImGui::TextWrapped("Columns only is enabled for this route.");
+                                            } else if (island.withdrawn.contains(socket.root.id)) {
+                                                ImGui::TextWrapped(
+                                                    "The final room opening removed this bearing interval.");
+                                            } else if (island.required.contains(selected) &&
+                                                       island.required.at(selected) != socket.root.id) {
+                                                ImGui::TextWrapped(
+                                                    "This route requires a different pinned bearing.");
+                                            } else if (std::ranges::any_of(
+                                                           island.input.sockets, [&](const auto& other) {
+                                                               return other.inward == socket.inward &&
+                                                                      std::ranges::find(d.anchors,
+                                                                                        other.root.id) !=
+                                                                          d.anchors.end();
+                                                           })) {
+                                                ImGui::TextWrapped("A closer valid face carries this end.");
+                                            } else {
+                                                ImGui::TextWrapped(
+                                                    "This face could not carry a complete span within the "
+                                                    "available casting clearance.");
+                                            }
                                         }
                                     }
                                     if (sideCount) {
@@ -700,6 +746,15 @@ void LevelEditor::inspect(riot::Camera& camera) {
         if (surveyVisible != surveyTab) {
             surveyVisible = surveyTab;
             dirtyCanvas = true;
+        }
+        if (painter) {
+            const bool showSkins = ImGui::BeginTabItem("Skins");
+            traceItem("Skins");
+            tip("Choose architectural finishes and reload edited material images.");
+            if (showSkins) {
+                inspectSkins(*painter);
+                ImGui::EndTabItem();
+            }
         }
         ImGui::EndTabBar();
     }

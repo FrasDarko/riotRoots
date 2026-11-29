@@ -267,6 +267,20 @@ LevelDocument LevelDocument::parse(std::string_view json) {
     ensure(generation.at("structure") == std::string(GeneratorVersions::structure),
            "Unsupported structural generator (expected 4.2)");
     LevelDocument doc;
+    if (raw.contains("architecturalSkinsV1")) {
+        const auto& skins = raw.at("architecturalSkinsV1");
+        doc.skins.assign(SkinScope::Document, {}, skins.value("default", std::string{}));
+        for (auto [key, scope] : {std::pair{"buildings", SkinScope::Building},
+                                  {"rooms", SkinScope::Room},
+                                  {"elements", SkinScope::Element}}) {
+            if (skins.contains(key)) {
+                ensure(skins.at(key).is_object(), "Expected an architectural skin override map");
+                for (const auto& [id, name] : skins.at(key).items()) {
+                    doc.skins.assign(scope, idFromText(id), name.get<std::string>());
+                }
+            }
+        }
+    }
     doc.versions.space = generation.at("space").get<std::string>();
     doc.versions.assets = generation.at("assets").get<std::string>();
     doc.versions.architecture = generation.value("architecture", std::string("none"));
@@ -363,6 +377,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         if (item.contains("seed")) {
             settings.seed = seedValue(item.at("seed"));
         }
+        settings.columnsOnly = item.value("columnSupportOnly", false);
         if (item.contains("anchorId")) {
             settings.requiredAnchor = idFromText(item.at("anchorId"));
             doc.retainedIds.insert(settings.requiredAnchor);
@@ -603,6 +618,20 @@ std::string LevelDocument::serialize() const {
                              {"units", "m"},
                              {"paths", Json::array()},
                              {"foundationY", 0}};
+    if (skins != ArchitectureSkins{} || raw.contains("architecturalSkinsV1")) {
+        auto& layer = raw["architecturalSkinsV1"];
+        layer["default"] = skins.document;
+        auto write = [&](const char* key, const auto& entries) {
+            auto& map = layer[key];
+            map = Json::object();
+            for (const auto& [id, name] : entries) {
+                map[idText(id)] = name;
+            }
+        };
+        write("buildings", skins.buildings);
+        write("rooms", skins.rooms);
+        write("elements", skins.elements);
+    }
     if (foundationY != 0 || raw.contains("foundationY")) {
         raw["foundationY"] = foundationY;
     }
@@ -682,6 +711,11 @@ std::string LevelDocument::serialize() const {
                 item["seed"] = *options.seed;
             } else {
                 item.erase("seed");
+            }
+            if (options.columnsOnly) {
+                item["columnSupportOnly"] = true;
+            } else {
+                item.erase("columnSupportOnly");
             }
             if (!options.requiredAnchor.empty()) {
                 item["anchorId"] = idText(options.requiredAnchor);

@@ -56,7 +56,8 @@ void backWall(Room& r) {
     // below their slab. The forge takes its head from the sloping roof and its solid returns.
     const bool service = r.mark->purpose == "service", wing = r.mark->purpose == "wing";
     const bool ribbon = height < 3.4 && width > 2.2 * height;
-    const double proportion = airy ? .76 : ribbon ? .66 : (wing || service) ? .62 : .49;
+    // Preserve the hall's broad quiet spandrels. Manual apertures retain their explicit clear width.
+    const double proportion = airy ? .65 : ribbon ? .61 : (wing || service) ? .55 : .43;
     const double w = std::clamp(edit.openingSizeM > 0 ? edit.openingSizeM : proportion * width, 1.1,
                                 std::min(.80 * width, width - 1.10));
     const double center =

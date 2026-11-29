@@ -74,10 +74,18 @@ struct Vertex {
     /// Industrial cap offset/blend, or geological depth offset in metres and face role in the terrain shader.
     float capShift{}, capBlend{};
 };
+/// @brief Independent visual responsibilities. Each draw uses one role and one registered map set.
+enum class SkinRole { Structural, Wall, Rear, Floor, Ceiling, Edge, Trim, Frame, Glass, Seam, Detail, Count };
 /// @brief Contiguous triangle list using one registered surface.
 struct Batch {
     Material material;
     std::uint32_t first, count;
+    std::uint32_t element{}; ///< One-based room shell index; zero identifies the complete instance.
+    SkinRole role = SkinRole::Structural;
+    /// @return Whether ranges can share source material and an independently editable finish.
+    bool sameFinish(const Batch& other) const {
+        return material == other.material && element == other.element && role == other.role;
+    }
 };
 /// @brief Source geometry and mask are immutable. The first maskCount vertices invert stencil parity.
 /// @details Remaining triangles are clipped to this stencil, including all fixtures and rim lands.

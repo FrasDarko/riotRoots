@@ -277,8 +277,19 @@ void lateralBearings(const std::filesystem::path& assets) {
         require(invalidSupports(world.graph, roots).empty(), "Disconnected lateral load path");
     };
     verify(1, 0);
+    session.erase(doc.regions.front().id);
+    verify(0, 1);
+    require(session.undo(), "Cannot reinstate a removed wall");
+    verify(1, 0);
     const auto face = session.islands().assemblies().at(u"inspection-walk").input.sockets.front().root.id;
     auto settings = doc.settings.at(u"inspection-walk");
+    settings.columnsOnly = true;
+    session.configureSurface(u"inspection-walk", settings);
+    verify(0, 1);
+    require(LevelDocument::parse(session.document().serialize()).settings.at(u"inspection-walk").columnsOnly,
+            "Column override lost on save");
+    require(session.undo(), "Cannot undo the column override");
+    settings.columnsOnly = false;
     settings.requiredAnchor = face;
     session.configureSurface(u"inspection-walk", settings);
     verify(1, 0);
@@ -335,6 +346,62 @@ void lateralBearings(const std::filesystem::path& assets) {
     session.replace(natural);
     verify(1, 0);
 }
+void skinHistory(const std::filesystem::path& assets) {
+    EditSession session;
+    session.replace(LevelDocument::load(assets / "n62-adjacent.json"));
+    const auto& site = *session.islands().architectureSites().begin()->second.plan;
+    const auto groups = buildingOwners(site, session.document().regions);
+    const auto room = site.buildings.back().owner;
+    const auto group = groups.at(room), element = site.buildings.back().shell.front().id;
+    for (const auto& [unused, owner] : groups) {
+        require(owner == group, "Touching rooms lost a common building owner");
+    }
+    const auto physical = built(session, room).meshIdentity, rear = built(session, room).rearIdentity;
+    session.assignSkin(SkinScope::Document, {}, "foundry-steel");
+    session.assignSkin(SkinScope::Building, group, "smoked-nickel");
+    require(session.document().skins.resolve(group, room, element) == "smoked-nickel",
+            "Building inheritance lost");
+    session.assignSkin(SkinScope::Room, room, "foundry-steel");
+    session.assignSkin(SkinScope::Element, element, "smoked-nickel");
+    session.assignSkin(SkinScope::Building, group, "foundry-steel");
+    require(session.document().skins.resolve(group, room, element) == "smoked-nickel",
+            "Parent erased local override");
+    session.assignSkin(SkinScope::Element, element, {});
+    require(session.document().skins.resolve(group, room, element) == "foundry-steel",
+            "Clearing failed to inherit");
+    require(session.undo() && session.document().skins.resolve(group, room, element) == "smoked-nickel",
+            "Visual undo failed");
+    require(session.redo() && session.document().skins.resolve(group, room, element) == "foundry-steel",
+            "Visual redo failed");
+    require(session.stats().generated == 0 && session.stats().architecture.generated == 0 &&
+                built(session, room).meshIdentity == physical && built(session, room).rearIdentity == rear,
+            "Skin edit rebuilt geometry");
+    require(LevelDocument::parse(session.document().serialize()).skins == session.document().skins,
+            "Skin assignments lost on reopen");
+}
+void measureSockets(const std::filesystem::path& assets) {
+    using Clock = std::chrono::steady_clock;
+    auto doc = LevelDocument::load(assets / "n621-wall-platform.json");
+    EditSession session;
+    session.replace(doc);
+    std::cout << "operation,sample,elapsed_ms,generated_islands,generated_sites,branches,columns\n";
+    auto record = [&](const char* op, int sample, Clock::time_point start) {
+        const auto ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        const auto& world = *session.islands().assemblies().begin()->second.world;
+        std::cout << op << ',' << sample << ',' << ms << ',' << session.stats().generated << ','
+                  << session.stats().architecture.generated << ',' << world.decisions.front().branches << ','
+                  << std::ranges::count(world.parts, std::string("trunk"), &organic::Part::kind) << '\n';
+    };
+    for (int i = 0; i < 101; ++i) {
+        auto start = Clock::now();
+        session.assignSkin(SkinScope::Room, doc.regions.front().id,
+                           i % 2 ? "foundry-steel" : "smoked-nickel");
+        record("skin", i, start);
+        start = Clock::now();
+        session.reshape(u"inspection-walk", {{i % 2 ? -5.7 : -2.8, -.1}, {-.8, -.1}});
+        record("reshape", i, start);
+    }
+}
 void measure(const std::filesystem::path& assets) {
     using Clock = std::chrono::steady_clock;
     auto elapsed = [](auto start) {
@@ -378,6 +445,10 @@ int main(int argc, char** argv) try {
     if (argc != 2 && argc != 3) {
         return 2;
     }
+    if (argc == 3 && std::string_view(argv[2]) == "--bench-supports") {
+        measureSockets(argv[1]);
+        return 0;
+    }
     if (argc == 3 && std::string_view(argv[2]) == "--bench") {
         measure(argv[1]);
         return 0;
@@ -387,8 +458,10 @@ int main(int argc, char** argv) try {
     otherLayouts(argv[1]);
     historicalRoom(argv[1]);
     lateralBearings(argv[1]);
+    skinHistory(argv[1]);
     std::cout << "Seven editable layouts, physical openings, support, undo/redo, local identity and "
-                 "excavation verified.\n";
+                 "excavation verified. Direct, opposed, curved, pinned, mixed and rock sockets, protected "
+                 "space, skin inheritance and visual-only history verified.\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

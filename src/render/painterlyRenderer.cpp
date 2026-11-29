@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <bitset>
 #include <cstddef>
+#include <cstdlib>
 #include <future>
 namespace riot::paint {
 namespace {
@@ -13,7 +14,7 @@ double since(Uint64 start) {
 }
 struct Geometry {
     std::shared_ptr<const void> identity;
-    bool facade{}, roomRear{}, geology{}, windCarved{}, walkingFace{}, needsField{};
+    bool facade{}, geology{}, windCarved{}, walkingFace{}, needsField{};
     float contourFloorM{};
     Mesh mesh;
     PaintPartition partition;
@@ -71,7 +72,21 @@ struct PainterlyRenderer::Impl {
     SDL_GPUDevice* device;
     SDL_Renderer* renderer;
     std::filesystem::path assets;
+    std::filesystem::path materialFolder;
     Catalog catalog;
+    SkinLibrary skins;
+    std::map<std::string, SurfaceMaps> replacements;
+    std::array<std::string, size_t(Material::Sandstone)> revisions{};
+    /// Collect source timestamps only on startup and explicit reload.
+    std::string revision(const Registration& d) const {
+        std::string stamp;
+        for (const auto& [channel, file] : d.maps) {
+            std::error_code error;
+            const auto time = std::filesystem::last_write_time(materialFolder / file, error);
+            stamp += file + std::to_string(time.time_since_epoch().count());
+        }
+        return stamp;
+    }
     SDL_GPUTextureFormat stencilFormat;
     Pipeline mask, paint, solid, roomPaint, geologicalPaint, geologicalSolid;
     Sampler fieldSampler;
@@ -89,6 +104,7 @@ struct PainterlyRenderer::Impl {
         bool rear;
         double scale;
         RockTreatment rock;
+        const Instance* source;
     };
     std::vector<Placement> placements;
     Canvas canvas{nullptr, SDL_DestroyTexture};
@@ -105,13 +121,19 @@ struct PainterlyRenderer::Impl {
         std::vector<FieldMaps> fields;
         std::array<std::optional<SurfaceMaps>, size_t(Material::Count)> maps;
         RenderStats timing;
+        std::vector<std::string> diagnostics{};
     };
     // Declared last so a worker finishes before catalog data, textures or device can be released.
     std::future<Loaded> loading;
     Impl(SDL_GPUDevice* dev, SDL_Renderer* ren, const std::filesystem::path& folder, bool async,
          DrawLayout order)
-        : device(dev), renderer(ren), assets(folder), catalog(loadCatalog(folder / "materials/catalog.json")),
-          background(async), layout(order) {
+        : device(dev), renderer(ren), assets(folder),
+          materialFolder(std::getenv("RIOT_MATERIALS_DIR")
+                             ? std::filesystem::path(std::getenv("RIOT_MATERIALS_DIR"))
+                             : folder / "materials"),
+          catalog(loadCatalog(materialFolder / "catalog.json")), background(async), layout(order) {
+        reloadSkins();
+
         stencilFormat =
             SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT, SDL_GPU_TEXTURETYPE_2D,
                                          SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)
@@ -123,6 +145,71 @@ struct PainterlyRenderer::Impl {
         mask = pipeline(dev, vert.get(), parity.get(), stencilFormat, true);
         solid = pipeline(dev, vert.get(), parity.get(), stencilFormat, false);
         paint = pipeline(dev, vert.get(), frag.get(), stencilFormat, false);
+    }
+    void reloadSkins() {
+        RenderStats uploads;
+        if (loading.valid()) {
+            publish(loading.get(), uploads);
+        }
+        auto next = loadSkins(materialFolder, catalog);
+        // Only explicitly replaced channels need additional GPU resources. Deduplicate across all
+        // roles and retire obsolete sets before accepting a new library.
+        std::erase_if(replacements, [&](const auto& item) { return !next.textures.contains(item.first); });
+        size_t bytes = 0;
+        for (const auto& [key, maps] : replacements) {
+            bytes += maps.bytes;
+        }
+        for (const auto& [key, definition] : next.textures) {
+            if (replacements.contains(key)) {
+                continue;
+            }
+            try {
+                const auto estimate = size_t(definition.pixels[0]) * definition.pixels[1] * 16;
+                if (bytes + estimate > 128 * 1024 * 1024) {
+                    throw std::runtime_error("128 MiB custom map budget exceeded");
+                }
+                auto maps = loadMaps(device, materialFolder, definition, uploads);
+                bytes += maps.bytes;
+                replacements.emplace(key, std::move(maps));
+            } catch (const std::exception& e) {
+                next.diagnostics.push_back(definition.id + ": " + e.what());
+            }
+        }
+        for (size_t i = 0; i < revisions.size(); ++i) {
+            auto stamp = revision(catalog[i]);
+            if (available.test(i) && stamp != revisions[i]) {
+                try {
+                    materials[i] = loadMaps(device, materialFolder, catalog[i], uploads);
+                } catch (const std::exception& e) {
+                    next.diagnostics.push_back(catalog[i].id + ": " + e.what());
+                    continue;
+                }
+            }
+            revisions[i] = std::move(stamp);
+        }
+        skins = std::move(next);
+    }
+    const SkinFinish& finish(const Instance& source, const Batch& batch) const {
+        static const std::string standard = "foundry-steel";
+        auto role = batch.role;
+        if (!source.facade) {
+            switch (batch.material) {
+            case Material::Deck:
+                role = SkinRole::Floor;
+                break;
+            case Material::Brass:
+                role = SkinRole::Trim;
+                break;
+            case Material::Rivet:
+            case Material::Saddle:
+            case Material::Foot:
+                role = SkinRole::Detail;
+                break;
+            default:
+                break;
+            }
+        }
+        return skins.finish(source.skinNames.empty() ? standard : source.skinNames.at(batch.element), role);
     }
     void ensureRoomPipeline() {
         if (roomPaint) {
@@ -185,7 +272,16 @@ struct PainterlyRenderer::Impl {
         Loaded result;
         for (size_t i = 0; i < materials.size(); ++i) {
             if (missing.test(i)) {
-                result.maps[i] = loadMaps(device, assets / "materials", catalog[i], result.timing);
+                try {
+                    result.maps[i] = loadMaps(device, materialFolder, catalog[i], result.timing);
+                } catch (const std::invalid_argument& e) {
+                    if (catalog[i].opaqueGeology) {
+                        throw;
+                    }
+                    result.maps[i] = neutralMaps(device);
+                    result.diagnostics.push_back(catalog[i].id + ": " + e.what() +
+                                                 "; displaying neutral steel.");
+                }
             }
         }
         for (const auto& face : faces) {
@@ -203,6 +299,8 @@ struct PainterlyRenderer::Impl {
         return result;
     }
     void publish(Loaded loaded, RenderStats& stats) {
+        skins.diagnostics.insert(skins.diagnostics.end(), loaded.diagnostics.begin(),
+                                 loaded.diagnostics.end());
         for (size_t i = 0; i < materials.size(); ++i) {
             if (loaded.maps[i]) {
                 materials[i] = std::move(loaded.maps[i]);
@@ -326,7 +424,6 @@ struct PainterlyRenderer::Impl {
             auto& g = it->second;
             if (added) {
                 g.facade = bool(object.facade);
-                g.roomRear = object.rearEnvelope;
                 g.identity = object.world;
                 g.geology = bool(object.geology);
                 g.needsField = g.geology && bool(object.geology->field);
@@ -361,10 +458,10 @@ struct PainterlyRenderer::Impl {
             }
             g.lastVisible = frameNumber;
             const auto treatment = object.localRock.value_or(look.rock);
-            if (g.roomRear) {
+            if (!object.skinNames.empty() || (object.facade && !object.facade->shell.empty())) {
                 ensureRoomPipeline();
             }
-            placements.push_back({&g, object.offset, object.rear, object.scale, treatment});
+            placements.push_back({&g, object.offset, object.rear, object.scale, treatment, &object});
             ++stats.visible;
             if (!g.buffer) {
                 std::span<const architecture::Entrance> landings;
@@ -401,10 +498,21 @@ struct PainterlyRenderer::Impl {
             }
             if (look.view != View::Silhouette) {
                 needed |= required(g, treatment);
+                if (!object.skinNames.empty() || (object.facade && !object.facade->shell.empty())) {
+                    for (const auto& batch : g.mesh.batches) {
+                        const auto& style = finish(object, batch);
+                        if (style.material) {
+                            needed.set(size_t(*style.material));
+                        }
+                    }
+                }
             }
         }
         std::erase_if(cache, [&](const auto& item) { return item.second.present != frameNumber; });
         requestMaps(needed, std::move(faces), stats);
+        for (const auto& [key, maps] : replacements) {
+            stats.textureBytes += maps.bytes;
+        }
         for (const auto& item : cache) {
             stats.meshBytes += item.second.bytes;
             stats.textureBytes += item.second.fieldBytes;
@@ -460,7 +568,7 @@ struct PainterlyRenderer::Impl {
     /// Record one already visible assembly into the active shared colour target.
     void paintPart(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Geometry& g, bool rear,
                    const Camera& camera, const Viewport& viewport, const Appearance& look,
-                   RockTreatment treatment, RenderStats& stats) {
+                   RockTreatment treatment, const Instance& source, RenderStats& stats) {
         const double ppm = camera.pixelsPerMeter(viewport);
         std::array<float, 8> projection{float(camera.center.x - g.mesh.origin.x),
                                         float(camera.center.y - g.mesh.origin.y),
@@ -515,20 +623,27 @@ struct PainterlyRenderer::Impl {
             }
             return;
         }
-        SDL_BindGPUGraphicsPipeline(pass, g.geology    ? geologicalPaint.get()
-                                          : g.roomRear ? roomPaint.get()
-                                                       : paint.get());
+        const bool styled = !source.skinNames.empty() || (source.facade && !source.facade->shell.empty());
+        SDL_BindGPUGraphicsPipeline(pass, g.geology ? geologicalPaint.get()
+                                          : styled  ? roomPaint.get()
+                                                    : paint.get());
         Material bound = Material::Count;
+        const SkinFinish* boundStyle = nullptr;
         for (const auto& batch : surfaces) {
             // Several visible spans can share one sampler triple and uniform block.
             if (g.windCarved && batch.material == Material::Earth && look.composition < GeologyStage::Soil) {
                 continue;
             }
-            if (bound != batch.material) {
+            const auto* style = styled ? &finish(source, batch) : nullptr;
+            if (bound != batch.material || boundStyle != style) {
+                boundStyle = style;
                 bound = batch.material;
                 const auto pair = g.geology ? facies(bound, treatment, g) : std::pair{bound, bound};
-                const auto i = size_t(pair.first);
-                const auto& m = *materials[i];
+                const auto requested = style ? style->material.value_or(pair.first) : pair.first;
+                const auto i = size_t(available.test(size_t(requested)) ? requested : pair.first);
+                auto replacement = style && !style->textureKey.empty() ? replacements.find(style->textureKey)
+                                                                       : replacements.end();
+                const auto& m = replacement != replacements.end() ? replacement->second : *materials[i];
                 const auto& d = catalog[i];
                 const SDL_GPUTextureSamplerBinding bindings[] = {{m.albedo.get(), m.sampler.get()},
                                                                  {m.relief.get(), m.sampler.get()},
@@ -544,24 +659,41 @@ struct PainterlyRenderer::Impl {
                         {g.facets ? g.facets.get() : other.relief.get(), fieldSampler.get()}};
                     SDL_BindGPUFragmentSamplers(pass, 2, extra, 5);
                 }
-                const std::array<float, 16> params{float(d.sizeM.x),
-                                                   float(d.sizeM.y),
-                                                   float(d.reliefM),
-                                                   rear ? .72f : 1.f,
-                                                   look.light[0],
-                                                   look.light[1],
-                                                   look.light[2],
-                                                   float(look.view),
-                                                   float(i),
-                                                   look.relief,
-                                                   float(m.constantHeight),
-                                                   float(treatment),
-                                                   float(g.windCarved),
-                                                   float(look.composition),
-                                                   g.contourFloorM,
-                                                   0};
+                std::array<float, 24> params{float(d.sizeM.x),
+                                             float(d.sizeM.y),
+                                             float(d.reliefM),
+                                             rear ? .72f : 1.f,
+                                             look.light[0],
+                                             look.light[1],
+                                             look.light[2],
+                                             float(look.view),
+                                             float(i),
+                                             look.relief,
+                                             float(m.constantHeight),
+                                             float(treatment),
+                                             float(g.windCarved),
+                                             float(look.composition),
+                                             g.contourFloorM,
+                                             0};
+                if (style) {
+                    params[8] = float(bound);
+                    params[9] *= style->relief;
+                    std::copy(style->tint.begin(), style->tint.end(), params.begin() + 12);
+                    params[15] = style->wear;
+                    params[16] = style->scaleX;
+                    params[17] = style->scaleY;
+                    params[18] = style->cosine;
+                    params[19] = style->sine;
+                    params[20] = style->opacity;
+                    params[21] = style->transmission;
+                    params[22] = style->returnShade;
+                    params[23] = style->daylightReach;
+                }
                 SDL_PushGPUFragmentUniformData(cmd, 0, params.data(),
-                                               g.geology ? sizeof(params) : 12 * sizeof(float));
+                                               (g.geology ? 16
+                                                : styled  ? 24
+                                                          : 12) *
+                                                   sizeof(float));
             }
             draw(batch.first, batch.count);
         }
@@ -572,6 +704,12 @@ PainterlyRenderer::PainterlyRenderer(SDL_GPUDevice* device, SDL_Renderer* render
                                      DrawLayout layout)
     : impl(std::make_unique<Impl>(device, renderer, assets, backgroundLoading, layout)) {}
 PainterlyRenderer::~PainterlyRenderer() = default;
+const SkinLibrary& PainterlyRenderer::skins() const {
+    return impl->skins;
+}
+void PainterlyRenderer::reloadSkins() {
+    impl->reloadSkins();
+}
 bool PainterlyRenderer::hasReadyMaps() const {
     return impl->hasReadyMaps();
 }
@@ -617,7 +755,7 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
                 }
                 auto* pass = rockPass ? rockPass : impl->beginPass(cmd, first);
                 impl->paintPart(cmd, pass, *placement.geometry, rear, localCamera, viewport, look,
-                                placement.rock, stats);
+                                placement.rock, *placement.source, stats);
                 if (rock) {
                     rockPass = pass;
                 } else {

@@ -218,6 +218,9 @@ ConstructionIslands::Assembly dependencies(const LevelDocument& doc, Group& grou
         const auto& path = doc.authored.paths[index];
         const auto& settings = settingsFor(doc, path.id);
         input.paths.push_back({path.id, roundedSurface(path.points, settings.roundingM)});
+        if (settings.columnsOnly) {
+            entry.columnsOnly.insert(path.id);
+        }
         if (!settings.requiredAnchor.empty()) {
             entry.required[path.id] = settings.requiredAnchor;
         }
@@ -274,6 +277,9 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
         input.reservations.clear();
     }
     std::erase_if(input.sockets, [&](const auto& socket) {
+        if (entry.columnsOnly.contains(socket.path) || entry.withdrawn.contains(socket.root.id)) {
+            return true;
+        }
         const auto pin = entry.required.find(socket.path);
         if (pin == entry.required.end() || pin->second == socket.root.id) {
             return false;
@@ -286,6 +292,9 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
     });
     Structure world;
     for (;;) {
+        std::erase_if(input.sockets, [&](const auto& socket) {
+            return std::ranges::find(input.paths, socket.path, &Path::id) == input.paths.end();
+        });
         Timings times;
         world = generate(input, &times);
         stats.unionMs += times.unionMs;
@@ -413,6 +422,20 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
     }
     return world;
 }
+// The same protected interval excludes architectural sections and side-mounted castings.
+std::optional<Bounds> regionClearance(const architecture::Region& space) {
+    auto requests = [&](std::string_view key) {
+        return space.purpose == key || std::ranges::find(space.constraints, key) != space.constraints.end();
+    };
+    if (!(requests("keep-empty") || requests("route") || requests("mechanism") || requests("keep-open"))) {
+        return {};
+    }
+    auto bounds = space.bounds;
+    if (requests("keep-open")) {
+        bounds.top = std::min(bounds.top, -1e6);
+    }
+    return bounds;
+}
 // Spatially independent room footprints retain separate immutable plans. Include overlapping
 // depth planes because a window can look into another built room. Selection and camera never enter a key.
 auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIslands::Assembly>& structures,
@@ -508,7 +531,11 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
                 auto d = std::find_if(a.world->decisions.begin(), a.world->decisions.end(),
                                       [&](const auto& v) { return v.pathId == p.id; });
                 if (d != a.world->decisions.end() && d->rejection.empty()) {
-                    site.routes.push_back({p, d->anchors});
+                    const bool carried = std::ranges::any_of(a.input.sockets, [&](const auto& socket) {
+                        return socket.path == p.id && !geology.surfaces().contains(socket.owner) &&
+                               std::ranges::find(d->anchors, socket.root.id) != d->anchors.end();
+                    });
+                    site.routes.push_back({p, d->anchors, carried});
                 }
             }
         }
@@ -543,16 +570,8 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
                 if (space.bounds.right < left || space.bounds.left > right || space.layer == "foreground") {
                     continue;
                 }
-                auto requests = [&](std::string_view key) {
-                    return space.purpose == key ||
-                           std::ranges::find(space.constraints, key) != space.constraints.end();
-                };
-                if (requests("keep-empty") || requests("route") || requests("mechanism") ||
-                    requests("keep-open")) {
-                    auto bounds = space.bounds;
-                    if (requests("keep-open")) {
-                        bounds.top = std::min(bounds.top, -1e6);
-                    }
+                if (const auto clearance = regionClearance(space)) {
+                    auto bounds = *clearance;
                     if (space.layer.starts_with("background")) {
                         site.barriers.push_back({space.id, bounds});
                     } else {
@@ -647,9 +666,6 @@ UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
     }
     for (auto& group : groups) {
         auto entry = dependencies(document, group, mounts);
-        if (!group.rear) {
-            architecture::surveyFaces(entry, surveyed, rocks);
-        }
         for (const auto& [owner, rock] : rocks.surfaces()) {
             if (rock->bounds.left <= group.right && rock->bounds.right >= group.left) {
                 entry.nearbyRock.push_back(rock);
@@ -657,9 +673,40 @@ UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
         }
         const auto id = entry.input.paths.front().id;
         const auto old = entries.find(id);
+        if (!group.rear && (!surveyed.empty() || !entry.nearbyRock.empty())) {
+            for (const auto& [siteKey, site] : surveyed) {
+                for (const auto& room : site.plan->buildings) {
+                    if (room.bounds.right >= group.left && room.bounds.left <= group.right) {
+                        entry.faceOwners.push_back(room.meshIdentity);
+                    }
+                }
+            }
+            for (const auto& region : document.regions) {
+                if ((region.layer.empty() || region.layer == "gameplay") &&
+                    region.bounds.right >= group.left && region.bounds.left <= group.right) {
+                    if (auto bounds = regionClearance(region)) {
+                        entry.faceClearance.push_back(*bounds);
+                    }
+                }
+            }
+            // Optical edits can replace a room plan while every physical socket is identical.
+            // Skip the polygon survey unless a local wall, rock, clearance or route actually moved.
+            if (old != entries.end() && old->second.input.paths == entry.input.paths &&
+                old->second.input.anchors == entry.input.anchors &&
+                old->second.input.reservations == entry.input.reservations &&
+                old->second.faceOwners == entry.faceOwners && old->second.nearbyRock == entry.nearbyRock &&
+                old->second.faceClearance == entry.faceClearance) {
+                entry.input.sockets = old->second.input.sockets;
+                entry.faceEvidence = old->second.faceEvidence;
+            } else {
+                architecture::surveyFaces(entry, surveyed, rocks);
+            }
+        }
         if (old != entries.end() && old->second.input == entry.input &&
-            old->second.required == entry.required && old->second.nearbyRock == entry.nearbyRock) {
+            old->second.required == entry.required && old->second.columnsOnly == entry.columnsOnly &&
+            old->second.nearbyRock == entry.nearbyRock) {
             entry.world = old->second.world;
+            entry.withdrawn = old->second.withdrawn;
             ++stats.reused;
         } else {
             const auto generationStart = Clock::now();
@@ -673,24 +720,50 @@ UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
     auto nextSites = organizeSites(document, next, sites, stats.architecture, rocks);
     // A route can become a reused floor or change a cut. Recheck committed sockets on the
     // final envelope and withdraw lost contacts before publication. Each retry removes a candidate.
+    auto wallIdentity = [](const auto& plans, const Id& owner) -> const int* {
+        for (const auto& [key, site] : plans) {
+            for (const auto& room : site.plan->buildings) {
+                if (room.owner == owner) {
+                    return room.meshIdentity.get();
+                }
+            }
+        }
+        return nullptr;
+    };
+    bool reconsider = true;
     for (;;) {
         bool retry = false;
         for (auto& [key, entry] : next) {
-            auto removed = std::erase_if(entry.input.sockets, [&](const auto& socket) {
-                return !rocks.surfaces().contains(socket.owner) &&
-                       std::ranges::any_of(entry.world->decisions,
-                                           [&](const auto& d) {
-                                               return d.pathId == socket.path &&
-                                                      std::ranges::find(d.anchors, socket.root.id) !=
-                                                          d.anchors.end();
-                                           }) &&
-                       !architecture::containsSocket(socket, nextSites);
-            });
-            if (removed) {
+            bool changed = false;
+            for (const auto& socket : entry.input.sockets) {
+                if (rocks.surfaces().contains(socket.owner)) {
+                    continue;
+                }
+                if (entry.withdrawn.contains(socket.root.id)) {
+                    if (reconsider &&
+                        wallIdentity(sites, socket.owner) != wallIdentity(nextSites, socket.owner) &&
+                        architecture::containsSocket(socket, nextSites)) {
+                        entry.withdrawn.erase(socket.root.id);
+                        changed = true;
+                    }
+                    continue;
+                }
+                const auto d = std::ranges::find(entry.world->decisions, socket.path, &Decision::pathId);
+                if (d != entry.world->decisions.end() &&
+                    std::ranges::find(d->anchors, socket.root.id) != d->anchors.end() &&
+                    !architecture::containsSocket(socket, nextSites)) {
+                    entry.withdrawn.insert(socket.root.id);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                const auto generationStart = Clock::now();
                 entry.world = std::make_shared<organic::Structure>(build(entry, stats));
+                stats.generationMs += milliseconds(generationStart);
                 retry = true;
             }
         }
+        reconsider = false;
         if (!retry) {
             break;
         }

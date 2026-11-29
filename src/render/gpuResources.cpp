@@ -43,9 +43,11 @@ Transfer stage(SDL_GPUDevice* device, const void* data, Uint32 size) {
 using Image = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
 Image decode(const std::filesystem::path& file, int w, int h) {
     Image raw{SDL_LoadPNG(file.string().c_str()), SDL_DestroySurface};
-    requireGpu(bool(raw), "Decode registered PNG");
+    if (!raw) {
+        throw std::invalid_argument("Cannot decode " + file.string() + ": " + SDL_GetError());
+    }
     if (raw->w != w || raw->h != h) {
-        throw std::runtime_error("Map dimensions disagree with registration: " + file.string());
+        throw std::invalid_argument("Map dimensions disagree with registration: " + file.string());
     }
     Image rgba{SDL_ConvertSurface(raw.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
     requireGpu(bool(rgba), "Convert PNG layout");
@@ -169,6 +171,17 @@ PackedMaps packMaps(const std::filesystem::path& folder, const Registration& d, 
         }
     }
     return {std::move(color), std::move(detail), std::move(response)};
+}
+SurfaceMaps neutralMaps(SDL_GPUDevice* device) {
+    SurfaceMaps result;
+    result.albedo = uploadTexture(device, {102, 105, 105, 255}, 1, 1, true, result.bytes);
+    result.relief = uploadTexture(device, {128, 128, 255, 0}, 1, 1, false, result.bytes);
+    result.response = uploadTexture(device, {190, 0, 0, 255}, 1, 1, false, result.bytes);
+    SDL_GPUSamplerCreateInfo settings{};
+    result.sampler = {SDL_CreateGPUSampler(device, &settings), {device}};
+    requireGpu(bool(result.sampler), "Create fallback sampler");
+    result.constantHeight = true;
+    return result;
 }
 SurfaceMaps loadMaps(SDL_GPUDevice* device, const std::filesystem::path& folder, const Registration& d,
                      RenderStats& stats) {

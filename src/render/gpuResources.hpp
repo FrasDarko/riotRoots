@@ -43,6 +43,8 @@ struct PackedMaps {
 /// @brief Decode and validate immutable PNGs and pack their channels identically for native consumers.
 PackedMaps packMaps(const std::filesystem::path& folder, const Registration& definition,
                     bool compactConstants = false);
+/// @brief Opaque neutral steel for an unavailable industrial master, independent of the filesystem.
+SurfaceMaps neutralMaps(SDL_GPUDevice* device);
 /// @brief Decode original maps, pack linear data channels, upload once and build mip chains on the GPU.
 SurfaceMaps loadMaps(SDL_GPUDevice* device, const std::filesystem::path& folder,
                      const Registration& definition, RenderStats& stats);

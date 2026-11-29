@@ -109,7 +109,7 @@ EditSession::RestoreGeometry EditSession::captureGeometry(const riot::LevelDocum
         [](auto& d) -> auto& { return d.authored.paths; }, &riot::organic::Path::points);
 }
 void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operation,
-                       const riot::organic::Id& geometryOwner) {
+                       const riot::organic::Id& geometryOwner, bool visualOnly) {
     const auto start = Clock::now();
     auto next = current;
     operation(next);
@@ -128,7 +128,12 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
         snapshot.document = std::make_unique<riot::LevelDocument>();
     }
     modificationMs = elapsed(start);
-    rebuild(next);
+    snapshot.visualOnly = visualOnly;
+    if (visualOnly) {
+        latest = {};
+    } else {
+        rebuild(next);
+    }
     if (snapshot.document) {
         *snapshot.document = std::move(current);
     }
@@ -164,6 +169,11 @@ void EditSession::setGeology(bool enabled, double bedrockY) {
         doc.geological = enabled;
         doc.bedrockY = bedrockY;
     });
+}
+void EditSession::assignSkin(riot::SkinScope scope, const riot::organic::Id& owner, const std::string& name) {
+    if (current.skins.local(scope, owner) != name) {
+        edit([&](auto& doc) { doc.skins.assign(scope, owner, name); }, {}, true);
+    }
 }
 void EditSession::rebuild(const riot::LevelDocument& doc) {
     latest = cache.update(doc);
@@ -422,7 +432,12 @@ bool EditSession::restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to
         inverse.document = std::make_unique<riot::LevelDocument>();
     }
     modificationMs = elapsed(start);
-    rebuild(restored);
+    inverse.visualOnly = snapshot.visualOnly;
+    if (snapshot.visualOnly) {
+        latest = {};
+    } else {
+        rebuild(restored);
+    }
     if (inverse.document) {
         *inverse.document = std::move(current);
     }

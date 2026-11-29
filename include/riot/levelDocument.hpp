@@ -2,7 +2,7 @@
 /// @brief Authored Foundry v3 data, independent of editor history and generated structures.
 #pragma once
 
-#include "riot/architecture.hpp"
+#include "riot/architectureSkins.hpp"
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -39,6 +39,7 @@ struct SurfaceSettings {
     std::optional<std::uint32_t> variant;      ///< Explicit local reroll takes precedence over a path seed.
     std::optional<SurfaceGenerator> generator; ///< Missing entries inherit the legacy document default.
     organic::Id requiredAnchor;                ///< Nonempty pins the path to a particular bearing owner.
+    bool columnsOnly{}; ///< Local industrial override preferring independently grounded vertical supports.
 };
 /// @brief Version tags for the supported metric document and its independently versioned assets.
 struct GeneratorVersions {
@@ -51,6 +52,7 @@ struct GeneratorVersions {
 /// No selection, camera, derived contours or command history are needed to reconstruct a level.
 struct LevelDocument {
     GeneratorVersions versions;
+    ArchitectureSkins skins{}; ///< Serializable appearance only; excluded from all generator inputs.
     organic::Input authored{37, {}, {}, {}};
     bool geological{}; ///< Legacy default for paths without a generator. Older v3 levels default to
                        ///< industrial.

@@ -106,6 +106,7 @@ struct Plan {
 struct Route {
     organic::Path path;
     std::vector<Id> roots;
+    bool carriedByWall{}; ///< Still usable as a walk, but cannot found the enclosure carrying it.
     bool operator==(const Route&) const = default;
 };
 /// @brief Independent planning input. Regions use the original declarative coordinates.

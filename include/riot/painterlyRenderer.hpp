@@ -2,7 +2,7 @@
 /// @brief Window-thread SDL GPU renderer for immutable metric castings, building envelopes and geology.
 #pragma once
 #include "riot/camera.hpp"
-#include "riot/painterlyMesh.hpp"
+#include "riot/skinLibrary.hpp"
 #include <memory>
 struct SDL_GPUDevice;
 struct SDL_Renderer;
@@ -30,7 +30,8 @@ struct Instance {
     /// Published section or support. Its bounds include rear and front surface-depth envelopes.
     std::shared_ptr<const terrain::Mesh> geology{};
     std::optional<RockTreatment> localRock{}; ///< Overrides the scene palette for this section.
-    bool rearEnvelope{}; ///< Emit only the nonphysical rear plane of a space-first building.
+    std::vector<std::string> skinNames{}; ///< Resolved room and per-piece names, indexed by Batch::element.
+    bool rearEnvelope{};                  ///< Emit only the nonphysical rear plane of a space-first building.
 };
 /// @brief Replace the scene with cached architecture, painted rock and industrial castings in painter order.
 /// @pre The published islands correspond to the supplied document revision.
@@ -96,6 +97,11 @@ public:
     /// @return Whether the next draw can publish a completed background material batch.
     /// @note Nonblocking, graphics thread only. A cached silhouette can stay on screen while this is false.
     bool hasReadyMaps() const;
+    /// @return Current editable skin names, role definitions and asset diagnostics, borrowed until reload.
+    const SkinLibrary& skins() const;
+    /// @brief Reload JSON and modified registered industrial PNGs on the graphics thread.
+    /// @details Geometry buffers survive. An unreadable replacement keeps the previous usable texture.
+    void reloadSkins();
     /// @brief Composite the previous transparent material target into the current SDL render target.
     /// @pre The last draw was visible. Scene, camera, extent, appearance and published maps still match.
     void compositeCached();

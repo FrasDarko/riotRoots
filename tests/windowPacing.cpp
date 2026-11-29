@@ -24,7 +24,7 @@ LevelDocument yard() {
     }
     return doc;
 }
-void run(const std::filesystem::path& file, int frames, const char* level) {
+void run(const std::filesystem::path& file, int frames, const char* level, const char* reloadFixture) {
     foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(
         SDL_CreateWindow("Foundry renderer pacing", 1920, 1080, 0));
     foundry::checkSdl(bool(window), "Open pacing window");
@@ -171,6 +171,44 @@ void run(const std::filesystem::path& file, int frames, const char* level) {
             throw std::runtime_error("Mixed source-order pixel comparison failed");
         }
         SDL_Log("Source-order comparison passed at %d x %d", w, h);
+        if (reloadFixture) {
+            const std::filesystem::path scratch = reloadFixture;
+            const auto registration = scratch / "materials/skins/reload-fixture.json";
+            if (!std::filesystem::is_regular_file(registration)) {
+                throw std::runtime_error("Missing private reload fixture");
+            }
+            session.assignSkin(SkinScope::Document, {}, "reload-fixture");
+            refresh();
+            PainterlyRenderer editable(device, renderer, scratch);
+            auto first = read(editable);
+            if (!editable.skins().diagnostics.empty()) {
+                throw std::runtime_error(editable.skins().diagnostics.front());
+            }
+            const auto pigment = scratch / "materials/test-pigment.png";
+            std::filesystem::copy_file(scratch / "alternate.png", pigment,
+                                       std::filesystem::copy_options::overwrite_existing);
+            editable.reloadSkins();
+            auto second = read(editable);
+            if (samePixels(first.get(), second.get()) || !editable.skins().diagnostics.empty()) {
+                throw std::runtime_error("Replacing the registered albedo did not change the native frame");
+            }
+            const auto stats = editable.draw(objects, camera, view, {}, true);
+            if (stats.builds || stats.mapUploads) {
+                throw std::runtime_error("Reload regenerated or reuploaded warm geometry");
+            }
+            std::ofstream(pigment, std::ios::trunc) << "invalid test PNG";
+            editable.reloadSkins();
+            if (editable.skins().diagnostics.empty()) {
+                throw std::runtime_error("Corrupt PNG produced no diagnostic");
+            }
+            auto fallback = read(editable);
+            if (samePixels(fallback.get(), second.get())) {
+                throw std::runtime_error("Fallback material was not displayed");
+            }
+            SDL_Log("Manual PNG replacement changed native pixels; corrupt replacement produced a registered "
+                    "fallback; warm builds=%zu uploads=%zu",
+                    stats.builds, stats.mapUploads);
+        }
         const auto geological = std::ranges::find_if(doc.authored.paths, [&](const auto& path) {
             return doc.generatorFor(path.id) == SurfaceGenerator::Geological;
         });
@@ -214,12 +252,12 @@ void run(const std::filesystem::path& file, int frames, const char* level) {
 }
 } // namespace
 int main(int argc, char** argv) {
-    if (argc != 3 && argc != 4) {
+    if (argc < 3 || argc > 5) {
         return 2;
     }
     try {
         foundry::checkSdl(SDL_Init(SDL_INIT_VIDEO), "Start window pacing");
-        run(argv[1], std::stoi(argv[2]), argc == 4 ? argv[3] : nullptr);
+        run(argv[1], std::stoi(argv[2]), argc >= 4 ? argv[3] : nullptr, argc == 5 ? argv[4] : nullptr);
         SDL_Quit();
     } catch (const std::exception& e) {
         SDL_Log("%s", e.what());

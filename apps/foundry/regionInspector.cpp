@@ -476,4 +476,106 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
         message = error.what();
     }
 }
+void LevelEditor::inspectSkins(riot::paint::PainterlyRenderer& painter) {
+    const auto& library = painter.skins();
+    const auto& doc = session.document();
+    auto select = [&](const char* label, riot::SkinScope scope, const riot::organic::Id& owner,
+                      const char* helpText) {
+        const std::string name(doc.skins.local(scope, owner));
+        auto current = library.skins.find(name);
+        auto display = name.empty()
+                           ? (scope == riot::SkinScope::Document ? "Foundry steel (default)" : "Inherit")
+                       : current == library.skins.end() ? name.c_str()
+                                                        : current->second.label.c_str();
+        if (ImGui::BeginCombo(label, display)) {
+            if (option("Inherit", "Clear this assignment. More specific choices are preserved.",
+                       name.empty())) {
+                session.assignSkin(scope, owner, {});
+            }
+            for (const auto& [id, skin] : library.skins) {
+                if (option(skin.label.c_str(), "Use this registered set of finishes at the indicated scope.",
+                           name == id)) {
+                    session.assignSkin(scope, owner, id);
+                }
+            }
+            ImGui::EndCombo();
+        } else {
+            traceItem(label);
+            tip(helpText);
+        }
+        if (!name.empty() && current == library.skins.end()) {
+            ImGui::TextWrapped("Missing skin %s. Showing Foundry steel until the asset is restored.",
+                               name.c_str());
+        }
+    };
+    select("Document default", riot::SkinScope::Document, {},
+           "Default finish across this level. Local assignments take precedence.");
+    const riot::architecture::Building* room = nullptr;
+    const riot::architecture::Plan* plan = nullptr;
+    if (ImGui::BeginCombo("Room to inspect",
+                          skinRoom.empty() ? "Choose a room" : riot::idText(skinRoom).c_str())) {
+        for (const auto& [key, site] : session.islands().architectureSites()) {
+            for (const auto& b : site.plan->buildings) {
+                if (!b.shell.empty() &&
+                    option(riot::idText(b.owner).c_str(),
+                           "Inspect this supported room and its connected building.", skinRoom == b.owner)) {
+                    skinRoom = b.owner;
+                    skinElement.clear();
+                }
+            }
+        }
+        ImGui::EndCombo();
+    } else {
+        traceItem("Room to inspect");
+        tip("Choose a supported industrial room to inspect its inherited finishes.");
+    }
+    for (const auto& [key, site] : session.islands().architectureSites()) {
+        for (const auto& b : site.plan->buildings) {
+            if (!b.shell.empty() && (b.owner == skinRoom || (skinRoom.empty() && b.owner == selected))) {
+                room = &b;
+                plan = site.plan.get();
+                skinRoom = b.owner;
+            }
+        }
+    }
+    if (room) {
+        const auto groupOwner = riot::buildingOwners(*plan, doc.regions).at(room->owner);
+        value("Building owner", riot::idText(groupOwner));
+        select("Building finish", riot::SkinScope::Building, groupOwner,
+               "Applies to physically adjoining rooms with no local finish.");
+        select("Room finish", riot::SkinScope::Room, room->owner,
+               "Override this room while preserving its element assignments.");
+        auto piece = std::ranges::find(room->shell, skinElement, &riot::architecture::RoomPiece::id);
+        if (ImGui::BeginCombo("Element",
+                              piece == room->shell.end() ? "Choose an element" : piece->boundary.c_str())) {
+            for (const auto& p : room->shell) {
+                auto label = p.boundary + " (" + std::to_string(&p - room->shell.data() + 1) + ")";
+                if (option(label.c_str(), "Select this individual wall interval, slab, window or lining.",
+                           skinElement == p.id)) {
+                    skinElement = p.id;
+                }
+            }
+            ImGui::EndCombo();
+        } else {
+            traceItem("Element");
+            tip("Choose a single generated piece by boundary and section index.");
+        }
+        if (piece != room->shell.end()) {
+            select("Element finish", riot::SkinScope::Element, piece->id,
+                   "Highest priority. This override follows the stable element ID.");
+            value("Effective finish", doc.skins.resolve(groupOwner, room->owner, piece->id));
+        }
+    }
+    if (button("Reload skin assets", "Read JSON definitions and changed industrial PNGs from the active "
+                                     "materials directory.")) {
+        painter.reloadSkins();
+        paintedRevision.reset();
+        dirtyCanvas = true;
+        message = painter.skins().diagnostics.empty() ? "Skin assets reloaded."
+                                                      : "Reloaded with material diagnostics.";
+    }
+    for (const auto& diagnostic : painter.skins().diagnostics) {
+        ImGui::TextWrapped("%s", diagnostic.c_str());
+    }
+}
 } // namespace foundry

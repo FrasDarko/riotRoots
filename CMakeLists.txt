@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
-project(riot_roots VERSION 0.16.0 LANGUAGES CXX)
-set(RIOT_PHASE "N6.2")
+project(riot_roots VERSION 0.16.1 LANGUAGES CXX)
+set(RIOT_PHASE "N6.2.1")
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 function(riot_warnings target)
@@ -13,7 +13,7 @@ endfunction()
 
 add_library(riot_core STATIC src/buildInfo.cpp src/worldScale.cpp src/localSeed.cpp src/camera.cpp
     src/organic/contours.cpp src/organic/planner.cpp src/organic/sections.cpp
-    src/terrain/rockSegmentation.cpp src/terrain/plateMorphology.cpp src/terrain/geologicalPlan.cpp src/terrain/rockComposition.cpp src/terrain/compositionShape.cpp src/terrain/rockStem.cpp src/terrain/land.cpp src/terrain/geometry.cpp src/terrain/windErosion.cpp src/terrain/bearings.cpp src/levelDocument.cpp src/constructionIslands.cpp src/mixedEnvironment.cpp src/spatialSurvey.cpp src/spatialEvidence.cpp src/architecture/faceSockets.cpp src/architecture/organization.cpp
+    src/terrain/rockSegmentation.cpp src/terrain/plateMorphology.cpp src/terrain/geologicalPlan.cpp src/terrain/rockComposition.cpp src/terrain/compositionShape.cpp src/terrain/rockStem.cpp src/terrain/land.cpp src/terrain/geometry.cpp src/terrain/windErosion.cpp src/terrain/bearings.cpp src/levelDocument.cpp src/constructionIslands.cpp src/mixedEnvironment.cpp src/spatialSurvey.cpp src/spatialEvidence.cpp src/architecture/skins.cpp src/architecture/faceSockets.cpp src/architecture/organization.cpp
     src/architecture/infill.cpp src/architecture/connections.cpp src/architecture/enclosure.cpp
     src/architecture/wallGeometry.cpp src/architecture/roomSupport.cpp src/architecture/roomBoundaries.cpp
     src/terrain/roomExcavation.cpp)
@@ -38,7 +38,7 @@ add_custom_command(OUTPUT "${asset_dir}/sprite.spv" "${asset_dir}/foot-plate.png
     DEPENDS shaders/sprite.frag assets/foot-plate.png VERBATIM)
 add_custom_target(foundry_assets DEPENDS "${asset_dir}/sprite.spv" "${asset_dir}/foot-plate.png")
 
-file(GLOB material_files CONFIGURE_DEPENDS assets/materials/* assets/materials/geology/*)
+file(GLOB material_files CONFIGURE_DEPENDS assets/materials/* assets/materials/geology/* assets/materials/skins/*)
 foreach(shader casting.vert casting.frag parity.frag)
     add_custom_command(OUTPUT "${asset_dir}/${shader}.spv"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${asset_dir}"
@@ -65,7 +65,7 @@ foreach(stage vert frag)
     list(APPEND painter_assets "${asset_dir}/geology.${stage}.spv")
 endforeach()
 add_custom_target(painter_assets DEPENDS ${painter_assets} "${asset_dir}/materials.stamp")
-add_library(riot_render STATIC src/render/materials.cpp src/render/geologyMesh.cpp src/render/facadeMesh.cpp src/render/painterlyMesh.cpp src/render/paintLayout.cpp
+add_library(riot_render STATIC src/render/skinLibrary.cpp src/render/materials.cpp src/render/geologyMesh.cpp src/render/facadeMesh.cpp src/render/painterlyMesh.cpp src/render/paintLayout.cpp
     src/render/gpuResources.cpp src/render/painterlyRenderer.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(riot_core PRIVATE Threads::Threads)
@@ -88,7 +88,7 @@ file(MAKE_DIRECTORY "${asset_dir}/licenses")
 configure_file("${RIOT_IMGUI_DIR}/LICENSE.txt" "${asset_dir}/licenses/Dear-ImGui-MIT.txt" COPYONLY)
 configure_file("docs/g8/layouts/05-quarry-crossing.json" "${asset_dir}/examples/quarry.json" COPYONLY)
 configure_file("docs/g6-g7/layouts/06-horizontal-landscape.json" "${asset_dir}/examples/geology.json" COPYONLY)
-foreach(sample rounded bridge hall tower works gallery yard n62-workshop n62-adjacent n62-multilevel n62-hall n62-asymmetric n62-embedded n62-switchhouse)
+foreach(sample rounded bridge hall tower works gallery yard n62-workshop n62-adjacent n62-multilevel n62-hall n62-asymmetric n62-embedded n62-switchhouse n621-wall-platform n621-nickel-platform n621-floor n621-clerestory)
     configure_file("assets/examples/${sample}.json" "${asset_dir}/examples/${sample}.json" COPYONLY)
 endforeach()
 foreach(fixture land ravine escarpment rift needles shelter)

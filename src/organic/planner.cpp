@@ -74,6 +74,14 @@ void validateGeometry(const Input& input, bool enforceGroupBudget) {
             throw std::invalid_argument("Invalid mounting point");
         }
     }
+    for (const auto& socket : input.sockets) {
+        claim(socket.root.id);
+        if (socket.owner.empty() || socket.root.kind != "mount" || !valid(socket.root.position) ||
+            (socket.inward != 1 && socket.inward != -1) || !(socket.dropM >= 0 && socket.dropM <= 6) ||
+            std::ranges::find(input.paths, socket.path, &Path::id) == input.paths.end()) {
+            throw std::invalid_argument("Invalid grounded face socket");
+        }
+    }
     for (const auto& reservation : input.reservations) {
         claim(reservation.id);
         const auto bounds = reservation.bounds;

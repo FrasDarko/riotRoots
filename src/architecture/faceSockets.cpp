@@ -79,6 +79,16 @@ bool bearing(const RoomPiece& p) {
 } // namespace
 void surveyFaces(ConstructionIslands::Assembly& entry, const std::map<Id, Assembly>& rooms,
                  const terrain::GeologicalPlan& geology) {
+    std::set<Id> seen;
+    for (const auto& p : entry.input.paths) {
+        seen.insert(p.id);
+    }
+    for (const auto& m : entry.input.anchors) {
+        seen.insert(m.id);
+    }
+    for (const auto& space : entry.input.reservations) {
+        seen.insert(space.id);
+    }
     for (const auto& path : entry.input.paths) {
         auto& sockets = entry.input.sockets;
         const auto first = sockets.size();
@@ -113,12 +123,7 @@ void surveyFaces(ConstructionIslands::Assembly& entry, const std::map<Id, Assemb
                 }
             }
         }
-        std::vector<organic::Bounds> clearances;
-        for (const auto& [key, site] : rooms) {
-            for (const auto& space : site.input.protectedSpace) {
-                clearances.push_back(space.bounds);
-            }
-        }
+        const auto& clearances = entry.faceClearance;
         if (!clearances.empty() && sockets.size() > first) {
             const bool deckBlocked = organic::blocked(organic::girder(path).outline, clearances);
             sockets.erase(
@@ -149,7 +154,6 @@ void surveyFaces(ConstructionIslands::Assembly& entry, const std::map<Id, Assemb
             };
             return std::tuple{gap(a), a.root.id} < std::tuple{gap(b), b.root.id};
         });
-        std::set<Id> seen;
         sockets.erase(std::remove_if(sockets.begin() + first, sockets.end(),
                                      [&](const auto& s) { return !seen.insert(s.root.id).second; }),
                       sockets.end());

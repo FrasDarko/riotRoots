@@ -471,6 +471,14 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
                    "Edit geological ledges and an industrial deck seated on rock."},
                   {"geology", "Natural geological landscape",
                    "Edit the walks and protected air of a complete automatically grounded landscape."},
+                  {"n621-wall-platform", "Wall-mounted platform",
+                   "Move the inspection walk to see its bearing change."},
+                  {"n621-nickel-platform", "Smoked nickel platform",
+                   "Inspect the same room and platform with a different document finish."},
+                  {"n621-clerestory", "Service clerestory",
+                   "Inspect the high glazing, rolled jamb and sheltered sill."},
+                  {"n621-floor", "Rolling floor",
+                   "Inspect the walking plane, folded nose and clear bearing slab."},
                   {"n62-workshop", "Enclosed workshop",
                    "Edit a single supported room and its recessed window."},
                   {"n62-adjacent", "Shared passage",
@@ -670,7 +678,7 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     if (inspector) {
         ImGui::SameLine();
         ImGui::BeginChild("Context inspector", {sidebar, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
-        inspect(camera);
+        inspect(camera, graphics.materialRenderer());
         ImGui::EndChild();
     }
     // The footer stays visible while the inspector scrolls. A live grid scale is useful for
