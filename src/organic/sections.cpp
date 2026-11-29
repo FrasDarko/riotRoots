@@ -105,15 +105,17 @@ Part column(const Mount& anchor, double top) {
                   std::move(holes));
 }
 Part shoulder(const Path& path, const Mount& anchor, double tip, double drop, bool arch, double entropy,
-              double commonNeck) {
+              double commonNeck, bool sideFace) {
     const auto foot = anchor.position;
     const double direction = tip > foot.x ? 1 : -1, half = radius(foot.y - profile(path, foot.x));
-    const double start = foot.x + direction * std::min(half * .88, std::abs(tip - foot.x) * .22),
+    const double start = sideFace ? foot.x
+                                  : foot.x + direction * std::min(half * .88, std::abs(tip - foot.x) * .22),
                  delta = tip - start, reach = std::abs(delta);
     auto datum = [&](double x) { return profile(path, x) + .285; };
     const double offset = std::max({path.points.front().x - foot.x, foot.x - path.points.back().x, 0.0});
-    const double neck =
-        commonNeck != 0 ? commonNeck : drop * .34 * clampValue(offset / std::max(1., reach * .5), 0, 1);
+    const double neck = sideFace          ? 0.
+                        : commonNeck != 0 ? commonNeck
+                                          : drop * .34 * clampValue(offset / std::max(1., reach * .5), 0, 1);
     const double throat =
         std::min(std::abs(tip - foot.x) * .85, std::max(1., std::min(3.4, (foot.y - datum(foot.x)) * .48)));
     // Blend neck displacement back to the deck with zero endpoint slopes. The lower web follows
@@ -188,7 +190,7 @@ Part shoulder(const Path& path, const Mount& anchor, double tip, double drop, bo
     }
     Ring outline;
     // Extend the material behind the root to make a positive-area join with the shaft.
-    const double back = foot.x - direction * half * .48;
+    const double back = foot.x - direction * (sideFace ? .06 : half * .48);
     for (int i = 0; i < 12; ++i) {
         const double x = back + (start - back) * i / 12;
         outline.push_back({x, upperAt(x)});
@@ -196,7 +198,9 @@ Part shoulder(const Path& path, const Mount& anchor, double tip, double drop, bo
     outline.insert(outline.end(), upper.begin(), upper.end());
     outline.insert(outline.end(), lower.rbegin(), lower.rend());
     outline.push_back({back, lower.front().y - .12});
-    spine.insert(spine.begin(), {foot.x, (upperAt(foot.x) + lower.front().y) / 2});
+    if (!sideFace) {
+        spine.insert(spine.begin(), {foot.x, (upperAt(foot.x) + lower.front().y) / 2});
+    }
     Part result = member(compositeId({path.id, anchor.id, tip < start ? u"left" : u"right"}),
                          arch ? "arch" : "branch", std::move(outline), spine, std::move(holes));
     result.neckY = upperAt(foot.x);

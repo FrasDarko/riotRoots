@@ -20,9 +20,10 @@ Part column(const Mount& anchor, double top);
 /// @param drop Positive arm depth in meters.
 /// @param arch Select the structural role of a paired arch leg.
 /// @param entropy Deterministic local scalar in [0,1) used to choose aperture layout.
+/// @param sideFace Start at the measured wall face with a six-centimetre embedded lip.
 /// @param commonNeck Shared neck displacement in meters, or zero to derive the individual neck.
 Part shoulder(const Path& path, const Mount& anchor, double tip, double drop, bool arch, double entropy,
-              double commonNeck);
+              double commonNeck, bool sideFace = false);
 /// @brief Test a closed exterior against reservations including contour-grid and blend clearance.
 /// @return True for an edge crossing or a box center enclosed by the casting.
 bool blocked(const Ring& outline, std::span<const Bounds> boxes);

@@ -154,6 +154,7 @@ struct Bearing {
     std::vector<Target> targets;
     bool direct;
     double top;
+    bool lateral{};
 };
 struct Plan {
     std::vector<Bearing> mounts;
@@ -366,6 +367,58 @@ private:
         station->joints.push_back(index);
         return index;
     }
+    // Surveyed side faces can carry short decks alone. A long span requires an opposite
+    // wall or one grounded column near its far end. Never publish a partial bearing chain.
+    std::optional<Plan> lateralPlan(const Path& path, const Input& input, const Candidates& columns) {
+        const double left = path.points.front().x, right = path.points.back().x, width = right - left;
+        Plan result;
+        for (int direction : {1, -1}) {
+            for (const auto& socket : input.sockets) {
+                if (socket.path != path.id || socket.inward != direction) {
+                    continue;
+                }
+                const auto& mount = socket.root;
+                Bearing bearing{&mount, {}, socket.dropM == 0, mount.position.y, true};
+                if (!bearing.direct) {
+                    const double reach = std::min(4.2, width * .70);
+                    const double tip = std::clamp(mount.position.x + direction * reach, left, right);
+                    if (std::abs(tip - mount.position.x) < .6) {
+                        continue;
+                    }
+                    auto arm = shoulder(path, mount, tip, socket.dropM, false,
+                                        noise(world.seed, {path.id, mount.id}), 0, true);
+                    if (!touches(arm.guide.front(), mount.position) || blocked(arm.outline, boxes)) {
+                        continue;
+                    }
+                    bearing.targets.push_back({std::move(arm), -1});
+                }
+                result.mounts.push_back(std::move(bearing));
+                break;
+            }
+        }
+        if (result.mounts.empty() || width > 16.5) {
+            return {};
+        }
+        if (result.mounts.size() == 1 && width > 6.) {
+            const double far = result.mounts.front().anchor->position.x < (left + right) * .5 ? right : left;
+            const Mount* best = nullptr;
+            for (const auto* columnRoot : columns) {
+                const auto p = columnRoot->position;
+                if (p.x < left || p.x > right || std::abs(p.x - far) > 3.5 ||
+                    (best && std::abs(best->position.x - far) <= std::abs(p.x - far))) {
+                    continue;
+                }
+                if (!blocked(column(*columnRoot, profile(path, p.x) + .24).outline, boxes)) {
+                    best = columnRoot;
+                }
+            }
+            if (!best) {
+                return {};
+            }
+            result.mounts.push_back({best, {}, true, profile(path, best->position.x) + .24});
+        }
+        return result;
+    }
     void commit(const Path& path, Plan& plan, Part beam) {
         Measurement elapsed(times ? &times->graphMs : nullptr);
         std::vector<size_t> contacts;
@@ -377,7 +430,14 @@ private:
             const auto mount = bearing.anchor;
             used.insert(mount->id);
             decision.anchors.push_back(mount->id);
-            if (bearing.direct) {
+            std::optional<size_t> socketRoot;
+            if (bearing.lateral) {
+                socketRoot = node(compositeId({u"root", mount->id}), "anchor", mount->position);
+                world.graph.nodes[*socketRoot].anchorId = mount->id;
+            }
+            if (bearing.direct && socketRoot) {
+                contacts.push_back(*socketRoot);
+            } else if (bearing.direct) {
                 contacts.push_back(joint(mount, {mount->position.x, profile(path, mount->position.x) + .24},
                                          path.id, u"bearing"));
             }
@@ -394,13 +454,16 @@ private:
                         crowns[targetArm.arch] = seat;
                     }
                 }
-                const auto fork = joint(mount, part.guide.front(), path.id, part.id);
+                const auto fork =
+                    socketRoot ? *socketRoot : joint(mount, part.guide.front(), path.id, part.id);
                 edge(part.kind, fork, seat, Ring(part.guide.begin(), part.guide.end()));
                 world.parts.push_back(std::move(part));
                 ++decision.branches;
             }
-            auto* station = findStation(mount);
-            station->top = std::min(station->top, bearing.top);
+            if (!bearing.lateral) {
+                auto* station = findStation(mount);
+                station->top = std::min(station->top, bearing.top);
+            }
         }
         // The load path follows every intermediate authored bend on its way to platform center.
         const double center = (path.points.front().x + path.points.back().x) / 2;
@@ -526,7 +589,10 @@ Structure StructuralPlanner::plan(const Input& input) {
                 }
             }
             reason = options.empty() ? "no-anchor" : "span";
-            auto plan = propose(path, std::move(options), reason);
+            auto plan = lateralPlan(path, input, options);
+            if (!plan) {
+                plan = propose(path, std::move(options), reason);
+            }
             if (plan) {
                 commit(path, *plan, std::move(beam));
                 continue;
@@ -569,7 +635,11 @@ Structure StructuralPlanner::plan(const Input& input) {
     }
     {
         Measurement elapsed(times ? &times->graphMs : nullptr);
-        if (!invalidSupports(world.graph, input.anchors).empty()) {
+        auto roots = input.anchors;
+        for (const auto& socket : input.sockets) {
+            roots.push_back(socket.root);
+        }
+        if (!invalidSupports(world.graph, roots).empty()) {
             throw std::logic_error("Broken support chain");
         }
     }

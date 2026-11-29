@@ -32,6 +32,8 @@ public:
         std::map<organic::Id, organic::Id> required; ///< Explicit per-surface support requirements.
         std::vector<std::shared_ptr<const terrain::RockSurface>>
             nearbyRock; ///< Nearby solid boundaries checked before accepting castings.
+        /// Negative survey evidence keyed by authored deck, for the inspector only.
+        std::map<organic::Id, std::vector<std::string>> faceEvidence{};
         std::shared_ptr<const organic::Structure> world;
         /// Verified overlaps on this island's built routes. Identity changes with the world or its overlap
         /// samples. The renderer uses them for surface fittings inside the original casting stencil.
@@ -75,6 +77,8 @@ private:
     UpdateStats updateIndustrial(const LevelDocument& document, const terrain::GeologicalPlan& rocks);
     std::vector<architecture::Decision> open;
     std::map<organic::Id, architecture::Assembly> sites;
+    /// Room plans rooted independently of decks. Shared results keep socket surveys local to edits.
+    std::map<organic::Id, architecture::Assembly> bearingSites;
     std::map<organic::Id, Assembly> entries;
 };
 } // namespace riot

@@ -28,12 +28,23 @@ struct Reservation {
     Bounds bounds;
     bool operator==(const Reservation&) const = default;
 };
+/// @brief Verified lateral bearing inside a grounded solid, in metres (+Y down).
+/// The inward direction points from the socket towards the supported deck.
+/// The root position is the exact graph contact. Depth selects a direct seat or a cast shoulder.
+struct FaceSocket {
+    Id path, owner;
+    Mount root;
+    int inward{};
+    double dropM{};
+    bool operator==(const FaceSocket&) const = default;
+};
 /// @brief Version 4.2 generation request. All three item groups share a unique, nonempty ID namespace.
 struct Input {
     std::uint32_t seed{};
     std::vector<Path> paths;
     std::vector<Mount> anchors; ///< Explicit world mounts with the serialized kind "mount".
     std::vector<Reservation> reservations;
+    std::vector<FaceSocket> sockets{}; ///< Optional independently rooted side faces for these paths.
     bool operator==(const Input&) const = default;
 };
 /// @brief A world point on the longitudinal guide of a casting.

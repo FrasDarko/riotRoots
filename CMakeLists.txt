@@ -13,7 +13,7 @@ endfunction()
 
 add_library(riot_core STATIC src/buildInfo.cpp src/worldScale.cpp src/localSeed.cpp src/camera.cpp
     src/organic/contours.cpp src/organic/planner.cpp src/organic/sections.cpp
-    src/terrain/rockSegmentation.cpp src/terrain/plateMorphology.cpp src/terrain/geologicalPlan.cpp src/terrain/rockComposition.cpp src/terrain/compositionShape.cpp src/terrain/rockStem.cpp src/terrain/land.cpp src/terrain/geometry.cpp src/terrain/windErosion.cpp src/terrain/bearings.cpp src/levelDocument.cpp src/constructionIslands.cpp src/mixedEnvironment.cpp src/spatialSurvey.cpp src/spatialEvidence.cpp src/architecture/organization.cpp
+    src/terrain/rockSegmentation.cpp src/terrain/plateMorphology.cpp src/terrain/geologicalPlan.cpp src/terrain/rockComposition.cpp src/terrain/compositionShape.cpp src/terrain/rockStem.cpp src/terrain/land.cpp src/terrain/geometry.cpp src/terrain/windErosion.cpp src/terrain/bearings.cpp src/levelDocument.cpp src/constructionIslands.cpp src/mixedEnvironment.cpp src/spatialSurvey.cpp src/spatialEvidence.cpp src/architecture/faceSockets.cpp src/architecture/organization.cpp
     src/architecture/infill.cpp src/architecture/connections.cpp src/architecture/enclosure.cpp
     src/architecture/wallGeometry.cpp src/architecture/roomSupport.cpp src/architecture/roomBoundaries.cpp
     src/terrain/roomExcavation.cpp)

@@ -239,6 +239,14 @@ void LevelEditor::inspect(riot::Camera& camera) {
                                     bearings.insert(anchor.id);
                                 }
                                 for (const auto& [key, island] : session.islands().assemblies()) {
+                                    for (const auto& socket : island.input.sockets) {
+                                        if (socket.path == selected) {
+                                            bearings.insert(socket.root.id);
+                                        }
+                                    }
+                                    for (const auto& mount : island.input.anchors) {
+                                        bearings.insert(mount.id);
+                                    }
                                     for (const auto& decision : island.world->decisions) {
                                         if (decision.pathId != selected) {
                                             continue;
@@ -381,6 +389,37 @@ void LevelEditor::inspect(riot::Camera& camera) {
                                     }
                                     ImGui::Text("Deck bearings   %d", d.contacts);
                                     ImGui::Text("Arches   %d      Branches   %d", d.arches, d.branches);
+                                    if (auto reasons = island.faceEvidence.find(selected);
+                                        reasons != island.faceEvidence.end()) {
+                                        for (const auto& reason : reasons->second) {
+                                            value("Rejected", reason);
+                                        }
+                                    }
+                                    size_t sideCount = 0;
+                                    for (const auto& socket : island.input.sockets) {
+                                        if (socket.path != selected) {
+                                            continue;
+                                        }
+                                        const bool used =
+                                            std::ranges::find(d.anchors, socket.root.id) != d.anchors.end();
+                                        sideCount += used;
+                                        value(used ? "Bearing face" : "Alternative face",
+                                              riot::idText(socket.owner));
+                                        if (!used) {
+                                            ImGui::TextWrapped(
+                                                "Bypassed by the pinned receiver, clearance or span choice.");
+                                        }
+                                    }
+                                    if (sideCount) {
+                                        value("Support", sideCount < d.anchors.size() ? "Wall and column"
+                                                         : sideCount == 2             ? "Opposing faces"
+                                                         : d.branches                 ? "Wall cantilever"
+                                                                                      : "Direct wall seat");
+                                    } else if (d.rejection.empty()) {
+                                        ImGui::TextWrapped(
+                                            "Column retained. No eligible side face supplied a complete "
+                                            "clear span with the current bearing choice.");
+                                    }
                                     for (const auto& id : d.anchors) {
                                         value("Mount", riot::idText(id));
                                     }

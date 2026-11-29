@@ -251,6 +251,90 @@ void historicalRoom(const std::filesystem::path& assets) {
     require(explained && session.undo() && session.document().regions == original.regions,
             "Overlapping historical space lost its explanation or reversibility");
 }
+void lateralBearings(const std::filesystem::path& assets) {
+    EditSession session;
+    auto doc = LevelDocument::load(assets / "n621-wall-platform.json");
+    session.replace(doc);
+    auto verify = [&](size_t faces, size_t columns) {
+        const auto& assembly = session.islands().assemblies().at(u"inspection-walk");
+        const auto& world = *assembly.world;
+        require(world.built.size() == 1,
+                "Inspection route lost its support: " + world.decisions.front().rejection +
+                    " sockets=" + std::to_string(assembly.input.sockets.size()) +
+                    " x=" + std::to_string(assembly.input.paths.front().points.front().x));
+        const auto& decision = world.decisions.front();
+        size_t selected = 0;
+        auto roots = assembly.input.anchors;
+        for (const auto& s : assembly.input.sockets) {
+            roots.push_back(s.root);
+            selected += std::ranges::find(decision.anchors, s.root.id) != decision.anchors.end();
+        }
+        require(selected == faces &&
+                    std::ranges::count_if(world.parts, [](const auto& p) { return p.kind == "trunk"; }) ==
+                        static_cast<std::ptrdiff_t>(columns),
+                "Incorrect face/column count: " + std::to_string(selected) + " faces, expected " +
+                    std::to_string(faces));
+        require(invalidSupports(world.graph, roots).empty(), "Disconnected lateral load path");
+    };
+    verify(1, 0);
+    const auto face = session.islands().assemblies().at(u"inspection-walk").input.sockets.front().root.id;
+    auto settings = doc.settings.at(u"inspection-walk");
+    settings.requiredAnchor = face;
+    session.configureSurface(u"inspection-walk", settings);
+    verify(1, 0);
+    require(
+        LevelDocument::parse(session.document().serialize()).settings.at(u"inspection-walk").requiredAnchor ==
+            face,
+        "Pinned side face did not survive save/load");
+    require(session.undo(), "Cannot undo a pinned face");
+    session.reshape(u"inspection-walk", {{-5.9, -.1}, {-4.55, -.1}});
+    verify(1, 0);
+    require(session.islands().assemblies().at(u"inspection-walk").world->decisions.front().branches == 0,
+            "Short direct seat acquired a redundant bracket");
+    require(session.undo(), "Cannot restore the cantilever");
+    auto reserved = doc;
+    reserved.authored.reservations.push_back({u"keep-access", {-5.5, -5.1, .89, 1.24}});
+    session.replace(reserved);
+    require(
+        std::ranges::find(
+            session.islands().assemblies().at(u"inspection-walk").world->decisions.front().anchors, face) ==
+            session.islands().assemblies().at(u"inspection-walk").world->decisions.front().anchors.end(),
+        "A protected socket still carried its deck");
+    session.replace(doc);
+    auto room = doc.regions.front();
+    room.envelope->boundaries["left"].riseM = .38;
+    room.envelope->boundaries["left"].bowM = .18;
+    session.updateRegion(room);
+    verify(1, 0);
+    session.reshape(u"inspection-walk", {{-5.55, -.1}, {5.70, -.1}});
+    verify(2, 0);
+    session.reshape(u"inspection-walk", {{-5.55, -.1}, {4.4, -.1}});
+    verify(1, 1);
+    session.reshape(u"inspection-walk", {{-2., -.1}, {2.65, -.1}});
+    verify(0, 1);
+    require(session.undo(), "Cannot undo a support change");
+    verify(1, 1);
+    auto natural = LevelDocument::load(assets / "n62-embedded.json");
+    natural.regions.clear();
+    session.replace(natural);
+    const auto& rock = *session.geology().surfaces().begin()->second;
+    // Locate the actual east cliff face at the cantilever's root elevation.
+    constexpr double top = -3.2, width = 3., rootY = top + .285 + (.115 + width * .32) * .5;
+    double x = -1e6;
+    auto a = rock.exterior.back();
+    for (auto b : rock.exterior) {
+        if ((a.y > rootY) != (b.y > rootY)) {
+            x = std::max(x, std::lerp(a.x, b.x, (rootY - a.y) / (b.y - a.y)));
+        }
+        a = b;
+    }
+    require(x > -1e5, "Missing geological shoulder");
+    const double end = x + .23;
+    natural.authored.paths.push_back({u"inspection-walk", {{end, top}, {end + width, top}}});
+    natural.settings[u"inspection-walk"].generator = SurfaceGenerator::Industrial;
+    session.replace(natural);
+    verify(1, 0);
+}
 void measure(const std::filesystem::path& assets) {
     using Clock = std::chrono::steady_clock;
     auto elapsed = [](auto start) {
@@ -302,6 +386,7 @@ int main(int argc, char** argv) try {
     layoutsFromGestures(argv[1]);
     otherLayouts(argv[1]);
     historicalRoom(argv[1]);
+    lateralBearings(argv[1]);
     std::cout << "Seven editable layouts, physical openings, support, undo/redo, local identity and "
                  "excavation verified.\n";
     return 0;

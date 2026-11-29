@@ -1,4 +1,5 @@
 #include "riot/constructionIslands.hpp"
+#include "architecture/faceSockets.hpp"
 #include "riot/localSeed.hpp"
 #include "terrain/compositionShape.hpp"
 #include <algorithm>
@@ -272,6 +273,17 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
         input.anchors.clear();
         input.reservations.clear();
     }
+    std::erase_if(input.sockets, [&](const auto& socket) {
+        const auto pin = entry.required.find(socket.path);
+        if (pin == entry.required.end() || pin->second == socket.root.id) {
+            return false;
+        }
+        // Pin one end while allowing a necessary receiver at the opposite end of a wide deck.
+        const auto target = std::ranges::find_if(entry.input.sockets, [&](const auto& s) {
+            return s.path == socket.path && s.root.id == pin->second;
+        });
+        return target == entry.input.sockets.end() || target->inward == socket.inward;
+    });
     Structure world;
     for (;;) {
         Timings times;
@@ -290,7 +302,7 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
         // Permit a 3 cm seating tolerance only at the sole of a physical column. A
         // collision invalidates the owning walk(s), including all users of a shared trunk.
         // Re-plan the other walks so an obstructed neighbour cannot remove valid structures.
-        std::set<Id> obstructedMounts;
+        std::set<Id> obstructedMounts, obstructedSockets;
         for (const auto& rock : entry.nearbyRock) {
             for (const auto& part : world.parts) {
                 organic::Path boundary{part.id, part.outline};
@@ -303,9 +315,50 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
                         point.y = std::min(point.y, sole - .03);
                     }
                 }
+                // Exclude only the socket lip of this particular casting from the rock collision
+                // test. Clip the polygon to the deck side of the face. Other parts and rocks
+                // still receive the complete obstruction test, including the remote deck end.
+                for (const auto& socket : input.sockets) {
+                    const auto selected = std::ranges::find_if(world.decisions, [&](const auto& d) {
+                        return d.pathId == socket.path &&
+                               std::ranges::find(d.anchors, socket.root.id) != d.anchors.end();
+                    });
+                    if (selected == world.decisions.end() ||
+                        (part.id != compositeId({socket.path, socket.root.id,
+                                                 socket.inward > 0 ? u"right" : u"left"}) &&
+                         part.id != u"deck/" + socket.path)) {
+                        continue;
+                    }
+                    if (!insidePolygon(socket.root.position, rock->exterior) ||
+                        std::ranges::any_of(rock->holes, [&](const auto& h) {
+                            return insidePolygon(socket.root.position, h);
+                        })) {
+                        continue;
+                    }
+                    const double x = socket.root.position.x + socket.inward * .26;
+                    organic::Ring clipped;
+                    auto a = boundary.points.back();
+                    for (auto b : boundary.points) {
+                        const bool inA = (a.x - x) * socket.inward >= 0, inB = (b.x - x) * socket.inward >= 0;
+                        if (inA != inB) {
+                            clipped.push_back({x, std::lerp(a.y, b.y, (x - a.x) / (b.x - a.x))});
+                        }
+                        if (inB) {
+                            clipped.push_back(b);
+                        }
+                        a = b;
+                    }
+                    boundary.points = std::move(clipped);
+                    if (boundary.points.empty()) {
+                        break;
+                    }
+                }
+                if (boundary.points.empty()) {
+                    continue;
+                }
                 boundary.points.push_back(boundary.points.front());
                 if (!terrain::detail::blocksWalk(*rock, boundary) &&
-                    !insidePolygon(rock->exterior.front(), part.outline)) {
+                    !insidePolygon(rock->exterior.front(), boundary.points)) {
                     continue;
                 }
                 if (part.kind == "trunk") {
@@ -327,13 +380,26 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
                                                  part.id == compositeId({decision.pathId, anchor, u"right"});
                                       });
                     if (owns) {
-                        drafts[decision.pathId] = "geological-obstruction";
+                        bool lateral = false;
+                        for (const auto& socket : input.sockets) {
+                            if (socket.path == decision.pathId &&
+                                std::ranges::find(decision.anchors, socket.root.id) !=
+                                    decision.anchors.end()) {
+                                obstructedSockets.insert(socket.root.id);
+                                lateral = true;
+                            }
+                        }
+                        if (!lateral) {
+                            drafts[decision.pathId] = "geological-obstruction";
+                        }
                         retry = true;
                     }
                 }
             }
         }
         std::erase_if(input.anchors, [&](const auto& m) { return obstructedMounts.contains(m.id); });
+        std::erase_if(input.sockets,
+                      [&](const auto& socket) { return obstructedSockets.contains(socket.root.id); });
         if (!retry) {
             break;
         }
@@ -351,7 +417,7 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
 // depth planes because a window can look into another built room. Selection and camera never enter a key.
 auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIslands::Assembly>& structures,
                    const std::map<Id, architecture::Assembly>& previous, architecture::Timings& timings,
-                   const terrain::GeologicalPlan& geology) {
+                   const terrain::GeologicalPlan& geology, bool independent = false) {
     std::map<Id, architecture::Assembly> result;
     if (!doc.hasArchitecture() || doc.regions.empty()) {
         return result;
@@ -400,6 +466,21 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
         first = end;
         if (site.regions.empty()) {
             continue;
+        }
+        if (independent) {
+            if (std::ranges::none_of(site.regions,
+                                     [](const auto& region) { return region.envelope.has_value(); })) {
+                continue;
+            }
+            // Preserve every authored crossing while excluding decks as possible room foundations.
+            // A face from this pass can never owe its grounding to the platform it is carrying.
+            for (const auto& path : doc.authored.paths) {
+                if (!settingsFor(doc, path.id).rear && path.points.back().x >= left &&
+                    path.points.front().x <= right) {
+                    site.fitSurfaces.push_back(
+                        {path.id, roundedSurface(path.points, settingsFor(doc, path.id).roundingM)});
+                }
+            }
         }
         std::vector<Id> seedOwners;
         std::set<Id> owners;
@@ -558,8 +639,17 @@ UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
     const auto mounts = physicalMounts(document);
     std::map<organic::Id, Assembly> next;
     UpdateStats stats;
+    architecture::Timings surveyTimes;
+    decltype(bearingSites) surveyed;
+    if (!groups.empty() &&
+        std::ranges::any_of(document.regions, [](const auto& r) { return r.envelope.has_value(); })) {
+        surveyed = organizeSites(document, {}, bearingSites, surveyTimes, rocks, true);
+    }
     for (auto& group : groups) {
         auto entry = dependencies(document, group, mounts);
+        if (!group.rear) {
+            architecture::surveyFaces(entry, surveyed, rocks);
+        }
         for (const auto& [owner, rock] : rocks.surfaces()) {
             if (rock->bounds.left <= group.right && rock->bounds.right >= group.left) {
                 entry.nearbyRock.push_back(rock);
@@ -581,6 +671,31 @@ UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
     }
     stats.dependencyMs = milliseconds(start) - stats.generationMs;
     auto nextSites = organizeSites(document, next, sites, stats.architecture, rocks);
+    // A route can become a reused floor or change a cut. Recheck committed sockets on the
+    // final envelope and withdraw lost contacts before publication. Each retry removes a candidate.
+    for (;;) {
+        bool retry = false;
+        for (auto& [key, entry] : next) {
+            auto removed = std::erase_if(entry.input.sockets, [&](const auto& socket) {
+                return !rocks.surfaces().contains(socket.owner) &&
+                       std::ranges::any_of(entry.world->decisions,
+                                           [&](const auto& d) {
+                                               return d.pathId == socket.path &&
+                                                      std::ranges::find(d.anchors, socket.root.id) !=
+                                                          d.anchors.end();
+                                           }) &&
+                       !architecture::containsSocket(socket, nextSites);
+            });
+            if (removed) {
+                entry.world = std::make_shared<organic::Structure>(build(entry, stats));
+                retry = true;
+            }
+        }
+        if (!retry) {
+            break;
+        }
+        nextSites = organizeSites(document, next, nextSites, stats.architecture, rocks);
+    }
     // Compare actual output identities after dependency evaluation, including vanished components.
     for (const auto& [key, rock] : rocks.surfaces()) {
         const auto previous = natural.surfaces().find(key);
@@ -667,6 +782,7 @@ UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
     }
     open.swap(exposed);
     sites.swap(nextSites);
+    bearingSites.swap(surveyed);
     entries.swap(next);
     stats.generationMs -= stats.unionMs;
     return stats;
