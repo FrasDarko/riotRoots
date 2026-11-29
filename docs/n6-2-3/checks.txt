@@ -1,0 +1,45 @@
+N6.2.3 · Linux verification
+
+Historical reproduction (N6.2.2 plus failing regression):
+Physical wall closes lower-walk in cast mode
+
+Dedicated check, final Release:
+Both exterior platform exits are physically clear in both modes.
+
+Targeted final Debug:
+Internal ctest changing into directory: /home/darko/projects/riotRoots/Native/build/linux-debug
+Test project /home/darko/projects/riotRoots/Native/build/linux-debug
+    Start 5: foundry.exterior-passages
+1/2 Test #5: foundry.exterior-passages ........   Passed    0.06 sec
+    Start 6: foundry.room-envelopes
+2/2 Test #6: foundry.room-envelopes ...........   Passed    1.95 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =   2.03 sec
+
+Room suite isolated from prior workspace edits:
+Four cast envelope studies, local controls and platform heels verified. Seven editable layouts, physical openings, support, undo/redo, local identity and excavation verified. Direct, opposed, curved, pinned, mixed and rock sockets, protected space, skin inheritance and visual-only history verified.
+
+Native editor:
+Native Vulkan Foundry window, authenticated nested X11 display.
+Selected the historical Tower purpose, switched to room envelopes and verified Hall on save.
+Created region-1 using B and a rectangular drag on the yard footing.
+Enabled Organic contours, locked its generated roof profile, undid and redid the transaction.
+Saved to a new v3 file. Verified the persisted samples and original metric lock origin.
+Reopened that file, selected the room and enabled Why?.
+Drew a chamber inside the cliff using Excavate rock, inspected the supported shell and verified the saved excavation intent.
+
+Final Linux suites:
+Debug
+100% tests passed, 0 tests failed out of 25
+
+Total Test time (real) = 222.63 sec
+Release
+100% tests passed, 0 tests failed out of 25
+
+Total Test time (real) = 178.11 sec
+
+Source formatting passed.
+Pixel checks matched 20 industrial RGBA and 3 geological RGB fixtures.
+Source-order comparison passed for both measured modes at 1920 x 1080.
