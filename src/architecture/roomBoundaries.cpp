@@ -314,15 +314,6 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             }
             auto range = std::ranges::minmax_element(run, {}, &WorldPoint::y);
             const double head = std::max(lo, range.min->y - 2.05), sill = std::min(hi, range.max->y + .16);
-            if (organic) {
-                // A deck ending inside a concave wall can reach its socket without piercing
-                // the wall above. Cut only if its walking corridor actually reaches this interval.
-                const auto jamb = profileSpan(line, true, head, sill);
-                if (jamb.empty() || (west ? std::ranges::max(jamb, {}, &WorldPoint::x).x < run.front().x
-                                          : std::ranges::min(jamb, {}, &WorldPoint::x).x > run.back().x)) {
-                    continue;
-                }
-            }
             if (sill - head >= personM && range.max->y <= hi + .32) {
                 cuts.push_back({head, sill, path.id});
                 b.openings.push_back({r.mark->id, path.id, side, {x, head}, {x, sill}});

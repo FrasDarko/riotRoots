@@ -1,5 +1,6 @@
 /// @file Native room planning through the same document and transaction entry points used by Foundry.
 #include "../apps/foundry/editSession.hpp"
+#include "../src/terrain/contourChecks.hpp"
 #include "riot/spatialSurvey.hpp"
 #include <algorithm>
 #include <chrono>
@@ -379,6 +380,32 @@ void skinHistory(const std::filesystem::path& assets) {
     require(LevelDocument::parse(session.document().serialize()).skins == session.document().skins,
             "Skin assignments lost on reopen");
 }
+// The two published N6.2.2 exits are route cuts in otherwise closed sides. Check the
+// whole open cross-section with a numerical inset at touching edges, in both modes.
+void exteriorPassages(const std::filesystem::path& assets) {
+    auto doc = LevelDocument::load(assets / "n622-landings.json");
+    for (bool cast : {false, true}) {
+        for (auto& room : doc.regions) {
+            room.envelope->organicContours = cast;
+        }
+        EditSession session;
+        session.replace(doc);
+        for (const auto& path : doc.authored.paths) {
+            const bool west = path.id == u"lower-walk";
+            const auto tip = west ? path.points.front() : path.points.back();
+            const organic::Reservation corridor{
+                path.id, {tip.x - 1.5, tip.x + 1.5, tip.y - 2.05 + .001, tip.y - .001}};
+            for (const auto& room : doc.regions) {
+                for (const auto& piece : built(session, room.id).shell) {
+                    require(!piece.properties.physical ||
+                                !terrain::detail::obstructed(piece.outline, corridor),
+                            "Physical wall closes " + idText(path.id) +
+                                (cast ? " in cast mode" : " in conventional mode"));
+                }
+            }
+        }
+    }
+}
 void castStudies(const std::filesystem::path& assets) {
     EditSession session;
     auto doc = LevelDocument::load(assets / "n622-asymmetric.json");
@@ -607,6 +634,7 @@ int main(int argc, char** argv) try {
         measureCast(argv[1]);
         return 0;
     }
+    exteriorPassages(argv[1]);
     castStudies(argv[1]);
     adjacent(argv[1]);
     layoutsFromGestures(argv[1]);
