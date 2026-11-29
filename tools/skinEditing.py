@@ -10,7 +10,12 @@ with ui.dedicated_display():
             controls, _ = ui.traced_controls(handle, log)
             if label not in controls:
                 raise RuntimeError(f"Missing control {label!r}: {list(controls)}")
-            ui.click(handle, *controls[label])
+            x, y = controls[label]
+            # ImGui includes the caption in the traced width. Aim inside the actual preview field.
+            if label in {"Document default", "Room to inspect", "Building finish", "Room finish",
+                         "Element", "Element finish"}:
+                x -= 65
+            ui.click(handle, x, y)
 
         press("Skins")
         press("Document default")

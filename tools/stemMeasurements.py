@@ -11,7 +11,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 output = root / "docs/g1-g2/measurements"
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=("summarize", "industrial", "composition", "planning", "mixed", "rooms"))
+parser.add_argument("mode", choices=("summarize", "industrial", "composition", "planning", "mixed", "rooms", "supports"))
 parser.add_argument("source", type=Path)
 parser.add_argument("--output", type=Path, help="Directory for verification results.")
 args = parser.parse_args()
@@ -19,6 +19,8 @@ if args.output:
     output = args.output
 elif args.mode == "composition":
     output = root / "docs/g3-g5/measurements"
+elif args.mode == "supports":
+    output = root / "docs/n6-2-1/measurements"
 elif args.mode == "rooms":
     output = root / "docs/n6-2/measurements"
 elif args.mode == "mixed":
@@ -82,6 +84,21 @@ elif args.mode == "mixed":
         ):
             for field in fields:
                 writer.writerow((operation, field, len(samples), *distribution(row[field] for row in samples)))
+elif args.mode == "supports":
+    groups = defaultdict(list)
+    with args.source.open() as stream:
+        for row in csv.DictReader(stream):
+            groups[row["operation"]].append(row)
+    if set(groups) != {"skin", "reshape"} or any(len(rows) != 101 for rows in groups.values()):
+        raise ValueError("Expected 101 skin changes and 101 deck edits")
+    if any(int(row["generated_islands"]) or int(row["generated_sites"]) for row in groups["skin"]):
+        raise ValueError("A finish change rebuilt authoritative geometry")
+    with (output / "supports-summary.csv").open("w") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(("operation", "metric", "samples", "median", "p95", "p99", "max"))
+        for operation, rows in groups.items():
+            for field in ("elapsed_ms", "generated_islands", "generated_sites", "branches", "columns"):
+                writer.writerow((operation, field, len(rows), *distribution(row[field] for row in rows)))
 elif args.mode == "industrial":
     from PIL import Image
 

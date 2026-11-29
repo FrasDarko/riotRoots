@@ -1,11 +1,15 @@
 # Native project status
 
-N6.2 industrial architecture is available for visual evaluation on `feature/n6.2-industrial-architecture`. In the native checkout, run `./build/linux-release/foundry --open assets/examples/n62-workshop.json`. **File → Examples** contains all seven editable levels.
+N6.2.1 is ready for architectural art review on `feature/n6.2.1-wall-supports-and-skins`. From the native checkout, open the editable wall-mounted platform:
 
-Draw a room with **B** over a known bearing. Use **V** to select a wall or floor, edit its section or opening and lock its profile. **Why?** identifies the actual receiver and measures the opening. **Cliff workshop** demonstrates reversible excavation. **Quarry switchhouse** combines a legacy industrial platform, new rooms and a geological verge.
+```sh
+./build/linux-release/foundry --open assets/examples/n621-wall-platform.json
+```
 
-Review the shared passage, the pitched window and the rock-supported workshop at 80 px/m. The comparison includes clean and diagnostic native captures and a measured 1.75 m figure. The artistic decision belongs to the user. [Gallery](docs/n6-2/comparison.jpg) · [Verification, limitations and measurements](docs/N6.2-VERIFICATION.md)
+Select the inspection walk and open **Bearing** to compare its automatic wall cantilever with a column or a pinned face. **Why?** explains the structural decision. In **Skins**, set a finish on the document, building, room or individual piece. **File → Examples** includes the same platform in smoked nickel, a floor study and a clerestory. [Manual PNG and skin editing](docs/SKIN-AUTHORING.md)
 
-Linux Debug and Release passed 24/24 tests each. The 27 organic fingerprints, 60 architectural cases and 20 historical rendered images matched. Intel HD 5500 navigation at 1080p measured 10.17 ms p95 in the hall and 13.69 ms in the switchhouse. Navigation caused zero rebuilds or uploads in both runs.
+Review the wall socket, ceiling return, floor contact, window and shared passage at 80 px/m. The gallery also includes five whole-building scenes and both finishes on identical geometry. The next decision is the visual treatment of the industrial rooms. [Comparison gallery](docs/n6-2-1/comparison.jpg) · [Verification and limitations](docs/N6.2.1-VERIFICATION.md)
 
-G8.4 remains the terrain baseline for these examples. [Terrain handover](docs/G8.4-VERIFICATION.md)
+Linux Debug and Release passed 24/24 tests each. All 27 organic outputs, 60 architectural cases and 20 historical industrial images matched. At 1080p on Intel HD 5500, navigation p95 was 10.13 ms in the hall and 12.37 ms in the quarry switchhouse, with zero navigation rebuilds or uploads. Room finish changes took 0.33 ms p95 and platform support reassessment took 1.22 ms p95.
+
+The natural terrain art remains frozen at its previous unapproved state. [Terrain handover](docs/G8.4-VERIFICATION.md)

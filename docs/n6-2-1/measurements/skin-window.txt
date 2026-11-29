@@ -1,0 +1,1 @@
+Native Vulkan window on a dedicated authenticated display. Selected document, building, room and rear-element finishes. Undid and redid the last assignment, reloaded assets, saved, verified all four serialized owners and reopened the level.
