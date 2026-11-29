@@ -1,0 +1,120 @@
+{
+  "version": 3,
+  "units": "m",
+  "generation": {
+    "structure": "4.2",
+    "space": "3.2",
+    "assets": "slikarski-c-1",
+    "architecture": "industrija-1.3",
+    "seed": 37
+  },
+  "paths": [
+    {
+      "id": "rock-verge",
+      "surfaceGenerator": "geological",
+      "points": [
+        {
+          "x": 2.7,
+          "y": 2.9
+        },
+        {
+          "x": 5.8,
+          "y": 2.9
+        },
+        {
+          "x": 8.4,
+          "y": 2.2
+        },
+        {
+          "x": 16,
+          "y": 3.4
+        }
+      ]
+    },
+    {
+      "id": "service-walk",
+      "surfaceGenerator": "industrial",
+      "points": [
+        {
+          "x": -8,
+          "y": 1.1
+        },
+        {
+          "x": -5.5,
+          "y": 1.1
+        },
+        {
+          "x": -3.6,
+          "y": 0.8
+        }
+      ]
+    }
+  ],
+  "environment": {
+    "areas": [
+      {
+        "id": "switch-room",
+        "purpose": "service",
+        "snap": false,
+        "bounds": {
+          "left": -5.9,
+          "right": -0.7,
+          "top": -2.3,
+          "bottom": 2.9
+        },
+        "roomEnvelopeV1": {
+          "boundaries": {},
+          "organicContours": true
+        }
+      },
+      {
+        "id": "meter-room",
+        "purpose": "workshop",
+        "snap": false,
+        "bounds": {
+          "left": -0.7,
+          "right": 3.6,
+          "top": -2.3,
+          "bottom": 2.9
+        },
+        "roomEnvelopeV1": {
+          "boundaries": {
+            "right": {
+              "opening": "open-window"
+            }
+          },
+          "organicContours": true
+        }
+      },
+      {
+        "id": "control-loft",
+        "purpose": "storage",
+        "snap": false,
+        "bounds": {
+          "left": -0.7,
+          "right": 3.6,
+          "top": -4.7,
+          "bottom": -2.3
+        },
+        "roomEnvelopeV1": {
+          "boundaries": {
+            "floor": {
+              "opening": "shaft",
+              "openingOffsetM": -1.6
+            }
+          },
+          "organicContours": true
+        }
+      }
+    ]
+  },
+  "foundationBeds": [
+    {
+      "id": "surveyed-footing",
+      "left": -22,
+      "right": 2.55,
+      "top": 2.9,
+      "depth": 0.85
+    }
+  ]
+}

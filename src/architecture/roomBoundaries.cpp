@@ -67,28 +67,8 @@ void backWall(Room& r) {
     const double lintel = std::clamp(.18 * height, .43, 1.15);
     const double head = bounds.top + lintel;
     const double arch = std::min(.42 * (sill - head), .26 * w);
-    double eastSill = center + w * .5;
     Ring aperture{{center - w * .5, sill}};
-    if (!r.outerFaces.empty()) {
-        // Project the fitted roof into the light. Its ridge and both spring heights follow
-        // the room. Flared jambs take their rake from the wall's travel above the sill.
-        const auto& roof = p.at("roof");
-        const double west = center - .5 * w, east = center + .5 * w;
-        auto rake = [&](const char* side) {
-            const auto& wall = p.at(side);
-            return std::clamp(crossCoordinate(wall, true, sill).value_or(wall.back().x) -
-                                  crossCoordinate(wall, true, head + arch).value_or(wall.front().x),
-                              -.13 * w, .13 * w);
-        };
-        aperture.front().x += rake("left");
-        eastSill += rake("right");
-        for (int i = 0; i <= 24; ++i) {
-            const double angle = 3.141592653589793 * i / 24.;
-            const double t = .5 * (1. - std::cos(angle));
-            const double ceiling = *sampleSurface(roof, std::lerp(roof.front().x, roof.back().x, t));
-            aperture.push_back({std::lerp(west, east, t), ceiling + lintel + arch * (1. - std::sin(angle))});
-        }
-    } else if (wing || ribbon || service) {
+    if (wing || ribbon || service) {
         // Two clipped shoulders carry one continuous lintel. Include the roof's actual
         // interior stations so a curved or pitched wing window retains the metric clearance.
         const double x0 = center - .5 * w, x1 = center + .5 * w;
@@ -110,7 +90,7 @@ void backWall(Room& r) {
             aperture.push_back({center + .5 * w * std::cos(angle), head + arch * (1. - std::sin(angle))});
         }
     }
-    aperture.push_back({eastSill, sill});
+    aperture.push_back({center + w * .5, sill});
     if (std::ranges::any_of(aperture, [&](auto point) { return !insidePolygon(point, back.outline); }) ||
         std::ranges::any_of(std::span(aperture).subspan(1, aperture.size() - 2),
                             [&](auto point) { return point.y >= sill - .15; })) {
@@ -143,7 +123,8 @@ static bool commonProfile(const Ring& line, const Ring& peer, bool vertical, dou
     };
     return agrees(line, peer) && agrees(peer, line);
 }
-void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, const Site& site) {
+void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, const Site& site,
+              std::vector<organic::Reservation>* clearances) {
     auto& b = r.building;
     const auto& line = b.profiles.at(side);
     const bool vertical = side == "left" || side == "right", floor = side == "floor";
@@ -154,8 +135,6 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
     }
     const double lo = vertical ? line.front().y : line.front().x,
                  hi = vertical ? line.back().y : line.back().x;
-    const auto cast = r.outerFaces.find(side);
-    const bool organic = cast != r.outerFaces.end();
     std::vector<Interval> cuts;
     bool partition = false;
     Id shared;
@@ -197,6 +176,10 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             const auto& adjacentEdit = choice(*p.mark, "left");
             const auto& door =
                 edit.opening == "auto" && !r.mark->envelope->boundaries.contains(side) ? adjacentEdit : edit;
+            if (adjacentEdit.opening == "absent" || edit.opening == "absent") {
+                cuts.push_back({begin, end, p.mark->id});
+                continue;
+            }
             if (door.opening != "closed" && end - begin >= personM + .22 &&
                 std::abs(bounds.bottom - other.bottom) <= personM) {
                 const bool window = door.opening == "open-window" || door.opening == "glazed";
@@ -299,12 +282,8 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
         const double x = west ? bounds.left : bounds.right;
         const auto outer = std::ranges::minmax_element(line, {}, &WorldPoint::x);
         const double thickness = edit.thicknessM > 0 ? edit.thicknessM : .48;
-        const double xLow = organic
-                                ? std::min(outer.min->x, std::ranges::min(cast->second, {}, &WorldPoint::x).x)
-                                : outer.min->x - (west ? 1.32 * thickness : 0.);
-        const double xHigh =
-            organic ? std::max(outer.max->x, std::ranges::max(cast->second, {}, &WorldPoint::x).x)
-                    : outer.max->x + (west ? 0. : 1.32 * thickness);
+        const double xLow = outer.min->x - (west ? 1.32 * thickness : 0.);
+        const double xHigh = outer.max->x + (west ? 0. : 1.32 * thickness);
         for (const auto& path : site.fitSurfaces) {
             // Project the entire wall footprint onto the actual route to protect sloping
             // approaches. An authored crossing takes precedence over optional glazing or closure.
@@ -370,12 +349,14 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 return;
             }
         }
-        if (r.mark->openness == "open" || r.mark->openness == "covered" ||
+        if (edit.opening == "absent" || r.mark->openness == "open" || r.mark->openness == "covered" ||
             ((r.mark->openness == "semi-enclosed" ||
               (r.mark->openness == "auto" && r.mark->purpose == "service")) &&
              side == "right" && shared.empty()) ||
             r.mark->purpose == "passage") {
-            cuts.push_back({lo, hi, r.mark->id});
+            r.absentSides.insert(side);
+            std::erase_if(b.openings, [&](const auto& opening) { return opening.boundary == side; });
+            cuts = {{lo, hi, r.mark->id}};
         }
     }
     const double thickness = edit.thicknessM > 0 ? edit.thicknessM
@@ -393,6 +374,23 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             if (overlaps(range.min->y, range.max->y + thickness, q.top, q.bottom)) {
                 cuts.push_back({q.left - .01, q.right + .01, space.id});
             }
+        }
+    }
+    // Retain the open throat in world metres before any casting is proposed. The inset
+    // excludes numerical contact at an existing cut edge. A missing frontage spans the full side.
+    if (clearances) {
+        for (const auto& cut : cuts) {
+            const double low = std::max(lo, cut.lo) + 1e-6, high = std::min(hi, cut.hi) - 1e-6;
+            const auto span = profileSpan(line, vertical, low, high);
+            if (span.empty()) {
+                continue;
+            }
+            const auto cross =
+                std::ranges::minmax_element(span, {}, vertical ? &WorldPoint::x : &WorldPoint::y);
+            const Bounds throat =
+                vertical ? Bounds{cross.min->x - organicReachM, cross.max->x + organicReachM, low, high}
+                         : Bounds{low, high, cross.min->y - thickness, cross.max->y + thickness};
+            clearances->push_back({cut.peer, throat});
         }
     }
     // The glass fills only an unobstructed requested aperture. Route and reservation openings win.
@@ -450,16 +448,15 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                                   overlaps(bounds.top, bounds.bottom, q.top, q.bottom);
                        });
             };
-            if (cursor == lo && exterior(true) && !r.outerFaces.contains("left")) {
+            if (cursor == lo && exterior(true)) {
                 section.front().x -= .22;
             }
-            if (end == hi && exterior(false) && !r.outerFaces.contains("right")) {
+            if (end == hi && exterior(false)) {
                 section.back().x += .22;
             }
         }
-        auto outline = organic ? castWallInterval(r, side, cursor, end, site)
-                               : plateOutline(section, side, thickness, bounds);
-        if (!organic && vertical && !partition && cursor == lo && end - cursor > 1.2 && thickness > .20 &&
+        auto outline = plateOutline(section, side, thickness, bounds);
+        if (vertical && !partition && cursor == lo && end - cursor > 1.2 && thickness > .20 &&
             (std::abs(choice(*r.mark, side).bowM) > .05 || std::abs(choice(*r.mark, "roof").bowM) > .05)) {
             // A single cast haunch turns the head of a load-bearing wall into the roof.
             // The fillet occupies just the top of the remaining uninterrupted wall interval.

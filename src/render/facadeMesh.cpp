@@ -338,7 +338,12 @@ struct FacadePaint {
             auto mid = piece.outline.front();
             mid.x += west ? -.11 : .11;
             mid.y += .20;
-            fitting(Material::Rivet, mid, .11, .11);
+            if (insidePolygon({mid.x - .055, mid.y - .055}, piece.outline) &&
+                insidePolygon({mid.x + .055, mid.y + .055}, piece.outline) &&
+                insidePolygon({mid.x + .055, mid.y - .055}, piece.outline) &&
+                insidePolygon({mid.x - .055, mid.y + .055}, piece.outline)) {
+                fitting(Material::Rivet, mid, .11, .11);
+            }
         }
         if (piece.properties.physical && (piece.role == Role::Bearing || piece.role == Role::Partition)) {
             // Lighting follows the cross-section, including an inclined or curved inner haunch.

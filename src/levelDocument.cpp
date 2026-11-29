@@ -215,18 +215,25 @@ void LevelDocument::validate() const {
                "Invalid or duplicate functional region");
         if (region.envelope) {
             const auto& design = *region.envelope;
+            ensure(design.organicStrength >= 0 && design.organicStrength <= 1,
+                   "Organic strength must be between zero and one");
             ensure(design.depthM >= 0 && design.depthM <= 16, "Room depth must be between zero and 16 m");
             for (const auto& [side, edit] : design.boundaries) {
                 ensure(side == "left" || side == "right" || side == "floor" || side == "roof" ||
                            side == "rear",
                        "Unknown architectural boundary");
+                ensure((edit.expansionM == -1. ||
+                        (edit.expansionM >= 0. && edit.expansionM <= architecture::organicReachM)) &&
+                           (edit.junctionM == -1. || (edit.junctionM >= 0 && edit.junctionM <= 64.)),
+                       "Invalid local cast expansion or junction length");
                 ensure(std::abs(edit.riseM) <= 64 && std::abs(edit.bowM) <= 64 && edit.thicknessM >= 0 &&
                            edit.thicknessM <= 3 && std::abs(edit.openingOffsetM) <= 100 &&
                            edit.openingSizeM >= 0 && edit.openingSizeM <= 100,
                        "Room boundary dimensions outside metric range");
                 ensure(edit.opening == "auto" || edit.opening == "closed" || edit.opening == "passage" ||
                            edit.opening == "open-window" || edit.opening == "glazed" ||
-                           edit.opening == "shaft",
+                           edit.opening == "shaft" ||
+                           ((side == "left" || side == "right") && edit.opening == "absent"),
                        "Unknown room opening treatment");
                 ensure(edit.lockedProfile.empty() ||
                            (edit.lockedProfile.size() >= 2 && edit.lockedProfile.size() <= 1024),
@@ -499,6 +506,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                 ensure(data.is_object(), "Expected room envelope object");
                 auto& design = region.envelope.emplace();
                 design.depthM = data.value("depthM", 0.);
+                design.organicStrength = data.value("organicStrength", 1.);
                 design.organicContours = data.value("organicContours", false);
                 design.excavate = data.value("excavate", false);
                 if (data.contains("boundaries")) {
@@ -511,6 +519,8 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                                 WorldPoint{point.at("x").get<double>(), point.at("y").get<double>()};
                         }
                         edit.riseM = record.value("riseM", 0.);
+                        edit.expansionM = record.value("expansionM", -1.);
+                        edit.junctionM = record.value("junctionM", -1.);
                         edit.bowM = record.value("bowM", 0.);
                         edit.thicknessM = record.value("thicknessM", 0.);
                         edit.opening = record.value("opening", std::string("auto"));
@@ -793,6 +803,9 @@ std::string LevelDocument::serialize() const {
                     if (r.envelope->organicContours || envelope.contains("organicContours")) {
                         envelope["organicContours"] = r.envelope->organicContours;
                     }
+                    if (r.envelope->organicStrength != 1. || envelope.contains("organicStrength")) {
+                        envelope["organicStrength"] = r.envelope->organicStrength;
+                    }
                     envelope["depthM"] = r.envelope->depthM;
                     envelope["excavate"] = r.envelope->excavate;
                     auto& records = envelope["boundaries"];
@@ -817,6 +830,12 @@ std::string LevelDocument::serialize() const {
                             record.erase("lockOrigin");
                         }
                         record["riseM"] = edit.riseM;
+                        if (edit.expansionM >= 0. || record.contains("expansionM")) {
+                            record["expansionM"] = edit.expansionM;
+                        }
+                        if (edit.junctionM >= 0. || record.contains("junctionM")) {
+                            record["junctionM"] = edit.junctionM;
+                        }
                         record["bowM"] = edit.bowM;
                         record["thicknessM"] = edit.thicknessM;
                         record["opening"] = edit.opening;

@@ -1,60 +1,105 @@
+#include "../terrain/contourChecks.hpp"
 #include "riot/localSeed.hpp"
 #include "riot/rockComposition.hpp"
 #include "roomPlanning.hpp"
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace riot::architecture::enclosure {
 namespace {
-// Metre-space cubic Beziers. Two joined segments share a vertical tangent at the shoulder.
-// Separate horizontal controls at the sill and crown let the casting flow into both slabs.
-void cubic(Ring& line, WorldPoint a, WorldPoint b, WorldPoint c, WorldPoint d) {
-    if (line.empty()) {
-        line.push_back(a);
-    }
-    for (int i = 1; i <= 12; ++i) {
-        const double t = i / 12., u = 1. - t;
-        auto axis = [&](double p, double q, double r, double s) {
-            return u * u * u * p + 3 * t * u * u * q + 3 * t * t * u * r + t * t * t * s;
-        };
-        line.push_back({axis(a.x, b.x, c.x, d.x), axis(a.y, b.y, c.y, d.y)});
-    }
+// A curve is expressed in metres of horizontal displacement against world height. Subdivide
+// until the control polygon departs from its chord by at most 15 mm, independent of zoom.
+WorldPoint midpoint(WorldPoint a, WorldPoint b) {
+    return {std::midpoint(a.x, b.x), std::midpoint(a.y, b.y)};
 }
-Ring flank(WorldPoint top, WorldPoint foot, double upper, double waist, double lower, double spring) {
-    const double height = foot.y - top.y;
-    WorldPoint mid{std::lerp(top.x, foot.x, spring) + waist, top.y + height * spring};
-    Ring line;
-    cubic(line, top, {top.x + upper, top.y}, {mid.x, mid.y - .24 * height}, mid);
-    cubic(line, mid, {mid.x, mid.y + .19 * height}, {foot.x + lower, foot.y}, foot);
-    return line;
-}
-bool freeVolume(const Room& room, const Site& site, Bounds sweep) {
-    auto hits = [&](Bounds box) {
-        return overlaps(sweep.left, sweep.right, box.left, box.right) &&
-               overlaps(sweep.top, sweep.bottom, box.top, box.bottom);
+void cubic(Ring& line, WorldPoint a, WorldPoint b, WorldPoint c, WorldPoint d, int depth = 0) {
+    auto error = [&](WorldPoint p) {
+        return std::abs(terrain::detail::turn(a, d, p)) / std::max(1e-9, std::hypot(d.x - a.x, d.y - a.y));
     };
-    // The same conservative sweep protects partial neighbours, mixed geology and authored voids.
-    return std::ranges::none_of(
-               site.regions,
-               [&](const auto& peer) {
-                   if (peer.id == room.mark->id) {
-                       return false;
-                   }
-                   auto bounds = peer.bounds;
-                   const auto own = room.mark->bounds;
-                   if (peer.envelope && peer.envelope->organicContours &&
-                       (bounds.right < own.left - jointM || bounds.left > own.right + jointM)) {
-                       bounds.left -= organicReachM;
-                       bounds.right += organicReachM;
-                   }
-                   return hits(bounds);
-               }) &&
-           std::ranges::none_of(site.rock, [&](const auto& rock) { return hits(rock.second->bounds); }) &&
-           std::ranges::none_of(site.protectedSpace, [&](const auto& space) { return hits(space.bounds); });
+    if (depth == 8 || std::max(error(b), error(c)) <= .015) {
+        line.push_back(d);
+        return;
+    }
+    const auto ab = midpoint(a, b), bc = midpoint(b, c), cd = midpoint(c, d);
+    const auto left = midpoint(ab, bc), right = midpoint(bc, cd), middle = midpoint(left, right);
+    cubic(line, a, ab, left, middle, depth + 1);
+    cubic(line, middle, right, cd, d, depth + 1);
 }
-bool automatic(const Room& room, const std::string& side) {
-    const auto& edit = choice(*room.mark, side);
-    return edit.lockedProfile.empty() && edit.riseM == 0. && edit.bowM == 0.;
+// Merge the original knots with the local spline. Outside the interval the previous face is exact.
+Ring offsetFace(const Ring& face, const Ring& curve, int direction) {
+    auto stations = face;
+    for (auto p : curve) {
+        if (p.y >= face.front().y && p.y <= face.back().y) {
+            stations.push_back({0., p.y});
+        }
+    }
+    std::ranges::sort(stations, {}, &WorldPoint::y);
+    stations.erase(std::unique(stations.begin(), stations.end(), [](auto a, auto b) { return a.y == b.y; }),
+                   stations.end());
+    for (auto& p : stations) {
+        p.x = *crossCoordinate(face, true, p.y) + direction * crossCoordinate(curve, true, p.y).value_or(0.);
+    }
+    return stations;
+}
+bool blockedPatch(const Ring& patch, const Room& room, const Site& site,
+                  std::span<const organic::Reservation> clearances, std::span<const Room> rooms) {
+    const auto xs = std::ranges::minmax_element(patch, {}, &WorldPoint::x);
+    const auto ys = std::ranges::minmax_element(patch, {}, &WorldPoint::y);
+    Bounds extent{xs.min->x, xs.max->x, ys.min->y, ys.max->y};
+    auto meets = [&](Bounds b) {
+        return extent.left <= b.right && extent.right >= b.left && extent.top <= b.bottom &&
+               extent.bottom >= b.top && terrain::detail::obstructed(patch, {{}, b});
+    };
+    auto reserved = [&](const auto& space) { return meets(space.bounds); };
+    if (std::ranges::any_of(clearances, reserved) || std::ranges::any_of(site.protectedSpace, reserved) ||
+        std::ranges::any_of(site.rock, [&](const auto& rock) { return meets(rock.second->bounds); })) {
+        return true;
+    }
+    for (const auto& other : site.regions) {
+        if (other.id != room.mark->id && meets(other.bounds)) {
+            return true;
+        }
+    }
+    // Disjoint marks can still have thick, inclined walls in the gap between them.
+    // Account for actual neighbouring solids, including previously accepted returns.
+    for (const auto& other : rooms) {
+        if (!other.grounded || other.mark == room.mark) {
+            continue;
+        }
+        for (const auto& piece : other.building.shell) {
+            if (!piece.properties.physical) {
+                continue;
+            }
+            const auto x = std::ranges::minmax_element(piece.outline, {}, &WorldPoint::x);
+            const auto y = std::ranges::minmax_element(piece.outline, {}, &WorldPoint::y);
+            if (meets({x.min->x, x.max->x, y.min->y, y.max->y})) {
+                return true;
+            }
+        }
+    }
+    // Keep the existing walk clearance even for drafts and inclined approaches. The swept
+    // bounding interval is conservative, so a steep approach can retain its plain bearing.
+    for (const auto& walk : site.fitSurfaces) {
+        auto run = profileSpan(walk.points, false, extent.left, extent.right);
+        if (!run.empty()) {
+            const auto range = std::ranges::minmax_element(run, {}, &WorldPoint::y);
+            if (meets({run.front().x, run.back().x, range.min->y - 2.05, range.max->y + .16})) {
+                return true;
+            }
+        }
+    }
+    // Keep optical apertures legible through the physical casting as well.
+    for (const auto& piece : room.building.shell) {
+        for (const auto& hole : piece.holes) {
+            const auto x = std::ranges::minmax_element(hole, {}, &WorldPoint::x);
+            const auto y = std::ranges::minmax_element(hole, {}, &WorldPoint::y);
+            if (meets({x.min->x, x.max->x, y.min->y, y.max->y})) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 } // namespace
 
@@ -63,146 +108,146 @@ double slabDepth(const Room& room, const std::string& side) {
     const auto& line = room.building.profiles.at(side);
     return specified > 0. ? specified : std::clamp(.16 + .014 * (line.back().x - line.front().x), .19, .54);
 }
-void fitOrganicEnvelope(Room& room, const Site& site) {
-    const auto b = room.mark->bounds;
-    const double width = b.right - b.left, height = b.bottom - b.top;
-    if (width < 3.2 || height < 2.75 || room.mark->envelope->excavate) {
+void shapeBearings(Room& room, const Site& site, std::span<const organic::Reservation> clearances,
+                   std::span<const Room> rooms, Plan& plan) {
+    const auto& design = *room.mark->envelope;
+    const auto b = room.mark->bounds, group = room.clusterBounds;
+    if (design.organicStrength == 0. || design.excavate) {
         return;
     }
-    auto& profiles = room.building.profiles;
-    auto& roof = profiles.at("roof");
-    const bool wing = room.mark->purpose == "wing", hall = room.mark->purpose == "hall";
-    const double rise = std::min({height * (wing ? .36 : hall ? .32 : .24), width * .20, 2.4});
-    const double crest = wing ? .72 : hall ? .50 : .34;
-    const Bounds crown{roof.front().x, roof.back().x, b.top - rise, b.top + jointM};
-    auto crossesCrown = [&](const organic::Path& route) {
-        const auto above = profileSpan(route.points, false, crown.left, crown.right);
-        return !above.empty() && std::ranges::max(above, {}, &WorldPoint::y).y >= crown.top - .55 &&
-               std::ranges::min(above, {}, &WorldPoint::y).y <= b.top + .16;
-    };
-    if (room.roofOwner.empty() && automatic(room, "roof") && freeVolume(room, site, crown) &&
-        std::ranges::none_of(site.fitSurfaces, crossesCrown)) {
-        const auto a = roof.front(), z = roof.back();
-        const WorldPoint ridge{std::lerp(a.x, z.x, crest), b.top - rise};
-        roof.clear();
-        cubic(roof, a, {std::lerp(a.x, ridge.x, .38), a.y}, {std::lerp(a.x, ridge.x, .61), ridge.y}, ridge);
-        cubic(roof, ridge, {std::lerp(ridge.x, z.x, .48), ridge.y}, {std::lerp(ridge.x, z.x, .74), z.y}, z);
-    }
-    for (bool west : {true, false}) {
-        const std::string side = west ? "left" : "right";
-        auto& line = profiles.at(side);
-        const auto top = line.front(), foot = line.back();
-        const double sign = west ? -1. : 1.;
-        // Exclude the neighbouring storey's shared slab from the lateral sweep.
-        const double edge = west ? b.left : b.right;
-        Bounds sweep{std::min(edge - sign * .86, edge + sign * organicReachM),
-                     std::max(edge - sign * .86, edge + sign * organicReachM), b.top + jointM,
-                     b.bottom - jointM};
-        if (!freeVolume(room, site, sweep) || top.y + personM + slabDepth(room, "roof") >= foot.y ||
-            std::abs(top.x - foot.x) > 2.) {
+    for (auto& piece : room.building.shell) {
+        const auto& side = piece.boundary;
+        if (piece.role != RoomRole::Bearing || (side != "left" && side != "right")) {
             continue;
         }
-        // A nearby platform needs a face within socket reach. Keep this flank closer to the
-        // authored endpoint while allowing the opposite wall its full sweep.
-        const bool landing = std::ranges::any_of(site.fitSurfaces, [&](const auto& path) {
-            const auto end = west ? path.points.front() : path.points.back();
-            return std::abs(end.x - edge) < .85 && end.y > top.y && end.y < foot.y - .45;
-        });
-        const double scale = std::min({height * .34, width * .15, 1.75});
-        const double reach = landing ? std::min(.42, scale) : scale * (west == wing ? .62 : 1.);
+        const bool west = side == "left";
+        const int inward = west ? 1 : -1;
         const auto& edit = choice(*room.mark, side);
-        const double stock = edit.thicknessM > 0 ? edit.thicknessM : std::clamp(.11 * height, .34, .80);
-        const double waist = reach * .70 - edit.bowM;
-        if (std::abs(waist) + stock > organicReachM || std::abs(waist) > width * .22) {
+        // The neutral construction emits the inner chain down to the sill, then the outer
+        // chain in reverse. Preserve their original vertices, terminations and piece owner.
+        const auto split = std::ranges::max_element(piece.outline, {}, &WorldPoint::y) + 1;
+        Ring inner(piece.outline.begin(), split),
+            outer(piece.outline.rbegin(), std::make_reverse_iterator(split));
+        const double top = inner.front().y, bottom = inner.back().y, h = bottom - top;
+        const double width = b.right - b.left;
+        const double extent = std::min({organicReachM, .22 * width,
+                                        edit.expansionM < 0. ? .31 * (b.bottom - b.top) : edit.expansionM}) *
+                              design.organicStrength;
+        const double length =
+            std::min(.60 * h, edit.junctionM < 0. ? .47 * (b.bottom - b.top) : edit.junctionM);
+        if (h <= jointM || extent <= 0. || length <= jointM) {
             continue;
         }
-        // The shoulder and shoe have independent control points. On the inside they terminate
-        // at the soffit and tread. On the outside they reach the upper roof and underside of the floor.
-        const double spring = west ? .35 : .58;
-        auto soffit = top, underside = foot;
-        soffit.y += slabDepth(room, "roof");
-        underside.y += slabDepth(room, "floor");
-        auto inner = flank(soffit, foot, sign * reach * 1.12, sign * waist, sign * reach * .46, spring);
-        inner.insert(inner.begin(), top);
-        auto outer = flank(top, underside, sign * (reach * 1.12 + stock * 1.50), sign * (waist + stock),
-                           sign * (reach * .46 + stock * 1.55), spring - .06);
-        // Both curves are monotone in Y. Checking the union of their knot heights proves that
-        // no linear segment reverses the section under an extreme local bow or a thin wall edit.
-        auto ordered = [&](WorldPoint p) {
-            const auto nominal = crossCoordinate(inner, true, p.y);
-            const auto exterior = crossCoordinate(outer, true, p.y);
-            return !nominal || !exterior || sign * (*exterior - *nominal) >= 0.;
+        bool changed = false, limited = false;
+        double headLift = 0.;
+        auto grow = [&](Ring& face, const Ring& curve, int sign) {
+            auto before = profileSpan(face, true, curve.front().y, curve.back().y);
+            if (before.size() < 2) {
+                return;
+            }
+            auto after = offsetFace(before, curve, sign);
+            Ring patch = before;
+            patch.insert(patch.end(), after.rbegin(), after.rend());
+            if (blockedPatch(patch, room, site, clearances, rooms)) {
+                limited = true;
+                return;
+            }
+            face = offsetFace(face, curve, sign);
+            changed = true;
         };
-        auto withinReach = [&](WorldPoint p) { return std::abs(p.x - edge) <= organicReachM; };
-        if (!std::ranges::all_of(inner, ordered) || !std::ranges::all_of(outer, ordered) ||
-            !std::ranges::all_of(outer, withinReach) || (!edit.lockedProfile.empty() && line != inner)) {
-            continue;
-        }
-        line = std::move(inner);
-        room.outerFaces[side] = std::move(outer);
-    }
-}
-
-Ring castWallInterval(const Room& room, const std::string& side, double top, double bottom,
-                      const Site& site) {
-    const auto& face = room.building.profiles.at(side);
-    const auto& outer = room.outerFaces.at(side);
-    auto inner = profileSpan(face, true, top, bottom);
-    auto exterior = profileSpan(outer, true, top, bottom == face.back().y ? outer.back().y : bottom);
-    const int inward = side == "left" ? 1 : -1;
-    const Id boundary(side.begin(), side.end());
-    for (const auto& route : site.routes) {
-        const auto socket =
-            compositeId({u"face", room.mark->id, boundary, route.path.id, std::int64_t(inward)});
-        if (!route.carriedByWall || std::ranges::find(route.roots, socket) == route.roots.end()) {
-            continue;
-        }
-        // Broaden only the metal below a verified deck into its shoulder. Sample the same
-        // solid interval at the return's spring, belly and toe so short landings also resolve.
-        const auto tip = inward > 0 ? route.path.points.front() : route.path.points.back();
-        const double span = route.path.points.back().x - route.path.points.front().x;
-        const double start = tip.y + .18, length = std::min(1.55, .36 * span);
-        if (inner.size() < 2 || bottom <= start || top >= start + length || length <= .05) {
-            continue;
-        }
-        const double swell = std::min(.85, .18 * span);
-        const auto interval = profileSpan(inner, true, start, start + length);
-        if (interval.empty()) {
-            continue;
-        }
-        const double left = std::ranges::min(interval, {}, &WorldPoint::x).x - (inward < 0 ? swell : 0.);
-        const double right = std::ranges::max(interval, {}, &WorldPoint::x).x + (inward > 0 ? swell : 0.);
-        auto obstructs = [&](const organic::Path& path) {
-            const auto walk = profileSpan(path.points, false, left, right);
-            return !walk.empty() && std::ranges::max(walk, {}, &WorldPoint::y).y + .05 >= start &&
-                   std::ranges::min(walk, {}, &WorldPoint::y).y - 2.05 <= start + length;
-        };
-        if (std::ranges::any_of(site.fitSurfaces, obstructs) ||
-            std::ranges::any_of(site.protectedSpace, [&](const auto& volume) {
-                const auto b = volume.bounds;
-                return overlaps(left, right, b.left, b.right) &&
-                       overlaps(start, start + length, b.top, b.bottom);
-            })) {
-            continue;
-        }
-        for (int i = 0; i <= 12; ++i) {
-            const double y = start + length * i / 12.;
-            const auto x = crossCoordinate(inner, true, y);
-            const auto pos = std::ranges::lower_bound(inner, y, {}, &WorldPoint::y);
-            if (x && pos != inner.end() && pos->y != y) {
-                inner.insert(pos, {*x, y});
+        const bool exposed = west ? b.left == group.left : b.right == group.right;
+        const bool accent =
+            west || b.left != group.left || edit.expansionM >= 0 || edit.bowM != 0 || edit.riseM != 0;
+        const auto& wall = room.building.profiles.at(side);
+        if (exposed && accent && top == wall.front().y && b.top == group.top) {
+            // Spring only into an actual slab at the same station. The soffit and tread
+            // retain their authored profiles. Keep the long middle run of the wall plain.
+            const auto& roof = room.building.profiles.at("roof");
+            const double x = wall.front().x + inward * extent;
+            const auto roofY = sampleSurface(roof, x);
+            const double origin = wall.front().x;
+            const bool capped = std::ranges::any_of(room.building.shell, [&](const auto& slab) {
+                return slab.role == RoomRole::Roof && sampleSurface(slab.walk, origin) &&
+                       sampleSurface(slab.walk, x);
+            });
+            if (roofY && capped && *roofY <= top + jointM) {
+                // Fit the top edge inside the actual slab over its entire span. At every roof
+                // knot the linear spring must lie between the tread and the soffit. Prefer a
+                // modest 1:5 incline for a pitched casting, retaining the local shape while the
+                // opposite end is edited as long as that same bevel still has contact.
+                const auto cap = profileSpan(roof, false, std::min(origin, x), std::max(origin, x));
+                const double depth = slabDepth(room, "roof");
+                double low = 0., high = INFINITY;
+                for (auto p : cap) {
+                    const double t = (p.x - origin) / (x - origin);
+                    if (t > 1.e-8) {
+                        low = std::max(low, (top - p.y - depth) / t);
+                        high = std::min(high, (top - p.y) / t);
+                    }
+                }
+                if (low <= high) {
+                    const double lift = low > 0. ? std::clamp(.20 * extent, low, high) : 0.;
+                    Ring wedge{{origin, top}, {x, top - lift}, {x, top}};
+                    if (lift > 0. && blockedPatch(wedge, room, site, clearances, rooms)) {
+                        limited = true;
+                    } else {
+                        Ring curve{{extent, top}};
+                        cubic(curve, curve.front(), {.20 * extent, top}, {0., top + .35 * length},
+                              {0., top + length});
+                        grow(inner, curve, inward);
+                        if (changed) {
+                            headLift = lift;
+                        }
+                    }
+                } else {
+                    limited = true;
+                }
             }
         }
-        for (auto& point : inner) {
-            const double t = std::clamp((point.y - start) / length, 0., 1.);
-            // Quartic with zero displacement and slope at both joins.
-            point.x += inward * swell * 16. * t * t * (1. - t) * (1. - t);
+        if (exposed && accent && bottom == wall.back().y && b.bottom == group.bottom) {
+            const double toe = std::min(.72, .60 * extent);
+            Ring curve{{0., bottom - length}};
+            cubic(curve, curve.front(), {0., bottom - .25 * length}, {.35 * toe, bottom}, {toe, bottom});
+            grow(outer, curve, -inward);
+        }
+        for (const auto& route : site.routes) {
+            if (!route.carriedByWall) {
+                continue;
+            }
+            const auto socket = compositeId(
+                {u"face", room.mark->id, Id(side.begin(), side.end()), route.path.id, std::int64_t(inward)});
+            if (std::ranges::find(route.roots, socket) == route.roots.end()) {
+                continue;
+            }
+            const auto tip = west ? route.path.points.front() : route.path.points.back();
+            const double span = route.path.points.back().x - route.path.points.front().x;
+            const double start = tip.y + .18, depth = std::min({length, 1.55, .36 * span, bottom - start});
+            if (start < top || depth <= jointM) {
+                continue;
+            }
+            const double reach = std::min(.20 * span * design.organicStrength, extent);
+            const WorldPoint belly{reach, start + .26 * depth};
+            Ring curve{{0., start}};
+            cubic(curve, curve.front(), {.48 * reach, start}, {reach, start + .12 * depth}, belly);
+            cubic(curve, belly, {reach, start + .42 * depth}, {0., start + .56 * depth}, {0., start + depth});
+            grow(inner, curve, inward);
+        }
+        if (changed) {
+            inner.insert(inner.end(), outer.rbegin(), outer.rend());
+            if (headLift > 0.) {
+                inner.push_back(wall.front());
+                inner.front().y -= headLift;
+            }
+            if (!terrain::detail::simple(inner)) {
+                plan.decisions.push_back({room.mark->id, "room-cast-limited", b, piece.id});
+                continue;
+            }
+            piece.outline = std::move(inner);
+            plan.decisions.push_back({room.mark->id, "room-cast-wall", b, piece.id});
+        }
+        if (limited) {
+            plan.decisions.push_back({room.mark->id, "room-cast-limited", b, piece.id});
         }
     }
-    inner.insert(inner.end(), exterior.rbegin(), exterior.rend());
-    if (inner.size() > 1 && inner.front() == inner.back()) {
-        inner.pop_back();
-    }
-    return inner;
 }
 } // namespace riot::architecture::enclosure

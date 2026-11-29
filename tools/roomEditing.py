@@ -49,7 +49,7 @@ def run(handle):
     if room["purpose"] != "hall":
         raise RuntimeError("Switching from a frame-only purpose did not select a valid physical room")
     roof = room["roomEnvelopeV1"]["boundaries"]["roof"]
-    if not room["roomEnvelopeV1"].get("organicContours") or len(roof["lockedProfile"]) <= 2 or "lockOrigin" not in roof:
+    if not room["roomEnvelopeV1"].get("organicContours") or len(roof["lockedProfile"]) < 2 or "lockOrigin" not in roof:
         raise RuntimeError("Saved room lacks the locked profile")
     return saved, room["id"]
 

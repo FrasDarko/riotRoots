@@ -412,69 +412,72 @@ void castStudies(const std::filesystem::path& assets) {
     auto room = doc.regions.front();
     session.replace(doc);
     const auto initial = built(session, room.id);
-    const auto& roof = initial.profiles.at("roof");
-    const auto ridge = std::ranges::min(roof, {}, &WorldPoint::y);
-    require(ridge.x > 1. && ridge.y < room.bounds.top - 1., "Missing asymmetric roof crown");
-    require(initial.profiles.at("floor") ==
-                Ring{{room.bounds.left, room.bounds.bottom}, {room.bounds.right, room.bounds.bottom}},
-            "Cast room moved its floor");
-    const auto& rear = *std::ranges::find(initial.shell, RoomRole::Back, &RoomPiece::role);
-    require(rear.holes.size() == 1 && std::ranges::min(rear.holes.front(), {}, &WorldPoint::y).x > 1.,
-            "Window did not follow the roof crest");
+    auto plain = doc;
+    plain.regions.front().envelope->organicContours = false;
+    EditSession baseline;
+    baseline.replace(plain);
+    const auto& neutral = built(baseline, room.id);
+    auto boundaryPiece = [](const Building& building, std::string_view boundary) -> const RoomPiece& {
+        auto it = std::ranges::find(building.shell, boundary, &RoomPiece::boundary);
+        require(it != building.shell.end(), "Missing " + std::string(boundary));
+        return *it;
+    };
+    require(initial.profiles == neutral.profiles && initial.openings == neutral.openings &&
+                initial.roots == neutral.roots,
+            "Morphology moved a functional profile, aperture or bearing");
+    for (auto side : {"floor", "roof", "rear", "right"}) {
+        require(boundaryPiece(initial, side) == boundaryPiece(neutral, side),
+                "Unexpected change on " + std::string(side));
+    }
+    const auto& cast = boundaryPiece(initial, "left");
+    const auto& straight = boundaryPiece(neutral, "left");
+    require(cast.id == straight.id && cast.outline.size() > straight.outline.size(),
+            "Missing selective casting on the west load path");
+    const double x = room.bounds.left, floor = room.bounds.bottom, roof = room.bounds.top;
+    require(blocked(initial, {x + .3, roof + .45}) && !blocked(neutral, {x + .3, roof + .45}) &&
+                blocked(initial, {x - .7, floor - .1}) && !blocked(neutral, {x - .7, floor - .1}) &&
+                !blocked(initial, {x + .06, (floor + roof) * .5}),
+            "Inner crown, independent outer footing or calm middle span missing");
     auto& lock = room.envelope->boundaries["left"];
     lock.lockedProfile = initial.profiles.at("left");
     lock.lockOrigin = WorldPoint{room.bounds.left, room.bounds.top};
     session.updateRegion(room);
     require(built(session, room.id).shell == initial.shell, "Lock changed the shape of a cast wall");
-    require(LevelDocument::parse(session.document().serialize()).regions == session.document().regions,
-            "Cast request or profile lock lost on reopen");
     room.envelope->boundaries["right"].riseM = .6;
     room.envelope->boundaries["right"].bowM = .2;
     session.updateRegion(room);
     require(built(session, room.id).profiles.at("right") != initial.profiles.at("right") &&
-                built(session, room.id).profiles.at("left") == initial.profiles.at("left"),
+                boundaryPiece(built(session, room.id), "left") == cast,
             "Local inclination or locked face was lost");
     require(session.undo() && built(session, room.id).shell == initial.shell, "Undo lost the original shell");
-    doc.authored.reservations.push_back(
-        {u"west-clear", {room.bounds.left - 1.2, room.bounds.left - .7, -.8, .8}});
+    room = doc.regions.front();
+    room.envelope->organicStrength = .45;
+    room.envelope->boundaries["left"].expansionM = .75;
+    room.envelope->boundaries["left"].junctionM = .8;
+    session.updateRegion(room);
+    const auto tuned = built(session, room.id);
+    require(boundaryPiece(tuned, "left") != cast && boundaryPiece(tuned, "left") != straight,
+            "Local strength, expansion and junction controls failed to change the physical section");
+    EditSession reopened;
+    reopened.replace(LevelDocument::parse(session.document().serialize()));
+    require(reopened.document().regions == session.document().regions &&
+                built(reopened, room.id).shell == tuned.shell,
+            "Cast settings or geometry lost on reopen");
+    room.envelope->organicStrength = 0.;
+    session.updateRegion(room);
+    require(built(session, room.id).shell == neutral.shell, "Zero strength must preserve the neutral shell");
+    room.envelope->organicStrength = 1.;
+    room.envelope->boundaries["left"].opening = "absent";
+    session.updateRegion(room);
+    const auto& open = built(session, room.id);
+    require(std::ranges::none_of(open.shell, [](const auto& p) { return p.boundary == "left"; }) &&
+                std::ranges::none_of(open.openings, [](const auto& o) { return o.boundary == "left"; }),
+            "An absent side retained a wall or an aperture");
+    doc.authored.reservations.push_back({u"west-clear", {x - .85, x - .72, floor - .15, floor - .05}});
     session.replace(doc);
-    require(built(session, room.id).profiles.at("left").size() == 2 &&
-                built(session, room.id).profiles.at("right").size() > 2,
-            "Reserved air failed to constrain just its exposed flank");
-    doc = LevelDocument::load(assets / "n622-vault.json");
-    session.replace(doc);
-    const auto& vault = built(session, u"press-hall");
-    const auto& jamb = vault.profiles.at("left");
-    require(jamb.size() > 4 && jamb.front().x > jamb.back().x + 1., "Vault lost its inclined wall");
-    // The first segment closes the roof end. The next chord and the last chord must run
-    // close to the slab tangent. Measure the interior and the solid, independently of paint.
-    auto slope = [](WorldPoint a, WorldPoint b) { return std::abs((a.y - b.y) / (a.x - b.x)); };
-    require(slope(jamb[1], jamb[2]) < .25 && slope(jamb.back(), jamb[jamb.size() - 2]) < .45,
-            "Cast wall lost its tangent into a horizontal slab");
-    const auto wall = std::ranges::find(vault.shell, "left", &RoomPiece::boundary);
-    require(wall != vault.shell.end(), "Vault lost its physical west wall");
-    auto widthAt = [&](double y) {
-        double left = INFINITY, right = -INFINITY;
-        auto a = wall->outline.back();
-        for (auto b : wall->outline) {
-            if ((a.y > y) != (b.y > y)) {
-                const double x = std::lerp(a.x, b.x, (y - a.y) / (b.y - a.y));
-                left = std::min(left, x);
-                right = std::max(right, x);
-            }
-            a = b;
-        }
-        return right - left;
-    };
-    double thinnest = INFINITY, thickest = 0.;
-    for (int i = 1; i < 20; ++i) {
-        const double depth = widthAt(std::lerp(jamb.front().y, jamb.back().y, i / 20.));
-        thinnest = std::min(thinnest, depth);
-        thickest = std::max(thickest, depth);
-    }
-    require(thinnest > .15 && thickest - thinnest > .12,
-            "Vault wall thickness range in metres: " + std::to_string(thinnest) + " to " +
-                std::to_string(thickest));
+    require(!blocked(built(session, room.id), {x - .74, floor - .08}) &&
+                blocked(built(session, room.id), {x + .3, roof + .45}),
+            "A footing restraint failed to preserve the independent upper casting");
     doc = LevelDocument::load(assets / "n622-connected.json");
     session.replace(doc);
     const auto& bay = built(session, u"high-bay");
@@ -529,16 +532,75 @@ void castStudies(const std::filesystem::path& assets) {
     session.updateRegion(room);
     require(built(session, room.id).shell == embedded, "Organic fitting expanded into an excavated lining");
 }
+// Compare the complete topology on the four published documents. Side lights and the
+// shared door are scanned as occupied polygons across their width, including any glazing.
+void matchedRooms(const std::filesystem::path& assets) {
+    for (const auto* study : {"n622-asymmetric", "n622-connected", "n622-landings", "n623-switchhouse"}) {
+        auto doc = LevelDocument::load(assets / (std::string(study) + ".json"));
+        EditSession cast, plain;
+        cast.replace(doc);
+        for (auto& room : doc.regions) {
+            room.envelope->organicContours = false;
+        }
+        plain.replace(doc);
+        bool relief = false;
+        for (const auto& room : doc.regions) {
+            const auto& a = built(plain, room.id);
+            const auto& b = built(cast, room.id);
+            require(a.profiles == b.profiles && a.openings == b.openings && a.roots == b.roots &&
+                        a.shell.size() == b.shell.size(),
+                    "Toggle changed topology in " + std::string(study));
+            for (size_t i = 0; i < a.shell.size(); ++i) {
+                const auto& original = a.shell[i];
+                const auto& shaped = b.shell[i];
+                require(original.id == shaped.id && original.walk == shaped.walk &&
+                            original.properties == shaped.properties,
+                        "Casting moved a walk or replaced an owner");
+                if (original != shaped) {
+                    require(original.role == RoomRole::Bearing && terrain::detail::simple(shaped.outline),
+                            "Invalid casting or altered slab, partition, optical or terrain layer");
+                    relief = true;
+                }
+            }
+            for (const auto& opening : b.openings) {
+                if (opening.glazed || (opening.boundary != "left" && opening.boundary != "right") ||
+                    (opening.peer != u"exterior" &&
+                     std::ranges::find(doc.regions, opening.peer, &Region::id) == doc.regions.end())) {
+                    continue;
+                }
+                const organic::Reservation throat{
+                    opening.peer,
+                    {opening.a.x - .25, opening.a.x + .25, opening.a.y + .001, opening.b.y - .001}};
+                for (const auto& neighbour : doc.regions) {
+                    for (const auto& piece : built(cast, neighbour.id).shell) {
+                        require(!piece.properties.physical ||
+                                    !terrain::detail::obstructed(piece.outline, throat),
+                                "Obstructed door or window in " + std::string(study));
+                    }
+                }
+            }
+        }
+        require(relief, "No physical change in " + std::string(study));
+        for (const auto& path : doc.authored.paths) {
+            require(plain.walkProfile(path.id) && cast.walkProfile(path.id) &&
+                        *cast.walkProfile(path.id) == path.points &&
+                        *plain.walkProfile(path.id) == path.points,
+                    "Room morphology displaced an authored walk");
+        }
+    }
+}
 void measureCast(const std::filesystem::path& assets) {
     using Clock = std::chrono::steady_clock;
     std::cout << "study,cast,sample,generation_ms,reshape_ms,changed_sites\n";
-    for (auto name : {"asymmetric", "vault", "connected", "landings"}) {
-        auto doc = LevelDocument::load(assets / (std::string("n622-") + name + ".json"));
+    for (const std::string name : {"asymmetric", "vault", "connected", "landings", "switchhouse"}) {
+        const bool mixed = name == "switchhouse";
+        const auto filename = (mixed ? "n623-" : "n622-") + name + ".json";
+        auto doc = LevelDocument::load(assets / filename);
         for (bool cast : {false, true}) {
             for (auto& region : doc.regions) {
                 region.envelope->organicContours = cast;
             }
-            for (int i = 0; i <= 100; ++i) {
+            for (int i = 0; i < (mixed ? 21 : 101); ++i) {
                 EditSession session;
                 const auto start = Clock::now();
                 session.replace(doc);
@@ -634,6 +696,12 @@ int main(int argc, char** argv) try {
         measureCast(argv[1]);
         return 0;
     }
+    if (argc == 3 && std::string_view(argv[2]) == "--exterior-passages") {
+        exteriorPassages(argv[1]);
+        std::cout << "Both exterior platform exits are physically clear in both modes.\n";
+        return 0;
+    }
+    matchedRooms(argv[1]);
     exteriorPassages(argv[1]);
     castStudies(argv[1]);
     adjacent(argv[1]);

@@ -18,6 +18,8 @@ struct BoundaryEdit {
     std::string opening = "auto";
     organic::Ring lockedProfile;
     std::optional<WorldPoint> lockOrigin{}; ///< Absent on legacy room-local samples.
+    double expansionM = -1.; ///< Maximum added wall relief in metres. Negative selects the automatic span.
+    double junctionM = -1.;  ///< Vertical extent of a cast junction in metres. Negative selects automatic.
     bool operator==(const BoundaryEdit&) const = default;
 };
 /// @brief Version-one editable room envelope. The default planner chooses all geometry and material roles.
@@ -25,7 +27,8 @@ struct RoomDesign {
     double depthM{}; ///< Positive local override of the room's optical depth. Projection stays orthographic.
     bool excavate{}; ///< Permit a strictly local cut into confirmed rock while preserving authored walks.
     std::map<std::string, BoundaryEdit> boundaries; ///< Keys are left, right, floor, roof and rear.
-    bool organicContours{}; ///< Fit independent cast boundaries on eligible, unconstrained faces.
+    bool organicContours{};      ///< Fit independent cast boundaries on eligible, unconstrained faces.
+    double organicStrength = 1.; ///< Fraction of the fitted local wall relief, from zero to one.
     bool operator==(const RoomDesign&) const = default;
 };
 /// @brief Cross-section or rear surface material role. Glazing can independently form a physical barrier.

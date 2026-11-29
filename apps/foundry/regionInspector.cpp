@@ -1,5 +1,6 @@
 #include "levelEditor.hpp"
 #include "numericInput.hpp"
+#include "riot/roomBoundary.hpp"
 #include "workspaceControls.hpp"
 #include <algorithm>
 #include <cmath>
@@ -265,8 +266,13 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
         auto& design = *next.envelope;
         ImGui::Checkbox("Organic contours", &design.organicContours);
         traceItem("Organic contours");
-        tip("Cast independent wall faces and a swept roof where space permits. Shared boundaries, local "
+        tip("Shape selected bearing junctions in this building. Passages, shared slabs, local "
             "profile edits and walking surfaces take precedence.");
+        if (design.organicContours) {
+            inputNumber("Organic strength", design.organicStrength);
+            tip("Scale local cast relief from zero to one. Walking surfaces and openings keep their "
+                "coordinates.");
+        }
         inputNumber("Rear depth (m)", design.depthM);
         tip("Enter the optical depth of the rear metal face in metres. Zero follows the connected building.");
         ImGui::Checkbox("Excavate local rock", &design.excavate);
@@ -279,10 +285,9 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
                  {"right", "Right wall", "Edit the east side or shared partition."},
                  {"rear", "Rear wall", "Adjust the integrated rear window and its glazing."}});
         auto saved = design.boundaries.find(roomBoundary);
-        riot::architecture::BoundaryEdit edit;
-        if (saved != design.boundaries.end()) {
-            edit = saved->second;
-        }
+        auto edit = saved == design.boundaries.end()
+                        ? riot::architecture::automaticBoundary(region, roomBoundary)
+                        : saved->second;
         auto prior = edit;
         const bool rear = roomBoundary == "rear", side = roomBoundary == "left" || roomBoundary == "right";
         if (!rear) {
@@ -295,9 +300,19 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
             tip("Structural cross-section in metres. Zero chooses thickness from span and role.");
         }
         if (side) {
+            if (design.organicContours) {
+                inputNumber("Expansion (m)", edit.expansionM);
+                tip("Maximum extra wall relief in metres (0 to 3). Use -1 for automatic sizing. Clearances "
+                    "limit the result.");
+                inputNumber("Junction (m)", edit.junctionM);
+                tip("Height of the cast return in metres (0 to 64). Use -1 to fit the available wall "
+                    "interval.");
+            }
             choices(
                 "Opening", edit.opening, "Choose how this side admits passage or light.",
                 {{"auto", "Automatic", "Use room adjacency, headroom and external approaches."},
+                 {"absent", "No wall",
+                  "Omit this side over its whole height, including any common interval."},
                  {"closed", "Closed",
                   "Keep metal across optional openings. Authored walks retain clearance."},
                  {"passage", "Passage", "Cut a clear passage above the adjoining floor."},

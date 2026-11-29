@@ -81,11 +81,6 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
     }
     std::ranges::sort(rooms, [](const Room& a, const Room& b) { return a.mark->id < b.mark->id; });
     shareProfiles(rooms);
-    for (auto& room : rooms) {
-        if (room.refusal.empty() && room.mark->envelope->organicContours && validRoom(room)) {
-            fitOrganicEnvelope(room, site);
-        }
-    }
     // Solve the support graph to closure before assigning ownership to shared boundaries.
     // An unsupported neighbour cannot remove the sole enclosing wall of a grounded room.
     bool changed = true;
@@ -98,6 +93,11 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
             }
         }
     }
+    std::vector<organic::Reservation> clearances;
+    const bool casting = std::ranges::any_of(rooms, [](const auto& room) {
+        return room.grounded && room.mark->envelope->organicContours &&
+               room.mark->envelope->organicStrength > 0.;
+    });
     std::vector<bool> assigned(rooms.size());
     for (size_t i = 0; i < rooms.size(); ++i) {
         if (assigned[i] || !rooms[i].grounded) {
@@ -122,7 +122,14 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
                 }
             }
         }
+        auto extent = rooms[i].mark->bounds;
         for (auto j : cluster) {
+            const auto b = rooms[j].mark->bounds;
+            extent = {std::min(extent.left, b.left), std::max(extent.right, b.right),
+                      std::min(extent.top, b.top), std::max(extent.bottom, b.bottom)};
+        }
+        for (auto j : cluster) {
+            rooms[j].clusterBounds = extent;
             const auto local = rooms[j].mark->envelope->depthM;
             rooms[j].building.wallDepth = local > 0 ? local : depth;
         }
@@ -232,7 +239,7 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
             record(plan, r, "room-rear-clearance");
         }
         for (const std::string side : {"floor", "roof", "left", "right"}) {
-            boundary(r, side, rooms, site);
+            boundary(r, side, rooms, site, casting ? &clearances : nullptr);
         }
         // Place clearance evidence on the physical curve, including inclined sides and roofs.
         for (auto& opening : r.building.openings) {
@@ -249,14 +256,42 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
                 }
             }
         }
-        for (const auto& [side, contour] : r.outerFaces) {
-            record(plan, r, "room-cast-wall", Id(side.begin(), side.end()));
+        for (const auto& side : r.absentSides) {
+            record(plan, r, "room-absent-side", Id(side.begin(), side.end()));
         }
         for (const auto& root : r.building.roots) {
             record(plan, r, "room-bearing", root.id);
         }
         for (const auto& opening : r.building.openings) {
             record(plan, r, "room-clearance", opening.peer);
+        }
+    }
+    for (auto& r : rooms) {
+        if (r.grounded) {
+            for (const auto& [side, edit] : r.mark->envelope->boundaries) {
+                if (edit.opening != "passage" && edit.opening != "shaft" && edit.opening != "open-window" &&
+                    edit.opening != "glazed") {
+                    continue;
+                }
+                const bool resolved = std::ranges::any_of(rooms, [&](const auto& room) {
+                    return std::ranges::any_of(room.building.openings, [&](const auto& opening) {
+                        if (room.mark == r.mark) {
+                            return opening.boundary == side;
+                        }
+                        const auto& opposite = opening.boundary;
+                        return opening.peer == r.mark->id && ((side == "left" && opposite == "right") ||
+                                                              (side == "right" && opposite == "left") ||
+                                                              (side == "roof" && opposite == "floor") ||
+                                                              (side == "floor" && opposite == "roof"));
+                    });
+                });
+                if (!resolved) {
+                    record(plan, r, "room-opening-unavailable", Id(side.begin(), side.end()));
+                }
+            }
+        }
+        if (r.grounded && r.mark->envelope->organicContours) {
+            shapeBearings(r, site, clearances, rooms, plan);
         }
         for (const auto& piece : r.building.shell) {
             for (auto p : piece.outline) {

@@ -497,6 +497,14 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
                                      [](const auto& region) { return region.envelope.has_value(); })) {
                 continue;
             }
+            // Survey neutral bearing cores. Cast returns add material only after a route has
+            // selected its seat, so a style edit cannot move a candidate or rebuild a cantilever.
+            for (auto& region : site.regions) {
+                if (region.envelope) {
+                    region.envelope->organicContours = false;
+                    region.envelope->organicStrength = 1.;
+                }
+            }
             // Preserve every authored crossing while excluding decks as possible room foundations.
             // A face from this pass can never owe its grounding to the platform it is carrying.
             for (const auto& path : doc.authored.paths) {

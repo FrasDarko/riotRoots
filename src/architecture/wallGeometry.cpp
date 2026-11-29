@@ -1,15 +1,27 @@
 #include "enclosure.hpp"
+#include "riot/roomBoundary.hpp"
 #include <algorithm>
 #include <cmath>
 
 namespace riot::architecture {
+BoundaryEdit automaticBoundary(const Region& room, std::string_view side) {
+    BoundaryEdit edit;
+    if (room.purpose == "wing") {
+        if (side == "left") {
+            edit.riseM = .12 * (room.bounds.right - room.bounds.left);
+        } else if (side == "roof") {
+            edit.bowM = .15 * (room.bounds.bottom - room.bounds.top);
+        }
+    }
+    return edit;
+}
 Ring roomProfile(const Region& room, std::string_view side) {
     const auto b = room.bounds;
     const bool vertical = side == "left" || side == "right";
     const bool left = side == "left";
     const auto& edits = room.envelope->boundaries;
     auto it = edits.find(std::string(side));
-    const BoundaryEdit automatic;
+    const auto automatic = it == edits.end() ? automaticBoundary(room, side) : BoundaryEdit{};
     const auto& edit = it == edits.end() ? automatic : it->second;
     if (!edit.lockedProfile.empty()) {
         auto result = edit.lockedProfile;
@@ -20,9 +32,7 @@ Ring roomProfile(const Region& room, std::string_view side) {
         return result;
     }
     const double width = b.right - b.left, height = b.bottom - b.top;
-    const bool wing = room.purpose == "wing" && !room.envelope->organicContours;
-    const double lean = it == edits.end() && wing && left ? .12 * width : edit.riseM;
-    const double bow = it == edits.end() && wing && side == "roof" ? .15 * height : edit.bowM;
+    const double lean = edit.riseM, bow = edit.bowM;
     const double limit = .32 * (vertical ? width : height);
     // Profile stations belong to the boundary, independent of zoom. A quadratic rise and
     // fall gives the roof a single quiet crown. Straight runs need just two endpoints.
