@@ -159,7 +159,9 @@ void shapeBearings(Room& room, const Site& site, std::span<const organic::Reserv
         const bool accent =
             west || b.left != group.left || edit.expansionM >= 0 || edit.bowM != 0 || edit.riseM != 0;
         const auto& wall = room.building.profiles.at(side);
-        if (exposed && accent && top == wall.front().y && b.top == group.top) {
+        // A lower wing can have its own exposed eave. A slab shared with the storey
+        // above has no owned roof piece here, so stacked rooms acquire no repeating returns.
+        if (exposed && accent && top == wall.front().y) {
             // Spring only into an actual slab at the same station. The soffit and tread
             // retain their authored profiles. Keep the long middle run of the wall plain.
             const auto& roof = room.building.profiles.at("roof");
