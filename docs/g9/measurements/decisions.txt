@@ -1,0 +1,24 @@
+docs/g9/levels/01-bank.json
+G8 REJECT surface-1: Rock would obstruct uncarried walk surface-2 REJECT surface-2: Unverified contact between rock/surface-1 and rock/surface-2 REJECT surface-3: Rock would obstruct uncarried walk surface-2
+G9 | rock/surface-1 bank3/datum a0 h0 foot -13.8163,12.6222
+docs/g9/levels/02-platforms.json
+G8 | rock/surface-2 stem1/surface-1 a0 h0 foot -10.3458,-5.64877 | rock/surface-3 stem1/surface-1 a0 h0 foot 0.431127,3.5443 | rock/surface-4 stem1/surface-1 a0 h0 foot 8.66314,13.3602 | rock/surface-1 bank1/datum a0 h0 foot -13.4919,13.4919
+G9 | rock/surface-2 stem1/surface-1 a0 h0 foot -10.1713,-6.86304 | rock/surface-3 stem1/surface-1 a0 h0 foot 0.428938,2.45831 | rock/surface-4 bank1/surface-1 a0 h0 foot 8.1747,13.0524 | rock/surface-1 bank1/datum a0 h0 foot -13.8405,13.1434
+docs/g9/levels/03-branches.json
+G8 | rock/surface-2 stem2/surface-1 a0 h1 foot -7.52679,3.39662 | rock/surface-4 stem1/surface-3 a0 h0 foot 2.11402,4.40794 | rock/surface-1 bank1/datum a0 h0 foot -13.4919,13.4919
+G9 | rock/surface-2 stem2/surface-1 a0 h1 foot -6.78698,1.5327 | rock/surface-4 stem1/surface-3 a0 h0 foot 2.25053,4.68453 | rock/surface-1 bank1/datum a0 h0 foot -13.8405,13.1434
+docs/g9/levels/03-reverse.json
+G8 | rock/surface-1 stem1/surface-2 a0 h0 foot 2.08842,4.38234 | rock/surface-3 stem2/surface-4 a0 h1 foot -7.46428,3.45914 | rock/surface-4 bank1/datum a0 h0 foot -13.4919,13.4919
+G9 | rock/surface-1 stem1/surface-2 a0 h0 foot 2.25053,4.68453 | rock/surface-3 stem2/surface-4 a0 h1 foot -6.78698,1.5327 | rock/surface-4 bank1/datum a0 h0 foot -13.8405,13.1434
+docs/g9/levels/04-bridge.json
+G8 | rock/surface-2 stem1/surface-1 a0 h0 foot -9.50385,8.41055 | rock/surface-3 stem1/surface-2 a0 h0 foot -3.43761,0.4402 | rock/surface-1 bank1/datum a0 h0 foot -13.4919,13.4919
+G9 | rock/surface-2 bank1/surface-1 a1 h0 foot -11.1709,9.89601 | rock/surface-3 stem1/surface-2 a0 h0 foot -3.00594,0.875633 | rock/surface-1 bank1/datum a0 h0 foot -13.8405,13.1434
+docs/g9/levels/05-ravine.json
+G8 | rock/surface-3 stem1/surface-1 a0 h0 foot -12.7718,-7.31009 | rock/surface-4 stem1/surface-2 a0 h0 foot 4.57875,6.92728 | rock/surface-1 stem1/datum a0 h0 foot -14.0212,-7.03021 | rock/surface-2 stem1/datum a0 h0 foot 5.24889,13.8238
+G9 | rock/surface-3 stem1/surface-1 a0 h0 foot -12.3177,-6.73644 | rock/surface-4 stem1/surface-2 a0 h0 foot 4.5828,6.3219 | rock/surface-1 bank1/datum a0 h0 foot -13.4908,-6.23091 | rock/surface-2 bank1/datum a0 h0 foot 4.91247,13.8172
+docs/g9/levels/06-landscape.json
+G8 | rock/surface-1 bank1/datum a0 h0 foot -13.6376,13.6376 REJECT surface-2: rock/surface-2: The available volume folds a contour onto itself. REJECT surface-3: Receiver unavailable: surface-2 REJECT surface-4: Receiver unavailable: surface-2 REJECT surface-5: Receiver unavailable: surface-2
+G9 | rock/surface-2 bank1/surface-1 a2 h0 foot -11.496,11.3567 | rock/surface-3 stem2/surface-2 a0 h0 foot -10.5542,-4.48636 | rock/surface-5 stem1/surface-2 a0 h0 foot 7.47916,11.0735 | rock/surface-1 bank1/datum a0 h2 foot -14.0932,13.1821
+docs/g9/levels/06-seed.json
+G8 | rock/surface-1 bank1/datum a0 h0 foot -13.6376,13.6376 REJECT surface-2: rock/surface-2: The available volume folds a contour onto itself. REJECT surface-3: Receiver unavailable: surface-2 REJECT surface-4: Receiver unavailable: surface-2 REJECT surface-5: Receiver unavailable: surface-2
+G9 | rock/surface-2 bank1/surface-1 a1 h0 foot -11.9486,10.9041 | rock/surface-3 stem2/surface-2 a0 h0 foot -10.3662,-3.69538 | rock/surface-5 stem1/surface-2 a0 h0 foot 7.49715,11.1793 | rock/surface-1 bank1/datum a0 h1 foot -13.8841,13.3912

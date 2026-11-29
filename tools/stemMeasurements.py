@@ -11,7 +11,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 output = root / "docs/g1-g2/measurements"
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=("summarize", "industrial", "composition", "planning", "mixed", "rooms", "supports"))
+parser.add_argument("mode", choices=("summarize", "industrial", "composition", "planning", "strokes", "mixed", "rooms", "supports"))
 parser.add_argument("source", type=Path)
 parser.add_argument("--output", type=Path, help="Directory for verification results.")
 args = parser.parse_args()
@@ -27,6 +27,8 @@ elif args.mode == "mixed":
     output = root / "docs/g8/measurements"
 elif args.mode == "planning":
     output = root / "docs/g6-g7/measurements"
+elif args.mode == "strokes":
+    output = root / "docs/g9/measurements"
 output.mkdir(parents=True, exist_ok=True)
 
 def distribution(values):
@@ -35,12 +37,13 @@ def distribution(values):
     return (statistics.median(ordered), *percentiles, ordered[-1])
 
 
-if args.mode in ("composition","planning"):
+if args.mode in ("composition", "planning", "strokes"):
     groups = defaultdict(list)
     with args.source.open() as stream:
         for row in csv.DictReader(stream):
             groups[row["study"], row["action"]].append(row)
-    if len(groups) != (27 if args.mode == "planning" else 18) or any(len(rows) != 101 for rows in groups.values()):
+    expected_groups = {"composition": 18, "planning": 27, "strokes": 24}
+    if len(groups) != expected_groups[args.mode] or any(len(rows) != 101 for rows in groups.values()):
         raise ValueError("Expected 101 samples for each of three operations on each study")
     with (output / "summary.csv").open("w") as stream:
         writer = csv.writer(stream, lineterminator="\n")

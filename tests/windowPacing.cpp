@@ -43,10 +43,12 @@ void run(const std::filesystem::path& file, int frames, const char* level, const
         return doc.generatorFor(p.id) == SurfaceGenerator::Industrial;
     });
     const bool editRoom = !doc.regions.empty() && doc.regions.front().envelope.has_value();
-    if (!editRoom && industrial == doc.authored.paths.end()) {
-        throw std::runtime_error("Pacing edits require an industrial walk");
+    if (!editRoom && doc.authored.paths.empty()) {
+        throw std::runtime_error("Pacing edits require a walk or room");
     }
-    const auto initial = industrial == doc.authored.paths.end() ? organic::Path{} : *industrial;
+    const auto initial = editRoom                                 ? organic::Path{}
+                         : industrial == doc.authored.paths.end() ? doc.authored.paths.back()
+                                                                  : *industrial;
     std::vector<Instance> objects;
     auto refresh = [&]() {
         prepareLevelScene(objects, session.document(), session.islands());

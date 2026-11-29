@@ -1,0 +1,9 @@
+layout,seed,saved_stages,prefix_matches,final_matches_fixture,undo_redo_checked
+01-bank,37,3,yes,yes,
+02-platforms,37,4,yes,yes,
+03-branches,37,4,yes,yes,yes
+03-reverse,37,4,yes,yes,
+04-bridge,37,3,yes,yes,
+05-ravine,37,4,yes,yes,
+06-landscape,37,5,yes,yes,
+06-seed,83,5,yes,yes,

@@ -1,0 +1,10 @@
+edit=draw generated=1 reused=0 document_ms=0.0441 dependency_ms=0.0014 generation_ms=0.7176 union_ms=0.0000 visualization_ms=18.7556 total_ms=18.6780 paint_ready=0
+full_edit=draw total_ms=491.1369
+edit=draw generated=1 reused=1 document_ms=0.0122 dependency_ms=0.0016 generation_ms=1.2893 union_ms=0.0000 visualization_ms=7.0595 total_ms=6.9902 paint_ready=0
+full_edit=draw total_ms=176.7574
+edit=draw generated=1 reused=2 document_ms=0.0143 dependency_ms=0.0015 generation_ms=0.8047 union_ms=0.0000 visualization_ms=8.6757 total_ms=8.6045 paint_ready=0
+full_edit=draw total_ms=87.9440
+edit=draw generated=1 reused=2 document_ms=0.0157 dependency_ms=0.0011 generation_ms=1.0658 union_ms=0.0000 visualization_ms=9.5119 total_ms=9.4353 paint_ready=0
+full_edit=draw total_ms=129.1751
+edit=draw generated=1 reused=3 document_ms=0.0171 dependency_ms=0.0013 generation_ms=1.1476 union_ms=0.0000 visualization_ms=6.6605 total_ms=6.5849 paint_ready=0
+full_edit=draw total_ms=112.9562
