@@ -20,7 +20,7 @@ Ring roomProfile(const Region& room, std::string_view side) {
         return result;
     }
     const double width = b.right - b.left, height = b.bottom - b.top;
-    const bool wing = room.purpose == "wing";
+    const bool wing = room.purpose == "wing" && !room.envelope->organicContours;
     const double lean = it == edits.end() && wing && left ? .12 * width : edit.riseM;
     const double bow = it == edits.end() && wing && side == "roof" ? .15 * height : edit.bowM;
     const double limit = .32 * (vertical ? width : height);

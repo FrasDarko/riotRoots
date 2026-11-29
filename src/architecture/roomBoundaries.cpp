@@ -67,8 +67,28 @@ void backWall(Room& r) {
     const double lintel = std::clamp(.18 * height, .43, 1.15);
     const double head = bounds.top + lintel;
     const double arch = std::min(.42 * (sill - head), .26 * w);
+    double eastSill = center + w * .5;
     Ring aperture{{center - w * .5, sill}};
-    if (wing || ribbon || service) {
+    if (!r.outerFaces.empty()) {
+        // Project the fitted roof into the light. Its ridge and both spring heights follow
+        // the room. Flared jambs take their rake from the wall's travel above the sill.
+        const auto& roof = p.at("roof");
+        const double west = center - .5 * w, east = center + .5 * w;
+        auto rake = [&](const char* side) {
+            const auto& wall = p.at(side);
+            return std::clamp(crossCoordinate(wall, true, sill).value_or(wall.back().x) -
+                                  crossCoordinate(wall, true, head + arch).value_or(wall.front().x),
+                              -.13 * w, .13 * w);
+        };
+        aperture.front().x += rake("left");
+        eastSill += rake("right");
+        for (int i = 0; i <= 24; ++i) {
+            const double angle = 3.141592653589793 * i / 24.;
+            const double t = .5 * (1. - std::cos(angle));
+            const double ceiling = *sampleSurface(roof, std::lerp(roof.front().x, roof.back().x, t));
+            aperture.push_back({std::lerp(west, east, t), ceiling + lintel + arch * (1. - std::sin(angle))});
+        }
+    } else if (wing || ribbon || service) {
         // Two clipped shoulders carry one continuous lintel. Include the roof's actual
         // interior stations so a curved or pitched wing window retains the metric clearance.
         const double x0 = center - .5 * w, x1 = center + .5 * w;
@@ -90,7 +110,7 @@ void backWall(Room& r) {
             aperture.push_back({center + .5 * w * std::cos(angle), head + arch * (1. - std::sin(angle))});
         }
     }
-    aperture.push_back({center + w * .5, sill});
+    aperture.push_back({eastSill, sill});
     if (std::ranges::any_of(aperture, [&](auto point) { return !insidePolygon(point, back.outline); }) ||
         std::ranges::any_of(std::span(aperture).subspan(1, aperture.size() - 2),
                             [&](auto point) { return point.y >= sill - .15; })) {
@@ -134,6 +154,8 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
     }
     const double lo = vertical ? line.front().y : line.front().x,
                  hi = vertical ? line.back().y : line.back().x;
+    const auto cast = r.outerFaces.find(side);
+    const bool organic = cast != r.outerFaces.end();
     std::vector<Interval> cuts;
     bool partition = false;
     Id shared;
@@ -226,8 +248,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
         // Intersect the exact piecewise-linear walking corridor with this slab. A partial
         // coincident authored deck replaces just its overlap; a raised route can cut a ceiling.
         // Include both profiles' stations so intersections are exact even on inclined runs.
-        const double slab =
-            edit.thicknessM > 0 ? edit.thicknessM : std::clamp(.16 + .014 * (hi - lo), .19, .54);
+        const double slab = slabDepth(r, side);
         auto protect = [&](const organic::Path& route) {
             const double left = std::max(lo, route.points.front().x),
                          right = std::min(hi, route.points.back().x);
@@ -278,8 +299,12 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
         const double x = west ? bounds.left : bounds.right;
         const auto outer = std::ranges::minmax_element(line, {}, &WorldPoint::x);
         const double thickness = edit.thicknessM > 0 ? edit.thicknessM : .48;
-        const double xLow = outer.min->x - (west ? 1.32 * thickness : 0.);
-        const double xHigh = outer.max->x + (west ? 0. : 1.32 * thickness);
+        const double xLow = organic
+                                ? std::min(outer.min->x, std::ranges::min(cast->second, {}, &WorldPoint::x).x)
+                                : outer.min->x - (west ? 1.32 * thickness : 0.);
+        const double xHigh =
+            organic ? std::max(outer.max->x, std::ranges::max(cast->second, {}, &WorldPoint::x).x)
+                    : outer.max->x + (west ? 0. : 1.32 * thickness);
         for (const auto& path : site.fitSurfaces) {
             // Project the entire wall footprint onto the actual route to protect sloping
             // approaches. An authored crossing takes precedence over optional glazing or closure.
@@ -289,6 +314,15 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             }
             auto range = std::ranges::minmax_element(run, {}, &WorldPoint::y);
             const double head = std::max(lo, range.min->y - 2.05), sill = std::min(hi, range.max->y + .16);
+            if (organic) {
+                // A deck ending inside a concave wall can reach its socket without piercing
+                // the wall above. Cut only if its walking corridor actually reaches this interval.
+                const auto jamb = profileSpan(line, true, head, sill);
+                if (jamb.empty() || (west ? std::ranges::max(jamb, {}, &WorldPoint::x).x < run.front().x
+                                          : std::ranges::min(jamb, {}, &WorldPoint::x).x > run.back().x)) {
+                    continue;
+                }
+            }
             if (sill - head >= personM && range.max->y <= hi + .32) {
                 cuts.push_back({head, sill, path.id});
                 b.openings.push_back({r.mark->id, path.id, side, {x, head}, {x, sill}});
@@ -355,7 +389,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
     }
     const double thickness = edit.thicknessM > 0 ? edit.thicknessM
                              : vertical ? (partition ? .18 : std::clamp(.16 + .035 * (hi - lo), .22, .65))
-                                        : std::clamp(.16 + .014 * (hi - lo), .19, .54);
+                                        : slabDepth(r, side);
     for (const auto& space : site.protectedSpace) {
         const auto q = space.bounds;
         if (vertical) {
@@ -425,15 +459,16 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                                   overlaps(bounds.top, bounds.bottom, q.top, q.bottom);
                        });
             };
-            if (cursor == lo && exterior(true)) {
+            if (cursor == lo && exterior(true) && !r.outerFaces.contains("left")) {
                 section.front().x -= .22;
             }
-            if (end == hi && exterior(false)) {
+            if (end == hi && exterior(false) && !r.outerFaces.contains("right")) {
                 section.back().x += .22;
             }
         }
-        auto outline = plateOutline(section, side, thickness, bounds);
-        if (vertical && !partition && cursor == lo && end - cursor > 1.2 && thickness > .20 &&
+        auto outline = organic ? castWallInterval(r, side, cursor, end, site)
+                               : plateOutline(section, side, thickness, bounds);
+        if (!organic && vertical && !partition && cursor == lo && end - cursor > 1.2 && thickness > .20 &&
             (std::abs(choice(*r.mark, side).bowM) > .05 || std::abs(choice(*r.mark, "roof").bowM) > .05)) {
             // A single cast haunch turns the head of a load-bearing wall into the roof.
             // The fillet occupies just the top of the remaining uninterrupted wall interval.

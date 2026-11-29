@@ -379,6 +379,156 @@ void skinHistory(const std::filesystem::path& assets) {
     require(LevelDocument::parse(session.document().serialize()).skins == session.document().skins,
             "Skin assignments lost on reopen");
 }
+void castStudies(const std::filesystem::path& assets) {
+    EditSession session;
+    auto doc = LevelDocument::load(assets / "n622-asymmetric.json");
+    auto room = doc.regions.front();
+    session.replace(doc);
+    const auto initial = built(session, room.id);
+    const auto& roof = initial.profiles.at("roof");
+    const auto ridge = std::ranges::min(roof, {}, &WorldPoint::y);
+    require(ridge.x > 1. && ridge.y < room.bounds.top - 1., "Missing asymmetric roof crown");
+    require(initial.profiles.at("floor") ==
+                Ring{{room.bounds.left, room.bounds.bottom}, {room.bounds.right, room.bounds.bottom}},
+            "Cast room moved its floor");
+    const auto& rear = *std::ranges::find(initial.shell, RoomRole::Back, &RoomPiece::role);
+    require(rear.holes.size() == 1 && std::ranges::min(rear.holes.front(), {}, &WorldPoint::y).x > 1.,
+            "Window did not follow the roof crest");
+    auto& lock = room.envelope->boundaries["left"];
+    lock.lockedProfile = initial.profiles.at("left");
+    lock.lockOrigin = WorldPoint{room.bounds.left, room.bounds.top};
+    session.updateRegion(room);
+    require(built(session, room.id).shell == initial.shell, "Lock changed the shape of a cast wall");
+    require(LevelDocument::parse(session.document().serialize()).regions == session.document().regions,
+            "Cast request or profile lock lost on reopen");
+    room.envelope->boundaries["right"].riseM = .6;
+    room.envelope->boundaries["right"].bowM = .2;
+    session.updateRegion(room);
+    require(built(session, room.id).profiles.at("right") != initial.profiles.at("right") &&
+                built(session, room.id).profiles.at("left") == initial.profiles.at("left"),
+            "Local inclination or locked face was lost");
+    require(session.undo() && built(session, room.id).shell == initial.shell, "Undo lost the original shell");
+    doc.authored.reservations.push_back(
+        {u"west-clear", {room.bounds.left - 1.2, room.bounds.left - .7, -.8, .8}});
+    session.replace(doc);
+    require(built(session, room.id).profiles.at("left").size() == 2 &&
+                built(session, room.id).profiles.at("right").size() > 2,
+            "Reserved air failed to constrain just its exposed flank");
+    doc = LevelDocument::load(assets / "n622-vault.json");
+    session.replace(doc);
+    const auto& vault = built(session, u"press-hall");
+    const auto& jamb = vault.profiles.at("left");
+    require(jamb.size() > 4 && jamb.front().x > jamb.back().x + 1., "Vault lost its inclined wall");
+    // The first segment closes the roof end. The next chord and the last chord must run
+    // close to the slab tangent. Measure the interior and the solid, independently of paint.
+    auto slope = [](WorldPoint a, WorldPoint b) { return std::abs((a.y - b.y) / (a.x - b.x)); };
+    require(slope(jamb[1], jamb[2]) < .25 && slope(jamb.back(), jamb[jamb.size() - 2]) < .45,
+            "Cast wall lost its tangent into a horizontal slab");
+    const auto wall = std::ranges::find(vault.shell, "left", &RoomPiece::boundary);
+    require(wall != vault.shell.end(), "Vault lost its physical west wall");
+    auto widthAt = [&](double y) {
+        double left = INFINITY, right = -INFINITY;
+        auto a = wall->outline.back();
+        for (auto b : wall->outline) {
+            if ((a.y > y) != (b.y > y)) {
+                const double x = std::lerp(a.x, b.x, (y - a.y) / (b.y - a.y));
+                left = std::min(left, x);
+                right = std::max(right, x);
+            }
+            a = b;
+        }
+        return right - left;
+    };
+    double thinnest = INFINITY, thickest = 0.;
+    for (int i = 1; i < 20; ++i) {
+        const double depth = widthAt(std::lerp(jamb.front().y, jamb.back().y, i / 20.));
+        thinnest = std::min(thinnest, depth);
+        thickest = std::max(thickest, depth);
+    }
+    require(thinnest > .15 && thickest - thinnest > .12,
+            "Vault wall thickness range in metres: " + std::to_string(thinnest) + " to " +
+                std::to_string(thickest));
+    doc = LevelDocument::load(assets / "n622-connected.json");
+    session.replace(doc);
+    const auto& bay = built(session, u"high-bay");
+    const auto& stores = built(session, u"stores");
+    require(bay.openings.end() != std::ranges::find(bay.openings, stores.owner, &RoomOpening::peer) &&
+                !blocked(bay, {-.4, 1.5}) && !blocked(stores, {-.4, 1.5}),
+            "The shared door lost its clear opening");
+    doc = LevelDocument::load(assets / "n622-landings.json");
+    session.replace(doc);
+    for (const auto& route : doc.authored.paths) {
+        require(*session.walkProfile(route.id) == route.points, "Cast wall moved its platform walk");
+        const auto& islands = session.islands().assemblies();
+        const auto owner = std::ranges::find_if(islands, [&](const auto& entry) {
+            return std::ranges::find(entry.second.input.paths, route.id, &organic::Path::id) !=
+                   entry.second.input.paths.end();
+        });
+        require(owner != islands.end(), "Missing platform assembly");
+        const auto& assembly = owner->second;
+        const auto& world = *assembly.world;
+        const auto decision = std::ranges::find(world.decisions, route.id, &organic::Decision::pathId);
+        require(decision != world.decisions.end(), "Missing platform decision");
+        const auto selected = std::ranges::find_if(assembly.input.sockets, [&](const auto& socket) {
+            return std::ranges::find(decision->anchors, socket.root.id) != decision->anchors.end();
+        });
+        require(selected != assembly.input.sockets.end() &&
+                    std::ranges::none_of(world.parts, [](const auto& part) { return part.kind == "trunk"; }),
+                "Multilevel deck lost its selected wall socket: " + idText(route.id));
+        require(blocked(built(session, selected->owner), selected->root.position),
+                "Socket lies outside the wall");
+        // The selected seat grows into the wall below the walk. Force columns with identical
+        // inputs to isolate its extra section from the room's independent outline.
+        const bool west = selected->inward > 0;
+        const auto tip = west ? route.points.front() : route.points.back();
+        const WorldPoint heel{tip.x + (west ? .1 : -.1),
+                              tip.y + .18 + .18 * (route.points.back().x - route.points.front().x)};
+        const auto host = selected->owner;
+        require(blocked(built(session, host), heel), "Wall casting did not reach into its platform heel");
+        auto settings = doc.settings.at(route.id);
+        settings.columnsOnly = true;
+        session.configureSurface(route.id, settings);
+        require(!blocked(built(session, host), heel) && session.undo(),
+                "Released socket retained its cast heel");
+    }
+    require(!blocked(built(session, u"upper-shop"), {0., -1.52}) &&
+                !blocked(built(session, u"lower-shop"), {0., -1.52}),
+            "Storeys lost their shared shaft");
+    doc = LevelDocument::load(assets / "n62-embedded.json");
+    session.replace(doc);
+    const auto embedded = built(session, doc.regions.front().id).shell;
+    room = doc.regions.front();
+    room.envelope->organicContours = true;
+    session.updateRegion(room);
+    require(built(session, room.id).shell == embedded, "Organic fitting expanded into an excavated lining");
+}
+void measureCast(const std::filesystem::path& assets) {
+    using Clock = std::chrono::steady_clock;
+    std::cout << "study,cast,sample,generation_ms,reshape_ms,changed_sites\n";
+    for (auto name : {"asymmetric", "vault", "connected", "landings"}) {
+        auto doc = LevelDocument::load(assets / (std::string("n622-") + name + ".json"));
+        for (bool cast : {false, true}) {
+            for (auto& region : doc.regions) {
+                region.envelope->organicContours = cast;
+            }
+            for (int i = 0; i <= 100; ++i) {
+                EditSession session;
+                const auto start = Clock::now();
+                session.replace(doc);
+                const auto ready = Clock::now();
+                auto region = doc.regions.back();
+                region.bounds.top -= .12;
+                session.updateRegion(region);
+                const auto done = Clock::now();
+                require(building(session, region.id), "Timed edit lost its room");
+                std::cout << name << ',' << cast << ',' << i << ','
+                          << std::chrono::duration<double, std::milli>(ready - start).count() << ','
+                          << std::chrono::duration<double, std::milli>(done - ready).count() << ','
+                          << session.stats().architecture.generated << '\n';
+            }
+        }
+    }
+}
 void measureSockets(const std::filesystem::path& assets) {
     using Clock = std::chrono::steady_clock;
     auto doc = LevelDocument::load(assets / "n621-wall-platform.json");
@@ -453,13 +603,19 @@ int main(int argc, char** argv) try {
         measure(argv[1]);
         return 0;
     }
+    if (argc == 3 && std::string_view(argv[2]) == "--bench-contours") {
+        measureCast(argv[1]);
+        return 0;
+    }
+    castStudies(argv[1]);
     adjacent(argv[1]);
     layoutsFromGestures(argv[1]);
     otherLayouts(argv[1]);
     historicalRoom(argv[1]);
     lateralBearings(argv[1]);
     skinHistory(argv[1]);
-    std::cout << "Seven editable layouts, physical openings, support, undo/redo, local identity and "
+    std::cout << "Four cast envelope studies, local controls and platform heels verified. Seven editable "
+                 "layouts, physical openings, support, undo/redo, local identity and "
                  "excavation verified. Direct, opposed, curved, pinned, mixed and rock sockets, protected "
                  "space, skin inheritance and visual-only history verified.\n";
     return 0;

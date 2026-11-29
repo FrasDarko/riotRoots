@@ -596,7 +596,7 @@ void LevelEditor::presented(double frameMs, bool trace) {
 }
 void LevelEditor::captureCanvas(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view,
                                 double widthM, bool trace, const riot::paint::Appearance& look,
-                                bool diagnostics) {
+                                bool diagnostics, bool section) {
     appearance = look;
     camera.zoom = 1.;
     camera.zoom = view.pixelWidth / (widthM * camera.pixelsPerMeter(view));
@@ -604,7 +604,7 @@ void LevelEditor::captureCanvas(Graphics& graphics, riot::Camera& camera, const 
     overlays = diagnostics;
     why = diagnostics;
     showGrid = false;
-    drawCanvas(graphics, camera, view, 1.f);
+    drawCanvas(graphics, camera, view, 1.f, section);
     if (trace) {
         SDL_Log("capture visible=%zu builds=%zu reused=%zu draws=%zu vertices=%zu mesh_bytes=%zu "
                 "texture_bytes=%zu mask_ms=%.4f uv_ms=%.4f decode_ms=%.4f upload_ms=%.4f frame_ms=%.4f "
@@ -616,7 +616,7 @@ void LevelEditor::captureCanvas(Graphics& graphics, riot::Camera& camera, const 
     }
 }
 void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view,
-                             float scale) {
+                             float scale, bool section) {
     auto* renderer = graphics.drawTarget();
     color(renderer, {18, 27, 33, 255});
     checkSdl(SDL_RenderClear(renderer), "Clear canvas");
@@ -657,8 +657,13 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     const auto& doc = session.document();
     auto* painter = graphics.materialRenderer();
     if (painter && doc.versions.assets == "slikarski-c-1") {
-        if (sceneRevision != session.currentRevision()) {
+        if (sceneRevision != session.currentRevision() || sectionScene != section) {
             riot::paint::prepareLevelScene(scene, doc, session.islands());
+            if (section) {
+                std::erase_if(scene, [](const auto& instance) { return instance.rearEnvelope; });
+            }
+            sectionScene = section;
+            paintedRevision.reset();
             sceneRevision = session.currentRevision();
         }
         const bool reuse = paintedRevision == sceneRevision && paintedAppearance == appearance &&

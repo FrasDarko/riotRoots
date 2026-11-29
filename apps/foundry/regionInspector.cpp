@@ -263,6 +263,10 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
     if (next.envelope) {
         section("ROOM BOUNDARIES");
         auto& design = *next.envelope;
+        ImGui::Checkbox("Organic contours", &design.organicContours);
+        traceItem("Organic contours");
+        tip("Cast independent wall faces and a swept roof where space permits. Shared boundaries, local "
+            "profile edits and walking surfaces take precedence.");
         inputNumber("Rear depth (m)", design.depthM);
         tip("Enter the optical depth of the rear metal face in metres. Zero follows the connected building.");
         ImGui::Checkbox("Excavate local rock", &design.excavate);

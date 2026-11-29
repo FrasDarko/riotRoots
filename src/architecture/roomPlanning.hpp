@@ -13,6 +13,7 @@ struct Room {
     Id floorOwner, roofOwner, parent;
     std::map<std::string, Mount> lowerSeats;
     std::map<Id, size_t> pieceCounts; ///< Distinguish repeated intervals between the same two source owners.
+    std::map<std::string, Ring> outerFaces; ///< Independent exterior cast splines, top to bottom.
     bool grounded{};
     std::string refusal;
 };
@@ -27,6 +28,12 @@ bool contains(Bounds outer, Bounds inner);
 bool stoneAt(const terrain::RockSurface& rock, WorldPoint point);
 /// @brief Fit four joined wall and deck profiles to the intent and confirmed walking surfaces.
 Room prepare(const Region& mark, const Site& site);
+/// @return Specified or span-derived horizontal slab depth in metres.
+double slabDepth(const Room& room, const std::string& side);
+/// @brief Fit free boundary splines around the usable room and retain separate outer faces for clipping.
+void fitOrganicEnvelope(Room& room, const Site& site);
+/// @brief Clip both cast profiles to one surviving height interval and blend selected platform seats.
+Ring castWallInterval(const Room& room, const std::string& side, double top, double bottom, const Site& site);
 /// @brief Reconcile complete adjacent profiles before support resolution. Locks retain priority.
 void shareProfiles(std::vector<Room>& rooms);
 /// @return Whether all profiles join around a usable interior in the +Y-down metric plane.

@@ -81,6 +81,11 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
     }
     std::ranges::sort(rooms, [](const Room& a, const Room& b) { return a.mark->id < b.mark->id; });
     shareProfiles(rooms);
+    for (auto& room : rooms) {
+        if (room.refusal.empty() && room.mark->envelope->organicContours && validRoom(room)) {
+            fitOrganicEnvelope(room, site);
+        }
+    }
     // Solve the support graph to closure before assigning ownership to shared boundaries.
     // An unsupported neighbour cannot remove the sole enclosing wall of a grounded room.
     bool changed = true;
@@ -243,6 +248,9 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
                     end->y = sampleSurface(profile, end->x).value_or(end->y);
                 }
             }
+        }
+        for (const auto& [side, contour] : r.outerFaces) {
+            record(plan, r, "room-cast-wall", Id(side.begin(), side.end()));
         }
         for (const auto& root : r.building.roots) {
             record(plan, r, "room-bearing", root.id);

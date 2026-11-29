@@ -183,7 +183,8 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
                     controls.camera.center = terrainOptions.center;
                     editor->captureCanvas(graphics, controls.camera, view, terrainOptions.widthM, trace,
                                           terrainOptions.appearance,
-                                          terrainOptions.view == foundry::TerrainView::Diagnostics);
+                                          terrainOptions.view == foundry::TerrainView::Diagnostics,
+                                          terrainOptions.view == foundry::TerrainView::Collision);
                 } else {
                     editor->draw(graphics, controls.camera, view, hudScale);
                 }

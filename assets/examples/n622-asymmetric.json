@@ -1,0 +1,47 @@
+{
+  "version": 3,
+  "units": "m",
+  "generation": {
+    "structure": "4.2",
+    "space": "3.2",
+    "assets": "slikarski-c-1",
+    "architecture": "industrija-1.3",
+    "seed": 37
+  },
+  "paths": [],
+  "environment": {
+    "areas": [
+      {
+        "id": "forge-wing",
+        "purpose": "wing",
+        "snap": false,
+        "bounds": {
+          "left": -4.8,
+          "right": 4.8,
+          "top": -2.6,
+          "bottom": 2.9
+        },
+        "roomEnvelopeV1": {
+          "organicContours": true,
+          "boundaries": {
+            "left": {
+              "opening": "closed"
+            },
+            "right": {
+              "opening": "closed"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "foundationBeds": [
+    {
+      "id": "surveyed-footing",
+      "left": -22,
+      "right": 22,
+      "top": 2.9,
+      "depth": 0.85
+    }
+  ]
+}

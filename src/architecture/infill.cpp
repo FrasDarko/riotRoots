@@ -345,6 +345,7 @@ const char* explanation(std::string_view reason) {
         {"room-roof-reuse",
          "The existing upper platform is the roof. Its authored walking line remains continuous."},
         {"room-no-bearing", "The proposed room needs clear headroom and confirmed bearings under its floor."},
+        {"room-cast-wall", "Clear space at this side permits separate inner and outer wall contours."},
         {"room-bearing", "The continuous floor transfers the room load to this confirmed receiver."},
         {"room-clearance", "This common boundary leaves a measured opening to the named room or route."},
         {"gameplay-clearance",

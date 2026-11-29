@@ -5,6 +5,8 @@
 #include <map>
 
 namespace riot::architecture {
+/// Maximum automatic lateral expansion in metres, also used by the site dependency sweep.
+inline constexpr double organicReachM = 3.;
 /// @brief Local control of a single named boundary. Zero dimensions select automatic sizing.
 /// @details Rise and bow displace the boundary inward (vertical sides) or upwards (horizontal profiles).
 /// Locked profiles store sampled wall or walking coordinates. lockOrigin preserves their original world
@@ -23,6 +25,7 @@ struct RoomDesign {
     double depthM{}; ///< Positive local override of the room's optical depth. Projection stays orthographic.
     bool excavate{}; ///< Permit a strictly local cut into confirmed rock while preserving authored walks.
     std::map<std::string, BoundaryEdit> boundaries; ///< Keys are left, right, floor, roof and rear.
+    bool organicContours{}; ///< Fit independent cast boundaries on eligible, unconstrained faces.
     bool operator==(const RoomDesign&) const = default;
 };
 /// @brief Cross-section or rear surface material role. Glazing can independently form a physical barrier.

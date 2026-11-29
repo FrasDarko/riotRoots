@@ -1,0 +1,63 @@
+{
+  "version": 3,
+  "units": "m",
+  "generation": {
+    "structure": "4.2",
+    "space": "3.2",
+    "assets": "slikarski-c-1",
+    "architecture": "industrija-1.3",
+    "seed": 37
+  },
+  "paths": [],
+  "environment": {
+    "areas": [
+      {
+        "id": "high-bay",
+        "purpose": "hall",
+        "snap": false,
+        "bounds": {
+          "left": -6.8,
+          "right": -0.4,
+          "top": -3.1,
+          "bottom": 2.9
+        },
+        "roomEnvelopeV1": {
+          "organicContours": true,
+          "boundaries": {
+            "left": {
+              "opening": "closed"
+            }
+          }
+        }
+      },
+      {
+        "id": "stores",
+        "purpose": "storage",
+        "snap": false,
+        "bounds": {
+          "left": -0.4,
+          "right": 6.5,
+          "top": -0.7,
+          "bottom": 2.9
+        },
+        "roomEnvelopeV1": {
+          "organicContours": true,
+          "boundaries": {
+            "right": {
+              "opening": "closed"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "foundationBeds": [
+    {
+      "id": "surveyed-footing",
+      "left": -22,
+      "right": 22,
+      "top": 2.9,
+      "depth": 0.85
+    }
+  ]
+}

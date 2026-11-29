@@ -499,6 +499,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                 ensure(data.is_object(), "Expected room envelope object");
                 auto& design = region.envelope.emplace();
                 design.depthM = data.value("depthM", 0.);
+                design.organicContours = data.value("organicContours", false);
                 design.excavate = data.value("excavate", false);
                 if (data.contains("boundaries")) {
                     ensure(data.at("boundaries").is_object(), "Expected named room boundaries");
@@ -788,6 +789,9 @@ std::string LevelDocument::serialize() const {
                     auto& envelope = item["roomEnvelopeV1"];
                     if (envelope.is_null()) {
                         envelope = Json::object();
+                    }
+                    if (r.envelope->organicContours || envelope.contains("organicContours")) {
+                        envelope["organicContours"] = r.envelope->organicContours;
                     }
                     envelope["depthM"] = r.envelope->depthM;
                     envelope["excavate"] = r.envelope->excavate;

@@ -460,9 +460,11 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
     };
     std::vector<Interval> intervals;
     for (const auto& r : doc.regions) {
-        // A roof only consumes bearings inside its footprint. Carry the fitting tolerance, not the
-        // primary generator's 8 m search radius that merged independent buildings in the measured yard.
-        const double margin = r.snap ? .5 : .025;
+        // A cast wall can grow beyond its spatial mark. Include its maximum reach in the site key
+        // so nearby routes, rock and other rooms invalidate it. Conventional marks use fitting tolerance.
+        const double margin = r.envelope && r.envelope->organicContours ? architecture::organicReachM
+                              : r.snap                                  ? .5
+                                                                        : .025;
         intervals.push_back({r.bounds.left - margin, r.bounds.right + margin, &r});
     }
     for (const auto& path : doc.authored.paths) {

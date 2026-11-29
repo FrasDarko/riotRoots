@@ -36,6 +36,7 @@ def run(handle):
     screen = lambda x, y: (round(px + (x-cx)*zoom), round(py + (y-cy)*zoom))
     ui.drag(handle, screen(-5, -.5), screen(5, 5))
     ui.key(handle, "v")
+    press("Organic contours")
     press("Boundary")
     press("Roof")
     press("Lock profile")
@@ -48,7 +49,7 @@ def run(handle):
     if room["purpose"] != "hall":
         raise RuntimeError("Switching from a frame-only purpose did not select a valid physical room")
     roof = room["roomEnvelopeV1"]["boundaries"]["roof"]
-    if len(roof["lockedProfile"]) < 2 or "lockOrigin" not in roof:
+    if not room["roomEnvelopeV1"].get("organicContours") or len(roof["lockedProfile"]) <= 2 or "lockOrigin" not in roof:
         raise RuntimeError("Saved room lacks the locked profile")
     return saved, room["id"]
 
@@ -66,6 +67,6 @@ with ui.dedicated_display():
 report.write_text(f"Native Vulkan Foundry window, authenticated nested X11 display.\n"
                   "Selected the historical Tower purpose, switched to room envelopes and verified Hall on save.\n"
                   f"Created {owner} using B and a rectangular drag on the yard footing.\n"
-                  "Selected Roof, locked its generated profile, undid and redid the transaction.\n"
+                  "Enabled Organic contours, locked its generated roof profile, undid and redid the transaction.\n"
                   "Saved to a new v3 file. Verified the persisted samples and original metric lock origin.\n"
                   "Reopened that file, selected the room and enabled Why?.\n")

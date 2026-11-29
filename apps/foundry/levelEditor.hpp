@@ -19,8 +19,9 @@ public:
     /// @brief Render a clean gallery frame using the same canvas, culling and published meshes as editing.
     /// @param widthM Horizontal world extent around the camera centre, in metres.
     /// @param look Capture lighting and material inspection channel, applied before drawing.
+    /// @param section Hide optical rear pieces to expose the physical cross-section.
     void captureCanvas(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, double widthM,
-                       bool trace, const riot::paint::Appearance& look, bool diagnostics);
+                       bool trace, const riot::paint::Appearance& look, bool diagnostics, bool section);
     /// @return True after the user confirms a pending window close.
     bool closing() const {
         return closeApproved;
@@ -82,6 +83,7 @@ private:
     riot::paint::Appearance appearance;
     riot::paint::RenderStats renderStats;
     std::optional<std::uint64_t> sceneRevision;
+    bool sectionScene{}; ///< The cached scene contains only the front room pieces during section capture.
     std::vector<riot::paint::Instance> scene;
     /// Visible rejection messages borrow static English strings and track the cached camera in drawable
     /// pixels.
@@ -105,7 +107,8 @@ private:
     bool confirm(std::string requested);
     void fit(riot::Camera& camera, const riot::Viewport& view, bool selectedOnly = false) const;
     void paintCanvas(Graphics& graphics, const riot::Camera& camera, float scale);
-    void drawCanvas(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view, float scale);
+    void drawCanvas(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view, float scale,
+                    bool section = false);
     void workspace(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, float scale);
     void canvasInput(riot::Camera& camera, riot::PixelPoint cursor, float scale, bool hovered);
     void inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* painter);
