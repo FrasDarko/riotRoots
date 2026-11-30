@@ -1,0 +1,12 @@
+edit=terrain-morphology generated=3 reused=0 document_ms=0.0153 dependency_ms=0.0012 generation_ms=1.4114 union_ms=0.0000 visualization_ms=7.1460 total_ms=5.5025 paint_ready=0
+full_edit=terrain-morphology total_ms=26.2635
+edit=terrain-morphology generated=0 reused=0 document_ms=0.0126 dependency_ms=0.0000 generation_ms=0.0000 union_ms=0.0000 visualization_ms=2.3708 total_ms=1.3886 paint_ready=1
+edit=terrain-morphology generated=0 reused=0 document_ms=0.0139 dependency_ms=0.0000 generation_ms=0.0000 union_ms=0.0000 visualization_ms=2.2228 total_ms=1.2521 paint_ready=1
+edit=terrain-morphology generated=1 reused=2 document_ms=0.0172 dependency_ms=0.0015 generation_ms=0.7491 union_ms=0.0000 visualization_ms=8.2189 total_ms=7.0130 paint_ready=0
+full_edit=terrain-morphology total_ms=98.2373
+edit=terrain-morphology generated=1 reused=2 document_ms=0.0289 dependency_ms=0.0011 generation_ms=1.0226 union_ms=0.0000 visualization_ms=10.3512 total_ms=9.1412 paint_ready=0
+full_edit=terrain-morphology total_ms=103.4841
+edit=terrain-morphology generated=1 reused=2 document_ms=0.0156 dependency_ms=0.0011 generation_ms=1.0362 union_ms=0.0000 visualization_ms=8.0276 total_ms=7.6187 paint_ready=0
+full_edit=terrain-morphology total_ms=115.7181
+edit=terrain-morphology generated=1 reused=2 document_ms=0.0155 dependency_ms=0.0011 generation_ms=0.8325 union_ms=0.0000 visualization_ms=5.6314 total_ms=5.3706 paint_ready=0
+full_edit=terrain-morphology total_ms=99.4340
