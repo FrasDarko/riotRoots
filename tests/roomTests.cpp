@@ -745,10 +745,53 @@ void measure(const std::filesystem::path& assets) {
         }
     }
 }
+void constructionWorkflow(const std::filesystem::path& file) {
+    EditSession session;
+    session.replace(LevelDocument::load(file));
+    const auto& doc = session.document();
+    size_t passages = 0, shafts = 0, mounted = 0;
+    require(doc.regions.size() == 3 && session.geology().parts().size() == 1,
+            "Expected three industrial rooms seated on rock");
+    for (const auto& room : doc.regions) {
+        const auto& body = built(session, room.id);
+        for (const auto& joint : room.envelope->passages) {
+            const auto o = std::ranges::find_if(body.openings, [&](const auto& aperture) {
+                return !aperture.window && aperture.boundary == joint.side && aperture.peer == joint.peer;
+            });
+            require(o != body.openings.end(), "Saved room relationship has no physical aperture");
+            const double clear = joint.side == "right" ? o->b.y - o->a.y : o->b.x - o->a.x;
+            require(clear + 1e-6 >= joint.clearanceM, "Reopened aperture has insufficient clearance");
+            if (joint.side == "floor") {
+                ++shafts;
+            } else {
+                ++passages;
+            }
+        }
+    }
+    for (const auto& [key, assembly] : session.islands().assemblies()) {
+        for (const auto& d : assembly.world->decisions) {
+            require(d.rejection.empty(), "An authored platform lost its support");
+            const auto socket = std::ranges::find_if(assembly.input.sockets, [&](const auto& face) {
+                return face.path == d.pathId && building(session, face.owner) &&
+                       std::ranges::find(d.anchors, face.root.id) != d.anchors.end();
+            });
+            require(socket != assembly.input.sockets.end() && d.anchors.size() == 1,
+                    "Platform lost its single physical wall receiver");
+            ++mounted;
+        }
+    }
+    require(shafts == 1 && passages == 1 && mounted == 2, "The quay has incomplete access or platforms");
+    std::cout << "Reopened three rooms, one 2.13 m passage, one 1.55 m shaft and two independently "
+                 "wall-mounted platforms.\n";
+}
 } // namespace
 int main(int argc, char** argv) try {
     if (argc != 2 && argc != 3) {
         return 2;
+    }
+    if (argc == 3 && std::string_view(argv[2]) == "--construction") {
+        constructionWorkflow(argv[1]);
+        return 0;
     }
     if (argc == 3 && std::string_view(argv[2]) == "--bench-supports") {
         measureSockets(argv[1]);

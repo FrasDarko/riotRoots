@@ -1,7 +1,6 @@
 # Native project status
 
-Room placement is ready for interaction review. Open [the two-room industrial scene](docs/room-placement/connected.json), choose **Select** and drag either room or its outer edge. The shared passage is visible during placement and remains inspectable from either room. The next review is snap capture at normal authoring zoom. [Before, preview, after and Linux reproduction](docs/ROOM-PLACEMENT.md)
-
+N6.3 industrial construction is on `feature/n6.3-industrial-construction`. Open the quay, move the workshop off the hall, then undo and inspect the shared passage. The upper shaft and physical wall receivers can be inspected in **Why?**. Linux Debug and Release each passed 28/28 tests. The p95 committed room resize was 0.60 ms. The next review is whether the preview, reconnection diagnostics and local wall controls are clear during ordinary room editing. [Editable quay](docs/n6-3/quay.foundry.json) · [Native gallery](docs/n6-3/comparison.webp) · [Verification, timings and reproduction](docs/N6.3-VERIFICATION.md)
 
 G9.1 is ready for visual evaluation on `feature/g9-automatic-geological-composition`. Foundry uses the soft terrain relief from `test/stylized-terrain-relief`. The Terrain inspector fits eight geometric preferences for the document, the Surface brush or a selected formation. [32 native comparisons](docs/g9-1/comparison.jpg) · [Editable variations](docs/g9-1/editable-variations.zip) · [G9.1 results and timings](docs/G9.1-VERIFICATION.md)
 
