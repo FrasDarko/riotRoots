@@ -1,4 +1,5 @@
 #include "../apps/foundry/editSession.hpp"
+#include "../src/terrain/compositionShape.hpp"
 #include "riot/camera.hpp"
 #include "riot/localSeed.hpp"
 #include "riot/rockSegmentation.hpp"
@@ -30,6 +31,147 @@ template <class Operation> void rejected(Operation operation) {
 auto result(const EditSession& s, const riot::organic::Id& id) {
     return s.islands().assemblies().at(id).world;
 }
+void morphologyEdits(const std::filesystem::path& folder, bool measure) {
+    using Scope = EditSession::MorphologyScope;
+    using Clock = std::chrono::steady_clock;
+    const std::array sources{"06-landscape", "03-branches", "06-landscape", "02-platforms",
+                             "06-landscape", "03-branches", "03-branches",  "06-landscape"};
+    EditSession session;
+    for (size_t i = 0; i < sources.size(); ++i) {
+        const auto base = LevelDocument::load(folder / (std::string(sources[i]) + ".json"));
+        session.replace(base);
+        riot::terrain::RockComposition::Surfaces low;
+        for (const double value : {0., .5, 1.}) {
+            riot::TerrainMorphology prefs;
+            prefs.*riot::morphologyAxes[i].value = value;
+            if (i == 2) {
+                prefs.guideAdherence = .25;
+            }
+            auto proposal = session.previewMorphology(Scope::Document, {}, prefs);
+            const auto& plan = proposal.geometry().geology();
+            require(plan.rejections().empty(), "Parameter sweep lost a walk");
+            for (const auto& guide : base.authored.paths) {
+                const auto& physical = *plan.walkProfile(guide.id);
+                require(physical.front() == guide.points.front() && physical.back() == guide.points.back(),
+                        "Crest endpoint drifted");
+                if (prefs.guideAdherence == 1.) {
+                    require(physical == guide.points, "Maximum adherence moved a guide");
+                }
+            }
+            if (i == 4 && value == 1.) {
+                const auto ridge =
+                    std::ranges::find(plan.parts(), u"rock/surface-2", &riot::terrain::RockPart::id);
+                require(ridge != plan.parts().end() && !ridge->mouths.empty(),
+                        "High erosion lost a viable arch to oversized spring setbacks");
+            }
+            if (value == 0.) {
+                low = plan.surfaces();
+            }
+            if (value == 1.) {
+                require(std::ranges::any_of(plan.surfaces(),
+                                            [&](const auto& entry) {
+                                                return !low.contains(entry.first) ||
+                                                       low.at(entry.first)->triangles !=
+                                                           entry.second->triangles;
+                                            }),
+                        "Slider failed to affect the physical mesh");
+            }
+            session.commitMorphology(std::move(proposal));
+            require(session.document().authored.paths == base.authored.paths &&
+                        LevelDocument::parse(session.document().serialize()).morphology == prefs,
+                    "Lost authored morphology");
+            require(session.undo() && session.redo(), "Missing slider history");
+        }
+    }
+    const auto remote = session.addSurface({{100., 4.}, {113., 3.}}, riot::SurfaceGenerator::Geological);
+    auto remoteMesh = session.geology().surfaces().at(u"rock/" + remote);
+    const auto id = session.document().authored.paths.back().id;
+    session.lockFormation(id, true);
+    auto prefs = riot::TerrainMorphology{};
+    prefs.massiveness = .15;
+    auto stale = session.previewMorphology(Scope::Brush, {}, prefs);
+    auto local = session.previewMorphology(Scope::Formation, u"surface-5", prefs);
+    require(local.geometry().geology().surfaces().at(u"rock/" + remote)->triangles == remoteMesh->triangles &&
+                local.measurements().generated == 1,
+            "Local preview rebuilt unrelated terrain");
+    session.commitMorphology(std::move(local));
+    rejected([&] { session.commitMorphology(std::move(stale)); });
+    rejected([&] { session.reshape(id, {{100., 1.}, {113., 1.}}); });
+    rejected([&] { session.previewMorphology(Scope::Formation, id, prefs); });
+    const auto saved = session.document().serialize();
+    session.replace(LevelDocument::parse(saved));
+    require(session.document().settings.at(id).formationLocked, "Lost lock on reload");
+    session.commitMorphology(session.previewMorphology(Scope::Brush, {}, prefs));
+    auto added = session.addSurface({{150., 3.}, {164., 4.}}, riot::SurfaceGenerator::Geological);
+    require(session.document().settings.at(added).morphology == prefs, "Brush inheritance failed");
+    session.lockFormation(id, false);
+    session.commitMorphology(session.previewMorphology(Scope::Formation, id, std::nullopt));
+    require(!session.document().settings.at(id).morphology, "Auto failed to restore inheritance");
+    prefs.perforation = 2.;
+    rejected([&] { session.previewMorphology(Scope::Document, {}, prefs); });
+    // Surface brush settings round-trip independently of document and formation.
+    require(LevelDocument::parse(session.document().serialize()).brushMorphology ==
+                session.document().brushMorphology,
+            "Brush preference lost on reopen");
+    EditSession mixed;
+    const auto bank = mixed.addSurface({{-30., 4.}, {30., 4.}}, riot::SurfaceGenerator::Geological);
+    mixed.addSurface({{-6., -1.}, {6., -1.}}, riot::SurfaceGenerator::Industrial);
+    require(!mixed.islands().assemblies().begin()->second.world->built.empty(),
+            "Expected a rock-supported industrial deck");
+    const auto before = mixed.geology().surfaces().at(u"rock/" + bank);
+    const auto revision = mixed.currentRevision();
+    riot::TerrainMorphology bowed;
+    bowed.guideAdherence = 0.;
+    rejected([&] { mixed.previewMorphology(Scope::Formation, bank, bowed); });
+    require(mixed.geology().surfaces().at(u"rock/" + bank) == before && mixed.currentRevision() == revision,
+            "Rejected bearing edit disturbed the published scene");
+    // Exercise a designated passage and an unmarked ravine at both ends of every slider.
+    for (const bool reserved : {false, true}) {
+        const riot::organic::Reservation air{u"clearance", reserved
+                                                               ? riot::organic::Bounds{-3.8, -1.8, .1, 2.6}
+                                                               : riot::organic::Bounds{-2.5, 1.5, -2., 11.8}};
+        auto scene = LevelDocument::load(folder / (reserved ? "04-bridge.json" : "05-ravine.json"));
+        if (reserved) {
+            scene.authored.reservations.push_back(air);
+        }
+        session.replace(scene);
+        for (const auto axis : riot::morphologyAxes) {
+            for (const double value : {0., 1.}) {
+                riot::TerrainMorphology extreme;
+                extreme.*axis.value = value;
+                const auto preview = session.previewMorphology(Scope::Document, {}, extreme);
+                const auto& plan = preview.geometry().geology();
+                require(plan.rejections().empty() &&
+                            std::ranges::none_of(plan.surfaces(),
+                                                 [&](const auto& entry) {
+                                                     return riot::terrain::detail::blocksSpace(*entry.second,
+                                                                                               air);
+                                                 }),
+                        "Extreme setting filled a gameplay opening");
+            }
+        }
+    }
+    if (measure) {
+        session.replace(LevelDocument::load(folder / "06-landscape.json"));
+        std::puts("trial,scope,preview_ms,commit_ms,rebuilt");
+        for (const auto scope : {Scope::Formation, Scope::Document}) {
+            for (int i = 0; i < 101; ++i) {
+                riot::TerrainMorphology timing;
+                timing.massiveness = i % 2 ? .23 : .78;
+                const auto start = Clock::now();
+                auto trial = session.previewMorphology(scope, u"surface-5", timing);
+                const auto count = trial.measurements().generated;
+                const auto prepared = Clock::now();
+                session.commitMorphology(std::move(trial));
+                const auto done = Clock::now();
+                std::printf("%d,%s,%.5f,%.5f,%zu\n", i, scope == Scope::Formation ? "formation" : "document",
+                            std::chrono::duration<double, std::milli>(prepared - start).count(),
+                            std::chrono::duration<double, std::milli>(done - prepared).count(), count);
+            }
+        }
+    }
+}
+
 void geologicalEdits() {
     LevelDocument doc;
     doc.authored.paths = {
@@ -805,6 +947,10 @@ void spatialReference(const std::filesystem::path& fixtures) {
 } // namespace
 int main(int argc, char** argv) {
     try {
+        if (argc >= 3 && std::string_view(argv[1]) == "--morphology") {
+            morphologyEdits(argv[2], argc == 4);
+            return 0;
+        }
         if (argc >= 3 && std::string_view(argv[1]) == "--plate-bench") {
             std::puts("layout,owner,trial,recipe_us,generation_us,relief_texels,capacity_bytes,triangles");
             for (int i = 2; i < argc; ++i) {

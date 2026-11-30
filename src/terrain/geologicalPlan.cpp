@@ -52,7 +52,12 @@ void consider(Walk& walk, const Path& other, bool contextual) {
         return;
     }
     // Prefer the closest lower ledge with useful overlap, even when the cap overhangs its end.
-    const double cost = rise + .45 * std::abs(span.middle() - footprint(cap).middle());
+    const double freedom = contextual ? walk.morphology.connectionFreedom : .5;
+    if (contextual && span.width() < (.5 - freedom) * .48 * footprint(cap).width()) {
+        return;
+    }
+    const double cost =
+        rise + (.45 + .8 * (.5 - freedom)) * std::abs(span.middle() - footprint(cap).middle());
     if (cost < walk.cost || (cost == walk.cost && (contextual ? profileBefore(other, *walk.receiver)
                                                               : other.id < walk.receiver->id))) {
         walk.receiver = &other;
@@ -208,8 +213,28 @@ CompositionInput propose(const LevelDocument& doc, const std::set<Id>& separate 
         space.id = routeKey(space.id);
     }
     for (auto& walk : input.walks) {
-        if (auto it = doc.settings.find(walk.id); it != doc.settings.end() && it->second.roundingM > 0) {
-            walk.points = roundedSurface(walk.points, it->second.roundingM);
+        const auto it = doc.settings.find(walk.id);
+        const SurfaceSettings defaults{};
+        const auto& settings = it == doc.settings.end() ? defaults : it->second;
+        const auto& choice = settings.effectiveMorphology(doc.morphology);
+        if (choice && doc.versions.contextualGeology) {
+            // Pin both lips. Within this corridor the effective physical crest can
+            // arch gently on a straight span or follow a tangent through an authored bend.
+            const double slack = 1. - choice->guideAdherence;
+            const double width = footprint(walk).width();
+            if (slack > 0. && walk.points.size() == 2 && width > 1.) {
+                const auto a = walk.points.front(), b = walk.points.back();
+                walk.points.insert(
+                    walk.points.begin() + 1,
+                    {std::midpoint(a.x, b.x), std::midpoint(a.y, b.y) - slack * std::min(.85, .11 * width)});
+            }
+            const double trim =
+                slack * std::max(settings.roundingM, choice->roundness * std::min(6., .32 * width));
+            if (trim > 0.) {
+                walk.points = roundedSurface(walk.points, trim);
+            }
+        } else if (settings.roundingM > 0.) {
+            walk.points = roundedSurface(walk.points, settings.roundingM);
         }
         walk.id = routeKey(walk.id);
     }
@@ -224,7 +249,9 @@ CompositionInput propose(const LevelDocument& doc, const std::set<Id>& separate 
         const auto& settings = it == doc.settings.end() ? defaults : it->second;
         walks.push_back({&cap, &input.bedrock, std::numeric_limits<double>::infinity(),
                          settings.separateStem || separate.contains(cap.id),
-                         settings.variant ? settings.variant : settings.seed});
+                         settings.lockedSeed ? settings.lockedSeed
+                                             : (settings.variant ? settings.variant : settings.seed),
+                         settings.effectiveMorphology(doc.morphology).value_or(TerrainMorphology{})});
     }
     std::ranges::sort(walks, [&](const Walk& a, const Walk& b) {
         if (!doc.versions.contextualGeology) {

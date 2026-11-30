@@ -10,6 +10,41 @@ namespace foundry {
 /// document and history intact. Only the editor thread accesses this object.
 class EditSession {
 public:
+    enum class MorphologyScope { Document, Brush, Formation };
+    /// @brief Fully validated candidate. Mesh pointers borrow immutable cache entries; revision guards
+    /// publication.
+    class MorphologyPreview {
+    public:
+        /// @return Candidate geometry for display until the originating session changes revision.
+        const auto& geometry() const {
+            return islands;
+        }
+        const auto& measurements() const {
+            return stats;
+        }
+        bool validFor(const EditSession& session) const {
+            return origin == &session && revision == session.currentRevision();
+        }
+
+    private:
+        friend class EditSession;
+        explicit MorphologyPreview(const EditSession& session)
+            : origin(&session), revision(session.currentRevision()), document(session.document()),
+              islands(session.islands()) {}
+        const EditSession* origin;
+        std::uint64_t revision;
+        riot::LevelDocument document;
+        riot::ConstructionIslands islands;
+        riot::UpdateStats stats;
+    };
+    /// @brief Fit a preference change against the current cache without changing history or the displayed
+    /// result.
+    MorphologyPreview previewMorphology(MorphologyScope scope, const riot::organic::Id& walk,
+                                        std::optional<riot::TerrainMorphology> choice) const;
+    /// @brief Commit one current preview in one undo step. Reject superseded revisions.
+    void commitMorphology(MorphologyPreview preview);
+    /// @brief Pin or release every walk carried by the selected connected formation.
+    void lockFormation(const riot::organic::Id& walk, bool lock);
     /// @brief Open a validated document, clear history and establish a clean save point.
     void replace(riot::LevelDocument document);
     /// @brief Load a sample as a single undoable authored edit. The caller retains its current file
@@ -129,7 +164,8 @@ private:
     std::shared_ptr<const std::filesystem::path> historyDirectory;
     static void reserveSnapshot(std::vector<Snapshot>& history);
     void edit(const std::function<void(riot::LevelDocument&)>& operation,
-              const riot::organic::Id& geometryOwner = {}, bool visualOnly = false);
+              const riot::organic::Id& geometryOwner = {}, bool visualOnly = false,
+              MorphologyPreview* prepared = nullptr, bool checkMorphology = false);
     static RestoreGeometry captureGeometry(const riot::LevelDocument& doc, const riot::organic::Id& owner);
     bool restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to);
     riot::LevelDocument current;

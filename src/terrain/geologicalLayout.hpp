@@ -35,6 +35,7 @@ struct Walk {
     double cost;
     bool separate;
     std::optional<std::uint32_t> seed;
+    TerrainMorphology morphology;
 };
 
 /// @return Original document ID of a planner-namespaced walk.

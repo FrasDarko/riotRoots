@@ -3,6 +3,7 @@
 #pragma once
 
 #include "riot/architectureSkins.hpp"
+#include "riot/terrainMorphology.hpp"
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -32,7 +33,16 @@ struct SurveyMark {
 enum class SurfaceGenerator { Industrial, Geological };
 /// @brief Per-surface settings that influence the structural adapter before generation.
 struct SurfaceSettings {
-    bool rear{}; ///< Rear structural plane is grouped independently of the front plane.
+    std::optional<TerrainMorphology> morphology{}; ///< Local choice, otherwise inherit the document.
+    std::optional<TerrainMorphology>
+        lockedDefaults{}; ///< Inherited settings at lock time; null preserves legacy rounding.
+    std::optional<std::uint32_t> lockedSeed{}; ///< Pinned spatial seed of the first walk in a shared mass.
+    const std::optional<TerrainMorphology>&
+    effectiveMorphology(const std::optional<TerrainMorphology>& defaults) const {
+        return morphology ? morphology : (formationLocked ? lockedDefaults : defaults);
+    }
+    bool formationLocked{}; ///< Preserve the published physical formation across editor transactions.
+    bool rear{};            ///< Rear structural plane is grouped independently of the front plane.
     double roundingM{};
     bool separateStem{}; ///< Keep this walk out of a shared geological fork. Auto is the default.
     std::optional<std::uint32_t> seed;
@@ -54,6 +64,8 @@ struct GeneratorVersions {
 /// No selection, camera, derived contours or command history are needed to reconstruct a level.
 struct LevelDocument {
     GeneratorVersions versions;
+    std::optional<TerrainMorphology> morphology{},
+        brushMorphology{};     ///< Document and next-stroke preferences.
     ArchitectureSkins skins{}; ///< Serializable appearance only; excluded from all generator inputs.
     organic::Input authored{37, {}, {}, {}};
     bool geological{}; ///< Legacy default for paths without a generator. Older v3 levels default to

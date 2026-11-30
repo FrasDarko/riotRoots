@@ -216,8 +216,10 @@ RockSurface compositionShape(const RockPart& part, const std::vector<organic::Pa
             // Endpoint tangents keep the route lip and buried toe fixed. The free middle
             // retreats into the bank, leaving the full gameplay gap open at its narrowest.
             if (part.weathered && std::abs(inset) > .02 && drop > .1) {
-                WorldPoint wall{tip.x + 1.65 * inset, tip.y + .61 * drop};
-                appendCurve(side, {tip.x, tip.y + .24 * drop}, {wall.x, wall.y - .22 * drop}, wall);
+                WorldPoint wall{tip.x + 1.65 * inset,
+                                tip.y + (.61 + .24 * (part.morphology.elegance - .7)) * drop};
+                appendCurve(side, {tip.x, tip.y + (.24 + .22 * (part.morphology.roundness - .65)) * drop},
+                            {wall.x, wall.y - .22 * drop}, wall);
                 const double handleX = foot.x + .24 * inset;
                 // The buried toe follows the actual sloped bearing, including on bridge piers.
                 const double handleY = part.spatialVariation ? profileHeight(ground, handleX) : foot.y;
@@ -251,7 +253,8 @@ RockSurface compositionShape(const RockPart& part, const std::vector<organic::Pa
                               part.waistDepth,
                               seed};
         auto rock = stemContour(input, StemMethod::Independent, times, part.weathered,
-                                part.spatialVariation ? part.seed : std::nullopt);
+                                part.spatialVariation ? part.seed : std::nullopt, part.morphology.roundness,
+                                part.morphology.elegance);
         if (!rock.diagnostic.empty()) {
             throw std::invalid_argument(rock.diagnostic);
         }

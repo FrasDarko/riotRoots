@@ -655,10 +655,13 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         }
     }
     const auto& doc = session.document();
+    const auto& islands = morphologyPreview && morphologyPreview->validFor(session)
+                              ? morphologyPreview->geometry()
+                              : session.islands();
     auto* painter = graphics.materialRenderer();
     if (painter && doc.versions.assets == "slikarski-c-1") {
         if (sceneRevision != session.currentRevision() || sectionScene != section) {
-            riot::paint::prepareLevelScene(scene, doc, session.islands());
+            riot::paint::prepareLevelScene(scene, doc, islands);
             if (section) {
                 std::erase_if(scene, [](const auto& instance) { return instance.rearEnvelope; });
             }
@@ -698,7 +701,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         painter = nullptr;
     }
     if (!painter) {
-        const auto& geology = session.geology();
+        const auto& geology = islands.geology();
         rockVertices.clear();
         for (const auto& [id, surface] : geology.surfaces()) {
             const auto b = surface->bounds;
@@ -716,7 +719,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         if (doc.generatorFor(walk.id) != riot::SurfaceGenerator::Geological) {
             continue;
         }
-        const auto& geology = session.geology();
+        const auto& geology = islands.geology();
         const bool rejected = geology.rejections().contains(walk.id);
         if (overlays || rejected) {
             color(renderer, rejected ? SDL_Color{255, 147, 121, 255} : SDL_Color{248, 195, 108, 255});
@@ -725,7 +728,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             }
         }
     }
-    for (const auto& [id, assembly] : session.islands().assemblies()) {
+    for (const auto& [id, assembly] : islands.assemblies()) {
         const auto& world = *assembly.world;
         color(renderer, {110, 140, 142, 255});
         if (!painter) {
@@ -766,7 +769,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             if (!inspectingRoom) {
                 return true;
             }
-            for (const auto& [id, rock] : session.geology().surfaces()) {
+            for (const auto& [id, rock] : islands.geology().surfaces()) {
                 const auto bounds = rock->bounds;
                 if (x < bounds.left || x > bounds.right || foot < bounds.top || foot - 1.75 > bounds.bottom) {
                     continue;
@@ -780,7 +783,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                     }
                 }
             }
-            for (const auto& [key, site] : session.islands().architectureSites()) {
+            for (const auto& [key, site] : islands.architectureSites()) {
                 for (const auto& house : site.plan->buildings) {
                     for (const auto& piece : house.shell) {
                         if (!piece.properties.physical) {
@@ -812,19 +815,19 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                 }
             }
         };
-        for (const auto& part : session.geology().parts()) {
+        for (const auto& part : islands.geology().parts()) {
             for (const auto& id : part.walks) {
-                candidate(*session.geology().walkProfile(id));
+                candidate(*islands.geology().walkProfile(id));
             }
         }
-        for (const auto& [id, island] : session.islands().assemblies()) {
+        for (const auto& [id, island] : islands.assemblies()) {
             for (size_t i = 0; i < island.world->gameplay.size(); ++i) {
                 if (island.world->decisions[i].rejection.empty()) {
                     candidate(island.world->gameplay[i].points);
                 }
             }
         }
-        for (const auto& [key, site] : session.islands().architectureSites()) {
+        for (const auto& [key, site] : islands.architectureSites()) {
             for (const auto& building : site.plan->buildings) {
                 for (const auto& piece : building.shell) {
                     if (piece.properties.traversable) {
@@ -879,7 +882,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             }
         }
         if (why) {
-            for (const auto& [key, site] : session.islands().architectureSites()) {
+            for (const auto& [key, site] : islands.architectureSites()) {
                 for (const auto& h : site.plan->buildings) {
                     if (selected.empty() || h.owner == selected) {
                         for (const auto& piece : h.shell) {

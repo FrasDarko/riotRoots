@@ -20,8 +20,8 @@ constexpr const char* viewHints[] = {"Paint with the registered textures and dir
                                      "Inspect tonal contrast in the lit painterly image without hue."};
 constexpr const char* lightNames[] = {"Upper left", "Upper right", "Grazing left"};
 constexpr const char* lightHints[] = {
-    "Light the Lit view from above and to the left. L cycles lights.",
-    "Light the Lit view from above and to the right. L cycles lights.",
+    "Illuminate from above left to reveal right-facing fracture shadows. L cycles lights.",
+    "Illuminate from above right to inspect the opposite rock faces. L cycles lights.",
     "Light relief and profile steps at a shallow angle in the Lit view. L cycles lights."};
 } // namespace
 void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* painter) {
@@ -35,7 +35,7 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
     std::function<void()> apply;
     const auto& doc = session.document();
     const auto idMatches = [&](const auto& item) { return item.id == selected; };
-    if (ImGui::BeginTabBar("Inspector tabs")) {
+    if (ImGui::BeginTabBar("Inspector tabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
         bool selectedTab =
             ImGui::BeginTabItem("Selection", nullptr, focusSelection ? ImGuiTabItemFlags_SetSelected : 0);
         tip("Inspect authored dimensions, structural decisions and unresolved elements.");
@@ -189,8 +189,10 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                             dirtyCanvas = true;
                         }
                         traceItem("Rounding (m)");
-                        tip("Drag to preview corner trim in 0.025 m steps. Release to rebuild once. "
-                            "Ctrl+click to type. Straight spans keep their shape.");
+                        tip("Preview corner trim in 0.025 m steps. Release to rebuild. Explicit terrain "
+                            "morphology scales "
+                            "the trim by guide slack. Maximum guide adherence retains every authored "
+                            "vertex.");
                         if (ImGui::IsItemDeactivatedAfterEdit() && roundingPreview) {
                             settings.roundingM = *roundingPreview;
                             roundingPreview.reset();
@@ -740,6 +742,20 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
             }
             tip("Show authored lines, mounts and protected spaces. Rejections remain visible. G");
             ImGui::EndTabItem();
+        }
+        const bool terrainTab = ImGui::BeginTabItem("Terrain");
+        traceItem("Terrain");
+        tip("Inspect terrain morphology for the document, Surface brush or selected geological formation.");
+        if (terrainTab) {
+            section("TERRAIN MORPHOLOGY");
+            try {
+                inspectMorphology();
+            } catch (const std::exception& error) {
+                message = error.what();
+            }
+            ImGui::EndTabItem();
+        } else {
+            clearMorphologyPreview();
         }
         const bool surveyTab = ImGui::BeginTabItem("Survey");
         traceItem("Survey");

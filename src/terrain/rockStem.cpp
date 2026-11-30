@@ -60,7 +60,8 @@ StemGeometry failure(const char* reason) {
 
 } // namespace
 StemGeometry detail::stemContour(const StemInput& input, StemMethod method, StemTimings& times,
-                                 bool weathered, std::optional<std::uint32_t> spatialSeed) {
+                                 bool weathered, std::optional<std::uint32_t> spatialSeed, double roundness,
+                                 double elegance) {
     auto start = Clock::now();
     if (!detail::validProfile(input.platform.points, weathered) ||
         !detail::validProfile(input.ground.points, weathered) || input.platform.id.empty() ||
@@ -135,14 +136,15 @@ StemGeometry detail::stemContour(const StemInput& input, StemMethod method, Stem
         if (const auto inside = walkContact(ground, std::nextafter(foot.x, input.rootX))) {
             slope[i] = -inside->normal.x / inside->normal.y;
         }
-        const double lipDepth = rise * (.048 + .11 * stock) * (1. + sign * .25 * grain);
+        const double lipDepth =
+            rise * (.048 + .11 * stock) * (1. + .9 * (roundness - .65)) * (1. + sign * .25 * grain);
         WorldPoint lip{tip.x + sign * width * .025, tip.y + lipDepth};
         const double span = waist.x - lip.x, drop = waist.y - lip.y;
         if (drop <= 0 || foot.y <= waist.y) {
             return failure("Shoulder or waist cannot fit above the selected root.");
         }
         WorldPoint shoulder{lip.x + span * (.70 + sign * .10 * skew), lip.y + .14 * drop};
-        const double reach = .37 * drop;
+        const double reach = (.37 + .32 * (elegance - .7)) * drop;
         curves[i][0] = {tip,
                         {tip.x, tip.y + .68 * lipDepth},
                         {lip.x - (shoulder.x - lip.x) * .064, lip.y - (shoulder.y - lip.y) * .064},

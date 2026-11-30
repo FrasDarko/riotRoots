@@ -71,6 +71,15 @@ private:
     bool drawRoomEnvelope = true;          ///< Default to the physical room grammar when drawing a region.
     std::string newPurpose = "hall";       ///< Purpose chosen before drawing the region rectangle.
     std::optional<double> roundingPreview; ///< Transient trim in metres until the slider is released.
+    void inspectMorphology();
+    void clearMorphologyPreview();
+    EditSession::MorphologyScope morphologyScope = EditSession::MorphologyScope::Document;
+    std::optional<EditSession::MorphologyPreview> morphologyPreview;
+    std::optional<riot::TerrainMorphology> morphologyDraft;
+    riot::TerrainMorphology previewedMorphology;
+    bool morphologyPreviewPending{};
+    Uint64 nextMorphologyPreview{}, morphologyRevision{};
+    riot::organic::Id morphologyOwner;
     void surveyPanel(riot::Camera& camera);
     void refreshSurvey();
     riot::SpatialSurvey survey;

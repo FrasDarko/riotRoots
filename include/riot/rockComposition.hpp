@@ -2,6 +2,7 @@
 /// @file
 /// @brief Reference-driven geological studies. All geometry is visual and uses metres, +Y down.
 #include "riot/rockStem.hpp"
+#include "riot/terrainMorphology.hpp"
 
 namespace riot::terrain {
 /// @brief An open underside between two receiver stations. Bias shifts the highest point horizontally.
@@ -30,8 +31,9 @@ struct RockPart {
     std::vector<ArchMouth> mouths; ///< Ordered openings cut upward from the seat, leaving load-bearing webs.
     std::vector<ErosionCell> cells;
     std::optional<std::uint32_t> seed; ///< Explicit local variant, otherwise inherit the world seed.
-    bool onWorldBedrock{};   ///< Automatic plan evidence, distinguishes the world stratum from a named walk.
-    bool weathered{};        ///< Apply centimetre-scale relief only to exposed spline flanks and arch roofs.
+    bool onWorldBedrock{}; ///< Automatic plan evidence, distinguishes the world stratum from a named walk.
+    bool weathered{};      ///< Apply centimetre-scale relief only to exposed spline flanks and arch roofs.
+    TerrainMorphology morphology{}; ///< Effective construction preferences of this connected mass.
     bool spatialVariation{}; ///< The contour seed is spatially anchored and independent of editor-assigned
                              ///< IDs.
     bool operator==(const RockPart&) const = default;

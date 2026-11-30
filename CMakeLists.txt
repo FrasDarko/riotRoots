@@ -101,7 +101,7 @@ configure_file("${RIOT_IMGUI_DIR}/misc/fonts/Roboto-Medium.ttf" "${asset_dir}/Ro
 add_executable(foundry apps/foundry.cpp apps/foundry/graphics.cpp apps/foundry/scene.cpp
     apps/foundry/lab.cpp apps/foundry/labCases.cpp apps/foundry/organicView.cpp
     apps/foundry/editSession.cpp apps/foundry/levelEditor.cpp apps/foundry/editorUi.cpp apps/foundry/workspace.cpp
-    apps/foundry/inspector.cpp apps/foundry/surveyPanel.cpp apps/foundry/regionInspector.cpp apps/foundry/terrainCanvas.cpp apps/foundry/terrainLab.cpp apps/foundry/stemLab.cpp apps/foundry/compositionLab.cpp)
+    apps/foundry/inspector.cpp apps/foundry/morphologyInspector.cpp apps/foundry/surveyPanel.cpp apps/foundry/regionInspector.cpp apps/foundry/terrainCanvas.cpp apps/foundry/terrainLab.cpp apps/foundry/stemLab.cpp apps/foundry/compositionLab.cpp)
 target_link_libraries(foundry PRIVATE riot_render foundry_imgui)
 add_dependencies(foundry foundry_assets)
 riot_warnings(foundry)
@@ -212,6 +212,7 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/g8/layouts/04-quarry-deck.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/g8/layouts/05-quarry-crossing.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/g6-g7/layouts/02-broad-bridge.json")
+    add_test(NAME foundry.terrain-morphology COMMAND level_tests --morphology "${CMAKE_CURRENT_SOURCE_DIR}/docs/g9/levels")
     add_test(NAME terrain.stroke-composition COMMAND composition_tests --strokes "${CMAKE_CURRENT_SOURCE_DIR}/docs/g9/levels")
     add_test(NAME terrain.automatic-geology COMMAND composition_tests --automatic "${CMAKE_CURRENT_SOURCE_DIR}/docs/g6-g7/layouts")
     add_test(NAME terrain.geological-composition COMMAND composition_tests "${CMAKE_CURRENT_SOURCE_DIR}/docs/g3-g5/studies")

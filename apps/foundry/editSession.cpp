@@ -19,6 +19,68 @@ auto findSurface(riot::LevelDocument& doc, const riot::organic::Id& id) {
     }
     return it;
 }
+const riot::terrain::RockPart* formation(const riot::ConstructionIslands& cache,
+                                         const riot::organic::Id& walk) {
+    const auto& parts = cache.geology().parts();
+    const auto it = std::ranges::find_if(
+        parts, [&](const auto& part) { return std::ranges::find(part.walks, walk) != part.walks.end(); });
+    return it == parts.end() ? nullptr : &*it;
+}
+void preserveLocks(const riot::LevelDocument& doc, const riot::ConstructionIslands& before,
+                   const riot::ConstructionIslands& after) {
+    for (const auto& [id, settings] : doc.settings) {
+        if (!settings.formationLocked) {
+            continue;
+        }
+        const auto* old = formation(before, id);
+        const auto* next = formation(after, id);
+        if (!old || !next || old->walks != next->walks || old->receiver != next->receiver ||
+            before.geology().surfaces().at(old->id)->triangles !=
+                after.geology().surfaces().at(next->id)->triangles) {
+            throw std::invalid_argument(
+                "Unlock the affected geological formation before changing its bearing or shape.");
+        }
+    }
+}
+// Geometry, contact positions and room footing must all survive the same candidate.
+// A previous unresolved walk can remain editable while a different area is adjusted.
+void validateMorphologyFit(const riot::ConstructionIslands& before, const riot::ConstructionIslands& after) {
+    for (const auto& [id, reason] : after.geology().rejections()) {
+        if (!before.geology().rejections().contains(id)) {
+            throw std::invalid_argument(reason);
+        }
+    }
+    for (const auto& [key, assembly] : before.assemblies()) {
+        const auto next = after.assemblies().find(key);
+        if (next != after.assemblies().end() && next->second.world == assembly.world) {
+            continue;
+        }
+        if (next == after.assemblies().end() || assembly.world->built != next->second.world->built) {
+            throw std::invalid_argument("This interpretation would change a supported industrial route.");
+        }
+        for (const auto& node : assembly.world->graph.nodes) {
+            if (!node.anchorId.empty() && std::ranges::find(next->second.world->graph.nodes, node) ==
+                                              next->second.world->graph.nodes.end()) {
+                throw std::invalid_argument("This interpretation would move a physical industrial bearing.");
+            }
+        }
+    }
+    for (const auto& [key, site] : before.architectureSites()) {
+        const auto next = after.architectureSites().find(key);
+        for (const auto& space : site.plan->spaces) {
+            if (space.conflict) {
+                continue;
+            }
+            if (next == after.architectureSites().end() ||
+                std::ranges::none_of(next->second.plan->spaces, [&](const auto& other) {
+                    return !other.conflict && other.owner == space.owner &&
+                           other.fittedBounds == space.fittedBounds;
+                })) {
+                throw std::invalid_argument("This interpretation would disturb an occupied room.");
+            }
+        }
+    }
+}
 } // namespace
 void EditSession::reserveSnapshot(std::vector<Snapshot>& history) {
     // Reserve before publication for failure atomicity, and grow geometrically so a long editing session
@@ -109,7 +171,8 @@ EditSession::RestoreGeometry EditSession::captureGeometry(const riot::LevelDocum
         [](auto& d) -> auto& { return d.authored.paths; }, &riot::organic::Path::points);
 }
 void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operation,
-                       const riot::organic::Id& geometryOwner, bool visualOnly) {
+                       const riot::organic::Id& geometryOwner, bool visualOnly, MorphologyPreview* prepared,
+                       bool checkMorphology) {
     const auto start = Clock::now();
     auto next = current;
     operation(next);
@@ -131,6 +194,20 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
     snapshot.visualOnly = visualOnly;
     if (visualOnly) {
         latest = {};
+    } else if (prepared) {
+        latest = std::move(prepared->stats);
+        cache = std::move(prepared->islands);
+    } else if (checkMorphology || std::ranges::any_of(current.settings, [](const auto& entry) {
+                   return entry.second.formationLocked;
+               })) {
+        auto candidate = cache;
+        auto stats = candidate.update(next);
+        if (checkMorphology) {
+            validateMorphologyFit(cache, candidate);
+        }
+        preserveLocks(current, cache, candidate);
+        latest = std::move(stats);
+        cache = std::move(candidate);
     } else {
         rebuild(next);
     }
@@ -163,6 +240,65 @@ void EditSession::assignGenerator(const std::set<riot::organic::Id>& owners,
             }
         }
     });
+}
+EditSession::MorphologyPreview
+EditSession::previewMorphology(MorphologyScope scope, const riot::organic::Id& walk,
+                               std::optional<riot::TerrainMorphology> choice) const {
+    if (!current.versions.contextualGeology) {
+        throw std::invalid_argument("Upgrade this legacy level before editing terrain morphology.");
+    }
+    MorphologyPreview candidate(*this);
+    auto& doc = candidate.document;
+    if (scope == MorphologyScope::Brush) {
+        doc.brushMorphology = choice;
+        doc.validate();
+        return candidate;
+    }
+    if (scope == MorphologyScope::Document) {
+        doc.morphology = choice;
+    } else {
+        const auto* part = formation(cache, walk);
+        if (!part) {
+            throw std::invalid_argument("Select a grounded geological formation.");
+        }
+        for (const auto& id : part->walks) {
+            if (doc.settings[id].formationLocked) {
+                throw std::invalid_argument("Unlock this formation to adjust it.");
+            }
+            doc.settings[id].morphology = choice;
+        }
+    }
+    candidate.stats = candidate.islands.update(doc);
+    validateMorphologyFit(cache, candidate.islands);
+    preserveLocks(current, cache, candidate.islands);
+    return candidate;
+}
+void EditSession::commitMorphology(MorphologyPreview candidate) {
+    if (!candidate.validFor(*this)) {
+        throw std::invalid_argument("The morphology preview has expired.");
+    }
+    edit([&](auto& doc) { doc = std::move(candidate.document); }, {}, false, &candidate);
+}
+void EditSession::lockFormation(const riot::organic::Id& walk, bool lock) {
+    const auto* part = formation(cache, walk);
+    if (!part) {
+        throw std::invalid_argument("Select a grounded geological formation.");
+    }
+    MorphologyPreview candidate(*this);
+    auto& doc = candidate.document;
+    for (const auto& id : part->walks) {
+        auto& settings = doc.settings[id];
+        settings.formationLocked = lock;
+        settings.lockedDefaults = lock ? doc.morphology : std::nullopt;
+        settings.lockedSeed.reset();
+        if (lock && id == part->walks.front() && !settings.seed && !settings.variant) {
+            settings.lockedSeed = doc.authored.seed;
+        }
+    }
+    candidate.stats = candidate.islands.update(doc);
+    preserveLocks(doc, cache, candidate.islands);
+    validateMorphologyFit(cache, candidate.islands);
+    commitMorphology(std::move(candidate));
 }
 void EditSession::setGeology(bool enabled, double bedrockY, bool upgradeComposition) {
     edit([&](auto& doc) {
@@ -221,13 +357,23 @@ void EditSession::useExample(riot::LevelDocument sample) {
 riot::organic::Id EditSession::addSurface(riot::organic::Ring points,
                                           std::optional<riot::SurfaceGenerator> generator) {
     riot::organic::Id id;
-    edit([&](auto& doc) {
-        id = doc.allocateId("surface");
-        doc.authored.paths.push_back({id, std::move(points)});
-        if (generator) {
-            doc.settings[id].generator = generator;
-        }
-    });
+    edit(
+        [&](auto& doc) {
+            id = doc.allocateId("surface");
+            doc.authored.paths.push_back({id, std::move(points)});
+            if (generator) {
+                doc.settings[id].generator = generator;
+            }
+            if (doc.generatorFor(id) == riot::SurfaceGenerator::Geological && doc.brushMorphology) {
+                doc.settings[id].morphology = doc.brushMorphology;
+                doc.versions.contextualGeology = true;
+            }
+        },
+        {}, false, nullptr,
+        (generator.value_or(current.geological ? riot::SurfaceGenerator::Geological
+                                               : riot::SurfaceGenerator::Industrial) ==
+         riot::SurfaceGenerator::Geological) &&
+            (current.brushMorphology || current.morphology));
     return id;
 }
 void EditSession::addAnchor(riot::WorldPoint point, const riot::organic::Id& owner) {

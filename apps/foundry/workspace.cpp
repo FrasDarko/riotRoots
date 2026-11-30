@@ -693,6 +693,8 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
         ImGui::BeginChild("Context inspector", {sidebar, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
         inspect(camera, graphics.materialRenderer());
         ImGui::EndChild();
+    } else {
+        clearMorphologyPreview();
     }
     // The footer stays visible while the inspector scrolls. A live grid scale is useful for
     // placement even when material and guide overlays are disabled.
