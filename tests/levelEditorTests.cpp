@@ -820,6 +820,17 @@ void roomPassageEdits(bool measure = false) {
                 neighbours.contains(riot::organic::Id{}),
             "Partial-height seam lost an exterior interval or a neighbouring storey");
     session.undo();
+    // Build the rooms first, then draw their common footing. The footing edit owns both the new
+    // support and the newly valid passage, including when both are undone.
+    EditSession late;
+    late.addRegion({-8, 0, -3, 3}, "hall", true);
+    late.addRegion({0, 8, -3, 3}, "workshop", true);
+    require(late.document().regions.front().envelope->passages.empty(), "Unsupported rooms invented access");
+    late.addSurface({{-12, 3}, {12, 3}}, riot::SurfaceGenerator::Geological);
+    require(late.document().regions.front().envelope->passages.size() == 1 && late.undo() &&
+                late.document().regions.front().envelope->passages.empty() && late.redo() &&
+                late.document().regions.front().envelope->passages.size() == 1,
+            "Footing edit lost passage history");
     if (measure) {
         const auto remoteBefore = session.islands().architectureSites().at(remote).plan;
         std::vector<double> samples;

@@ -315,22 +315,38 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
     } else if (prepared) {
         latest = std::move(prepared->stats);
         cache = std::move(prepared->islands);
-    } else if (!changed.empty()) {
-        prepareRoomEdit(current, next);
-        rememberPassages(next, cache, changed, &current);
+    } else if (!changed.empty() || checkMorphology ||
+               std::ranges::any_of(next.regions, [](const auto& r) { return r.envelope.has_value(); }) ||
+               std::ranges::any_of(current.settings,
+                                   [](const auto& entry) { return entry.second.formationLocked; })) {
+        if (!changed.empty()) {
+            prepareRoomEdit(current, next);
+        }
         auto candidate = cache;
         auto stats = candidate.update(next);
-        if (rememberPassages(next, candidate, changed, nullptr)) {
+        // A new footing or receiver can seat a previously unsupported pair without a room edit.
+        // Look only at old and new sites actually invalidated by this transaction.
+        auto affected = changed;
+        for (const auto& key : stats.changedSites) {
+            for (const auto* sites : {&cache.architectureSites(), &candidate.architectureSites()}) {
+                if (auto site = sites->find(key); site != sites->end()) {
+                    for (const auto& r : site->second.input.regions) {
+                        if (r.envelope) {
+                            affected.insert(r.id);
+                        }
+                    }
+                }
+            }
+        }
+        const bool retained = rememberPassages(next, cache, affected, &current);
+        const bool discovered = rememberPassages(next, candidate, affected, nullptr);
+        if (retained || discovered) {
+            if (snapshot.geometry) {
+                snapshot.document = std::make_unique<riot::LevelDocument>();
+                snapshot.geometry.reset();
+            }
             includeRefit(stats, candidate.update(next));
         }
-        preserveLocks(current, cache, candidate);
-        latest = std::move(stats);
-        cache = std::move(candidate);
-    } else if (checkMorphology || std::ranges::any_of(current.settings, [](const auto& entry) {
-                   return entry.second.formationLocked;
-               })) {
-        auto candidate = cache;
-        auto stats = candidate.update(next);
         if (checkMorphology) {
             validateMorphologyFit(cache, candidate);
         }
