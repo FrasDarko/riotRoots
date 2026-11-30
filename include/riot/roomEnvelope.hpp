@@ -22,6 +22,13 @@ struct BoundaryEdit {
     double junctionM = -1.;  ///< Vertical extent of a cast junction in metres. Negative selects automatic.
     bool operator==(const BoundaryEdit&) const = default;
 };
+/// @brief Authored clear span in metres for a specific shared side or floor.
+struct PassageIntent {
+    organic::Id peer;
+    std::string side;
+    double clearanceM{};
+    bool operator==(const PassageIntent&) const = default;
+};
 /// @brief Version-one editable room envelope. The default planner chooses all geometry and material roles.
 struct RoomDesign {
     double depthM{}; ///< Positive local override of the room's optical depth. Projection stays orthographic.
@@ -29,6 +36,7 @@ struct RoomDesign {
     std::map<std::string, BoundaryEdit> boundaries; ///< Keys are left, right, floor, roof and rear.
     bool organicContours{};      ///< Fit independent cast boundaries on eligible, unconstrained faces.
     double organicStrength = 1.; ///< Fraction of the fitted local wall relief, from zero to one.
+    std::vector<PassageIntent> passages{}; ///< Retained even while the two rooms are separated.
     bool operator==(const RoomDesign&) const = default;
 };
 /// @brief Cross-section or rear surface material role. Glazing can independently form a physical barrier.

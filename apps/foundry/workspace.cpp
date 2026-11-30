@@ -1,4 +1,5 @@
 #include "levelEditor.hpp"
+#include "roomPlacement.hpp"
 #include "workspaceControls.hpp"
 #include <algorithm>
 #include <cmath>
@@ -250,6 +251,12 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
                 }
                 editName = "reshape";
                 message = "Element updated.";
+                if (kind == Kind::Region) {
+                    const auto issue = roomClearanceIssue(session.document(), session.islands(), selected);
+                    if (!issue.empty()) {
+                        message = issue;
+                    }
+                }
             } else if (tool == Tool::Region) {
                 selected =
                     session.addRegion({std::min(origin.x, point.x), std::max(origin.x, point.x),
@@ -679,7 +686,8 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     if (tool == Tool::Region || (tool == Tool::Select && kind == Kind::Region)) {
         ImGui::Checkbox("Snap", &roomSnap);
         traceItem("Snap");
-        tip("Snap rooms to structural seams and floor levels, then to the 0.5 m grid. Hold Alt to bypass.");
+        tip("Snap rooms to structural seams and floor levels, then to the grid interval set in Display. Hold "
+            "Alt to bypass.");
         ImGui::SameLine();
     }
     if (button("Fit", "Fit all authored surfaces, mounts and reservations into the canvas. Home")) {

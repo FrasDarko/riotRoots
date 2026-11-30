@@ -142,13 +142,19 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
     const double lo = vertical ? line.front().y : line.front().x,
                  hi = vertical ? line.back().y : line.back().x;
     std::vector<Interval> cuts;
-    bool partition = false;
-    Id shared;
+    std::vector<Interval> shared;
     for (const auto& p : rooms) {
         if (!p.grounded || p.mark == r.mark) {
             continue;
         }
         const auto other = p.mark->bounds;
+        double requestedClearance = 0.;
+        for (const auto& joint : r.mark->envelope->passages) {
+            if (joint.side == side && joint.peer == p.mark->id) {
+                requestedClearance = joint.clearanceM;
+                break;
+            }
+        }
         if (vertical && contains(other, bounds) &&
             std::abs(side == "left" ? other.left - bounds.left : other.right - bounds.right) < jointM) {
             cuts.push_back({lo, hi, p.mark->id});
@@ -177,8 +183,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 cuts.push_back({begin, end, p.mark->id});
                 continue;
             }
-            partition = true;
-            shared = p.mark->id;
+            shared.push_back({begin, end, p.mark->id});
             const auto& adjacentEdit = choice(*p.mark, "left");
             // A closed request seals the joint. Requested access takes precedence over daylight.
             const auto& door = adjacentEdit.opening == "closed" ||
@@ -197,7 +202,9 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 const double sill =
                     std::clamp(end - (window ? 1.05 : 0.) - door.openingOffsetM, begin + .16, end);
                 const double head = std::max(
-                    begin + .16, sill - (door.openingSizeM > 0 ? door.openingSizeM : (window ? 1.10 : 2.13)));
+                    begin + .16,
+                    sill - (door.openingSizeM > 0 ? door.openingSizeM
+                                                  : (window ? 1.10 : std::max(2.13, requestedClearance))));
                 if (sill - head >= (window ? .35 : personM)) {
                     cuts.push_back({head, sill, p.mark->id, door.opening == "glazed"});
                     b.openings.push_back({r.mark->id,
@@ -224,11 +231,13 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 cuts.push_back({a, z, p.mark->id});
                 continue;
             }
-            shared = p.mark->id;
+            shared.push_back({a, z, p.mark->id});
             const auto& hatch = edit.opening == "auto" ? choice(*p.mark, "roof") : edit;
-            if (hatch.opening == "shaft" && z - a > 2.4) {
-                const double w =
-                    std::clamp(hatch.openingSizeM > 0 ? hatch.openingSizeM : 1.55, .7, z - a - .8);
+            if ((hatch.opening == "shaft" || (hatch.opening == "auto" && requestedClearance > 0.)) &&
+                z - a > 2.4) {
+                const double w = std::clamp(hatch.openingSizeM > 0 ? hatch.openingSizeM
+                                                                   : std::max(1.55, requestedClearance),
+                                            .7, z - a - .8);
                 const double center =
                     std::clamp((a + z) * .5 + hatch.openingOffsetM, a + .4 + w * .5, z - .4 - w * .5);
                 cuts.push_back({center - w * .5, center + w * .5, p.mark->id});
@@ -363,7 +372,8 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 return;
             }
         }
-        if (edit.opening == "absent" || r.mark->openness == "open" || r.mark->openness == "covered" ||
+        if (edit.opening == "absent" ||
+            (shared.empty() && (r.mark->openness == "open" || r.mark->openness == "covered")) ||
             ((r.mark->openness == "semi-enclosed" ||
               (r.mark->openness == "auto" && r.mark->purpose == "service")) &&
              side == "right" && shared.empty()) ||
@@ -373,17 +383,18 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             cuts = {{lo, hi, r.mark->id}};
         }
     }
-    const double thickness = roomThickness(edit.thicknessM, hi - lo, vertical, partition);
+    const double outsideThickness = roomThickness(edit.thicknessM, hi - lo, vertical, false);
     for (const auto& space : site.protectedSpace) {
         const auto q = space.bounds;
         if (vertical) {
             const auto range = std::ranges::minmax_element(line, {}, &WorldPoint::x);
-            if (overlaps(range.min->x - thickness * 1.32, range.max->x + thickness * 1.32, q.left, q.right)) {
+            if (overlaps(range.min->x - outsideThickness * 1.32, range.max->x + outsideThickness * 1.32,
+                         q.left, q.right)) {
                 cuts.push_back({q.top - .01, q.bottom + .01, space.id});
             }
         } else {
             const auto range = std::ranges::minmax_element(line, {}, &WorldPoint::y);
-            if (overlaps(range.min->y, range.max->y + thickness, q.top, q.bottom)) {
+            if (overlaps(range.min->y, range.max->y + outsideThickness, q.top, q.bottom)) {
                 cuts.push_back({q.left - .01, q.right + .01, space.id});
             }
         }
@@ -400,8 +411,9 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             const auto cross =
                 std::ranges::minmax_element(span, {}, vertical ? &WorldPoint::x : &WorldPoint::y);
             const Bounds throat =
-                vertical ? Bounds{cross.min->x - organicReachM, cross.max->x + organicReachM, low, high}
-                         : Bounds{low, high, cross.min->y - thickness, cross.max->y + thickness};
+                vertical
+                    ? Bounds{cross.min->x - organicReachM, cross.max->x + organicReachM, low, high}
+                    : Bounds{low, high, cross.min->y - outsideThickness, cross.max->y + outsideThickness};
             clearances->push_back({cut.peer, throat});
         }
     }
@@ -429,14 +441,14 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
     });
     double cursor = lo;
     Id last;
-    auto solid = [&](double end, const Id& next) {
-        auto profile = profileSpan(line, vertical, cursor, end);
+    auto writeSection = [&](double start, double end, const Id& next, const Id& peer, bool needsRearTie) {
+        auto profile = profileSpan(line, vertical, start, end);
         if (profile.size() < 2) {
             return;
         }
-        if (vertical && cursor > lo + jointM && end < hi - jointM) {
+        if (needsRearTie) {
             // A remnant between two passages needs a real connection to the seated rear sheet.
-            const double y = (cursor + end) * .5;
+            const double y = (start + end) * .5;
             const WorldPoint joint{*crossCoordinate(line, true, y) + (side == "left" ? .035 : -.035), y};
             const bool tied = std::ranges::any_of(b.shell, [&](const auto& piece) {
                 return piece.role == RoomRole::Back && insidePolygon(joint, piece.outline) &&
@@ -447,6 +459,8 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 return;
             }
         }
+        const bool partition = vertical && !peer.empty();
+        const double thickness = roomThickness(edit.thicknessM, hi - lo, vertical, partition);
         auto section = profile;
         if (!vertical) {
             // Carry the slab over the exterior bearing, including at a pitched corner.
@@ -460,7 +474,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                                   overlaps(bounds.top, bounds.bottom, q.top, q.bottom);
                        });
             };
-            if (cursor == lo && exterior(true)) {
+            if (start == lo && exterior(true)) {
                 section.front().x -= .22;
             }
             if (end == hi && exterior(false)) {
@@ -468,7 +482,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             }
         }
         auto outline = plateOutline(section, side, thickness, bounds);
-        if (vertical && !partition && cursor == lo && end - cursor > 1.2 && thickness > .20 &&
+        if (vertical && !partition && start == lo && end - start > 1.2 && thickness > .20 &&
             (std::abs(choice(*r.mark, side).bowM) > .05 || std::abs(choice(*r.mark, "roof").bowM) > .05)) {
             // A single cast haunch turns the head of a load-bearing wall into the roof.
             // The fillet occupies just the top of the remaining uninterrupted wall interval.
@@ -496,7 +510,28 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                  vertical ? (partition ? RoomRole::Partition : RoomRole::Bearing)
                           : (floor ? RoomRole::Floor : RoomRole::Roof),
                  {!partition, true, !vertical, true, true}, std::move(outline), vertical ? Ring{} : profile,
-                 shared, last, next);
+                 peer, last, next);
+    };
+    // A tall wall may touch different storeys, and a slab may overhang its neighbour.
+    // Split the remaining solid at each ownership transition before assigning thickness and role.
+    std::ranges::sort(shared, {}, &Interval::lo);
+    auto solid = [&](double end, const Id& next) {
+        double start = cursor;
+        const bool needsRearTie = vertical && cursor > lo + jointM && end < hi - jointM;
+        for (const auto& seam : shared) {
+            const double a = std::max(start, seam.lo), z = std::min(end, seam.hi);
+            if (z <= a) {
+                continue;
+            }
+            if (a > start) {
+                writeSection(start, a, seam.peer, {}, needsRearTie);
+            }
+            writeSection(a, z, z == end ? next : seam.peer, seam.peer, needsRearTie);
+            start = z;
+        }
+        if (end > start) {
+            writeSection(start, end, next, {}, needsRearTie);
+        }
     };
     for (const auto& cut : cuts) {
         if (cut.hi <= cursor || cut.lo >= hi) {

@@ -55,6 +55,7 @@ private:
     unsigned resizeEdges{}; ///< Left, right, top and bottom handle bits for the current metric drag.
     riot::organic::Bounds regionPreview(riot::organic::Bounds bounds) const;
     bool roomSnap = true;
+    double roomGridM = .5; ///< Session grid for room creation, moves and resizes, in metres.
     std::optional<double> snapX, snapY;
     std::optional<riot::organic::Bounds> placementBounds;
     std::vector<riot::architecture::RoomOpening> placementOpenings;

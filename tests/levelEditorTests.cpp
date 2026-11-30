@@ -736,6 +736,110 @@ void edits(const std::filesystem::path& file) {
     require(result(s, tooLong)->decisions.front().rejection == "organic-range",
             "Overlong authored intent hidden");
 }
+void roomPassageEdits(bool measure = false) {
+    EditSession session;
+    LevelDocument base;
+    base.beds = {{u"quay", -20, 22, 3., 1.}, {u"annex", 98, 120, 3., 1.}};
+    session.replace(base);
+    const auto remote = session.addRegion({100, 115, -3, 3}, "storage", true);
+    const auto remotePlan = session.islands().architectureSites().at(remote).plan;
+    const auto west = session.addRegion({-8, 0, -3, 3}, "hall", true);
+    const auto east = session.addRegion({0, 8, -3, 3}, "workshop", true);
+    auto room = [&](const auto& id) {
+        return *std::ranges::find(session.document().regions, id, &riot::architecture::Region::id);
+    };
+    auto clearance = [&](const auto& owner, const auto& peer) {
+        for (const auto& [key, site] : session.islands().architectureSites()) {
+            for (const auto& building : site.plan->buildings) {
+                for (const auto& o : building.openings) {
+                    if (!o.window && o.owner == owner && o.peer == peer) {
+                        return o.boundary == "floor" ? o.b.x - o.a.x : o.b.y - o.a.y;
+                    }
+                }
+            }
+        }
+        return 0.;
+    };
+    const auto intent = room(west).envelope->passages;
+    require(intent.size() == 1 && intent.front().peer == east && intent.front().side == "right" &&
+                intent.front().clearanceM == clearance(west, east),
+            "Automatic passage was not measured and retained");
+    const auto joined = session.document().serialize();
+    auto extended = Json::parse(joined);
+    auto& joint = extended["environment"]["areas"][1]["roomEnvelopeV1"]["passages"][0];
+    joint["extension"] = "bearing survey";
+    require(Json::parse(LevelDocument::parse(extended.dump()).serialize()) == extended,
+            "Passage extension was lost on roundtrip");
+    joint["clearanceM"] = 0;
+    rejected([&] { LevelDocument::parse(extended.dump()); });
+    session.translate(east, {1.5, 0});
+    require(clearance(west, east) == 0 && room(west).envelope->passages == intent,
+            "Moving the room erased the missing passage");
+    const auto separated = session.document().serialize();
+    require(session.undo() && session.document().serialize() == joined && session.redo() &&
+                session.document().serialize() == separated,
+            "Room geometry and connection history diverged");
+    require(session.islands().architectureSites().at(remote).plan == remotePlan,
+            "Local room edit rebuilt the distant annex");
+    session.replace(LevelDocument::parse(separated));
+    session.translate(east, {-1.5, 0});
+    require(clearance(west, east) == intent.front().clearanceM,
+            "Reconnecting after reload lost the aperture");
+    auto close = room(east);
+    close.envelope->boundaries["left"].opening = "closed";
+    session.updateRegion(close);
+    require(!clearance(west, east) && room(west).envelope->passages.empty(),
+            "Explicit closure retained a ghost requirement");
+    session.undo();
+    const auto upper = session.addRegion({0, 8, -7, -3}, "storage", true);
+    require(!clearance(upper, east), "Stacking alone cut the walking slab");
+    auto next = room(upper);
+    next.envelope->boundaries["floor"].opening = "shaft";
+    session.updateRegion(next);
+    require(clearance(upper, east) > 1. && room(upper).envelope->passages.size() == 1,
+            "Shaft relationship missing");
+    session.erase(east);
+    require(room(upper).envelope->passages.empty() && room(west).envelope->passages.empty() && session.undo(),
+            "Deleted room left an orphaned relationship");
+    auto tower = room(west);
+    tower.bounds.top = -9.;
+    session.updateRegion(tower);
+    std::set<riot::organic::Id> neighbours;
+    for (const auto& [key, site] : session.islands().architectureSites()) {
+        for (const auto& building : site.plan->buildings) {
+            if (building.owner == west) {
+                for (const auto& piece : building.shell) {
+                    if (piece.boundary == "right") {
+                        neighbours.insert(piece.peer);
+                    }
+                }
+            }
+        }
+    }
+    require(neighbours.contains(east) && neighbours.contains(upper) &&
+                neighbours.contains(riot::organic::Id{}),
+            "Partial-height seam lost an exterior interval or a neighbouring storey");
+    session.undo();
+    if (measure) {
+        const auto remoteBefore = session.islands().architectureSites().at(remote).plan;
+        std::vector<double> samples;
+        for (int i = 0; i < 120; ++i) {
+            auto resize = room(west);
+            resize.bounds.left = (i % 2) ? -8. : -8.5;
+            const auto start = std::chrono::steady_clock::now();
+            session.updateRegion(resize);
+            samples.push_back(
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+            require(clearance(west, east) == intent.front().clearanceM &&
+                        session.islands().architectureSites().at(remote).plan == remoteBefore,
+                    "Resize changed passage or distant site");
+        }
+        std::ranges::sort(samples);
+        std::printf("120 commits, three connected rooms and a remote annex. Resize latency (ms) p50 %.3f, "
+                    "p95 %.3f, p99 %.3f, max %.3f. Remote plan reused 120/120.\n",
+                    samples[59], samples[113], samples[118], samples.back());
+    }
+}
 void functionalEdits() {
     LevelDocument doc;
     doc.beds = {{u"West", -27, 27, 5, 1}, {u"East", 80, 130, 5, 1}};
@@ -947,6 +1051,10 @@ void spatialReference(const std::filesystem::path& fixtures) {
 } // namespace
 int main(int argc, char** argv) {
     try {
+        if (argc == 2 && std::string_view(argv[1]) == "--room-edit-bench") {
+            roomPassageEdits(true);
+            return 0;
+        }
         if (argc >= 3 && std::string_view(argv[1]) == "--morphology") {
             morphologyEdits(argv[2], argc == 4);
             return 0;
@@ -1029,6 +1137,7 @@ int main(int argc, char** argv) {
         documents(argv[1]);
         edits(argv[2]);
         geologicalEdits();
+        roomPassageEdits();
         functionalEdits();
         sharedDependencies();
         bearingIdentity();

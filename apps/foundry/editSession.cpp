@@ -81,6 +81,121 @@ void validateMorphologyFit(const riot::ConstructionIslands& before, const riot::
         }
     }
 }
+// Only materialize new relationships involving edited rooms. An existing v3 level
+// can be opened or saved without adopting constraints on untouched buildings.
+using Region = riot::architecture::Region;
+using Id = riot::organic::Id;
+const Region* roomIn(const riot::LevelDocument& doc, const Id& id) {
+    auto it = std::ranges::find(doc.regions, id, &Region::id);
+    return it == doc.regions.end() || !it->envelope ? nullptr : &*it;
+}
+auto openingChoice(const Region& room, const std::string& side) {
+    const riot::architecture::BoundaryEdit automatic;
+    const auto& edits = room.envelope->boundaries;
+    const auto& e = edits.contains(side) ? edits.at(side) : automatic;
+    return std::tuple(e.opening, e.openingSizeM, e.openingOffsetM);
+}
+bool openingEdited(const riot::LevelDocument& before, const Region& after, const std::string& side) {
+    const auto* old = roomIn(before, after.id);
+    return old && openingChoice(*old, side) != openingChoice(after, side);
+}
+bool rememberPassages(riot::LevelDocument& next, const riot::ConstructionIslands& geometry,
+                      const std::set<Id>& changed, const riot::LevelDocument* previous) {
+    bool added = false;
+    for (const auto& [key, site] : geometry.architectureSites()) {
+        for (const auto& building : site.plan->buildings) {
+            for (const auto& opening : building.openings) {
+                if (opening.window || (opening.boundary != "right" && opening.boundary != "floor") ||
+                    (!changed.contains(opening.owner) && !changed.contains(opening.peer))) {
+                    continue;
+                }
+                const auto* peer = roomIn(next, opening.peer);
+                auto owner = std::ranges::find(next.regions, opening.owner, &Region::id);
+                if (!peer || owner == next.regions.end() || !owner->envelope) {
+                    continue;
+                }
+                if (previous &&
+                    (openingEdited(*previous, *owner, opening.boundary) ||
+                     openingEdited(*previous, *peer, opening.boundary == "right" ? "left" : "roof"))) {
+                    continue;
+                }
+                auto& joints = owner->envelope->passages;
+                if (std::ranges::none_of(joints, [&](const auto& j) {
+                        return j.peer == peer->id && j.side == opening.boundary;
+                    })) {
+                    joints.push_back({peer->id, opening.boundary,
+                                      opening.boundary == "right" ? opening.b.y - opening.a.y
+                                                                  : opening.b.x - opening.a.x});
+                    added = true;
+                }
+            }
+        }
+    }
+    return added;
+}
+std::set<Id> changedRooms(const riot::LevelDocument& before, const riot::LevelDocument& next) {
+    std::set<Id> changed;
+    for (const auto& room : next.regions) {
+        if (!room.envelope) {
+            continue;
+        }
+        const auto* old = roomIn(before, room.id);
+        if (!old || room != *old) {
+            changed.insert(room.id);
+        }
+    }
+    for (const auto& room : before.regions) {
+        if (room.envelope && !roomIn(next, room.id)) {
+            changed.insert(room.id);
+        }
+    }
+    return changed;
+}
+void prepareRoomEdit(const riot::LevelDocument& before, riot::LevelDocument& next) {
+    for (auto& room : next.regions) {
+        if (!room.envelope) {
+            continue;
+        }
+        const auto* old = roomIn(before, room.id);
+        if (old) {
+            room.envelope->passages = old->envelope->passages;
+        }
+        std::erase_if(room.envelope->passages, [&](const auto& joint) {
+            const auto* peer = roomIn(next, joint.peer);
+            return !peer || openingEdited(before, room, joint.side) ||
+                   openingEdited(before, *peer, joint.side == "right" ? "left" : "roof");
+        });
+    }
+}
+// The first fit discovers new connections. Account for the subsequent site-only update
+// that installs the measured constraints as part of the same editor transaction.
+void includeRefit(riot::UpdateStats& first, const riot::UpdateStats& fit) {
+    first.dependencyMs += fit.dependencyMs;
+    first.generationMs += fit.generationMs;
+    first.unionMs += fit.unionMs;
+    first.generated += fit.generated;
+    first.reused += fit.reused;
+    auto& a = first.architecture;
+    const auto& b = fit.architecture;
+    a.generated += b.generated;
+    a.reused += b.reused;
+    a.framesBuilt += b.framesBuilt;
+    a.framesReused += b.framesReused;
+    a.spatialMs += b.spatialMs;
+    a.organizationMs += b.organizationMs;
+    a.boundaryMs += b.boundaryMs;
+    a.attachmentMs += b.attachmentMs;
+    a.frameMs += b.frameMs;
+    a.infillMs += b.infillMs;
+    for (auto pair : {std::pair{&first.changedStructures, &fit.changedStructures},
+                      std::pair{&first.changedSites, &fit.changedSites}}) {
+        for (const auto& id : *pair.second) {
+            if (std::ranges::find(*pair.first, id) == pair.first->end()) {
+                pair.first->push_back(id);
+            }
+        }
+    }
+}
 } // namespace
 void EditSession::reserveSnapshot(std::vector<Snapshot>& history) {
     // Reserve before publication for failure atomicity, and grow geometrically so a long editing session
@@ -179,7 +294,10 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
     // Reserve history capacity before cache publication so a failed allocation cannot split the transaction.
     prepareHistory(past);
     Snapshot snapshot{{}, revision};
-    if (!geometryOwner.empty()) {
+    const auto changed = (!visualOnly && !prepared && next.regions != current.regions)
+                             ? changedRooms(current, next)
+                             : std::set<Id>{};
+    if (!geometryOwner.empty() && changed.empty()) {
         auto before = captureGeometry(current, geometryOwner);
         auto after = captureGeometry(next, geometryOwner);
         if (before && after) {
@@ -197,6 +315,17 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
     } else if (prepared) {
         latest = std::move(prepared->stats);
         cache = std::move(prepared->islands);
+    } else if (!changed.empty()) {
+        prepareRoomEdit(current, next);
+        rememberPassages(next, cache, changed, &current);
+        auto candidate = cache;
+        auto stats = candidate.update(next);
+        if (rememberPassages(next, candidate, changed, nullptr)) {
+            includeRefit(stats, candidate.update(next));
+        }
+        preserveLocks(current, cache, candidate);
+        latest = std::move(stats);
+        cache = std::move(candidate);
     } else if (checkMorphology || std::ranges::any_of(current.settings, [](const auto& entry) {
                    return entry.second.formationLocked;
                })) {

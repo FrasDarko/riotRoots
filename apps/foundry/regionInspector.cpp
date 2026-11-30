@@ -300,6 +300,9 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
             inspectBoundary(session.document(), session.islands(), region, roomBoundary, false);
         value("Boundary role", evidence.role);
         value("Connection", evidence.connection);
+        for (const auto& warning : evidence.unmet) {
+            ImGui::TextWrapped("%s", warning.c_str());
+        }
         if (ImGui::IsKeyDown(ImGuiKey_F12)) {
             SDL_Log("room-boundary %s %s %s", riot::idText(region.id).c_str(), roomBoundary.c_str(),
                     evidence.connection.c_str());
@@ -316,81 +319,101 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
             measured("Resolved thickness", evidence.thickness);
         }
         measured("Clear opening", evidence.apertureSize);
-        auto prior = edit;
-        const bool rear = roomBoundary == "rear", side = roomBoundary == "left" || roomBoundary == "right";
-        if (!rear) {
-            inputNumber("Rise (m)", edit.riseM);
-            tip("End displacement in metres. Positive values incline a wall inward or lift the right end of "
-                "a deck.");
-            inputNumber("Bow (m)", edit.bowM);
-            tip("Midspan curvature in metres, measured inward on sides and upward on a deck.");
-            inputNumber("Thickness (m)", edit.thicknessM, std::optional<double>{0.});
-            tip("Structural cross-section in metres. Zero chooses thickness from span and role.");
-        }
-        if (side) {
-            if (design.organicContours) {
-                inputNumber("Expansion (m)", edit.expansionM, std::optional<double>{-1.});
-                tip("Maximum extra wall relief in metres (0 to 3). Use -1 for automatic sizing. Clearances "
-                    "limit the result.");
-                inputNumber("Junction (m)", edit.junctionM, std::optional<double>{-1.});
-                tip("Height of the cast return in metres (0 to 64). Use -1 to fit the available wall "
-                    "interval.");
+        const bool advanced = ImGui::CollapsingHeader("Boundary editing", ImGuiTreeNodeFlags_DefaultOpen);
+        tip("Edit this section's shape, openings and profile lock.");
+        if (advanced) {
+            auto prior = edit;
+            const bool rear = roomBoundary == "rear",
+                       side = roomBoundary == "left" || roomBoundary == "right";
+            if (!rear) {
+                inputNumber("Rise (m)", edit.riseM);
+                traceItem("Rise (m)");
+                tip("End displacement in metres. Positive values incline a wall inward or lift the right end "
+                    "of "
+                    "a deck.");
+                inputNumber("Bow (m)", edit.bowM);
+                traceItem("Bow (m)");
+                tip("Midspan curvature in metres, measured inward on sides and upward on a deck.");
+                inputNumber("Thickness (m)", edit.thicknessM, std::optional<double>{0.});
+                tip("Structural cross-section in metres. Zero chooses thickness from span and role.");
             }
-            choices(
-                "Opening", edit.opening, "Choose how this side admits passage or light.",
-                {{"auto", "Automatic", "Use room adjacency, headroom and external approaches."},
-                 {"absent", "No wall",
-                  "Omit this side over its whole height, including any common interval."},
-                 {"closed", "Closed",
-                  "Keep metal across optional openings. Authored walks retain clearance."},
-                 {"passage", "Passage", "Cut a clear passage above the adjoining floor."},
-                 {"open-window", "Open window", "Cut a raised physical opening."},
-                 {"glazed", "Glazed window", "Insert a physical glass barrier within the raised opening."}});
-        } else if (rear) {
-            choices("Opening", edit.opening, "Choose how the rear face admits light.",
-                    {{"auto", "Automatic", "Use available exposed wall and room function."},
-                     {"closed", "Solid", "Keep a continuous metal sheet."},
-                     {"open-window", "Uncovered", "Open the rear surface to the environment."},
-                     {"glazed", "Glazed", "Fit a recessed nonphysical pane in the rear face."}});
-        } else {
-            choices("Opening", edit.opening, "Control the aperture in a shared horizontal slab.",
-                    {{"auto", "Automatic",
-                      "Keep the shared floor continuous. Choose Shaft to request a vertical opening."},
-                     {"closed", "Continuous", "Close the optional shaft."},
-                     {"shaft", "Shaft", "Request a vertical connection in the available shared span."}});
-        }
-        inputNumber("Opening size (m)", edit.openingSizeM, std::optional<double>{0.});
-        tip("Clear height on side walls, width on rear walls or shared floors. Zero uses the automatic "
-            "size.");
-        inputNumber("Opening offset (m)", edit.openingOffsetM);
-        tip("Move a side opening upward or a horizontal aperture rightward, within its available span.");
-        if (!rear) {
-            if (!edit.lockedProfile.empty()) {
-                if (button("Unlock profile",
-                           "Release these sampled coordinates and resume automatic fitting.")) {
-                    edit.lockedProfile.clear();
-                    edit.lockOrigin.reset();
+            if (side) {
+                if (button("Next wall profile",
+                           "Fit another local inclination and curvature while retaining supported routes and "
+                           "openings.",
+                           edit.lockedProfile.empty(), "Unlock this boundary to fit an alternative.")) {
+                    if (auto profile = nextWallProfile(session.document(), session.islands(), region,
+                                                       roomBoundary, edit)) {
+                        edit = std::move(*profile);
+                    } else {
+                        message = "No other wall profile fits the current connections and footing.";
+                    }
                 }
+                if (design.organicContours) {
+                    inputNumber("Expansion (m)", edit.expansionM, std::optional<double>{-1.});
+                    tip("Maximum extra wall relief in metres (0 to 3). Use -1 for automatic sizing. "
+                        "Clearances "
+                        "limit the result.");
+                    inputNumber("Junction (m)", edit.junctionM, std::optional<double>{-1.});
+                    tip("Height of the cast return in metres (0 to 64). Use -1 to fit the available wall "
+                        "interval.");
+                }
+                choices("Opening", edit.opening, "Choose how this side admits passage or light.",
+                        {{"auto", "Automatic", "Use room adjacency, headroom and external approaches."},
+                         {"absent", "No wall",
+                          "Omit this side over its whole height, including any common interval."},
+                         {"closed", "Closed",
+                          "Keep metal across optional openings. Authored walks retain clearance."},
+                         {"passage", "Passage", "Cut a clear passage above the adjoining floor."},
+                         {"open-window", "Open window", "Cut a raised physical opening."},
+                         {"glazed", "Glazed window",
+                          "Insert a physical glass barrier within the raised opening."}});
+            } else if (rear) {
+                choices("Opening", edit.opening, "Choose how the rear face admits light.",
+                        {{"auto", "Automatic", "Use available exposed wall and room function."},
+                         {"closed", "Solid", "Keep a continuous metal sheet."},
+                         {"open-window", "Uncovered", "Open the rear surface to the environment."},
+                         {"glazed", "Glazed", "Fit a recessed nonphysical pane in the rear face."}});
             } else {
-                for (const auto& [key, assembly] : session.islands().architectureSites()) {
-                    for (const auto& building : assembly.plan->buildings) {
-                        if (building.owner != region.id || !building.profiles.contains(roomBoundary)) {
-                            continue;
-                        }
-                        if (button("Lock profile",
-                                   "Keep these metric boundary samples relative to the room origin.")) {
-                            edit.lockedProfile = building.profiles.at(roomBoundary);
-                            edit.lockOrigin = riot::WorldPoint{region.bounds.left, region.bounds.top};
+                choices("Opening", edit.opening, "Control the aperture in a shared horizontal slab.",
+                        {{"auto", "Automatic",
+                          "Keep the shared floor continuous. Choose Shaft to request a vertical opening."},
+                         {"closed", "Continuous", "Close the optional shaft."},
+                         {"shaft", "Shaft", "Request a vertical connection in the available shared span."}});
+            }
+            inputNumber("Opening size (m)", edit.openingSizeM, std::optional<double>{0.});
+            tip("Clear height on side walls, width on rear walls or shared floors. Zero uses the automatic "
+                "size.");
+            inputNumber("Opening offset (m)", edit.openingOffsetM);
+            tip("Move a side opening upward or a horizontal aperture rightward, within its available span.");
+            if (!rear) {
+                if (!edit.lockedProfile.empty()) {
+                    if (button("Unlock profile",
+                               "Release these sampled coordinates and resume automatic fitting.")) {
+                        edit.lockedProfile.clear();
+                        edit.lockOrigin.reset();
+                    }
+                } else {
+                    for (const auto& [key, assembly] : session.islands().architectureSites()) {
+                        for (const auto& building : assembly.plan->buildings) {
+                            if (building.owner != region.id || !building.profiles.contains(roomBoundary)) {
+                                continue;
+                            }
+                            if (button("Lock profile",
+                                       "Keep these metric boundary samples relative to the room origin.")) {
+                                edit.lockedProfile = building.profiles.at(roomBoundary);
+                                edit.lockOrigin = riot::WorldPoint{region.bounds.left, region.bounds.top};
+                            }
                         }
                     }
                 }
             }
-        }
-        if (button("Restore automatic boundary",
-                   "Discard this boundary's shape, aperture and lock overrides.")) {
-            design.boundaries.erase(roomBoundary);
-        } else if (edit != prior) {
-            design.boundaries[roomBoundary] = std::move(edit);
+            if (button("Restore automatic boundary",
+                       "Discard this boundary's shape, aperture and lock overrides.")) {
+                design.boundaries.erase(roomBoundary);
+            } else if (edit != prior) {
+                design.boundaries[roomBoundary] = std::move(edit);
+            }
         }
     }
     if (ImGui::CollapsingHeader("Space constraints")) {
@@ -434,7 +457,8 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
     if (ImGui::Checkbox("Why?", &why)) {
         dirtyCanvas = true;
     }
-    tip("Show recorded room, opening, mounting and rejection decisions. Click a field to inspect it. W");
+    tip("Show decisions. Click an opening to edit its boundary or a used wall socket to inspect the "
+        "supported platform. W");
     if (why) {
         section("PLANNING DECISIONS");
         for (const auto& [siteKey, assembly] : session.islands().architectureSites()) {
@@ -519,6 +543,10 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
             editStart = SDL_GetTicksNS();
             session.updateRegion(std::move(next));
             editName = "region-properties";
+            const auto issue = roomClearanceIssue(session.document(), session.islands(), selected);
+            if (!issue.empty()) {
+                message = issue;
+            }
         }
     } catch (const std::exception& error) {
         message = error.what();

@@ -35,9 +35,10 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
     std::function<void()> apply;
     const auto& doc = session.document();
     const auto idMatches = [&](const auto& item) { return item.id == selected; };
-    if (ImGui::BeginTabBar("Inspector tabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
+    if (ImGui::BeginTabBar("Inspector tabs", ImGuiTabBarFlags_FittingPolicyResizeDown)) {
         bool selectedTab =
             ImGui::BeginTabItem("Selection", nullptr, focusSelection ? ImGuiTabItemFlags_SetSelected : 0);
+        traceItem("Selection");
         tip("Inspect authored dimensions, structural decisions and unresolved elements.");
         if (selectedTab) {
             focusSelection = false;
@@ -294,6 +295,7 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                                 }
                                 ImGui::EndCombo();
                             } else {
+                                traceItem("Support receiver");
                                 tip("Choose automatic support, columns only, or pin this route to a measured "
                                     "receiver.");
                             }
@@ -635,6 +637,7 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
             ImGui::EndTabItem();
         }
         bool display = ImGui::BeginTabItem("Display");
+        traceItem("Display");
         tip("Inspect the view's materials, directional light and structural guides.");
         if (display) {
             if (!materialAvailable) {
@@ -736,7 +739,18 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
             tip("Show a metric reference grid at the current zoom.");
             ImGui::Checkbox("Snap to 0.25 m", &snapGrid);
             tip("Use a quarter-metre grid for other tools and group drags. Individual rooms use the toolbar "
-                "Snap control and its half-metre grid. Numeric edits retain full precision.");
+                "Snap control. Numeric edits retain full precision.");
+            auto interval = roomGridM;
+            if (inputNumber("Room grid (m)", interval)) {
+                if (std::isfinite(interval) && interval >= .025 && interval <= 100.) {
+                    roomGridM = interval;
+                } else {
+                    message = "Enter a room grid interval between 0.025 and 100 metres.";
+                }
+            }
+            traceItem("Room grid (m)");
+            tip("Set the room grid interval in metres for this session. Nearby structural seams take "
+                "priority.");
             if (ImGui::Checkbox("Structural guides", &overlays)) {
                 dirtyCanvas = true;
             }

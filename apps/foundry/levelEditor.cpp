@@ -151,6 +151,47 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
         dragging = true;
         return;
     }
+    if (selected.empty() && inspectFields) {
+        // Diagnostic marks select their authored owner without starting a drag on a fitted joint.
+        for (const auto& [key, assembly] : session.islands().assemblies()) {
+            for (const auto& socket : assembly.input.sockets) {
+                const double d = distance(point, socket.root.position);
+                if (d > best) {
+                    continue;
+                }
+                const auto it = std::ranges::find(assembly.world->decisions, socket.path,
+                                                  &riot::organic::Decision::pathId);
+                if (it != assembly.world->decisions.end() &&
+                    std::ranges::find(it->anchors, socket.root.id) != it->anchors.end()) {
+                    best = d;
+                    selected = socket.path;
+                    kind = Kind::Surface;
+                }
+            }
+        }
+        if (!selected.empty()) {
+            focusSelection = true;
+            return;
+        }
+        for (const auto& [key, site] : session.islands().architectureSites()) {
+            for (const auto& building : site.plan->buildings) {
+                for (const auto& o : building.openings) {
+                    const double d = segmentDistance(point, o.a, o.b);
+                    if (d > best) {
+                        continue;
+                    }
+                    best = d;
+                    selected = o.owner;
+                    roomBoundary = o.boundary;
+                    kind = Kind::Region;
+                }
+            }
+        }
+        if (!selected.empty()) {
+            focusSelection = true;
+            return;
+        }
+    }
     if (selected.empty()) {
         // Resolve generated tread and wall hits to their persistent authored boundary controls.
         for (const auto& [key, site] : session.islands().architectureSites()) {
@@ -747,6 +788,15 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             color(renderer, {150, 174, 182, 255});
             for (const auto& edge : world.graph.edges) {
                 pathLine(edge.points);
+            }
+            const auto decision =
+                std::ranges::find(world.decisions, selected, &riot::organic::Decision::pathId);
+            color(renderer, {255, 191, 83, 255});
+            for (const auto& socket : assembly.input.sockets) {
+                if (socket.path == selected &&
+                    std::ranges::find(decision->anchors, socket.root.id) != decision->anchors.end()) {
+                    mark(socket.root.position);
+                }
             }
         }
 

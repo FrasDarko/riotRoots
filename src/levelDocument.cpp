@@ -265,6 +265,13 @@ void LevelDocument::validate() const {
             ensure(design.organicStrength >= 0 && design.organicStrength <= 1,
                    "Organic strength must be between zero and one");
             ensure(design.depthM >= 0 && design.depthM <= 16, "Room depth must be between zero and 16 m");
+            std::set<std::pair<Id, std::string>> joints;
+            for (const auto& joint : design.passages) {
+                ensure(!joint.peer.empty() && joint.peer != region.id &&
+                           (joint.side == "right" || joint.side == "floor") && joint.clearanceM > 0. &&
+                           joint.clearanceM <= 100. && joints.emplace(joint.peer, joint.side).second,
+                       "Invalid or duplicate room passage intent");
+            }
             for (const auto& [side, edit] : design.boundaries) {
                 ensure(side == "left" || side == "right" || side == "floor" || side == "roof" ||
                            side == "rear",
@@ -567,6 +574,14 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                 design.organicStrength = data.value("organicStrength", 1.);
                 design.organicContours = data.value("organicContours", false);
                 design.excavate = data.value("excavate", false);
+                if (data.contains("passages")) {
+                    ensure(data.at("passages").is_array(), "Expected room passage list");
+                    for (const auto& joint : data.at("passages")) {
+                        design.passages.push_back({idFromText(joint.at("peer").get<std::string>()),
+                                                   joint.at("side").get<std::string>(),
+                                                   joint.at("clearanceM").get<double>()});
+                    }
+                }
                 if (data.contains("boundaries")) {
                     ensure(data.at("boundaries").is_object(), "Expected named room boundaries");
                     for (const auto& [side, record] : data.at("boundaries").items()) {
@@ -899,6 +914,24 @@ std::string LevelDocument::serialize() const {
                     }
                     envelope["depthM"] = r.envelope->depthM;
                     envelope["excavate"] = r.envelope->excavate;
+                    if (!r.envelope->passages.empty()) {
+                        // Preserve extension fields on the same pair when editing another joint.
+                        auto prior = envelope.value("passages", Json::array());
+                        auto& joints = envelope["passages"] = Json::array();
+                        for (const auto& joint : r.envelope->passages) {
+                            const auto peer = idText(joint.peer);
+                            const auto old = std::ranges::find_if(prior, [&](const auto& entry) {
+                                return entry.at("peer") == peer && entry.at("side") == joint.side;
+                            });
+                            auto record = old == prior.end() ? Json::object() : *old;
+                            record["peer"] = peer;
+                            record["side"] = joint.side;
+                            record["clearanceM"] = joint.clearanceM;
+                            joints.push_back(std::move(record));
+                        }
+                    } else {
+                        envelope.erase("passages");
+                    }
                     auto& records = envelope["boundaries"];
                     if (records.is_null()) {
                         records = Json::object();
