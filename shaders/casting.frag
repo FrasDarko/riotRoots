@@ -77,6 +77,88 @@ vec3 inspectSurface(vec3 color, vec3 pigmentRgb, vec3 n, float height, float rou
     return color;
 }
 #ifdef TERRAIN_MATERIAL
+const float sharedPlateLevel = .36;
+
+// Superimpose the painted height on the plate field. Keep the texture's native contrast
+// for the bevel threshold. Mid-grey paint contributes no displacement to the plate.
+float registeredRockHeight(float plateLevel, float grain) {
+    return plateLevel + (grain - .5);
+}
+
+float neighborRockHeight(vec2 fieldUv, vec2 paintUv, vec2 dx, vec2 dy) {
+    vec4 plate = texture(plateField, fieldUv);
+    float grain = textureGrad(reliefMap, paintUv, dx, dy).a;
+    return registeredRockHeight(mix(plate.r, sharedPlateLevel, plate.a), grain);
+}
+
+float treadHash(vec2 cell) {
+    vec2 p = fract(cell * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float treadNoise(vec2 worldM) {
+    // Each owner receives world metres reduced by whole 16-tile periods. Fit an integer
+    // number of noise cells to each period and wrap all four corners across its seam.
+    vec2 periodM = 16. * sizeReliefPlane.xy;
+    vec2 cells = max(vec2(1.), round(3.5 * periodM));
+    vec2 p = worldM * (cells / periodM);
+    vec2 lo = mod(floor(p), cells);
+    vec2 hi = mod(lo + 1., cells);
+    vec2 f = fract(p);
+    f = f * f * (3. - 2. * f);
+    return mix(mix(treadHash(lo), treadHash(vec2(hi.x, lo.y)), f.x),
+               mix(treadHash(vec2(lo.x, hi.y)), treadHash(hi), f.x), f.y);
+}
+
+// UV and mesh Y increase downwards. Reconstruct and light the relief in a Y-up frame.
+vec3 stylizedRock(vec2 uv, vec2 dx, vec2 dy, float hCenter, vec3 baseLinear, float sdfM,
+                  vec2 inward, float bearing, out vec3 texNormal) {
+    // The brush spans half a registered material tile. Step by the same physical distance
+    // in both the painted height map and the formation's cached plate field.
+    const float uvStep = .004;
+    vec2 stepM = .5 * sizeReliefPlane.xy * uvStep;
+    vec2 fieldStep = stepM * vec2(capTransition.x, surface.w);
+    float hRight = neighborRockHeight(surface.xy + vec2(fieldStep.x, 0.), uv + vec2(uvStep, 0.), dx, dy);
+    float hUp = neighborRockHeight(surface.xy - vec2(0., fieldStep.y), uv - vec2(0., uvStep), dx, dy);
+    vec2 slope = vec2(hRight - hCenter, hUp - hCenter) * (2.2 * slotScale.y);
+    texNormal = normalize(vec3(-slope, 1.));
+
+    // Use the preview light's XY direction. The positive Z fill also defines the front-light preset.
+    vec3 lightDir = normalize(vec3(lightMode.x, -lightMode.y, .65));
+    float lightFactor = smoothstep(-.35, .85, dot(texNormal, lightDir));
+    vec3 baseAlbedo = displayColor(baseLinear);
+    vec3 litColor = mix(baseAlbedo * vec3(.36, .24, .20), baseAlbedo * 1.15, lightFactor);
+    float bevel = clamp((hCenter - hUp) * 4., 0., 1.);
+    float rimHighlight = smoothstep(.45, .85, bevel) * lightFactor;
+    litColor += vec3(1., .88, .68) * (.14 * rimHighlight);
+
+    // The farthest effect is the arch shadow. Bearings entirely inside a shared mass
+    // expose no silhouette, so both cases can skip all boundary work.
+    if (sdfM <= -.65 || bearing >= 1.) {
+        return litColor;
+    }
+    vec2 surfaceNormal = vec2(-inward.x, inward.y) / max(length(inward), .0001);
+    float top = smoothstep(.35, .75, surfaceNormal.y);
+    vec3 edgeColor = litColor;
+    // Noise moves only the two paint transitions, by at most six centimetres.
+    if (top > 0. && sdfM > -.54) {
+        float noisyDist = sdfM + (treadNoise(metres) - .5) * .12;
+        float tread = smoothstep(-.32, -.18, noisyDist) * top;
+        vec3 treadColor = mix(baseAlbedo, vec3(.94, .78, .54), .65) * (.85 + .25 * lightFactor);
+        float contact = smoothstep(-.48, -.34, noisyDist) * (1. - smoothstep(-.34, -.25, noisyDist)) * top;
+        edgeColor = mix(edgeColor * mix(1., .72, contact), treadColor, tread);
+    }
+
+    // Write the descending arch mask with ordered smoothstep endpoints as required by GLSL.
+    float bottom = 1. - smoothstep(-.75, -.15, surfaceNormal.y);
+    float archDepth = smoothstep(-.65, 0., sdfM) * bottom;
+    edgeColor = mix(edgeColor, edgeColor * vec3(.28, .22, .28), .75 * archDepth);
+    float outline = 1. - smoothstep(0., .035, abs(sdfM));
+    edgeColor *= mix(1., .55, .6 * outline);
+    return mix(edgeColor, litColor, bearing);
+}
+
 // The polygon bake resolves overlaps once. All projections, including fracture sidewalls,
 // are sampled through the authoritative triangles so a real opening stays empty.
 vec4 rockPlate() {
@@ -90,7 +172,7 @@ vec4 rockPlate() {
     // Within a surveyed bearing both owners expose the same registered stone. Blending the
     // physical inputs first keeps directional light, material inspectors and pigment continuous.
     float bearing = plate.a;
-    plate.rgb = mix(plate.rgb, vec3(.36, .51, .0), bearing);
+    plate.rgb = mix(plate.rgb, vec3(sharedPlateLevel, .51, .0), bearing);
     facet = mix(facet, vec4(.46, .51, 0., .46), bearing);
     distanceM = mix(distanceM, vec3(4.), bearing);
     float wall = smoothstep(.26, .84, facet.b);
@@ -124,22 +206,12 @@ vec4 rockPlate() {
         stage >= 1 ? clamp(.16 + .52 * mineral + .14 * wall + (complete ? .23 * macro : 0.), 0., 1.) : 0.;
     vec4 paint = mix(fresh, worn, mixPaint);
     vec4 freshRelief = textureGrad(reliefMap, uv, dx, dy);
-    vec4 wornRelief = textureGrad(secondaryRelief, wornUv, wornDx, wornDy);
-    vec4 detail = mix(freshRelief, wornRelief, mixPaint);
 
     // Signed metric gradients distinguish the inner soffit from an exposed walking crest.
     vec2 pixelM = vec2(dFdx(positionM.x), dFdy(positionM.y));
     vec2 invPixel =
         vec2(abs(pixelM.x) > 1e-7 ? 1. / pixelM.x : 0., abs(pixelM.y) > 1e-7 ? 1. / pixelM.y : 0.);
     vec2 inward = vec2(dFdx(solidM), dFdy(solidM)) * invPixel;
-    vec2 awayFromWalk = vec2(dFdx(distanceM.x), dFdy(distanceM.x)) * invPixel;
-    float stock = smoothstep(.17, .67, .59 * mineral + .46 * plate.r - .44 * wall);
-    float thicknessM = min(.30 + .20 * stock, 2. * facet.a);
-    float below = distanceM.x - thicknessM;
-    float cap = complete ? stock * (1. - smoothstep(-.055, .04, below)) : 0.;
-    float contact =
-        complete ? stock * smoothstep(-.035, .04, below) * (1. - smoothstep(.05, .19, below)) : 0.;
-    float cavity = complete ? opening * smoothstep(.16, .65, distanceM.x) : 0.;
     // A low fracture side exposes a small notch into sky. Protect crests and grounded feet.
     float coverage = 1.;
     // A chip can extend at most 0.105 m. Skip the boundary work over the body of the rock.
@@ -157,6 +229,31 @@ vec4 rockPlate() {
         coverage = cutM > .015 && solidM < cutM ? 0. : 1.;
     }
 
+    vec3 albedo = paint.rgb * mix(vec3(.70, .75, .80), vec3(1.28, 1.14, .94), mineral);
+    float rough = clamp(paint.a + .06 * wall, .06, 1.);
+    // The unlit pigment and height inspectors show the source inputs even with relief disabled.
+    int view = int(lightMode.w);
+    bool inspectRockInput = view == 3 || view == 6;
+    if (complete && (slotScale.y > 0. || inspectRockInput)) {
+        vec3 pigmentRgb = mix(albedo * (1. + macro * .094), vec3(.39, .255, .16), .51 * deep);
+        vec3 baseLinear = pigmentRgb * (1. - .27 * plate.b);
+        float hCenter = registeredRockHeight(plate.r, freshRelief.a);
+        vec3 texNormal;
+        vec3 color = stylizedRock(uv, dx, dy, hCenter, baseLinear, -solidM, inward, bearing, texNormal);
+        vec3 worldNormal = vec3(texNormal.x, -texNormal.y, texNormal.z);
+        return vec4(inspectSurface(color * sizeReliefPlane.w, pigmentRgb, worldNormal, hCenter, rough, 0.),
+                    coverage);
+    }
+
+    // Earlier composition studies retain their continuous relief and crest treatment.
+    vec2 awayFromWalk = vec2(dFdx(distanceM.x), dFdy(distanceM.x)) * invPixel;
+    float stock = smoothstep(.17, .67, .59 * mineral + .46 * plate.r - .44 * wall);
+    float thicknessM = min(.30 + .20 * stock, 2. * facet.a);
+    float below = distanceM.x - thicknessM;
+    float cap = complete ? stock * (1. - smoothstep(-.055, .04, below)) : 0.;
+    float contact =
+        complete ? stock * smoothstep(-.035, .04, below) * (1. - smoothstep(.05, .19, below)) : 0.;
+    float cavity = complete ? opening * smoothstep(.16, .65, distanceM.x) : 0.;
     // Decode the normal of the winning triangle including its exposed side. On the
     // inner arch rotate it into the cavity. Direct response always follows the light.
     vec2 nxy = facet.rg * 2. - 1.;
@@ -169,6 +266,8 @@ vec4 rockPlate() {
     }
     n = normalize(mix(vec3(0., 0., 1.), n, stage >= 2 ? slotScale.y * (1. - .77 * deep) : 0.) +
                   vec3(-.60 * cavity * inward + awayFromWalk * (.62 * contact - .69 * cap), 0.));
+    vec4 wornRelief = textureGrad(secondaryRelief, wornUv, wornDx, wornDy);
+    vec4 detail = mix(freshRelief, wornRelief, mixPaint);
     vec2 freshSlope = (freshRelief.rg * 2. - 1.) * vec2(1., -1.);
     vec2 wornSlope = (wornRelief.rg * 2. - 1.) * vec2(1., -1.);
     vec2 micro = mix(freshSlope, transpose(wornFrame) * wornSlope, mixPaint);
@@ -177,13 +276,11 @@ vec4 rockPlate() {
     float key = max(dot(n, light), 0.);
     float shelter =
         clamp((stage >= 3 ? .63 * plate.b * (1. - .63 * deep) : 0.) + .68 * cavity + .45 * contact, 0., .9);
-    vec3 albedo = paint.rgb * mix(vec3(.70, .75, .80), vec3(1.28, 1.14, .94), mineral);
     albedo *= mix(vec3(1.), vec3(1.33, 1.20, 1.01), cap);
     if (complete) {
         albedo *= 1. + macro * .094;
         albedo = mix(albedo, vec3(.39, .255, .16), .51 * deep);
     }
-    float rough = clamp(paint.a + .06 * wall, .06, 1.);
     vec3 fill = mix(vec3(.46, .44, .41), vec3(.24, .275, .34), shelter);
     vec3 sun = vec3(1.10, 1.025, .92) * key * (1. - .66 * shelter);
     float sheen = (.018 + .027 * bevel) *

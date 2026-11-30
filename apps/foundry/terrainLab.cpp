@@ -268,7 +268,7 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
                 "Include sediment collected on sheltered crests.",
                 "Inspect plate tops, bevels and exposed fracture walls under continuous light.",
                 "On segmented formations, expose shallow chipped contour facets in continuous light.",
-                "Include capstones, local cavity shade and world-scale variation in the bedrock."};
+                "On segmented rock, show softly lit fractures, irregular tread edges and shaded arches."};
             if (ImGui::BeginCombo("Composition", labels.at(size_t(options.appearance.composition)))) {
                 for (size_t i = 0; i < labels.size(); ++i) {
                     if (option(labels[i], help[i], i == size_t(options.appearance.composition))) {
@@ -285,7 +285,7 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
         constexpr std::array hints{"Evaluate pigment in explicit preview lighting.",
                                    "Display unlit registered pigment.",
                                    "Show the world-space normal used for shading.",
-                                   "Inspect blended material relief.",
+                                   "Inspect the height sampled for relief on the visible material.",
                                    "Show the linear roughness controlling the reflected light.",
                                    "Check the continuous ten-centimetre grid."};
         if (ImGui::BeginCombo("Map", riot::paint::viewName(options.appearance.view))) {
@@ -298,7 +298,7 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
             ImGui::EndCombo();
         }
         tip("Inspect each registered channel on the actual visible formation.");
-        if (button("Left light", "Illuminate from above left at a fixed world direction.")) {
+        if (button("Left light", "Illuminate rock faces and other materials from above left.")) {
             options.appearance.light = {-.65f, -.61f, .55f};
         }
         ImGui::SameLine();
@@ -306,7 +306,7 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
             options.appearance.light = {.69f, .54f, .48f};
         }
         ImGui::SameLine();
-        if (button("Front light", "Illuminate along the viewing axis.")) {
+        if (button("Front light", "Illuminate along the viewing axis to inspect the painted surface.")) {
             options.appearance.light = {0, 0, 1};
         }
     }
