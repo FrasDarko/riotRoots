@@ -101,7 +101,7 @@ configure_file("${RIOT_IMGUI_DIR}/misc/fonts/Roboto-Medium.ttf" "${asset_dir}/Ro
 add_executable(foundry apps/foundry.cpp apps/foundry/graphics.cpp apps/foundry/scene.cpp
     apps/foundry/lab.cpp apps/foundry/labCases.cpp apps/foundry/organicView.cpp
     apps/foundry/editSession.cpp apps/foundry/levelEditor.cpp apps/foundry/editorUi.cpp apps/foundry/workspace.cpp
-    apps/foundry/inspector.cpp apps/foundry/morphologyInspector.cpp apps/foundry/surveyPanel.cpp apps/foundry/regionInspector.cpp apps/foundry/terrainCanvas.cpp apps/foundry/terrainLab.cpp apps/foundry/stemLab.cpp apps/foundry/compositionLab.cpp)
+    apps/foundry/inspector.cpp apps/foundry/morphologyInspector.cpp apps/foundry/roomPlacement.cpp apps/foundry/surveyPanel.cpp apps/foundry/regionInspector.cpp apps/foundry/terrainCanvas.cpp apps/foundry/terrainLab.cpp apps/foundry/stemLab.cpp apps/foundry/compositionLab.cpp)
 target_link_libraries(foundry PRIVATE riot_render foundry_imgui)
 add_dependencies(foundry foundry_assets)
 riot_warnings(foundry)

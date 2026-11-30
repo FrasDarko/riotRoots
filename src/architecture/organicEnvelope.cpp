@@ -1,6 +1,7 @@
 #include "../terrain/contourChecks.hpp"
 #include "riot/localSeed.hpp"
 #include "riot/rockComposition.hpp"
+#include "riot/roomBoundary.hpp"
 #include "roomPlanning.hpp"
 #include <algorithm>
 #include <cmath>
@@ -106,7 +107,7 @@ bool blockedPatch(const Ring& patch, const Room& room, const Site& site,
 double slabDepth(const Room& room, const std::string& side) {
     const double specified = choice(*room.mark, side).thicknessM;
     const auto& line = room.building.profiles.at(side);
-    return specified > 0. ? specified : std::clamp(.16 + .014 * (line.back().x - line.front().x), .19, .54);
+    return roomThickness(specified, line.back().x - line.front().x, false, false);
 }
 void shapeBearings(Room& room, const Site& site, std::span<const organic::Reservation> clearances,
                    std::span<const Room> rooms, Plan& plan) {

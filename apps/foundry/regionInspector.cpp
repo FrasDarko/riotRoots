@@ -1,6 +1,7 @@
 #include "levelEditor.hpp"
 #include "numericInput.hpp"
 #include "riot/roomBoundary.hpp"
+#include "roomPlacement.hpp"
 #include "workspaceControls.hpp"
 #include <algorithm>
 #include <cmath>
@@ -235,6 +236,11 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
     }
     const auto b = region.bounds;
     ImGui::Text("Size   %.2f x %.2f m", b.right - b.left, b.bottom - b.top);
+    if (region.envelope) {
+        if (const auto* issue = session.roomPlacementIssue(region.id)) {
+            ImGui::TextWrapped("%s", riot::architecture::explanation(issue->reason));
+        }
+    }
     choosePurpose(next.purpose, next.envelope.has_value());
     if (next.envelope) {
         choices("Shelter", next.openness, "Select which side walls enclose the gameplay space.",
@@ -273,21 +279,43 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
             tip("Scale local cast relief from zero to one. Walking surfaces and openings keep their "
                 "coordinates.");
         }
-        inputNumber("Rear depth (m)", design.depthM);
+        inputNumber("Rear depth (m)", design.depthM, std::optional<double>{0.});
         tip("Enter the optical depth of the rear metal face in metres. Zero follows the connected building.");
         ImGui::Checkbox("Excavate local rock", &design.excavate);
         tip("Cut a local chamber only where solid footing remains and authored walking paths stay clear. "
             "Removing this intent restores the rock.");
+        auto previousBoundary = roomBoundary;
         choices("Boundary", roomBoundary, "Choose the room boundary to adjust.",
                 {{"floor", "Floor", "Edit the walking line and shared vertical aperture."},
                  {"roof", "Roof", "Edit the ceiling profile and accessible roof."},
                  {"left", "Left wall", "Edit the west side, its inclination and clear opening."},
                  {"right", "Right wall", "Edit the east side or shared partition."},
                  {"rear", "Rear wall", "Adjust the integrated rear window and its glazing."}});
+        dirtyCanvas |= previousBoundary != roomBoundary;
         auto saved = design.boundaries.find(roomBoundary);
         auto edit = saved == design.boundaries.end()
                         ? riot::architecture::automaticBoundary(region, roomBoundary)
                         : saved->second;
+        const auto evidence =
+            inspectBoundary(session.document(), session.islands(), region, roomBoundary, false);
+        value("Boundary role", evidence.role);
+        value("Connection", evidence.connection);
+        if (ImGui::IsKeyDown(ImGuiKey_F12)) {
+            SDL_Log("room-boundary %s %s %s", riot::idText(region.id).c_str(), roomBoundary.c_str(),
+                    evidence.connection.c_str());
+        }
+        auto measured = [&](const char* label, std::optional<double> amount) {
+            if (amount) {
+                ImGui::Text("%s   %.2f m", label, *amount);
+            } else {
+                value(label, "Unavailable");
+            }
+        };
+        measured("Resolved rear depth", evidence.rearDepth);
+        if (roomBoundary != "rear") {
+            measured("Resolved thickness", evidence.thickness);
+        }
+        measured("Clear opening", evidence.apertureSize);
         auto prior = edit;
         const bool rear = roomBoundary == "rear", side = roomBoundary == "left" || roomBoundary == "right";
         if (!rear) {
@@ -296,15 +324,15 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
                 "a deck.");
             inputNumber("Bow (m)", edit.bowM);
             tip("Midspan curvature in metres, measured inward on sides and upward on a deck.");
-            inputNumber("Thickness (m)", edit.thicknessM);
+            inputNumber("Thickness (m)", edit.thicknessM, std::optional<double>{0.});
             tip("Structural cross-section in metres. Zero chooses thickness from span and role.");
         }
         if (side) {
             if (design.organicContours) {
-                inputNumber("Expansion (m)", edit.expansionM);
+                inputNumber("Expansion (m)", edit.expansionM, std::optional<double>{-1.});
                 tip("Maximum extra wall relief in metres (0 to 3). Use -1 for automatic sizing. Clearances "
                     "limit the result.");
-                inputNumber("Junction (m)", edit.junctionM);
+                inputNumber("Junction (m)", edit.junctionM, std::optional<double>{-1.});
                 tip("Height of the cast return in metres (0 to 64). Use -1 to fit the available wall "
                     "interval.");
             }
@@ -326,11 +354,12 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
                      {"glazed", "Glazed", "Fit a recessed nonphysical pane in the rear face."}});
         } else {
             choices("Opening", edit.opening, "Control the aperture in a shared horizontal slab.",
-                    {{"auto", "Automatic", "Provide a shaft where an adjoining storey has room."},
+                    {{"auto", "Automatic",
+                      "Keep the shared floor continuous. Choose Shaft to request a vertical opening."},
                      {"closed", "Continuous", "Close the optional shaft."},
                      {"shaft", "Shaft", "Request a vertical connection in the available shared span."}});
         }
-        inputNumber("Opening size (m)", edit.openingSizeM);
+        inputNumber("Opening size (m)", edit.openingSizeM, std::optional<double>{0.});
         tip("Clear height on side walls, width on rear walls or shared floors. Zero uses the automatic "
             "size.");
         inputNumber("Opening offset (m)", edit.openingOffsetM);

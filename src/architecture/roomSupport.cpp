@@ -117,36 +117,74 @@ void shareProfiles(std::vector<Room>& rooms) {
         }
         return edit.riseM != 0 || edit.bowM != 0 ? 1 : 0;
     };
-    auto reconcile = [&](Room& a, std::string side, Room& b, std::string other) {
+    auto reconcile = [&](Room& a, std::string side, Room& b, std::string other, bool partial = false) {
         auto& first = a.building.profiles.at(side);
         auto& second = b.building.profiles.at(other);
         if (first == second) {
             return;
         }
         const auto fa = fixed(a, side), fb = fixed(b, other);
-        if (fa && fb && fa == fb) {
-            a.refusal = b.refusal = "room-profile-conflict";
-            return;
-        }
         auto& recipient = fa >= fb ? b : a;
         const auto& name = fa >= fb ? other : side;
         auto& target = recipient.building.profiles.at(name);
         const auto& from = fa >= fb ? first : second;
         const bool wall = name == "left" || name == "right";
+        Ring fitted;
+        if (partial) {
+            // Retain the exposed portions of a longer wall and copy only the common interval.
+            const double low = std::max(target.front().y, from.front().y),
+                         high = std::min(target.back().y, from.back().y);
+            if (high - low <= jointM) {
+                return;
+            }
+            auto shared = profileSpan(from, true, low, high);
+            if (shared.empty()) {
+                return;
+            }
+            const auto matches = [&](const Ring& line, const Ring& peer) {
+                for (const auto point : profileSpan(line, true, low, high)) {
+                    const auto x = crossCoordinate(peer, true, point.y);
+                    if (!x || std::abs(*x - point.x) > jointM) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+            if (matches(target, from) && matches(from, target)) {
+                return;
+            }
+            for (const auto p : target) {
+                if (p.y < low) {
+                    fitted.push_back(p);
+                }
+            }
+            fitted.insert(fitted.end(), shared.begin(), shared.end());
+            for (const auto p : target) {
+                if (p.y > high) {
+                    fitted.push_back(p);
+                }
+            }
+        } else {
+            fitted = from;
+        }
+        if (fa && fb && fa == fb) {
+            a.refusal = b.refusal = "room-profile-conflict";
+            return;
+        }
         // Refit the two adjoining automatic faces to the new corners, keeping their inner stations.
         for (bool end : {false, true}) {
             const std::string adjacent = wall ? (end ? "floor" : "roof") : (end ? "right" : "left");
             auto& line = recipient.building.profiles.at(adjacent);
             const bool tail = wall ? name == "right" : name == "floor";
             auto& corner = tail ? line.back() : line.front();
-            const auto dest = end ? from.back() : from.front();
+            const auto dest = end ? fitted.back() : fitted.front();
             if (fixed(recipient, adjacent) > 1 && corner != dest) {
                 a.refusal = b.refusal = "room-profile-conflict";
                 return;
             }
             corner = dest;
         }
-        target = from;
+        target = std::move(fitted);
     };
     for (auto& a : rooms) {
         for (auto& b : rooms) {
@@ -157,6 +195,8 @@ void shareProfiles(std::vector<Room>& rooms) {
             if (std::abs(x.right - y.left) < jointM && std::abs(x.top - y.top) < jointM &&
                 std::abs(x.bottom - y.bottom) < jointM) {
                 reconcile(a, "right", b, "left");
+            } else if (std::abs(x.right - y.left) < jointM && overlaps(x.top, x.bottom, y.top, y.bottom)) {
+                reconcile(a, "right", b, "left", true);
             } else if (std::abs(x.bottom - y.top) < jointM && std::abs(x.left - y.left) < jointM &&
                        std::abs(x.right - y.right) < jointM) {
                 reconcile(a, "floor", b, "roof");

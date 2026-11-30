@@ -54,6 +54,12 @@ private:
     void inspectField();
     unsigned resizeEdges{}; ///< Left, right, top and bottom handle bits for the current metric drag.
     riot::organic::Bounds regionPreview(riot::organic::Bounds bounds) const;
+    bool roomSnap = true;
+    std::optional<double> snapX, snapY;
+    std::optional<riot::organic::Bounds> placementBounds;
+    std::vector<riot::architecture::RoomOpening> placementOpenings;
+    void adjustRoomPointer(riot::WorldPoint& point, double reach, bool bypass);
+    void previewRoom(riot::organic::Bounds bounds);
     void choosePurpose(std::string& purpose, bool envelope = true);
     void inspectRegion(const riot::architecture::Region& region);
     riot::organic::Ring draft;
@@ -69,6 +75,7 @@ private:
         {{-.65f, -.61f, .55f}, {.65f, -.61f, .55f}, {-.93f, .17f, .32f}}};
     size_t lightIndex{};
     bool drawRoomEnvelope = true;          ///< Default to the physical room grammar when drawing a region.
+    bool excavateNewRooms{};               ///< Explicit brush intent to cut a chamber in grounded rock.
     std::string newPurpose = "hall";       ///< Purpose chosen before drawing the region rectangle.
     std::optional<double> roundingPreview; ///< Transient trim in metres until the slider is released.
     void inspectMorphology();
@@ -96,7 +103,7 @@ private:
     std::vector<riot::paint::Instance> scene;
     /// Visible rejection messages borrow static English strings and track the cached camera in drawable
     /// pixels.
-    std::vector<std::pair<riot::PixelPoint, const char*>> rejectionLabels;
+    std::vector<std::pair<riot::PixelPoint, std::string>> rejectionLabels;
     Uint64 deferredStart{};
     const char* deferredEdit = nullptr;
     SdlOwner<SDL_Texture, SDL_DestroyTexture> canvas;

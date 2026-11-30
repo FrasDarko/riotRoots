@@ -735,8 +735,8 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
             }
             tip("Show a metric reference grid at the current zoom.");
             ImGui::Checkbox("Snap to 0.25 m", &snapGrid);
-            tip("Snap new geometry and drag displacements to a quarter metre. Numerical vertex edits retain "
-                "full precision.");
+            tip("Use a quarter-metre grid for other tools and group drags. Individual rooms use the toolbar "
+                "Snap control and its half-metre grid. Numeric edits retain full precision.");
             if (ImGui::Checkbox("Structural guides", &overlays)) {
                 dirtyCanvas = true;
             }

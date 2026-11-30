@@ -1,5 +1,6 @@
 #include "riot/localSeed.hpp"
 #include "riot/rockComposition.hpp"
+#include "riot/roomBoundary.hpp"
 #include "roomPlanning.hpp"
 #include <algorithm>
 #include <cmath>
@@ -26,11 +27,8 @@ void addPiece(Room& r, const std::string& side, RoomRole role, RoomProperties pr
     r.building.shell.push_back(
         {std::move(id), std::move(peer), side, role, properties, std::move(outline), std::move(walk), {}});
 }
-void backWall(Room& r) {
-    if (!r.parent.empty()) {
-        return;
-    }
-    auto& p = r.building.profiles;
+Ring Room::outline() const {
+    const auto& p = building.profiles;
     Ring face = p.at("roof");
     const auto& right = p.at("right");
     face.insert(face.end(), right.begin() + 1, right.end());
@@ -38,7 +36,14 @@ void backWall(Room& r) {
     face.insert(face.end(), floor.rbegin() + 1, floor.rend());
     const auto& left = p.at("left");
     face.insert(face.end(), left.rbegin() + 1, left.rend() - 1);
-    addPiece(r, "rear", RoomRole::Back, {true, false, false, true, true}, std::move(face));
+    return face;
+}
+void backWall(Room& r) {
+    if (!r.parent.empty()) {
+        return;
+    }
+    const auto& p = r.building.profiles;
+    addPiece(r, "rear", RoomRole::Back, {true, false, false, true, true}, r.outline());
     auto& back = r.building.shell.back();
     const auto& edit = choice(*r.mark, "rear");
     const bool airy = r.mark->openness == "open" || r.mark->openness == "covered" ||
@@ -103,7 +108,8 @@ void backWall(Room& r) {
                                    "rear",
                                    {center, sampleSurface(headProfile, center).value_or(head)},
                                    {center, sill},
-                                   edit.opening == "glazed" || (edit.opening == "auto" && !airy)});
+                                   edit.opening == "glazed" || (edit.opening == "auto" && !airy),
+                                   true});
     if (edit.opening == "glazed" || (edit.opening == "auto" && !airy)) {
         addPiece(r, "rear-glass", RoomRole::Glass, {false, false, false, true, true}, std::move(aperture));
     }
@@ -174,8 +180,13 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             partition = true;
             shared = p.mark->id;
             const auto& adjacentEdit = choice(*p.mark, "left");
-            const auto& door =
-                edit.opening == "auto" && !r.mark->envelope->boundaries.contains(side) ? adjacentEdit : edit;
+            // A closed request seals the joint. Requested access takes precedence over daylight.
+            const auto& door = adjacentEdit.opening == "closed" ||
+                                       (edit.opening != "closed" &&
+                                        (adjacentEdit.opening == "passage" ||
+                                         (edit.opening == "auto" && adjacentEdit.opening != "auto")))
+                                   ? adjacentEdit
+                                   : edit;
             if (adjacentEdit.opening == "absent" || edit.opening == "absent") {
                 cuts.push_back({begin, end, p.mark->id});
                 continue;
@@ -192,9 +203,10 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                     b.openings.push_back({r.mark->id,
                                           p.mark->id,
                                           side,
-                                          {bounds.right, head},
-                                          {bounds.right, sill},
-                                          door.opening == "glazed"});
+                                          {crossCoordinate(line, true, head).value_or(bounds.right), head},
+                                          {crossCoordinate(line, true, sill).value_or(bounds.right), sill},
+                                          door.opening == "glazed",
+                                          window});
                 }
             }
         } else {
@@ -212,8 +224,9 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 cuts.push_back({a, z, p.mark->id});
                 continue;
             }
-            const auto& hatch = r.mark->envelope->boundaries.contains(side) ? edit : choice(*p.mark, "roof");
-            if (hatch.opening != "closed" && z - a > 2.4) {
+            shared = p.mark->id;
+            const auto& hatch = edit.opening == "auto" ? choice(*p.mark, "roof") : edit;
+            if (hatch.opening == "shaft" && z - a > 2.4) {
                 const double w =
                     std::clamp(hatch.openingSizeM > 0 ? hatch.openingSizeM : 1.55, .7, z - a - .8);
                 const double center =
@@ -331,7 +344,8 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 if (!sealedByRock && sill - head >= (passage ? personM : .35)) {
                     const bool glazed = edit.opening == "glazed" || (daylight && r.mark->purpose != "wing");
                     cuts.push_back({head, sill, u"exterior", glazed});
-                    b.openings.push_back({r.mark->id, u"exterior", side, {x, head}, {x, sill}, glazed});
+                    b.openings.push_back(
+                        {r.mark->id, u"exterior", side, {x, head}, {x, sill}, glazed, window});
                 }
             }
         }
@@ -359,9 +373,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             cuts = {{lo, hi, r.mark->id}};
         }
     }
-    const double thickness = edit.thicknessM > 0 ? edit.thicknessM
-                             : vertical ? (partition ? .18 : std::clamp(.16 + .035 * (hi - lo), .22, .65))
-                                        : slabDepth(r, side);
+    const double thickness = roomThickness(edit.thicknessM, hi - lo, vertical, partition);
     for (const auto& space : site.protectedSpace) {
         const auto q = space.bounds;
         if (vertical) {

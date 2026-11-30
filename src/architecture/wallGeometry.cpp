@@ -4,6 +4,15 @@
 #include <cmath>
 
 namespace riot::architecture {
+double roomThickness(double specified, double span, bool vertical, bool partition) {
+    if (specified > 0.) {
+        return specified;
+    }
+    if (vertical) {
+        return partition ? .18 : std::clamp(.16 + .035 * span, .22, .65);
+    }
+    return std::clamp(.16 + .014 * span, .19, .54);
+}
 BoundaryEdit automaticBoundary(const Region& room, std::string_view side) {
     BoundaryEdit edit;
     if (room.purpose == "wing") {

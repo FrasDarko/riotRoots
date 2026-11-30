@@ -1,4 +1,5 @@
 #include "levelEditor.hpp"
+#include "roomPlacement.hpp"
 #include "terrainCanvas.hpp"
 #include <algorithm>
 #include <array>
@@ -69,6 +70,12 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
                       (std::abs(point.x - b.right) <= tolerance ? 2u : 0u) |
                       (std::abs(point.y - b.top) <= tolerance ? 4u : 0u) |
                       (std::abs(point.y - b.bottom) <= tolerance ? 8u : 0u);
+        if (resizeEdges && region.envelope) {
+            roomBoundary = (resizeEdges & 1)   ? "left"
+                           : (resizeEdges & 2) ? "right"
+                           : (resizeEdges & 4) ? "roof"
+                                               : "floor";
+        }
     };
     if (cycleSpaces) {
         // Identical front/rear rectangles have no exposed edge to click. Traverse the authored
@@ -940,6 +947,58 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                     }
                 }
             }
+        }
+    }
+    auto highlightOpening = [&](const riot::architecture::RoomOpening& opening) {
+        color(renderer, opening.window ? SDL_Color{95, 198, 251, 255} : SDL_Color{72, 255, 158, 255});
+        line(opening.a, opening.b);
+        mark(opening.a);
+        mark(opening.b);
+    };
+    if (!dragging && kind == Kind::Region && inspector) {
+        color(renderer, {255, 211, 91, 255});
+        for (const auto& [key, site] : islands.architectureSites()) {
+            for (const auto& room : site.plan->buildings) {
+                if (room.owner != selected) {
+                    continue;
+                }
+                if (roomBoundary == "rear") {
+                    for (const auto& piece : room.shell) {
+                        if (piece.role == riot::architecture::RoomRole::Back && !piece.outline.empty()) {
+                            pathLine(piece.outline);
+                            line(piece.outline.back(), piece.outline.front());
+                            rejectionLabels.emplace_back(camera.project(piece.outline.front(), view),
+                                                         riot::idText(selected) + " rear");
+                        }
+                    }
+                }
+                const auto edge = room.profiles.find(roomBoundary);
+                if (edge != room.profiles.end()) {
+                    pathLine(edge->second);
+                    rejectionLabels.emplace_back(camera.project(edge->second.front(), view),
+                                                 riot::idText(selected) + " " + roomBoundary);
+                }
+            }
+        }
+        const auto room = std::ranges::find(doc.regions, selected, &riot::architecture::Region::id);
+        if (room != doc.regions.end() && room->envelope) {
+            const auto evidence = inspectBoundary(doc, islands, *room, roomBoundary, false);
+            for (const auto& opening : evidence.openings) {
+                highlightOpening(opening);
+            }
+        }
+    }
+    if (dragging && placementBounds) {
+        const auto b = *placementBounds;
+        color(renderer, {100, 210, 247, 255});
+        if (snapX) {
+            line({*snapX, b.top - .3}, {*snapX, b.bottom + .3});
+        }
+        if (snapY) {
+            line({b.left - .3, *snapY}, {b.right + .3, *snapY});
+        }
+        for (const auto& opening : placementOpenings) {
+            highlightOpening(opening);
         }
     }
     if ((tool == Tool::Reserve || tool == Tool::Region) && dragging) {

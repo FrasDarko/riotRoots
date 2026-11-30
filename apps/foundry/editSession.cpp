@@ -494,7 +494,8 @@ void EditSession::erase(const riot::organic::Id& id) {
         doc.settings.erase(id);
     });
 }
-riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds, std::string purpose, bool spaceFirst) {
+riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds, std::string purpose, bool spaceFirst,
+                                         bool excavate) {
     riot::organic::Id id;
     edit([&](auto& doc) {
         if (!doc.hasArchitecture()) {
@@ -504,12 +505,26 @@ riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds, std::stri
         region.id = id = doc.allocateId("region");
         region.bounds = bounds;
         if (spaceFirst) {
-            region.envelope.emplace();
+            region.envelope.emplace().excavate = excavate;
         }
         region.purpose = std::move(purpose);
         doc.regions.push_back(std::move(region));
     });
     return id;
+}
+const riot::architecture::Decision* EditSession::roomPlacementIssue(const riot::organic::Id& owner) const {
+    for (const auto& [key, site] : islands().architectureSites()) {
+        const auto& plan = *site.plan;
+        const auto space = std::ranges::find(plan.spaces, owner, &riot::architecture::Space::owner);
+        if (space != plan.spaces.end() && space->conflict) {
+            const auto reason =
+                std::ranges::find(plan.decisions, owner, &riot::architecture::Decision::owner);
+            if (reason != plan.decisions.end()) {
+                return &*reason;
+            }
+        }
+    }
+    return nullptr;
 }
 void EditSession::updateRegion(riot::architecture::Region region) {
     edit([&](auto& doc) {

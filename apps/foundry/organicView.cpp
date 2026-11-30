@@ -42,7 +42,7 @@ void fillSilhouette(SDL_Renderer* renderer, const std::vector<Ring>& rings, cons
 }
 const char* reasonText(std::string_view reason) {
     if (reason == "no-anchor") {
-        return "No eligible mounting point";
+        return "Platform has no reachable bearing";
     }
     if (reason == "span") {
         return "Available bearings cannot span this deck";
@@ -60,7 +60,7 @@ const char* reasonText(std::string_view reason) {
         return "Required bearing was not used";
     }
     if (reason == "geological-obstruction") {
-        return "Casting would penetrate occupied rock";
+        return "Platform support would enter solid rock";
     }
     if (reason == "organic-budget") {
         return "Assembly exceeds 4.2 item budget";

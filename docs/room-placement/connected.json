@@ -1,0 +1,61 @@
+{
+  "environment": {
+    "areas": [
+      {
+        "bounds": {
+          "bottom": 2.9,
+          "left": -7.0,
+          "right": 0.0,
+          "top": -2.0
+        },
+        "id": "region-1",
+        "openness": "auto",
+        "purpose": "hall",
+        "roomEnvelopeV1": {
+          "boundaries": {},
+          "depthM": 0.0,
+          "excavate": false
+        },
+        "snap": false
+      },
+      {
+        "bounds": {
+          "bottom": 2.9,
+          "left": 0.0,
+          "right": 8.0,
+          "top": -2.0
+        },
+        "id": "region-2",
+        "openness": "auto",
+        "purpose": "hall",
+        "roomEnvelopeV1": {
+          "boundaries": {},
+          "depthM": 0.0,
+          "excavate": false,
+          "organicContours": true
+        },
+        "snap": false
+      }
+    ]
+  },
+  "foundationBeds": [
+    {
+      "depth": 0.85,
+      "id": "surveyed-footing",
+      "left": -22.0,
+      "right": 22.0,
+      "top": 2.9
+    }
+  ],
+  "generation": {
+    "architecture": "industrija-1.3",
+    "assets": "slikarski-c-1",
+    "seed": 37,
+    "space": "3.2",
+    "structure": "4.2"
+  },
+  "nextObjectId": 3,
+  "paths": [],
+  "units": "m",
+  "version": 3
+}

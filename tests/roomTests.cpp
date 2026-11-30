@@ -59,6 +59,23 @@ void adjacent(const std::filesystem::path& assets) {
                 "Shared passage obstructed");
     }
     require(blocked(west, {.06, -.7}) && !blocked(east, {.06, -.7}), "Partition has ambiguous owner");
+    // Corner contact has no common interval. Both volumes retain independent physical bearings.
+    auto corner = doc;
+    corner.regions.resize(2);
+    auto& raised = corner.regions[1];
+    raised.bounds.bottom = corner.regions[0].bounds.top;
+    raised.bounds.top = raised.bounds.bottom - 4.;
+    corner.beds.push_back(
+        {u"upper-footing", raised.bounds.left, raised.bounds.right, raised.bounds.bottom, .5});
+    EditSession touching;
+    touching.replace(corner);
+    const auto& left = built(touching, corner.regions[0].id);
+    const auto& right = built(touching, raised.id);
+    require(std::ranges::none_of(left.openings,
+                                 [&](const auto& aperture) { return aperture.peer == right.owner; }) &&
+                std::ranges::none_of(right.openings,
+                                     [&](const auto& aperture) { return aperture.peer == left.owner; }),
+            "Corner contact created a passage");
     auto survey = SpatialSurvey::measure(session.document(), session.islands());
     require(std::ranges::any_of(survey.faces,
                                 [](const auto& face) { return face.clearance > 0 && face.use == "floor"; }),
@@ -91,6 +108,44 @@ void adjacent(const std::filesystem::path& assets) {
     room.bounds.bottom -= 1.2;
     session.updateRegion(room);
     require(!building(session, room.id), "Unsupported or disconnected locked room published");
+}
+void roomsOnNaturalGround(const std::filesystem::path& assets) {
+    EditSession session;
+    auto cliff = LevelDocument::load(assets / "n62-embedded.json");
+    const auto chamber = cliff.regions.front().bounds;
+    cliff.regions.clear();
+    session.replace(cliff);
+    const auto original = session.geology().surfaces().begin()->second;
+    // The drag ends 0.1–0.23 m inside the sloping crest. The fitted floor follows that crest.
+    const auto house = session.addRegion({-7.5, -4., -6.4, -3.65}, "workshop", true);
+    const auto& floor = built(session, house).profiles.at("floor");
+    require(floor.front().y != floor.back().y &&
+                sampleSurface(floor, -6.) == sampleSurface(*session.walkProfile(u"cliff-crest"), -6.),
+            "A surface room lost the actual sloping rock floor");
+    require(session.geology().surfaces().begin()->second == original &&
+                session.geology().roomCavities().empty(),
+            "Building on the crest cut the underlying rock");
+    session.erase(house);
+
+    const auto buried = session.addRegion(chamber, "workshop", true);
+    const auto* issue = session.roomPlacementIssue(buried);
+    require(!building(session, buried) && issue && issue->reason == "room-rock-conflict" &&
+                session.geology().roomCavities().empty(),
+            "A buried room silently cut rock without excavation");
+    session.erase(buried);
+    const auto cut = session.addRegion(chamber, "workshop", true, true);
+    require(built(session, cut).excavation && !session.roomPlacementIssue(cut) &&
+                session.geology().roomCavities().contains(cut),
+            "Drawing a chamber with excavation enabled did not publish the supported room");
+    require(session.undo() && session.geology().roomCavities().empty() && session.redo() &&
+                built(session, cut).excavation,
+            "Room placement and excavation were not one undoable gesture");
+    session.erase(cut);
+    const auto throughWalk = session.addRegion({-7.5, -4., -5., -.5}, "workshop", true, true);
+    issue = session.roomPlacementIssue(throughWalk);
+    require(issue && issue->reason == "room-cut-conflict" && !building(session, throughWalk) &&
+                session.geology().roomCavities().empty(),
+            "An excavation crossing an authored crest removed its playing surface");
 }
 void layoutsFromGestures(const std::filesystem::path& assets) {
     auto doc = LevelDocument::load(assets / "n62-workshop.json");
@@ -175,6 +230,17 @@ void otherLayouts(const std::filesystem::path& assets) {
                     "Shaft blocked");
             require(blocked(upper, {3, .05}) && !blocked(built(session, u"lower"), {3, .05}),
                     "Duplicated storey slab");
+            auto automatic = *std::ranges::find(doc.regions, u"gallery", &Region::id);
+            automatic.envelope->boundaries["floor"].opening = "auto";
+            session.updateRegion(automatic);
+            const auto& continuous = built(session, automatic.id);
+            require(blocked(continuous, {0, .05}) &&
+                        std::ranges::none_of(continuous.openings,
+                                             [](const auto& aperture) {
+                                                 return aperture.boundary == "floor" &&
+                                                        aperture.peer == u"lower";
+                                             }),
+                    "Automatic stacking cut the floor");
         }
         if (std::string_view(name) == "asymmetric") {
             const auto& b = built(session, doc.regions.front().id);
@@ -705,6 +771,7 @@ int main(int argc, char** argv) try {
     exteriorPassages(argv[1]);
     castStudies(argv[1]);
     adjacent(argv[1]);
+    roomsOnNaturalGround(argv[1]);
     layoutsFromGestures(argv[1]);
     otherLayouts(argv[1]);
     historicalRoom(argv[1]);

@@ -80,6 +80,9 @@
             },
             "right": {
               "opening": "closed"
+            },
+            "floor": {
+              "opening": "shaft"
             }
           }
         }

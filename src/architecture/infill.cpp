@@ -332,7 +332,8 @@ const char* explanation(std::string_view reason) {
         {"room-cut-conflict",
          "Excavation would interrupt an authored walk, divide the substrate or lose its footing."},
         {"room-rock-conflict",
-         "The interior occupies solid rock. Enable local excavation to test this placement."},
+         "The room overlaps solid rock. Place its floor on the crest, or enable Excavate local rock "
+         "for a chamber clear of authored walks."},
         {"room-plane", "A physical room requires the gameplay plane. Adjust rear optical depth separately."},
         {"room-existing-enclosure", "A built historical enclosure owns the same gameplay space. Move this "
                                     "room or place the historical region on a rear layer."},

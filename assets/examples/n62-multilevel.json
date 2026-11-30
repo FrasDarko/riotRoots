@@ -36,7 +36,11 @@
           "bottom": -0.05
         },
         "roomEnvelopeV1": {
-          "boundaries": {}
+          "boundaries": {
+            "floor": {
+              "opening": "shaft"
+            }
+          }
         }
       },
       {

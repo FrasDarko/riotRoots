@@ -17,6 +17,8 @@ struct Room {
     std::set<std::string> absentSides; ///< Explicit open frontage, distinct from a cut in a bearing wall.
     bool grounded{};
     std::string refusal;
+    /// @return The joined roof, walls and fitted floor in clockwise order in the +Y-down world.
+    Ring outline() const;
 };
 
 /// @return Authored choice for this boundary, or the stable default if absent.

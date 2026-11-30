@@ -10,6 +10,62 @@ namespace {
 void record(Plan& plan, const Room& r, std::string reason, const Id& evidence = {}) {
     plan.decisions.push_back({r.mark->id, std::move(reason), r.mark->bounds, evidence});
 }
+// Test the fitted interior. A hand-drawn rectangle can extend below a crest even when the
+// resulting floor follows that crest exactly. Keep the existing four-centimetre contact tolerance.
+bool rockOccupiesRoom(const Room& room, const Site& site) {
+    const auto outline = room.outline();
+    auto interior = outline;
+    Bounds bounds{outline.front().x, outline.front().x, outline.front().y, outline.front().y};
+    auto inward = [](WorldPoint a, WorldPoint b) {
+        const double dx = b.x - a.x, dy = b.y - a.y;
+        const double length = std::hypot(dx, dy);
+        return length > 0 ? WorldPoint{-dy / length, dx / length} : WorldPoint{};
+    };
+    auto previous = inward(outline.back(), outline.front());
+    for (size_t i = 0; i < outline.size(); ++i) {
+        const auto next = inward(outline[i], outline[(i + 1) % outline.size()]);
+        // Intersect the two parallel inset edges. Limit the joint at a sharply folded profile.
+        const auto offset = .04 / std::max(.5, 1. + previous.x * next.x + previous.y * next.y);
+        auto& p = interior[i];
+        p.x += offset * (previous.x + next.x);
+        p.y += offset * (previous.y + next.y);
+        previous = next;
+        bounds.left = std::min(bounds.left, p.x);
+        bounds.right = std::max(bounds.right, p.x);
+        bounds.top = std::min(bounds.top, p.y);
+        bounds.bottom = std::max(bounds.bottom, p.y);
+    }
+    auto meetsBoundary = [&](const Ring& ring) {
+        if (ring.empty()) {
+            return false;
+        }
+        // Containment handles a small rock tongue or cavity entirely inside the room.
+        if (insidePolygon(ring.front(), interior)) {
+            return true;
+        }
+        auto a = ring.back();
+        for (auto b : ring) {
+            auto c = interior.back();
+            for (auto d : interior) {
+                if (terrain::detail::intersects(a, b, c, d)) {
+                    return true;
+                }
+                c = d;
+            }
+            a = b;
+        }
+        return false;
+    };
+    return std::ranges::any_of(site.rock, [&](const auto& entry) {
+        const auto& rock = *entry.second;
+        if (rock.bounds.right < bounds.left || rock.bounds.left > bounds.right ||
+            rock.bounds.bottom < bounds.top || rock.bounds.top > bounds.bottom) {
+            return false;
+        }
+        return stoneAt(rock, interior.front()) || meetsBoundary(rock.exterior) ||
+               std::ranges::any_of(rock.holes, meetsBoundary);
+    });
+}
 } // namespace
 void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan) {
     std::vector<Room> rooms;
@@ -22,33 +78,6 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
         auto& room = rooms.back();
         if (site.blockedCuts.contains(mark.id)) {
             room.refusal = "room-cut-conflict";
-        }
-        if (!room.building.excavation && room.refusal.empty()) {
-            // Use inward metric probes and boundary intersections, including a small rock tongue
-            // entering from one side. Allow contact with the undisturbed outer walking surface.
-            auto bounds = mark.bounds;
-            const double inset =
-                std::min({.04, (bounds.right - bounds.left) * .20, (bounds.bottom - bounds.top) * .20});
-            bounds.left += inset;
-            bounds.right -= inset;
-            bounds.top += inset;
-            bounds.bottom -= inset;
-            for (const auto& [id, rock] : site.rock) {
-                if (rock->bounds.right < bounds.left || rock->bounds.left > bounds.right ||
-                    rock->bounds.bottom < bounds.top || rock->bounds.top > bounds.bottom) {
-                    continue;
-                }
-                const bool inHole = std::ranges::any_of(rock->holes, [&](const auto& hole) {
-                    return insidePolygon({bounds.left, bounds.top}, hole) &&
-                           insidePolygon({bounds.right, bounds.top}, hole) &&
-                           insidePolygon({bounds.left, bounds.bottom}, hole) &&
-                           insidePolygon({bounds.right, bounds.bottom}, hole);
-                });
-                if (!inHole && terrain::detail::obstructed(rock->exterior, {mark.id, bounds})) {
-                    room.refusal = "room-rock-conflict";
-                    break;
-                }
-            }
         }
         if (!mark.layer.empty() && mark.layer != "gameplay") {
             room.refusal = "room-plane";
@@ -81,6 +110,12 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
     }
     std::ranges::sort(rooms, [](const Room& a, const Room& b) { return a.mark->id < b.mark->id; });
     shareProfiles(rooms);
+    for (auto& room : rooms) {
+        if (!site.rock.empty() && room.refusal.empty() && !room.building.excavation && validRoom(room) &&
+            rockOccupiesRoom(room, site)) {
+            room.refusal = "room-rock-conflict";
+        }
+    }
     // Solve the support graph to closure before assigning ownership to shared boundaries.
     // An unsupported neighbour cannot remove the sole enclosing wall of a grounded room.
     bool changed = true;

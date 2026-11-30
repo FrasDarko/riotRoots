@@ -64,9 +64,35 @@ with ui.dedicated_display():
         entries, _ = ui.traced_controls(handle, ui.work / "reopened.log")
         if "Boundary" not in entries:
             raise RuntimeError("Reopened room inspector is missing")
+    cliff = json.loads((ui.root / "assets/examples/n62-embedded.json").read_text())
+    cliff["environment"]["areas"].clear()
+    uncut = ui.work / "uncut-cliff.json"
+    uncut.write_text(json.dumps(cliff))
+    with ui.window("author", uncut) as handle:
+        log = ui.work / "author.log"
+        ui.key(handle, "b")
+        entries, _ = ui.traced_controls(handle, log)
+        ui.click(handle, *entries["Excavate rock"])
+        _, (px, py, cx, cy, zoom) = ui.traced_controls(handle, log)
+        def pixel(x, y):
+            return round(px + (x - cx) * zoom), round(py + (y - cy) * zoom)
+        ui.drag(handle, pixel(-8, -.65), pixel(.85, 3.7))
+        # The Skins tab lists only supported rooms. A saved excavation flag alone cannot prove the cut.
+        entries, _ = ui.traced_controls(handle, log)
+        ui.click(handle, *entries["Skins"])
+        entries, _ = ui.traced_controls(handle, log)
+        if "Room finish" not in entries:
+            raise RuntimeError("The excavated room did not produce an editable shell")
+        chamber = ui.work / "drawn-chamber.json"
+        ui.save(handle, chamber, as_new=True)
+        areas = json.loads(chamber.read_text())["environment"]["areas"]
+        if len(areas) != 1 or not areas[0]["roomEnvelopeV1"]["excavate"]:
+            raise RuntimeError("Drawing the chamber did not persist its excavation intent")
 report.write_text(f"Native Vulkan Foundry window, authenticated nested X11 display.\n"
                   "Selected the historical Tower purpose, switched to room envelopes and verified Hall on save.\n"
                   f"Created {owner} using B and a rectangular drag on the yard footing.\n"
                   "Enabled Organic contours, locked its generated roof profile, undid and redid the transaction.\n"
                   "Saved to a new v3 file. Verified the persisted samples and original metric lock origin.\n"
-                  "Reopened that file, selected the room and enabled Why?.\n")
+                  "Reopened that file, selected the room and enabled Why?.\n"
+                  "Drew a chamber inside the cliff using Excavate rock, inspected the supported shell "
+                  "and verified the saved excavation intent.\n")

@@ -90,7 +90,14 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
     }
     auto point = camera.unproject(cursor, canvasView);
     // Pick against the visible geometry. Snap only placement and displacement after the hit.
-    if (snapGrid && (tool != Tool::Select || dragging)) {
+    const bool roomGesture = (tool == Tool::Region && drawRoomEnvelope) ||
+                             (tool == Tool::Select && dragging && kind == Kind::Region && group.size() <= 1 &&
+                              std::ranges::any_of(session.document().regions, [&](const auto& r) {
+                                  return r.id == selected && r.envelope;
+                              }));
+    if (roomGesture) {
+        adjustRoomPointer(point, std::min(.75, 12 * scale / camera.pixelsPerMeter(canvasView)), io.KeyAlt);
+    } else if (snapGrid && (tool != Tool::Select || dragging)) {
         constexpr double stepM = .25;
         const auto base = tool == Tool::Select ? origin : riot::WorldPoint{};
         point = {base.x + stepM * std::round((point.x - base.x) / stepM),
@@ -101,8 +108,24 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
     }
     if (hovered || dragging) {
         pointer = point;
+        if (roomGesture && dragging &&
+            (tool != Tool::Select || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 1.f))) {
+            if (tool == Tool::Region) {
+                previewRoom({std::min(origin.x, point.x), std::max(origin.x, point.x),
+                             std::min(origin.y, point.y), std::max(origin.y, point.y)});
+            } else {
+                for (const auto& room : session.document().regions) {
+                    if (room.id == selected) {
+                        previewRoom(regionPreview(room.bounds));
+                        break;
+                    }
+                }
+            }
+        }
     }
     if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        placementBounds.reset();
+        placementOpenings.clear();
         editStart = SDL_GetTicksNS();
         if (tool == Tool::Select && inspector && surveyVisible && surveyLayer == 0) {
             refreshSurvey();
@@ -213,7 +236,11 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
                 } else if (kind == Kind::Region) {
                     for (auto region : session.document().regions) {
                         if (region.id == selected) {
-                            region.bounds = regionPreview(region.bounds);
+                            const auto proposed = regionPreview(region.bounds);
+                            if (proposed == region.bounds) {
+                                return;
+                            }
+                            region.bounds = proposed;
                             session.updateRegion(std::move(region));
                             break;
                         }
@@ -224,15 +251,22 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
                 editName = "reshape";
                 message = "Element updated.";
             } else if (tool == Tool::Region) {
-                selected = session.addRegion({std::min(origin.x, point.x), std::max(origin.x, point.x),
-                                              std::min(origin.y, point.y), std::max(origin.y, point.y)},
-                                             newPurpose, drawRoomEnvelope);
+                selected =
+                    session.addRegion({std::min(origin.x, point.x), std::max(origin.x, point.x),
+                                       std::min(origin.y, point.y), std::max(origin.y, point.y)},
+                                      newPurpose, drawRoomEnvelope, drawRoomEnvelope && excavateNewRooms);
                 kind = Kind::Region;
                 fieldSelection.clear();
                 focusSelection = true;
                 inspector = true;
                 editName = "region";
                 message = "Functional region created.";
+                if (drawRoomEnvelope) {
+                    const auto* issue = session.roomPlacementIssue(selected);
+                    if (issue) {
+                        message = riot::architecture::explanation(issue->reason);
+                    }
+                }
             } else if (tool == Tool::Reserve) {
                 session.reserve({std::min(origin.x, point.x), std::max(origin.x, point.x),
                                  std::min(origin.y, point.y), std::max(origin.y, point.y)});
@@ -615,6 +649,14 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
             }
         }
         ImGui::SameLine();
+        if (drawRoomEnvelope) {
+            ImGui::Checkbox("Excavate rock", &excavateNewRooms);
+            traceItem("Excavate rock");
+            tip("Cut a chamber for the next room inside one rock mass. Keep the drawn room clear of authored "
+                "walks and leave solid footing beneath it. For a room on the crest, draw its floor near the "
+                "walk and leave excavation off.");
+            ImGui::SameLine();
+        }
     }
     if (tool == Tool::Surface) {
         if (button("Finish", "Commit the drafted surface. Enter", draft.size() >= 2,
@@ -632,6 +674,12 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
             brushGenerator =
                 natural ? riot::SurfaceGenerator::Industrial : riot::SurfaceGenerator::Geological;
         }
+        ImGui::SameLine();
+    }
+    if (tool == Tool::Region || (tool == Tool::Select && kind == Kind::Region)) {
+        ImGui::Checkbox("Snap", &roomSnap);
+        traceItem("Snap");
+        tip("Snap rooms to structural seams and floor levels, then to the 0.5 m grid. Hold Alt to bypass.");
         ImGui::SameLine();
     }
     if (button("Fit", "Fit all authored surfaces, mounts and reservations into the canvas. Home")) {
@@ -667,6 +715,9 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     ImGui::InvisibleButton("Metric authoring canvas", {width, height},
                            ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
     if (ImGui::IsKeyDown(ImGuiKey_F12)) {
+        if (dragging && placementBounds) {
+            SDL_Log("room-preview %s", message.c_str());
+        }
         SDL_Log("canvas %.3f %.3f %.8f %.8f %.8f", pos.x + width * .5f, pos.y + height * .5f, camera.center.x,
                 camera.center.y, camera.pixelsPerMeter(canvasView) * width / next.pixelWidth);
     }
@@ -718,7 +769,7 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     for (const auto& [pixel, reason] : rejectionLabels) {
         const ImVec2 labelPosition{pos.x + float(pixel.x) * width / canvasView.pixelWidth,
                                    pos.y + float(pixel.y) * height / canvasView.pixelHeight + 5 * u};
-        drawList->AddText(labelPosition, IM_COL32(255, 164, 138, 255), reason);
+        drawList->AddText(labelPosition, IM_COL32(255, 164, 138, 255), reason.c_str());
     }
     drawList->PopClipRect();
     ImGui::End();

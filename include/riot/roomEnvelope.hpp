@@ -60,6 +60,7 @@ struct RoomOpening {
     std::string boundary;
     WorldPoint a, b;
     bool glazed{};
+    bool window{}; ///< Daylight aperture, including open windows without a pane.
     bool operator==(const RoomOpening&) const = default;
 };
 } // namespace riot::architecture

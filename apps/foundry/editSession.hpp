@@ -80,9 +80,13 @@ public:
     void translate(const riot::organic::Id& id, riot::WorldPoint delta);
     /// @brief Delete an authored path, mount or reservation and its interpreted settings.
     void erase(const riot::organic::Id& id);
-    /// @brief Create a freely sized metric functional region with an independent stable ID.
+    /// @brief Create a metric functional region and commit its placement as one undoable gesture.
+    /// @param excavate Request a reversible cut under the usual footing and walking-clearance rules.
+    /// Only physical room envelopes support this intent.
     riot::organic::Id addRegion(riot::organic::Bounds bounds, std::string purpose = "hall",
-                                bool spaceFirst = false);
+                                bool spaceFirst = false, bool excavate = false);
+    /// @return The recorded refusal for a conflicted room, or null. Borrowed until the next edit.
+    const riot::architecture::Decision* roomPlacementIssue(const riot::organic::Id& owner) const;
     /// @brief Commit geometry and properties together as one undoable authored operation.
     void updateRegion(riot::architecture::Region region);
     /// @brief Set or clear a local, stable facade field correction. An empty role restores automatic
