@@ -1,0 +1,58 @@
+#include "game/options.hpp"
+
+#include <charconv>
+#include <stdexcept>
+#include <string_view>
+
+namespace riotRoots {
+std::string usage() {
+    return "usage: riot-roots [level.json] [--frames N] [--capture file.png] [--hidden] [--version] [--help]\n"
+           "\n"
+           "  level.json    a level saved from Foundry (default: the staged example level)\n"
+           "  --frames N    stop after N frames and print frame timings (vertical sync off)\n"
+           "  --capture F   with --frames: save the last frame as a PNG picture\n"
+           "  --hidden      do not show the window\n"
+           "\n"
+           "  arrows / WASD move the camera, mouse wheel or Q / E zoom, F frames the level, Esc quits\n";
+}
+
+Options parseOptions(int argc, char** argv) {
+    Options options;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view argument = argv[i];
+        if (argument == "--version") {
+            options.version = true;
+        } else if (argument == "--help" || argument == "-h") {
+            options.help = true;
+        } else if (argument == "--hidden") {
+            options.hidden = true;
+        } else if (argument == "--frames") {
+            if (i + 1 >= argc) {
+                throw std::invalid_argument("--frames needs a number");
+            }
+            const std::string_view value = argv[++i];
+            const auto parsed = std::from_chars(value.data(), value.data() + value.size(), options.frames);
+            if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() || options.frames < 1) {
+                throw std::invalid_argument("--frames needs a positive whole number, got '" + std::string(value) +
+                                            "'");
+            }
+        } else if (argument == "--capture") {
+            if (i + 1 >= argc) {
+                throw std::invalid_argument("--capture needs a file name");
+            }
+            options.capture = argv[++i];
+        } else if (argument.starts_with("-")) {
+            throw std::invalid_argument("unknown option '" + std::string(argument) + "'");
+        } else if (options.level.empty()) {
+            options.level = argument;
+        } else {
+            throw std::invalid_argument("only one level can be given, got a second: '" + std::string(argument) +
+                                        "'");
+        }
+    }
+    if (!options.capture.empty() && options.frames == 0) {
+        throw std::invalid_argument("--capture needs --frames, so the game knows which frame to save");
+    }
+    return options;
+}
+} // namespace riotRoots

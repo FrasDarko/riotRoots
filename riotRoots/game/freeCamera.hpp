@@ -1,0 +1,72 @@
+/// @file
+/// @brief A camera the player flies with the keyboard, until there is a character to follow.
+/// @details Movement is simulated in fixed time steps so it behaves the same at every frame rate;
+/// the renderer blends the last two simulated states for smooth motion between steps.
+///
+/// @code
+///   riotRoots::FreeCamera camera;
+///   camera.frame(world.bounds());                      // show the whole level
+///   camera.step(1.0 / 120, {.moveX = 1});              // one simulation step, moving right
+///   riot::Camera view = camera.interpolated(0.5);      // halfway to the next step
+/// @endcode
+#pragma once
+#include "riot/geometry/camera.hpp"
+#include "riot/geometry/shapes.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace riotRoots {
+/// @brief What the player asks of the camera during one simulation step.
+struct CameraInput {
+    double moveX{}, moveY{}; ///< Direction in [-1, 1] per axis. +X right, +Y down.
+    double zoom{};           ///< Positive zooms in, negative out. One unit is one wheel notch per second.
+};
+
+/// @brief Smoothly moving view of the level.
+class FreeCamera {
+public:
+    /// @brief Centre on a rectangle of the world and zoom so that all of it is visible.
+    void frame(const riot::Bounds& bounds) {
+        target.center = {(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2};
+        // riot::Camera shows a 16 x 10 m area at zoom 1; keep a margin of one tenth around the level.
+        const double width = std::max(1.0, bounds.right - bounds.left) * 1.1;
+        const double height = std::max(1.0, bounds.bottom - bounds.top) * 1.1;
+        target.zoom = std::clamp(std::min(16 / width, 10 / height), minimumZoom, maximumZoom);
+        previous = current = target;
+    }
+    /// @brief Advance by `seconds` of simulated time.
+    void step(double seconds, const CameraInput& input) {
+        previous = current;
+        // Speed is in screen terms: the same key press crosses the view equally fast at every zoom.
+        const double metresPerSecond = panScreensPerSecond * 16 / target.zoom;
+        target.center.x += input.moveX * metresPerSecond * seconds;
+        target.center.y += input.moveY * metresPerSecond * seconds;
+        target.zoom = std::clamp(target.zoom * std::pow(zoomPerNotch, input.zoom * seconds), minimumZoom, maximumZoom);
+        // Exponential approach: frame-rate independent, never overshoots.
+        const double blend = 1 - std::exp(-followRate * seconds);
+        current.center.x += (target.center.x - current.center.x) * blend;
+        current.center.y += (target.center.y - current.center.y) * blend;
+        current.zoom += (target.zoom - current.zoom) * blend;
+    }
+    /// @brief Zoom at once by wheel notches (positive in), for mouse wheel events.
+    void nudgeZoom(double notches) {
+        target.zoom = std::clamp(target.zoom * std::pow(zoomPerNotch, notches), minimumZoom, maximumZoom);
+    }
+    /// @param alpha Position between the previous (0) and the latest (1) simulation step.
+    riot::Camera interpolated(double alpha) const {
+        riot::Camera view;
+        view.center = {previous.center.x + (current.center.x - previous.center.x) * alpha,
+                       previous.center.y + (current.center.y - previous.center.y) * alpha};
+        view.zoom = previous.zoom + (current.zoom - previous.zoom) * alpha;
+        return view;
+    }
+
+private:
+    static constexpr double minimumZoom = 0.02, maximumZoom = 8;
+    static constexpr double panScreensPerSecond = 0.6; ///< Fraction of the view width crossed per second.
+    static constexpr double zoomPerNotch = 1.2;
+    static constexpr double followRate = 7.7; ///< Per second; about 90 % of the way after 0.3 s.
+    riot::Camera target{}, current{}, previous{};
+};
+} // namespace riotRoots

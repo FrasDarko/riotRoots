@@ -1,0 +1,137 @@
+#include "game/game.hpp"
+
+#include <algorithm>
+#include <stdexcept>
+
+namespace riotRoots {
+namespace {
+using riot::platform::checkSdl;
+
+std::filesystem::path levelToLoad(const Options& options) {
+    return options.level.empty() ? riot::platform::assetRoot() / "levels" / "examples" / "works.json" : options.level;
+}
+
+SDL_GPUDevice* requireGpu(const riot::platform::GraphicsDevice& graphics) {
+    if (!graphics.gpu()) {
+        throw std::runtime_error("Riot Roots needs a graphics adapter with Vulkan support; none was found.");
+    }
+    return graphics.gpu();
+}
+} // namespace
+
+Game::Game(const Options& requested)
+    : options(requested), window({.title = "Riot Roots", .width = 1280, .height = 720, .hidden = requested.hidden}),
+      graphics(window.handle()),
+      painter(requireGpu(graphics), graphics.renderer(), riot::platform::assetRoot(), true),
+      world(levelToLoad(requested)) {
+    camera.frame(world.bounds());
+    // Play in step with the display; measure without that limit.
+    if (!SDL_SetRenderVSync(graphics.renderer(), options.frames > 0 ? 0 : 1)) {
+        SDL_Log("Vertical sync could not be set: %s", SDL_GetError());
+    }
+    SDL_Log("Level ready in %.1f ms: %zu things to draw", world.loadMs(), world.scene().size());
+}
+
+int Game::run() {
+    Uint64 previous = SDL_GetTicksNS();
+    double accumulator = 0;
+    bool running = true;
+    while (running) {
+        running = handleEvents();
+
+        const Uint64 now = SDL_GetTicksNS();
+        const double elapsed = std::min(longestFrameSeconds, static_cast<double>(now - previous) * 1e-9);
+        previous = now;
+        accumulator += elapsed;
+        while (accumulator >= stepSeconds) {
+            simulate(stepSeconds);
+            accumulator -= stepSeconds;
+        }
+
+        if (window.minimized()) {
+            SDL_Delay(50); // nothing to draw; do not spin
+            continue;
+        }
+        const bool complete = draw(accumulator / stepSeconds);
+        // A bounded run measures and captures the finished picture: frames shown while materials are
+        // still loading in the background do not count (for at most loadingAllowanceSeconds).
+        loadingSeconds += complete ? 0 : elapsed;
+        if (complete || options.frames == 0 || loadingSeconds > loadingAllowanceSeconds) {
+            frameMs.push_back(static_cast<double>(SDL_GetTicksNS() - now) * 1e-6);
+        }
+        if (options.frames > 0 && static_cast<int>(frameMs.size()) >= options.frames) {
+            running = false;
+        }
+    }
+    if (options.frames > 0) {
+        reportTimings();
+    }
+    return 0;
+}
+
+bool Game::handleEvents() {
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+        switch (event.type) {
+        case SDL_EVENT_QUIT:
+        case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+            return false;
+        case SDL_EVENT_KEY_DOWN:
+            if (event.key.key == SDLK_ESCAPE) {
+                return false;
+            }
+            if (event.key.key == SDLK_F) {
+                camera.frame(world.bounds());
+            }
+            break;
+        case SDL_EVENT_MOUSE_WHEEL:
+            camera.nudgeZoom(event.wheel.y);
+            break;
+        default:
+            break;
+        }
+    }
+    return true;
+}
+
+void Game::simulate(double seconds) {
+    // Held keys are sampled per step, so movement speed does not depend on the frame rate.
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+    const auto held = [&](SDL_Scancode first, SDL_Scancode second) { return keys[first] || keys[second]; };
+    CameraInput input;
+    input.moveX = (held(SDL_SCANCODE_RIGHT, SDL_SCANCODE_D) ? 1.0 : 0.0) - (held(SDL_SCANCODE_LEFT, SDL_SCANCODE_A) ? 1.0 : 0.0);
+    input.moveY = (held(SDL_SCANCODE_DOWN, SDL_SCANCODE_S) ? 1.0 : 0.0) - (held(SDL_SCANCODE_UP, SDL_SCANCODE_W) ? 1.0 : 0.0);
+    input.zoom = (keys[SDL_SCANCODE_E] ? 4.0 : 0.0) - (keys[SDL_SCANCODE_Q] ? 4.0 : 0.0);
+    camera.step(seconds, input);
+}
+
+bool Game::draw(double alpha) {
+    const riot::Viewport viewport = window.viewport();
+    if (!riot::platform::drawable(viewport)) {
+        return true;
+    }
+    SDL_Renderer* renderer = graphics.renderer();
+    checkSdl(SDL_SetRenderDrawColor(renderer, 18, 27, 33, 255), "Set background colour");
+    checkSdl(SDL_RenderClear(renderer), "Clear frame");
+    const auto stats = painter.draw(world.scene(), camera.interpolated(alpha), viewport, {});
+    const bool lastFrame = options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;
+    if (lastFrame && !stats.pending && !options.capture.empty()) {
+        riot::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(SDL_RenderReadPixels(renderer, nullptr));
+        checkSdl(pixels != nullptr, "Read frame for capture");
+        checkSdl(SDL_SavePNG(pixels.get(), options.capture.string().c_str()), "Save capture");
+    }
+    checkSdl(SDL_RenderPresent(renderer), "Present frame");
+    return !stats.pending;
+}
+
+void Game::reportTimings() const {
+    if (frameMs.empty()) {
+        return;
+    }
+    std::vector<double> sorted = frameMs;
+    std::sort(sorted.begin(), sorted.end());
+    const auto at = [&](double share) { return sorted[static_cast<size_t>(share * static_cast<double>(sorted.size() - 1))]; };
+    SDL_Log("frames=%zu backend=%s first_ms=%.2f median_ms=%.2f p95_ms=%.2f max_ms=%.2f", frameMs.size(),
+            graphics.backendName().c_str(), frameMs.front(), at(0.5), at(0.95), sorted.back());
+}
+} // namespace riotRoots
