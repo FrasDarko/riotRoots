@@ -69,6 +69,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace riot::terrain::layout {
@@ -235,6 +236,47 @@ struct Params {
     double backOpen = 0.5;
 };
 inline constexpr Params DEFAULTS{};
+
+/// @brief Name and member of one parameter.
+struct ParamField {
+    std::string_view name;  ///< The key of the reference object (`capThick`, `flowAngle`, ...).
+    double Params::* field; ///< The member holding it.
+};
+/// @brief Every parameter by name, in the reference's key order.
+/// @details For code that handles parameters generically: reading and writing them in files,
+/// listing them in an editor. The terrain description writes `source.params` in this order.
+/// @code
+///   layout::Params params;
+///   for (const layout::ParamField& p : layout::PARAM_FIELDS) {
+///       if (p.name == "slabLen") { params.*p.field = 140; }
+///   }
+/// @endcode
+inline constexpr std::array<ParamField, 24> PARAM_FIELDS{{
+    {"seed", &Params::seed},
+    {"width", &Params::width},
+    {"height", &Params::height},
+    {"ground", &Params::ground},
+    {"capThick", &Params::capThick},
+    {"capPlates", &Params::capPlates},
+    {"arches", &Params::arches},
+    {"legs", &Params::legs},
+    {"struts", &Params::struts},
+    {"ribGaps", &Params::ribGaps},
+    {"ribStyle", &Params::ribStyle},
+    {"archSize", &Params::archSize},
+    {"holeDensity", &Params::holeDensity},
+    {"holeSize", &Params::holeSize},
+    {"throughRatio", &Params::throughRatio},
+    {"flowAngle", &Params::flowAngle},
+    {"undercut", &Params::undercut},
+    {"slabLen", &Params::slabLen},
+    {"rubble", &Params::rubble},
+    {"erosion", &Params::erosion},
+    {"terrace", &Params::terrace},
+    {"clearance", &Params::clearance},
+    {"hang", &Params::hang},
+    {"backOpen", &Params::backOpen},
+}};
 
 /// @brief Region of a world point (`Rock.layout.REGION`, same numeric codes).
 enum class Region : std::uint8_t {

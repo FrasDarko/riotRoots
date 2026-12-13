@@ -34,7 +34,7 @@ than "just under 16 ms". Treat a number measured here as a lower bound.
 Frame time of the game, without vertical sync, on a fixed number of frames:
 
 ```sh
-build/release/bin/riot-roots --frames 600 [--level <file>]
+build/release/bin/riot-roots [level.json] --frames 600
 # frames=600 backend=vulkan first_ms=… median_ms=… p95_ms=… max_ms=…
 ```
 

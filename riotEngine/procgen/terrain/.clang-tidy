@@ -1,0 +1,5 @@
+# The terrain generator keeps the identifiers of its JavaScript reference (L, NX, CAP_BAND, ...)
+# so that the two can be compared line by line; see PORTING.md. The naming check is therefore off
+# here. Everything else is inherited from the workspace policy.
+InheritParentConfig: true
+Checks: '-readability-identifier-naming'
