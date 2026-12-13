@@ -1,5 +1,5 @@
 #include "riot/core/localSeed.hpp"
-#include "riot/procgen/terrain/rockComposition.hpp"
+#include "riot/procgen/legacyTerrain/rockComposition.hpp"
 #include "riot/procgen/architecture/roomBoundary.hpp"
 #include "roomPlanning.hpp"
 #include <algorithm>

@@ -56,7 +56,7 @@ public:
     /// @param upgradeComposition Opt in to contextual composition on an existing saved landscape.
     void setGeology(bool enabled, double bedrockY, bool upgradeComposition = false);
     /// @return Borrowed geological owners, support decisions and unresolved walks for the current revision.
-    const riot::terrain::GeologicalPlan& geology() const {
+    const riot::legacyTerrain::GeologicalPlan& geology() const {
         return cache.geology();
     }
     /// @return The published metric tread for picking and measurement, or null for an unknown owner.

@@ -1,10 +1,10 @@
 #pragma once
 /// @file
 /// @brief Reference-derived geological stems for RIOT Engine, independent of presentation and gameplay.
-#include "riot/procgen/terrain/terrain.hpp"
+#include "riot/procgen/legacyTerrain/terrain.hpp"
 #include <array>
 
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 /// @brief Experimental shape family for a single rooted formation, in G2 comparison order.
 enum class StemMethod { Independent, VariableWidth, Blended };
 /// @brief Metric authored routes and bounded root contact. +Y points down. Paths may run in either order.
@@ -51,4 +51,4 @@ private:
     StemMethod family{};
     StemGeometry current;
 };
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain

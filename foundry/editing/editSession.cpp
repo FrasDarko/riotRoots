@@ -19,7 +19,7 @@ auto findSurface(riot::LevelDocument& doc, const riot::organic::Id& id) {
     }
     return it;
 }
-const riot::terrain::RockPart* formation(const riot::ConstructionIslands& cache,
+const riot::legacyTerrain::RockPart* formation(const riot::ConstructionIslands& cache,
                                          const riot::organic::Id& walk) {
     const auto& parts = cache.geology().parts();
     const auto it = std::ranges::find_if(

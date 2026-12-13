@@ -1,6 +1,6 @@
-#include "riot/procgen/terrain/contourChecks.hpp"
+#include "riot/procgen/legacyTerrain/contourChecks.hpp"
 #include "riot/core/localSeed.hpp"
-#include "riot/procgen/terrain/rockComposition.hpp"
+#include "riot/procgen/legacyTerrain/rockComposition.hpp"
 #include "riot/procgen/architecture/roomBoundary.hpp"
 #include "roomPlanning.hpp"
 #include <algorithm>
@@ -16,7 +16,7 @@ WorldPoint midpoint(WorldPoint a, WorldPoint b) {
 }
 void cubic(Ring& line, WorldPoint a, WorldPoint b, WorldPoint c, WorldPoint d, int depth = 0) {
     auto error = [&](WorldPoint p) {
-        return std::abs(terrain::detail::turn(a, d, p)) / std::max(1e-9, std::hypot(d.x - a.x, d.y - a.y));
+        return std::abs(legacyTerrain::detail::turn(a, d, p)) / std::max(1e-9, std::hypot(d.x - a.x, d.y - a.y));
     };
     if (depth == 8 || std::max(error(b), error(c)) <= .015) {
         line.push_back(d);
@@ -50,7 +50,7 @@ bool blockedPatch(const Ring& patch, const Room& room, const Site& site,
     Bounds extent{xs.min->x, xs.max->x, ys.min->y, ys.max->y};
     auto meets = [&](Bounds b) {
         return extent.left <= b.right && extent.right >= b.left && extent.top <= b.bottom &&
-               extent.bottom >= b.top && terrain::detail::obstructed(patch, {{}, b});
+               extent.bottom >= b.top && legacyTerrain::detail::obstructed(patch, {{}, b});
     };
     auto reserved = [&](const auto& space) { return meets(space.bounds); };
     if (std::ranges::any_of(clearances, reserved) || std::ranges::any_of(site.protectedSpace, reserved) ||
@@ -241,7 +241,7 @@ void shapeBearings(Room& room, const Site& site, std::span<const organic::Reserv
                 inner.push_back(wall.front());
                 inner.front().y -= headLift;
             }
-            if (!terrain::detail::simple(inner)) {
+            if (!legacyTerrain::detail::simple(inner)) {
                 plan.decisions.push_back({room.mark->id, "room-cast-limited", b, piece.id});
                 continue;
             }

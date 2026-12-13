@@ -1,7 +1,7 @@
 #include "riot/level/constructionIslands.hpp"
 #include "faceSockets.hpp"
 #include "riot/core/localSeed.hpp"
-#include "riot/procgen/terrain/compositionShape.hpp"
+#include "riot/procgen/legacyTerrain/compositionShape.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -366,7 +366,7 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
                     continue;
                 }
                 boundary.points.push_back(boundary.points.front());
-                if (!terrain::detail::blocksWalk(*rock, boundary) &&
+                if (!legacyTerrain::detail::blocksWalk(*rock, boundary) &&
                     !insidePolygon(rock->exterior.front(), boundary.points)) {
                     continue;
                 }
@@ -440,7 +440,7 @@ std::optional<Bounds> regionClearance(const architecture::Region& space) {
 // depth planes because a window can look into another built room. Selection and camera never enter a key.
 auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIslands::Assembly>& structures,
                    const std::map<Id, architecture::Assembly>& previous, architecture::Timings& timings,
-                   const terrain::GeologicalPlan& geology, bool independent = false) {
+                   const legacyTerrain::GeologicalPlan& geology, bool independent = false) {
     std::map<Id, architecture::Assembly> result;
     if (!doc.hasArchitecture() || doc.regions.empty()) {
         return result;
@@ -662,7 +662,7 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
 }
 } // namespace
 UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
-                                                  const terrain::GeologicalPlan& rocks) {
+                                                  const legacyTerrain::GeologicalPlan& rocks) {
     auto start = Clock::now();
     auto groups = groupsFor(document);
     const auto mounts = physicalMounts(document);

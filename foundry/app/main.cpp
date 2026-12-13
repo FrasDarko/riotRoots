@@ -302,7 +302,7 @@ int main(int argc, char** argv) {
             if (it == names.end()) {
                 return 2;
             }
-            terrain.stemMethod = static_cast<riot::terrain::StemMethod>(it - names.begin());
+            terrain.stemMethod = static_cast<riot::legacyTerrain::StemMethod>(it - names.begin());
         } else if (option == "--variation" && i + 1 < argc) {
             const std::array<std::string_view, 9> names{
                 "baseline", "double", "deep", "adaptive", "refined", "open", "scour", "network", "wind"};
@@ -310,7 +310,7 @@ int main(int argc, char** argv) {
             if (it == names.end()) {
                 return 2;
             }
-            terrain.variation = static_cast<riot::terrain::Variation>(it - names.begin());
+            terrain.variation = static_cast<riot::legacyTerrain::Variation>(it - names.begin());
         } else if (option == "--composition" && i + 1 < argc) {
             constexpr std::array<std::string_view, 8> names{"base", "beds",   "faces",    "edges",
                                                             "soil", "recess", "contours", "complete"};
@@ -325,7 +325,7 @@ int main(int argc, char** argv) {
             if (it == names.end()) {
                 return 2;
             }
-            terrain.depth = static_cast<riot::terrain::Depth>(it - names.begin());
+            terrain.depth = static_cast<riot::legacyTerrain::Depth>(it - names.begin());
         } else if (option == "--terrain-benchmark" && i + 1 < argc) {
             example = -3;
             terrain.frameReport = argv[++i];
@@ -338,7 +338,7 @@ int main(int argc, char** argv) {
             if (it == names.end()) {
                 return 2;
             }
-            terrain.style = static_cast<riot::terrain::Style>(it - names.begin());
+            terrain.style = static_cast<riot::legacyTerrain::Style>(it - names.begin());
         } else if (option == "--rock" && i + 1 < argc) {
             const std::array<std::string_view, 3> names{"golden", "weathered", "mineral"};
             const auto it = std::find(names.begin(), names.end(), argv[++i]);

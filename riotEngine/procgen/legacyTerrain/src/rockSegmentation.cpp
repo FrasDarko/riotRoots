@@ -1,12 +1,12 @@
-#include "riot/procgen/terrain/rockSegmentation.hpp"
+#include "riot/procgen/legacyTerrain/rockSegmentation.hpp"
 #include "plateMorphology.hpp"
-#include "riot/procgen/terrain/rockComposition.hpp"
-#include "riot/procgen/terrain/windErosion.hpp"
+#include "riot/procgen/legacyTerrain/rockComposition.hpp"
+#include "riot/procgen/legacyTerrain/windErosion.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
 
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 namespace {
 using Bounds = organic::Bounds;
 using Ring = organic::Ring;
@@ -191,4 +191,4 @@ RockBake::RockBake(std::shared_ptr<const RockSurface> rock, std::span<const Ring
                  return segmentRock(*source, refs, intervals, stem, seed, bearings);
              }).share();
 }
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain

@@ -1,8 +1,8 @@
 #include "editing/editSession.hpp"
-#include "riot/procgen/terrain/compositionShape.hpp"
+#include "riot/procgen/legacyTerrain/compositionShape.hpp"
 #include "riot/geometry/camera.hpp"
 #include "riot/core/localSeed.hpp"
-#include "riot/procgen/terrain/rockSegmentation.hpp"
+#include "riot/procgen/legacyTerrain/rockSegmentation.hpp"
 #include "riot/level/spatialSurvey.hpp"
 #include <algorithm>
 #include <chrono>
@@ -40,7 +40,7 @@ void morphologyEdits(const std::filesystem::path& folder, bool measure) {
     for (size_t i = 0; i < sources.size(); ++i) {
         const auto base = LevelDocument::load(folder / (std::string(sources[i]) + ".json"));
         session.replace(base);
-        riot::terrain::RockComposition::Surfaces low;
+        riot::legacyTerrain::RockComposition::Surfaces low;
         for (const double value : {0., .5, 1.}) {
             riot::TerrainMorphology prefs;
             prefs.*riot::morphologyAxes[i].value = value;
@@ -60,7 +60,7 @@ void morphologyEdits(const std::filesystem::path& folder, bool measure) {
             }
             if (i == 4 && value == 1.) {
                 const auto ridge =
-                    std::ranges::find(plan.parts(), u"rock/surface-2", &riot::terrain::RockPart::id);
+                    std::ranges::find(plan.parts(), u"rock/surface-2", &riot::legacyTerrain::RockPart::id);
                 require(ridge != plan.parts().end() && !ridge->mouths.empty(),
                         "High erosion lost a viable arch to oversized spring setbacks");
             }
@@ -144,7 +144,7 @@ void morphologyEdits(const std::filesystem::path& folder, bool measure) {
                 require(plan.rejections().empty() &&
                             std::ranges::none_of(plan.surfaces(),
                                                  [&](const auto& entry) {
-                                                     return riot::terrain::detail::blocksSpace(*entry.second,
+                                                     return riot::legacyTerrain::detail::blocksSpace(*entry.second,
                                                                                                air);
                                                  }),
                         "Extreme setting filled a gameplay opening");
@@ -275,7 +275,7 @@ void mixedEdits() {
             "Buried geometry was accepted or an unrelated deck was removed");
 }
 std::vector<const riot::organic::Ring*> walkingProfiles(const riot::ConstructionIslands& world,
-                                                        const riot::terrain::RockPart& part) {
+                                                        const riot::legacyTerrain::RockPart& part) {
     std::vector<const riot::organic::Ring*> walks;
     for (const auto& id : part.walks) {
         walks.push_back(world.geology().walkProfile(id));
@@ -284,8 +284,8 @@ std::vector<const riot::organic::Ring*> walkingProfiles(const riot::Construction
 }
 // Independently intersect orthographic rays with cached polygon triangles. Check the
 // foremost height and facet classification, including samples with a second hidden surface.
-void verifyPlateProjection(const riot::terrain::RockField& field) {
-    using riot::terrain::PlateFace;
+void verifyPlateProjection(const riot::legacyTerrain::RockField& field) {
+    using riot::legacyTerrain::PlateFace;
     const auto& map = field.relief;
     std::array<unsigned, 3> hits{};
     unsigned overlaps = 0;
@@ -345,14 +345,14 @@ void verifyPlateProjection(const riot::terrain::RockField& field) {
 void verifyBoundaryField() {
     using namespace riot;
     // A flat crest above a square erosion window gives exact independent distance oracles.
-    terrain::RockSurface rock;
+    legacyTerrain::RockSurface rock;
     rock.bounds = {0, 12, 0, 7};
     rock.exterior = {{0, 0}, {12, 0}, {12, 7}, {0, 7}};
     rock.holes = {{{4, 2}, {8, 2}, {8, 5}, {4, 5}}};
     const organic::Ring crest{{0, 0}, {12, 0}};
     const std::array walks{&crest};
-    const std::array strips{terrain::Strip{{0, 0}, {12, 0}, {12, 7}, {0, 7}, terrain::Layer::Rock}};
-    const auto field = terrain::segmentRock(rock, walks, strips, false, 27);
+    const std::array strips{legacyTerrain::Strip{{0, 0}, {12, 0}, {12, 7}, {0, 7}, legacyTerrain::Layer::Rock}};
+    const auto field = legacyTerrain::segmentRock(rock, walks, strips, false, 27);
     verifyPlateProjection(field);
     const auto& map = field.boundary;
     const auto b = field.bounds;
@@ -375,14 +375,14 @@ void verifyBoundaryField() {
                     "Signed mask, walk, exterior or hole distance failed its metric oracle");
         }
     }
-    auto alternate = terrain::segmentRock(rock, walks, strips, false, 28);
+    auto alternate = legacyTerrain::segmentRock(rock, walks, strips, false, 28);
     require(alternate.boundary == field.boundary && alternate.relief != field.relief,
             "Changing the plate seed altered the mask or failed to alter the cells");
     // A crest changes shallow splits on this flat bank. Removing the walk must not
     // perturb the deep parent and child diagrams when there is no erosion opening.
     rock.holes.clear();
-    const auto capped = terrain::segmentRock(rock, walks, strips, false, 27);
-    const auto bare = terrain::segmentRock(rock, {}, strips, false, 27);
+    const auto capped = legacyTerrain::segmentRock(rock, walks, strips, false, 27);
+    const auto bare = legacyTerrain::segmentRock(rock, {}, strips, false, 27);
     int suppressed = 0, upperDark = 0, bareDark = 0;
     for (unsigned y = 0; y < capped.relief.height; ++y) {
         const auto py = std::lerp(b.top, b.bottom, (y + .5) / capped.relief.height);
@@ -406,7 +406,7 @@ void verifyBoundaryField() {
     rock.exterior[2].y = rock.exterior.back().y = .55;
     auto thinStrips = strips;
     thinStrips[0].c.y = thinStrips[0].d.y = .55;
-    const auto shelf = terrain::segmentRock(rock, walks, thinStrips, false, 27);
+    const auto shelf = legacyTerrain::segmentRock(rock, walks, thinStrips, false, 27);
     const auto centre =
         4 * (size_t(shelf.surface.height / 2) * shelf.surface.width + shelf.surface.width / 2);
     require(std::abs(2. * shelf.surface.rgba[centre + 3] / 255. - .42 * .55) < .005,
@@ -424,7 +424,7 @@ void measureRockPlates(const std::filesystem::path& file) {
         const auto walks = walkingProfiles(world, part);
         for (int trial = 0; trial < 51; ++trial) {
             const auto start = std::chrono::steady_clock::now();
-            const riot::terrain::RockBake recipe(world.rockSections().at(part.id).source, walks, face.strips,
+            const riot::legacyTerrain::RockBake recipe(world.rockSections().at(part.id).source, walks, face.strips,
                                                  !part.bank, seed, world.rockSections().at(part.id).contacts);
             const auto ready = std::chrono::steady_clock::now();
             const auto& field = recipe.get();
@@ -438,7 +438,7 @@ void measureRockPlates(const std::filesystem::path& file) {
                         field.relief.rgba.size() / 4,
                         field.relief.rgba.capacity() + field.boundary.rgba.capacity() +
                             field.surface.rgba.capacity() +
-                            field.facets.capacity() * sizeof(riot::terrain::RockFacet),
+                            field.facets.capacity() * sizeof(riot::legacyTerrain::RockFacet),
                         field.facets.size());
         }
     }
@@ -473,7 +473,7 @@ void verifyRockSections(const std::filesystem::path& file) {
         const auto& field = face.field->get();
         const auto seed = riot::localSeed(part.seed.value_or(doc.authored.seed), {part.id});
         const auto walks = walkingProfiles(world, part);
-        require(field == riot::terrain::segmentRock(*section.source, walks, face.strips, !part.bank, seed,
+        require(field == riot::legacyTerrain::segmentRock(*section.source, walks, face.strips, !part.bank, seed,
                                                     section.contacts),
                 "Distance and relief fields changed on identical input");
         for (const auto* map : {&field.boundary, &field.relief, &field.surface}) {

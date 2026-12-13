@@ -34,7 +34,7 @@ void line(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewpo
 } // namespace
 TerrainLab::TerrainLab(TerrainOptions initial, SDL_Window* window, SDL_Renderer* renderer)
     : options(std::move(initial)),
-      document(riot::terrain::Document::load(options.file.empty() ? std::filesystem::path(SDL_GetBasePath()) /
+      document(riot::legacyTerrain::Document::load(options.file.empty() ? std::filesystem::path(SDL_GetBasePath()) /
                                                                         "assets/terrain/land.json"
                                                                   : options.file)),
       ui(window, renderer) {
@@ -55,8 +55,8 @@ void TerrainLab::rebuildScene() {
     }
     cached = false;
 }
-std::optional<riot::terrain::Land::Key> TerrainLab::closestSection(const riot::Camera& camera) const {
-    std::optional<riot::terrain::Land::Key> closest;
+std::optional<riot::legacyTerrain::Land::Key> TerrainLab::closestSection(const riot::Camera& camera) const {
+    std::optional<riot::legacyTerrain::Land::Key> closest;
     // Select the nearest occupied section by its walking contact, including near an authored gap.
     // The override follows the stable authored owner and metric cell when that section is regenerated.
     double best = std::numeric_limits<double>::infinity();
@@ -108,7 +108,7 @@ void TerrainLab::fit(riot::Camera& camera, const riot::Viewport& view) const {
         camera = {};
         return;
     }
-    if (options.variation == riot::terrain::Variation::Baseline) {
+    if (options.variation == riot::legacyTerrain::Variation::Baseline) {
         bottom += 3.5;
     } else {
         // Fit the published metric extents. Pan/zoom only change projection and never the depth of rock.
@@ -126,7 +126,7 @@ bool TerrainLab::event(const SDL_Event& event, riot::Camera& camera, const riot:
     ui.process(event);
     if (event.type == SDL_EVENT_KEY_DOWN && !ImGui::GetIO().WantTextInput && !event.key.repeat) {
         if (event.key.key >= SDLK_1 && event.key.key <= SDLK_5) {
-            options.style = static_cast<riot::terrain::Style>(event.key.key - SDLK_1);
+            options.style = static_cast<riot::legacyTerrain::Style>(event.key.key - SDLK_1);
             land.update(document, options.style, options.seed, options.variation);
             rebuildScene();
             return true;
@@ -155,10 +155,10 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
                      ImGuiWindowFlags_NoCollapse);
     ImGui::SetNextItemWidth(145 * ui.scale());
     bool changed = false;
-    if (ImGui::BeginCombo("##formation", riot::terrain::name(options.style).data())) {
+    if (ImGui::BeginCombo("##formation", riot::legacyTerrain::name(options.style).data())) {
         for (size_t i = 0; i < descriptions.size(); ++i) {
-            const auto style = static_cast<riot::terrain::Style>(i);
-            if (option(riot::terrain::name(style).data(), descriptions[i], options.style == style)) {
+            const auto style = static_cast<riot::legacyTerrain::Style>(i);
+            if (option(riot::legacyTerrain::name(style).data(), descriptions[i], options.style == style)) {
                 options.style = style;
                 changed = true;
             }
@@ -194,7 +194,7 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
         showWhy = !showWhy;
     }
     ImGui::SetNextItemWidth(165 * ui.scale());
-    if (ImGui::BeginCombo("Geometry study", riot::terrain::name(options.variation).data())) {
+    if (ImGui::BeginCombo("Geometry study", riot::legacyTerrain::name(options.variation).data())) {
         constexpr std::array hints{
             "A: reproduce the N7A sections and original bearing planner.",
             "B: double the depth of main land before applying protected spaces; retain N7A shelves.",
@@ -207,8 +207,8 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
             "Rock network: surviving ledges, ribs and thin interlocking stems.",
             "Wind-carved: eroded shoulders with branching remnants and open passages."};
         for (size_t i = 0; i < hints.size(); ++i) {
-            const auto study = static_cast<riot::terrain::Variation>(i);
-            if (option(riot::terrain::name(study).data(), hints[i], study == options.variation)) {
+            const auto study = static_cast<riot::legacyTerrain::Variation>(i);
+            if (option(riot::legacyTerrain::name(study).data(), hints[i], study == options.variation)) {
                 options.variation = study;
                 changed = true;
             }
@@ -216,7 +216,7 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
         ImGui::EndCombo();
     }
     tip("Compare these experimental geometries on the same input, seed and camera.");
-    if (options.variation >= riot::terrain::Variation::Refined) {
+    if (options.variation >= riot::legacyTerrain::Variation::Refined) {
         constexpr std::array labels{"No depth", "Minimal", "Moderate", "Adaptive"};
         constexpr std::array help{
             "Inspect the exposed rock silhouette.", "Show 23 percent of the local depth envelope.",
@@ -224,7 +224,7 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
         if (ImGui::BeginCombo("Surface depth", labels.at(size_t(options.depth)))) {
             for (size_t i = 0; i < labels.size(); ++i) {
                 if (option(labels[i], help[i], i == size_t(options.depth))) {
-                    options.depth = static_cast<riot::terrain::Depth>(i);
+                    options.depth = static_cast<riot::legacyTerrain::Depth>(i);
                 }
             }
             ImGui::EndCombo();
@@ -257,7 +257,7 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
             mineralSample.reset();
             rebuildScene();
         }
-        if (options.variation >= riot::terrain::Variation::OpenBeds) {
+        if (options.variation >= riot::legacyTerrain::Variation::OpenBeds) {
             constexpr std::array labels{"Base pigment", "Bedding",      "Exposed faces",  "Eroded edges",
                                         "Sediment",     "Recess walls", "Contour facets", "Complete"};
             constexpr std::array help{
@@ -321,13 +321,13 @@ void TerrainLab::panel(riot::Camera& camera, const riot::Viewport& view) {
                 std::min_element(surface.begin(), surface.end(), [&](const auto& a, const auto& b) {
                     return std::abs(a.contact.x - camera.center.x) < std::abs(b.contact.x - camera.center.x);
                 });
-            const auto depth = riot::terrain::treatedDepth(*station, options.depth);
+            const auto depth = riot::legacyTerrain::treatedDepth(*station, options.depth);
             ImGui::TextWrapped(
                 "%s, section %lld: at x %.2f m the authored surface is y %.2f m. "
                 "The selected envelope rises %.2f m behind the contact and extends %.2f m down the face.",
                 riot::idText(key->first).c_str(), static_cast<long long>(key->second), depth.contact.x,
                 depth.contact.y, depth.rearM, depth.frontM);
-            if (options.variation >= riot::terrain::Variation::OpenBeds) {
+            if (options.variation >= riot::legacyTerrain::Variation::OpenBeds) {
                 ImGui::TextWrapped(
                     "This station retains %.0f percent sediment cover before material blending.",
                     100. * depth.soilCover);
@@ -368,7 +368,7 @@ void TerrainLab::draw(Graphics& graphics, riot::Camera& camera, const riot::View
     const bool painted = options.view == TerrainView::Painted;
     auto* painter = painted ? graphics.materialRenderer() : nullptr;
     if (painter) {
-        options.appearance.depthScale = float(riot::terrain::depthScale(options.depth));
+        options.appearance.depthScale = float(riot::legacyTerrain::depthScale(options.depth));
         if (!profiling && cached && previousWidth == view.pixelWidth && previousHeight == view.pixelHeight &&
             previousCamera.center == camera.center && previousCamera.zoom == camera.zoom &&
             previousAppearance == options.appearance &&
@@ -405,7 +405,7 @@ void TerrainLab::draw(Graphics& graphics, riot::Camera& camera, const riot::View
                      "Draw native rock strips");
         }
     }
-    if (options.proxy && options.variation >= riot::terrain::Variation::Refined &&
+    if (options.proxy && options.variation >= riot::legacyTerrain::Variation::Refined &&
         (diagnostics || painted || options.view == TerrainView::Silhouette)) {
         // Place the proxy only on an authored segment directly under the horizontal camera centre.
         // Use the closest height at that X when shelves overlap. Its foot is the contact witness.
@@ -489,10 +489,10 @@ void TerrainLab::draw(Graphics& graphics, riot::Camera& camera, const riot::View
     SDL_RenderLine(renderer, x - 3, y, x + 3, y);
     SDL_RenderLine(renderer, x - 3, y - h, x + 3, y - h);
     SDL_RenderDebugText(renderer, x + 9, y - 8, "1.75 m");
-    const auto caption = std::string(riot::terrain::name(options.style)) + "  /  " +
+    const auto caption = std::string(riot::legacyTerrain::name(options.style)) + "  /  " +
                          views.at(static_cast<size_t>(options.view)) + "  /  seed " +
                          std::to_string(options.seed) + "  /  " +
-                         std::string(riot::terrain::name(options.variation));
+                         std::string(riot::legacyTerrain::name(options.variation));
     SDL_RenderDebugText(renderer, 24, float(view.pixelHeight) - footerHeight + 8, caption.c_str());
     if (diagnostics) {
         SDL_RenderDebugText(

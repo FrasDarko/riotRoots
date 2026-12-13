@@ -1,12 +1,12 @@
 #pragma once
 /// @file
 /// @brief Exact edge predicates shared by the geological generators in metric space.
-#include "riot/procgen/terrain/profile.hpp"
+#include "riot/procgen/legacyTerrain/profile.hpp"
 #include "riot/geometry/shapes.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
-namespace riot::terrain::detail {
+namespace riot::legacyTerrain::detail {
 /// @brief Signed doubled area of a metric triangle.
 inline double turn(WorldPoint a, WorldPoint b, WorldPoint c) {
     return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -102,4 +102,4 @@ inline bool clearsGround(const organic::Ring& line, const organic::Ring& ground)
     }
     return true;
 }
-} // namespace riot::terrain::detail
+} // namespace riot::legacyTerrain::detail

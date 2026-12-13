@@ -3,7 +3,7 @@
 /// @brief Shared metric sampling for terrain planning, contact rows and geological cross sections.
 #include "riot/geometry/worldScale.hpp"
 #include <algorithm>
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 /// @brief Sample a strictly increasing profile in metres and clamp outside it to the nearest endpoint.
 /// @pre At least two finite points with distinct X values. The caller retains the span.
 /// @return The original Y verbatim at authored stations, or the native interpolated segment height.
@@ -22,4 +22,4 @@ inline double profileHeight(std::span<const WorldPoint> profile, double x) {
     }
     return *sampleSurface(std::span(right - 1, 2), x);
 }
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain

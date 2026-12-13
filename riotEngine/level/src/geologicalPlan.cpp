@@ -1,15 +1,15 @@
 #include "riot/level/geologicalPlan.hpp"
-#include "riot/procgen/terrain/bearings.hpp"
-#include "riot/procgen/terrain/compositionShape.hpp"
-#include "riot/procgen/terrain/geologicalLayout.hpp"
-#include "riot/procgen/terrain/profile.hpp"
+#include "riot/procgen/legacyTerrain/bearings.hpp"
+#include "riot/procgen/legacyTerrain/compositionShape.hpp"
+#include "riot/procgen/legacyTerrain/geologicalLayout.hpp"
+#include "riot/procgen/legacyTerrain/profile.hpp"
 #include "riot/level/constructionIslands.hpp"
 #include "riot/core/localSeed.hpp"
-#include "riot/procgen/terrain/windErosion.hpp"
+#include "riot/procgen/legacyTerrain/windErosion.hpp"
 #include <cmath>
 #include <numeric>
 
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 namespace layout {
 using organic::Id;
 using organic::Path;
@@ -495,4 +495,4 @@ size_t GeologicalPlan::update(const LevelDocument& document) {
         }
     }
 }
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain

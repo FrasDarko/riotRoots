@@ -30,7 +30,7 @@ public:
     struct Assembly {
         organic::Input input; ///< Complete geometry dependency signature for this island.
         std::map<organic::Id, organic::Id> required; ///< Explicit per-surface support requirements.
-        std::vector<std::shared_ptr<const terrain::RockSurface>>
+        std::vector<std::shared_ptr<const legacyTerrain::RockSurface>>
             nearbyRock; ///< Nearby solid boundaries checked before accepting castings.
         std::vector<std::shared_ptr<const int>> faceOwners{}; ///< Physical wall revisions inside reach.
         std::vector<organic::Bounds> faceClearance{}; ///< Local gameplay-region exclusions for side castings.
@@ -49,7 +49,7 @@ public:
     /// @return Counts and exclusive timings. A failed update leaves the previous cache intact.
     UpdateStats update(const LevelDocument& document);
     /// @return Grounded geological owners in the same published world snapshot as industrial castings.
-    const terrain::GeologicalPlan& geology() const {
+    const legacyTerrain::GeologicalPlan& geology() const {
         return natural;
     }
     /// @return Cached metric paint sections, including separate tread runs for branches.
@@ -72,14 +72,14 @@ public:
 
 private:
     struct PaintedRock {
-        std::shared_ptr<const terrain::RockSurface> source;
+        std::shared_ptr<const legacyTerrain::RockSurface> source;
         std::vector<organic::Bounds> clearances;
         std::vector<organic::Ring> contacts; ///< Shared receiver intervals that affect this owner's paint.
-        std::vector<std::shared_ptr<const terrain::Mesh>> layers;
+        std::vector<std::shared_ptr<const legacyTerrain::Mesh>> layers;
     };
     std::map<organic::Id, PaintedRock> sections;
-    terrain::GeologicalPlan natural;
-    UpdateStats updateIndustrial(const LevelDocument& document, const terrain::GeologicalPlan& rocks);
+    legacyTerrain::GeologicalPlan natural;
+    UpdateStats updateIndustrial(const LevelDocument& document, const legacyTerrain::GeologicalPlan& rocks);
     std::vector<architecture::Decision> open;
     std::map<organic::Id, architecture::Assembly> sites;
     /// Room plans rooted independently of decks. Shared results keep socket surveys local to edits.

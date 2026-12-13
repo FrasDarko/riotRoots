@@ -2,9 +2,9 @@
 /// @file
 /// @brief Automatic geological planning on authored gameplay profiles in world metres (+Y down).
 #include "riot/level/levelDocument.hpp"
-#include "riot/procgen/terrain/rockComposition.hpp"
+#include "riot/procgen/legacyTerrain/rockComposition.hpp"
 
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 /// @brief Owner-thread cache for one loaded geological region, independent of presentation and simulation.
 /// @details Supply complete walks and protected spaces in the region's support neighbourhood, including
 /// receiving walks across a chunk boundary. A fixed world stratum closes root chains. The returned rock
@@ -59,4 +59,4 @@ private:
     std::vector<RockPart> accepted;
     std::map<organic::Id, std::string> missing;
 };
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain

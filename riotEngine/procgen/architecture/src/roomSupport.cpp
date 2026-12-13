@@ -1,5 +1,5 @@
 #include "riot/core/localSeed.hpp"
-#include "riot/procgen/terrain/rockComposition.hpp"
+#include "riot/procgen/legacyTerrain/rockComposition.hpp"
 #include "roomPlanning.hpp"
 #include <algorithm>
 #include <cmath>
@@ -16,7 +16,7 @@ bool overlaps(double a, double b, double c, double d) {
 bool contains(Bounds a, Bounds b) {
     return a != b && a.left <= b.left && a.right >= b.right && a.top <= b.top && a.bottom >= b.bottom;
 }
-bool stoneAt(const terrain::RockSurface& rock, WorldPoint p) {
+bool stoneAt(const legacyTerrain::RockSurface& rock, WorldPoint p) {
     return insidePolygon(p, rock.exterior) &&
            std::ranges::none_of(rock.holes, [&](const auto& ring) { return insidePolygon(p, ring); });
 }

@@ -1,12 +1,12 @@
-#include "riot/procgen/terrain/contourChecks.hpp"
+#include "riot/procgen/legacyTerrain/contourChecks.hpp"
 #include "riot/level/geologicalPlan.hpp"
-#include "riot/procgen/terrain/stemContour.hpp"
+#include "riot/procgen/legacyTerrain/stemContour.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <set>
 
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 namespace {
 using organic::Bounds;
 using organic::Id;
@@ -317,4 +317,4 @@ size_t GeologicalPlan::excavateRooms(const LevelDocument& document) {
     failedCuts = std::move(rejected);
     return rebuilt;
 }
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain

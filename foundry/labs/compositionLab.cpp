@@ -5,7 +5,7 @@
 
 namespace foundry {
 CompositionLab::CompositionLab(const TerrainOptions& options, SDL_Window* window, SDL_Renderer* renderer)
-    : input(riot::terrain::CompositionInput::load(options.file, &framing)), ui(window, renderer),
+    : input(riot::legacyTerrain::CompositionInput::load(options.file, &framing)), ui(window, renderer),
       diagnostic(options.view == TerrainView::Diagnostics) {
     if (options.widthM > 0) {
         framing = {options.center.x, options.center.y, options.widthM};

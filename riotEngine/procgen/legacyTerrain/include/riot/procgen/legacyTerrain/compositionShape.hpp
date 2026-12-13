@@ -1,9 +1,9 @@
 #pragma once
 /// @file
 /// @brief Internal boundary construction and spatial checks for grounded rock assemblies.
-#include "riot/procgen/terrain/rockComposition.hpp"
+#include "riot/procgen/legacyTerrain/rockComposition.hpp"
 
-namespace riot::terrain::detail {
+namespace riot::legacyTerrain::detail {
 /// @brief Identifies the failed proposal.
 struct RockConflict : std::invalid_argument {
     organic::Id owner;
@@ -23,4 +23,4 @@ bool blocksWalk(const RockSurface& surface, const organic::Path& walk);
 /// @param receiver The authored line supporting the child, or null for unrelated owners.
 bool conflicts(const RockSurface& a, const RockSurface& b, const RockPart* child,
                const organic::Path* receiver);
-} // namespace riot::terrain::detail
+} // namespace riot::legacyTerrain::detail

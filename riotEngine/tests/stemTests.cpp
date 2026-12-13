@@ -1,5 +1,5 @@
 #include "riot/geometry/metricCurve.hpp"
-#include "riot/procgen/terrain/rockStem.hpp"
+#include "riot/procgen/legacyTerrain/rockStem.hpp"
 #include "riot/geometry/walkContact.hpp"
 #include <algorithm>
 #include <chrono>
@@ -13,7 +13,7 @@
 
 namespace {
 using namespace riot;
-using namespace riot::terrain;
+using namespace riot::legacyTerrain;
 using Clock = std::chrono::steady_clock;
 void require(bool ok, const std::string& message) {
     if (!ok) {

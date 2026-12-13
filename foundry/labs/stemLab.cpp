@@ -14,15 +14,15 @@ constexpr std::array hints{"Fit each outer flank through a lip, waist and verifi
                            "Adapt the lower flank to the local receiver over a bounded interval."};
 } // namespace
 StemLab::StemLab(const TerrainOptions& initial, SDL_Window* window, SDL_Renderer* renderer)
-    : options(initial), input(riot::terrain::StemInput::load(initial.file)), ui(window, renderer),
+    : options(initial), input(riot::legacyTerrain::StemInput::load(initial.file)), ui(window, renderer),
       diagnostics(initial.view == TerrainView::Diagnostics) {
     if (options.stemSeed) {
         input.seed = *options.stemSeed;
     }
     // Only the surveyed ground goes to the retained N7 bank generator. The elevated
     // formation is one G2 contour and contributes no new authored walking segments.
-    bank.update({{{input.ground.id, riot::terrain::Role::Ground, input.ground.points}}, input.reservations},
-                riot::terrain::Style::Compact, input.seed);
+    bank.update({{{input.ground.id, riot::legacyTerrain::Role::Ground, input.ground.points}}, input.reservations},
+                riot::legacyTerrain::Style::Compact, input.seed);
     rebuild();
 }
 void StemLab::rebuild() {
@@ -62,7 +62,7 @@ bool StemLab::event(const SDL_Event& event, riot::Camera& camera, const riot::Vi
             return true;
         }
         if (event.key.key >= SDLK_1 && event.key.key <= SDLK_3) {
-            options.stemMethod = static_cast<riot::terrain::StemMethod>(event.key.key - SDLK_1);
+            options.stemMethod = static_cast<riot::legacyTerrain::StemMethod>(event.key.key - SDLK_1);
             rebuild();
             return true;
         }
@@ -85,7 +85,7 @@ void StemLab::draw(Graphics& graphics, riot::Camera& camera, const riot::Viewpor
         if (ImGui::BeginCombo("Construction", methods.at(size_t(options.stemMethod)))) {
             for (size_t i = 0; i < methods.size(); ++i) {
                 if (option(methods[i], hints[i], i == size_t(options.stemMethod))) {
-                    options.stemMethod = static_cast<riot::terrain::StemMethod>(i);
+                    options.stemMethod = static_cast<riot::legacyTerrain::StemMethod>(i);
                     rebuild();
                 }
             }

@@ -6,7 +6,7 @@
 #include <map>
 #include <memory>
 
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 class RockBake;
 /// Explicit ground is surveyed land. Auto infers an elevated line where it overlaps a lower route.
 enum class Role { Auto, Ground, Elevated };
@@ -213,4 +213,4 @@ private:
     Variation currentVariation{};
     std::uint32_t currentSeed{};
 };
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain

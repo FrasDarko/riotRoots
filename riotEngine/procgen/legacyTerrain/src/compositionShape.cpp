@@ -1,14 +1,14 @@
-#include "riot/procgen/terrain/compositionShape.hpp"
-#include "riot/procgen/terrain/contourChecks.hpp"
-#include "riot/procgen/terrain/profile.hpp"
+#include "riot/procgen/legacyTerrain/compositionShape.hpp"
+#include "riot/procgen/legacyTerrain/contourChecks.hpp"
+#include "riot/procgen/legacyTerrain/profile.hpp"
 #include "riot/core/localSeed.hpp"
 #include "riot/geometry/metricCurve.hpp"
 #include "riot/geometry/walkContact.hpp"
-#include "riot/procgen/terrain/stemContour.hpp"
-#include "riot/procgen/terrain/windErosion.hpp"
+#include "riot/procgen/legacyTerrain/stemContour.hpp"
+#include "riot/procgen/legacyTerrain/windErosion.hpp"
 #include <numeric>
 
-namespace riot::terrain::detail {
+namespace riot::legacyTerrain::detail {
 namespace {
 using organic::Ring;
 constexpr double toleranceM = .004;
@@ -403,4 +403,4 @@ bool conflicts(const RockSurface& a, const RockSurface& b, const RockPart* child
     }
     return false;
 }
-} // namespace riot::terrain::detail
+} // namespace riot::legacyTerrain::detail

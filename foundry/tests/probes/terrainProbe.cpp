@@ -8,7 +8,7 @@
 #include <nlohmann/json.hpp>
 namespace {
 using namespace riot;
-using namespace riot::terrain;
+using namespace riot::legacyTerrain;
 using Clock = std::chrono::steady_clock;
 // Intersect the published stem with a horizontal line halfway between its measured
 // contacts. Sloping contact rows rule out inferring this width from a sweep parameter.
@@ -84,11 +84,11 @@ int main(int argc, char** argv) {
         return 0;
     }
     if ((argc == 3 || argc == 4) && std::string_view(argv[1]) == "--contacts") {
-        riot::terrain::Land model;
-        model.update(riot::terrain::Document::load(argv[2]), riot::terrain::Style::Branched, 37,
-                     argc == 4 && std::string_view(argv[3]) == "wind" ? riot::terrain::Variation::WindCarved
-                     : argc == 4                                      ? riot::terrain::Variation::Refined
-                                                                      : riot::terrain::Variation::Adaptive);
+        riot::legacyTerrain::Land model;
+        model.update(riot::legacyTerrain::Document::load(argv[2]), riot::legacyTerrain::Style::Branched, 37,
+                     argc == 4 && std::string_view(argv[3]) == "wind" ? riot::legacyTerrain::Variation::WindCarved
+                     : argc == 4                                      ? riot::legacyTerrain::Variation::Refined
+                                                                      : riot::legacyTerrain::Variation::Adaptive);
         for (const auto& [owner, d] : model.decisions()) {
             std::cout << riot::idText(owner) << " / " << riot::idText(d.root) << " / "
                       << (d.reason.empty() ? "grounded" : d.reason) << '\n';
@@ -112,7 +112,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     using namespace riot;
-    using namespace riot::terrain;
+    using namespace riot::legacyTerrain;
     if (argc == 5 && std::string_view(argv[4]) != "adaptive" && std::string_view(argv[4]) != "refined" &&
         std::string_view(argv[4]) != "wind" && std::string_view(argv[4]) != "baseline") {
         return 2;

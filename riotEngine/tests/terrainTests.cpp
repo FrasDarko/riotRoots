@@ -1,4 +1,4 @@
-#include "riot/procgen/terrain/terrain.hpp"
+#include "riot/procgen/legacyTerrain/terrain.hpp"
 #include "riot/geometry/walkContact.hpp"
 #include <algorithm>
 #include <array>
@@ -7,7 +7,7 @@
 #include <set>
 namespace {
 using namespace riot;
-using namespace riot::terrain;
+using namespace riot::legacyTerrain;
 void check(bool value, const char* message) {
     if (!value) {
         throw std::runtime_error(message);

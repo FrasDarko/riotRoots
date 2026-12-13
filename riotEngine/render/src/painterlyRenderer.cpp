@@ -111,9 +111,9 @@ struct PainterlyRenderer::Impl {
     Texture stencil;
     SDL_GPUTexture* colorTarget{}; // Borrowed from canvas, for offscreen native GPU passes only.
     int width{}, height{};
-    using Faces = std::vector<std::shared_ptr<const terrain::Mesh>>;
+    using Faces = std::vector<std::shared_ptr<const legacyTerrain::Mesh>>;
     struct FieldMaps {
-        std::shared_ptr<const terrain::Mesh> owner;
+        std::shared_ptr<const legacyTerrain::Mesh> owner;
         Texture boundary, plates, facets;
         size_t bytes{};
     };

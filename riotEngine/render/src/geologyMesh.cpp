@@ -1,11 +1,11 @@
 #include "geologyMesh.hpp"
 #include "riot/render/painterlyRenderer.hpp"
-#include "riot/procgen/terrain/rockSegmentation.hpp"
+#include "riot/procgen/legacyTerrain/rockSegmentation.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 namespace riot::paint {
-Mesh prepareGeology(const terrain::Mesh& section, const Catalog& catalog) {
+Mesh prepareGeology(const legacyTerrain::Mesh& section, const Catalog& catalog) {
     const auto begin = std::chrono::steady_clock::now();
     Mesh mesh;
     mesh.bounds = section.bounds;
@@ -40,16 +40,16 @@ Mesh prepareGeology(const terrain::Mesh& section, const Catalog& catalog) {
     };
     mesh.vertices.reserve(6 * (section.strips.size() + 3 * section.surface.size()));
     for (const auto& strip : section.strips) {
-        if (strip.layer == terrain::Layer::Through) {
+        if (strip.layer == legacyTerrain::Layer::Through) {
             continue;
         }
-        const bool inside = strip.layer == terrain::Layer::Recess;
+        const bool inside = strip.layer == legacyTerrain::Layer::Recess;
         if (section.field) {
             // Keep the original G8 triangles, including their shared hole and silhouette edges.
             // The derived maps share the padded face's normalized coordinate frame.
             const auto& bounds = section.field->bounds();
             auto face = [&](WorldPoint p) {
-                auto v = vertex(p, 0, strip.layer == terrain::Layer::Support ? 1.f : 0.f, 1, 6);
+                auto v = vertex(p, 0, strip.layer == legacyTerrain::Layer::Support ? 1.f : 0.f, 1, 6);
                 v.tx = float((p.x - bounds.left) / (bounds.right - bounds.left));
                 v.ty = float((p.y - bounds.top) / (bounds.bottom - bounds.top));
                 // Inverse extents recover the SDF pitch and metric distances used to protect chipped
@@ -63,7 +63,7 @@ Mesh prepareGeology(const terrain::Mesh& section, const Catalog& catalog) {
             // Across a stem the section coordinate follows its actual width. Across an eroded
             // bed it runs from the local roof to the lower edge. The fragment shader uses this
             // interpolant to expose the walls of the void without a second layer of geometry.
-            const bool stem = strip.layer == terrain::Layer::Support;
+            const bool stem = strip.layer == legacyTerrain::Layer::Support;
             const float role = stem ? 2.f : inside ? 3.f : 1.f;
             const double dx = (strip.d.x - strip.a.x) + (strip.c.x - strip.b.x);
             const double dy = (strip.d.y - strip.a.y) + (strip.c.y - strip.b.y);
@@ -117,7 +117,7 @@ Mesh prepareGeology(const terrain::Mesh& section, const Catalog& catalog) {
         if (section.windCarved && std::max(a.soilCover, b.soilCover) < .001) {
             continue;
         }
-        auto soil = [&](const terrain::SurfaceDepth& p, double fraction, float tilt, float weight,
+        auto soil = [&](const legacyTerrain::SurfaceDepth& p, double fraction, float tilt, float weight,
                         float ambient) {
             const float deposit = float(std::clamp((p.frontM + .48 * p.rearM - .075) * 2.4, 0., 1.));
             const auto dy = fraction < 0. ? fraction * p.rearM : fraction * p.frontM;
@@ -140,7 +140,7 @@ Mesh prepareGeology(const terrain::Mesh& section, const Catalog& catalog) {
     mesh.uvMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
     return mesh;
 }
-void appendGeology(std::vector<Instance>& scene, const terrain::Land& land) {
+void appendGeology(std::vector<Instance>& scene, const legacyTerrain::Land& land) {
     // Preserve the same support-before-body order as the geometry inspector. Holding immutable
     // handles allows the device cache to survive local updates, camera movement and palette changes.
     auto append = [&](const auto& parts) {

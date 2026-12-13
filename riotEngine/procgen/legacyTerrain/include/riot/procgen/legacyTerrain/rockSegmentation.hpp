@@ -7,7 +7,7 @@
 #include <memory>
 #include <span>
 
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 struct RockSurface;
 struct Strip;
 
@@ -88,4 +88,4 @@ private:
 RockField segmentRock(const RockSurface& rock, std::span<const organic::Ring* const> walks,
                       std::span<const Strip> strips, bool stem, std::uint32_t seed,
                       std::span<const organic::Ring> contacts = {});
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain

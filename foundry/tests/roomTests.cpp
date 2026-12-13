@@ -1,6 +1,6 @@
 /// @file Native room planning through the same document and transaction entry points used by Foundry.
 #include "editing/editSession.hpp"
-#include "riot/procgen/terrain/contourChecks.hpp"
+#include "riot/procgen/legacyTerrain/contourChecks.hpp"
 #include "riot/level/spatialSurvey.hpp"
 #include <algorithm>
 #include <chrono>
@@ -464,7 +464,7 @@ void exteriorPassages(const std::filesystem::path& assets) {
             for (const auto& room : doc.regions) {
                 for (const auto& piece : built(session, room.id).shell) {
                     require(!piece.properties.physical ||
-                                !terrain::detail::obstructed(piece.outline, corridor),
+                                !legacyTerrain::detail::obstructed(piece.outline, corridor),
                             "Physical wall closes " + idText(path.id) +
                                 (cast ? " in cast mode" : " in conventional mode"));
                 }
@@ -623,7 +623,7 @@ void matchedRooms(const std::filesystem::path& assets) {
                             original.properties == shaped.properties,
                         "Casting moved a walk or replaced an owner");
                 if (original != shaped) {
-                    require(original.role == RoomRole::Bearing && terrain::detail::simple(shaped.outline),
+                    require(original.role == RoomRole::Bearing && legacyTerrain::detail::simple(shaped.outline),
                             "Invalid casting or altered slab, partition, optical or terrain layer");
                     relief = true;
                 }
@@ -640,7 +640,7 @@ void matchedRooms(const std::filesystem::path& assets) {
                 for (const auto& neighbour : doc.regions) {
                     for (const auto& piece : built(cast, neighbour.id).shell) {
                         require(!piece.properties.physical ||
-                                    !terrain::detail::obstructed(piece.outline, throat),
+                                    !legacyTerrain::detail::obstructed(piece.outline, throat),
                                 "Obstructed door or window in " + std::string(study));
                     }
                 }

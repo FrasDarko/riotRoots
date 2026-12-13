@@ -19,7 +19,7 @@ bool near(double a, double b) {
     return std::abs(a - b) < 1e-5;
 }
 void verifyGeology(const Catalog& catalog) {
-    using terrain::Layer;
+    using legacyTerrain::Layer;
     for (const auto slot : {Material::Sandstone, Material::WeatheredRock, Material::Earth,
                             Material::MineralStone, Material::ScouredFace, Material::StratifiedFace}) {
         const auto& entry = catalog[size_t(slot)];
@@ -31,7 +31,7 @@ void verifyGeology(const Catalog& catalog) {
     // Both sides of a section boundary use the same metric phase, even near a distant origin.
     // The formula also checks that visual offsets disappear together from geometry and UVs.
     for (double start : {-10000008., 0., 8., 10000000.}) {
-        terrain::Mesh part;
+        legacyTerrain::Mesh part;
         part.bounds = {start, start + 8, -1, 5};
         part.strips.push_back({{start, 0}, {start + 8, 0}, {start + 8, 5}, {start, 5}, Layer::Rock});
         part.strips.push_back({{start, 5}, {start + 8, 5}, {start + 8, 6}, {start, 6}, Layer::Through});
@@ -54,9 +54,9 @@ void verifyGeology(const Catalog& catalog) {
 void verify(const std::filesystem::path& assets, const std::filesystem::path& file) {
     const auto catalog = loadCatalog(assets / "catalog.json");
     verifyGeology(catalog);
-    terrain::Land wind;
-    wind.update(terrain::Document::load(assets.parent_path() / "terrain/needles.json"),
-                terrain::Style::Branched, 37, terrain::Variation::WindCarved);
+    legacyTerrain::Land wind;
+    wind.update(legacyTerrain::Document::load(assets.parent_path() / "terrain/needles.json"),
+                legacyTerrain::Style::Branched, 37, legacyTerrain::Variation::WindCarved);
     for (const auto& [key, section] : wind.sections()) {
         const auto painted = prepareGeology(*section, catalog);
         require(!painted.vertices.empty(), "Wind section lost all paint coverage");

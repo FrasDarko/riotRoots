@@ -1,19 +1,19 @@
-#include "riot/procgen/terrain/rockStem.hpp"
-#include "riot/procgen/terrain/contourChecks.hpp"
-#include "riot/procgen/terrain/profile.hpp"
+#include "riot/procgen/legacyTerrain/rockStem.hpp"
+#include "riot/procgen/legacyTerrain/contourChecks.hpp"
+#include "riot/procgen/legacyTerrain/profile.hpp"
 #include "riot/core/localSeed.hpp"
 #include "riot/geometry/metricCurve.hpp"
 #include "riot/geometry/polygonSlabs.hpp"
 #include "riot/geometry/walkContact.hpp"
-#include "riot/procgen/terrain/stemContour.hpp"
+#include "riot/procgen/legacyTerrain/stemContour.hpp"
 #include "terrainJson.hpp"
-#include "riot/procgen/terrain/windErosion.hpp"
+#include "riot/procgen/legacyTerrain/windErosion.hpp"
 #include <chrono>
 #include <limits>
 #include <nlohmann/json.hpp>
 #include <numeric>
 
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 StemInput StemInput::load(const std::filesystem::path& path) {
     const auto snapshot = detail::readTerrainJson(path);
     auto doc = detail::terrainDocument(snapshot);
@@ -301,4 +301,4 @@ const StemGeometry& RockStem::update(const StemInput& input, StemMethod method, 
     }
     return current;
 }
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain

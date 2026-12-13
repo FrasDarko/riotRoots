@@ -1,14 +1,14 @@
-#include "riot/procgen/terrain/rockComposition.hpp"
-#include "riot/procgen/terrain/bearings.hpp"
-#include "riot/procgen/terrain/compositionShape.hpp"
-#include "riot/procgen/terrain/contourChecks.hpp"
+#include "riot/procgen/legacyTerrain/rockComposition.hpp"
+#include "riot/procgen/legacyTerrain/bearings.hpp"
+#include "riot/procgen/legacyTerrain/compositionShape.hpp"
+#include "riot/procgen/legacyTerrain/contourChecks.hpp"
 #include "riot/core/id.hpp"
 #include "terrainJson.hpp"
 #include <limits>
 #include <nlohmann/json.hpp>
 #include <set>
 
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 namespace {
 using organic::Id;
 void requireStudy(bool valid, const char* reason) {
@@ -248,4 +248,4 @@ size_t RockComposition::update(const CompositionInput& input) {
     published.swap(next);
     return changed.size();
 }
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain

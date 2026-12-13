@@ -3,7 +3,7 @@
 #pragma once
 
 #include "riot/procgen/architecture/architectureSkins.hpp"
-#include "riot/procgen/terrain/terrainMorphology.hpp"
+#include "riot/procgen/legacyTerrain/terrainMorphology.hpp"
 #include <filesystem>
 #include <map>
 #include <memory>

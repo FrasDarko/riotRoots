@@ -1,10 +1,10 @@
 #pragma once
 /// @file
 /// @brief Bounded erosion profiles sampled in geological world metres, independent of land-root policy.
-#include "riot/procgen/terrain/terrain.hpp"
+#include "riot/procgen/legacyTerrain/terrain.hpp"
 #include <algorithm>
 #include <cmath>
-namespace riot::terrain::geology {
+namespace riot::legacyTerrain::geology {
 /// @brief One vertical intersection of a geological bed, in world metres with +Y down.
 /// @details At x the boundaries run from top to bottom. The ceiling and floor enclose the hollow;
 /// seamTop and seamBottom bound any surviving rib inside it. Equal consecutive heights close a span.
@@ -64,4 +64,4 @@ Section windSection(double x, double top, double depth, double start, double end
 /// @return Ordered left and right world X in metres at this height.
 /// @pre The lower contact lies below the crown and both have a verified receiver.
 std::pair<double, double> windStem(const ColumnInput& input, double t);
-} // namespace riot::terrain::geology
+} // namespace riot::legacyTerrain::geology

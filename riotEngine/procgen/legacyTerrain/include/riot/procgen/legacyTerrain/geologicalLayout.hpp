@@ -1,11 +1,11 @@
 #pragma once
 /// @file
 /// @brief Internal metric profiles and bearing intervals shared by the geological planners.
-#include "riot/procgen/terrain/profile.hpp"
-#include "riot/procgen/terrain/rockComposition.hpp"
+#include "riot/procgen/legacyTerrain/profile.hpp"
+#include "riot/procgen/legacyTerrain/rockComposition.hpp"
 #include <numeric>
 #include <set>
-namespace riot::terrain::layout {
+namespace riot::legacyTerrain::layout {
 using organic::Id;
 using organic::Path;
 /// @brief Horizontal world interval in metres.
@@ -53,4 +53,4 @@ void fitRootedFlank(RockPart& part, const Path& crest, const Path& receiver, Spa
 /// @brief Compose the neighbours sharing a receiver. All path pointers borrow this proposal's walks.
 void composeSiblings(CompositionInput& input, std::span<const Walk* const> children,
                      const std::set<Id>& loaded);
-} // namespace riot::terrain::layout
+} // namespace riot::legacyTerrain::layout

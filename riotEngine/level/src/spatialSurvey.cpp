@@ -1,6 +1,6 @@
 #include "riot/geometry/polygonSlabs.hpp"
 #include "spatialEvidence.hpp"
-#include "riot/procgen/terrain/profile.hpp"
+#include "riot/procgen/legacyTerrain/profile.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -389,8 +389,8 @@ SpatialSurvey SpatialSurvey::measure(const LevelDocument& document, const Constr
         double low = sky;
         auto interval = [&](const Strip* floor) {
             auto corners = [&](double at) {
-                return std::pair{roof ? terrain::profileHeight(roof->lower, at) : sky,
-                                 floor ? terrain::profileHeight(floor->line, at) : base};
+                return std::pair{roof ? legacyTerrain::profileHeight(roof->lower, at) : sky,
+                                 floor ? legacyTerrain::profileHeight(floor->line, at) : base};
             };
             const auto [tl, bl] = corners(l);
             const auto [tr, br] = corners(r);

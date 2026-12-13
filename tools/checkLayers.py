@@ -24,11 +24,11 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "core": set(),
     "geometry": {"core"},
     "procgen/structure": {"core", "geometry"},
-    "procgen/terrain": {"core", "geometry"},
-    "procgen/architecture": {"core", "geometry", "procgen/structure", "procgen/terrain"},
-    "level": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/architecture"},
-    "render": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/architecture"},
-    "runtime": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/architecture",
+    "procgen/legacyTerrain": {"core", "geometry"},
+    "procgen/architecture": {"core", "geometry", "procgen/structure", "procgen/legacyTerrain"},
+    "level": {"core", "geometry", "procgen/structure", "procgen/legacyTerrain", "procgen/architecture"},
+    "render": {"core", "geometry", "procgen/structure", "procgen/legacyTerrain", "procgen/architecture"},
+    "runtime": {"core", "geometry", "procgen/structure", "procgen/legacyTerrain", "procgen/architecture",
                 "level", "render"},
     "platform": {"core", "geometry"},
 }
@@ -53,7 +53,7 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
 
 
 def engine_module_of(include: str) -> str | None:
-    """Map "riot/procgen/terrain/land.hpp" to "procgen/terrain"."""
+    """Map "riot/procgen/terrain/land.hpp" to "procgen/legacyTerrain"."""
     if not include.startswith("riot/"):
         return None
     rest = include[len("riot/"):]

@@ -14,8 +14,8 @@ void drawScaleProxy(SDL_Renderer* renderer, const riot::Camera& camera, const ri
     part(-.13f, .82f, .10f, .82f);
     part(.03f, .82f, .10f, .82f);
 }
-void projectTerrain(const riot::terrain::Mesh& mesh, const riot::Camera& camera, const riot::Viewport& view,
-                    bool diagnostics, std::vector<SDL_Vertex>& vertices, riot::terrain::Depth depth) {
+void projectTerrain(const riot::legacyTerrain::Mesh& mesh, const riot::Camera& camera, const riot::Viewport& view,
+                    bool diagnostics, std::vector<SDL_Vertex>& vertices, riot::legacyTerrain::Depth depth) {
     const double scale = camera.pixelsPerMeter(view);
     const auto top = camera.unproject({0, 0}, view),
                bottom = camera.unproject({double(view.pixelWidth), double(view.pixelHeight)}, view);
@@ -25,8 +25,8 @@ void projectTerrain(const riot::terrain::Mesh& mesh, const riot::Camera& camera,
     }
     // Subtract the view origin before narrowing to float so distant land keeps local precision.
     // Submit only actual rock and recessed faces in the clean silhouette. Open lenses show the canvas.
-    using riot::terrain::Layer;
-    auto emit = [&](const riot::terrain::Strip& strip, SDL_FColor color) {
+    using riot::legacyTerrain::Layer;
+    auto emit = [&](const riot::legacyTerrain::Strip& strip, SDL_FColor color) {
         auto vertex = [&](riot::WorldPoint p) {
             return SDL_Vertex{{float((p.x - top.x) * scale), float((p.y - top.y) * scale)}, color, {}};
         };
@@ -49,10 +49,10 @@ void projectTerrain(const riot::terrain::Mesh& mesh, const riot::Camera& camera,
         }
         emit(strip, color);
     }
-    if (depth != riot::terrain::Depth::None && !mesh.surface.empty()) {
-        auto previous = riot::terrain::treatedDepth(mesh.surface.front(), depth);
+    if (depth != riot::legacyTerrain::Depth::None && !mesh.surface.empty()) {
+        auto previous = riot::legacyTerrain::treatedDepth(mesh.surface.front(), depth);
         for (auto station : std::span(mesh.surface).subspan(1)) {
-            const auto next = riot::terrain::treatedDepth(station, depth);
+            const auto next = riot::legacyTerrain::treatedDepth(station, depth);
             const auto a = previous.contact, b = next.contact;
             emit({{a.x, a.y - previous.rearM}, {b.x, b.y - next.rearM}, b, a, Layer::Rock},
                  diagnostics ? SDL_FColor{.43f, .51f, .77f, 1} : SDL_FColor{.62f, .59f, .54f, 1});

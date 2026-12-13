@@ -78,7 +78,7 @@ bool bearing(const RoomPiece& p) {
 }
 } // namespace
 void surveyFaces(ConstructionIslands::Assembly& entry, const std::map<Id, Assembly>& rooms,
-                 const terrain::GeologicalPlan& geology) {
+                 const legacyTerrain::GeologicalPlan& geology) {
     std::set<Id> seen;
     for (const auto& p : entry.input.paths) {
         seen.insert(p.id);

@@ -2,7 +2,7 @@
 /// @file
 /// @brief Window-thread inspector for native land geometry and its independent gameplay evidence.
 #include "ui/editorUi.hpp"
-#include "riot/procgen/terrain/rockStem.hpp"
+#include "riot/procgen/legacyTerrain/rockStem.hpp"
 #include "view/terrainCanvas.hpp"
 namespace foundry {
 /// Geometry-only views. Collision shows the neutral segments from the authored route document.
@@ -11,10 +11,10 @@ enum class TerrainView { Silhouette, Routes, Diagnostics, Collision, Painted };
 struct TerrainOptions {
     std::filesystem::path file;
     std::filesystem::path frameReport; ///< Optional explicit Full HD benchmark output.
-    riot::terrain::Style style = riot::terrain::Style::Mixed;
-    riot::terrain::Variation variation = riot::terrain::Variation::WindCarved;
-    riot::terrain::Depth depth = riot::terrain::Depth::Adaptive;
-    riot::terrain::StemMethod stemMethod = riot::terrain::StemMethod::Independent;
+    riot::legacyTerrain::Style style = riot::legacyTerrain::Style::Mixed;
+    riot::legacyTerrain::Variation variation = riot::legacyTerrain::Variation::WindCarved;
+    riot::legacyTerrain::Depth depth = riot::legacyTerrain::Depth::Adaptive;
+    riot::legacyTerrain::StemMethod stemMethod = riot::legacyTerrain::StemMethod::Independent;
     std::optional<std::uint32_t> stemSeed; ///< A command-line override takes precedence over the study file.
     bool stemOnly{}; ///< Isolate the generated contour for registered comparison captures.
     bool proxy = true;
@@ -49,9 +49,9 @@ public:
 
 private:
     void rebuildScene();
-    [[nodiscard]] std::optional<riot::terrain::Land::Key> closestSection(const riot::Camera& camera) const;
+    [[nodiscard]] std::optional<riot::legacyTerrain::Land::Key> closestSection(const riot::Camera& camera) const;
     void sampleLocalMaterial(const riot::Camera& camera);
-    std::optional<riot::terrain::Land::Key>
+    std::optional<riot::legacyTerrain::Land::Key>
         mineralSample; ///< Stable section override for this inspection session.
 
     std::vector<riot::paint::Instance> paintedScene;
@@ -62,8 +62,8 @@ private:
     bool cached{}, profiling{};
     void panel(riot::Camera& camera, const riot::Viewport& view);
     TerrainOptions options;
-    riot::terrain::Document document;
-    riot::terrain::Land land;
+    riot::legacyTerrain::Document document;
+    riot::legacyTerrain::Land land;
     EditorUi ui;
     std::vector<SDL_Vertex> vertices;
     bool showWhy{};

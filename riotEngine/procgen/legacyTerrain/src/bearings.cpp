@@ -1,9 +1,9 @@
-#include "riot/procgen/terrain/bearings.hpp"
-#include "riot/procgen/terrain/profile.hpp"
+#include "riot/procgen/legacyTerrain/bearings.hpp"
+#include "riot/procgen/legacyTerrain/profile.hpp"
 #include "riot/core/id.hpp"
 #include <array>
 #include <cmath>
-namespace riot::terrain::detail {
+namespace riot::legacyTerrain::detail {
 bool BearingContext::Neighbour::operator==(const Neighbour& other) const {
     return owner == other.owner && root == other.root && left == other.left && right == other.right &&
            samples == other.samples && !trunk.owner_before(other.trunk) && !other.trunk.owner_before(trunk);
@@ -179,4 +179,4 @@ std::optional<SeatedBearing> seatBearing(const Profile& route, const std::vector
     }
     return {};
 }
-} // namespace riot::terrain::detail
+} // namespace riot::legacyTerrain::detail

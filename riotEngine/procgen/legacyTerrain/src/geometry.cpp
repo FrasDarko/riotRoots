@@ -1,12 +1,12 @@
-#include "riot/procgen/terrain/profile.hpp"
-#include "riot/procgen/terrain/terrain.hpp"
-#include "riot/procgen/terrain/windErosion.hpp"
+#include "riot/procgen/legacyTerrain/profile.hpp"
+#include "riot/procgen/legacyTerrain/terrain.hpp"
+#include "riot/procgen/legacyTerrain/windErosion.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <limits>
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 namespace {
 using namespace geology;
 using Clock = std::chrono::steady_clock;
@@ -498,4 +498,4 @@ Mesh geology::buildButtress(const ColumnInput& input) {
     }
     return mesh;
 }
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain

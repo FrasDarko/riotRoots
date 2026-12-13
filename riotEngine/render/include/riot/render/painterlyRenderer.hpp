@@ -6,10 +6,10 @@
 #include <memory>
 struct SDL_GPUDevice;
 struct SDL_Renderer;
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 struct Mesh;
 class Land;
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain
 namespace riot::paint {
 /// @brief Select the registered pigment pair and soil weights for an existing geological mesh.
 enum class RockTreatment { Golden, Weathered, Mineral, Stratified };
@@ -24,7 +24,7 @@ struct Instance {
     /// Optional verified landing fittings. The assembly owns a unique identity per casting and overlap set.
     std::shared_ptr<const std::vector<architecture::Entrance>> landingFinishes{};
     /// Published section or support. Its bounds include rear and front surface-depth envelopes.
-    std::shared_ptr<const terrain::Mesh> geology{};
+    std::shared_ptr<const legacyTerrain::Mesh> geology{};
     std::optional<RockTreatment> localRock{}; ///< Overrides the scene palette for this section.
     std::vector<std::string> skinNames{}; ///< Resolved room and per-piece names, indexed by Batch::element.
     bool rearEnvelope{};                  ///< Emit only the nonphysical rear plane of a space-first building.
@@ -36,7 +36,7 @@ void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<cons
 /// @brief Append immutable supports, branches and body sections in geological painter order.
 /// @param scene Destination retaining shared ownership of each appended mesh.
 /// @param land Published grounded result. Later local replacements leave existing instances valid.
-void appendGeology(std::vector<Instance>& scene, const terrain::Land& land);
+void appendGeology(std::vector<Instance>& scene, const legacyTerrain::Land& land);
 /// @brief Cumulative geological paint stages used by the native comparison inspector.
 /// @details On segmented rock, Recess uses continuous lighting and full fracture relief.
 /// Contours adds plate-linked chips. Complete adds capstones, cavity walls and bedrock variation.

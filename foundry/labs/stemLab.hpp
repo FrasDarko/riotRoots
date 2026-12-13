@@ -1,7 +1,7 @@
 #pragma once
 /// @file
 /// @brief Neutral Foundry inspector for RIOT Engine's reference-driven geological stems.
-#include "riot/procgen/terrain/rockStem.hpp"
+#include "riot/procgen/legacyTerrain/rockStem.hpp"
 #include "terrainLab.hpp"
 
 namespace foundry {
@@ -21,10 +21,10 @@ public:
 private:
     void rebuild();
     TerrainOptions options;
-    riot::terrain::StemInput input;
-    riot::terrain::RockStem cache;
-    const riot::terrain::StemGeometry* rock{}; ///< Borrowed from cache, refreshed on a changed study.
-    riot::terrain::Land bank;
+    riot::legacyTerrain::StemInput input;
+    riot::legacyTerrain::RockStem cache;
+    const riot::legacyTerrain::StemGeometry* rock{}; ///< Borrowed from cache, refreshed on a changed study.
+    riot::legacyTerrain::Land bank;
     EditorUi ui;
     std::vector<SDL_Vertex> vertices;
     bool diagnostics{}, why{};

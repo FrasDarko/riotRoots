@@ -1,7 +1,7 @@
 #pragma once
 /// @file
 /// @brief Native visual review of grounded geological compositions before editor integration.
-#include "riot/procgen/terrain/rockComposition.hpp"
+#include "riot/procgen/legacyTerrain/rockComposition.hpp"
 #include "terrainLab.hpp"
 
 namespace foundry {
@@ -20,8 +20,8 @@ public:
 
 private:
     std::array<double, 3> framing{};
-    riot::terrain::CompositionInput input;
-    riot::terrain::RockComposition geology;
+    riot::legacyTerrain::CompositionInput input;
+    riot::legacyTerrain::RockComposition geology;
     EditorUi ui;
     std::vector<SDL_Vertex> vertices;
     bool diagnostic{}, why{};

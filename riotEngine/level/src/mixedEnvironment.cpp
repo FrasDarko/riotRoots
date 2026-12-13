@@ -1,10 +1,10 @@
 #include "riot/level/constructionIslands.hpp"
 #include "riot/core/localSeed.hpp"
 #include "riot/geometry/polygonSlabs.hpp"
-#include "riot/procgen/terrain/rockSegmentation.hpp"
-#include "riot/procgen/terrain/bearings.hpp"
-#include "riot/procgen/terrain/profile.hpp"
-#include "riot/procgen/terrain/windErosion.hpp"
+#include "riot/procgen/legacyTerrain/rockSegmentation.hpp"
+#include "riot/procgen/legacyTerrain/bearings.hpp"
+#include "riot/procgen/legacyTerrain/profile.hpp"
+#include "riot/procgen/legacyTerrain/windErosion.hpp"
 #include <chrono>
 #include <cmath>
 
@@ -12,11 +12,11 @@ namespace riot {
 namespace {
 using organic::Id;
 using organic::Ring;
-using terrain::Mesh;
+using legacyTerrain::Mesh;
 
-std::shared_ptr<Mesh> rockFace(std::shared_ptr<const terrain::RockSurface> source,
-                               const terrain::RockPart& part, const Ring* receiver, double bedrock,
-                               double contourFloorM, std::uint32_t seed, const terrain::GeologicalPlan& plan,
+std::shared_ptr<Mesh> rockFace(std::shared_ptr<const legacyTerrain::RockSurface> source,
+                               const legacyTerrain::RockPart& part, const Ring* receiver, double bedrock,
+                               double contourFloorM, std::uint32_t seed, const legacyTerrain::GeologicalPlan& plan,
                                std::span<const Ring> contacts) {
     const auto& rock = *source;
     auto mesh = std::make_shared<Mesh>();
@@ -41,31 +41,31 @@ std::shared_ptr<Mesh> rockFace(std::shared_ptr<const terrain::RockSurface> sourc
             // Where the underside rises away from its receiver, turn the lowermost
             // rock into a recessed face. Both strips partition the original solid.
             auto rim = [&](WorldPoint roof, WorldPoint underside) {
-                const double floor = receiver ? terrain::profileHeight(*receiver, underside.x) : bedrock;
+                const double floor = receiver ? legacyTerrain::profileHeight(*receiver, underside.x) : bedrock;
                 const double opening = std::max(0., floor - underside.y);
                 return WorldPoint{underside.x,
                                   underside.y - std::min({.78, .48 * (underside.y - roof.y), .29 * opening})};
             };
             const auto left = rim(slab[0], slab[3]), right = rim(slab[1], slab[2]);
-            mesh->strips.push_back({slab[0], slab[1], right, left, terrain::Layer::Rock});
+            mesh->strips.push_back({slab[0], slab[1], right, left, legacyTerrain::Layer::Rock});
             if (slab[3].y - left.y > 1e-7 || slab[2].y - right.y > 1e-7) {
-                mesh->strips.push_back({left, right, slab[2], slab[3], terrain::Layer::Recess});
+                mesh->strips.push_back({left, right, slab[2], slab[3], legacyTerrain::Layer::Recess});
             }
         } else {
             auto point = [&](size_t i) { return WorldPoint{slab[i].y, slab[i].x}; };
-            mesh->strips.push_back({point(0), point(3), point(2), point(1), terrain::Layer::Support});
+            mesh->strips.push_back({point(0), point(3), point(2), point(1), legacyTerrain::Layer::Support});
         }
     });
     std::vector<const Ring*> walks;
     for (const auto& id : part.walks) {
         walks.push_back(plan.walkProfile(id));
     }
-    mesh->field = std::make_shared<terrain::RockBake>(std::move(source), walks, mesh->strips, !part.bank,
+    mesh->field = std::make_shared<legacyTerrain::RockBake>(std::move(source), walks, mesh->strips, !part.bank,
                                                       seed, contacts);
     return mesh;
 }
 std::shared_ptr<Mesh> walkingBand(const Ring& walk, const std::vector<organic::Bounds>& spaces,
-                                  const terrain::RockSurface& surface, std::uint32_t seed) {
+                                  const legacyTerrain::RockSurface& surface, std::uint32_t seed) {
     auto mesh = std::make_shared<Mesh>();
     mesh->bounds = {walk.front().x, walk.back().x, walk.front().y, walk.front().y};
     mesh->windCarved = true;
@@ -79,10 +79,10 @@ std::shared_ptr<Mesh> walkingBand(const Ring& walk, const std::vector<organic::B
             const double taper = std::clamp(std::min(p.x - walk.front().x, walk.back().x - p.x) / .7, 0., 1.);
             // Sediment collects in sheltered benches. Two metric scales break up its edge
             // independently of the broader rock tread, leaving bare stone between deposits.
-            const auto pocket = .74 * terrain::geology::noise(p.x, 2.7, seed, 95) +
-                                .26 * terrain::geology::noise(p.x, .83, seed, 96);
-            const double soil = taper * terrain::geology::smooth((pocket - .32 - .24 * slope) / .33);
-            const auto ledge = terrain::geology::noise(p.x, 1.25, seed, 98);
+            const auto pocket = .74 * legacyTerrain::geology::noise(p.x, 2.7, seed, 95) +
+                                .26 * legacyTerrain::geology::noise(p.x, .83, seed, 96);
+            const double soil = taper * legacyTerrain::geology::smooth((pocket - .32 - .24 * slope) / .33);
+            const auto ledge = legacyTerrain::geology::noise(p.x, 1.25, seed, 98);
             double rear = taper * (.23 + .19 * ledge + .12 * soil) / (1. + slope);
             double front = taper * (.13 + .13 * ledge + .07 * soil);
             // The front lip fits within the first solid interval beneath the contact.
@@ -190,13 +190,13 @@ UpdateStats ConstructionIslands::update(const LevelDocument& doc) {
             if (right <= left) {
                 return;
             }
-            Ring contact{{left, terrain::profileHeight(line, left)}};
-            for (const auto p : terrain::detail::interval(line, left, right)) {
+            Ring contact{{left, legacyTerrain::profileHeight(line, left)}};
+            for (const auto p : legacyTerrain::detail::interval(line, left, right)) {
                 if (p.x > left && p.x < right) {
                     contact.push_back(p);
                 }
             }
-            contact.push_back({right, terrain::profileHeight(line, right)});
+            contact.push_back({right, legacyTerrain::profileHeight(line, right)});
             painted[child.id].contacts.push_back(contact);
             painted[parent].contacts.push_back(std::move(contact));
         };
@@ -230,8 +230,8 @@ UpdateStats ConstructionIslands::update(const LevelDocument& doc) {
         const Ring* receiver = part.onWorldBedrock ? nullptr : next.walkProfile(part.receiver);
         double floor = doc.bedrockY;
         if (receiver) {
-            floor = std::min(terrain::profileHeight(*receiver, bounds.left),
-                             terrain::profileHeight(*receiver, bounds.right));
+            floor = std::min(legacyTerrain::profileHeight(*receiver, bounds.left),
+                             legacyTerrain::profileHeight(*receiver, bounds.right));
             const auto first = std::ranges::lower_bound(*receiver, bounds.left, {}, &WorldPoint::x);
             for (auto it = first; it != receiver->end() && it->x < bounds.right; ++it) {
                 floor = std::min(floor, it->y);
@@ -277,7 +277,7 @@ UpdateStats ConstructionIslands::update(const LevelDocument& doc) {
                     const double x = start + k * pitch;
                     const auto key = compositeId({u"rock-seat", id, std::int64_t(k)});
                     if (used.insert(key).second) {
-                        industry.authored.anchors.push_back({key, {x, terrain::profileHeight(line, x)}});
+                        industry.authored.anchors.push_back({key, {x, legacyTerrain::profileHeight(line, x)}});
                     }
                 }
             };

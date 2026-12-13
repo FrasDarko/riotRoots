@@ -1,11 +1,11 @@
 #include "plateMorphology.hpp"
-#include "riot/procgen/terrain/rockComposition.hpp"
-#include "riot/procgen/terrain/windErosion.hpp"
+#include "riot/procgen/legacyTerrain/rockComposition.hpp"
+#include "riot/procgen/legacyTerrain/windErosion.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
 
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 namespace {
 using Polygon = organic::Ring;
 constexpr float distanceBandM = 4.f;
@@ -498,4 +498,4 @@ void bakeRockPlates(RockField& field, const RockSurface& rock, std::span<const S
     }
     projectFacets(field, chart, rock);
 }
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain

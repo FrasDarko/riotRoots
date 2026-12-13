@@ -15,7 +15,7 @@
 #include "render/src/geologyMesh.hpp"
 #include "riot/runtime/levelScene.hpp"
 #include "riot/render/painterlyRenderer.hpp"
-#include "riot/procgen/terrain/rockSegmentation.hpp"
+#include "riot/procgen/legacyTerrain/rockSegmentation.hpp"
 #include "riot/level/spatialSurvey.hpp"
 
 #include <cinttypes>
@@ -280,34 +280,34 @@ public:
         add(d.optionalOpening);
     }
 
-    void add(const terrain::Strip& s) {
+    void add(const legacyTerrain::Strip& s) {
         add(s.a);
         add(s.b);
         add(s.c);
         add(s.d);
         add(s.layer);
     }
-    void add(const terrain::SurfaceDepth& s) {
+    void add(const legacyTerrain::SurfaceDepth& s) {
         add(s.contact);
         add(s.rearM);
         add(s.frontM);
         add(s.soilCover);
     }
-    void add(const terrain::Mesh& m) {
+    void add(const legacyTerrain::Mesh& m) {
         add(m.strips);
         add(m.bounds);
         add(m.surface);
         add(m.windCarved);
         add(m.contourFloorM);
     }
-    void add(const terrain::Bearing& b) {
+    void add(const legacyTerrain::Bearing& b) {
         add(b.receiver);
         add(b.root);
         add(b.crown);
         add(b.foot);
         add(b.junction);
     }
-    void add(const terrain::Decision& d) {
+    void add(const legacyTerrain::Decision& d) {
         add(d.parent);
         add(d.root);
         add(d.crown);
@@ -315,31 +315,31 @@ public:
         add(d.reason);
         add(d.bearings);
     }
-    void add(const terrain::NeutralSurface& s) {
+    void add(const legacyTerrain::NeutralSurface& s) {
         add(s.vertices);
         add(s.grounded);
     }
-    void add(const terrain::RockSurface& s) {
+    void add(const legacyTerrain::RockSurface& s) {
         add(s.exterior);
         add(s.holes);
         add(s.triangles);
         add(s.bounds);
     }
-    void add(const terrain::ArchMouth& m) {
+    void add(const legacyTerrain::ArchMouth& m) {
         add(m.leftX);
         add(m.rightX);
         add(m.crownY);
         add(m.bias);
         add(m.spurDepth);
     }
-    void add(const terrain::ErosionCell& c) {
+    void add(const legacyTerrain::ErosionCell& c) {
         add(c.center);
         add(c.widthM);
         add(c.heightM);
         add(c.angleRad);
         add(c.skew);
     }
-    void add(const terrain::RockPart& p) {
+    void add(const legacyTerrain::RockPart& p) {
         add(p.id);
         add(p.receiver);
         add(p.walks);
@@ -356,7 +356,7 @@ public:
         add(p.weathered);
         add(p.spatialVariation);
     }
-    void add(const terrain::StemGeometry& g) {
+    void add(const legacyTerrain::StemGeometry& g) {
         add(g.outline);
         add(g.triangles);
         add(g.neck);
@@ -555,16 +555,16 @@ void snapshotLevel(const std::filesystem::path& file, const paint::Catalog& cata
 
 /// @brief Snapshot the grounded land grammar for every style at the baseline and wind-carved studies.
 void snapshotLand(const std::filesystem::path& file, std::ostream& out) {
-    const auto document = terrain::Document::load(file);
-    using terrain::Style;
-    using terrain::Variation;
+    const auto document = legacyTerrain::Document::load(file);
+    using legacyTerrain::Style;
+    using legacyTerrain::Variation;
     for (const auto variation : {Variation::Baseline, Variation::Adaptive, Variation::WindCarved}) {
         for (const auto style :
              {Style::Compact, Style::NaturalBridges, Style::Branched, Style::Cavernous, Style::Mixed}) {
-            terrain::Land land;
+            legacyTerrain::Land land;
             land.update(document, style, 37, variation);
-            const std::string label = "land-" + std::string(terrain::name(variation)) + "-" +
-                                      std::string(terrain::name(style));
+            const std::string label = "land-" + std::string(legacyTerrain::name(variation)) + "-" +
+                                      std::string(legacyTerrain::name(style));
             line(out, label.c_str(), land.sections().size(), [&](Digest& d) {
                 for (const auto& [key, mesh] : land.sections()) {
                     d.add(key.first);
@@ -589,11 +589,11 @@ void snapshotLand(const std::filesystem::path& file, std::ostream& out) {
 
 /// @brief Snapshot the three parametric stem constructions of one study input.
 void snapshotStem(const std::filesystem::path& file, std::ostream& out) {
-    const auto input = terrain::StemInput::load(file);
-    using terrain::StemMethod;
+    const auto input = legacyTerrain::StemInput::load(file);
+    using legacyTerrain::StemMethod;
     const char* names[] = {"stem-independent", "stem-width", "stem-blend"};
     for (const auto method : {StemMethod::Independent, StemMethod::VariableWidth, StemMethod::Blended}) {
-        terrain::RockStem stem;
+        legacyTerrain::RockStem stem;
         const auto& geometry = stem.update(input, method);
         line(out, names[size_t(method)], geometry.triangles.size(), [&](Digest& d) { d.add(geometry); });
     }
@@ -601,8 +601,8 @@ void snapshotStem(const std::filesystem::path& file, std::ostream& out) {
 
 /// @brief Snapshot the published surfaces of one multi-part geological composition study.
 void snapshotComposition(const std::filesystem::path& file, std::ostream& out) {
-    const auto input = terrain::CompositionInput::load(file);
-    terrain::RockComposition composition;
+    const auto input = legacyTerrain::CompositionInput::load(file);
+    legacyTerrain::RockComposition composition;
     composition.update(input);
     size_t triangles = 0;
     for (const auto& [id, surface] : composition.surfaces()) {

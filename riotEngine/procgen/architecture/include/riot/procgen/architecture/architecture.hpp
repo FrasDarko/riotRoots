@@ -6,7 +6,7 @@
 #include <memory>
 #include <set>
 
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 struct RockSurface;
 }
 namespace riot::architecture {
@@ -123,7 +123,7 @@ struct Site {
     std::map<Id, std::string> fields;
     std::map<Id, FieldChoice> choices{};
     std::vector<organic::Path> beds{}; ///< Confirmed continuous bearings, including grounded rock walks.
-    std::map<Id, std::shared_ptr<const terrain::RockSurface>> rock{};
+    std::map<Id, std::shared_ptr<const legacyTerrain::RockSurface>> rock{};
     std::vector<organic::Reservation> protectedSpace{}; ///< Gameplay-plane clearance constraints.
     std::map<Id, Bounds> footings{}; ///< Surveyed physical beds, with their measured depth.
     std::map<Id, Bounds> cavities{}; ///< Accepted excavations keyed by intent owner.

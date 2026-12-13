@@ -1,6 +1,6 @@
-#include "riot/procgen/terrain/windErosion.hpp"
+#include "riot/procgen/legacyTerrain/windErosion.hpp"
 
-namespace riot::terrain::geology {
+namespace riot::legacyTerrain::geology {
 namespace {
 // Barycentric position between two irregular, ordered resistance knots. At a knot
 // the incision closes, so adjacent bays may choose different internal structures.
@@ -155,4 +155,4 @@ std::pair<double, double> windStem(const ColumnInput& input, double t) {
     const double hollow = bias * bend * (.54 - t);
     return {center - half * (1. + hollow), center + half * (1. - hollow)};
 }
-} // namespace riot::terrain::geology
+} // namespace riot::legacyTerrain::geology

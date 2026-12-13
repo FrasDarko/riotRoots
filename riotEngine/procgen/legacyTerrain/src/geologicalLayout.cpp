@@ -1,10 +1,10 @@
-#include "riot/procgen/terrain/geologicalLayout.hpp"
+#include "riot/procgen/legacyTerrain/geologicalLayout.hpp"
 #include "riot/core/localSeed.hpp"
-#include "riot/procgen/terrain/windErosion.hpp"
+#include "riot/procgen/legacyTerrain/windErosion.hpp"
 #include <algorithm>
 #include <cmath>
 
-namespace riot::terrain::layout {
+namespace riot::legacyTerrain::layout {
 namespace {
 // Authored IDs remain publication keys. A coarse spatial seed keeps the interpretation of
 // the same strokes independent of creation order and stable through small local edits.
@@ -273,4 +273,4 @@ void composeSiblings(CompositionInput& input, std::span<const Walk* const> child
         input.parts.push_back(std::move(part));
     }
 }
-} // namespace riot::terrain::layout
+} // namespace riot::legacyTerrain::layout

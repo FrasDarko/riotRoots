@@ -1,6 +1,6 @@
-#include "riot/procgen/terrain/compositionShape.hpp"
+#include "riot/procgen/legacyTerrain/compositionShape.hpp"
 #include "riot/level/geologicalPlan.hpp"
-#include "riot/procgen/terrain/rockComposition.hpp"
+#include "riot/procgen/legacyTerrain/rockComposition.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -11,7 +11,7 @@
 
 namespace {
 using namespace riot;
-using namespace riot::terrain;
+using namespace riot::legacyTerrain;
 void check(bool valid, const std::string& reason) {
     if (!valid) {
         throw std::runtime_error(reason);

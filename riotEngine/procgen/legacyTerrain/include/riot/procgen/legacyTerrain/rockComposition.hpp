@@ -1,10 +1,10 @@
 #pragma once
 /// @file
 /// @brief Reference-driven geological studies. All geometry is visual and uses metres, +Y down.
-#include "riot/procgen/terrain/rockStem.hpp"
-#include "riot/procgen/terrain/terrainMorphology.hpp"
+#include "riot/procgen/legacyTerrain/rockStem.hpp"
+#include "riot/procgen/legacyTerrain/terrainMorphology.hpp"
 
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 /// @brief An open underside between two receiver stations. Bias shifts the highest point horizontally.
 struct ArchMouth {
     double leftX{}, rightX{}, crownY{}; ///< Spring X coordinates and roof elevation in metres.
@@ -80,4 +80,4 @@ private:
     std::optional<CompositionInput> previous;
     Surfaces published;
 };
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain

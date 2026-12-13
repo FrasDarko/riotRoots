@@ -1,8 +1,8 @@
-#include "riot/procgen/terrain/bearings.hpp"
-#include "riot/procgen/terrain/profile.hpp"
+#include "riot/procgen/legacyTerrain/bearings.hpp"
+#include "riot/procgen/legacyTerrain/profile.hpp"
 #include "riot/core/id.hpp"
 #include "riot/core/localSeed.hpp"
-#include "riot/procgen/terrain/terrain.hpp"
+#include "riot/procgen/legacyTerrain/terrain.hpp"
 #include "terrainJson.hpp"
 #include <algorithm>
 #include <array>
@@ -12,7 +12,7 @@
 #include <nlohmann/json.hpp>
 #include <numeric>
 #include <set>
-namespace riot::terrain {
+namespace riot::legacyTerrain {
 namespace detail {
 using Clock = std::chrono::steady_clock;
 using organic::Bounds;
@@ -706,4 +706,4 @@ Metrics Land::editHeight(const Id& owner, size_t vertex, double heightM) {
     stats.planningMs += staged + elapsed(publish);
     return stats;
 }
-} // namespace riot::terrain
+} // namespace riot::legacyTerrain

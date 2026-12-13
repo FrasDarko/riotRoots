@@ -1,8 +1,8 @@
 #pragma once
 /// @file
 /// @brief Private grounded-land planning inputs. Geometry builders receive only the resolved contact rows.
-#include "riot/procgen/terrain/terrain.hpp"
-namespace riot::terrain::detail {
+#include "riot/procgen/legacyTerrain/terrain.hpp"
+namespace riot::legacyTerrain::detail {
 /// @brief Normalized metric route and its sparse horizontal neighbourhood, valid for one update.
 struct Profile {
     const Route* route;
@@ -64,4 +64,4 @@ std::optional<SeatedBearing> seatBearing(const Profile& route, const std::vector
                                          std::string* rejection = nullptr);
 /// @return Whether a point is interior to a rendered support quad, in unprojected metres.
 bool inSupport(const Mesh& mesh, WorldPoint point);
-} // namespace riot::terrain::detail
+} // namespace riot::legacyTerrain::detail

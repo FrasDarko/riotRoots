@@ -1,5 +1,5 @@
-#include "riot/procgen/terrain/contourChecks.hpp"
-#include "riot/procgen/terrain/rockComposition.hpp"
+#include "riot/procgen/legacyTerrain/contourChecks.hpp"
+#include "riot/procgen/legacyTerrain/rockComposition.hpp"
 #include "roomPlanning.hpp"
 #include <algorithm>
 #include <cmath>
@@ -47,7 +47,7 @@ bool rockOccupiesRoom(const Room& room, const Site& site) {
         for (auto b : ring) {
             auto c = interior.back();
             for (auto d : interior) {
-                if (terrain::detail::intersects(a, b, c, d)) {
+                if (legacyTerrain::detail::intersects(a, b, c, d)) {
                     return true;
                 }
                 c = d;
