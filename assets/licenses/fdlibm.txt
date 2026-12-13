@@ -1,0 +1,24 @@
+fdlibm (Freely Distributable LIBM)
+==================================
+
+Used in: riotEngine/procgen/terrain/src/fdlibm.cpp (sin, cos, tan, atan, atan2, exp, log2, hypot)
+
+Origin: FreeBSD msun, https://github.com/freebsd/freebsd-src/tree/main/lib/msun/src, in the form in
+which Mozilla ships it with the SpiderMonkey JavaScript engine (modules/fdlibm/src, Firefox ESR 140):
+k_sin, k_cos, k_tan, e_rem_pio2, k_rem_pio2, s_sin, s_cos, s_tan, s_atan, e_atan2, e_exp, e_hypot,
+e_log2 and k_log.h. The code was translated to C++ and reduced to double precision; the arithmetic is
+unchanged. See the head of fdlibm.cpp for the list of changes.
+
+Notice carried by those files (k_tan and e_exp: 2004, without the "Developed at" line; the others: 1993):
+
+====================================================
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunSoft, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+====================================================
+
+e_rem_pio2 was optimized by Bruce D. Evans.

@@ -67,6 +67,10 @@ inline double sign(double x) {
 
 /// @name Transcendental functions
 /// `Math.sin` and friends. Every call in the generator goes through these, never through `std::`.
+/// They return the same 64 bits as the reference engine on every platform: they do not call the C
+/// library but the engine's own algorithms (fdlibm; for `pow` the engine's rules for integer and
+/// half exponents, then the `pow` of the reference machine's C library, reproduced in software).
+/// `hypot` is the two-argument form. terrain_math_tests holds them to recorded reference results.
 /// @{
 double sin(double x);
 double cos(double x);

@@ -1,0 +1,307 @@
+/// @file
+/// @brief The terrain description: what the generator produces and every renderer and the game consume.
+/// @details Port of the data side of `src/terrain.js` of the reference (`Rock.terrain`): the
+/// description object (format `rockgen-terrain`, version 3), its JSON form and the collider.
+///
+/// The description is plain data in WORLD UNITS (x to the right, **y downwards**), independent of
+/// resolution and of appearance. The rock is described as 2.5D PARTS: prisms with a front polygon at
+/// a depth z, extruded backwards by a thickness. DEPTH grows away from the viewer (smaller = closer).
+/// Next to the parts it carries the collision outline and the walkable lines computed from it.
+/// `scene.hpp` turns the parts into a depth-sorted list of prisms for a renderer.
+///
+/// Rings follow the conventions of `core.hpp`: flat coordinates, the solid to the right of the
+/// walking direction, even-odd fill.
+///
+/// The legacy sections `layers` and `sprites` of the reference (flat data for its old textured view)
+/// are not part of this model: reading ignores them, writing omits them.
+///
+/// @code
+///   using namespace riot::terrain;
+///   Description terrain = fromJson(text);          // JSON or JSONC; throws std::runtime_error
+///
+///   Collider collider(terrain);                    // build once, query as often as needed
+///   bool blocked = collider.solid(x, y);
+///
+///   for (const Polyline& line : terrain.walkable.lines) {
+///       // line = [x0, y0, x1, y1, ...] from left to right: where a character can stand
+///   }
+///   std::string saved = toJson(terrain);           // the text JSON.stringify gives in the reference
+/// @endcode
+#pragma once
+#include "riot/procgen/terrain/core.hpp"
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace riot::terrain {
+/// @brief An open line as flat coordinates `[x0, y0, x1, y1, ...]`.
+using Polyline = std::vector<double>;
+
+/// @brief Oblique 2.5D projection shared by all parts.
+/// @details A point of a part at depth d is drawn shifted by `(px * d, -py * d)` relative to its
+/// front polygon, so a prism of thickness t shows its top face as a band `t * py` high above every
+/// upward-facing edge (the rock is seen slightly from above).
+struct Projection {
+    double px{0};   ///< Shift in x per unit of depth.
+    double py{0.4}; ///< Shift upwards (towards smaller y) per unit of depth.
+};
+
+/// @name Fixed 2.5D constants of the description
+/// The constants at the top of `terrain.js` (see ARCHITECTURE.md of the reference, section 4). The
+/// generator writes them into every description; a default-constructed Description carries them too.
+/// @{
+/// @brief `z` (front depth), `depth` (thickness) and `relief` (rounding radius) of a fixed part.
+struct PartConstants {
+    double z, depth, relief;
+};
+/// A point at depth d is drawn shifted by `(px * d, -py * d)`.
+inline constexpr Projection PROJECTION{0, 0.4};
+/// Front rock below the cap (the walkable plates overhang it by about 10); relief: the ribs as tubes.
+inline constexpr PartConstants BODY{-30, 60, 22};
+/// Gallery back walls (just behind the body).
+inline constexpr PartConstants RECESS{32, 30, 8};
+/// @brief View tunnels of the through gaps between ribs: `steps` rim steps per gap (0 = cut straight).
+/// @details Used when the description is built: a through gap gets a `rim` that moves it along the
+/// projection step by step, so the whole gap is see-through (see Hole::rim).
+struct TunnelConstants {
+    int steps;
+};
+inline constexpr TunnelConstants TUNNEL{4};
+/// @}
+
+/// @brief World bounds in world units. The world can be arbitrarily large.
+struct World {
+    double width{};  ///< World width.
+    double height{}; ///< World height.
+    double ground{}; ///< y of the ground line: everything below it is solid ground (also for collision).
+};
+
+/// @brief One generator parameter: a member of `source.params`.
+struct Param {
+    std::string name; ///< Name as in `Rock.layout.DEFAULTS` of the reference (`capThick`, `flowAngle`, ...).
+    double value{};
+};
+
+/// @brief The input the terrain was generated from.
+/// @details The same input (and generator version) gives the same terrain.
+struct Source {
+    /// Random seed as the layout uses it: the `seed` parameter converted to an unsigned 32-bit integer.
+    std::uint32_t seed{};
+    /// Drawn walkable surfaces: per curve its points from left to right (written as `[x, y]` pairs,
+    /// rounded to two decimals by the layout). A curve above another one creates a gallery; a curve end
+    /// closer than 26 units to another curve is joined to it (a ramp).
+    std::vector<std::vector<Point>> curves;
+    /// Generator parameters in the order of the reference object: the layout's parameters (its
+    /// defaults overlaid with the caller's) without `width`, `height` and `ground`, which are in World.
+    /// Kept as name / number pairs so that the description does not depend on the layout's parameter
+    /// type and any set of parameters survives reading and writing unchanged.
+    std::vector<Param> params;
+
+    /// @return The value of the parameter `name`, or nothing when the description does not carry it.
+    std::optional<double> param(std::string_view name) const;
+};
+
+/// @brief One terrace of a stepped hole (see Hole::rim).
+struct RimStep {
+    Ring ring;      ///< Outline of the step; reversed like every hole ring (the solid lies outside).
+    double depth{}; ///< Depth below the part's front face of the terrace (floor) inside this outline.
+};
+
+/// @brief What a hole is.
+enum class HoleKind {
+    Hole,  ///< `"hole"`: a tafone, a window, a gap between ribs.
+    Groove ///< `"groove"`: a shallow slit between the ribs of the eroded lattice.
+};
+
+/// @brief A cut out of the body or the recess.
+/// @details JSON members in this order: `kind, through, depth, ring, rim?`.
+struct Hole {
+    HoleKind kind{HoleKind::Hole};
+    /// See-through: cut through the front and the back face. Otherwise a blind recess cut `depth` deep
+    /// with a flat floor.
+    bool through{};
+    /// Cut depth. Empty is the reference's `null`: the generator writes it for through holes of the
+    /// body, which are cut through the whole part whatever its thickness.
+    std::optional<double> depth;
+    /// The core of the hole (its window). Reversed: the solid lies outside.
+    Ring ring;
+    /// The terraces of a stepped funnel, outermost first: `rim[0].ring` is the outline on the front
+    /// face, every terrace is a floor at its depth around the next ring, and `ring` is the innermost
+    /// one. A through gap between ribs has one too: its view tunnel, the gap moved along the projection
+    /// step by step. Optional member: a hole without terraces can carry no `rim` (empty optional) or an
+    /// empty one (`"rim":[]`); the two mean the same and are told apart only to write them back as read.
+    std::optional<std::vector<RimStep>> rim;
+};
+
+/// @brief A part of one thickness with holes cut out of it: the body and the recess.
+/// @details JSON members in this order: `z, depth, relief, (ribAngle,) rings, holes`.
+struct HoledPart {
+    double z{};     ///< Depth of the front face.
+    double depth{}; ///< Thickness: the back face lies at `z + depth`.
+    /// Radius in world units of the rounding of the FRONT face towards its own edges: at a distance
+    /// d < relief from an edge of its own polygon the face bulges towards the viewer by
+    /// `H * sqrt(1 - (1 - d / relief)^2)`, H = min(relief, 12) (a quarter circle, elliptical for wide
+    /// roundings). Between holes this gives rounded ribs, on plates a bevelled edge. Shading only.
+    double relief{};
+    /// Closed rings, even-odd fill (a ring inside a ring is a hole). The solid lies to the RIGHT of the
+    /// walking direction (y down), so the outward normal of an edge is `(dy, -dx)`.
+    Rings rings;
+    std::vector<Hole> holes; ///< Cut out of the part; see Hole.
+};
+
+/// @brief The front rock below the cap band: the mass of the formation.
+struct Body : HoledPart {
+    /// Mean direction of the ribs and grooves in degrees (screen space, y down; negative = rising to the
+    /// right), used by materials to orient their streaks. Written between `relief` and `rings`. The
+    /// default is what the scene assumes for a description that does not say.
+    double ribAngle{-50};
+};
+
+/// @brief What a bed is.
+enum class BedKind {
+    Shelf,  ///< `"shelf"`: the hard bed at the top of a set (a tier).
+    Foreset ///< `"foreset"`: an inclined bed that stands out as a rib.
+};
+
+/// @brief A hard bed of the body (cross-bedded sandstone): a thin prism in front of it.
+/// @details Visual only (not in the collision). The list is empty unless the generator is asked for
+/// strata. JSON members in this order: `kind, z, depth, relief, rings`.
+struct Bed {
+    BedKind kind{BedKind::Shelf};
+    double z{};      ///< Depth of its front face: the body's z less the protrusion.
+    double depth{};  ///< Thickness: the protrusion.
+    double relief{}; ///< Rounding radius of the front edges (see HoledPart::relief).
+    Rings rings;     ///< Even-odd outline, cut by the body's holes.
+};
+
+/// @brief What a plate is.
+enum class PlateKind {
+    Cap,       ///< `"cap"`: a walkable plate; the drawn curve runs through the middle of its top face.
+    CapLow,    ///< `"capLow"`: a lower cap layer (protruding or recessed).
+    CapRaised, ///< `"capRaised"`: a slab on the back half of a walkable plate, behind the walk line.
+    Talus,     ///< `"talus"`: a block at the base.
+    BodyPlate, ///< `"bodyPlate"`: a large flake laid over the body; drawn as the body.
+    Ground     ///< `"ground"`: a paving slab of the ground strip; drawn as the talus, behind the body.
+};
+
+/// @brief A plate: a cap slab on a walkable surface, a talus block, a flake on the body, a ground slab.
+/// @details Plates are what is drawn; the collision is the layout's outline. `capRaised`, `bodyPlate`
+/// and `ground` plates are decoration that the collision does not know. JSON members in this order:
+/// `kind, z, depth, relief, ring, normal, topY, surf, sortZ?, shear?, holes?`.
+struct Plate {
+    PlateKind kind{PlateKind::Cap};
+    double z{};      ///< Depth of the front face (negative = in front of the body).
+    double depth{};  ///< Thickness; the visible top face is `depth * projection.py` high.
+    double relief{}; ///< Rounding radius of the front edges (see HoledPart::relief).
+    Ring ring;       ///< The front polygon.
+    /// Normal of the front face `[nx, ny, nz]`, nz > 0 towards the viewer; rounded to three decimals.
+    std::array<double, 3> normal{0, 0, 1};
+    double topY{}; ///< Smallest y of the ring.
+    int surf{-1};  ///< Index of the source curve; -1 for talus, body and ground plates.
+    /// Depth used for the draw order instead of z (a raised plate lies on the top face of a nearer one).
+    std::optional<double> sortZ;
+    /// `[xa, ka, xb, kb]`: the back outline is the ring with x shifted by
+    /// `k(x) = ka + (kb - ka) * clamp((x - xa) / (xb - xa), 0, 1)`, linear in depth: cracks run
+    /// diagonally across the top face and broken ends recede.
+    std::optional<std::array<double, 4>> shear;
+    /// Rings cut out of the front polygon (body plates around the openings of the body): reversed,
+    /// even-odd, with walls like the outline. Optional member: written only when not empty.
+    Rings holes;
+};
+
+/// @brief The 2.5D parts of the rock.
+/// @details Every part is a prism: front polygon(s) in screen space at depth z, extruded backwards
+/// by its thickness. Draw order: farther parts (larger z) first. Lighting is computed from the
+/// geometry (face normals, cast shadows, ambient occlusion), never baked into textures.
+struct Parts {
+    /// Front rock below the cap band.
+    Body body{{BODY.z, BODY.depth, BODY.relief, {}, {}}, -50};
+    /// Recessed gallery back walls (behind the body), seen through the gallery openings.
+    HoledPart recess{RECESS.z, RECESS.depth, RECESS.relief, {}, {}};
+    std::vector<Bed> beds;     ///< Hard beds of the body, in front of it.
+    std::vector<Plate> plates; ///< Cap slabs, talus blocks, body plates and the ground strip.
+};
+
+/// @brief Collision for the game.
+struct Collision {
+    /// Rings of the solid area, even-odd, same rules as the parts. Passable: galleries, arches,
+    /// undercuts. Solid: front rock, tafoni, blocks and the ground below `world.ground`.
+    Rings rings;
+};
+
+/// @brief Walkable surfaces computed from the collision outline (for AI, spawn points, level checks).
+struct Walkable {
+    double headroom{46};         ///< Minimum free space above an edge (character height) for it to count.
+    double maxStep{14};          ///< Risers up to this height between walkable pieces are bridged.
+    std::vector<Polyline> lines; ///< Polylines `[x0, y0, x1, y1, ...]` from left to right.
+};
+
+/// @brief The complete terrain description.
+/// @details JSON members in this order: `format, version, world, source, projection, parts,
+/// collision, walkable`; `parts` holds `body, recess, beds, plates`.
+struct Description {
+    static constexpr std::string_view format = "rockgen-terrain"; ///< Format tag.
+    static constexpr int version = 3;                             ///< Incremented on incompatible changes.
+
+    World world;
+    Source source;
+    Projection projection;
+    Parts parts;
+    Collision collision;
+    Walkable walkable;
+};
+
+/// @name Names of the kinds as the format writes them
+/// @{
+std::string_view name(HoleKind kind);
+std::string_view name(BedKind kind);
+std::string_view name(PlateKind kind);
+/// @}
+
+/// @brief Write a description as compact JSON.
+/// @return The text `JSON.stringify(terrain)` gives in the reference for the same terrain, with its
+/// `layers` and `sprites` members left out: same member order, numbers in ECMAScript's form.
+std::string toJson(const Description& terrain);
+
+/// @brief Read a description from JSON or JSONC (JSON with `//` and `/* */` comments).
+/// @details Unknown members are ignored, and so are the legacy `layers` and `sprites`. Every member
+/// that the generator always writes must be present; optional are `rim` of a hole, `sortZ`, `shear`
+/// and `holes` of a plate, `ribAngle` of the body (default -50) and `parts.beds`. The `depth` of a
+/// hole may be `null`.
+/// @throws std::runtime_error naming the member, when the text is not JSON, the format tag or the
+/// version is not the one this reader understands, or a member is missing or of the wrong type.
+Description fromJson(std::string_view json);
+
+/// @brief Point queries against the collision of a terrain: is (x, y) inside solid rock?
+/// @details Port of `Rock.terrain.collider`. An even-odd point-in-polygon test on `collision.rings`,
+/// accelerated by a grid: for every grid corner the inside state is precomputed (scanline crossings),
+/// and a query only counts the crossings of the short segment from its cell corner to the point with
+/// the edges touching that cell. The corners are nudged off the lattice so that they never sit on a
+/// vertex. Pure and immutable after construction: `solid` may be called from several threads.
+///
+/// The collider copies what it needs: the description may be changed or destroyed afterwards.
+class Collider {
+public:
+    /// @param terrain Its `world` size and `collision.rings` are used.
+    /// @param cell Size of a grid cell in world units (`opts.cell` of the reference; 0 means 16).
+    explicit Collider(const Description& terrain, double cell = 16);
+
+    /// @return Whether (x, y) is solid. Also true outside the world horizontally and below its bottom;
+    /// false above its top.
+    bool solid(double x, double y) const;
+
+private:
+    bool cross(double ax, double ay, double bx, double by, std::uint32_t e) const;
+
+    double C{}, W{}, H{};  ///< Cell size, world width and height.
+    int nx{}, ny{};        ///< Number of grid corners per row and per column; 0 without a grid.
+    std::vector<double> E; ///< The edges of all rings: `x0, y0, x1, y1` each.
+    /// Per cell the edges touching it: cell k owns `cellEdges[cellStart[k] .. cellStart[k + 1])`.
+    std::vector<std::uint32_t> cellStart, cellEdges;
+    std::vector<std::uint8_t> corner; ///< Per grid corner: 1 when it lies inside the solid.
+};
+} // namespace riot::terrain

@@ -105,11 +105,40 @@ JsonWriter& JsonWriter::endArray() {
     first.pop_back();
     return *this;
 }
+namespace {
+// A string as JSON.stringify quotes it: `"` and `\` escaped, control characters as \n, \t, ... or \u00xx.
+void appendJsString(std::string& out, std::string_view value) {
+    out += '"';
+    for (const char c : value) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += c;
+        } else if (u >= 0x20) {
+            out += c;
+        } else if (c == '\b') {
+            out += "\\b";
+        } else if (c == '\t') {
+            out += "\\t";
+        } else if (c == '\n') {
+            out += "\\n";
+        } else if (c == '\f') {
+            out += "\\f";
+        } else if (c == '\r') {
+            out += "\\r";
+        } else {
+            char buffer[7];
+            std::snprintf(buffer, sizeof buffer, "\\u%04x", static_cast<unsigned>(u));
+            out += buffer;
+        }
+    }
+    out += '"';
+}
+} // namespace
 JsonWriter& JsonWriter::key(std::string_view name) {
     separate();
-    out += '"';
-    out += name;
-    out += "\":";
+    appendJsString(out, name);
+    out += ':';
     afterKey = true;
     return *this;
 }
@@ -125,14 +154,7 @@ JsonWriter& JsonWriter::boolean(bool value) {
 }
 JsonWriter& JsonWriter::string(std::string_view value) {
     separate();
-    out += '"';
-    for (const char c : value) {
-        if (c == '"' || c == '\\') {
-            out += '\\';
-        }
-        out += c;
-    }
-    out += '"';
+    appendJsString(out, value);
     return *this;
 }
 JsonWriter& JsonWriter::null() {

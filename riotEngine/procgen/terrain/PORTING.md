@@ -12,14 +12,19 @@ This file is for whoever ports another piece, or changes the generator later.
 | Reference (`terrainGen/src`) | Here | Namespace |
 |---|---|---|
 | `core.js` (`Rock.core`) | `core.hpp`, `src/core.cpp` | `riot::terrain::core` |
-| – (JavaScript itself) | `jsMath.hpp`, `jsFormat.hpp` | `riot::terrain::jsm`, `riot::terrain` |
-| `layout.js` (`Rock.layout`) | `layout.hpp`, `src/layout.cpp` | `riot::terrain::layout` |
+| – (JavaScript itself) | `jsMath.hpp`, `jsFormat.hpp`, `src/fdlibm.*`, `src/libmPow.*` | `riot::terrain::jsm`, `riot::terrain` |
+| `layout.js` (`Rock.layout`) | `layout.hpp`, `src/layout*.cpp` | `riot::terrain::layout` |
 | `trace.js` (`Rock.trace`) | `trace.hpp`, `src/trace.cpp` | `riot::terrain::trace` |
-| `plates.js` (`Rock.plates`) | `plates.hpp`, `src/plates.cpp` | `riot::terrain::plates` |
-| `ribs.js` (`Rock.ribs`) | `ribs.hpp`, `src/ribs.cpp` | `riot::terrain::ribs` |
+| `plates.js` (`Rock.plates`) | `plates.hpp`, `src/plates*.cpp` | `riot::terrain::plates` |
+| `ribs.js` (`Rock.ribs`) | `ribs.hpp`, `src/ribs*.cpp` | `riot::terrain::ribs` |
 | `strata.js` (`Rock.strata`) | `strata.hpp`, `src/strata.cpp` | `riot::terrain::strata` |
-| `terrain.js` (`Rock.terrain`) | `description.hpp`, `src/description.cpp` | `riot::terrain` |
+| `terrain.js` (`Rock.terrain`): the description, its JSON form, the collider | `description.hpp`, `src/description.cpp` | `riot::terrain` |
+| `terrain.js`: `build`, `walkLines` | `build.hpp`, `src/build.cpp` | `riot::terrain` |
 | `scene.js` (`Rock.scene`) | `scene.hpp`, `src/scene.cpp` | `riot::terrain::scene` |
+
+Not ported, on purpose: the legacy sections `layers` and `sprites` of the description (data for
+the reference's old textured view; they consume no random numbers, so leaving them out changes
+nothing else) and `toJSONC` (the commented export).
 
 Public headers are in `include/riot/procgen/terrain/`. A header is public when another module or a
 test needs it; helpers used by one source file stay in an unnamed namespace in that file.
@@ -39,8 +44,9 @@ it, and keep the arithmetic expression by expression.
 2. **Typed arrays keep their width.** `Float32Array` → `std::vector<float>`, `Float64Array` and
    plain arrays → `std::vector<double>`, `Uint8Array` → `std::vector<std::uint8_t>`, `Int16Array` →
    `std::vector<std::int16_t>`, `Int32Array` → `std::vector<std::int32_t>`. A value is rounded to
-   float exactly when it is *stored* in a `Float32Array`. When two floats are combined, convert to
-   `double` first (`double(a[i]) - double(a[j])`): C++ would otherwise subtract in float precision.
+   float exactly when it is *stored* in a `Float32Array`. When a float takes part in arithmetic,
+   convert it to `double` first (`double(a[i]) - double(a[j])`, `double(a[i]) - 8`): C++ would
+   otherwise compute in float precision, also for `float - int`.
 3. **`Math.round` is `jsm::round`**, never `std::round` (halves go towards +∞).
 4. **32-bit integer operations.** `x | 0` → `jsm::toInt32(x)`; `x >>> 0` → `jsm::toUint32(x)`;
    `Math.imul` → `jsm::imul`; `>>>` is a shift of a `std::uint32_t`; `>>` of an `std::int32_t`.
@@ -54,6 +60,12 @@ it, and keep the arithmetic expression by expression.
    bit for bit on every platform. `x ** 2` is `x * x`; any other `**` or `Math.pow` is `jsm::pow`.
    `Math.sqrt`, `Math.floor`, `Math.ceil`, `Math.abs`, `Math.min`, `Math.max` are exact everywhere:
    use `std::sqrt`, `std::floor`, `std::ceil`, `std::abs`, `std::min`, `std::max`.
+   A caveat about `Math.pow`: the reference engine multiplies for the exponents 0 to 4, takes a
+   square root for ±0.5, raises integers exactly, and hands everything else to the *C library* of
+   the machine it runs on. The reference is therefore not portable in its last bit there. `jsm::pow`
+   pins the behaviour of the machine the fixtures were recorded on (x86-64 Linux, glibc with fused
+   multiply-add) in software (`src/libmPow.cpp`), so the port gives that same result everywhere.
+   Record `math-reference.json` on such a machine only.
 6. **Sorting is stable.** `Array.prototype.sort` → `std::stable_sort`, with the comparator
    `(a, b) => a.k - b.k` becoming `a.k < b.k`.
 7. **Random streams are consumed in the same order.** A `core::Mulberry32` is passed by reference
@@ -101,9 +113,14 @@ tools/terrain-reference/jsrun.sh tools/terrain-reference/golden.js
 `TERRAINGEN` selects the checkout of the reference (default `/projects/terrainGen`). Treat that
 checkout as read-only.
 
-Two levels of tests live in `riotEngine/tests/terrain`:
+Three levels of tests live in `riotEngine/tests/terrain`:
 
-- `terrain_core_tests` compares layer 0 with recorded values, bit for bit.
+- `terrain_core_tests` and `terrain_math_tests` compare layer 0 and the math functions with
+  recorded values, bit for bit.
+- One test per layer (`terrain_trace_tests`, `terrain_strata_tests`, `terrain_plates_tests`,
+  `terrain_ribs_tests`, `terrain_description_tests`) compares that layer alone with fingerprints
+  recorded by the matching `tools/terrain-reference/*Reference.js`, also for parameters the golden
+  cases do not use.
 - `terrain_golden_tests` runs the whole pipeline for the seven golden cases and compares the FNV-1a
   hash of each section (`layout`, `terrain`, `collision`, `scene`) with the reference. A matching
   hash means the port is exact for that case. On a mismatch it reports the first differing value.
@@ -124,6 +141,7 @@ scene); a difference upstream makes everything downstream differ.
 
 1. Pull the reference and read its diff of `src/`.
 2. Apply the same change to the matching C++ function.
-3. Copy `tests/golden/*.json` to `riotEngine/tests/fixtures/terrain/golden/`, regenerate
-   `core-reference.json` if `core.js` changed, and run the terrain tests.
+3. Copy `tests/golden/*.json` to `riotEngine/tests/fixtures/terrain/golden/`, regenerate the
+   fixture of every layer whose file changed (`tools/terrain-reference/<layer>Reference.js`, the
+   command is in the first lines of each script), and run the terrain tests.
 4. Update the commit named in section 1.

@@ -2,7 +2,7 @@
 //
 //     terrain_core_tests riotEngine/tests/fixtures/terrain/core-reference.json
 //
-// Everything except the transcendental functions must match bit for bit. Regenerate the fixture
+// Everything must match bit for bit, the transcendental functions included. Regenerate the fixture
 // with tools/terrain-reference/coreReference.js.
 #include "riot/procgen/terrain/core.hpp"
 #include "riot/procgen/terrain/jsFormat.hpp"
@@ -147,26 +147,29 @@ int main(int argc, char** argv) {
         }
     }
     {
-        // Transcendental functions: report how often the platform differs from the reference in the last bit.
-        int different = 0, total = 0;
+        // Transcendental functions: the same bits as the reference engine. terrain_math_tests covers
+        // them in depth; these are the argument ranges of the generator.
+        const char* const names[] = {"sin(x)",      "cos(x)", "tan(x)",          "atan(x)",
+                                     "atan2(y, x)", "exp(x)", "pow(|x|, 1.7)",   "hypot(x, y)",
+                                     "sin(y)",      "cos(y)", "log2(|y| + 1e-3)"};
         for (const auto& row : ref.at("math")) {
             const double x = row[0].get<double>(), y = row[1].get<double>();
-            const double got[] = {jsm::sin(x),           jsm::cos(x), jsm::tan(x),
-                                  jsm::atan(x),          jsm::atan2(y, x), jsm::exp(x),
-                                  jsm::pow(std::abs(x), 1.7), jsm::hypot(x, y), jsm::sin(y),
-                                  jsm::cos(y),           jsm::log2(std::abs(y) + 1e-3)};
+            const double got[] = {jsm::sin(x),
+                                  jsm::cos(x),
+                                  jsm::tan(x),
+                                  jsm::atan(x),
+                                  jsm::atan2(y, x),
+                                  jsm::exp(x),
+                                  jsm::pow(std::abs(x), 1.7),
+                                  jsm::hypot(x, y),
+                                  jsm::sin(y),
+                                  jsm::cos(y),
+                                  jsm::log2(std::abs(y) + 1e-3)};
             for (size_t i = 0; i < std::size(got); i++) {
-                total++;
-                if (!same(got[i], row[i + 2].get<double>())) {
-                    different++;
-                    if (std::abs(got[i] - row[i + 2].get<double>()) > 1e-12 * (1 + std::abs(got[i]))) {
-                        fail("math function " + std::to_string(i) + " at " + row[0].dump() + ", " + row[1].dump());
-                    }
-                }
+                expect(got[i], row[i + 2],
+                       std::string(names[i]) + " at x = " + row[0].dump() + ", y = " + row[1].dump());
             }
         }
-        std::cout << "transcendental results differing from the reference in the last bit: " << different << " of "
-                  << total << '\n';
     }
     if (failures) {
         std::cerr << failures << " failure(s)\n";
