@@ -25,6 +25,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "geometry": {"core"},
     "procgen/structure": {"core", "geometry"},
     "procgen/legacyTerrain": {"core", "geometry"},
+    "procgen/terrain": {"core", "geometry"},
     "procgen/architecture": {"core", "geometry", "procgen/structure", "procgen/legacyTerrain"},
     "level": {"core", "geometry", "procgen/structure", "procgen/legacyTerrain", "procgen/architecture"},
     "render": {"core", "geometry", "procgen/structure", "procgen/legacyTerrain", "procgen/architecture"},

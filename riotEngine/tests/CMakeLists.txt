@@ -64,6 +64,8 @@ add_test(NAME engine.level.survey-examples COMMAND spatial_probe --check ${surve
 add_test(NAME engine.render.paint-meshes COMMAND painter_tests
     "${assets}/materials" "${CMAKE_CURRENT_BINARY_DIR}/painter-roundtrip.foundry.json")
 
+add_subdirectory(terrain)
+
 # ---- golden snapshots -------------------------------------------------------------------------
 # Every level and terrain study is run through all generators and compared with a committed digest.
 set(snapshot_inputs)

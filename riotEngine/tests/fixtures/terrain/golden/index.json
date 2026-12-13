@@ -1,0 +1,145 @@
+{
+ "generator": "tools/golden.html",
+ "cases": [
+  {
+   "case": "gallery_ramp_s37",
+   "hashes": {
+    "layout": "ea616537",
+    "terrain": "d1205b20",
+    "collision": "259c9855",
+    "scene": "db34b4e2"
+   },
+   "counts": {
+    "slabs": 29,
+    "voids": 6,
+    "blocks": 4,
+    "plates": 90,
+    "holes": 2,
+    "recessHoles": 6,
+    "collisionRings": 4,
+    "walkLines": 6,
+    "prisms": 92
+   }
+  },
+  {
+   "case": "reference_s37",
+   "hashes": {
+    "layout": "7665a1f7",
+    "terrain": "cac4c847",
+    "collision": "b554e2cc",
+    "scene": "42ddf716"
+   },
+   "counts": {
+    "slabs": 24,
+    "voids": 25,
+    "blocks": 16,
+    "plates": 83,
+    "holes": 16,
+    "recessHoles": 0,
+    "collisionRings": 9,
+    "walkLines": 13,
+    "prisms": 84
+   }
+  },
+  {
+   "case": "reference_s5",
+   "hashes": {
+    "layout": "5f0021a6",
+    "terrain": "354b5723",
+    "collision": "e04c9fb0",
+    "scene": "069ad2e9"
+   },
+   "counts": {
+    "slabs": 21,
+    "voids": 27,
+    "blocks": 19,
+    "plates": 86,
+    "holes": 14,
+    "recessHoles": 0,
+    "collisionRings": 9,
+    "walkLines": 15,
+    "prisms": 87
+   }
+  },
+  {
+   "case": "three_levels_s37",
+   "hashes": {
+    "layout": "ce742453",
+    "terrain": "c60b0ce5",
+    "collision": "a6caa4f9",
+    "scene": "a33f7aa5"
+   },
+   "counts": {
+    "slabs": 36,
+    "voids": 1,
+    "blocks": 3,
+    "plates": 80,
+    "holes": 0,
+    "recessHoles": 8,
+    "collisionRings": 2,
+    "walkLines": 4,
+    "prisms": 82
+   }
+  },
+  {
+   "case": "two_mesas_s37",
+   "hashes": {
+    "layout": "492ec0a3",
+    "terrain": "24dab7eb",
+    "collision": "b7ebf183",
+    "scene": "f4fe415e"
+   },
+   "counts": {
+    "slabs": 22,
+    "voids": 16,
+    "blocks": 9,
+    "plates": 63,
+    "holes": 8,
+    "recessHoles": 0,
+    "collisionRings": 7,
+    "walkLines": 9,
+    "prisms": 64
+   }
+  },
+  {
+   "case": "hill_s11",
+   "hashes": {
+    "layout": "376289cd",
+    "terrain": "a767189f",
+    "collision": "4e899d2e",
+    "scene": "73b1fd37"
+   },
+   "counts": {
+    "slabs": 16,
+    "voids": 15,
+    "blocks": 11,
+    "plates": 77,
+    "holes": 13,
+    "recessHoles": 0,
+    "collisionRings": 7,
+    "walkLines": 6,
+    "prisms": 78
+   }
+  },
+  {
+   "case": "ridge_s37",
+   "hashes": {
+    "layout": "c86a161a",
+    "terrain": "e1b2fdfd",
+    "collision": "e4aad96a",
+    "scene": "8876a25a"
+   },
+   "counts": {
+    "slabs": 22,
+    "voids": 13,
+    "blocks": 9,
+    "plates": 81,
+    "holes": 8,
+    "recessHoles": 0,
+    "collisionRings": 8,
+    "walkLines": 6,
+    "prisms": 82
+   }
+  }
+ ]
+}
