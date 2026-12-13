@@ -1,0 +1,15 @@
+land-A / N7A-Compact count=17 hash=2dd46e3e6a9bac13
+land-A / N7A-Natural Bridges count=17 hash=54eb9efa488e3f5a
+land-A / N7A-Branched count=17 hash=9768d70949a94ec7
+land-A / N7A-Cavernous count=17 hash=56eeedd48b752111
+land-A / N7A-Mixed count=17 hash=1e6baf7d9afa276e
+land-D / Adaptive-Compact count=17 hash=cfe9b6d25d4ff2cb
+land-D / Adaptive-Natural Bridges count=17 hash=a5d5d0fd214c2caa
+land-D / Adaptive-Branched count=17 hash=ebe8d53e87391ff8
+land-D / Adaptive-Cavernous count=17 hash=bebc87d9d62961d3
+land-D / Adaptive-Mixed count=17 hash=ebe8d53e87391ff8
+land-Wind-carved-Compact count=17 hash=e44bb457a772608d
+land-Wind-carved-Natural Bridges count=17 hash=e193118ccedc1a14
+land-Wind-carved-Branched count=17 hash=e700714fadb6b3b8
+land-Wind-carved-Cavernous count=17 hash=03121a739cea010d
+land-Wind-carved-Mixed count=17 hash=44bbefaa9c10187e

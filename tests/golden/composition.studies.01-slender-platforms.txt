@@ -1,0 +1,2 @@
+composition-surfaces count=4 hash=8c372fa691dfce17
+composition-triangles count=932 hash=cbf29ce484222325

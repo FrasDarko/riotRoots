@@ -265,3 +265,10 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
         set_tests_properties(core.locked-javascript-reference PROPERTIES ENVIRONMENT "ELECTRON_RUN_AS_NODE=1")
     endif()
 endif()
+
+# Golden-output regression tool (see tests/engineSnapshot.cpp).
+if(BUILD_TESTING)
+    add_executable(engine_snapshot tests/engineSnapshot.cpp)
+    target_link_libraries(engine_snapshot PRIVATE riot_render)
+    riot_warnings(engine_snapshot)
+endif()

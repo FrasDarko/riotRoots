@@ -1,0 +1,13 @@
+document count=2 hash=8d16f09afaae7c90
+structures count=1 hash=625f0626404c3b51
+structure-parts count=4 hash=6980e8e993796700
+architecture-buildings count=2 hash=c403e36ad485076c
+architecture-pieces count=15 hash=b7ae0e16a7001286
+architecture-decisions count=0 hash=4842d56a08ca86ef
+geology-parts count=0 hash=6ae1b36837a12555
+geology-triangles count=0 hash=cbf29ce484222325
+rock-layers count=0 hash=cbf29ce484222325
+rock-facets count=0 hash=cbf29ce484222325
+survey-spaces count=25 hash=2bd7e41aaf054978
+paint-instances count=5 hash=c7c924f387c80f49
+paint-vertices count=10410 hash=c7c924f387c80f49
