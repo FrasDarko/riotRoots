@@ -9,7 +9,7 @@ Both original PNGs were generated offline for RIOT ROOTS using OpenAI ImageGen d
 
 N01 guided the palette and the size of calm painted areas. N02, N03 and N04 guided evaluation on several formations. H01 guided scale and surface depth. R02 and R08 informed continuity. Neither master contains reference-image pixels, vegetation, a level illustration or an authored collision boundary. Artistic review is pending.
 
-The offline preparation tool crops the registered sources, overlaps opposite edges, moderates saturation and produces a 512 × 512 runtime representation. All maps of each material occupy the same 6.4 × 6.4 m period, with U increasing right and V down. The master image dimensions are recorded here; the existing runtime schema's masterPx field describes the dimensions decoded by the loader. Source and runtime checksums are in SHA256SUMS. [Preparation tool](../../../tools/prepareGeologyMaps.py)
+The offline preparation tool crops the registered sources, overlaps opposite edges, moderates saturation and produces a 512 × 512 runtime representation. All maps of each material occupy the same 6.4 × 6.4 m period, with U increasing right and V down. The master image dimensions are recorded here; the existing runtime schema's masterPx field describes the dimensions decoded by the loader. Source and runtime checksums are in SHA256SUMS. [Preparation tool](../../../tools/legacy/prepareGeologyMaps.py)
 
 ## Wind-carved revision
 

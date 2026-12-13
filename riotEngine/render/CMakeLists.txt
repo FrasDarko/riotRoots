@@ -1,0 +1,41 @@
+# render: CPU paint-mesh preparation and the SDL GPU renderer.
+riot_engine_module(render
+    DEPENDS riot::architecture SDL3::SDL3
+    PRIVATE_DEPENDS nlohmann_json::nlohmann_json Threads::Threads)
+
+# riot_compile_shaders(<target> <output directory>)
+#
+#   Create a build target that compiles the engine's GLSL into SPIR-V files in the given folder.
+#   The renderer loads them from <asset root>/shaders at start-up, so pass <staged assets>/shaders.
+#   One fragment source is compiled three times: plain castings, rooms (transmission and skins) and
+#   geology (second pigment plus baked relief fields).
+#
+#   Example:
+#       riot_compile_shaders(game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")
+#       add_dependencies(myGame game_shaders)
+set(RIOT_RENDER_SHADER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders" CACHE INTERNAL "Engine GLSL sources")
+function(riot_compile_shaders target output_dir)
+    set(source_dir "${RIOT_RENDER_SHADER_DIR}")
+    set(outputs)
+    # output name | source file | extra preprocessor definition
+    set(variants
+        "casting.vert|casting.vert|"
+        "casting.frag|casting.frag|"
+        "parity.frag|parity.frag|"
+        "room.frag|casting.frag|-DROOM_MATERIAL=1"
+        "geology.vert|casting.vert|-DTERRAIN_MATERIAL=1"
+        "geology.frag|casting.frag|-DTERRAIN_MATERIAL=1")
+    foreach(variant IN LISTS variants)
+        string(REPLACE "|" ";" fields "${variant}")
+        list(GET fields 0 name)
+        list(GET fields 1 source)
+        list(GET fields 2 define)
+        add_custom_command(OUTPUT "${output_dir}/${name}.spv"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}"
+            COMMAND "${GLSLANG_VALIDATOR}" --quiet -V ${define} "${source_dir}/${source}"
+                -o "${output_dir}/${name}.spv"
+            DEPENDS "${source_dir}/${source}" VERBATIM)
+        list(APPEND outputs "${output_dir}/${name}.spv")
+    endforeach()
+    add_custom_target(${target} ALL DEPENDS ${outputs})
+endfunction()

@@ -20,7 +20,7 @@ Each important header documents its module, types, public operations, nontrivial
 
 Place English explanations beside nontrivial implementation stages. Describe how the math works, why a tolerance or decision exists, when cached data changes and what happens at boundaries. Document resource and synchronization behavior at the operation which enforces it. Update comments and contracts with behavior. Stale documentation is a defect. Undocumented complex algorithms are incomplete.
 
-Review all affected responsibilities, encapsulation, composition, lifetimes, naming, formatting, documentation and complexity before closing each phase. Inspect the actual diff and run Linux Debug, Release, regressions, formatting, warnings and appropriate sanitizers. Keep accepted snapshots fixed. Record compatibility exceptions, deferred work and verification scope. Keep substantial retrospective work in its own commit. The first retrospective inventory is in the [code quality review](CODE-QUALITY-REVIEW.md).
+Review all affected responsibilities, encapsulation, composition, lifetimes, naming, formatting, documentation and complexity before closing each phase. Inspect the actual diff and run Linux Debug, Release, regressions, formatting, warnings and appropriate sanitizers. Keep accepted snapshots fixed. Record compatibility exceptions, deferred work and verification scope. Keep substantial retrospective work in its own commit. The first retrospective inventory is in the [code quality review](history/CODE-QUALITY-REVIEW.md).
 
 ## Performance-sensitive implementation and phase review
 

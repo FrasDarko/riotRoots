@@ -1,0 +1,74 @@
+#pragma once
+/// @file
+/// @brief Space-first industrial boundary intent and published geometry, in metres with +Y down.
+#include "riot/procgen/structure/organic.hpp"
+#include <map>
+
+namespace riot::architecture {
+/// Maximum automatic lateral expansion in metres, also used by the site dependency sweep.
+inline constexpr double organicReachM = 3.;
+/// @brief Local control of a single named boundary. Zero dimensions select automatic sizing.
+/// @details Rise and bow displace the boundary inward (vertical sides) or upwards (horizontal profiles).
+/// Locked profiles store sampled wall or walking coordinates. lockOrigin preserves their original world
+/// representation during stationary edits and provides the reference for translations.
+struct BoundaryEdit {
+    double riseM{}, bowM{}; ///< Displacement at the rising end and midspan control, in metres.
+    double thicknessM{};    ///< Metal section depth normal to its longitudinal axis, in metres.
+    double openingOffsetM{}, openingSizeM{}; ///< Sill displacement or shaft shift, and clear extent.
+    std::string opening = "auto";
+    organic::Ring lockedProfile;
+    std::optional<WorldPoint> lockOrigin{}; ///< Absent on legacy room-local samples.
+    double expansionM = -1.; ///< Maximum added wall relief in metres. Negative selects the automatic span.
+    double junctionM = -1.;  ///< Vertical extent of a cast junction in metres. Negative selects automatic.
+    bool operator==(const BoundaryEdit&) const = default;
+};
+/// @brief Authored clear span in metres for a specific shared side or floor.
+struct PassageIntent {
+    organic::Id peer;
+    std::string side;
+    double clearanceM{};
+    bool operator==(const PassageIntent&) const = default;
+};
+/// @brief Version-one editable room envelope. The default planner chooses all geometry and material roles.
+struct RoomDesign {
+    double depthM{}; ///< Positive local override of the room's optical depth. Projection stays orthographic.
+    bool excavate{}; ///< Permit a strictly local cut into confirmed rock while preserving authored walks.
+    std::map<std::string, BoundaryEdit> boundaries; ///< Keys are left, right, floor, roof and rear.
+    bool organicContours{};      ///< Fit independent cast boundaries on eligible, unconstrained faces.
+    double organicStrength = 1.; ///< Fraction of the fitted local wall relief, from zero to one.
+    std::vector<PassageIntent> passages{}; ///< Retained even while the two rooms are separated.
+    bool operator==(const RoomDesign&) const = default;
+};
+/// @brief Cross-section or rear surface material role. Glazing can independently form a physical barrier.
+enum class RoomRole { Back, Bearing, Partition, Floor, Roof, Glass, Lining };
+/// @brief Independently queryable behaviour of one connected piece of solid architecture.
+struct RoomProperties {
+    bool structural{};   ///< Participates in the room load path.
+    bool physical{};     ///< Occupies solid area in the gameplay plane.
+    bool traversable{};  ///< Supplies a candidate upper walking line.
+    bool shelters{};     ///< Has an environmental role such as screening wind or light.
+    bool visible = true; ///< Contributes material triangles.
+    bool operator==(const RoomProperties&) const = default;
+};
+/// @brief Owned geometry after resolving shared boundaries and cutting physical passages.
+/// @details Outline and holes describe solid area. A walk follows its exact upper contact in metres.
+struct RoomPiece {
+    organic::Id id, peer;
+    std::string boundary;
+    RoomRole role{};
+    RoomProperties properties;
+    organic::Ring outline, walk;
+    std::vector<organic::Ring> holes;
+    bool operator==(const RoomPiece&) const = default;
+};
+/// @brief Measured physical or rear aperture, distinguished by its named boundary. Endpoints describe
+/// clearance, independent of movement.
+struct RoomOpening {
+    organic::Id owner, peer;
+    std::string boundary;
+    WorldPoint a, b;
+    bool glazed{};
+    bool window{}; ///< Daylight aperture, including open windows without a pane.
+    bool operator==(const RoomOpening&) const = default;
+};
+} // namespace riot::architecture

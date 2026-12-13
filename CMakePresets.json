@@ -1,5 +1,6 @@
 {
-    "version": 3,
+    "version": 6,
+    "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
     "configurePresets": [
         {
             "name": "base",
@@ -7,78 +8,95 @@
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/${presetName}",
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug"
+                "RIOT_WARNINGS_AS_ERRORS": "ON"
             }
         },
         {
-            "name": "linux",
+            "name": "debug",
+            "displayName": "Debug",
+            "description": "Unoptimized build with assertions, for stepping through code",
             "inherits": "base",
-            "binaryDir": "${sourceDir}/build/linux-debug",
-            "environment": {
-                "PATH": "${sourceDir}/.local/bin:${sourceDir}/.local/tools/usr/bin:$penv{PATH}"
-            },
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+        },
+        {
+            "name": "release",
+            "displayName": "Release",
+            "description": "Optimized build with debug symbols: the everyday build and the one that is measured",
+            "inherits": "base",
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+        },
+        {
+            "name": "shipping",
+            "displayName": "Shipping",
+            "description": "Fully optimized, link-time optimized build without debug symbols",
+            "inherits": "base",
             "cacheVariables": {
-                "CMAKE_PREFIX_PATH": "${sourceDir}/.local/sdl"
+                "CMAKE_BUILD_TYPE": "Release",
+                "RIOT_ENABLE_LTO": "ON",
+                "RIOT_BUILD_PROBES": "OFF"
             }
         },
         {
-            "name": "windows-x64",
+            "name": "asan",
+            "displayName": "Sanitizers",
+            "description": "Debug build with AddressSanitizer and UndefinedBehaviorSanitizer",
             "inherits": "base",
-            "toolchainFile": "${sourceDir}/cmake/mingw-x64.cmake"
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
+                "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
+                "RIOT_BUILD_PROBES": "OFF"
+            }
         },
         {
-            "name": "linux-release",
-            "inherits": "linux",
-            "binaryDir": "${sourceDir}/build/linux-release",
+            "name": "windows",
+            "displayName": "Windows x64 (cross-compiled with MinGW-w64)",
+            "description": "Produces foundry.exe and riot-roots.exe on Linux",
+            "inherits": "base",
+            "toolchainFile": "${sourceDir}/cmake/mingw-x64.cmake",
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
+                "CMAKE_BUILD_TYPE": "Release",
+                "RIOT_BUILD_PROBES": "OFF"
             }
         }
     ],
     "buildPresets": [
-        {
-            "name": "linux",
-            "configurePreset": "linux"
-        },
-        {
-            "name": "windows-x64",
-            "configurePreset": "windows-x64"
-        },
-        {
-            "name": "linux-release",
-            "configurePreset": "linux-release"
-        }
+        { "name": "debug", "configurePreset": "debug" },
+        { "name": "release", "configurePreset": "release" },
+        { "name": "shipping", "configurePreset": "shipping" },
+        { "name": "asan", "configurePreset": "asan" },
+        { "name": "windows", "configurePreset": "windows" }
     ],
     "testPresets": [
         {
-            "name": "linux",
-            "configurePreset": "linux",
-            "output": {
-                "outputOnFailure": true
-            },
-            "execution": {
-                "noTestsAction": "error"
-            }
+            "name": "base",
+            "hidden": true,
+            "output": { "outputOnFailure": true },
+            "execution": { "noTestsAction": "error" }
+        },
+        { "name": "debug", "inherits": "base", "configurePreset": "debug" },
+        { "name": "release", "inherits": "base", "configurePreset": "release" },
+        { "name": "shipping", "inherits": "base", "configurePreset": "shipping" },
+        { "name": "asan", "inherits": "base", "configurePreset": "asan" }
+    ],
+    "workflowPresets": [
+        {
+            "name": "check",
+            "displayName": "Configure, build and test (Release)",
+            "steps": [
+                { "type": "configure", "name": "release" },
+                { "type": "build", "name": "release" },
+                { "type": "test", "name": "release" }
+            ]
         },
         {
-            "name": "windows-x64",
-            "configurePreset": "windows-x64",
-            "output": {
-                "outputOnFailure": true
-            },
-            "execution": {
-                "noTestsAction": "error"
-            }
-        },
-        {
-            "name": "linux-release",
-            "configurePreset": "linux-release",
-            "output": {
-                "outputOnFailure": true
-            },
-            "execution": {
-                "noTestsAction": "error"
-            }
+            "name": "check-debug",
+            "displayName": "Configure, build and test (Debug)",
+            "steps": [
+                { "type": "configure", "name": "debug" },
+                { "type": "build", "name": "debug" },
+                { "type": "test", "name": "debug" }
+            ]
         }
     ]
 }

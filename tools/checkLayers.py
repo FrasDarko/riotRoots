@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Verify that every #include respects the module layering of the workspace.
+
+Usage:
+    python3 tools/checkLayers.py [workspace root]        # exits 1 and lists violations
+    ctest --preset release -R workspace.layers           # the same check, as a test
+
+The rules below are the single written definition of the architecture. CMake enforces most of
+them a second time through include directories; this script also catches what CMake cannot see
+(a public header leaking a private one, SDL creeping into a headless layer, the editor's logic
+reaching into its user interface) and reports each problem with file and line.
+
+To add an engine module: create its folder, add it to ENGINE_MODULES with the modules it may use,
+and list the same modules in its CMakeLists.txt.
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+# Engine module folder (relative to riotEngine/) -> modules it may include, directly or not.
+ENGINE_MODULES: dict[str, set[str]] = {
+    "core": set(),
+    "geometry": {"core"},
+    "procgen/structure": {"core", "geometry"},
+    "procgen/terrain": {"core", "geometry"},
+    "procgen/architecture": {"core", "geometry", "procgen/structure", "procgen/terrain"},
+    "level": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/architecture"},
+    "render": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/architecture"},
+    "runtime": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/architecture",
+                "level", "render"},
+    "platform": {"core", "geometry"},
+}
+
+# Third-party headers are confined to the layers that exist to wrap them.
+SDL_MODULES = {"render", "platform"}            # everything else in the engine stays headless
+JSON_IN_PUBLIC_HEADERS = False                   # file formats are an implementation detail
+
+# Foundry folder -> Foundry folders it may include. "editing" is the headless, unit-tested core.
+FOUNDRY_FOLDERS: dict[str, set[str]] = {
+    "editing": set(),
+    "graphics": set(),
+    "ui": {"graphics"},
+    "view": {"graphics", "editing"},
+    "editor": {"editing", "graphics", "ui", "view"},
+    "labs": {"editing", "graphics", "ui", "view"},
+    "app": {"editing", "graphics", "ui", "view", "editor", "labs"},
+    "tests": {"editing", "graphics", "ui", "view", "editor", "labs"},
+}
+
+INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
+
+
+def engine_module_of(include: str) -> str | None:
+    """Map "riot/procgen/terrain/land.hpp" to "procgen/terrain"."""
+    if not include.startswith("riot/"):
+        return None
+    rest = include[len("riot/"):]
+    for module in sorted(ENGINE_MODULES, key=len, reverse=True):
+        if rest.startswith(module + "/"):
+            return module
+    return ""
+
+
+def includes(path: Path):
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        match = INCLUDE.match(line)
+        if match:
+            yield number, match.group(1) == "<", match.group(2)
+
+
+def check_engine(root: Path, problems: list[str]) -> None:
+    engine = root / "riotEngine"
+    for module, allowed in ENGINE_MODULES.items():
+        folder = engine / module
+        if not (folder / "CMakeLists.txt").is_file():
+            problems.append(f"{folder.relative_to(root)}: module listed in checkLayers.py has no CMakeLists.txt")
+            continue
+        for path in sorted(folder.rglob("*.[ch]pp")):
+            public = "include" in path.relative_to(folder).parts[:1]
+            where = path.relative_to(root)
+            for number, system, include in includes(path):
+                target = engine_module_of(include)
+                if target == "":
+                    problems.append(f"{where}:{number}: unknown engine header \"{include}\"")
+                elif target is not None:
+                    if not (engine / target / "include" / include).is_file():
+                        problems.append(f"{where}:{number}: \"{include}\" does not exist")
+                    if target != module and target not in allowed:
+                        problems.append(
+                            f"{where}:{number}: {module} may not include {target} (\"{include}\")")
+                elif include.startswith("SDL3/"):
+                    if module not in SDL_MODULES:
+                        problems.append(f"{where}:{number}: {module} must stay headless, no SDL")
+                elif include.startswith("nlohmann/"):
+                    if public and not JSON_IN_PUBLIC_HEADERS:
+                        problems.append(f"{where}:{number}: public header exposes nlohmann/json")
+                elif include.startswith("imgui"):
+                    problems.append(f"{where}:{number}: the engine never uses Dear ImGui")
+                elif not system:
+                    # A quoted, non-engine include is a private header beside the source file.
+                    if public:
+                        problems.append(f"{where}:{number}: public header includes private \"{include}\"")
+                    elif not (path.parent / include).is_file() and not (folder / "src" / include).is_file():
+                        problems.append(f"{where}:{number}: private header \"{include}\" not found in {module}/src")
+    # Engine tests may reach private headers, but only by their explicit "<module>/src/..." path.
+    for path in sorted((engine / "tests").rglob("*.[ch]pp")):
+        where = path.relative_to(root)
+        for number, system, include in includes(path):
+            if engine_module_of(include) == "":
+                problems.append(f"{where}:{number}: unknown engine header \"{include}\"")
+            if include.startswith("imgui"):
+                problems.append(f"{where}:{number}: the engine never uses Dear ImGui")
+
+
+def check_application(root: Path, name: str, folders: dict[str, set[str]] | None,
+                      problems: list[str]) -> None:
+    base = root / name
+    for path in sorted(base.rglob("*.[ch]pp")):
+        where = path.relative_to(root)
+        own = path.relative_to(base).parts[0]
+        for number, system, include in includes(path):
+            target = engine_module_of(include)
+            if target == "":
+                problems.append(f"{where}:{number}: unknown engine header \"{include}\"")
+            elif target is not None and not (root / "riotEngine" / target / "include" / include).is_file():
+                problems.append(f"{where}:{number}: \"{include}\" does not exist")
+            if name == "riotRoots" and (include.startswith("imgui") or include.startswith("foundry/")):
+                problems.append(f"{where}:{number}: the game may not depend on the editor or Dear ImGui")
+            if name == "foundry" and own == "editing" and (
+                    include.startswith("SDL3/") or include.startswith("imgui")):
+                problems.append(f"{where}:{number}: foundry/editing must stay headless (no SDL, no ImGui)")
+            if folders and not system and target is None:
+                first = include.split("/")[0]
+                if first in folders and first != own and first not in folders.get(own, set()):
+                    problems.append(f"{where}:{number}: foundry/{own} may not include foundry/{first}")
+
+
+def main() -> int:
+    root = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent)
+    problems: list[str] = []
+    check_engine(root, problems)
+    check_application(root, "foundry", FOUNDRY_FOLDERS, problems)
+    check_application(root, "riotRoots", None, problems)
+    for problem in problems:
+        print(problem)
+    if problems:
+        print(f"\n{len(problems)} layering violation(s). The rules are at the top of tools/checkLayers.py.")
+        return 1
+    print(f"Layering holds: {len(ENGINE_MODULES)} engine modules, foundry and riotRoots.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

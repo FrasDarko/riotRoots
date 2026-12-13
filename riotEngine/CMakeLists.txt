@@ -1,0 +1,54 @@
+# Riot Engine: a layered 2D engine with procedural asset generation.
+#
+# Builds as part of the RIOT ROOTS workspace or on its own for a different game:
+#
+#     add_subdirectory(riotEngine)
+#     target_link_libraries(myGame PRIVATE riot::engine)      # everything
+#     target_link_libraries(myTool PRIVATE riot::level)       # or only the layers you need
+#
+# Layers, lowest first. Each one may include only the layers listed after the arrow.
+#
+#     core           identity, deterministic seeds, build info      -> (nothing)
+#     geometry       metric shapes, curves, camera projection       -> core
+#     structure      procedural cast structures                     -> geometry
+#     terrain        procedural rock and land                       -> geometry
+#     architecture   procedural rooms and buildings                 -> structure, terrain
+#     level          level document, generation cache, survey       -> architecture
+#     render         paint meshes and the SDL GPU renderer          -> architecture
+#     runtime        level -> render scene assembly                 -> level, render
+#     platform       window, GPU device and frame loop (SDL)        -> geometry
+cmake_minimum_required(VERSION 3.25)
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(riotEngine VERSION 0.18.0 LANGUAGES CXX)
+    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+    set(CMAKE_CXX_EXTENSIONS OFF)
+    include(CTest)
+endif()
+set(RIOT_ENGINE_VERSION "0.18.0" CACHE INTERNAL "Riot Engine semantic version")
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(RiotEngineBuild)
+include(RiotEngineDependencies)
+
+add_subdirectory(core)
+add_subdirectory(geometry)
+add_subdirectory(procgen/structure)
+add_subdirectory(procgen/terrain)
+add_subdirectory(procgen/architecture)
+add_subdirectory(level)
+add_subdirectory(render)
+add_subdirectory(runtime)
+add_subdirectory(platform)
+
+# One name for games that want the whole engine.
+add_library(riot_engine INTERFACE)
+target_link_libraries(riot_engine INTERFACE
+    riot::core riot::geometry riot::structure riot::terrain riot::architecture
+    riot::level riot::render riot::runtime riot::platform)
+add_library(riot::engine ALIAS riot_engine)
+
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()

@@ -1,0 +1,119 @@
+/// @file
+/// @brief Disposable metric draw data for the registered C material set. No SDL or editor dependency.
+#pragma once
+#include "riot/procgen/architecture/architecture.hpp"
+#include <array>
+#include <filesystem>
+#include <map>
+
+namespace riot::paint {
+/// @brief Registered casting and architectural material slots shared by CPU preparation and GPU shading.
+enum class Material {
+    Steel,
+    Brass,
+    Deck,
+    Band,
+    Foot,
+    Saddle,
+    Rivet,
+    Spring,
+    Glass,
+    Wall,
+    Reveal,
+    Plinth,
+    Sandstone,
+    WeatheredRock,
+    Earth,
+    MineralStone,
+    ScouredFace,
+    StratifiedFace,
+    Count
+};
+/// @brief Both/Along tile the source in metres. EndsFixed preserves caps and repeats the centre; None clamps.
+enum class Repeat { Both, Along, EndsFixed, None };
+/// @brief Pivot and bolt coordinates are fractions of the original image, with positive V down.
+struct Registration {
+    std::string id;
+    WorldPoint sizeM{}, pivot{}; ///< Physical image extent in metres and normalized mounting pivot.
+    std::array<int, 2> pixels{};
+    double capM{}, reliefM{}; ///< Fixed end length and height-map amplitude in metres.
+    Repeat repeat{};
+    organic::Ring bolts; ///< Registered rivet sockets in normalized top-left image coordinates.
+    std::map<std::string, std::string> maps;
+    bool opaqueGeology{}; ///< Opaque geological pigment can store linear roughness in its unused alpha.
+};
+/// @brief Registered C tables indexed by Material.
+using Catalog = std::array<Registration, static_cast<size_t>(Material::Count)>;
+/// @brief Read the staged UTF-8 JSON and check its version, slot identities and dimensions.
+/// @throws std::exception on missing or malformed registration data.
+Catalog loadCatalog(const std::filesystem::path& file);
+/// @brief Graphics diagnostics. The first mode is the normal editor material pass.
+enum class View {
+    Lit,
+    Silhouette,
+    Coverage,
+    Albedo,
+    MetricUv,
+    Normal,
+    Height,
+    Roughness,
+    BrassMask,
+    Grayscale,
+    Count
+};
+/// @return English inspection label suitable for an editor or a capture caption.
+const char* viewName(View view);
+/// @brief One GPU vertex. Position is relative to the island origin in meters. U/V are source meters.
+/// @note Segmented geological role 6 uses tx/ty to address its boundary, height and facet grids in one UV
+/// frame.
+struct Vertex {
+    float x, y, u, v; ///< Island-relative position and material coordinates, both in metres.
+    float tx, ty;     ///< World unit tangent for increasing longitudinal U, with +Y down.
+    /// Surface slope and opacity. On a wind-eroded rock face, weight is its transverse coordinate [0,1].
+    float slope, weight;
+    /// Industrial cap offset/blend, or geological depth offset in metres and face role in the terrain shader.
+    float capShift{}, capBlend{};
+};
+/// @brief Independent visual responsibilities. Each draw uses one role and one registered map set.
+enum class SkinRole { Structural, Wall, Rear, Floor, Ceiling, Edge, Trim, Frame, Glass, Seam, Detail, Count };
+/// @brief Contiguous triangle list using one registered surface.
+struct Batch {
+    Material material;
+    std::uint32_t first, count;
+    std::uint32_t element{}; ///< One-based room shell index; zero identifies the complete instance.
+    SkinRole role = SkinRole::Structural;
+    /// @return Whether ranges can share source material and an independently editable finish.
+    bool sameFinish(const Batch& other) const {
+        return material == other.material && element == other.element && role == other.role;
+    }
+};
+/// @brief Source geometry and mask are immutable. The first maskCount vertices invert stencil parity.
+/// @details Remaining triangles are clipped to this stencil, including all fixtures and rim lands.
+struct Mesh {
+    WorldPoint origin{};
+    organic::Bounds bounds{};
+    std::vector<Vertex> vertices;
+    std::vector<Batch> batches;
+    std::uint32_t maskCount{};
+    double maskMs{}, uvMs{};
+};
+/// @brief Measure exact world bounds once for an immutable set of nonempty generated rings.
+organic::Bounds contourBounds(std::span<const organic::Ring> contours);
+/// @brief Prepare disposable metric triangles without changing the world, its graph or gameplay.
+/// @pre The input is validated generator output with implicitly closed contour rings and finite guides.
+/// @param world Borrowed approved structural output in metres, +Y down.
+/// @param catalog Registered material dimensions and sockets.
+/// @param measured Optional previously measured contour bounds for this exact world.
+/// @param landings Measured overlaps owned by this casting, painted inside its existing stencil.
+/// @return An owned, camera-independent mesh. An unbuilt structure returns an empty mesh.
+Mesh prepareMesh(const organic::Structure& world, const Catalog& catalog,
+                 std::optional<organic::Bounds> measured = std::nullopt,
+                 std::span<const architecture::Entrance> landings = {});
+/// @brief Prepare a supported secondary envelope in projected world metres, including true through openings.
+/// @param building Immutable functional assembly. Its geometry, attachment evidence and IDs remain owned by
+/// the caller.
+/// @param rearEnvelope Emit the nonphysical rear plane of a space-first room. Historical envelopes use one
+/// mesh.
+/// @return Disposable, camera-independent triangles and registered material ranges.
+Mesh prepareFacade(const architecture::Building& building, const Catalog& catalog, bool rearEnvelope = false);
+} // namespace riot::paint
