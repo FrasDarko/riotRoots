@@ -1,0 +1,39 @@
+# geometry
+
+Plain metric geometry shared by every generator, the level format, the renderer and the editor.
+All coordinates are `double` **metres**, `x` to the right, **`y` downwards**.
+
+| Header | Gives you |
+| --- | --- |
+| `riot/geometry/worldScale.hpp` | `WorldPoint`, surface sampling, point-in-polygon, mounts and module placement |
+| `riot/geometry/shapes.hpp` | `Ring`, `Path` (a walkable line), `Bounds`, `Reservation` |
+| `riot/geometry/camera.hpp` | `Camera`, `Viewport`, `PixelPoint` — world ↔ pixels |
+| `riot/geometry/metricCurve.hpp` | cubic Bézier evaluation and adaptive curve sampling |
+| `riot/geometry/polygonSlabs.hpp` | decomposition of polygons with holes into trapezoids |
+| `riot/geometry/walkContact.hpp` | where and at what angle something stands on a walkable line |
+
+Depends on: `core`. Target: `riot::geometry`. No SDL: the camera is pure arithmetic.
+
+## Example
+
+```cpp
+#include "riot/geometry/camera.hpp"
+#include "riot/geometry/shapes.hpp"
+#include "riot/geometry/walkContact.hpp"
+
+riot::Path deck{u"deck", {{0, 2}, {6, 2}, {10, 1}}};          // rises one metre over the last four
+
+// Height of the surface under a character at x = 8 m, and the surface normal there.
+if (auto contact = riot::walkContact(deck.points, 8.0)) {
+    riot::WorldPoint feet = contact->point;                    // {8, 1.5}
+    riot::WorldPoint up   = contact->normal;                   // unit vector, pointing to -y
+}
+
+// Where is that on screen?  The viewport is measured from the window every frame.
+riot::Camera camera{.center = {5, 1}, .zoom = 2};
+riot::PixelPoint pixel = camera.project({8, 1.5}, viewport);
+riot::WorldPoint back  = camera.unproject(pixel, viewport);    // == {8, 1.5}
+```
+
+Everything here is a value type or a pure function: nothing keeps references to its arguments and
+everything may be called from several threads at once.

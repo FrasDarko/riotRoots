@@ -1,37 +1,159 @@
-# Native architecture and coding standards
+# Coding standards
 
-These requirements apply to every first-party native module, including tests, across all phases. Write project content and Git history in English. Communicate directly with the user in Croatian. Record exceptions for exact identifiers in historical data, external APIs and immutable fixtures.
+These rules apply to all first-party code in `riotEngine/`, `foundry/` and `riotRoots/`, tests
+included. The aim is code that a person who has never seen the project can read, change and trust.
+Most of the mechanical rules are enforced by tools, so that reviews can be about design.
 
-## Responsibilities and ownership
+Everything in the repository — identifiers, comments, documents, commit messages, text shown in the
+programs — is written in English.
 
-Use pragmatic object-oriented C++20. Put one cohesive responsibility behind each stateful interface. Constructors establish invariants. Expose operations the caller needs and keep mutable implementation details private. Use explicit dependencies, const-correct borrowing and composition. Use inheritance when a derived value genuinely substitutes for its base. Introduce an interface, pattern or abstraction only for a concrete requirement. Apply SOLID, DRY, KISS and YAGNI when they simplify actual code.
+## 1. Structure
 
-Prefer value ownership and RAII. Use a unique pointer for exclusive dynamic ownership. Shared ownership requires multiple genuine owners. Document the lifetime of every non-obvious borrowed handle, pointer, span or view, as well as synchronization requirements. Choose contiguous storage and batched processing for measured or algorithmically justified work. Mathematical functions, projections and deterministic seed transforms can remain pure free functions. Keep authoritative generation in the shared core, independent of SDL, UI and application time.
+**One responsibility per unit, and a home that says what it is.** A header's folder tells the
+reader its layer (see [ARCHITECTURE.md](ARCHITECTURE.md)). If you cannot decide where a new file
+belongs, the design is not finished yet.
 
-## Names and layout
+**Depend downwards only.** A module includes only the modules it lists in its `CMakeLists.txt`.
+`tools/checkLayers.py` is the written form of the rules and runs with the tests.
 
-Use descriptive lowerCamelCase for functions, parameters, variables, members, constants and first-party C++ filenames. Use UpperCamelCase for classes, structs, enums, enumerators, concepts and type aliases. Namespaces use lowercase or lowerCamelCase. Preserve contractual names at the boundary. Use standard mathematical coordinates where the formula makes their meaning clear. Avoid Hungarian notation and cryptic abbreviations. State physical units in the name, type or contract.
+**Keep generation pure.** Everything that produces level content is a function of its inputs and a
+seed: no clock, no global state, no SDL, no user interface. The same input gives the same bytes on
+Linux and Windows, in debug and release. That is what makes golden tests, caching and background
+generation possible.
 
-Use four spaces, explicit control-flow braces, one statement per line and whitespace between logical stages. Aim for 110 columns. Break expressions and argument lists at meaningful boundaries. Apply the project's clang-format and EditorConfig. VS Code uses the workspace C++ formatter, four-space indentation and a 110-column ruler. The optional CMake check-style target applies the checked-in clang-tidy naming and braces policy when the analyzer is available.
+**Separate what is authored from what is derived.** A level file holds what the designer drew and
+chose. Meshes, collision, textures and layouts are derived from it and can be thrown away and
+recomputed at any time. Never save derived data into the authored document.
 
-## Documentation and phase review
+**Prefer plain data and free functions; use a class when there is an invariant to protect.**
 
-Each important header documents its module, types, public operations, nontrivial fields and aliases using Doxygen. Use @brief, @details, @param, @return, @note, @warning, @pre, @post and @see where applicable. Describe units, coordinate axes, admissible ranges, tolerances, compatibility and determinism. State ownership, side effects, thread safety and failures where callers depend on them.
+```cpp
+// Stateless mathematics: a free function.
+double ringArea(const Ring& ring);
 
-Place English explanations beside nontrivial implementation stages. Describe how the math works, why a tolerance or decision exists, when cached data changes and what happens at boundaries. Document resource and synchronization behavior at the operation which enforces it. Update comments and contracts with behavior. Stale documentation is a defect. Undocumented complex algorithms are incomplete.
+// A resource with a lifetime, or data with an invariant: a class whose constructor establishes it.
+class Collider {
+public:
+    explicit Collider(const Description& terrain, double cell = 16);
+    bool solid(double x, double y) const;      // safe from several threads: nothing is mutated
+private:
+    ...
+};
+```
 
-Review all affected responsibilities, encapsulation, composition, lifetimes, naming, formatting, documentation and complexity before closing each phase. Inspect the actual diff and run Linux Debug, Release, regressions, formatting, warnings and appropriate sanitizers. Keep accepted snapshots fixed. Record compatibility exceptions, deferred work and verification scope. Keep substantial retrospective work in its own commit. The first retrospective inventory is in the [code quality review](history/CODE-QUALITY-REVIEW.md).
+**Own by value.** Members and return values are values or `std::vector`s; exclusive dynamic
+ownership is `std::unique_ptr`; `std::shared_ptr` only when there really are several owners.
+Borrowed views (`std::span`, `std::string_view`, references kept in a member) get a comment that
+says how long the borrowed thing must live.
 
-## Performance-sensitive implementation and phase review
+**No speculative generality.** Add an interface, a template parameter or a configuration option
+when a second real use exists, not before.
 
-Identify hot paths, data sizes, update frequencies and ownership before choosing an algorithm. Avoid unnecessary computation, copying, allocation, texture decoding, transfers, resource recreation and synchronization. Preserve approved results and readability. Use contiguous structures, cache-friendly iteration, reusable buffers, batching, visibility culling, depth ordering, instancing and texture reuse where their workload warrants them. A tree can own compact arrays of leaves, branches, poses and draw data. Introducing individually allocated polymorphic leaves, mandatory ECS, custom pools, arenas or fragmented jobs requires evidence.
+## 2. Names
 
-Document each cache's dependencies, lifetime, invalidation, memory ceiling and behavior under pressure. Record how static, occasional and per-frame updates differ. Retain spatial indices and static lighting while their inputs match. Spatially bound light and shadow work. Camera/zoom/resize, lighting and selection must leave authoritative generation untouched. Preserve concurrency correctness with immutable job inputs, bounded work and an explicit publication check. Keep interaction responsive while measured expensive jobs run. For static CPU lighting explain its measured cost and reuse.
+| Thing | Style | Example |
+| --- | --- | --- |
+| types, enums, enumerators, concepts, aliases | `UpperCamelCase` | `LevelDocument`, `PlateKind::Cap` |
+| functions, variables, parameters, members, constants | `lowerCamelCase` | `ringArea`, `unitsPerMetre` |
+| namespaces | lowercase or `lowerCamelCase` | `riot::terrain::layout` |
+| files and folders | `lowerCamelCase` | `levelDocument.hpp`, `procgen/terrainPaint/` |
+| CMake targets | `riot_<module>`, alias `riot::<module>` | `riot::render` |
+| tests | `<product>.<module>.<what>` | `engine.terrain.golden` |
 
-Benchmark the normal entry point and representative scene sizes. Record CPU generation and preparation, visible objects, draw calls, uploads, allocations, CPU/GPU memory and complete edit/frame latencies when relevant. Label estimates and profiling fences. Separate CPU submission from completed GPU work, presentation and scanout. Report median, p95, p99 with sufficient samples, and maximum. Retain scenarios and compare across phases with equivalent boundaries. Average FPS alone cannot establish responsiveness. Investigate significant regressions before acceptance and update evidence when functionality changes the cost.
+Names say what a thing *is*, with its unit when it has one: `widthMetres`, `rotationRad`,
+`elapsedSeconds`, `WorldPoint`, `PixelPoint`. Short mathematical names (`x`, `y`, `t`, `n`) are fine
+inside a formula that makes their meaning obvious.
 
-Every phase reviews existing first-party paths touched by its dependencies. Record fixes, remaining bottlenecks and the measurements needed to evaluate them. Apply naming, formatting, Doxygen, algorithm commentary and regression gates to optimized paths as well.
+One deliberate exception: `riotEngine/procgen/terrain` and `terrainPaint` keep the identifiers of
+the JavaScript reference they are ported from (`L`, `NX`, `CAP_BAND`, …), so that the two can be
+compared line by line. The reason and the rules are in that module's `PORTING.md`.
 
-Verify changes to draw ordering and spatial rejection against source-order pixels on the same hardware and shader pipeline. Include clipped structures, transparent overlaps, holes, plane order and lighting. Record CPU preparation once per changed mesh, full and partial visibility, draw counts, submitted vertices and completion boundaries. Preserve a reproducible source-order verification path when evaluating disposable render layouts.
+## 3. Layout
 
-Keep the native workspace's controls and their help in the same implementation. Review disabled reasons, keyboard focus, individual options, loss of focus and popup hit testing when changing a control. Document DPI in both logical and drawable units. Separate transient UI state from serialized edits. Verify pure UI activity using the scene repaint counter, then inspect warm idle and first-use material behavior separately.
+Formatting is not a matter of taste here: `.clang-format` decides.
+
+```sh
+cmake --build --preset release --target format         # rewrite
+cmake --build --preset release --target check-format   # verify
+```
+
+Four spaces, 110 columns, braces around every controlled statement, one statement per line, a blank
+line between the logical stages of a function. Include order: the file's own header, other project
+headers, third-party headers, standard headers.
+
+## 4. Comments
+
+Comments are part of the deliverable. Code without them is not finished; comments that no longer
+match the code are a defect.
+
+**Every public header starts with what the module is for and an example of using it.**
+
+```cpp
+/// @file
+/// @brief Point queries against the collision of a terrain.
+/// @details Units are world units, x to the right, y downwards. ...
+///
+/// @code
+///   Collider collider(terrain);            // build once
+///   if (collider.solid(x, y)) { ... }      // query as often as needed, from any thread
+/// @endcode
+```
+
+**Every public type, function and non-obvious field has a Doxygen comment** (`@brief`, `@param`,
+`@return`, `@pre`, `@note`, `@warning` as needed) that answers what a caller cannot see from the
+signature: units and coordinate frame, valid ranges, who owns what, what happens on failure, whether
+it may be called from several threads, how expensive it is.
+
+**Inside functions, comment the *why*.** Name each stage of a long algorithm, explain a tolerance or
+a magic number where it is used, and say what was tried and rejected when the obvious approach is
+wrong. Do not narrate what the next line plainly does.
+
+```cpp
+// Corners are nudged off the lattice so that none ever sits exactly on a vertex of a ring:
+// a scanline through a vertex would count its two edges as two crossings or as none.
+const double nudge = 0.0137;
+```
+
+**Every module folder has a `README.md`**: purpose, dependencies, the main headers, one example.
+
+## 5. Errors
+
+- Broken *input* (a missing file, malformed JSON, an impossible parameter) throws
+  `std::runtime_error` with a message that names the file and the field. Programs catch it at the
+  top, print it and exit with a non-zero code.
+- Broken *assumptions inside the code* are `assert`s.
+- Generators never fail on valid input; they return an empty or degenerate result instead and say
+  so in their contract.
+- Destructors and frame-loop code do not throw.
+
+## 6. Performance
+
+The game must run well on weak hardware, so cost is a design input, not a later repair.
+
+- Know how often code runs: **per frame**, **per edit**, **per level load**, **once at build time**.
+  Work belongs in the rarest category that can hold it. Anything expensive is computed once, cached,
+  and invalidated by a stated cause.
+- In per-frame code: no heap allocation, no file access, no locks that a worker can hold for long,
+  no work for things that are off-screen.
+- Store bulk data contiguously (`std::vector` of plain structs) and process it in batches.
+- Long jobs (generation, texture baking) run on worker threads with immutable inputs and publish
+  their result in one step; the frame loop only polls.
+- Every cache documents what it holds, what invalidates it and how much memory it may take.
+- Changes to hot paths come with numbers: median, p95 and maximum frame or edit time, on a named
+  machine. [PERFORMANCE.md](PERFORMANCE.md) says how to measure.
+
+## 7. Portability
+
+- Standard C++20 only; no compiler extensions (`CMAKE_CXX_EXTENSIONS` is off).
+- Fixed-width integers (`std::int32_t`, …) wherever size matters; never assume `long` is 64 bits.
+- Paths are `std::filesystem::path`, built with `/`, never by string concatenation.
+- SDL is the only door to the operating system, and only `platform` and `render` include it.
+- Results that must be identical across platforms come from modules marked `DETERMINISTIC` and
+  avoid the C library's transcendental functions (the terrain module carries its own).
+- The Windows build is cross-compiled with `cmake --preset windows`; keep it green.
+
+## 8. Tests
+
+A change in behaviour comes with a test that fails without it. Generators are guarded by golden
+snapshots and reference hashes, editing operations by head-less tests of `foundry/editing`. See
+[DEVELOPMENT.md](DEVELOPMENT.md#tests).
