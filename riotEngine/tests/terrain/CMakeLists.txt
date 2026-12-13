@@ -8,12 +8,11 @@
 #   ribs-reference.json   fingerprints of the ribs layer       (tools/terrain-reference/ribsReference.js)
 #   strata-reference.json fingerprints of the strata layer     (tools/terrain-reference/strataReference.js)
 #   golden/*.json         complete generator output per case   (terrainGen tests/golden)
+#   pipeline-reference.json  fingerprints of the whole generator for further inputs and options
+#                                                              (tools/terrain-reference/pipelineReference.js)
 # See riotEngine/procgen/terrain/PORTING.md for how to regenerate them and how to debug a mismatch.
 set(terrain_fixtures "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/terrain")
 set(terrain_test_libs riot::terrain nlohmann_json::nlohmann_json)
-if(TARGET riot::terrainPaint)
-    list(APPEND terrain_test_libs riot::terrainPaint)
-endif()
 
 # terrain_test(<program> <source> <ctest name> <argument>...)
 #   A test program is registered once its source file exists, so the layers can be ported one by one.
@@ -41,13 +40,20 @@ terrain_test(terrain_strata_tests strataTests.cpp engine.terrain.strata "${terra
 terrain_test(terrain_description_tests descriptionTests.cpp engine.terrain.description "${terrain_fixtures}/golden")
 # The whole pipeline from curves and parameters, section by section against the golden hashes.
 terrain_test(terrain_golden_tests goldenTests.cpp engine.terrain.golden "${terrain_fixtures}/golden")
+# The same for inputs the golden cases do not cover: previews, build options, rib styles, world sizes.
+terrain_test(terrain_pipeline_tests pipelineTests.cpp engine.terrain.pipeline
+    "${terrain_fixtures}/pipeline-reference.json")
 
 # ---- terrain painter (riotEngine/procgen/terrainPaint) ------------------------------------------
+if(NOT TARGET riot::terrainPaint)
+    return()
+endif()
 set(terrain_material "${assets}/materials/terrain/gen")
 # Material colour rule and baked textures against values recorded from the reference; painted tiles.
+set(terrain_test_extra_libs riot::terrainPaint)
 terrain_test(terrain_paint_tests paintTests.cpp engine.terrain.paint
     "${terrain_fixtures}" "${terrain_material}")
 # By hand: paint a terrain description to a PNG.  terrain_paint_probe --help
-set(terrain_test_extra_libs SDL3::SDL3)
+set(terrain_test_extra_libs riot::terrainPaint SDL3::SDL3)
 terrain_test(terrain_paint_probe paintProbe.cpp "")
 unset(terrain_test_extra_libs)
