@@ -13,6 +13,16 @@ function(riot_warnings target)
         endif()
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            # GCC's heuristic flags every `const T& x = find(owner, "key")` whose argument is a
+            # temporary, although the result refers into `owner`. It has no true positives here.
+            target_compile_options(${target} PRIVATE -Wno-dangling-reference)
+        endif()
+        if(MINGW)
+            # MinGW checks SDL's printf-style functions against the old Microsoft runtime, which
+            # lacks %zu, although SDL formats text itself. The Linux build checks the same calls.
+            target_compile_options(${target} PRIVATE -Wno-format -Wno-format-extra-args)
+        endif()
         if(RIOT_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE -Werror)
         endif()

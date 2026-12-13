@@ -13,10 +13,13 @@ include(FetchContent)
 # ---- SDL3 -------------------------------------------------------------------------------------
 # SDL_CreateGPURenderer, SDL_LoadPNG and GPU render states were added in SDL 3.4.
 set(RIOT_SDL_VERSION 3.4.2 CACHE STRING "SDL3 release downloaded for Windows cross builds")
+set(RIOT_SDL_MINGW_SHA256 7b8f0c5453ea68e7afc6bacb79c44b8492aa312fce712fb3be5a7b3ada393cb2 CACHE STRING
+    "SHA-256 of SDL3-devel-<version>-mingw.tar.gz; update together with RIOT_SDL_VERSION")
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND MINGW AND NOT SDL3_DIR)
     # The official development archive carries prebuilt MinGW import libraries and SDL3.dll.
     FetchContent_Declare(riot_sdl3_mingw
         URL "https://github.com/libsdl-org/SDL/releases/download/release-${RIOT_SDL_VERSION}/SDL3-devel-${RIOT_SDL_VERSION}-mingw.tar.gz"
+        URL_HASH "SHA256=${RIOT_SDL_MINGW_SHA256}"
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
     FetchContent_MakeAvailable(riot_sdl3_mingw)
     set(SDL3_DIR "${riot_sdl3_mingw_SOURCE_DIR}/x86_64-w64-mingw32/lib/cmake/SDL3" CACHE PATH "" FORCE)
