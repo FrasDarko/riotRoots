@@ -139,7 +139,7 @@ struct TerrainLayer::Impl {
     std::vector<TileKey> lastComplete; ///< The tiles of the last frame that had all of them.
     std::uint64_t frame = 0;
     size_t textureBytes = 0;
-    bool wasComplete = false;
+    bool wasComplete = true; // nothing has been asked for yet
 
     void work(std::stop_token stop) {
         tp::PaintContext context;
@@ -341,6 +341,7 @@ void TerrainLayer::show(std::shared_ptr<const terrain::scene::Scene> scene, Terr
         impl->shownId = impl->pendingId;
         impl->shownEmpty = !impl->pendingScene;
     }
+    impl->wasComplete = false; // until a draw has shown what was asked for
     impl->wake.notify_all();
 }
 

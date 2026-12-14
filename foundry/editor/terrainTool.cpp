@@ -371,8 +371,8 @@ void LevelEditor::drawTerrain(SDL_Renderer* renderer, const riot::Camera& camera
         }
         return;
     }
-    if (terrainLayer && shownTerrain) {
-        terrainLayer->draw(camera, view);
+    if (terrainLayer) {
+        terrainLayer->draw(camera, view); // also without terrain, so that it reports itself complete
     }
 }
 
