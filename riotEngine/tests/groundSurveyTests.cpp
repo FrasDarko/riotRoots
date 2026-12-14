@@ -477,9 +477,31 @@ void depthFaces() {
     islands.update(narrow, bank());
     require(roomBuilding(islands).wallDepth < hall, "A narrow room is as deep as a hall");
 }
+// A room raised a little above the ground keeps its whole floor: the ground under it is no step a
+// runner could take, so it does not replace the slab.
+void raisedFloor() {
+    ConstructionIslands islands;
+    islands.update(roomAt(-5, 1.2), bank());
+    std::vector<std::pair<double, double>> spans;
+    for (const auto& piece : roomBuilding(islands).shell) {
+        if (piece.boundary == "floor") {
+            const auto [low, high] = std::ranges::minmax(piece.outline, {}, &WorldPoint::x);
+            spans.emplace_back(low.x, high.x);
+        }
+    }
+    std::ranges::sort(spans);
+    double reach = -4.;
+    for (const auto& [low, high] : spans) {
+        if (low <= reach + .01) {
+            reach = std::max(reach, high);
+        }
+    }
+    require(reach >= 4., "The ground under a raised room cut a hole in its floor");
+}
 int main() {
     try {
         depthFaces();
+        raisedFloor();
         rooms();
         entrances();
         tunnels();

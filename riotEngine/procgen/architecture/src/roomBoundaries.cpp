@@ -635,9 +635,11 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
     if (!vertical) {
         // Intersect the exact piecewise-linear walking corridor with this slab. A partial
         // coincident authored deck replaces just its overlap; a raised route can cut a ceiling.
+        // Ground replaces a floor only where it lies within a step under the slab: ground further
+        // under a raised floor leaves the floor whole, or a runner inside would drop through a hole.
         // Include both profiles' stations so intersections are exact even on inclined runs.
         const double slab = slabDepth(r, side);
-        auto protect = [&](const organic::Path& route) {
+        auto protect = [&](const organic::Path& route, double lower, std::vector<Interval>& into) {
             const double left = std::max(lo, route.points.front().x),
                          right = std::min(hi, route.points.back().x);
             if (right - left < jointM) {
@@ -652,7 +654,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 }
             }
             std::ranges::sort(stations);
-            const double lower = -2.05 - slab, upper = .55;
+            const double upper = .55;
             for (size_t i = 1; i < stations.size(); ++i) {
                 const double x = stations[i - 1], z = stations[i];
                 if (z <= x) {
@@ -671,15 +673,24 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                     t1 = std::min(1., ends.second);
                 }
                 if (t1 > t0) {
-                    cuts.push_back({std::lerp(x, z, t0), std::lerp(x, z, t1), route.id});
+                    into.push_back({std::lerp(x, z, t0), std::lerp(x, z, t1), route.id});
                 }
             }
         };
         for (const auto& route : site.routes) {
-            protect(route.path);
+            protect(route.path, -2.05 - slab, cuts);
         }
         for (const auto& walk : site.groundWalks) {
-            protect(walk);
+            // Bridge gaps no runner could stand on, so that uneven ground leaves no sliver of floor.
+            std::vector<Interval> ground;
+            protect(walk, floor ? -slab - .9 : -2.05 - slab, ground);
+            for (const auto& cut : ground) {
+                if (!cuts.empty() && cuts.back().peer == cut.peer && cut.lo - cuts.back().hi < 1.) {
+                    cuts.back().hi = std::max(cuts.back().hi, cut.hi);
+                } else {
+                    cuts.push_back(cut);
+                }
+            }
         }
     }
     if (vertical) {
