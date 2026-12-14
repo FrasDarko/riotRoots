@@ -79,13 +79,19 @@ void exposeTops(std::vector<Room>& rooms, const Site& site);
 /// @return Where a prop may stand under the room, best first: a column well inside the corner whose
 /// arms spread both ways, then one nearer the corner, then one on the corner with an inner arm only.
 std::vector<PropLayout> propLayouts(const Room& room);
-/// @brief Cast a prop under one side of the room: a deck column rising from `foot` to the slab, an
-/// inner arm `reach` metres along the floor (none under .6 m) and, if `outer`, an arm out to the
-/// wall's outer face. A receiver less than columnM under the slab gets a pedestal under the wall
+/// @brief What a prop casts besides its column: the reach of its inner arm along the floor (none
+/// under .6 m), its outer arm out to the wall's face, and the sill that carries the wall's foot.
+struct PropCast {
+    double reach;
+    bool outer = true, sill = true;
+    bool operator==(const PropCast&) const = default;
+};
+/// @brief Cast a prop under one side of the room: a deck column rising from `foot` to the slab with
+/// what `cast` asks for. A receiver less than columnM under the slab gets a pedestal under the wall
 /// instead, its foot following `bed`.
-/// @return The column, then its arms; or the pedestal.
+/// @return The column, then its arms and sill; or the pedestal.
 std::vector<organic::Part> propParts(const Room& room, const std::string& side, const Mount& foot,
-                                     const Ring& bed, double reach, bool outer, std::uint32_t seed);
+                                     const Ring& bed, PropCast cast, std::uint32_t seed);
 /// @brief Fuse a prop's column and arms into one casting, as a deck's are fused.
 Prop fuseProp(const Mount& foot, std::span<const organic::Part> parts);
 /// @return Whether one casting of a prop keeps clear of other rooms, protected space, routes and the

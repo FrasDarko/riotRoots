@@ -341,28 +341,28 @@ void findBearings(Room& r, const Site& site, const std::vector<Room>& rooms) {
                     return;
                 }
                 const Mount foot{receiver.id, {axis, *y}};
-                double reach = layout.reach;
-                bool outer = true;
-                // Drop an arm that does not fit and cast the rest again: the neck depends on both.
+                PropCast cast{layout.reach};
+                // Leave out what does not fit and cast the rest again: the arms share the column.
                 for (;;) {
-                    auto parts = propParts(r, side, foot, receiver.points, reach, outer, site.seed);
+                    auto parts = propParts(r, side, foot, receiver.points, cast, site.seed);
                     if (!propFits(r, parts.front(), receiver.id, *y, rooms, site)) {
                         return;
                     }
-                    bool dropped = false;
+                    const auto before = cast;
                     for (size_t i = 1; i < parts.size(); ++i) {
-                        if (!propFits(r, parts[i], receiver.id, *y, rooms, site)) {
-                            // An arm's outline begins behind its root, on the side it does not reach to.
-                            const bool rightward = parts[i].outline.front().x < axis;
-                            if (rightward == left) {
-                                reach = 0.;
-                            } else {
-                                outer = false;
-                            }
-                            dropped = true;
+                        if (propFits(r, parts[i], receiver.id, *y, rooms, site)) {
+                            continue;
+                        }
+                        // An arm's outline begins behind its root, on the side it does not reach to.
+                        if (parts[i].kind == "sill") {
+                            cast.sill = false;
+                        } else if ((parts[i].outline.front().x < axis) == left) {
+                            cast.reach = 0.;
+                        } else {
+                            cast.outer = false;
                         }
                     }
-                    if (!dropped) {
+                    if (cast == before) {
                         longest = *y - top;
                         best = fuseProp(foot, parts);
                         return;

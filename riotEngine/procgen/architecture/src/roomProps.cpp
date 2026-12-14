@@ -55,7 +55,7 @@ std::vector<PropLayout> propLayouts(const Room& room) {
 }
 
 std::vector<organic::Part> propParts(const Room& room, const std::string& side, const Mount& foot,
-                                     const Ring& bed, double reach, bool outer, std::uint32_t seed) {
+                                     const Ring& bed, PropCast cast, std::uint32_t seed) {
     const auto& floor = room.building.profiles.at("floor");
     const double inward = side == "left" ? 1. : -1.;
     const auto corner = side == "left" ? floor.front() : floor.back();
@@ -65,6 +65,7 @@ std::vector<organic::Part> propParts(const Room& room, const std::string& side, 
     for (auto& p : datum.points) {
         p.y += slabDepth(room, "floor") - girderM - .05;
     }
+
     // The outer arm carries the whole wall, out to its face at the sill.
     const auto& wall = room.building.profiles.at(side);
     const double face = corner.x - inward *
@@ -80,7 +81,7 @@ std::vector<organic::Part> propParts(const Room& room, const std::string& side, 
     };
     std::vector<Arm> arms;
     const double x = foot.position.x;
-    for (const double tip : {x + inward * reach, outer ? face : x}) {
+    for (const double tip : {x + inward * cast.reach, cast.outer ? face : x}) {
         const double h =
             foot.position.y - std::max(organic::profile(datum, tip), organic::profile(datum, x)) - .43;
         if (std::abs(tip - x) < .6 || h < .55) {
@@ -102,6 +103,19 @@ std::vector<organic::Part> propParts(const Room& room, const std::string& side, 
         }
     }
     parts.front() = organic::column(foot, top);
+    // A prop under the wall carries its foot: the casting rises to the wall's sill out to its face,
+    // behind the slab's end.
+    if (cast.sill &&
+        (x == corner.x || std::ranges::any_of(arms, [&](const auto& arm) { return arm.tip == face; }))) {
+        const double left = std::min(face, corner.x), right = std::max(face, corner.x);
+        const double under = organic::profile(datum, corner.x) + girderM;
+        parts.push_back({room.mark->id,
+                         "sill",
+                         {{left, corner.y - .03}, {right, corner.y - .03}, {right, under}, {left, under}},
+                         {},
+                         {},
+                         {}});
+    }
     return parts;
 }
 
@@ -117,8 +131,9 @@ Prop fuseProp(const Mount& foot, std::span<const organic::Part> parts) {
     };
     const auto outer = std::ranges::max_element(rings, {}, area);
     Prop prop{foot, std::move(*outer)};
+    // The parts overlap, so every other ring is an aperture inside the casting.
     for (auto it = rings.begin(); it != rings.end(); ++it) {
-        if (it != outer) {
+        if (it != outer && insidePolygon(it->front(), prop.outline)) {
             prop.holes.push_back(std::move(*it));
         }
     }
