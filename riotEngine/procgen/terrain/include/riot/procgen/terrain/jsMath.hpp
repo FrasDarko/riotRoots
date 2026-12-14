@@ -18,7 +18,7 @@
 #include <cstdint>
 
 namespace riot::terrain::jsm {
-inline constexpr double PI = 3.141592653589793;    ///< Math.PI
+inline constexpr double PI = 3.141592653589793;     ///< Math.PI
 inline constexpr double SQRT2 = 1.4142135623730951; ///< Math.SQRT2
 
 /// @brief `Math.round`: the nearest integer, halves towards +infinity. Keeps the sign of zero.
@@ -56,9 +56,12 @@ inline std::int32_t imul(std::int32_t a, std::int32_t b) {
 /// Other integer widths are ambiguous on purpose: decide at the call site which value is meant.
 struct Int32 {
     std::int32_t value;
-    constexpr Int32(std::int32_t v) : value(v) {}                             // NOLINT(google-explicit-constructor)
-    constexpr Int32(std::uint32_t v) : value(static_cast<std::int32_t>(v)) {} // NOLINT(google-explicit-constructor)
-    Int32(double v) : value(toInt32(v)) {}                                    // NOLINT(google-explicit-constructor)
+    // Implicit on purpose: call sites read like the reference, `ihash(x, y, seed)`.
+    // NOLINTBEGIN(google-explicit-constructor)
+    constexpr Int32(std::int32_t v) : value(v) {}
+    constexpr Int32(std::uint32_t v) : value(static_cast<std::int32_t>(v)) {}
+    Int32(double v) : value(toInt32(v)) {}
+    // NOLINTEND(google-explicit-constructor)
 };
 /// @brief `Math.sign`.
 inline double sign(double x) {

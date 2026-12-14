@@ -567,8 +567,8 @@ void assemble(const Volume& v, const std::vector<Room>& rooms, const Site& site,
         buildingId += u"," + section + u"]";
         auto roof = roofLine(b, l, r, owner.profile, variation(site.seed, id, u"roof"));
         if (local.size() > 80 || r - l < .025 ||
-            std::adjacent_find(roof.begin(), roof.end(), [](auto a, auto z) { return z.x - a.x < .025; }) !=
-                roof.end()) {
+            std::adjacent_find(
+                roof.begin(), roof.end(), [](auto a, auto z) { return z.x - a.x < .025; }) != roof.end()) {
             why("span", b);
             continue;
         }

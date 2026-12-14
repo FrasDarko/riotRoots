@@ -1,5 +1,5 @@
-#include "procgen/structure/src/planner.hpp"
 #include "organicIo.hpp"
+#include "procgen/structure/src/planner.hpp"
 #include "riot/level/constructionIslands.hpp"
 using namespace probe;
 int main() {

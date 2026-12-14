@@ -1,5 +1,5 @@
-#include "riot/render/painterlyRenderer.hpp"
 #include "riot/geometry/polygonSlabs.hpp"
+#include "riot/render/painterlyRenderer.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>

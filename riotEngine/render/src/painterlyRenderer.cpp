@@ -127,9 +127,12 @@ struct PainterlyRenderer::Impl {
                                          SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)
                 ? SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT
                 : SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
-        const auto vert = loadShader(dev, folder / "shaders" / "casting.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-        const auto parity = loadShader(dev, folder / "shaders" / "parity.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
-        const auto frag = loadShader(dev, folder / "shaders" / "casting.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1);
+        const auto vert =
+            loadShader(dev, folder / "shaders" / "casting.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+        const auto parity =
+            loadShader(dev, folder / "shaders" / "parity.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
+        const auto frag =
+            loadShader(dev, folder / "shaders" / "casting.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1);
         mask = pipeline(dev, vert.get(), parity.get(), stencilFormat, true);
         solid = pipeline(dev, vert.get(), parity.get(), stencilFormat, false);
         paint = pipeline(dev, vert.get(), frag.get(), stencilFormat, false);
@@ -203,7 +206,8 @@ struct PainterlyRenderer::Impl {
         if (roomPaint) {
             return;
         }
-        const auto vertex = loadShader(device, assets / "shaders" / "casting.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+        const auto vertex =
+            loadShader(device, assets / "shaders" / "casting.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         const auto fragment =
             loadShader(device, assets / "shaders" / "room.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1);
         roomPaint = pipeline(device, vertex.get(), fragment.get(), stencilFormat, false);

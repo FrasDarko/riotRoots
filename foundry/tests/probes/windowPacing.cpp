@@ -1,6 +1,6 @@
 #include "editing/editSession.hpp"
-#include "riot/runtime/levelScene.hpp"
 #include "labs/lab.hpp"
+#include "riot/runtime/levelScene.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

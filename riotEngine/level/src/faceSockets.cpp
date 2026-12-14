@@ -1,6 +1,6 @@
 #include "faceSockets.hpp"
-#include "riot/procgen/structure/sections.hpp"
 #include "riot/core/localSeed.hpp"
+#include "riot/procgen/structure/sections.hpp"
 #include <algorithm>
 #include <cmath>
 

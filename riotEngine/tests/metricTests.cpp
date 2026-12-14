@@ -1,5 +1,5 @@
-#include "riot/geometry/camera.hpp"
 #include "riot/core/localSeed.hpp"
+#include "riot/geometry/camera.hpp"
 #include "riot/geometry/worldScale.hpp"
 
 #include <cmath>

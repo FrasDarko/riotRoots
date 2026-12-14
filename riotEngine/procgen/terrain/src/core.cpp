@@ -169,7 +169,8 @@ template <typename T> void boxBlur(std::vector<T>& a, int r) {
     }
     for (int i = 0; i < n; i++) {
         a[i] = static_cast<T>(acc * inv);
-        acc += static_cast<double>(src[std::min(n - 1, i + r + 1)]) - static_cast<double>(src[std::max(0, i - r)]);
+        acc += static_cast<double>(src[std::min(n - 1, i + r + 1)]) -
+               static_cast<double>(src[std::max(0, i - r)]);
     }
 }
 } // namespace

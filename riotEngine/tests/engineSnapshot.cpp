@@ -11,9 +11,9 @@
 ///   engine_snapshot check <goldenDir> <catalog.json> level:bridge.json level:yard.json ...
 /// @endcode
 /// The only input kind is `level` (Foundry level document).
-#include "riot/runtime/levelScene.hpp"
-#include "riot/render/painterlyRenderer.hpp"
 #include "riot/level/spatialSurvey.hpp"
+#include "riot/render/painterlyRenderer.hpp"
+#include "riot/runtime/levelScene.hpp"
 
 #include <cinttypes>
 #include <cmath>
@@ -449,8 +449,8 @@ int main(int argc, char** argv) {
                 text << "error " << error.what() << '\n';
             }
             // The parent folder disambiguates equally named studies from different collections.
-            const auto name = kind + "." + file.parent_path().filename().string() + "." +
-                              file.stem().string() + ".txt";
+            const auto name =
+                kind + "." + file.parent_path().filename().string() + "." + file.stem().string() + ".txt";
             if (mode == "write") {
                 std::filesystem::create_directories(golden);
                 std::ofstream(golden / name, std::ios::binary) << text.str();

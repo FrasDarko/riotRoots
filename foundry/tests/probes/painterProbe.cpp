@@ -1,6 +1,6 @@
 #include "labs/lab.hpp"
-#include "riot/procgen/structure/sections.hpp"
 #include "riot/level/constructionIslands.hpp"
+#include "riot/procgen/structure/sections.hpp"
 #include "riot/render/painterlyRenderer.hpp"
 #include <algorithm>
 #include <cmath>

@@ -38,7 +38,8 @@ void expect(double actual, const json& expected, const std::string& what) {
 }
 void expectAll(const std::vector<double>& actual, const json& expected, const std::string& what) {
     if (actual.size() != expected.size()) {
-        fail(what + ": " + std::to_string(actual.size()) + " values, reference " + std::to_string(expected.size()));
+        fail(what + ": " + std::to_string(actual.size()) + " values, reference " +
+             std::to_string(expected.size()));
         return;
     }
     for (size_t i = 0; i < actual.size(); i++) {
@@ -117,7 +118,8 @@ int main(int argc, char** argv) {
             }
         }
         for (const auto& row : p.at("simplified")) {
-            expectAll(core::simplifyRing(ring, row[0].get<double>()), row[1], "simplifyRing eps " + row[0].dump());
+            expectAll(core::simplifyRing(ring, row[0].get<double>()), row[1],
+                      "simplifyRing eps " + row[0].dump());
         }
         expectAll(core::simplifyRing({0.123456, 1.987654, 5.5, 2.25, 3.14159, 9.99999}, 1), p.at("tiny"),
                   "simplifyRing of a triangle");
@@ -129,10 +131,11 @@ int main(int argc, char** argv) {
     }
     for (const auto& row : ref.at("swept")) {
         const auto a = doubles(row[0]);
-        expectAll(core::sweptEllipseRing(a[0], a[1], a[2], a[3], a[4], a[5], a[6], static_cast<int>(a[7])), row[1],
-                  "sweptEllipseRing " + row[0].dump());
+        expectAll(core::sweptEllipseRing(a[0], a[1], a[2], a[3], a[4], a[5], a[6], static_cast<int>(a[7])),
+                  row[1], "sweptEllipseRing " + row[0].dump());
     }
-    expectAll(core::sweptEllipseRing(100, 50, 30, 12, 0.4, 5, -11, 16, [](double t) { return 2 * jsm::sin(3 * t); }),
+    expectAll(core::sweptEllipseRing(100, 50, 30, 12, 0.4, 5, -11, 16,
+                                     [](double t) { return 2 * jsm::sin(3 * t); }),
               ref.at("sweptWobble"), "sweptEllipseRing with wobble");
     {
         // The text itself must match: this is what the golden hashes are computed from.

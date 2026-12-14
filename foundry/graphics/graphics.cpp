@@ -33,7 +33,7 @@ Graphics::Graphics(SDL_Window* window) : device(window) {
 riot::paint::PainterlyRenderer* Graphics::materialRenderer() {
     if (device.gpu() && !painter) {
         painter = std::make_unique<riot::paint::PainterlyRenderer>(device.gpu(), device.renderer(),
-                                                                    riot::platform::assetRoot(), true);
+                                                                   riot::platform::assetRoot(), true);
     }
     return painter.get();
 }

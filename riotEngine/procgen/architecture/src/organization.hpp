@@ -1,8 +1,8 @@
 /// @file
 /// @brief Private data exchange between the spatial organizer and facade field selection.
 #pragma once
-#include "riot/procgen/architecture/architecture.hpp"
 #include "riot/core/localSeed.hpp"
+#include "riot/procgen/architecture/architecture.hpp"
 #include <algorithm>
 #include <cmath>
 namespace riot::architecture {

@@ -1,7 +1,7 @@
 #include "glPainter.hpp"
+#include "glFunctions.hpp"
 #include "render/src/gpuResources.hpp"
 #include "render/src/paintLayout.hpp"
-#include "glFunctions.hpp"
 #include <algorithm>
 #include <bit>
 #include <fstream>

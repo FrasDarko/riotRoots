@@ -34,7 +34,8 @@ void EditorUi::begin(float density, float displayScale) {
         io.Fonts->Clear();
         // Rasterize in drawable pixels while widget measurements remain logical window units.
         static constexpr ImWchar ranges[] = {0x20, 0x017f, 0x2000, 0x206f, 0};
-        const auto font = (std::filesystem::path(SDL_GetBasePath()) / "assets/fonts/Roboto-Medium.ttf").string();
+        const auto font =
+            (std::filesystem::path(SDL_GetBasePath()) / "assets/fonts/Roboto-Medium.ttf").string();
         if (!std::filesystem::is_regular_file(font)) {
             throw std::runtime_error("Missing interface font: " + font);
         }

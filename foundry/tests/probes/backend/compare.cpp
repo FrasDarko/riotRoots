@@ -1,6 +1,6 @@
+#include "glPainter.hpp"
 #include "labs/lab.hpp"
 #include "render/src/gpuResources.hpp"
-#include "glPainter.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
