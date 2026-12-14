@@ -1,5 +1,4 @@
 #include "riot/geometry/polygonSlabs.hpp"
-#include "riot/procgen/terrain/description.hpp"
 #include "riot/render/painterlyRenderer.hpp"
 #include <algorithm>
 #include <chrono>
@@ -11,9 +10,10 @@ using geometry::Edge;
 using geometry::interpolate;
 using geometry::slabs;
 using organic::Ring;
-/// Rooms are drawn in the terrain's oblique projection: a point a metre behind the gameplay plane
-/// is drawn this far higher, so a face running back from an upper edge shows as a band above it.
-constexpr double rise = terrain::PROJECTION.py;
+// Rooms are drawn in the level's oblique projection (riot/geometry/perspective.hpp): a point a
+// metre further back is drawn `rise` higher, so a face running back from an upper edge shows as a
+// band above it. A room's front faces lie walkFrontM in front of the gameplay plane, as the rock's
+// walkable plates do: the whole room is drawn that much lower than its gameplay outline.
 /// Tilts the lit normal of such a face towards the sky (casting.frag), so it reads as horizontal.
 constexpr float topSlope = 2.2f;
 Ring rectangle(double l, double r, double top, double bottom) {
@@ -77,6 +77,7 @@ struct FacadePaint {
     Mesh mesh;
     const architecture::Building& building;
     const Catalog& catalog;
+    double rise = Perspective{}.rise;
     std::uint32_t element{};
     SkinRole role = SkinRole::Structural;
     void polygon(Material slot, const Ring& points, double depth) {
@@ -706,23 +707,43 @@ struct FacadePaint {
     }
 };
 } // namespace
-organic::Bounds facadeBounds(const architecture::Building& b) {
+organic::Bounds facadeBounds(const architecture::Building& b, const Perspective& view) {
     double depth = 0;
     for (const auto& piece : b.shell) {
         depth = std::max(depth, piece.depthM);
     }
     auto drawn = b.bounds;
-    drawn.top -= rise * depth;
+    drawn.top -= view.rise * depth;
+    if (!b.shell.empty()) {
+        drawn.top += walkFrontM;
+        drawn.bottom += walkFrontM;
+    }
     return drawn;
 }
-Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool rearEnvelope) {
+namespace {
+// Move a room's mesh down by walkFrontM, after it was prepared in its gameplay outline.
+void bringForward(Mesh& mesh) {
+    for (auto& vertex : mesh.vertices) {
+        vertex.y += float(walkFrontM);
+    }
+}
+} // namespace
+Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool rearEnvelope,
+                   const Perspective& view) {
     auto start = std::chrono::steady_clock::now();
-    FacadePaint paint{{}, b, catalog};
+    FacadePaint paint{{}, b, catalog, view.rise};
     auto& mesh = paint.mesh;
     mesh.origin = {b.bounds.left, b.bounds.top};
     // The faces running back from the pieces rise above the building's outline.
-    const auto drawn = rearEnvelope ? b.bounds : facadeBounds(b);
-    mesh.bounds = facadeBounds(b);
+    auto drawn = facadeBounds(b, view);
+    if (!b.shell.empty()) {
+        drawn.top -= walkFrontM; // prepared in the gameplay outline, moved down at the end
+        drawn.bottom -= walkFrontM;
+    }
+    if (rearEnvelope) {
+        drawn = b.bounds;
+    }
+    mesh.bounds = facadeBounds(b, view);
     // This assembly has explicit perforated triangles. One bounding stencil permits its batches to
     // share the production casting pass. Its silhouette is drawn from the actual material triangles.
     std::vector<organic::Bounds> cuts;
@@ -811,11 +832,12 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool
                 // The rear wall and its window stand at the room's depth, raised as the terrain's
                 // back is; the floor's top face covers the strip they leave at the bottom.
                 if (piece.role == architecture::RoomRole::Back || piece.boundary == "rear-glass") {
-                    paint.raise(vertex, batch, rise * piece.depthM,
+                    paint.raise(vertex, batch, view.rise * piece.depthM,
                                 ceiling == b.profiles.end() ? Ring{} : ceiling->second);
                 }
             }
         }
+        bringForward(mesh);
         mesh.uvMs =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         return std::move(mesh);
@@ -853,6 +875,7 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool
     return std::move(mesh);
 }
 Mesh prepareDoorLeaf(const architecture::SlidingDoor& door, size_t leaf, const Catalog& catalog) {
+    // A leaf belongs to a room, drawn walkFrontM lower than its gameplay outline (bringForward).
     const auto start = std::chrono::steady_clock::now();
     static const architecture::Building flat{}; // no projection: a leaf lies in the gameplay plane
     FacadePaint paint{{}, flat, catalog};
@@ -860,7 +883,7 @@ Mesh prepareDoorLeaf(const architecture::SlidingDoor& door, size_t leaf, const C
     const auto& outline = door.leaves.at(leaf).outline;
     const auto box = contourBounds(std::span(&outline, 1));
     mesh.origin = {box.left, box.top};
-    mesh.bounds = box;
+    mesh.bounds = {box.left, box.right, box.top + walkFrontM, box.bottom + walkFrontM};
     // One rectangle a little larger than the leaf passes the parity stencil for all of its details.
     paint.polygon(Material::Steel,
                   rectangle(box.left - .02, box.right + .02, box.top - .02, box.bottom + .02), 0);
@@ -868,6 +891,7 @@ Mesh prepareDoorLeaf(const architecture::SlidingDoor& door, size_t leaf, const C
     mesh.batches.clear();
     paint.element = 1;
     paint.doorLeaf(door.leaves[leaf]);
+    bringForward(mesh);
     mesh.uvMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     return std::move(mesh);
 }

@@ -44,8 +44,12 @@ mesh built once. Opening it changes only `Instance::offset`; the renderer clips 
 so the part that has slid into the housing or the threshold disappears. Door frames and leaves use
 the skin role `door`.
 
-Rooms are drawn in the terrain's oblique projection (`riot::terrain::PROJECTION`): a point `d`
-metres behind the gameplay plane is drawn `0.4 d` higher. Each exposed upper edge of a room
+Rooms are drawn in the level's oblique projection (`riot::Perspective`, `Appearance::perspective`):
+a point `d` metres further back is drawn `rise × d` higher (0.4 by default), as the rock is. A
+room's front lies `walkFrontM` (a third of a metre on screen) in front of the gameplay plane, as the
+front of the rock's walkable plates does, so a room is drawn that much lower than its gameplay
+outline and a character stands as deep on a floor as on the rock. Another perspective rebuilds the
+room meshes; `sunlight` gives the light the rock is painted with. Each exposed upper edge of a room
 (`RoomPiece::tops`) becomes a face running back, lit as a horizontal surface, with the skin role
 `deck` inside a room and `roof` outside; these faces are drawn before every front face, from the
 lowest up. The rear wall and its window are raised to the room's depth and cut off under the roof

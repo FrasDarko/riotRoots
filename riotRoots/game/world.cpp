@@ -60,7 +60,8 @@ World::World(const std::filesystem::path& levelFile) {
     const auto start = std::chrono::steady_clock::now();
     document = riot::LevelDocument::load(levelFile);
     if (document.terrain) {
-        generatedTerrain = riot::generateTerrain(*document.terrain);
+        generatedTerrain = riot::generateTerrain(*document.terrain, riot::TerrainDetail::Full, nullptr,
+                                                 document.perspective);
     }
     islands.update(document, generatedTerrain ? generatedTerrain->ground : riot::GroundSurvey{});
     riot::paint::prepareLevelScene(instances, document, islands);

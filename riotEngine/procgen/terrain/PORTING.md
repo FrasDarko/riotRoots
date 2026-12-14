@@ -152,3 +152,12 @@ scene); a difference upstream makes everything downstream differ.
    command is in the first lines of each script) and `pipeline-reference.json`, and run the
    terrain tests.
 4. Update the commit named in section 1.
+
+## 6. Where the port goes beyond the reference
+
+Options only, each defaulting to what the reference does, so that the reference tests see no
+difference:
+
+- `BuildOptions::projection` is the reference's `PROJECTION` constant made an option. Every
+  function that takes the projection already takes it as a parameter in the reference too
+  (`py` of the plates, the sweep of the ribs); a level passes the rise of its `riot::Perspective`.

@@ -192,6 +192,31 @@ void generationChecks() {
     flat.curves.clear();
     const auto plain = riot::generateTerrain(flat);
     check(plain->solid({30, 24}) && !plain->solid({30, 10}), "without curves the terrain is flat ground");
+
+    // the level's view: the rock is built and lit for it; its walkable plates keep their band on
+    // screen, so they reach deeper into the picture when the world is seen from lower down
+    const riot::Perspective low{.rise = .25, .sunDeg = -40};
+    const auto seen = riot::generateTerrain(brief, riot::TerrainDetail::Full, nullptr, low);
+    check(seen->view == low && seen->description.projection.py == .25 && seen->scene.proj.py == .25,
+          "the terrain is built for the level's view");
+    check(seen->scene.light[0] > 0, "and lit by its sun (from the right)");
+    double deepest = 0, usual = 0;
+    for (const auto& plate : seen->description.parts.plates) {
+        if (plate.kind == riot::terrain::PlateKind::Cap) {
+            deepest = std::max(deepest, plate.depth);
+        }
+    }
+    for (const auto& plate : T->description.parts.plates) {
+        if (plate.kind == riot::terrain::PlateKind::Cap) {
+            usual = std::max(usual, plate.depth);
+        }
+    }
+    check(usual > 0 && std::abs(deepest / usual - .4 / .25) < .01,
+          "a walkable plate is as deep as its band at the view's rise");
+    check(throws([&] {
+              (void)riot::generateTerrain(brief, riot::TerrainDetail::Preview, nullptr, {.rise = 2});
+          }),
+          "a view outside its limits is refused");
 }
 /// The terrain block of a level file: written, read back, validated.
 void documentChecks() {
@@ -216,6 +241,15 @@ void documentChecks() {
     doc.terrain.reset();
     check(riot::LevelDocument::parse(doc.serialize()).terrain == std::nullopt,
           "removing the terrain removes the block");
+
+    // the view block: written only when it differs from the default, read back exactly
+    check(doc.serialize().find("\"view\"") == std::string::npos, "the default view is not written");
+    doc.perspective = {.rise = .55, .sunDeg = -30};
+    check(riot::LevelDocument::parse(doc.serialize()).perspective == doc.perspective,
+          "the view survives writing and reading");
+    std::string steep = bare;
+    steep.insert(steep.rfind('}'), R"(, "view": {"rise": 3})");
+    check(throws([&] { (void)riot::LevelDocument::parse(steep); }), "a view outside its limits is refused");
 }
 } // namespace
 

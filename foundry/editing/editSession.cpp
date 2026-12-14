@@ -315,13 +315,14 @@ std::shared_ptr<const riot::LevelTerrain> EditSession::terrainOf(const riot::Lev
     if (!doc.terrain) {
         return nullptr;
     }
-    if (rock && rock->brief == *doc.terrain) {
+    if (rock && rock->brief == *doc.terrain && rock->view == doc.perspective) {
         return rock;
     }
-    if (offered && offered->detail == riot::TerrainDetail::Full && offered->brief == *doc.terrain) {
+    if (offered && offered->detail == riot::TerrainDetail::Full && offered->brief == *doc.terrain &&
+        offered->view == doc.perspective) {
         return offered;
     }
-    return riot::generateTerrain(*doc.terrain, riot::TerrainDetail::Full, rock.get());
+    return riot::generateTerrain(*doc.terrain, riot::TerrainDetail::Full, rock.get(), doc.perspective);
 }
 void EditSession::rebuild(const riot::LevelDocument& doc, std::shared_ptr<const riot::LevelTerrain> terrain) {
     latest = cache.update(doc, groundOf(terrain));
@@ -572,6 +573,12 @@ void EditSession::setSeed(std::uint32_t seed) {
         }
         doc.authored.seed = seed;
     });
+}
+void EditSession::setPerspective(const riot::Perspective& view) {
+    if (!view.valid()) {
+        throw std::invalid_argument("The view angle or the sun angle is outside its range");
+    }
+    edit([&](auto& doc) { doc.perspective = view; });
 }
 void EditSession::setTerrain(std::optional<riot::TerrainBrief> brief) {
     if (brief) {

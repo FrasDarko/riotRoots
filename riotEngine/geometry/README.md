@@ -8,6 +8,7 @@ All coordinates are `double` **metres**, `x` to the right, **`y` downwards**.
 | `riot/geometry/worldScale.hpp` | `WorldPoint`, surface sampling, point-in-polygon, mounts and module placement |
 | `riot/geometry/shapes.hpp` | `Ring`, `Path` (a walkable line), `Bounds`, `Reservation`, `SolidRegion` (filled polygon with holes) |
 | `riot/geometry/camera.hpp` | `Camera`, `Viewport`, `PixelPoint` — world ↔ pixels |
+| `riot/geometry/perspective.hpp` | `Perspective`: the level's 2.5D view angle and sun, and where characters walk in depth |
 | `riot/geometry/polygonChecks.hpp` | exact segment, ring and solid-region predicates (`intersects`, `simple`, `obstructed`, `blocksWalk`, `groundBelow`) |
 | `riot/geometry/solidCuts.hpp` | cutting a box out of a solid region (`overlaps`, `cutBox`), for rooms dug into rock |
 | `riot/geometry/polygonSlabs.hpp` | decomposition of polygons with holes into trapezoids |

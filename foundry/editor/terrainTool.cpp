@@ -158,7 +158,7 @@ void LevelEditor::commitTerrain(const char* what) {
     editStart = SDL_GetTicksNS();
     pendingTerrain = what;
     pendingRevision = session.currentRevision();
-    terrainPreview.request(*terrainDraft, riot::TerrainDetail::Full, session.terrain());
+    terrainPreview.request(*terrainDraft, riot::TerrainDetail::Full, session.terrain(), visibleView());
 }
 
 void LevelEditor::applyTerrain() {
@@ -188,7 +188,55 @@ void LevelEditor::dropTerrainDraft() {
     dirtyCanvas = true;
 }
 
+riot::Perspective LevelEditor::visibleView() const {
+    return viewDraft.value_or(session.document().perspective);
+}
+
+void LevelEditor::commitView() {
+    if (!viewDraft) {
+        return;
+    }
+    dirtyCanvas = true;
+    if (*viewDraft == session.document().perspective) {
+        viewDraft.reset();
+        return;
+    }
+    editStart = SDL_GetTicksNS();
+    const auto& terrain = session.document().terrain;
+    if (!terrain || terrainDraft) {
+        applyView(); // nothing to generate first, or a terrain edit is under way: generate here
+        return;
+    }
+    pendingView = true;
+    pendingRevision = session.currentRevision();
+    terrainPreview.request(*terrain, riot::TerrainDetail::Full, session.terrain(), *viewDraft);
+}
+
+void LevelEditor::applyView() {
+    const auto view = *viewDraft;
+    viewDraft.reset();
+    pendingView = false;
+    try {
+        session.setPerspective(view); // immediate when the worker's terrain was offered
+    } catch (const std::exception& error) {
+        message = error.what();
+        return;
+    }
+    editName = "view";
+    char text[96];
+    std::snprintf(text, sizeof text, "View set: seen from %.1f degrees, sun at %.0f degrees.", view.viewDeg(),
+                  view.sunDeg);
+    message = text;
+    dirtyCanvas = true;
+}
+
 void LevelEditor::settleTerrain() {
+    if (pendingView) {
+        if (auto fresh = terrainPreview.take(); fresh && fresh->view == *viewDraft) {
+            session.offerTerrain(std::move(fresh));
+        }
+        applyView();
+    }
     if (!pendingTerrain) {
         return;
     }
@@ -221,7 +269,18 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         dropTerrainDraft();
         message = "The terrain change was dropped because another edit came first. Please repeat it.";
     }
-    if (auto fresh = terrainPreview.take(); fresh && terrainDraft) {
+    if (pendingView && session.currentRevision() != pendingRevision) {
+        viewDraft.reset();
+        pendingView = false;
+        terrainPreview.cancel();
+        message = "The view change was dropped because another edit came first. Please repeat it.";
+    }
+    if (auto fresh = terrainPreview.take(); fresh && pendingView) {
+        if (fresh->detail == riot::TerrainDetail::Full && fresh->view == *viewDraft) {
+            session.offerTerrain(std::move(fresh));
+            applyView();
+        }
+    } else if (fresh && terrainDraft) {
         if (pendingTerrain && fresh->detail == riot::TerrainDetail::Full && fresh->brief == *terrainDraft) {
             session.offerTerrain(std::move(fresh));
             applyTerrain();
@@ -233,6 +292,11 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
     if (pendingTerrain && !terrainPreview.busy() && !terrainPreview.error().empty()) {
         message = terrainPreview.error();
         dropTerrainDraft();
+    }
+    if (pendingView && !terrainPreview.busy() && !terrainPreview.error().empty()) {
+        message = terrainPreview.error();
+        viewDraft.reset();
+        pendingView = false;
     }
     if (!terrainLayer->complete()) {
         dirtyCanvas = true; // tiles are still arriving from the painting threads
@@ -320,7 +384,7 @@ void LevelEditor::terrainInput(riot::Camera& camera, WorldPoint point, float sca
             moveCurvePoint(edited, *curveDrag, point);
             const WorldPoint after = edited.curves[curveDrag->curve].points[curveDrag->index];
             if (before.x != after.x || before.y != after.y) {
-                terrainPreview.request(edited, riot::TerrainDetail::Preview);
+                terrainPreview.request(edited, riot::TerrainDetail::Preview, nullptr, visibleView());
                 dirtyCanvas = true;
             }
         } else {
@@ -446,6 +510,53 @@ void LevelEditor::drawTerrainGuides(SDL_Renderer* renderer, const riot::Camera& 
     SDL_SetRenderDrawBlendMode(renderer, previous);
 }
 
+void LevelEditor::inspectView() {
+    section("VIEW");
+    // A slider edits a draft: the rooms follow at once, the rock is built for the view on release.
+    riot::Perspective shown = visibleView();
+    auto changed = [&] {
+        viewDraft = shown;
+        dirtyCanvas = true;
+    };
+    auto commitWhenReleased = [&] {
+        if (ImGui::IsItemDeactivated()) {
+            commitView();
+        }
+    };
+    float degrees = float(shown.viewDeg());
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    if (ImGui::SliderFloat("##view", &degrees,
+                           float(riot::Perspective{.rise = riot::Perspective::minimumRise}.viewDeg()),
+                           float(riot::Perspective{.rise = riot::Perspective::maximumRise}.viewDeg()),
+                           "Seen from above: %.1f deg")) {
+        shown.rise = std::round(riot::Perspective::riseOf(degrees) * 1000) / 1000;
+        changed();
+    }
+    traceItem("View angle");
+    tip("How steeply the world is seen from above. Steeper shows more of every upper face: the walkable "
+        "tops of the rock and the floors and roofs of rooms. Saved with the level.");
+    commitWhenReleased();
+    float sun = float(shown.sunDeg);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    if (ImGui::SliderFloat("##sun", &sun, float(riot::Perspective::minimumSunDeg),
+                           float(riot::Perspective::maximumSunDeg), "Sun from the vertical: %.0f deg")) {
+        shown.sunDeg = std::round(sun);
+        changed();
+    }
+    traceItem("Sun angle");
+    tip("Where the sunlight comes from, for the rock and the rooms alike: positive from the left. Saved "
+        "with the level.");
+    commitWhenReleased();
+    if (button("Default view", "Seen from 21.8 degrees, sun 25 degrees from the left.",
+               visibleView() != riot::Perspective{}, "The level already has the default view.")) {
+        viewDraft = riot::Perspective{};
+        commitView();
+    }
+    if (pendingView) {
+        ImGui::TextDisabled("Building the rock for the new view...");
+    }
+}
+
 void LevelEditor::inspectTerrain() {
     const auto& doc = session.document();
     if (!doc.terrain) {
@@ -517,7 +628,7 @@ void LevelEditor::inspectTerrain() {
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .49f);
     if (ImGui::InputInt("##seed", &seed, 1, 100)) {
         draftTerrain().seed = std::uint32_t(seed);
-        terrainPreview.request(*terrainDraft, riot::TerrainDetail::Preview);
+        terrainPreview.request(*terrainDraft, riot::TerrainDetail::Preview, nullptr, visibleView());
     }
     tip("The same seed always gives the same rock.");
     commitWhenReleased("terrain seed");
@@ -550,7 +661,7 @@ void LevelEditor::inspectTerrain() {
                 control.minimum + std::round((value - control.minimum) / control.step) * control.step,
                 control.minimum, control.maximum);
             draftTerrain().setParameter(control.name, snapped);
-            terrainPreview.request(*terrainDraft, riot::TerrainDetail::Preview);
+            terrainPreview.request(*terrainDraft, riot::TerrainDetail::Preview, nullptr, visibleView());
             dirtyCanvas = true;
         }
         commitWhenReleased("terrain shape");

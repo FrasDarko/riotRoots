@@ -1,5 +1,6 @@
 #include "gpuResources.hpp"
 #include "paintLayout.hpp"
+#include "riot/procgen/terrain/scene.hpp"
 #include <algorithm>
 #include <bitset>
 #include <cmath>
@@ -96,6 +97,7 @@ struct PainterlyRenderer::Impl {
     Slots available;
     std::array<std::optional<SurfaceMaps>, size_t(Material::Count)> materials;
     std::map<const void*, Geometry> cache;
+    Perspective perspective; ///< The view the cached room meshes were prepared for.
     struct Placement {
         const Geometry* geometry;
         WorldPoint offset;
@@ -300,6 +302,11 @@ struct PainterlyRenderer::Impl {
         ++frameNumber;
         placements.clear();
         Slots needed;
+        if (look.perspective != perspective) {
+            // Rooms are prepared in projection: another view angle needs them again.
+            std::erase_if(cache, [](const auto& item) { return item.second.facade; });
+            perspective = look.perspective;
+        }
         if (hasReadyMaps()) {
             publish(loading.get(), stats);
         }
@@ -328,7 +335,7 @@ struct PainterlyRenderer::Impl {
                 } else if (g.facade) {
                     g.identity =
                         object.rearEnvelope ? object.facade->rearIdentity : object.facade->meshIdentity;
-                    g.bounds = facadeBounds(*object.facade);
+                    g.bounds = facadeBounds(*object.facade, look.perspective);
                 } else {
                     if (object.landingFinishes) {
                         g.identity = object.landingFinishes;
@@ -356,7 +363,8 @@ struct PainterlyRenderer::Impl {
                     landings = *object.landingFinishes;
                 }
                 auto mesh = object.door     ? prepareDoorLeaf(*object.door, object.leaf, catalog)
-                            : object.facade ? prepareFacade(*object.facade, catalog, object.rearEnvelope)
+                            : object.facade ? prepareFacade(*object.facade, catalog, object.rearEnvelope,
+                                                            look.perspective)
                                             : prepareMesh(*object.world, catalog, g.bounds, landings);
                 stats.maskMs += mesh.maskMs;
                 stats.uvMs += mesh.uvMs;
@@ -557,6 +565,10 @@ void PainterlyRenderer::compositeCached() {
     requireGpu(SDL_RenderTexture(impl->renderer, impl->canvas.get(), nullptr, nullptr),
                "Composite painterly canvas");
 }
+std::array<float, 3> sunlight(const Perspective& view) {
+    const auto light = terrain::scene::lightFromAngle(view.sunDeg);
+    return {float(light[0]), float(light[1]), float(light[2])};
+}
 RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camera& camera,
                                     const Viewport& viewport, const Appearance& look, bool synchronize) {
     RenderStats stats;
@@ -590,8 +602,11 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
                 std::optional<SDL_Rect> clip;
                 bool hidden = false;
                 if (const auto& door = placement.source->door) {
-                    const auto a = camera.project({door->aperture.left, door->aperture.top}, viewport);
-                    const auto b = camera.project({door->aperture.right, door->aperture.bottom}, viewport);
+                    // The room around it is drawn walkFrontM lower than its gameplay outline.
+                    const auto a =
+                        camera.project({door->aperture.left, door->aperture.top + walkFrontM}, viewport);
+                    const auto b =
+                        camera.project({door->aperture.right, door->aperture.bottom + walkFrontM}, viewport);
                     const int left = std::max(0, int(std::lround(a.x))),
                               top = std::max(0, int(std::lround(a.y)));
                     const int right = std::min(viewport.pixelWidth, int(std::lround(b.x)));

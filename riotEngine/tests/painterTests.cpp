@@ -127,12 +127,15 @@ void doors(const std::filesystem::path& assets) {
 
     const auto catalog = loadCatalog(assets / "catalog.json");
     const auto mesh = prepareDoorLeaf(door, 0, catalog);
+    // A leaf is drawn with its room, walkFrontM lower than its gameplay outline.
     require(mesh.maskCount == 6 && mesh.vertices.size() > mesh.maskCount && !mesh.batches.empty() &&
-                mesh.bounds.top == 0 && mesh.bounds.bottom == 1.1,
+                near(mesh.bounds.top, walkFrontM) && near(mesh.bounds.bottom, 1.1 + walkFrontM),
             "A door leaf has no mesh of its own");
 }
 // A room is drawn as the terrain is: its exposed upper edges run back as faces above them, and its
-// rear wall stands raised at the room's depth, cut off where the roof in front hides it.
+// rear wall stands raised at the room's depth, cut off where the roof in front hides it. Its front
+// lies walkFrontM in front of the gameplay plane, as the rock's walkable plates do, so it is drawn
+// that much lower; the level's perspective sets how high the faces rise.
 void depth(const std::filesystem::path& assets) {
     const auto catalog = loadCatalog(assets / "catalog.json");
     architecture::Building b;
@@ -158,10 +161,11 @@ void depth(const std::filesystem::path& assets) {
     floor.depthM = 2.5;
     floor.tops.push_back({{{0, 3}, {4, 3}}, 2.5, true});
     b.shell = {rear, floor};
-    const double lift = .4 * 2.5;
+    const double lift = .4 * 2.5 - walkFrontM;
 
     const auto front = prepareFacade(b, catalog);
-    require(near(front.bounds.top, -lift) && near(facadeBounds(b).top, -lift),
+    require(near(front.bounds.top, -lift) && near(facadeBounds(b).top, -lift) &&
+                near(front.bounds.bottom, 3.4 + walkFrontM),
             "The bounds leave out the faces running back");
     const auto deck = std::ranges::find(front.batches, SkinRole::Deck, &Batch::role);
     require(deck != front.batches.end() && deck == front.batches.begin(),
@@ -172,6 +176,10 @@ void depth(const std::filesystem::path& assets) {
         require(front.vertices[i].slope > 1, "The floor's face is not lit as a horizontal face");
     }
     require(near(highest, 3 - lift), "The floor's face does not run back by the room's depth");
+    const Perspective steep{.rise = .6};
+    const auto seen = prepareFacade(b, catalog, false, steep);
+    require(near(seen.bounds.top, walkFrontM - .6 * 2.5) && near(facadeBounds(b, steep).top, seen.bounds.top),
+            "The faces running back do not follow the level's view");
 
     const auto back = prepareFacade(b, catalog, true);
     const auto period = catalog[size_t(Material::Wall)].sizeM.y;
@@ -180,7 +188,7 @@ void depth(const std::filesystem::path& assets) {
         for (auto i = batch.first; i < batch.first + batch.count; ++i) {
             const auto& v = back.vertices[i];
             const double x = v.x + back.origin.x, y = v.y + back.origin.y;
-            const double ceiling = x < 2 ? .2 + .2 * x : .6 - .2 * (x - 2);
+            const double ceiling = walkFrontM + (x < 2 ? .2 + .2 * x : .6 - .2 * (x - 2));
             require(y >= ceiling - 1e-4, "The raised rear wall shows above the roof");
             if (batch.material == Material::Wall) {
                 raised |= near(v.v - v.y, std::fmod(back.origin.y, period) + lift);

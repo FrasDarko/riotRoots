@@ -51,6 +51,9 @@ struct BuildOptions {
     plates::BodyPlatesTable bodyPlatesStyle = plates::BODY_PLATES; ///< Their style.
     bool groundStrip = true;                          ///< false = no ground strip (plates::ground).
     plates::GroundTable groundStyle = plates::GROUND; ///< Its style.
+    /// The oblique projection the parts are built for: the reference's fixed `PROJECTION`, here an
+    /// option so that a level can choose how steeply its world is seen (PORTING.md, section 6).
+    Projection projection = PROJECTION;
 };
 
 /// @brief Counters of what build produced (`terrain.stats` of the reference, without the timing).

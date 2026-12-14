@@ -7,7 +7,7 @@ The results are immutable and cached, so an edit regenerates only what it touche
 | Header | Gives you |
 | --- | --- |
 | `riot/level/levelDocument.hpp` | `riot::LevelDocument`: the level file (load, save, validate, allocate identifiers) |
-| `riot/level/levelTerrain.hpp` | `riot::TerrainBrief` (the authored terrain), `riot::generateTerrain` and `riot::LevelTerrain` (the rock, its collision and its ground survey), `riot::terrainControls` (the parameters an editor shows) |
+| `riot/level/levelTerrain.hpp` | `riot::TerrainBrief` (the authored terrain), `riot::generateTerrain` and `riot::LevelTerrain` (the rock, its collision and its ground survey), `riot::terrainControls` (the parameters an editor shows). The rock is built for the level's `Perspective` (`LevelDocument::perspective`, saved as `view`) |
 | `riot/level/groundSurvey.hpp` | `riot::GroundSurvey`: solid regions and walkable lines that structures avoid and stand on, from whichever generator made them |
 | `riot/level/excavation.hpp` | `riot::Excavator`: digs the rooms drawn into rock out of the ground, so they stand on the rock under their floor, and digs tunnels so that rooms in rock can be reached |
 | `riot/level/constructionIslands.hpp` | `riot::ConstructionIslands`: the cache of generated structures and rooms, updated per edit |

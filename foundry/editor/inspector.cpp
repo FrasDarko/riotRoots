@@ -18,9 +18,9 @@ constexpr const char* viewHints[] = {"Paint with the registered textures and dir
                                      "Inspect the roughness driving specular highlights.",
                                      "Inspect the exposed brass material mask.",
                                      "Inspect tonal contrast in the lit painterly image without hue."};
-constexpr const char* lightNames[] = {"Upper left", "Upper right", "Grazing left"};
+constexpr const char* lightNames[] = {"Level sun", "Upper right", "Grazing left"};
 constexpr const char* lightHints[] = {
-    "Illuminate from above left to reveal right-facing relief shadows. L cycles lights.",
+    "Light the rooms as the level's sun lights the rock (View, above). L cycles lights.",
     "Illuminate from above right to inspect the opposite faces. L cycles lights.",
     "Light relief and profile steps at a shallow angle in the Lit view. L cycles lights."};
 } // namespace
@@ -556,8 +556,9 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
         }
         bool display = ImGui::BeginTabItem("Display");
         traceItem("Display");
-        tip("Inspect the view's materials, directional light and structural guides.");
+        tip("The level's view angle and sun; inspect materials, preview lights and structural guides.");
         if (display) {
+            inspectView();
             if (!materialAvailable) {
                 ImGui::TextWrapped(
                     "Material inspection requires a supported GPU and the registered material set.");

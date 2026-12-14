@@ -1,6 +1,7 @@
 /// @file
 /// @brief Disposable metric draw data for the registered C material set. No SDL or editor dependency.
 #pragma once
+#include "riot/geometry/perspective.hpp"
 #include "riot/procgen/architecture/architecture.hpp"
 #include <array>
 #include <filesystem>
@@ -120,10 +121,14 @@ Mesh prepareMesh(const organic::Structure& world, const Catalog& catalog,
 /// the caller.
 /// @param rearEnvelope Emit the nonphysical rear plane of a space-first room. Historical envelopes use one
 /// mesh.
+/// @param view The level's perspective: how high the faces running back from the pieces rise. A room
+/// is drawn walkFrontM lower than its gameplay outline, as the rock's walkable plates are.
 /// @return Disposable, camera-independent triangles and registered material ranges.
-Mesh prepareFacade(const architecture::Building& building, const Catalog& catalog, bool rearEnvelope = false);
+Mesh prepareFacade(const architecture::Building& building, const Catalog& catalog, bool rearEnvelope = false,
+                   const Perspective& view = {});
 /// @return The building's bounds as drawn: the faces running back from its pieces rise above them.
-organic::Bounds facadeBounds(const architecture::Building& building);
-/// @brief Prepare one sliding door leaf at its closed place. Instance::offset moves it open.
+organic::Bounds facadeBounds(const architecture::Building& building, const Perspective& view = {});
+/// @brief Prepare one sliding door leaf at its closed place, drawn with its room. Instance::offset moves it
+/// open.
 Mesh prepareDoorLeaf(const architecture::SlidingDoor& door, size_t leaf, const Catalog& catalog);
 } // namespace riot::paint

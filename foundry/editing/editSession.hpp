@@ -75,8 +75,12 @@ public:
     /// @brief Add, change or remove (nullopt) the level's terrain brief as one undoable edit.
     /// @throws std::invalid_argument when the brief is invalid (see riot::TerrainBrief::validate).
     void setTerrain(std::optional<riot::TerrainBrief> brief);
+    /// @brief Change how the level is seen (view angle and sun) as one undoable edit. The terrain is built
+    /// for its view, so it is generated again unless a matching one was offered.
+    /// @throws std::invalid_argument when the view is outside its limits.
+    void setPerspective(const riot::Perspective& view);
     /// @brief Hand over a Full terrain generated on another thread, so the edit that sets its brief does
-    /// not generate it again. Ignored by edits whose brief differs.
+    /// not generate it again. Ignored by edits whose brief or view differs.
     /// @code
     ///   worker.request(brief, riot::TerrainDetail::Full, session.terrain());
     ///   // ... later, when the worker has finished:

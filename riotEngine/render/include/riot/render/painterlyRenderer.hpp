@@ -35,8 +35,11 @@ struct Appearance {
     /// the left, 0.37 towards the viewer), so rooms and rock are lit alike.
     std::array<float, 3> light{-.393f, -.842f, .37f};
     float relief = 1;
+    Perspective perspective{}; ///< The level's view: how far the faces running back from rooms rise.
     bool operator==(const Appearance&) const = default;
 };
+/// @return The direction towards a level's sun as the terrain painter lights the rock with it.
+std::array<float, 3> sunlight(const Perspective& view);
 /// @brief Last-frame CPU elapsed milliseconds. Byte counts are live allocation estimates without driver
 /// padding. Decode/upload costs from an asynchronous batch appear on its publication frame.
 struct RenderStats {

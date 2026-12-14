@@ -59,6 +59,9 @@ struct LevelDocument {
     /// A file without a terrain but with retired geological walks gets one made from those walks when
     /// it is read, so old levels keep rock where they had it.
     std::optional<TerrainBrief> terrain;
+    /// How the level is seen: the view angle and the sun of the rock and the rooms alike. Saved as
+    /// `view` when it differs from the default.
+    Perspective perspective{};
     double foundationY{}; ///< Survey datum in metres, positive Y down. Does not provide structural support.
     std::map<std::string, std::string> spatialOverrides; ///< Stable boundary key to manual spatial class.
     std::vector<FoundationBed> beds;

@@ -695,6 +695,11 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             paintedRevision.reset();
             sceneRevision = session.currentRevision();
         }
+        // Rooms follow the level's view; the first preview light is the level's sun.
+        appearance.perspective = visibleView();
+        if (lightIndex == 0) {
+            appearance.light = riot::paint::sunlight(appearance.perspective);
+        }
         const bool reuse = !doorsMoving && paintedRevision == sceneRevision &&
                            paintedAppearance == appearance && lastCamera.center == camera.center &&
                            lastCamera.zoom == camera.zoom && paintedWidth == view.pixelWidth &&

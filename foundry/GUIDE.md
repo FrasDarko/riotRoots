@@ -105,6 +105,21 @@ and records one undo step.
 Rock generation runs on a background thread, and so does painting, tile by tile. The editor never
 waits for either. Until the new tiles are painted, the previous picture stays on screen.
 
+### View
+
+The **View** section at the top of the **Display** tab sets how the whole level is seen, rock and
+rooms alike, and is saved with the level:
+
+- **Seen from above**: the view angle. Steeper shows more of every upper face: the walkable tops of
+  the rock and the floors and roofs of rooms.
+- **Sun from the vertical**: where the sunlight comes from, positive from the left.
+- **Default view** sets 21.8 degrees and a sun 25 degrees from the left.
+
+Rooms follow a slider at once; the rock is built for the new view when it is released, as one undo
+step. Characters walk the same distance behind the front of rock and of floors: both show a third
+of a metre of their upper face in front of a character's feet. The preview light **Level sun** lights
+the rooms with the level's sun.
+
 ## Keyboard
 
 | Key | Action | Key | Action |

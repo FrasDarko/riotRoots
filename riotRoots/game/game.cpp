@@ -131,7 +131,10 @@ bool Game::draw(double alpha) {
     checkSdl(SDL_RenderClear(renderer), "Clear frame");
     const riot::Camera view = camera.interpolated(alpha);
     terrainLayer.draw(view, viewport); // the rock first: structures stand in front of it
-    const auto stats = painter.draw(world.scene(), view, viewport, {});
+    riot::paint::Appearance look;
+    look.perspective = world.perspective();
+    look.light = riot::paint::sunlight(look.perspective);
+    const auto stats = painter.draw(world.scene(), view, viewport, look);
     const bool finished = !stats.pending && (!world.terrain() || terrainLayer.complete());
     const bool lastFrame = options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;
     if (lastFrame && finished && !options.capture.empty()) {

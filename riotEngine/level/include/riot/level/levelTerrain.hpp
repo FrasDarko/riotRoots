@@ -33,6 +33,7 @@
 /// machine. It keeps no state and may run on any thread; a LevelTerrain is
 /// never modified after it is returned.
 #pragma once
+#include "riot/geometry/perspective.hpp"
 #include "riot/level/groundSurvey.hpp"
 #include "riot/procgen/terrain/description.hpp"
 #include "riot/procgen/terrain/scene.hpp"
@@ -125,6 +126,7 @@ enum class TerrainDetail {
 class LevelTerrain {
 public:
     TerrainBrief brief;               ///< What it was generated from.
+    Perspective view;                 ///< The view it was built and lit for.
     TerrainDetail detail{};           ///< A Preview has an approximate collision and an empty ground.
     terrain::Description description; ///< The rock in generator units (see description.hpp).
     terrain::scene::Scene scene;      ///< Depth-sorted prisms for riot::terrainPaint.
@@ -147,7 +149,7 @@ public:
 
 private:
     friend std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief&, TerrainDetail,
-                                                               const LevelTerrain*);
+                                                               const LevelTerrain*, const Perspective&);
     terrain::Collider collider{terrain::Description{}};
 };
 
@@ -155,6 +157,8 @@ private:
 /// @param previous The terrain this one replaces, or null. Solid regions that
 /// did not change keep their shared object, so level generation reuses
 /// everything that stands on or beside them.
+/// @param view The level's perspective: the rock is built for its view angle
+/// (the depth of its walkable plates follows from it) and lit by its sun.
 /// @throws std::invalid_argument when the brief is not valid (see
 /// TerrainBrief::validate).
 /// @note Thread-safe and free of side effects. Expect tens of milliseconds for
@@ -162,5 +166,6 @@ private:
 /// from a worker thread.
 std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief,
                                                     TerrainDetail detail = TerrainDetail::Full,
-                                                    const LevelTerrain* previous = nullptr);
+                                                    const LevelTerrain* previous = nullptr,
+                                                    const Perspective& view = {});
 } // namespace riot

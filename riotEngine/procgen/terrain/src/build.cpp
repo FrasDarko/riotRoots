@@ -269,7 +269,7 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
     // ellipse). Only where the whole outline lies in the body; a funnel that does not fit is tried as a
     // blind one (at most 30 deep, then 18 deep, with wide terraces: a stepped dish), then dropped.
     // Blind ones are cut 18..42 deep, through ones go through the whole body.
-    const std::array<double, 2> sweep{-PROJECTION.px, PROJECTION.py};
+    const std::array<double, 2> sweep{-opts.projection.px, opts.projection.py};
     // STRUTS (see ribs::struts): the thick body becomes a frame of struts with large openings between
     // them; the layout's tafoni and the lattice keep `STRUT_KEEP` away from the openings
     // RIB GAPS (layout param ribGaps, default 1): ALL holes of the body and of the recess are the gaps
@@ -565,7 +565,7 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
     // (the lower beds leave the strut openings open: they reach up to the cap)
     // (the cap's front lies just in front of the body's: plates::BEDS.lip)
     plates::BuildOptions capOptions;
-    capOptions.py = PROJECTION.py;
+    capOptions.py = opts.projection.py;
     capOptions.dTop = dTop;
     capOptions.zBody = BODY.z;
     if (framed) {
@@ -583,7 +583,7 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         o.voids = holeOutlines;
         o.plates = plates;
         o.zBody = BODY.z;
-        o.py = PROJECTION.py;
+        o.py = opts.projection.py;
         o.style = opts.bodyPlatesStyle;
         std::vector<Plate> flakes = plates::body(L, o); // reads `plates`: append only afterwards
         plates.insert(plates.end(), std::make_move_iterator(flakes.begin()),
@@ -592,7 +592,7 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
     // the ground strip: paving slabs below the ground line along the whole world. Visual only
     if (opts.groundStrip) {
         plates::GroundOptions o;
-        o.py = PROJECTION.py;
+        o.py = opts.projection.py;
         o.zBody = BODY.z;
         o.style = opts.groundStyle;
         std::vector<Plate> slabs = plates::ground(L, o);
@@ -646,7 +646,7 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         stats->activeCells = static_cast<int>(std::count(F.act.begin(), F.act.end(), 1));
         stats->cells = static_cast<int>(F.act.size());
     }
-    terrain.projection = PROJECTION;
+    terrain.projection = opts.projection;
     return terrain;
 }
 } // namespace riot::terrain

@@ -673,9 +673,17 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         }
     }
     for (auto it = raw.begin(); it != raw.end(); ++it) {
-        static const std::set<std::string> interpreted{
-            "version",         "units",          "generation",  "paths",        "supportAnchors",
-            "externalModules", "foundationBeds", "environment", "nextObjectId", "terrain"};
+        static const std::set<std::string> interpreted{"version",
+                                                       "units",
+                                                       "generation",
+                                                       "paths",
+                                                       "supportAnchors",
+                                                       "externalModules",
+                                                       "foundationBeds",
+                                                       "environment",
+                                                       "nextObjectId",
+                                                       "terrain",
+                                                       "view"};
         if (!interpreted.contains(it.key()) &&
             !(doc.hasArchitecture() &&
               (it.key() == "organicFields" ||
@@ -696,6 +704,13 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                 doc.preservedFields.push_back("paths." + it.key());
             }
         }
+    }
+    if (raw.contains("view")) {
+        const auto& view = raw.at("view");
+        ensure(view.is_object(), "The view must be an object");
+        doc.perspective.rise = view.value("rise", doc.perspective.rise);
+        doc.perspective.sunDeg = view.value("sunDeg", doc.perspective.sunDeg);
+        ensure(doc.perspective.valid(), "The view's rise or sun angle is outside its range");
     }
     if (raw.contains("terrain")) {
         doc.terrain = terrainFromJson(raw.at("terrain"));
@@ -766,6 +781,11 @@ std::string LevelDocument::serialize() const {
         raw["terrain"] = terrainToJson(*terrain);
     } else {
         raw.erase("terrain");
+    }
+    if (perspective != Perspective{}) {
+        raw["view"] = {{"rise", perspective.rise}, {"sunDeg", perspective.sunDeg}};
+    } else {
+        raw.erase("view");
     }
     // A retired walk keeps its record and slot untouched while it remains listed.
     std::set<Id> retired;

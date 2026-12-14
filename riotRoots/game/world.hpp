@@ -10,7 +10,7 @@
 ///   for (const riot::Path& walk : world.ground().walks) { /* where to stand, rooms dug in */ }
 ///   for (const auto& [id, solid] : world.ground().solids) { /* solid->contains(p): collision */ }
 ///   world.advance(stepSeconds, actors);                     // every step: doors open and close
-///   painter.draw(world.scene(), camera, viewport, {});     // every frame
+///   painter.draw(world.scene(), camera, viewport, look);   // every frame, look from perspective()
 ///   riot::Bounds extent = world.bounds();                  // to frame the camera
 /// @endcode
 #pragma once
@@ -46,6 +46,10 @@ public:
     /// @return The rock as characters meet it: the terrain's ground with every room dug into it.
     const riot::GroundSurvey& ground() const {
         return islands.ground();
+    }
+    /// @return How the level is seen: the view angle and sun of the rock and the rooms.
+    const riot::Perspective& perspective() const {
+        return document.perspective;
     }
     /// @return The rectangle that encloses all authored content, in metres (+Y down).
     riot::Bounds bounds() const {

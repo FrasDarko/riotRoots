@@ -202,6 +202,16 @@ private:
     riot::TerrainBrief& draftTerrain();
     /// @return The brief the canvas shows: the draft during a gesture, otherwise the document's.
     const riot::TerrainBrief* visibleTerrain() const;
+    /// The level's view while a View slider moves; committed as one undo step when it is released.
+    std::optional<riot::Perspective> viewDraft;
+    bool pendingView{}; ///< The view is committed once its terrain has been generated on the worker.
+    /// @return The view the canvas shows: the draft while a slider moves, otherwise the document's.
+    riot::Perspective visibleView() const;
+    /// @brief Finish a view change: the terrain is generated for it on the worker first, as a terrain edit.
+    void commitView();
+    void applyView();
+    /// @brief The inspector's View section: view angle and sun of the rock and the rooms.
+    void inspectView();
     /// @return The index of activeCurve in a brief, if it is there.
     std::optional<size_t> activeIndex(const riot::TerrainBrief& brief) const;
     /// @return One-line usage of the current tool, shown under the toolbar.

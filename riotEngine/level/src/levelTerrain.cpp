@@ -188,11 +188,15 @@ bool LevelTerrain::solid(WorldPoint point) const {
 }
 
 std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief, TerrainDetail detail,
-                                                    const LevelTerrain* previous) {
+                                                    const LevelTerrain* previous, const Perspective& view) {
     brief.validate();
+    if (!view.valid()) {
+        throw std::invalid_argument("The view's rise or sun angle is outside its range");
+    }
     auto result = std::make_shared<LevelTerrain>();
     LevelTerrain& T = *result;
     T.brief = brief;
+    T.view = view;
     T.detail = detail;
 
     terrain::layout::Params params;
@@ -219,9 +223,15 @@ std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief, T
     T.layoutMs = millisecondsSince(start);
 
     start = std::chrono::steady_clock::now();
-    T.description = terrain::build(layout, detail == TerrainDetail::Preview ? terrain::previewOptions()
-                                                                            : terrain::BuildOptions{});
-    T.scene = terrain::scene::build(T.description);
+    terrain::BuildOptions options =
+        detail == TerrainDetail::Preview ? terrain::previewOptions() : terrain::BuildOptions{};
+    // The walkable plates show walkFrontM of their top face in front of the walk line.
+    static_assert(terrain::BuildOptions{}.dTop / 2 / terrainUnitsPerMetre == walkFrontM);
+    options.projection.py = view.rise;
+    T.description = terrain::build(layout, options);
+    terrain::scene::Options lighting;
+    lighting.lightAngle = view.sunDeg;
+    T.scene = terrain::scene::build(T.description, lighting);
     T.collider = terrain::Collider(T.description);
     T.buildMs = millisecondsSince(start);
 
