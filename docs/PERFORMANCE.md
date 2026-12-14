@@ -56,17 +56,27 @@ commit message of every change that is meant to affect speed.
 
 ## Current numbers
 
-Development machine: desktop GPU (Vulkan), `release` preset.
+Development machine: AMD Ryzen 7 260 (8 cores, 16 threads) with its integrated Radeon 780M,
+`release` preset, December 2026.
 
 | What | Result |
 | --- | --- |
-| `riot-roots --frames 300`, level `examples/works.json` | level ready in 3.7 ms; median 0.42 ms, p95 < 1 ms per frame |
+| `riot-roots --frames 300`, level `examples/works.json` | level ready in 3.9 ms; first frame 0.09 ms, median 0.02 ms, p95 0.10 ms, max 2.2 ms |
+| `riot-roots --frames 300`, level `examples/rock-gallery.json` (75 × 25 m of rock) | terrain 120 ms (layout 17, description 103); first frame 0.30 ms, median 0.01 ms, p95 0.01 ms, max 0.53 ms |
+| terrain generation, full detail, reference scenes (`engine.level.terrain`, `engine.terrain.pipeline`) | 80–235 ms per scene, layout included; 350 ms for the widest test world |
+| terrain generation, preview detail | 35–70 ms per scene, layout included |
+| terrain painting, one 512 × 512 px tile (`engine.terrain.paint`) | 47 ms on one thread; 9 ms per tile with 16 workers |
 
-Terrain generation and painting are measured in the next section once per reference scene.
+Frame cost does not grow with rock detail because the rock is painted once into tiles (rule 2).
+The ~120 ms of full generation stays out of Foundry's frame loop: an edit shows a flat preview
+silhouette at once and the full terrain is generated on a worker thread, then committed.
 
 ## Known costs and open items
 
 - The architecture renderer issues one render pass per casting. It is cheap for today's levels;
   batching castings that share a material is the first thing to do when levels grow.
+- Full terrain generation (~120 ms for a 75 × 25 m level) is above the 100 ms preview budget. It
+  runs off the frame loop, so it costs latency, not frames; the description stage is where the
+  time goes and the first place to look.
 - The target hardware has not been measured yet. Before tuning anything further, run the two
   commands above on the weakest machine the game should support and record the result here.

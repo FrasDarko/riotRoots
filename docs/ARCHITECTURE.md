@@ -63,12 +63,12 @@ the table below on every test run.
 | core | `core/` | identifiers, deterministic seeds, build information | — | no |
 | geometry | `geometry/` | metric points, curves, polygons, camera maths | core | no |
 | structure | `procgen/structure/` | organic load-bearing castings | core, geometry | no |
-| terrain | `procgen/terrain/` | rock terrain from walkable curves: geometry, collision, walk lines | core, geometry | no |
-| terrainPaint | `procgen/terrainPaint/` | turns a terrain into painted image tiles on the CPU | core, geometry, terrain | no |
+| terrain | `procgen/terrain/` | rock terrain from walkable curves: geometry, collision, walk lines | — (standard library only: a line-by-line port) | no |
+| terrainPaint | `procgen/terrainPaint/` | turns a terrain into painted image tiles on the CPU | terrain | no |
 | architecture | `procgen/architecture/` | buildings: rooms, walls, roofs, openings | core, geometry, structure | no |
 | level | `level/` | the level document (load, save, validate) and what is generated from it | all of the above except terrainPaint | no |
 | render | `render/` | GPU renderer: meshes, materials, terrain tiles | all `procgen` layers, geometry, core | yes |
-| runtime | `runtime/` | glue: from a generated level to a drawable scene | level, render | no |
+| runtime | `runtime/` | glue: from a generated level to a drawable scene | level, render and what they use | no |
 | platform | `platform/` | window, GPU device, asset folder (thin SDL wrappers) | core, geometry | yes |
 
 Reading the table from the top gives the build order. Three rules explain its shape:
@@ -110,19 +110,23 @@ layer goes further and reproduces the output of its JavaScript reference bit for
 ```
 foundry/
   app/        main(): command line, window, frame loop
-  editor/     the level editor: tools, inspector panels, menus, shortcuts
+  editor/     the level editor: workspace, tools (terrainTool.cpp), camera and minimap
+              (navigation.cpp), inspector panels, menus, shortcuts
   view/       drawing of level content on the canvas
   ui/         reusable widgets on top of Dear ImGui
   graphics/   Foundry's own 2D drawing helpers
+  labs/       inspection views of single generators (organic castings)
   editing/    edit session: document + undo history + commands      ← head-less, unit-tested
+              terrain line rules and the background terrain worker
   shaders/    editor-only shaders
-  tests/
+  tests/      head-less tests, and one interface test that drives the real window
 ```
 
 `editing/` is the core: it applies commands to a `LevelDocument`, keeps the undo history and asks the
 engine to regenerate. It includes neither SDL nor ImGui, which is why the editor's behaviour is
 tested without opening a window. Everything else is presentation and may be reworked freely without
-touching it.
+touching it. `editor/`, `view/`, `ui/` and `graphics/` build into the `foundry_editor` library, so the
+interface test links the same editor as the program. `foundry/README.md` walks through a frame.
 
 Dear ImGui is linked by Foundry only.
 

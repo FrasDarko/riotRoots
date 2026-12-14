@@ -88,7 +88,11 @@ Three kinds of test carry most of the weight:
   `#include` breaks the module layering; `tools/checkLinks.py` fails when a Markdown link points at
   a file that does not exist.
 
-Rendering needs a GPU and a display, so it is not part of `ctest`. Check it by running the programs:
+One test needs a display: `foundry.editor.terrain-tool` (label `gui`) opens a hidden Foundry window
+and drives the Terrain tool and the camera with synthetic mouse and keyboard events. Without a
+display it reports itself as skipped; `ctest --preset release -LE gui` leaves it out entirely.
+
+Pictures are not compared by any test. Check rendering by running the programs:
 
 ```sh
 build/release/bin/foundry --open assets/levels/examples/works.json --capture /tmp/foundry.png

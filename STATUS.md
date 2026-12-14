@@ -2,17 +2,27 @@
 
 One page: what works, what is in progress, what is missing. Update it when that changes.
 
-## In progress
-
-- Replacing the previous rock terrain with the generator ported from the `terrainGen` prototype
-  (`riotEngine/procgen/terrain`, `riotEngine/procgen/terrainPaint`).
-
 ## Works
 
 - The workspace builds as three products — Riot Engine, Foundry, Riot Roots — on Linux and
   cross-compiles for Windows x64.
 - `cmake --workflow --preset check` configures, builds and runs every test.
+- Rock terrain comes from the generator ported from the `terrainGen` prototype
+  (`riotEngine/procgen/terrain`, painted by `riotEngine/procgen/terrainPaint`). Reference tests
+  compare it with the prototype's own output; the previous rock terrain is gone.
+- Foundry edits that terrain the way the prototype does: draw a walkable line with Shift+drag,
+  drag, add and delete its points, tune seed and shape in the Terrain tab. Edits show a preview
+  at once and are generated in the background; each is one undo step.
+- Foundry's camera works like the prototype's (wheel zoom around the pointer, drag empty space to
+  pan, F to fit) and a minimap in the canvas corner shows the whole level.
+- An interface test (`foundry.editor.terrain-tool`, label `gui`) drives the real editor window with
+  synthetic input.
 
 ## Missing
 
 - Gameplay: Riot Roots opens a level and flies a camera through it; there is no player yet.
+- Nothing has been measured on the target hardware (`docs/PERFORMANCE.md`).
+- The terrain painter has visible artefacts: thin olive lines on some plate joints and a bright
+  sliver on the rim of a hole. There is no pixel-exact reference for the painter yet, only
+  structural checks, so these are not caught by a test.
+- The Windows build is compiled but has not been run on Windows.
