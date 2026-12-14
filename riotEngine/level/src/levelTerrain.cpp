@@ -1,0 +1,253 @@
+#include "riot/level/levelTerrain.hpp"
+
+#include "riot/procgen/terrain/build.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <set>
+#include <stdexcept>
+
+namespace riot {
+namespace {
+using terrain::layout::PARAM_FIELDS;
+
+/// Smallest and largest terrain an editor may ask for, metres. The upper bounds
+/// keep one generation within a second or two and the tracing grid within
+/// memory on a weak machine.
+constexpr double minimumExtentM = 5, maximumWidthM = 600, maximumHeightM = 120;
+
+const TerrainControl& control(std::string_view name) {
+    for (const TerrainControl& c : terrainControls) {
+        if (c.name == name) {
+            return c;
+        }
+    }
+    throw std::invalid_argument("unknown terrain parameter '" + std::string(name) + "'");
+}
+/// The member of the generator's parameter block behind a name.
+double terrain::layout::Params::* field(std::string_view name) {
+    for (const terrain::layout::ParamField& f : PARAM_FIELDS) {
+        if (f.name == name) {
+            return f.field;
+        }
+    }
+    throw std::invalid_argument("unknown terrain parameter '" + std::string(name) + "'");
+}
+
+double millisecondsSince(std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+/// A generator ring `[x0, y0, x1, y1, ...]` as metric vertices.
+Ring metricRing(const LevelTerrain& T, const terrain::Ring& ring) {
+    Ring points;
+    points.reserve(ring.size() / 2);
+    for (size_t i = 0; i + 1 < ring.size(); i += 2) {
+        points.push_back(T.toMetres(ring[i], ring[i + 1]));
+    }
+    return points;
+}
+
+/// The collision outlines as solid regions: every ring that encloses rock
+/// becomes an exterior, every ring that encloses air (negative area) a hole of
+/// the smallest exterior around it.
+std::vector<SolidRegion> solidRegions(const LevelTerrain& T) {
+    struct Outer {
+        double area;
+        Ring ring;
+        std::vector<Ring> holes;
+    };
+    std::vector<Outer> outers;
+    std::vector<Ring> holes;
+    for (const terrain::Ring& ring : T.description.collision.rings) {
+        if (ring.size() < 6) {
+            continue;
+        }
+        const double area = terrain::core::ringArea(ring);
+        if (area > 0) {
+            outers.push_back({area, metricRing(T, ring), {}});
+        } else if (area < 0) {
+            holes.push_back(metricRing(T, ring));
+        }
+    }
+    for (Ring& hole : holes) {
+        Outer* owner = nullptr;
+        for (Outer& outer : outers) {
+            if ((!owner || outer.area < owner->area) && insidePolygon(hole.front(), outer.ring)) {
+                owner = &outer;
+            }
+        }
+        if (owner) {
+            owner->holes.push_back(std::move(hole));
+        }
+    }
+    std::vector<SolidRegion> regions;
+    regions.reserve(outers.size());
+    for (Outer& outer : outers) {
+        regions.push_back(solidRegion(std::move(outer.ring), std::move(outer.holes)));
+    }
+    // a stable order, so a region keeps its key while its neighbours change
+    std::ranges::stable_sort(regions, [](const SolidRegion& a, const SolidRegion& b) {
+        return a.bounds.left != b.bounds.left ? a.bounds.left < b.bounds.left : a.bounds.top < b.bounds.top;
+    });
+    return regions;
+}
+
+/// A walkable line of the generator as a level path: metres, strictly
+/// increasing X. The generator bridges short risers, which may be vertical;
+/// such a step becomes a steep piece of the path.
+Ring walkPath(const LevelTerrain& T, const terrain::Polyline& line) {
+    Ring points;
+    for (size_t i = 0; i + 1 < line.size(); i += 2) {
+        const WorldPoint p = T.toMetres(line[i], line[i + 1]);
+        if (points.empty() || p.x >= points.back().x + minimumPointSpacingM) {
+            points.push_back(p);
+        } else if (points.size() > 1) {
+            points.back().y = p.y; // the top of a riser replaces its foot
+        }
+    }
+    return mergeCollinear(points);
+}
+
+Id numbered(std::u16string_view prefix, size_t number) {
+    Id id(prefix);
+    for (const char c : std::to_string(number)) {
+        id += static_cast<char16_t>(c);
+    }
+    return id;
+}
+} // namespace
+
+double TerrainBrief::parameter(std::string_view name) const {
+    const auto member = field(control(name).name);
+    const auto authored = parameters.find(std::string(name));
+    return authored != parameters.end() ? authored->second : terrain::layout::DEFAULTS.*member;
+}
+
+void TerrainBrief::setParameter(std::string_view name, double value) {
+    const auto member = field(control(name).name);
+    if (value == terrain::layout::DEFAULTS.*member) {
+        parameters.erase(std::string(name));
+    } else {
+        parameters[std::string(name)] = value;
+    }
+}
+
+void TerrainBrief::validate() const {
+    const auto fail = [](const std::string& what) { throw std::invalid_argument("terrain: " + what); };
+    const double width = area.right - area.left, height = area.bottom - area.top;
+    for (const double v : {area.left, area.right, area.top, area.bottom, groundY}) {
+        if (!isResolvableCoordinate(v)) {
+            fail("the area and the ground line must be finite coordinates");
+        }
+    }
+    if (!(width >= minimumExtentM && width <= maximumWidthM)) {
+        fail("the area must be between 5 and 600 metres wide");
+    }
+    if (!(height >= minimumExtentM && height <= maximumHeightM)) {
+        fail("the area must be between 5 and 120 metres high");
+    }
+    if (!(groundY > area.top && groundY <= area.bottom)) {
+        fail("the ground line must lie inside the area");
+    }
+    std::set<Id> ids;
+    for (const Path& curve : curves) {
+        const std::string name = idText(curve.id);
+        if (curve.id.empty() || !ids.insert(curve.id).second) {
+            fail("every curve needs an identifier of its own ('" + name + "')");
+        }
+        if (curve.points.size() < 2) {
+            fail("curve '" + name + "' needs at least two points");
+        }
+        for (size_t i = 0; i < curve.points.size(); i++) {
+            const WorldPoint p = curve.points[i];
+            if (!isResolvableCoordinate(p.x) || !isResolvableCoordinate(p.y)) {
+                fail("curve '" + name + "' has a point that is not a finite coordinate");
+            }
+            if (i > 0 && !(p.x >= curve.points[i - 1].x + minimumPointSpacingM)) {
+                fail("the points of curve '" + name + "' must run from left to right");
+            }
+        }
+    }
+    for (const auto& [name, value] : parameters) {
+        const TerrainControl& c = control(name);
+        if (!(value >= c.minimum && value <= c.maximum)) {
+            fail("parameter '" + name + "' is outside its range");
+        }
+    }
+}
+
+bool LevelTerrain::solid(WorldPoint point) const {
+    const Bounds& a = brief.area;
+    if (!(point.x >= a.left && point.x <= a.right && point.y >= a.top && point.y <= a.bottom)) {
+        return false;
+    }
+    const terrain::Point p = toUnits(point);
+    return collider.solid(p.x, p.y);
+}
+
+std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief, TerrainDetail detail,
+                                                    const LevelTerrain* previous) {
+    brief.validate();
+    auto result = std::make_shared<LevelTerrain>();
+    LevelTerrain& T = *result;
+    T.brief = brief;
+    T.detail = detail;
+
+    terrain::layout::Params params;
+    for (const auto& [name, value] : brief.parameters) {
+        params.*field(name) = value;
+    }
+    params.seed = brief.seed;
+    params.width = (brief.area.right - brief.area.left) * terrainUnitsPerMetre;
+    params.height = (brief.area.bottom - brief.area.top) * terrainUnitsPerMetre;
+    params.ground = (brief.groundY - brief.area.top) * terrainUnitsPerMetre;
+    std::vector<terrain::layout::Curve> curves;
+    curves.reserve(brief.curves.size());
+    for (const Path& path : brief.curves) {
+        terrain::layout::Curve curve;
+        curve.reserve(path.points.size());
+        for (const WorldPoint p : path.points) {
+            curve.push_back(T.toUnits(p));
+        }
+        curves.push_back(std::move(curve));
+    }
+
+    auto start = std::chrono::steady_clock::now();
+    const terrain::layout::Layout layout = terrain::layout::generate(curves, params);
+    T.layoutMs = millisecondsSince(start);
+
+    start = std::chrono::steady_clock::now();
+    T.description = terrain::build(layout, detail == TerrainDetail::Preview ? terrain::previewOptions()
+                                                                            : terrain::BuildOptions{});
+    T.scene = terrain::scene::build(T.description);
+    T.collider = terrain::Collider(T.description);
+    T.buildMs = millisecondsSince(start);
+
+    if (detail == TerrainDetail::Full) {
+        start = std::chrono::steady_clock::now();
+        size_t number = 0;
+        for (SolidRegion& region : solidRegions(T)) {
+            const Id key = numbered(u"terrain-", ++number);
+            std::shared_ptr<const SolidRegion> shared;
+            if (previous) {
+                const auto old = previous->ground.solids.find(key);
+                if (old != previous->ground.solids.end() && *old->second == region) {
+                    shared = old->second;
+                }
+            }
+            T.ground.solids[key] = shared ? shared : std::make_shared<const SolidRegion>(std::move(region));
+        }
+        number = 0;
+        for (const terrain::Polyline& line : T.description.walkable.lines) {
+            Ring points = walkPath(T, line);
+            if (points.size() >= 2) {
+                T.ground.walks.push_back({numbered(u"terrain-walk-", ++number), std::move(points)});
+            }
+        }
+        T.surveyMs = millisecondsSince(start);
+    }
+    return result;
+}
+} // namespace riot

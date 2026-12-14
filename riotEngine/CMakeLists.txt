@@ -14,8 +14,8 @@
 #     terrain        procedural rock terrain (port of terrainGen)   -> (nothing)
 #     terrainPaint   paints terrain scenes into pictures on the CPU -> terrain
 #     architecture   procedural rooms and buildings                 -> structure
-#     level          level document, generation cache, survey       -> architecture
-#     render         paint meshes and the SDL GPU renderer          -> architecture
+#     level          level document, terrain, generation cache      -> architecture, terrain
+#     render         paint meshes, terrain tiles, SDL GPU renderer  -> architecture, terrainPaint
 #     runtime        level -> render scene assembly                 -> level, render
 #     platform       window, GPU device and frame loop (SDL)        -> geometry
 cmake_minimum_required(VERSION 3.25)

@@ -24,12 +24,14 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "core": set(),
     "geometry": {"core"},
     "procgen/structure": {"core", "geometry"},
-    "procgen/terrain": {"core", "geometry"},
-    "procgen/terrainPaint": {"core", "geometry", "procgen/terrain"},
+    "procgen/terrain": set(),                     # standard library only: a faithful port
+    "procgen/terrainPaint": {"procgen/terrain"},
     "procgen/architecture": {"core", "geometry", "procgen/structure"},
-    "level": {"core", "geometry", "procgen/structure", "procgen/architecture"},
-    "render": {"core", "geometry", "procgen/structure", "procgen/architecture"},
-    "runtime": {"core", "geometry", "procgen/structure", "procgen/architecture", "level", "render"},
+    "level": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/architecture"},
+    "render": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/terrainPaint",
+               "procgen/architecture"},
+    "runtime": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/terrainPaint",
+                "procgen/architecture", "level", "render"},
     "platform": {"core", "geometry"},
 }
 
