@@ -63,6 +63,12 @@ struct Entrance {
     Ring upperLap, lowerLap; ///< Optional measured overlap with the receiving landing.
     bool operator==(const Entrance&) const = default;
 };
+/// @brief Ground dug out for one room (riot/level/excavation.hpp).
+struct Cavity {
+    Bounds box{};  ///< The box removed from the ground: the interior with its walls, roof and floor slab.
+    bool buried{}; ///< Rock stood behind the middle of the room: it looks into rock, so no rear window.
+    bool operator==(const Cavity&) const = default;
+};
 /// @brief A supported building with a physical room envelope or an immutable historical rear roof frame.
 struct Building {
     Id id, owner;
@@ -82,6 +88,7 @@ struct Building {
     std::vector<RoomPiece> shell{};            ///< Orthographic envelope pieces, ordered from rear to front.
     std::vector<RoomOpening> openings{};
     std::map<std::string, Ring> profiles{}; ///< Continuous editable boundaries before sharing or cutting.
+    std::optional<Cavity> excavation{};     ///< The ground dug out for this room, if any.
 };
 /// @brief Effective room after fitting and inheritance. A contained deck supplies occupancy, not a floor.
 struct Space {
@@ -125,6 +132,9 @@ struct Site {
     std::vector<organic::Reservation> protectedSpace{}; ///< Gameplay-plane clearance constraints.
     std::map<Id, Bounds> footings{};          ///< Surveyed physical beds, with their measured depth.
     std::vector<organic::Path> groundWalks{}; ///< Walkable top of solid ground that can replace a slab.
+    /// Rooms dug into the ground (riot/level/excavation.hpp). The ground above already has their boxes
+    /// cut out. Such a room stands on the rock under its floor slab.
+    std::map<Id, Cavity> excavations{};
     bool operator==(const Site&) const = default;
 };
 /// @brief Exclusive stage times in milliseconds, using a technical monotonic clock.

@@ -47,7 +47,8 @@ void backWall(Room& r) {
     const auto& edit = choice(*r.mark, "rear");
     const bool airy = r.mark->openness == "open" || r.mark->openness == "covered" ||
                       r.mark->purpose == "hall" || r.mark->purpose == "passage";
-    const bool automatic = edit.opening == "auto" && r.mark->purpose != "storage";
+    const bool automatic = edit.opening == "auto" && r.mark->purpose != "storage" &&
+                           !(r.building.excavation && r.building.excavation->buried);
     if (!automatic && edit.opening != "glazed" && edit.opening != "open-window") {
         return;
     }

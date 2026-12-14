@@ -1,5 +1,5 @@
 /// @file
-/// @brief Solid ground as neutral generation input: a hand-built GroundSurvey refuses, carries and
+/// @brief Solid ground as neutral generation input: a hand-built GroundSurvey carries, digs in and
 /// invalidates rooms and decks without any terrain generator.
 #include "riot/level/constructionIslands.hpp"
 #include "riot/level/spatialSurvey.hpp"
@@ -77,10 +77,61 @@ void rooms() {
     stats = islands.update(standing);
     require(!built(islands) && stats.changedSites.size() == 1, "Removed ground left a carried room");
 
-    // A room drawn into the solid is refused and explains why.
-    islands.update(roomAt(1, 6), ground);
-    require(!built(islands) && decided(islands, "room-rock-conflict"),
-            "A room overlapping solid ground was accepted");
+    // A room standing on the ground is not dug in: the bank keeps its identity and its walk.
+    islands.update(standing, ground);
+    require(islands.ground().solids.at(u"bank") == ground.solids.at(u"bank") &&
+                islands.ground().walks == ground.walks && !decided(islands, "room-excavation"),
+            "A room standing on the ground was dug in");
+    require(std::ranges::any_of(islands.architectureSites().begin()->second.plan->buildings.front().shell,
+                                [](const auto& piece) {
+                                    return piece.role == architecture::RoomRole::Back && !piece.holes.empty();
+                                }),
+            "A hall standing in the open lost its rear window");
+
+    // A room drawn into the solid is dug in: the bank loses the room's box, walls and floor slab
+    // included, and the rock under the slab carries the room.
+    auto remote = ground;
+    remote.solids[u"remote"] =
+        std::make_shared<const SolidRegion>(solidRegion({{20, 3}, {30, 3}, {30, 9}, {20, 9}}));
+    const auto sunk = roomAt(1, 6);
+    islands.update(sunk, remote);
+    require(built(islands) && decided(islands, "room-excavation") && !decided(islands, "room-rock-conflict"),
+            "A room drawn into solid ground was not dug in");
+    const auto& dug = islands.ground();
+    const auto& bank = *dug.solids.at(u"bank");
+    require(!bank.contains({0, 4}) && !bank.contains({0, 6.1}) && !bank.contains({-4.3, 5}) &&
+                bank.contains({0, 6.5}) && bank.contains({-5, 5}),
+            "The cut does not match the room with its walls and floor slab");
+    require(dug.solids.at(u"remote") == remote.solids.at(u"remote"), "Digging replaced an untouched solid");
+    require(dug.walks.size() == 2 && dug.walks[0].points.back().x < -4.4 &&
+                dug.walks[1].points.front().x > 4.4,
+            "The walk line was not cut at the sides of the room");
+    const auto& site = islands.architectureSites().begin()->second;
+    const auto& roots = site.plan->buildings.front().roots;
+    require(roots.size() >= 2 && std::ranges::all_of(roots,
+                                                     [](const auto& root) {
+                                                         return root.id == u"bank" &&
+                                                                std::abs(root.position.y - 6.272) < .01;
+                                                     }),
+            "The dug room does not stand on the rock under its floor slab");
+
+    // The same room on the same ground reuses the cut and the site.
+    const auto cutBank = dug.solids.at(u"bank");
+    stats = islands.update(sunk, remote);
+    require(stats.changedSites.empty() && islands.ground().solids.at(u"bank") == cutBank,
+            "Unchanged rooms dug the ground again");
+
+    // A room entirely inside the rock leaves a cavity and is still carried by its floor.
+    islands.update(roomAt(4, 8), ground);
+    require(built(islands) && decided(islands, "room-excavation") &&
+                islands.ground().solids.at(u"bank")->holes.size() == 1,
+            "A buried room did not leave a cavity in the rock");
+    const auto& shell = islands.architectureSites().begin()->second.plan->buildings.front().shell;
+    require(std::ranges::all_of(shell,
+                                [](const auto& piece) {
+                                    return piece.role != architecture::RoomRole::Back || piece.holes.empty();
+                                }),
+            "A room buried in rock opened a rear window into it");
 }
 void decks() {
     const auto ground = bank();

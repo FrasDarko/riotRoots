@@ -227,7 +227,10 @@ struct FacadePaint {
                 auto& v = mesh.vertices[i];
                 v.capShift = float((v.x + mesh.origin.x - extent.left) / (extent.right - extent.left));
                 v.capBlend = -3.f - float((v.y + mesh.origin.y - extent.top) / (extent.bottom - extent.top));
-                v.weight = float(std::clamp(.98 - .031 * building.wallDepth, .66, .93));
+                // A free-standing rear sheet lets a little of the scene behind it through. A room dug
+                // into the ground has rock behind it, which must not show.
+                v.weight =
+                    building.excavation ? 1.f : float(std::clamp(.98 - .031 * building.wallDepth, .66, .93));
             }
         } else {
             for (const auto& quad : plates) {

@@ -198,6 +198,9 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
         if (!r.roofOwner.empty()) {
             record(plan, r, "room-roof-reuse", r.roofOwner);
         }
+        if (r.building.excavation) {
+            record(plan, r, "room-excavation");
+        }
         // Show the actual bed directly beneath a seated building. Clip at its surveyed ends and
         // neighboring rooms. The receiver provides the collision and does not acquire a second body.
         const auto bounds = r.mark->bounds;

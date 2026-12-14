@@ -7,10 +7,8 @@
 ///
 /// @code
 ///   riotRoots::World world(assets / "levels/examples/rock-gallery.json");
-///   if (world.terrain()) {
-///       bool blocked = world.terrain()->solid({12, 15});   // collision, metres
-///       for (const riot::Path& walk : world.terrain()->ground.walks) { /* where to stand */ }
-///   }
+///   for (const riot::Path& walk : world.ground().walks) { /* where to stand, rooms dug in */ }
+///   for (const auto& [id, solid] : world.ground().solids) { /* solid->contains(p): collision */ }
 ///   painter.draw(world.scene(), camera, viewport, {});     // every frame
 ///   riot::Bounds extent = world.bounds();                  // to frame the camera
 /// @endcode
@@ -33,9 +31,14 @@ public:
     const std::vector<riot::paint::Instance>& scene() const {
         return instances;
     }
-    /// @return The generated terrain of the level, or null when it has none.
+    /// @return The generated terrain of the level, or null when it has none. Draw it; for collision
+    /// use ground(), which has the rooms dug in.
     const std::shared_ptr<const riot::LevelTerrain>& terrain() const {
         return generatedTerrain;
+    }
+    /// @return The rock as characters meet it: the terrain's ground with every room dug into it.
+    const riot::GroundSurvey& ground() const {
+        return islands.ground();
     }
     /// @return The rectangle that encloses all authored content, in metres (+Y down).
     riot::Bounds bounds() const {

@@ -1,4 +1,6 @@
 #include "riot/core/localSeed.hpp"
+#include "riot/geometry/polygonChecks.hpp"
+#include "riot/procgen/architecture/roomBoundary.hpp"
 #include "roomPlanning.hpp"
 #include <algorithm>
 #include <cmath>
@@ -41,6 +43,9 @@ Room prepare(const Region& region, const Site& site) {
     b.owner = region.id;
     b.id = compositeId({u"envelope", region.id});
     b.bounds = region.bounds;
+    if (const auto dug = site.excavations.find(region.id); dug != site.excavations.end()) {
+        b.excavation = dug->second;
+    }
     b.wallDepth = std::clamp(
         .23 * (region.bounds.right - region.bounds.left) + (region.purpose == "hall" ? 1. : 0.), 1.2, 5.);
     for (const std::string side : {"floor", "roof", "left", "right"}) {
@@ -253,6 +258,36 @@ void findBearings(Room& r, const Site& site, const std::vector<Room>& rooms) {
         // supply footing contacts, preventing a room from being supported by its own cantilever.
         if (!route.carriedByWall) {
             seat(route.path.id, route.path.points);
+        }
+    }
+    if (r.building.excavation) {
+        // A room dug into the ground stands on the rock left under its floor slab. Every run of
+        // rock within reach of the slab's underside is a bed, seated at both of its ends.
+        constexpr double reachM = .35, stepM = .25;
+        const double slab = roomThickness(choice(*r.mark, "floor").thicknessM,
+                                          floor.back().x - floor.front().x, false, false);
+        const int samples = std::max(1, int(std::ceil((floor.back().x - floor.front().x) / stepM)));
+        for (const auto& [id, solid] : site.ground) {
+            std::optional<WorldPoint> first, last;
+            auto close = [&] {
+                if (first && last->x - first->x >= .12) {
+                    contact(id, *first);
+                    contact(id, *last);
+                }
+                first.reset();
+            };
+            for (int i = 0; i <= samples; ++i) {
+                const double x = std::lerp(floor.front().x + .03, floor.back().x - .03, double(i) / samples);
+                const double underside = *sampleSurface(floor, x) + slab;
+                const auto rock = geometry::groundBelow(*solid, x, underside - .01);
+                if (rock && *rock <= underside + reachM) {
+                    first = first.value_or(WorldPoint{x, *rock});
+                    last = WorldPoint{x, *rock};
+                } else {
+                    close();
+                }
+            }
+            close();
         }
     }
     for (const auto& m : site.mounts) {

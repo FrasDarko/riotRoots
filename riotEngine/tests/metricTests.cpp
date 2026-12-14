@@ -1,6 +1,7 @@
 #include "riot/core/localSeed.hpp"
 #include "riot/geometry/camera.hpp"
 #include "riot/geometry/polygonChecks.hpp"
+#include "riot/geometry/solidCuts.hpp"
 #include "riot/geometry/worldScale.hpp"
 
 #include <cmath>
@@ -139,13 +140,64 @@ void groundBelowCases() {
     const auto slope = riot::solidRegion({{0, 0}, {10, 5}, {10, 9}, {0, 9}});
     optionalNear(groundBelow(slope, 4, -2), 2., "an inclined top");
 }
+double solidArea(const riot::SolidRegion& region) {
+    auto ring = [](const riot::Ring& points) {
+        double sum = 0.;
+        auto a = points.back();
+        for (auto b : points) {
+            sum += a.x * b.y - b.x * a.y;
+            a = b;
+        }
+        return std::abs(sum) * .5;
+    };
+    double total = ring(region.exterior);
+    for (const auto& hole : region.holes) {
+        total -= ring(hole);
+    }
+    return total;
+}
+// Cutting a room-sized box out of a solid: a notch, a cavity, a split, a cover and a merged hole.
+void cutCases() {
+    using namespace riot::geometry;
+    const auto bank = riot::solidRegion({{-10, 3}, {10, 3}, {10, 9}, {-10, 9}});
+    require(!overlaps(bank, {-2, 2, 0, 3}), "a box resting on the top does not overlap");
+    require(!overlaps(bank, {12, 14, 0, 5}), "a box beside the solid does not overlap");
+    require(overlaps(bank, {-2, 2, 0, 5}), "a box sunk into the top overlaps");
+    require(overlaps(bank, {-2, 2, 4, 5}), "a box inside overlaps");
+
+    const auto notch = cutBox(bank, {-2, 2, 0, 5});
+    require(notch && notch->size() == 1 && notch->front().holes.empty(), "a notch keeps one region");
+    near(solidArea(notch->front()), 120. - 8., "notch area");
+    require(!notch->front().contains({0, 4}) && notch->front().contains({0, 6}) &&
+                notch->front().contains({3, 4}),
+            "the notch is open and the rock beside and below it stays");
+
+    const auto cavity = cutBox(bank, {-2, 2, 4, 6});
+    require(cavity && cavity->size() == 1 && cavity->front().holes.size() == 1, "a cavity becomes a hole");
+    near(solidArea(cavity->front()), 120. - 8., "cavity area");
+
+    const auto split = cutBox(bank, {-2, 2, 0, 12});
+    require(split && split->size() == 2, "a cut through the whole bank splits it");
+    near(solidArea(split->at(0)) + solidArea(split->at(1)), 120. - 24., "split area");
+
+    const auto covered = cutBox(bank, {-20, 20, -5, 20});
+    require(covered && covered->empty(), "a box over the whole solid removes it");
+
+    // An arch hole reaching into the box opens into the cut: no hole remains.
+    const auto arch =
+        riot::solidRegion({{-10, 3}, {10, 3}, {10, 9}, {-10, 9}}, {{{1, 5}, {4, 5}, {4, 7}, {1, 7}}});
+    const auto opened = cutBox(arch, {-2, 2, 4, 6});
+    require(opened && opened->size() == 1 && opened->front().holes.size() == 1, "the cut joins the arch");
+    near(solidArea(opened->front()), 120. - 6. - 8. + 1., "joined cavity area");
+}
 } // namespace
 int main() {
     try {
         referenceFixture::run();
         cameraCases();
         groundBelowCases();
-        std::puts("Metric reference, camera and ground probe checks passed.");
+        cutCases();
+        std::puts("Metric reference, camera, ground probe and cut checks passed.");
         return 0;
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Metric test failed: %s\n", error.what());

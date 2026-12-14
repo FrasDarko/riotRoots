@@ -19,8 +19,9 @@ build/release/bin/foundry --open assets/levels/examples/rock-gallery.json
    painted rock appears when you release.
 4. In the inspector's **Terrain** tab, move the sliders: number of arches, hole density, cap thickness
    and so on. **New seed** rolls a different rock for the same lines.
-5. Add structures with **Surface** (decks), **Mount** (bearings) and **Region** (rooms). They stand on
-   the rock and keep out of it.
+5. Add structures with **Surface** (decks), **Mount** (bearings) and **Region** (rooms). Decks stand on
+   the rock below them by themselves; a **Mount** is only needed where you want a column of your
+   own. A room drawn into the rock is dug into it and stands on the rock under its floor.
 6. Press **Ctrl+S** to save. On the first save Foundry asks for a path.
 
 ## The screen
@@ -63,7 +64,7 @@ canvas. Foundry stops you there, so the level is never lost.
 | Surface | P | drag once for a straight deck, or click its vertices one by one. **Enter** finishes, **Esc** cancels. |
 | Mount | A | click below a deck to place a bearing that can carry it |
 | Reserve | R | drag a rectangle that construction must keep free |
-| Region | B | drag a rectangle to create a room. Its purpose and the choice between a room envelope and framed infill are on the toolbar. |
+| Region | B | drag a rectangle to create a room. Its purpose and the choice between a room envelope and framed infill are on the toolbar. A room that reaches into rock is dug in. |
 
 ### Terrain
 

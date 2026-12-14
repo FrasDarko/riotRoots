@@ -329,7 +329,8 @@ void populate(Building& building, const Volume& volume, const std::vector<Room>&
 const char* explanation(std::string_view reason) {
     static constexpr std::pair<std::string_view, const char*> explanations[] = {
         {"room-rear-clearance", "A protected rear volume keeps the optical wall clear."},
-        {"room-rock-conflict", "The room overlaps solid ground. Place its floor on the walkable top."},
+        {"room-rock-conflict", "The room overlaps solid ground that could not be dug out."},
+        {"room-excavation", "The room is dug into the ground. The rock under its floor carries it."},
         {"room-plane", "A physical room requires the gameplay plane. Adjust rear optical depth separately."},
         {"room-existing-enclosure", "A built historical enclosure owns the same gameplay space. Move this "
                                     "room or place the historical region on a rear layer."},

@@ -462,7 +462,8 @@ std::optional<Bounds> regionClearance(const architecture::Region& space) {
 // depth planes because a window can look into another built room. Selection and camera never enter a key.
 auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIslands::Assembly>& structures,
                    const std::map<Id, architecture::Assembly>& previous, architecture::Timings& timings,
-                   const GroundSurvey& ground, bool independent = false) {
+                   const GroundSurvey& ground, const std::map<Id, architecture::Cavity>& dug,
+                   bool independent = false) {
     std::map<Id, architecture::Assembly> result;
     if (!doc.hasArchitecture() || doc.regions.empty()) {
         return result;
@@ -582,6 +583,11 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
             for (const auto& [id, solid] : ground.solids) {
                 if (solid->bounds.right >= left && solid->bounds.left <= right) {
                     site.ground.emplace(id, solid);
+                }
+            }
+            for (const auto& region : site.regions) {
+                if (const auto cut = dug.find(region.id); cut != dug.end()) {
+                    site.excavations.insert(*cut);
                 }
             }
             for (const auto& walk : ground.walks) {
@@ -738,8 +744,11 @@ std::vector<Mount> groundSeats(const LevelDocument& doc, const GroundSurvey& gro
     return result;
 }
 } // namespace
-UpdateStats ConstructionIslands::update(const LevelDocument& authored, const GroundSurvey& ground) {
+UpdateStats ConstructionIslands::update(const LevelDocument& authored, const GroundSurvey& source) {
     authored.validate();
+    // Rooms drawn into the ground are dug in first: everything below sees the dug ground.
+    const Excavation& dug = excavator.dig(authored, source);
+    const GroundSurvey& ground = dug.ground;
     // Seats on solid ground act as confirmed mounts for this update only. They never enter the
     // authored document.
     std::optional<LevelDocument> seated;
@@ -758,7 +767,7 @@ UpdateStats ConstructionIslands::update(const LevelDocument& authored, const Gro
     decltype(bearingSites) surveyed;
     if (!groups.empty() &&
         std::ranges::any_of(document.regions, [](const auto& r) { return r.envelope.has_value(); })) {
-        surveyed = organizeSites(document, {}, bearingSites, surveyTimes, ground, true);
+        surveyed = organizeSites(document, {}, bearingSites, surveyTimes, ground, dug.cuts, true);
     }
     for (auto& group : groups) {
         auto entry = dependencies(document, group, mounts);
@@ -814,7 +823,7 @@ UpdateStats ConstructionIslands::update(const LevelDocument& authored, const Gro
         next.emplace(id, std::move(entry));
     }
     stats.dependencyMs = milliseconds(start) - stats.generationMs;
-    auto nextSites = organizeSites(document, next, sites, stats.architecture, ground);
+    auto nextSites = organizeSites(document, next, sites, stats.architecture, ground, dug.cuts);
     // A route can become a reused floor or change a cut. Recheck committed sockets on the
     // final envelope and withdraw lost contacts before publication. Each retry removes a candidate.
     auto wallIdentity = [](const auto& plans, const Id& owner) -> const int* {
@@ -864,7 +873,7 @@ UpdateStats ConstructionIslands::update(const LevelDocument& authored, const Gro
         if (!retry) {
             break;
         }
-        nextSites = organizeSites(document, next, nextSites, stats.architecture, ground);
+        nextSites = organizeSites(document, next, nextSites, stats.architecture, ground, dug.cuts);
     }
     // Compare actual output identities after dependency evaluation, including vanished components.
     for (const auto& [key, entry] : next) {

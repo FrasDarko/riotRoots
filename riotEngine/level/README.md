@@ -9,6 +9,7 @@ The results are immutable and cached, so an edit regenerates only what it touche
 | `riot/level/levelDocument.hpp` | `riot::LevelDocument`: the level file (load, save, validate, allocate identifiers) |
 | `riot/level/levelTerrain.hpp` | `riot::TerrainBrief` (the authored terrain), `riot::generateTerrain` and `riot::LevelTerrain` (the rock, its collision and its ground survey), `riot::terrainControls` (the parameters an editor shows) |
 | `riot/level/groundSurvey.hpp` | `riot::GroundSurvey`: solid regions and walkable lines that structures avoid and stand on, from whichever generator made them |
+| `riot/level/excavation.hpp` | `riot::Excavator`: digs the rooms drawn into rock out of the ground, so they stand on the rock under their floor |
 | `riot/level/constructionIslands.hpp` | `riot::ConstructionIslands`: the cache of generated structures and rooms, updated per edit |
 | `riot/level/spatialSurvey.hpp` | `riot::SpatialSurvey`: the measured free space, openings and attachment faces of a generated level |
 
@@ -35,8 +36,8 @@ if (document.terrain) {
 riot::ConstructionIslands islands;
 islands.update(document, rock ? rock->ground : riot::GroundSurvey{});
 
-for (const riot::Path& walk : rock->ground.walks) { /* walkable rock tops */ }
-bool blocked = rock->solid({30, 18}); // exact collision test
+for (const riot::Path& walk : islands.ground().walks) { /* walkable rock tops, rooms dug in */ }
+bool blocked = rock->solid({30, 18}); // exact test against the rock as generated (rooms not dug in)
 ```
 
 To change the level, edit the document and call `update` again. Only the islands whose inputs

@@ -1,6 +1,7 @@
 /// @file
 /// @brief Reusable dependency tracking for independently generated organic assemblies.
 #pragma once
+#include "riot/level/excavation.hpp"
 #include "riot/level/groundSurvey.hpp"
 #include "riot/level/levelDocument.hpp"
 
@@ -47,11 +48,13 @@ public:
     };
     /// @brief Derive connected components and regenerate exactly those with changed dependencies.
     /// @param document Valid metric v3 authored data, borrowed for this call.
-    /// @param ground Solid ground and its walkable tops, borrowed for this call. It takes part in every
-    /// dependency signature: a changed solid or walk regenerates the structures and sites it reaches.
+    /// @param ground Solid ground and its walkable tops, borrowed for this call. Rooms drawn into it are
+    /// dug in first (riot/level/excavation.hpp). It takes part in every dependency signature: a changed
+    /// solid or walk regenerates the structures and sites it reaches.
     /// @return Counts and exclusive timings. A failed update leaves the previous cache intact.
     UpdateStats update(const LevelDocument& document, const GroundSurvey& ground = {});
-    /// @return The ground of the latest successful update, in the same snapshot as the assemblies.
+    /// @return The ground of the latest successful update with its rooms dug in, in the same snapshot
+    /// as the assemblies. Use it for collision.
     const GroundSurvey& ground() const {
         return surveyedGround;
     }
@@ -70,6 +73,7 @@ public:
     }
 
 private:
+    Excavator excavator;
     GroundSurvey surveyedGround;
     std::vector<architecture::Decision> open;
     std::map<organic::Id, architecture::Assembly> sites;

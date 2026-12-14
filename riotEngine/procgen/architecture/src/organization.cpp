@@ -815,7 +815,9 @@ Assembly organize(Site site, const Assembly* previous, Timings& times) {
                 return old && std::ranges::equal(b.shell | plane, old->shell | plane);
             };
             b.meshIdentity = unchanged(true) ? old->meshIdentity : std::make_shared<const int>(0);
-            b.rearIdentity = unchanged(false) && b.wallDepth == old->wallDepth
+            // The rear sheet of a dug room is opaque, so digging in or out redraws it.
+            b.rearIdentity = unchanged(false) && b.wallDepth == old->wallDepth &&
+                                     b.excavation.has_value() == old->excavation.has_value()
                                  ? old->rearIdentity
                                  : std::make_shared<const int>(0);
             continue;

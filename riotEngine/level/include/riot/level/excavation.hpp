@@ -1,0 +1,55 @@
+/// @file
+/// @brief Rooms dug into the ground: the ground of a level with its rooms cut out of it.
+/// @details A room drawn into rock does not have to be placed on the surface. Every physical room
+/// (a region with a room envelope on the gameplay plane) whose interior reaches into a solid is dug
+/// in: its installation box, the interior plus its walls, roof and floor slab, is removed from every
+/// solid it overlaps. Walk lines through the box end at its sides. The room builds its own floor slab
+/// in the cut, and the rock left under the slab carries it (architecture: "room-excavation").
+/// A room that only stands on the ground or touches it with a wall is not dug in.
+///
+/// ConstructionIslands digs before it generates anything, so rooms, decks and columns all see the dug
+/// ground, and islands.ground() publishes it (use it for collision). The terrain itself, and its
+/// painting, are not changed: the room is drawn over the cut.
+///
+/// @code
+///   riot::Excavator excavator;
+///   const riot::Excavation& dug = excavator.dig(document, terrain->ground);
+///   for (const auto& [room, cavity] : dug.cuts) { /* cavity.box was removed for this room */ }
+///   islands.update(document, terrain->ground);   // does the same internally
+/// @endcode
+#pragma once
+#include "riot/level/groundSurvey.hpp"
+#include "riot/level/levelDocument.hpp"
+#include <map>
+#include <optional>
+
+namespace riot {
+/// @brief The box a room needs in the ground: its interior plus its walls, roof and floor slab.
+/// @return Nothing for regions that are not physical rooms on the gameplay plane.
+std::optional<Bounds> installationBox(const architecture::Region& region);
+
+/// @brief The ground after digging in the rooms of one document.
+struct Excavation {
+    GroundSurvey ground;                     ///< Solids without the rooms' boxes, walk lines outside them.
+    std::map<Id, architecture::Cavity> cuts; ///< Every room that was dug in, with what it removed.
+    bool operator==(const Excavation&) const = default;
+};
+
+/// @brief Digs rooms into ground and remembers its results, so that a solid no room touches, or one
+/// cut by the same boxes as last time, keeps its identity (and the structures on it are reused).
+class Excavator {
+public:
+    /// @return The dug ground, valid until the next call. Pure apart from the reuse of identical
+    /// results: the same document and ground always give equal output.
+    const Excavation& dig(const LevelDocument& document, const GroundSurvey& ground);
+
+private:
+    struct Cut {
+        std::shared_ptr<const SolidRegion> source;
+        std::vector<Bounds> boxes;
+        std::vector<std::pair<Id, std::shared_ptr<const SolidRegion>>> pieces;
+    };
+    std::map<Id, Cut> previous;
+    Excavation latest;
+};
+} // namespace riot
