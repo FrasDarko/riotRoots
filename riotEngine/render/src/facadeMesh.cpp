@@ -205,6 +205,11 @@ struct FacadePaint {
         if (!piece.properties.visible) {
             return;
         }
+        if (piece.boundary.ends_with("-door-head") || piece.boundary.ends_with("-door-sill") ||
+            piece.boundary.ends_with("-door-leaf")) {
+            door(piece);
+            return;
+        }
         std::vector<const Ring*> rings{&piece.outline};
         for (const auto& hole : piece.holes) {
             rings.push_back(&hole);
@@ -402,6 +407,40 @@ struct FacadePaint {
             deckLand(Material::Reveal, a, b, .060, arc, .64);
             arc += std::hypot(b.x - a.x, b.y - a.y);
         }
+    }
+    // Door fittings (roomBoundaries.cpp): a riveted steel head and threshold across the wall's
+    // section, and a framed steel leaf standing open, with its hinges and a brass pull.
+    void door(const architecture::RoomPiece& piece) {
+        const auto box = contourBounds(std::span(&piece.outline, 1));
+        if (!piece.boundary.ends_with("-door-leaf")) {
+            role = SkinRole::Trim;
+            polygon(Material::Steel, piece.outline, 0);
+            const double y = (box.top + box.bottom) * .5;
+            polygon(Material::Brass, rectangle(box.left, box.right, y - .012, y + .012), 0);
+            if (piece.boundary.ends_with("-door-head")) {
+                for (const double x : {box.left + .08, box.right - .08}) {
+                    fitting(Material::Rivet, {x, y}, .07, .07);
+                }
+            }
+            return;
+        }
+        role = SkinRole::Frame;
+        polygon(Material::Steel, piece.outline, 0);
+        // Two recessed panels between a frame and a middle rail.
+        const double rail = .07, middle = (box.top + box.bottom) * .5;
+        for (const auto& [top, bottom] : {std::pair{box.top + rail, middle - rail * .5},
+                                          std::pair{middle + rail * .5, box.bottom - rail}}) {
+            polygon(Material::Reveal, rectangle(box.left + rail, box.right - rail, top, bottom), 0);
+        }
+        const bool hingeLeft = piece.boundary.starts_with("left");
+        const double hinge = hingeLeft ? box.left : box.right, free = hingeLeft ? box.right : box.left;
+        role = SkinRole::Detail;
+        for (const double y : {box.top + .22, box.bottom - .22}) {
+            fitting(Material::Rivet, {hinge + (hingeLeft ? .035 : -.035), y}, .07, .14);
+        }
+        role = SkinRole::Trim;
+        const double pull = hingeLeft ? free - .13 : free + .09;
+        polygon(Material::Brass, rectangle(pull, pull + .04, middle - .13, middle + .13), 0);
     }
     void field(const architecture::Panel& p) {
         const auto depth = p.depth;

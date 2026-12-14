@@ -251,6 +251,16 @@ void entrances() {
     islands.update(roomAt(-3, 3), bank());
     require(doors(islands) == std::vector<std::string>{"left", "right"},
             "A room on level ground did not open on both sides");
+    // Each door is fitted: a head and a threshold across the wall, and a leaf that is only seen.
+    for (const std::string side : {"left", "right"}) {
+        for (const auto* part : {"-door-head", "-door-sill", "-door-leaf"}) {
+            require(std::ranges::count_if(roomBuilding(islands).shell,
+                                          [&](const auto& piece) {
+                                              return piece.boundary == side + part && !piece.properties.physical;
+                                          }) == 1,
+                    "A door is missing its head, threshold or leaf");
+        }
+    }
 
     // A pillar just wider than the room, rising three metres above the surrounding ground.
     GroundSurvey pillar;

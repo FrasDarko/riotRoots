@@ -245,6 +245,45 @@ const Room* sideNeighbour(const Room& r, const std::string& side, const std::vec
     }
     return nullptr;
 }
+
+Ring rectangle(double a, double b, double top, double bottom) {
+    return {{std::min(a, b), top}, {std::max(a, b), top}, {std::max(a, b), bottom}, {std::min(a, b), bottom}};
+}
+// A doorway at floor level gets its fittings: a steel head and a threshold across the wall's
+// section, and a leaf standing open against the inner face of the wall. They are seen, never met.
+void doorFittings(Room& r, const std::string& side, const std::vector<Room>& rooms) {
+    const auto& line = r.building.profiles.at(side);
+    const double lo = line.front().y, hi = line.back().y;
+    const double inward = side == "left" ? 1. : -1.;
+    const auto bounds = r.mark->bounds;
+    std::vector<RoomOpening> doors;
+    for (const auto& opening : r.building.openings) {
+        if (opening.boundary == side && !opening.window && !opening.glazed && opening.b.y >= hi - .40 &&
+            opening.b.y - opening.a.y >= personM) {
+            doors.push_back(opening);
+        }
+    }
+    for (const auto& door : doors) {
+        const double head = door.a.y, sill = door.b.y;
+        const bool partition =
+            std::ranges::any_of(rooms, [&](const auto& peer) { return peer.mark->id == door.peer; });
+        const double thickness = roomThickness(choice(*r.mark, side).thicknessM, hi - lo, true, partition);
+        const double face = crossCoordinate(line, true, sill).value_or(door.b.x);
+        // The section is 32 % deeper at the sill (plateOutline); the fittings lap the wall slightly.
+        const double outer = face - inward * (thickness * 1.32 + .03), inner = face + inward * .03;
+        const RoomProperties seen{false, false, false, false, true};
+        addPiece(r, side + "-door-head", RoomRole::Lining, seen, rectangle(outer, inner, head - .16, head),
+                 {}, door.peer);
+        addPiece(r, side + "-door-sill", RoomRole::Lining, seen,
+                 rectangle(outer, inner, sill - .035, sill + .02), {}, door.peer);
+        const double width = std::min(.92, .44 * (sill - head));
+        if (bounds.right - bounds.left >= 2. * width + 1.) {
+            addPiece(r, side + "-door-leaf", RoomRole::Lining, seen,
+                     rectangle(face + inward * .06, face + inward * (.06 + width), head + .04, sill - .03),
+                     {}, door.peer);
+        }
+    }
+}
 } // namespace
 
 void chooseEntrances(std::vector<Room>& rooms, const Site& site) {
@@ -717,6 +756,9 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
     }
     if (hi > cursor + 1e-7) {
         solid(hi, {});
+    }
+    if (vertical) {
+        doorFittings(r, side, rooms);
     }
 }
 } // namespace riot::architecture::enclosure
