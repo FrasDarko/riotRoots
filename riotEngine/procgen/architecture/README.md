@@ -76,11 +76,15 @@ interior moves, and a haunch or a foot gives way to anything it would run into.
 A room stands on what lies at its floor: ground, a bed, a route, rock left under a dug room, a
 mount or another room's roof. A bed under the room is drawn as its `footing`, its free ends rounded.
 A side that nothing carries at floor level gets a prop (`<side>-bearing`, `src/roomProps.cpp`) down
-to the nearest receiver below: a column cast in the sections of the columns under a deck
-(`riot/procgen/structure/sections.hpp`), standing inside the corner, with an arm in under the floor
-and an arm out to the wall's face, fused into one casting. It tries a place nearer the corner, and
-drops an arm, before it gives up; nothing it casts may enter another room, a protected volume, the
-ground or a runner's headroom over a route. A receiver less than 1.1 m under the slab gets a
+to the nearest receiver below. Its trunk is a deck column's (`riot/procgen/structure/sections.hpp`),
+standing inside the corner with a flared foot, and forks a little above its middle into limbs: one
+out to the wall's face, a long one in under the floor, a short one between them, and a twig that
+springs from the long limb further in. Each limb leaves the fork leaning towards its tip and
+arrives upright under the slab, its head flaring into it like a capital; trunk, limbs and the sill
+under the wall are fused into one casting, so the forks are filleted. Where, how high and how far
+each limb leans varies from prop to prop. It drops a limb that does not fit, and tries a place
+nearer the corner, before it gives up; nothing it casts may enter another room, a protected volume,
+the ground or a runner's headroom over a route. A receiver less than 1.1 m under the slab gets a
 pedestal under the wall instead, its foot flaring both ways. A prop is 0.9 m deep and shows no tops.
 
 ## Depth

@@ -7,8 +7,11 @@
 #include "riot/procgen/structure/sections.hpp"
 #include "roomPlanning.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
+#include <optional>
+#include <string>
 
 namespace riot::architecture::enclosure {
 namespace {
@@ -38,6 +41,50 @@ organic::Part plinth(const Room& room, const std::string& side, const Ring& bed,
     }
     return {room.mark->id, "plinth", std::move(outline), {}, {}, {}};
 }
+// One limb of a prop: a branch tapering from `from` to the slab's underside at `to`. It leaves at a
+// lean towards its tip and arrives upright, its head flaring into the slab as a capital does.
+struct Limb {
+    WorldPoint from, to;
+    double base, tip; ///< Half widths at the root and under the capital.
+    double lean;      ///< How far towards its tip the limb leaves its root, 0 = straight up.
+    WorldPoint control(int k) const {
+        const double rise = from.y - to.y;
+        return k == 0   ? from
+               : k == 1 ? WorldPoint{from.x + (to.x - from.x) * lean, from.y - rise * .32}
+               : k == 2 ? WorldPoint{to.x, to.y + rise * .36}
+                        : to;
+    }
+    WorldPoint at(double t) const {
+        const double s = 1 - t, w[] = {s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t};
+        WorldPoint p{};
+        for (int k = 0; k < 4; ++k) {
+            p.x += w[k] * control(k).x;
+            p.y += w[k] * control(k).y;
+        }
+        return p;
+    }
+    double halfAt(double t) const {
+        const double capital = std::pow(std::max(0., (t - .74) / .26), 2.);
+        return base + (tip - base) * std::pow(t, .75) + .17 * capital;
+    }
+    organic::Part part(const Id& id, std::string kind) const {
+        constexpr int steps = 36;
+        Ring left, right, spine;
+        for (int i = 0; i <= steps; ++i) {
+            const double t = double(i) / steps, e = 1e-3;
+            const auto p = at(t), a = at(std::max(0., t - e)), b = at(std::min(1., t + e));
+            const double length = std::max(1e-9, std::hypot(b.x - a.x, b.y - a.y));
+            const WorldPoint normal{(a.y - b.y) / length, (b.x - a.x) / length};
+            const double h = halfAt(t);
+            left.push_back({p.x + normal.x * h, p.y + normal.y * h});
+            right.push_back({p.x - normal.x * h, p.y - normal.y * h});
+            spine.push_back(p);
+        }
+        Ring outline = std::move(left);
+        outline.insert(outline.end(), right.rbegin(), right.rend());
+        return {id, std::move(kind), std::move(outline), {}, {}, {}};
+    }
+};
 } // namespace
 
 std::vector<PropLayout> propLayouts(const Room& room) {
@@ -59,59 +106,71 @@ std::vector<organic::Part> propParts(const Room& room, const std::string& side, 
     const auto& floor = room.building.profiles.at("floor");
     const double inward = side == "left" ? 1. : -1.;
     const auto corner = side == "left" ? floor.front() : floor.back();
-    // The arms meet the slab's underside where a deck's arms meet its girder, a little inside it so
-    // that the fused casting leaves no gap under the slab.
+    const double slab = slabDepth(room, "floor");
+    // The underside of the floor slab, and the datum a deck's arms would hang from.
     organic::Path datum{room.mark->id, floor};
     for (auto& p : datum.points) {
-        p.y += slabDepth(room, "floor") - girderM - .05;
+        p.y += slab - girderM - .05;
     }
+    auto under = [&](double x) { return organic::profile(datum, x) + girderM + .05; };
 
-    // The outer arm carries the whole wall, out to its face at the sill.
+    // The outer limb carries the whole wall, out to its face at the sill.
     const auto& wall = room.building.profiles.at(side);
     const double face = corner.x - inward *
                                        roomThickness(choice(*room.mark, side).thicknessM,
                                                      wall.back().y - wall.front().y, true, false) *
                                        1.32;
-    const double slab = slabDepth(room, "floor");
-    if (foot.position.y - organic::profile(datum, foot.position.x) - girderM - .05 < columnM) {
+    const double x = foot.position.x, height = foot.position.y - under(x);
+    if (height - girderM - .05 < columnM) {
         return {plinth(room, side, bed, face, slab)};
     }
-    struct Arm {
-        double tip, drop, entropy;
+    // The trunk forks a little above its middle; how far, how the limbs lean and where the twig
+    // springs vary from prop to prop.
+    auto entropy = [&](std::int64_t key) {
+        return localSeed(seed, {room.mark->id, Id(side.begin(), side.end()), key}) / 4294967296.;
     };
-    std::vector<Arm> arms;
-    const double x = foot.position.x;
-    for (const double tip : {x + inward * cast.reach, cast.outer ? face : x}) {
-        const double h =
-            foot.position.y - std::max(organic::profile(datum, tip), organic::profile(datum, x)) - .43;
-        if (std::abs(tip - x) < .6 || h < .55) {
+    const double fork = foot.position.y - std::max(.5, height * (.42 + .16 * entropy(0)));
+    const double half = std::clamp(.36 + .017 * (foot.position.y - fork), .38, .70);
+    std::vector<organic::Part> parts{organic::column(foot, fork - .12)};
+    // The limbs, by their place in `cast.dropped`: out to the wall, the long inner one, a short inner
+    // one, and a twig springing from the long one further in.
+    const double inner = cast.reach, span = std::abs(floor.back().x - floor.front().x);
+    const std::array<double, 4> tips{
+        face + inward * .22, x + inward * inner, x + inward * inner * .45,
+        x + inward * std::min(inner + .75 + .4 * entropy(3), .5 * span - std::abs(x - corner.x))};
+    const std::array<bool, 4> wanted{cast.outer && std::abs(tips[0] - x) >= .3, inner >= .6, inner >= 1.5,
+                                     inner >= 1.2 && std::abs(tips[3] - x) > inner + .5};
+    std::array<std::optional<Limb>, 4> limbs;
+    for (size_t k = 0; k < tips.size(); ++k) {
+        if (!wanted[k] || (cast.dropped & (1u << k)) || (k == 3 && !limbs[1])) {
             continue;
         }
-        const double entropy =
-            localSeed(seed, {room.mark->id, Id(side.begin(), side.end()), std::int64_t(tip > x)}) /
-            4294967296.;
-        arms.push_back(
-            {tip, std::min({h * .81, 6., .55 + std::abs(tip - x) * (.50 + .33 * entropy)}), entropy});
-    }
-    std::vector<organic::Part> parts(1);
-    double top = organic::profile(datum, x) + .24;
-    for (const auto& arm : arms) {
-        // Unlike a deck column's, the arms have no neck: they run into the slab right up to the column.
-        parts.push_back(organic::shoulder(datum, foot, arm.tip, arm.drop, false, arm.entropy, 0.));
-        if (parts.back().neckY) {
-            top = std::min(top, *parts.back().neckY + .07);
+        const double lean = .32 + .28 * entropy(std::int64_t(k) + 10);
+        if (k == 3) {
+            // The twig leaves the long limb halfway up, as thick as the limb is there.
+            const auto& from = *limbs[1];
+            const double t = .42 + .16 * entropy(13);
+            limbs[k] = Limb{from.at(t), {tips[k], under(tips[k]) - .06}, from.halfAt(t) * .78, .07, lean};
+        } else {
+            const double side_ = tips[k] > x ? 1. : -1.;
+            limbs[k] = Limb{{x + side_ * half * .25, fork},
+                            {tips[k], under(tips[k]) - .06},
+                            half * (k == 0   ? .62
+                                    : k == 1 ? .58
+                                             : .46),
+                            k == 0 ? .1 : .08,
+                            lean};
         }
+        parts.push_back(limbs[k]->part(room.mark->id, "limb" + std::to_string(k)));
     }
-    parts.front() = organic::column(foot, top);
     // A prop under the wall carries its foot: the casting rises to the wall's sill out to its face,
     // behind the slab's end.
-    if (cast.sill &&
-        (x == corner.x || std::ranges::any_of(arms, [&](const auto& arm) { return arm.tip == face; }))) {
+    if (cast.sill && (x == corner.x || limbs[0])) {
         const double left = std::min(face, corner.x), right = std::max(face, corner.x);
-        const double under = organic::profile(datum, corner.x) + girderM;
+        const double low = organic::profile(datum, corner.x) + girderM;
         parts.push_back({room.mark->id,
                          "sill",
-                         {{left, corner.y - .03}, {right, corner.y - .03}, {right, under}, {left, under}},
+                         {{left, corner.y - .03}, {right, corner.y - .03}, {right, low}, {left, low}},
                          {},
                          {},
                          {}});

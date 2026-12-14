@@ -79,17 +79,19 @@ void exposeTops(std::vector<Room>& rooms, const Site& site);
 /// @return Where a prop may stand under the room, best first: a column well inside the corner whose
 /// arms spread both ways, then one nearer the corner, then one on the corner with an inner arm only.
 std::vector<PropLayout> propLayouts(const Room& room);
-/// @brief What a prop casts besides its column: the reach of its inner arm along the floor (none
-/// under .6 m), its outer arm out to the wall's face, and the sill that carries the wall's foot.
+/// @brief What a prop casts besides its trunk: how far its long inner limb reaches along the floor
+/// (none under .6 m), the limbs left out, and the sill that carries the wall's foot.
 struct PropCast {
     double reach;
+    unsigned dropped = 0; ///< Bit k leaves out the part named `limb<k>` (a twig goes with its limb 1).
     bool outer = true, sill = true;
     bool operator==(const PropCast&) const = default;
 };
-/// @brief Cast a prop under one side of the room: a deck column rising from `foot` to the slab with
-/// what `cast` asks for. A receiver less than columnM under the slab gets a pedestal under the wall
-/// instead, its foot following `bed`.
-/// @return The column, then its arms and sill; or the pedestal.
+/// @brief Cast a prop under one side of the room: a trunk rising from `foot` that forks into limbs
+/// (out to the wall's face, along the floor inwards, a twig from the long one), each arriving upright
+/// under the slab with a flaring head, as a deck column's arms spread under its deck. A receiver
+/// less than columnM under the slab gets a pedestal under the wall instead, its foot following `bed`.
+/// @return The trunk, then its limbs `limb0` to `limb3` and its sill; or the pedestal.
 std::vector<organic::Part> propParts(const Room& room, const std::string& side, const Mount& foot,
                                      const Ring& bed, PropCast cast, std::uint32_t seed);
 /// @brief Fuse a prop's column and arms into one casting, as a deck's are fused.

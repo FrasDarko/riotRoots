@@ -524,6 +524,22 @@ void props() {
             } else {
                 require((outer - corner) * inward < -.3 && (inner - corner) * inward > 2.,
                         "A prop does not branch in under the floor and out under the wall");
+                // Its trunk forks into limbs: a little under the slab they are separate branches.
+                std::vector<double> crossings;
+                auto cross = [&](const Ring& ring) {
+                    for (size_t i = 0; i < ring.size(); ++i) {
+                        const auto a = ring[i], b = ring[(i + 1) % ring.size()];
+                        const double y = high.y + .55;
+                        if ((a.y < y) != (b.y < y)) {
+                            crossings.push_back(a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y));
+                        }
+                    }
+                };
+                cross(piece.outline);
+                for (const auto& hole : piece.holes) {
+                    cross(hole);
+                }
+                require(crossings.size() >= 6, "A prop's trunk does not fork into at least three limbs");
             }
         }
         require(count == 2, "A raised room does not stand on a prop at each side");

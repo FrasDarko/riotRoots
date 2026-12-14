@@ -316,9 +316,9 @@ void findBearings(Room& r, const Site& site, const std::vector<Room>& rooms) {
         east |= m.position.x >= mid + .025;
     }
     // Carry a side that nothing holds at floor level down to a receiver below it, on a prop: a
-    // column inside the corner whose arms spread under the floor and the wall (roomProps.cpp). The
+    // trunk inside the corner whose limbs branch under the floor and the wall (roomProps.cpp). The
     // receiver must lie below the floor within a modest fraction of the room span. A crossing route,
-    // another room, a protected volume or the ground takes priority over an arm, and over the column,
+    // another room, a protected volume or the ground takes priority over a limb, and over the trunk,
     // which then tries a place nearer the corner.
     for (bool left : {true, false}) {
         if (left ? west : east) {
@@ -342,7 +342,7 @@ void findBearings(Room& r, const Site& site, const std::vector<Room>& rooms) {
                 }
                 const Mount foot{receiver.id, {axis, *y}};
                 PropCast cast{layout.reach};
-                // Leave out what does not fit and cast the rest again: the arms share the column.
+                // Leave out what does not fit and cast the rest again: the limbs share the trunk.
                 for (;;) {
                     auto parts = propParts(r, side, foot, receiver.points, cast, site.seed);
                     if (!propFits(r, parts.front(), receiver.id, *y, rooms, site)) {
@@ -353,13 +353,10 @@ void findBearings(Room& r, const Site& site, const std::vector<Room>& rooms) {
                         if (propFits(r, parts[i], receiver.id, *y, rooms, site)) {
                             continue;
                         }
-                        // An arm's outline begins behind its root, on the side it does not reach to.
                         if (parts[i].kind == "sill") {
                             cast.sill = false;
-                        } else if ((parts[i].outline.front().x < axis) == left) {
-                            cast.reach = 0.;
                         } else {
-                            cast.outer = false;
+                            cast.dropped |= 1u << unsigned(parts[i].kind.back() - '0');
                         }
                     }
                     if (cast == before) {
