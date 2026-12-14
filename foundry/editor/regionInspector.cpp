@@ -268,6 +268,7 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
               "Retain a foreground mark and report its unsupported enclosure."}});
     }
     if (next.envelope) {
+        inspectShape(next);
         section("ROOM BOUNDARIES");
         auto& design = *next.envelope;
         ImGui::Checkbox("Organic contours", &design.organicContours);

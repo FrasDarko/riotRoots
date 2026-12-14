@@ -1,7 +1,8 @@
 # Foundry tests.
 #
 # Headless (run by ctest): editing sessions, undo history, room placement, terrain editing, save and
-# reload. Interface (run by ctest, skipped without a desktop): the Terrain tool and the camera.
+# reload. Interface (run by ctest, skipped without a desktop): the Terrain tool and the camera, and a
+# room's shape.
 # Probes (built, run by hand): open a real window and measure or capture the GPU renderer.
 set(assets "${RIOT_ASSETS_SOURCE}")
 set(level_fixtures "${RIOT_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
@@ -43,6 +44,17 @@ add_test(NAME foundry.editor.terrain-tool COMMAND terrain_tool_tests
 # allocations until exit, so the sanitizer preset checks this test for memory errors but not for
 # leaks. The head-less tests above still check Foundry's own code for leaks.
 set_tests_properties(foundry.editor.terrain-tool PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
+# A room's shape: the ROOM GEOMETRY sliders and the control points on the canvas, the same way.
+add_executable(room_shape_tool_tests roomShapeToolTests.cpp)
+target_link_libraries(room_shape_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
+add_dependencies(room_shape_tool_tests foundry_assets)
+riot_warnings(room_shape_tool_tests)
+riot_windows_runtime(room_shape_tool_tests)
+add_test(NAME foundry.editor.room-shape COMMAND room_shape_tool_tests
+    "${assets}/levels/examples/n622-asymmetric.json" "${CMAKE_CURRENT_BINARY_DIR}/room-shape-tool")
+set_tests_properties(foundry.editor.room-shape PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
 add_executable(history_probe EXCLUDE_FROM_ALL historyProbe.cpp)

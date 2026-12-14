@@ -6,6 +6,7 @@
 #include "editing/terrainPreview.hpp"
 #include "riot/level/earthworks.hpp"
 #include "riot/level/spatialSurvey.hpp"
+#include "riot/procgen/architecture/roomShape.hpp"
 #include "riot/render/terrainLayer.hpp"
 #include "riot/runtime/doorMotion.hpp"
 #include "ui/editorUi.hpp"
@@ -65,6 +66,22 @@ private:
     void previewRoom(riot::organic::Bounds bounds);
     void choosePurpose(std::string& purpose, bool envelope = true);
     void inspectRegion(const riot::architecture::Region& region);
+    /// @brief The ROOM GEOMETRY section: edits the shape of `next`. A slider previews its outline on
+    /// the canvas and changes the room when released, as one undo step.
+    void inspectShape(riot::architecture::Region& next);
+    /// @brief The selected room's shape as the canvas shows it: its outline (following a preview) and
+    /// the control points a designer can drag.
+    struct ShapeOverlay {
+        riot::architecture::ShellOutline outline;
+        std::vector<riot::WorldPoint> handles;
+        std::vector<bool> smooth;
+    };
+    std::optional<ShapeOverlay> shapeOverlay() const;
+    /// @brief Start dragging the control point under `point` of the selected room, if there is one.
+    bool grabShapeHandle(riot::WorldPoint point, double reach);
+    std::optional<riot::architecture::RoomShape> shapePreview; ///< Transient shape until released.
+    riot::organic::Id shapeOwner;                              ///< The room `shapePreview` belongs to.
+    std::optional<size_t> shapeHandle;                         ///< The control point being dragged.
     riot::organic::Ring draft;
     riot::WorldPoint origin{}, pointer{};
     std::optional<size_t> vertex;

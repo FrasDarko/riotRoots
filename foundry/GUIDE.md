@@ -106,6 +106,27 @@ and records one undo step.
 Rock generation runs on a background thread, and so does painting, tile by tile. The editor never
 waits for either. Until the new tiles are painted, the previous picture stays on screen.
 
+### Room shape
+
+A room's rectangle is the space kept clear for movement; its walls, roof and floor stand around it
+and never enter it. Select a room to shape it in the **ROOM GEOMETRY** section of the inspector and
+with the points on the canvas.
+
+- **Preset** starts from a shape: Automatic (chosen by the room's purpose and varied by the level
+  seed), Rectangular, Trapezoid, Asymmetric, Curved roof, Slanted walls, Irregular polygon, Mixed or
+  Custom.
+- The sliders set the wall lean and bow, the roof's height, curvature and asymmetry, the corner
+  radius, and a walking line for the floor (flat at zero). While a slider moves, the canvas shows
+  the new outline in light blue; releasing it rebuilds the room as one undo step. Moving a slider of
+  an automatic room makes the shape the room's own.
+- The **control points** on the canvas are the same shape: squares turn a corner, diamonds curve
+  the outline. Drag one to reshape the room; it rebuilds when you let go. Once a point has moved,
+  the points replace the wall and roof sliders; **Use values instead** goes back to them.
+- **Restore automatic shape** hands the shape back to the room's purpose.
+
+Rooms beside, above or on a deck, and the rock over a room dug into it, limit how far a shape
+reaches: a shared wall stays upright, and a room under thin rock is dug for less of its shape.
+
 ### View
 
 The **View** section at the top of the **Display** tab sets how the whole level is seen, rock and

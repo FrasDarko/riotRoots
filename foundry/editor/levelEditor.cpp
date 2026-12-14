@@ -47,6 +47,8 @@ void LevelEditor::cancelGesture() {
     }
     firstStroke = false;
     roundingPreview.reset();
+    shapePreview.reset();
+    shapeHandle.reset();
     vertex.reset();
     dragging = false;
 }
@@ -864,7 +866,8 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     if (overlays) {
         for (const auto& r : doc.regions) {
             const bool current = selected == r.id || group.contains(r.id);
-            auto b = current && dragging && tool == Tool::Select ? regionPreview(r.bounds) : r.bounds;
+            auto b = current && dragging && !shapeHandle && tool == Tool::Select ? regionPreview(r.bounds)
+                                                                                 : r.bounds;
             color(renderer, current ? SDL_Color{255, 213, 128, 255} : SDL_Color{108, 173, 189, 255});
             rect({b.left, b.top}, {b.right, b.bottom});
             if (current) {
@@ -972,6 +975,30 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             const auto evidence = inspectBoundary(doc, islands, *room, roomBoundary, false);
             for (const auto& opening : evidence.openings) {
                 highlightOpening(opening);
+            }
+        }
+    }
+    // The selected room's control points, and its outline while a slider or a point moves.
+    if (const auto overlay = shapeOverlay()) {
+        const double r = 4 * scale / camera.pixelsPerMeter(view);
+        if (shapePreview) {
+            color(renderer, {120, 226, 255, 255});
+            pathLine(overlay->outline.left);
+            pathLine(overlay->outline.roof);
+            pathLine(overlay->outline.right);
+        }
+        for (size_t i = 0; i < overlay->handles.size(); ++i) {
+            const auto p = overlay->handles[i];
+            color(renderer, shapeHandle == i     ? SDL_Color{255, 255, 255, 255}
+                            : overlay->smooth[i] ? SDL_Color{120, 226, 255, 255}
+                                                 : SDL_Color{255, 160, 90, 255});
+            if (overlay->smooth[i]) {
+                line({p.x - r, p.y}, {p.x, p.y - r});
+                line({p.x, p.y - r}, {p.x + r, p.y});
+                line({p.x + r, p.y}, {p.x, p.y + r});
+                line({p.x, p.y + r}, {p.x - r, p.y});
+            } else {
+                rect({p.x - r, p.y - r}, {p.x + r, p.y + r});
             }
         }
     }

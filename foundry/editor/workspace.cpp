@@ -101,14 +101,14 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
         return;
     }
     // Pick against the visible geometry. Snap only placement and displacement after the hit.
-    const bool roomGesture = (tool == Tool::Region && drawRoomEnvelope) ||
-                             (tool == Tool::Select && dragging && kind == Kind::Region && group.size() <= 1 &&
-                              std::ranges::any_of(session.document().regions, [&](const auto& r) {
-                                  return r.id == selected && r.envelope;
-                              }));
+    const bool roomGesture =
+        (tool == Tool::Region && drawRoomEnvelope) ||
+        (tool == Tool::Select && dragging && !shapeHandle && kind == Kind::Region && group.size() <= 1 &&
+         std::ranges::any_of(session.document().regions,
+                             [&](const auto& r) { return r.id == selected && r.envelope; }));
     if (roomGesture) {
         adjustRoomPointer(point, std::min(.75, 12 * scale / camera.pixelsPerMeter(canvasView)), io.KeyAlt);
-    } else if (snapGrid && (tool != Tool::Select || dragging)) {
+    } else if (snapGrid && (tool != Tool::Select || dragging) && !shapeHandle) {
         constexpr double stepM = .25;
         const auto base = tool == Tool::Select ? origin : riot::WorldPoint{};
         point = {base.x + stepM * std::round((point.x - base.x) / stepM),
@@ -119,6 +119,20 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
     }
     if (hovered || dragging) {
         pointer = point;
+        if (shapeHandle && dragging && shapePreview) {
+            // The point follows the pointer, relative to the space; the feet stay on the floor.
+            const auto room =
+                std::ranges::find(session.document().regions, shapeOwner, &riot::architecture::Region::id);
+            auto& points = shapePreview->points;
+            if (room != session.document().regions.end() && *shapeHandle < points.size()) {
+                const auto b = room->bounds;
+                auto& moved = points[*shapeHandle];
+                moved.u = std::clamp((point.x - b.left) / (b.right - b.left), -4., 4.);
+                const bool foot = *shapeHandle == 0 || *shapeHandle + 1 == points.size();
+                moved.v = foot ? 1. : std::clamp((point.y - b.top) / (b.bottom - b.top), -4., 1.);
+                dirtyCanvas = true;
+            }
+        }
         if (roomGesture && dragging &&
             (tool != Tool::Select || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 1.f))) {
             if (tool == Tool::Region) {
@@ -152,6 +166,10 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
         }
         switch (tool) {
         case Tool::Select:
+            if (!io.KeyCtrl && !io.KeyShift && !io.KeyAlt &&
+                grabShapeHandle(point, 7 * scale / camera.pixelsPerMeter(canvasView))) {
+                break;
+            }
             cancelGesture();
             {
                 const auto previous = fieldSelection.empty() ? selected : riot::organic::Id{};
@@ -244,7 +262,19 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
         dirtyCanvas = true;
         if (hovered) {
             editStart = SDL_GetTicksNS();
-            if (tool == Tool::Select && std::hypot(pointer.x - origin.x, pointer.y - origin.y) > 1e-8) {
+            if (shapeHandle && shapePreview) {
+                auto room = std::ranges::find(session.document().regions, shapeOwner,
+                                              &riot::architecture::Region::id);
+                if (room != session.document().regions.end() && room->envelope->shape != *shapePreview &&
+                    std::hypot(pointer.x - origin.x, pointer.y - origin.y) > 1e-8) {
+                    auto region = *room;
+                    region.envelope->shape = *shapePreview;
+                    session.updateRegion(std::move(region));
+                    editName = "room-shape";
+                    message = "Room shape updated.";
+                }
+            } else if (tool == Tool::Select &&
+                       std::hypot(pointer.x - origin.x, pointer.y - origin.y) > 1e-8) {
                 if (group.size() > 1) {
                     session.translateMany(group, {pointer.x - origin.x, pointer.y - origin.y});
                 } else if (kind == Kind::Surface) {

@@ -69,6 +69,7 @@ struct ShapeLimits {
 /// and the roof from the left head to the right one. The roof line is the top of its slab.
 struct ShellOutline {
     organic::Ring left, roof, right;
+    double roofSlabM{}; ///< The depth of roof slab the outline keeps clear over the space.
 };
 /// @return The outline of the shape around the functional space `space`, kept out of it and within
 /// `limits`. The feet stand on the space's floor line; the roof line stands `roofSlabM` (the slab

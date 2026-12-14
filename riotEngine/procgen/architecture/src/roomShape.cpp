@@ -440,6 +440,7 @@ ShellOutline shapeOutline(const RoomShape& shape, Bounds space, const ShapeLimit
     outline.left.assign(west.rbegin(), west.rend());
     outline.roof = std::move(roof);
     outline.right.assign(east.rbegin(), east.rend());
+    outline.roofSlabM = slab;
     return outline;
 }
 
