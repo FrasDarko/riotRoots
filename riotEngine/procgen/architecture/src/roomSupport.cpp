@@ -4,6 +4,7 @@
 #include "roomPlanning.hpp"
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 namespace riot::architecture::enclosure {
 const BoundaryEdit& choice(const Region& r, const std::string& side) {
@@ -38,9 +39,10 @@ bool matches(const Ring& source, const Ring& intended) {
 }
 namespace {
 // What stands around a room and limits how far its shape may depart from its rectangle: a room or a
-// passage sharing a side keeps that side plain, a storey on the roof or a walk along it keeps the
-// roof flat, and nothing grows more than half way towards a neighbour or into a walk's headroom.
-ShapeLimits shapeLimits(const Region& region, const Site& site) {
+// passage sharing a side keeps that side plain where they share it, a storey on the roof or a walk
+// along it keeps the roof flat, and nothing grows more than half way towards a neighbour or into a
+// walk's headroom. A room in `unbuilt` stands nowhere and limits nothing.
+ShapeLimits shapeLimits(const Region& region, const Site& site, const std::set<Id>& unbuilt) {
     ShapeLimits limits;
     const auto b = region.bounds;
     // Half the gap to a neighbour is the most either may grow towards it. One beside the room limits
@@ -60,8 +62,11 @@ ShapeLimits shapeLimits(const Region& region, const Site& site) {
             (q.left >= b.right - jointM ? limits.rightM : limits.leftM) =
                 std::min(q.left >= b.right - jointM ? limits.rightM : limits.leftM, sideways);
         };
-        if (level && dx > 0.) {
-            side();
+        if (level) {
+            // Beside the room: a gap limits the wall, a shared side is plain where it is shared.
+            if (dx > jointM) {
+                side();
+            }
         } else if (across) {
             limits.upM = std::min(limits.upM, upwards);
         } else if (dx < 1.5 && dy < 6.) {
@@ -71,7 +76,8 @@ ShapeLimits shapeLimits(const Region& region, const Site& site) {
     };
     for (const auto& other : site.regions) {
         if (other.id == region.id || !other.envelope || other.reservationOnly ||
-            other.purpose == "exterior" || !(other.layer.empty() || other.layer == "gameplay")) {
+            other.purpose == "exterior" || !(other.layer.empty() || other.layer == "gameplay") ||
+            unbuilt.contains(other.id)) {
             continue;
         }
         const auto q = other.bounds;
@@ -93,8 +99,21 @@ ShapeLimits shapeLimits(const Region& region, const Site& site) {
             limits.roof &= q.top - b.top > jointM;
             continue;
         }
-        limits.left &= !(std::abs(q.right - b.left) < jointM && level);
-        limits.right &= !(std::abs(q.left - b.right) < jointM && level);
+        // A neighbour sharing a side keeps it plain. One whose roof stands well below this room's
+        // keeps the wall upright only beside it: above its roof (and the slab over it) the wall eases
+        // into its own shape.
+        for (const auto& [touching, free, from] :
+             {std::tuple{std::abs(q.right - b.left) < jointM, &limits.left, &limits.leftFromY},
+              std::tuple{std::abs(q.left - b.right) < jointM, &limits.right, &limits.rightFromY}}) {
+            if (!touching || !level) {
+                continue;
+            }
+            if (q.top - b.top > lowNeighbourM && q.bottom >= b.bottom - jointM) {
+                *from = std::min(*from, q.top - neighbourSlabM);
+            } else {
+                *free = false;
+            }
+        }
         limits.roof &= !(std::abs(q.bottom - b.top) < jointM && across);
         keepFrom(q);
     }
@@ -164,7 +183,7 @@ bool intoGround(const ShellOutline& outline, Bounds b, const Site& site) {
     return false;
 }
 } // namespace
-Room prepare(const Region& region, const Site& site) {
+Room prepare(const Region& region, const Site& site, const std::set<Id>& unbuilt) {
     Room room;
     room.mark = &region;
     auto& b = room.building;
@@ -189,7 +208,7 @@ Room prepare(const Region& region, const Site& site) {
     // The shell's outline around the rectangle, as far as the neighbours and the ground allow: a shape
     // that would run into the ground keeps half of its departure from a plain box, or none. A dug
     // room keeps what it was dug for.
-    const auto limits = shapeLimits(region, site);
+    const auto limits = shapeLimits(region, site, unbuilt);
     const double dug = b.excavation ? b.excavation->shapeScale : 1.;
     auto outline = roomOutline(region, site.levelSeed, limits, dug);
     for (const double scale : {.5 * dug, 0.}) {
@@ -267,7 +286,7 @@ Room prepare(const Region& region, const Site& site) {
 }
 // Reconcile coincident complete boundaries before finding seats. The exact reused route or
 // locked line takes precedence. If both owners fix incompatible geometry, neither loses intent.
-void shareProfiles(std::vector<Room>& rooms) {
+void shareProfiles(std::vector<Room>& rooms, const std::set<Id>& unbuilt) {
     auto fixed = [](const Room& room, const std::string& side) {
         if (side == "floor" && !room.floorOwner.empty()) {
             return 3;
@@ -353,7 +372,8 @@ void shareProfiles(std::vector<Room>& rooms) {
     };
     for (auto& a : rooms) {
         for (auto& b : rooms) {
-            if (a.mark == b.mark || !a.refusal.empty() || !b.refusal.empty()) {
+            if (a.mark == b.mark || !a.refusal.empty() || !b.refusal.empty() ||
+                unbuilt.contains(a.mark->id) || unbuilt.contains(b.mark->id)) {
                 continue;
             }
             const auto x = a.mark->bounds, y = b.mark->bounds;

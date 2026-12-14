@@ -657,6 +657,26 @@ Assembly organize(Site site, const Assembly* previous, Timings& times) {
             envelopes.push_back(region);
         }
     }
+    // A framed region on the gameplay plane owns the space of a room only by enclosing it. One drawn
+    // over part of a room, or inside it, would take the room's space away: the room keeps it, and the
+    // framed region is not built.
+    auto gameplay = [](const Region& r) { return r.layer.empty() || r.layer == "gameplay"; };
+    auto displaces = [&](const Region& framed) {
+        constexpr std::string_view reservations[] = {"keep-open", "keep-empty",    "route",
+                                                     "mechanism", "no-decoration", "no-vegetation"};
+        if (!gameplay(framed) || std::ranges::find(reservations, framed.purpose) != std::end(reservations)) {
+            return false;
+        }
+        const auto room = std::ranges::find_if(envelopes, [&](const Region& r) {
+            return gameplay(r) && !r.reservationOnly && r.purpose != "exterior" &&
+                   overlaps(framed.bounds, r.bounds, tolerance) && !contains(framed.bounds, r.bounds);
+        });
+        if (room != envelopes.end()) {
+            plan->decisions.push_back({framed.id, "room-owns-space", framed.bounds, room->id});
+        }
+        return room != envelopes.end();
+    };
+    std::erase_if(site.regions, [&](const Region& r) { return !r.envelope && displaces(r); });
     auto originalRegions = std::move(site.regions);
     for (const auto& region : originalRegions) {
         if (!region.envelope) {

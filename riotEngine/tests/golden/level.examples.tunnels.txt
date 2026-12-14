@@ -3,9 +3,9 @@ terrain count=24 hash=0a3cf4761aee47b2
 terrain-ground count=4 hash=d23c0b7beb717c6c
 structures count=0 hash=cbf29ce484222325
 structure-parts count=0 hash=cbf29ce484222325
-architecture-buildings count=4 hash=87d2f28c1717e60a
-architecture-pieces count=50 hash=6bbf919272462b6b
-architecture-decisions count=0 hash=0069f11301ef6080
-survey-spaces count=661 hash=c36ebd79c0f0d584
-paint-instances count=12 hash=1b4619c9bf81fc70
-paint-vertices count=82293 hash=1b4619c9bf81fc70
+architecture-buildings count=4 hash=319b61bc5146517b
+architecture-pieces count=50 hash=ffcee9510b3221d6
+architecture-decisions count=0 hash=ccf16a8992a611d7
+survey-spaces count=664 hash=e985b5d365a5474d
+paint-instances count=12 hash=a1976bec0aae6958
+paint-vertices count=86640 hash=a1976bec0aae6958

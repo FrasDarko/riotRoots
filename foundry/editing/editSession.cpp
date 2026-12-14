@@ -529,6 +529,12 @@ const riot::architecture::Decision* EditSession::roomPlacementIssue(const riot::
                 return &*reason;
             }
         }
+        // A framed region drawn over a room is not planned at all.
+        const auto displaced = std::ranges::find_if(
+            plan.decisions, [&](const auto& d) { return d.owner == owner && d.reason == "room-owns-space"; });
+        if (displaced != plan.decisions.end()) {
+            return &*displaced;
+        }
     }
     return nullptr;
 }

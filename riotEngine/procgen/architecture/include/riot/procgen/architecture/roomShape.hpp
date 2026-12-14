@@ -64,6 +64,9 @@ std::vector<ShapePoint> shapePoints(const RoomShape& shape, organic::Bounds spac
 struct ShapeLimits {
     bool left = true, right = true, roof = true;                ///< A side another room shares stays plain.
     double leftM = INFINITY, rightM = INFINITY, upM = INFINITY; ///< How far out the outline may reach.
+    /// A wall shared only low down, beside a lower room, stays upright below this height and eases into
+    /// its shape above it.
+    double leftFromY = INFINITY, rightFromY = INFINITY;
 };
 /// @brief The inner faces of a room's shell, each monotone: walls from head to foot, top to bottom,
 /// and the roof from the left head to the right one. The roof line is the top of its slab.

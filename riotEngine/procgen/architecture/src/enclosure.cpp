@@ -92,62 +92,84 @@ bool groundOccupiesRoom(const Room& room, const Site& site) {
 }
 } // namespace
 void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan) {
-    std::vector<Room> rooms;
-    for (const auto& mark : marks) {
-        if (mark.reservationOnly || mark.purpose == "exterior" ||
-            std::ranges::find(mark.constraints, "keep-empty") != mark.constraints.end()) {
-            continue;
-        }
-        rooms.push_back(prepare(mark, site));
-        auto& room = rooms.back();
-        if (!mark.layer.empty() && mark.layer != "gameplay") {
-            room.refusal = "room-plane";
-        }
-        if (!validRoom(room)) {
-            room.refusal = "room-profile-conflict";
-        }
-        // A historical gameplay enclosure already occupies its fitted volume. Preserve its original
-        // frame and allow a separate rear-layer building to remain visible through the new room.
-        for (const auto& occupied : plan.spaces) {
-            const auto b = occupied.fittedBounds, a = mark.bounds;
-            if (occupied.layer == "gameplay" && overlaps(a.left, a.right, b.left, b.right) &&
-                overlaps(a.top, a.bottom, b.top, b.bottom) &&
-                std::ranges::any_of(plan.buildings,
-                                    [&](const auto& built) { return built.owner == occupied.owner; })) {
-                room.refusal = "room-existing-enclosure";
-                break;
-            }
-        }
-        for (const auto& other : marks) {
-            if (other.id == mark.id || other.reservationOnly || other.purpose == "exterior") {
+    // Fit the rooms, test them against the rock and ground them. A room that cannot be built stands
+    // nowhere, so when one stands close to another the rooms are fitted again without it: the others
+    // do not give way to it.
+    auto settle = [&](const std::set<Id>& unbuilt) {
+        std::vector<Room> rooms;
+        for (const auto& mark : marks) {
+            if (mark.reservationOnly || mark.purpose == "exterior" ||
+                std::ranges::find(mark.constraints, "keep-empty") != mark.constraints.end()) {
                 continue;
             }
-            const auto a = mark.bounds, b = other.bounds;
-            if (overlaps(a.left, a.right, b.left, b.right) && overlaps(a.top, a.bottom, b.top, b.bottom) &&
-                !contains(a, b) && !contains(b, a)) {
-                room.refusal = "overlap";
+            rooms.push_back(prepare(mark, site, unbuilt));
+            auto& room = rooms.back();
+            if (!mark.layer.empty() && mark.layer != "gameplay") {
+                room.refusal = "room-plane";
+            }
+            if (!validRoom(room)) {
+                room.refusal = "room-profile-conflict";
+            }
+            // A historical gameplay enclosure already occupies its fitted volume. Preserve its original
+            // frame and allow a separate rear-layer building to remain visible through the new room.
+            for (const auto& occupied : plan.spaces) {
+                const auto b = occupied.fittedBounds, a = mark.bounds;
+                if (occupied.layer == "gameplay" && overlaps(a.left, a.right, b.left, b.right) &&
+                    overlaps(a.top, a.bottom, b.top, b.bottom) &&
+                    std::ranges::any_of(plan.buildings,
+                                        [&](const auto& built) { return built.owner == occupied.owner; })) {
+                    room.refusal = "room-existing-enclosure";
+                    break;
+                }
+            }
+            for (const auto& other : marks) {
+                if (other.id == mark.id || other.reservationOnly || other.purpose == "exterior") {
+                    continue;
+                }
+                const auto a = mark.bounds, b = other.bounds;
+                if (overlaps(a.left, a.right, b.left, b.right) &&
+                    overlaps(a.top, a.bottom, b.top, b.bottom) && !contains(a, b) && !contains(b, a)) {
+                    room.refusal = "overlap";
+                }
             }
         }
-    }
-    std::ranges::sort(rooms, [](const Room& a, const Room& b) { return a.mark->id < b.mark->id; });
-    shareProfiles(rooms);
-    for (auto& room : rooms) {
-        if (!site.ground.empty() && room.refusal.empty() && validRoom(room) &&
-            groundOccupiesRoom(room, site)) {
-            room.refusal = "room-rock-conflict";
-        }
-    }
-    // Solve the support graph to closure before assigning ownership to shared boundaries.
-    // An unsupported neighbour cannot remove the sole enclosing wall of a grounded room.
-    bool changed = true;
-    while (changed) {
-        changed = false;
-        for (auto& r : rooms) {
-            if (!r.grounded && r.refusal.empty() && validRoom(r)) {
-                findBearings(r, site, rooms);
-                changed |= r.grounded;
+        std::ranges::sort(rooms, [](const Room& a, const Room& b) { return a.mark->id < b.mark->id; });
+        shareProfiles(rooms, unbuilt);
+        for (auto& room : rooms) {
+            if (!site.ground.empty() && room.refusal.empty() && validRoom(room) &&
+                groundOccupiesRoom(room, site)) {
+                room.refusal = "room-rock-conflict";
             }
         }
+        // Solve the support graph to closure before assigning ownership to shared boundaries.
+        // An unsupported neighbour cannot remove the sole enclosing wall of a grounded room.
+        bool changed = true;
+        while (changed) {
+            changed = false;
+            for (auto& r : rooms) {
+                if (!r.grounded && r.refusal.empty() && validRoom(r)) {
+                    findBearings(r, site, rooms);
+                    changed |= r.grounded;
+                }
+            }
+        }
+        return rooms;
+    };
+    auto rooms = settle({});
+    std::set<Id> unbuilt;
+    for (const auto& room : rooms) {
+        const auto b = room.mark->bounds;
+        const bool near = std::ranges::any_of(rooms, [&](const Room& other) {
+            const auto q = other.mark->bounds;
+            return other.grounded && q.left < b.right + 3. && q.right > b.left - 3. &&
+                   q.top < b.bottom + 6. && q.bottom > b.top - 6.;
+        });
+        if (!room.grounded && near) {
+            unbuilt.insert(room.mark->id);
+        }
+    }
+    if (!unbuilt.empty()) {
+        rooms = settle(unbuilt);
     }
     std::vector<organic::Reservation> clearances;
     const bool casting = std::ranges::any_of(rooms, [](const auto& room) {

@@ -338,6 +338,8 @@ const char* explanation(std::string_view reason) {
         {"room-plane", "A physical room requires the gameplay plane. Adjust rear optical depth separately."},
         {"room-existing-enclosure", "A built historical enclosure owns the same gameplay space. Move this "
                                     "room or place the historical region on a rear layer."},
+        {"room-owns-space", "A room already owns this gameplay space. A framed region only takes a room's "
+                            "space by enclosing all of it: move it off the room, or draw a room instead."},
         {"room-profile-conflict",
          "The boundary coordinates do not meet at a usable enclosure. Adjust the shape or release its lock."},
         {"room-floor-reuse",

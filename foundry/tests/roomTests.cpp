@@ -248,6 +248,23 @@ void historicalRoom(const std::filesystem::path& assets) {
     require(explained && session.undo() && session.document().regions == original.regions,
             "Overlapping historical space lost its explanation or reversibility");
 }
+// A framed region drawn over part of a room, or inside it, leaves the room standing.
+void framedOverRoom(const std::filesystem::path& assets) {
+    EditSession session;
+    session.replace(LevelDocument::load(assets / "n622-asymmetric.json"));
+    const Id room = session.document().regions.front().id;
+    const auto shell = built(session, room).shell;
+    for (const Bounds over : {Bounds{-4.15, 0., -1.45, 3.05}, Bounds{-3., 2., -1., 2.}}) {
+        const auto framed = session.addRegion(over, "hall", false);
+        require(building(session, room) && built(session, room).shell == shell,
+                "A framed region drawn over a room took its space");
+        require(!building(session, framed), "A framed region was built inside a room");
+        const auto* issue = session.roomPlacementIssue(framed);
+        require(issue && issue->reason == "room-owns-space" && issue->source == room,
+                "A framed region over a room was not explained");
+        require(session.undo(), "The framed region could not be undone");
+    }
+}
 void lateralBearings(const std::filesystem::path& assets) {
     EditSession session;
     auto doc = LevelDocument::load(assets / "n621-wall-platform.json");
@@ -692,6 +709,7 @@ int main(int argc, char** argv) try {
     layoutsFromGestures(argv[1]);
     otherLayouts(argv[1]);
     historicalRoom(argv[1]);
+    framedOverRoom(argv[1]);
     lateralBearings(argv[1]);
     skinHistory(argv[1]);
     std::cout << "Four cast envelope studies, local controls and platform heels verified. Six editable "

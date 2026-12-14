@@ -51,7 +51,8 @@ public:
     /// @param spaceFirst Create a physical room envelope instead of a framed region.
     riot::organic::Id addRegion(riot::organic::Bounds bounds, std::string purpose = "hall",
                                 bool spaceFirst = false);
-    /// @return The recorded refusal for a conflicted room, or null. Borrowed until the next edit.
+    /// @return The recorded refusal for a conflicted region, or for a framed region drawn over a room,
+    /// or null. Borrowed until the next edit.
     const riot::architecture::Decision* roomPlacementIssue(const riot::organic::Id& owner) const;
     /// @brief Commit geometry and properties together as one undoable authored operation.
     /// @param amend Fold this change into the latest undo step, as a slider does while it is held:

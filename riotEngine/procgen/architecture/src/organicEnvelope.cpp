@@ -71,7 +71,11 @@ bool blockedPatch(const Ring& patch, const Room& room, const Site& site,
         return true;
     }
     for (const auto& other : site.regions) {
-        if (other.id != room.mark->id && meets(other.bounds)) {
+        // A room that is not built takes no space.
+        const auto planned =
+            std::ranges::find_if(rooms, [&](const Room& r) { return r.mark->id == other.id; });
+        if (other.id != room.mark->id && (planned == rooms.end() || planned->grounded) &&
+            meets(other.bounds)) {
             return true;
         }
     }

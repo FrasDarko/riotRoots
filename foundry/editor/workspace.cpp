@@ -312,11 +312,8 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
                 inspector = true;
                 editName = "region";
                 message = "Functional region created.";
-                if (drawRoomEnvelope) {
-                    const auto* issue = session.roomPlacementIssue(selected);
-                    if (issue) {
-                        message = riot::architecture::explanation(issue->reason);
-                    }
+                if (const auto* issue = session.roomPlacementIssue(selected)) {
+                    message = riot::architecture::explanation(issue->reason);
                 }
             } else if (tool == Tool::Reserve) {
                 session.reserve({std::min(origin.x, point.x), std::max(origin.x, point.x),

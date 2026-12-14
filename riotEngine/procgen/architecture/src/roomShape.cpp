@@ -295,6 +295,12 @@ ShellOutline shapeOutline(const RoomShape& shape, Bounds space, const ShapeLimit
     if (!limits.roof) {
         allowed.roofRiseM = allowed.roofCurveM = allowed.roofAsymmetry = 0.;
     }
+    // 0 at and below the height a wall is shared up to, 1 from easeM above it.
+    auto ease = [](double above) {
+        constexpr double easeM = .8;
+        const double t = std::clamp(above / easeM, 0., 1.);
+        return t * t * (3 - 2 * t);
+    };
     std::vector<Knot> knots;
     if (shape.points.size() >= 2) {
         for (const auto& point : shape.points) {
@@ -376,6 +382,13 @@ ShellOutline shapeOutline(const RoomShape& shape, Bounds space, const ShapeLimit
                 }
                 if (east && !limits.right) {
                     p.x = space.right;
+                }
+                // Beside a lower neighbour a wall stands upright, and eases into its shape above it.
+                if (west) {
+                    p.x = space.left + (p.x - space.left) * ease(limits.leftFromY - p.y);
+                }
+                if (east) {
+                    p.x = space.right + (p.x - space.right) * ease(limits.rightFromY - p.y);
                 }
                 if (!limits.roof) {
                     p.y = std::max(p.y, space.top);

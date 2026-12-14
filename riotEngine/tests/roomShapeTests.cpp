@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <stdexcept>
 #include <string>
 
@@ -326,6 +327,59 @@ double ribAt(const RoomPiece& rib) {
     return (low + high) * .5;
 }
 
+// Rooms side by side keep their own shapes but where they share a wall, and a room that cannot be
+// built changes nothing about its neighbours. The rooms stand on a surveyed footing.
+void neighbours() {
+    auto plan = [](std::initializer_list<std::string_view> areas) {
+        std::string json =
+            R"({"version":3,"units":"m","generation":{"structure":"4.2","space":"3.2",)"
+            R"("assets":"slikarski-c-1","architecture":"industrija-1.3","seed":37},"paths":[],)"
+            R"("foundationBeds":[{"id":"bed","left":-22,"right":22,"top":2.9,"depth":0.85}],)"
+            R"("environment":{"areas":[)";
+        for (const auto area : areas) {
+            json += std::string(json.back() == '[' ? "" : ",") + std::string(area);
+        }
+        auto islands = std::make_shared<ConstructionIslands>();
+        islands->update(LevelDocument::parse(json + "]}}"), {});
+        return islands;
+    };
+    auto area = [](std::string_view id, std::string_view purpose, Bounds b) {
+        char text[256];
+        std::snprintf(text, sizeof text,
+                      R"({"id":"%s","purpose":"%s","snap":false,"bounds":{"left":%g,"right":%g,"top":%g,)"
+                      R"("bottom":%g},"roomEnvelopeV1":{}})",
+                      std::string(id).c_str(), std::string(purpose).c_str(), b.left, b.right, b.top,
+                      b.bottom);
+        return std::string(text);
+    };
+    auto crown = [](const Ring& roof) { return std::ranges::min(roof, {}, &WorldPoint::y).y; };
+    const auto high = area("high", "workshop", {-8, 0, -4, 2.9});
+    const auto low = area("low", "hall", {0, 7, -1, 2.9});
+    const auto alone = buildingOf(*plan({low}), u"low").profiles;
+    const auto joined = plan({high, low});
+    const auto& beside = buildingOf(*joined, u"low").profiles;
+    require(crown(alone.at("roof")) < -1.5 &&
+                std::abs(crown(beside.at("roof")) - crown(alone.at("roof"))) < .02,
+            "A taller neighbour flattened a room's roof");
+    const auto& wall = buildingOf(*joined, u"high").profiles.at("right");
+    require(std::ranges::all_of(wall, [](WorldPoint p) { return p.y < -1.6 || std::abs(p.x) < eps; }),
+            "A wall left the line it shares with a lower neighbour");
+
+    // A room too high over the ground to stand is not built, and its neighbour keeps its shape.
+    const auto tall = area("tall", "workshop", {0, 7, -6, 2.9});
+    const auto floating = area("floating", "storage", {7, 12, -14, -5});
+    const auto withFloating = plan({tall, floating});
+    bool built = true;
+    try {
+        (void)buildingOf(*withFloating, u"floating");
+    } catch (const std::exception&) {
+        built = false;
+    }
+    require(!built, "A room in the air was built");
+    require(buildingOf(*withFloating, u"tall").profiles == buildingOf(*plan({tall}), u"tall").profiles,
+            "A room that is not built changed its neighbour's shape");
+}
+
 void tunnelSettings() {
     // A tunnel takes the designer's geometry: an arched ceiling, dug out of the rock at its crowns.
     const Id joint = compositeId({u"tunnel", u"east", u"west"});
@@ -514,6 +568,7 @@ int main() {
         document();
         digging();
         tunnelLinesKeepClear();
+        neighbours();
         tunnelSettings();
         frames();
         settingsDocument();

@@ -10,6 +10,9 @@ inline constexpr double doorDepthM = 1.4;   ///< Width of a doorway back from th
 inline constexpr double propDepthM = .9;    ///< Depth of a prop's column and arms (roomProps.cpp).
 inline constexpr double columnM = 1.1;      ///< Least clear drop under a slab for a prop's column.
 inline constexpr double tunnelDepthM = 1.8; ///< Depth of a tunnel from the gameplay plane to its rear wall.
+inline constexpr double lowNeighbourM =
+    1.2; ///< How far below a room's roof a neighbour's must stand to free its wall.
+inline constexpr double neighbourSlabM = .6; ///< The slab taken to stand over a neighbour's roof.
 /// @brief A branching support under a floor corner that nothing carries at floor level: a column
 /// with an arm out under the wall and an arm in under the floor, cast like the columns under a deck.
 struct Prop {
@@ -47,7 +50,8 @@ bool overlaps(double a, double b, double c, double d);
 /// @return Whether a distinct region is fully contained in another.
 bool contains(Bounds outer, Bounds inner);
 /// @brief Fit four joined wall and deck profiles to the intent and confirmed walking surfaces.
-Room prepare(const Region& mark, const Site& site);
+/// @param unbuilt Rooms that will not be built: they do not limit this room's shape.
+Room prepare(const Region& mark, const Site& site, const std::set<Id>& unbuilt = {});
 /// @return Specified or span-derived horizontal slab depth in metres.
 double slabDepth(const Room& room, const std::string& side);
 /// @brief Shape only published bearing intervals after all rooms have resolved openings and supports.
@@ -65,7 +69,8 @@ void swellExterior(Room& room, const Site& site, std::span<const organic::Reserv
 /// keep clear of the rear windows and inside the shell; they never collide.
 void frameRoom(Room& room, const std::vector<Room>& rooms, const Site& site);
 /// @brief Reconcile complete adjacent profiles before support resolution. Locks retain priority.
-void shareProfiles(std::vector<Room>& rooms);
+/// Rooms in `unbuilt` share nothing.
+void shareProfiles(std::vector<Room>& rooms, const std::set<Id>& unbuilt = {});
 /// @return Whether all profiles join around a usable interior in the +Y-down metric plane.
 bool validRoom(const Room& room);
 /// @brief Grow grounded load paths from real receivers and already grounded rooms.
