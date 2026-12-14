@@ -411,6 +411,14 @@ void smoothPassages() {
                     std::abs(std::ranges::min(landing->walk, {}, &WorldPoint::y).y - 3.) < 1e-6,
                 "A door's landing does not slope up to the ground outside");
     }
+    // Two rooms side by side, one a metre lower: a ramp runs from the door down into the lower one.
+    GroundSurvey terrace;
+    terrace.solids[u"terrace"] = std::make_shared<const SolidRegion>(
+        solidRegion({{-10, 3}, {0, 3}, {0, 4}, {10, 4}, {10, 9}, {-10, 9}}));
+    terrace.walks.push_back({u"upper", {{-10, 3}, {0, 3}}});
+    terrace.walks.push_back({u"lower", {{0, 4}, {10, 4}}});
+    islands.update(roomsAt({{u"high", {-6, 0, 0, 3}}, {u"low", {0, 6, 0, 4}}}), terrace);
+    require(walkable(islands, -3., 3., 3.), "A runner cannot walk from a room down into its lower neighbour");
     // A room deep in a wide bank climbs out through a tunnel that comes up onto the bank's top.
     GroundSurvey wide;
     wide.solids[u"bank"] =

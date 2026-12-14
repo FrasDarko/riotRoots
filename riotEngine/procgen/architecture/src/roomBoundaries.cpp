@@ -135,6 +135,7 @@ constexpr double doorLapM = .08;       ///< How far a door's drive housing laps 
 constexpr double doorHousingM = .30;   ///< Height of the drive housing over a sliding door.
 constexpr double doorThresholdM = .01; ///< How far a threshold stands proud of the floor line.
 constexpr double landingRiseM = .5;    ///< The most a door's landing slopes to meet the ground outside.
+constexpr double stairGrade = .6;      ///< Rise per metre of the ramp between floors of different height.
 
 // Where the ground outside a side wall is examined: past the wall's thickened sill and the cut dug
 // for it, so a dug room looks at the rock beyond its cavity.
@@ -332,6 +333,33 @@ void doorFittings(Room& r, const std::string& side, const std::vector<Room>& roo
                                 : Ring{{face, floor}, {end, ground}, {end, low}, {face, floor + slab}},
                      inward > 0 ? Ring{{end, ground}, {face, floor}} : Ring{{face, floor}, {end, ground}},
                      door.peer);
+        }
+        const auto peer = std::ranges::find_if(rooms, [&](const auto& p) { return p.mark->id == door.peer; });
+        const auto other = peer == rooms.end()
+                               ? std::nullopt
+                               : sampleSurface(peer->building.profiles.at("floor"), face - inward * .05);
+        if (other && std::abs(*other - hi) > .04) {
+            // Rooms whose floors differ are joined by a ramp down into the lower one, level with the
+            // higher floor at the wall. Where the lower room is too short for a ramp of 45 degrees
+            // the step stays.
+            const bool down = hi > *other; // this room's floor is the lower one
+            const double top = std::min(hi, *other), bottom = std::max(hi, *other), rise = bottom - top;
+            const double into = down ? inward : -inward, start = down ? face : face - inward * section;
+            const auto lower = down ? r.mark->bounds : peer->mark->bounds;
+            const double run = std::min(rise / stairGrade, lower.right - lower.left - 1.2);
+            if (run > 0. && rise <= run) {
+                Ring walk{{face, top}, {start, top}, {start + into * run, bottom}};
+                if (start == face) {
+                    walk.erase(walk.begin());
+                }
+                if (into < 0) {
+                    std::ranges::reverse(walk);
+                }
+                Ring outline = walk;
+                outline.push_back({face, bottom});
+                addPiece(r, side + "-stair", RoomRole::Floor, {false, true, true, false, true},
+                         std::move(outline), std::move(walk), door.peer);
+            }
         }
         addPiece(r, side + "-door-sill", RoomRole::Lining, seen,
                  {{l + .08, tread},

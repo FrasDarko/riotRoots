@@ -60,4 +60,6 @@ A door to the outside also gets a landing (`<side>-landing`): a walkable slab th
 section to the edge of the room's cut, where the ground outside is clipped. When that ground is up
 to half a metre higher or lower, the landing slopes to meet it, so a runner crosses the threshold
 without a gap or a step. A wall between a room and a tunnel belongs to the room, whichever side
-the tunnel is on, so that doorway gets a door too.
+the tunnel is on, so that doorway gets a door too. A door between rooms whose floors differ gets a
+ramp (`<side>-stair`, rising 0.6 m per metre) from the higher floor at the wall down into the lower
+room; only where that room is too short for a ramp of 45 degrees does the step stay.
