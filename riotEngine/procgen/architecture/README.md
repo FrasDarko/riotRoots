@@ -64,6 +64,13 @@ the tunnel is on, so that doorway gets a door too. A door between rooms whose fl
 ramp (`<side>-stair`, rising 0.6 m per metre) from the higher floor at the wall down into the lower
 room; only where that room is too short for a ramp of 45 degrees does the step stay.
 
+## Organic contours
+
+A room is cast organically unless its design turns `organicContours` off (`roomEnvelope.hpp`):
+each load-bearing wall springs into its roof in a haunch, flares at its foot where it stands on the
+ground, and rounds its free eave; slabs round their free ends. Nothing that bounds the walkable
+interior moves, and a haunch or a foot gives way to anything it would run into.
+
 ## Supports
 
 A room stands on what lies at its floor: ground, a bed, a route, rock left under a dug room, a

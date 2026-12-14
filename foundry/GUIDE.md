@@ -67,7 +67,7 @@ canvas. Foundry stops you there, so the level is never lost.
 | Surface | P | drag once for a straight deck, or click its vertices one by one. **Enter** finishes, **Esc** cancels. |
 | Mount | A | click below a deck to place a bearing that can carry it |
 | Reserve | R | drag a rectangle that construction must keep free |
-| Region | B | drag a rectangle to create a room. Its purpose and the choice between a room envelope and framed infill are on the toolbar. A new room has organic contours (Inspector). A room that reaches into rock is dug in. |
+| Region | B | drag a rectangle to create a room. Its purpose and the choice between a room envelope and framed infill are on the toolbar. Rooms have organic contours unless turned off in the Inspector. A room that reaches into rock is dug in. |
 
 ### Terrain
 

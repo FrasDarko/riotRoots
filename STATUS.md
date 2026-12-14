@@ -26,8 +26,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - Rooms are drawn in depth like the terrain: each reaches back by a depth from its purpose and
   width, floors and roofs show their upper faces, the rear wall stands at the room's depth and an
   open doorway shows its floor and the wall behind it. Roofs under rock show no face.
-- A room raised over the ground stands on branching props cast like deck columns, or on a
-  pedestal where the ground is close; the ground under a raised floor never cuts it open.
+- Rooms are cast organically by default: walls spring into their roofs and flare at their feet,
+  free eaves and slab ends are rounded. A room raised over the ground stands on branching props
+  cast like deck columns, or on a pedestal where the ground is close; the ground under a raised
+  floor never cuts it open.
 - An interface test (`foundry.editor.terrain-tool`, label `gui`) drives the real editor window with
   synthetic input.
 

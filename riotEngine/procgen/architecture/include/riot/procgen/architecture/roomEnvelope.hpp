@@ -33,7 +33,7 @@ struct PassageIntent {
 struct RoomDesign {
     double depthM{}; ///< Positive override of the room's depth; zero lets its purpose and width choose it.
     std::map<std::string, BoundaryEdit> boundaries; ///< Keys are left, right, floor, roof and rear.
-    bool organicContours{};      ///< Fit independent cast boundaries on eligible, unconstrained faces.
+    bool organicContours = true; ///< Cast free faces organically: haunches, flared feet, rounded ends.
     double organicStrength = 1.; ///< Fraction of the fitted local wall relief, from zero to one.
     std::vector<PassageIntent> passages{}; ///< Retained even while the two rooms are separated.
     bool operator==(const RoomDesign&) const = default;

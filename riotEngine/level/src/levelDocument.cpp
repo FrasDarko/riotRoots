@@ -589,7 +589,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                 auto& design = region.envelope.emplace();
                 design.depthM = data.value("depthM", 0.);
                 design.organicStrength = data.value("organicStrength", 1.);
-                design.organicContours = data.value("organicContours", false);
+                design.organicContours = data.value("organicContours", true);
                 if (data.contains("passages")) {
                     ensure(data.at("passages").is_array(), "Expected room passage list");
                     for (const auto& joint : data.at("passages")) {
@@ -885,7 +885,7 @@ std::string LevelDocument::serialize() const {
                     if (envelope.is_null()) {
                         envelope = Json::object();
                     }
-                    if (r.envelope->organicContours || envelope.contains("organicContours")) {
+                    if (!r.envelope->organicContours || envelope.contains("organicContours")) {
                         envelope["organicContours"] = r.envelope->organicContours;
                     }
                     if (r.envelope->organicStrength != 1. || envelope.contains("organicStrength")) {

@@ -388,6 +388,10 @@ void castStudies(const std::filesystem::path& assets) {
     const auto initial = built(session, room.id);
     auto plain = doc;
     plain.regions.front().envelope->organicContours = false;
+    // Organic is the default: a plain room keeps its choice through a save, an organic one by default.
+    require(!LevelDocument::parse(plain.serialize()).regions.front().envelope->organicContours &&
+                LevelDocument::parse(doc.serialize()).regions.front().envelope->organicContours,
+            "A room's organic contours did not survive a save");
     EditSession baseline;
     baseline.replace(plain);
     const auto& neutral = built(baseline, room.id);
@@ -399,14 +403,21 @@ void castStudies(const std::filesystem::path& assets) {
     require(initial.profiles == neutral.profiles && initial.openings == neutral.openings &&
                 initial.roots == neutral.roots,
             "Morphology moved a functional profile, aperture or bearing");
-    for (auto side : {"floor", "roof", "rear", "right"}) {
-        require(boundaryPiece(initial, side) == boundaryPiece(neutral, side),
-                "Unexpected change on " + std::string(side));
+    require(boundaryPiece(initial, "rear") == boundaryPiece(neutral, "rear"), "Unexpected change on rear");
+    // Slabs only round their free ends; both load paths are cast.
+    for (auto side : {"floor", "roof"}) {
+        const auto& shaped = boundaryPiece(initial, side);
+        const auto& original = boundaryPiece(neutral, side);
+        require(shaped.id == original.id && shaped.walk == original.walk && shaped.role == original.role,
+                "Casting moved the walk of the " + std::string(side));
+    }
+    for (auto side : {"left", "right"}) {
+        require(boundaryPiece(initial, side).id == boundaryPiece(neutral, side).id &&
+                    boundaryPiece(initial, side).outline.size() > boundaryPiece(neutral, side).outline.size(),
+                "Missing casting on the " + std::string(side) + " load path");
     }
     const auto& cast = boundaryPiece(initial, "left");
     const auto& straight = boundaryPiece(neutral, "left");
-    require(cast.id == straight.id && cast.outline.size() > straight.outline.size(),
-            "Missing selective casting on the west load path");
     const double x = room.bounds.left, floor = room.bounds.bottom, roof = room.bounds.top;
     require(blocked(initial, {x + .3, roof + .45}) && !blocked(neutral, {x + .3, roof + .45}) &&
                 blocked(initial, {x - .7, floor - .1}) && !blocked(neutral, {x - .7, floor - .1}) &&
@@ -420,8 +431,9 @@ void castStudies(const std::filesystem::path& assets) {
     room.envelope->boundaries["right"].riseM = .6;
     room.envelope->boundaries["right"].bowM = .2;
     session.updateRegion(room);
+    // The locked wall keeps its shape; only the faces exposed above it follow the changed roof.
     require(built(session, room.id).profiles.at("right") != initial.profiles.at("right") &&
-                boundaryPiece(built(session, room.id), "left") == cast,
+                boundaryPiece(built(session, room.id), "left").outline == cast.outline,
             "Local inclination or locked face was lost");
     require(session.undo() && built(session, room.id).shell == initial.shell, "Undo lost the original shell");
     room = doc.regions.front();
@@ -524,8 +536,10 @@ void matchedRooms(const std::filesystem::path& assets) {
                             original.properties == shaped.properties,
                         "Casting moved a walk or replaced an owner");
                 if (original != shaped) {
-                    require(original.role == RoomRole::Bearing && geometry::simple(shaped.outline),
-                            "Invalid casting or altered slab, partition, optical or terrain layer");
+                    require((original.role == RoomRole::Bearing || original.role == RoomRole::Floor ||
+                             original.role == RoomRole::Roof) &&
+                                geometry::simple(shaped.outline),
+                            "Invalid casting or altered partition, optical or terrain layer");
                     relief = true;
                 }
             }

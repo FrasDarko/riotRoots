@@ -13,6 +13,12 @@ std::optional<double> crossCoordinate(const Ring& line, bool vertical, double st
 Ring profileSpan(const Ring& line, bool vertical, double low, double high);
 /// @brief Thicken a boundary away from the interior. A continuous haunch transfers wall load into its roof.
 Ring plateOutline(const Ring& profile, std::string_view side, double thicknessM, Bounds room);
+/// @brief Round chosen corners of a ring, each by a curve that leaves its two edges `radiusM` from
+/// the corner (at most 45 percent of either edge).
+/// @code
+///   auto slab = roundCorners(outline, {0, outline.size() - 1}, .12); // round the first end
+/// @endcode
+Ring roundCorners(const Ring& ring, std::initializer_list<size_t> corners, double radiusM);
 /// @brief Resolve room relationships, bearings, cuts and material surfaces before publishing the site.
 void planEnclosures(const Site& site, std::span<const Region> rooms, Plan& plan);
 } // namespace riot::architecture

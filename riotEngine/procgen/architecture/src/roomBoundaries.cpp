@@ -820,6 +820,8 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
         const bool partition = vertical && !peer.empty();
         const double thickness = roomThickness(edit.thicknessM, hi - lo, vertical, partition);
         auto section = profile;
+        const bool organic = r.mark->envelope->organicContours && r.mark->envelope->organicStrength > 0.;
+        bool roundStart = false, roundEnd = false;
         if (!vertical) {
             // Carry the slab over the exterior bearing, including at a pitched corner.
             auto exterior = [&](bool west) {
@@ -834,12 +836,24 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             };
             if (start == lo && exterior(true)) {
                 section.front().x -= .22;
+                roundStart = organic;
             }
             if (end == hi && exterior(false)) {
                 section.back().x += .22;
+                roundEnd = organic;
             }
         }
         auto outline = plateOutline(section, side, thickness, bounds);
+        // An organic room rounds the free corners of its slab ends: a roof's upper ones, inside the
+        // wall's rounded eave, and a floor's lower ones; the wall stands on the floor's upper ones.
+        // The outline runs left to right along the top and back along the underside.
+        const double rounding = std::min(.12, .45 * thickness);
+        if (roundEnd) {
+            outline = roundCorners(outline, {floor ? section.size() : section.size() - 1}, rounding);
+        }
+        if (roundStart) {
+            outline = roundCorners(outline, {floor ? outline.size() - 1 : 0}, rounding);
+        }
         if (vertical && !partition && start == lo && end - start > 1.2 && thickness > .20 &&
             (std::abs(choice(*r.mark, side).bowM) > .05 || std::abs(choice(*r.mark, "roof").bowM) > .05)) {
             // A single cast haunch turns the head of a load-bearing wall into the roof.

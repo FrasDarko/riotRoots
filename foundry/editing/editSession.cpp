@@ -505,9 +505,7 @@ riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds, std::stri
         region.id = id = doc.allocateId("region");
         region.bounds = bounds;
         if (spaceFirst) {
-            // A new room is cast with organic contours; a saved level keeps the choice it was made with.
             region.envelope.emplace();
-            region.envelope->organicContours = true;
         }
         region.purpose = std::move(purpose);
         doc.regions.push_back(std::move(region));
