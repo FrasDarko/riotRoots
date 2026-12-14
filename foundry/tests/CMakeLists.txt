@@ -39,7 +39,11 @@ riot_warnings(terrain_tool_tests)
 riot_windows_runtime(terrain_tool_tests)
 add_test(NAME foundry.editor.terrain-tool COMMAND terrain_tool_tests
     "${assets}/levels/examples/rock-gallery.json" "${CMAKE_CURRENT_BINARY_DIR}/terrain-tool")
-set_tests_properties(foundry.editor.terrain-tool PROPERTIES SKIP_RETURN_CODE 77 LABELS gui)
+# The desktop stack under SDL (D-Bus, GTK window decorations, fontconfig, the GPU driver) keeps
+# allocations until exit, so the sanitizer preset checks this test for memory errors but not for
+# leaks. The head-less tests above still check Foundry's own code for leaks.
+set_tests_properties(foundry.editor.terrain-tool PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
 add_executable(history_probe EXCLUDE_FROM_ALL historyProbe.cpp)
 target_link_libraries(history_probe PRIVATE foundry_editing)
