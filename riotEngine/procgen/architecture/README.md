@@ -1,0 +1,41 @@
+# procgen/architecture
+
+Generates buildings from functional regions. The designer draws a rectangle and gives it a purpose
+(hall, workshop, store…). This module plans the rooms, walls, floors, roofs, openings and facade
+panels that fit the space, the supports and the ground around it.
+
+| Header | Gives you |
+| --- | --- |
+| `riot/procgen/architecture/architecture.hpp` | `Region` (authored intent), `Site` (everything one connected group of regions depends on), `organize` (the generator) and `Plan` (its result, with the reasons for every decision) |
+| `riot/procgen/architecture/roomEnvelope.hpp` | space-first rooms: their authored boundary edits and the generated shell |
+| `riot/procgen/architecture/roomBoundary.hpp` | the default profile of each room boundary, shared with the editor's inspector |
+| `riot/procgen/architecture/architectureSkins.hpp` | appearance assignments (skins) on stable owners, kept apart from structure |
+
+Depends on: `riot::structure`. No SDL, deterministic. Target: `riot::architecture`. All coordinates
+are metres, +X right, +Y down.
+
+## Example
+
+Usually `riot::ConstructionIslands` (in `level`) builds the sites and calls the generator. Directly:
+
+```cpp
+#include "riot/procgen/architecture/architecture.hpp"
+
+riot::architecture::Site site;
+site.seed = 37;
+riot::architecture::Region hall;
+hall.id = u"hall-1";
+hall.bounds = {.left = 0, .right = 12, .top = 2, .bottom = 8};
+hall.purpose = "hall";
+hall.envelope.emplace();                       // a physical room, not a framed facade
+site.regions.push_back(hall);
+
+riot::architecture::Timings timings;
+riot::architecture::Assembly result = riot::architecture::organize(site, nullptr, timings);
+for (const auto& decision : result.plan->decisions) {
+    std::puts(riot::architecture::explanation(decision.reason)); // why a room is shaped as it is
+}
+```
+
+Pass the previous `Assembly` as the second argument to reuse roof frames whose inputs did not
+change.

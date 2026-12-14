@@ -1,7 +1,7 @@
 # Foundry tests.
 #
 # Headless (run by ctest): editing sessions, undo history, room placement, terrain editing, save and
-# reload.
+# reload. Interface (run by ctest, skipped without a desktop): the Terrain tool and the camera.
 # Probes (built, run by hand): open a real window and measure or capture the GPU renderer.
 set(assets "${RIOT_ASSETS_SOURCE}")
 set(level_fixtures "${RIOT_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
@@ -29,6 +29,17 @@ target_link_libraries(terrain_editing_tests PRIVATE foundry_editing)
 riot_warnings(terrain_editing_tests)
 riot_windows_runtime(terrain_editing_tests)
 add_test(NAME foundry.editing.terrain COMMAND terrain_editing_tests "${assets}/levels/examples")
+
+# The Terrain tool and the camera, driven through a hidden window with synthetic input. Skipped
+# (exit code 77) where there is no desktop session or GPU.
+add_executable(terrain_tool_tests terrainToolTests.cpp)
+target_link_libraries(terrain_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
+add_dependencies(terrain_tool_tests foundry_assets)
+riot_warnings(terrain_tool_tests)
+riot_windows_runtime(terrain_tool_tests)
+add_test(NAME foundry.editor.terrain-tool COMMAND terrain_tool_tests
+    "${assets}/levels/examples/rock-gallery.json" "${CMAKE_CURRENT_BINARY_DIR}/terrain-tool")
+set_tests_properties(foundry.editor.terrain-tool PROPERTIES SKIP_RETURN_CODE 77 LABELS gui)
 
 add_executable(history_probe EXCLUDE_FROM_ALL historyProbe.cpp)
 target_link_libraries(history_probe PRIVATE foundry_editing)

@@ -1,102 +1,143 @@
-# RIOT ROOTS Foundry
+# Foundry: user guide
 
-Foundry is a native C++20 procedural level editor in development. The default window opens an empty metric level. Draw surfaces, place real bearings and edit the resulting construction. Open an existing document with `--open path/to/level.foundry.json`. Use `--case A` through `--case I` for the N2 laboratory. Run with `--metric` to open the N1 profile and registered foot plate. The Linux editor paints the registered C material set using SDL 3.4.2, Vulkan and build-time SPIR-V shaders. The reusable `riot_render` library consumes immutable metric geometry. `riot_core` supplies the geometry, seed and camera functions. The `riot-roots` executable remains a minimal entry point.
-
-Open **File → Examples → Enclosed workshop** for an editable industrial room. In the **Empty bearing yard**, press **B**, keep **Room envelope** selected and drag from the ceiling to the surveyed footing. Press **V** and select a wall or floor. The inspector can change its shape, opening, thickness and lock. **Why?** shows the measured bearings and openings. **Framed infill** selects the historical industrial generator for the next region. [N6.2 gallery and verification](../docs/history/N6.2-VERIFICATION.md)
-
-## Build on Linux
-
-On this workstation the persistent SDK is already in `.local/`. From the Native checkout:
+Foundry is the level editor of Riot Roots. You sketch the level roughly: you draw the lines the player
+walks on and place buildings. The engine generates the rest: rock, decks, supports, rooms and their
+materials. Everything you do is one undoable step, and a level file stores only your decisions. The
+generated parts are rebuilt every time the level is opened.
 
 ```sh
-cmake --preset linux
-cmake --build --preset linux
-ctest --preset linux
-cmake --build --preset linux --target check-format
-./build/linux-debug/foundry
+build/release/bin/foundry                                         # an empty level
+build/release/bin/foundry --open assets/levels/examples/rock-gallery.json
 ```
 
-### Try the native Foundry
+## A level in five minutes
 
-Launch `./build/linux-release/foundry` from this directory. Choose **File → Examples → Rounded viaduct**, then drag **Selection → Rounding (m)** to change the trim. Release commits one undoable edit. The small crosses are the authored vertices. The selectable curve follows the generated walking surface.
+1. **File → Examples → Rock gallery** opens a finished terrain. Alternatively, start empty and press **T**.
+2. With the **Terrain** tool, **Shift+drag** from left to right to draw a level of rock. Press **D** (or
+   click **Draw**) so that a plain drag draws.
+3. Drag the round points to shape the line. A flat preview of the rock follows the pointer. The
+   painted rock appears when you release.
+4. In the inspector's **Terrain** tab, move the sliders: number of arches, hole density, cap thickness
+   and so on. **New seed** rolls a different rock for the same lines.
+5. Add structures with **Surface** (decks), **Mount** (bearings) and **Region** (rooms). They stand on
+   the rock and keep out of it.
+6. Press **Ctrl+S** to save. On the first save Foundry asks for a path.
 
-Choose **File → Examples → Gallery tower** to see a seated crown above an occupied landing. To author another one, choose **Region**, switch to **Framed infill** and select **Tower** before dragging. A selected framed region exposes the same purposes. **Why?** explains when its roof lacks a bearing or upper landing.
+## The screen
 
-Open **Inspector → Survey** for measured enclosures, side openings, attachment faces, soil-rooted candidates, constraints and architectural decisions. Use **File → Export spatial survey** to save the measurements. **File → Export canvas PNG** saves the drawable canvas at its current scale. The [feature matrix](../docs/history/FOUNDRY-FEATURE-PARITY.md) and [window verification and recording](../docs/history/N6.1-VERIFICATION.md) describe the comparison with the integrated reference.
+| Part | What it shows |
+| --- | --- |
+| Toolbar | file menu, undo and redo, the tools, zoom (**-**, **+**, **1:1**, **Fit**) and the inspector toggle |
+| Hint line | how the current tool is used, under the toolbar |
+| Canvas | the level as the game draws it, plus the guides of the current tool |
+| Minimap | the whole level in the lower-right corner: rock, structures, lines and the visible area (white). Click or drag in it to move there. |
+| Inspector | **Selection**, **Terrain**, **Display**, **Survey** and **Skins** tabs on the right |
+| Status line | saved or modified, the scale in pixels per metre and the last message |
 
-### Edit a level
+Hover over any button or field to see what it does. When a control is greyed out, its tooltip
+explains what it needs.
 
-Choose **Surface** and drag once for a straight segment, or click two or more vertices advancing in either horizontal direction and choose **Finish** or press Enter. Vary their height for a slope. Select **Mount** to place a physical bearing beneath the deck. Unsupported surfaces display the actual construction failure. Use **Select** to drag a vertex, a surface, a mount or the edge of a reservation. Use **Reserve** to drag a protected rectangle. The Selection inspector shows metric properties, stable identities and the **Why?** decision for a selected gameplay surface. **Remove**, **Undo** and **Redo** operate on authored elements.
+## Camera
 
-Choose **Region** (B) and drag opposite corners. The inspector sets the purpose, shelter and reserved space. The default hall fits a continuous enclosure around its platforms. Select the interior to move a region or drag its edge or corner to change either dimension. Shift+click cycles spaces under the pointer. In a historical framed region, click a generated field with **Why?** active or choose **Inspect field** to inspect the attachment, sightline and infill. Try `--open docs/n5/bearing-yard.foundry.json`.
+These controls work the same in every tool. They follow the terrain prototype's editor.
 
-Click a surface vertex for **Insert midpoint** and **Remove vertex**. The surface inspector also offers rounding in metres, a rear plane, a required bearing and local regeneration. Ctrl+click authored owners to group them, then drag a member to translate the group in one undo step. Why? lists the actual changed assembly and site keys.
+| Do | To |
+| --- | --- |
+| drag empty space (Select and Terrain tools), right or middle drag, Space+drag | pan |
+| mouse wheel | zoom around the pointer |
+| horizontal scroll, arrow keys | pan |
+| **+** / **-** | zoom around the centre |
+| **F** or **Home**, **Fit** | fit the whole level |
+| **1:1** | one screen pixel per terrain unit (24 px per metre): the rock at its painted resolution |
+| click or drag in the minimap | centre the view there |
 
-Under **Why?**, use **Inspect bay** on a region or pick the projected field on the canvas. Choose an eligible treatment, lock the current role, regenerate an opening or suppress an optional opening. **Reset to Auto** clears that field’s exceptions. Select empty canvas and expand **Saved field corrections** to find choices whose original field is absent. Open the recorded level with `--open docs/n6/foundry-yard.foundry.json`.
+You can zoom out until the level is half the canvas size, and pan until it nearly leaves the
+canvas. Foundry stops you there, so the level is never lost.
 
-The **File** menu offers New, Open, Save and Save As. The title and status bar show the filename, modification state and save feedback. Open and Save As take a path. Opening, creating or closing a document with unsaved changes asks whether to discard them. Use **Change** in the inspector to set the unsigned procedural seed. The **Display** tab controls materials, lighting and guides. Hover a control or focus it with Tab for help. The **Help** button opens tool and navigation instructions.
+## Tools
 
-Keyboard shortcuts include V/P/A/R/B for Select, Surface, Mount, Reserve and Region, W for Why?, Ctrl+S to save, Ctrl+O to open, Shift+F2 for Save As, Ctrl+Z and Ctrl+Shift+Z for history, and F1 for help. Use middle-drag or the arrow keys over the canvas to pan, the wheel to zoom about the pointer, and **Fit** or Home to frame authored elements. Escape cancels a draft or dialog.
+| Tool | Key | Use |
+| --- | --- | --- |
+| Select | V | click an element to inspect it, drag it to move it. Drag a deck vertex or a room edge to reshape it. **Alt+click** inserts a vertex. **Ctrl+click** groups elements. **Shift+click** cycles overlapping rooms. |
+| Terrain | T | draw and shape the rock (below) |
+| Surface | P | drag once for a straight deck, or click its vertices one by one. **Enter** finishes, **Esc** cancels. |
+| Mount | A | click below a deck to place a bearing that can carry it |
+| Reserve | R | drag a rectangle that construction must keep free |
+| Region | B | drag a rectangle to create a room. Its purpose and the choice between a room envelope and framed infill are on the toolbar. |
+
+### Terrain
+
+The rock is generated from **lines**. Each line is a level of terrain that the player walks on. A
+line always runs from left to right. The generator builds rock that carries the line: a cap, a body
+with arches and holes, and talus below. The ground line fills everything beneath it.
+
+| Do | To |
+| --- | --- |
+| drag a point | move it. A quick preview follows, and the final rock is generated on release. |
+| **Shift+drag**, or drag in Draw mode (**D**) | draw a new line from left to right. The trail is simplified to a few points. |
+| click a line | select it (it becomes thicker) |
+| double-click empty space | add a point to the selected line |
+| double-click or right-click a point | delete it. A line left with one point disappears. |
+| **Delete** | delete the selected line |
+
+- A **green circle** marks a line end that joins another line. The generator builds a ramp there,
+  between the two levels.
+- The **green lines** are where a character can actually walk, as the generator found them. Turn
+  them off with **Walkable** in the Terrain tab.
+- The **thin rectangle** is the terrain's area, and the **dashed line** is the ground line. Rock exists
+  only inside the area.
+
+The **Terrain** tab of the inspector holds the rest:
+
+- the list of lines;
+- the **seed**: the same seed always gives the same rock;
+- the **shape** sliders, with **Default shape** to reset them;
+- the **area** and the **ground line**, in metres;
+- **Add terrain** and **Remove terrain**.
+
+While a slider moves, the canvas shows a preview. Releasing it generates the rock in the background
+and records one undo step.
+
+Rock generation runs on a background thread, and so does painting, tile by tile. The editor never
+waits for either. Until the new tiles are painted, the previous picture stays on screen.
+
+## Keyboard
+
+| Key | Action | Key | Action |
+| --- | --- | --- | --- |
+| V T P A R B | tools | D | Draw mode of the Terrain tool |
+| Ctrl+Z, Ctrl+Shift+Z | undo, redo | Delete | delete the selection |
+| Ctrl+S, Shift+F2 | save, save as | Ctrl+O, N | open, new level |
+| F, Home | fit the level | + - | zoom |
+| W | Why? (show the generator's reasons) | G | structural guides |
+| M | material channel | L, H | preview light, texture relief |
+| S | level seed | Esc | cancel a gesture or dialog |
+| F1 | help | | |
+
+## Files
+
+A level is one JSON file (see `riotEngine/level/README.md`). The `terrain` block holds the seed, the
+area, the ground line, the lines and the shape parameters that differ from their defaults. The game
+opens the same file: `build/release/bin/riot-roots path/to/level.json`.
+
+Levels saved with the retired rock generator open with their walk lines converted to terrain lines.
+Saving keeps their original records.
+
+## Command line
+
+| Option | Effect |
+| --- | --- |
+| `--open level.json` | open a level |
+| `--capture image.png` | save the first finished frame and exit (waits for materials and terrain tiles) |
+| `--hidden` | do not show the window; use with `--capture` |
+| `--focus x y width` | capture a clean canvas centred at (x, y), `width` metres wide |
+| `--view clean\|diagnostic\|collision`, `--channel …`, `--light left\|right\|front` | what a capture shows |
+| `--trace` | log timings of edits, frames and material uploads |
+| `--case A..I [--seed 7\|37\|144]`, `--metric` | the generator labs instead of the editor |
+| `--version` | print the version and exit |
+
+For example, to capture an image of a level without a window:
 
 ```sh
-./build/linux-debug/foundry --open docs/examples/gantry-yard.foundry.json
+build/release/bin/foundry --open assets/levels/examples/rock-gallery.json --hidden --capture rock.png
 ```
-
-The recorded level contains four surfaces, three explicit mounts and a protected reservation. The [N3A report](../docs/history/N3A-VERIFICATION.md) includes the live recording, file compatibility, interactive timings and reconstruction checks.
-
-### Inspect painterly materials
-
-Open the recorded [Switchback Yard](../assets/levels/recorded/switchback-yard.foundry.json) or draw a new supported surface. The default view paints both depth planes. **M** cycles through lit paint, silhouette, coverage, albedo, a 10 cm UV checker, world normals, height, roughness and the brass mask. **L** moves the preview light between upper left, upper right and grazing left. **H** toggles texture relief. **G** toggles construction guides. **W** identifies actual supports and shows their graph with guides enabled. These controls work during an edit and leave the authored file intact. A system without a hardware GPU can edit in the labeled silhouette view.
-
-```sh
-./build/linux-release/foundry --open docs/examples/switchback-yard.foundry.json
-```
-
-[Rendering evidence, side-by-side captures, recording and timings](../docs/history/N3B-VERIFICATION.md)
-
-### Inspect a reference case
-
-In the lab, use 1–9 to select cases A–I and S to change seeds. Click the toolbar or press P/G/M/T/R to inspect parts, support graph, mounts, gameplay paths and reservations. Hover for help or press F1. Unresolved paths display their rejection reason. Run `--case H --seed 144` to inspect a draft.
-
-Middle-drag or use the arrows to pan. Scroll to zoom about the pointer. Home resets the view, F1 toggles help, and Esc closes the window. Hover over **Controls [F1]** for the same help. Use `--version` without a display, `--trace` for window and camera diagnostics, or `--capture frame.png` to save the actual displayed scene once. The application looks up the staged shader and PNG beside the executable, independent of the working directory.
-
-### Fresh checkout and prerequisites
-
-On an Ubuntu 22.04 x86_64 desktop with GCC/G++ 11, CMake/CTest 3.22+, Git, curl, Bash, dpkg, APT package indexes, the LLVM 13 runtime and normal X11 desktop runtime libraries, run:
-
-```sh
-./tools/bootstrap-linux.sh
-```
-
-The bootstrap verifies the pinned Dear ImGui v1.91.9b archive and provisions its SDL3 platform and renderer backends. To reuse a local source distribution set `-DRIOT_IMGUI_DIR=/absolute/path/to/imgui-1.91.9b`. Foundry stages Roboto Medium and the ImGui MIT and font Apache 2.0 licenses beside its executable. The bootstrap also provisions the MIT-licensed nlohmann/json 3.10.5 headers and CMake package used for level files. It downloads the exact package versions in the lock file, verifies the upstream SDL archive SHA-256 and builds SDL into the checkout's ignored `.local/sdl`. It extracts tools and X11 SDK headers under `.local/tools` without installing system packages. Re-run when preparing another checkout. Network access is for provisioning only. Ordinary configure/build/test operations use local files. Keep the SDK when clearing `build/` or restarting. If a mirror retires a locked package, use a mirror or archive serving that version, or review and update the lock. [Package lock](../tools/legacy/jammy-packages.lock) · [Dependency versions and licenses](../docs/history/N1-VERIFICATION.md)
-
-An existing equivalent SDK can serve multiple checkouts. Put Ninja, glslangValidator and clang-format-13 on PATH, make their own runtime libraries visible, and configure with `cmake --preset linux -DCMAKE_PREFIX_PATH=/absolute/path/to/sdl`. System installations with SDL 3.4.2 and nlohmann_json 3.10.5 CMake package metadata also work through normal CMake discovery. The SDL video build needs X11 or another desktop backend, and GPU support for the hardware experiment. On this machine SDL uses X11 under the Wayland desktop.
-
-### Verification
-
-```sh
-cmake --preset linux-release
-cmake --build --preset linux-release
-ctest --preset linux-release
-cmake --build --preset linux-release --target check-format
-node tools/metric-reference.mjs --check
-node tools/organic-reference.mjs A 37 > organic-A37.json
-```
-
-For verification during active editing, `python3 tools/verifyBuild.py build/linux-debug` checks source timestamps across the build. A detected mid-compile change triggers a clean retry. Ordinary stable edits use CMake/Ninja incremental dependencies.
-
-Use Node 24 and the adjacent locked reference repository for the last two development commands. A reference checkout can also be passed as the final argument. On this machine the equivalent launcher is `ELECTRON_RUN_AS_NODE=1 /snap/code/current/usr/share/code/code`. Enable the live comparison in CTest with `-DRIOT_REFERENCE_NODE=/absolute/path/to/node` when configuring a Linux preset. The geometry tests read committed numeric vectors and run without Node, the reference repository, a graphics device or a display. Regenerate them using `--write` only after reviewing the reference source and fixture changes. The C++ tests run with checks enabled in both build types.
-
-## Development documents
-
-- [Contributor rules](../docs/history/AGENTS-2026-11.md), [coding standards](../docs/CODING-STANDARDS.md) and [retrospective review](../docs/history/CODE-QUALITY-REVIEW.md)
-- [N6 authoring guide, recorded session, performance and verification](../docs/history/N6-VERIFICATION.md)
-- [N5 architecture, reference comparisons, editing recording and timings](../docs/history/N5-VERIFICATION.md)
-- [N4 production measurements, screenshots and native editing recording](../docs/history/N4-VERIFICATION.md)
-- [N3C hardware backend comparison, reproducible stress tests and recommendation](../docs/history/N3C-VERIFICATION.md)
-- [N3A editing workflow, verification and recording](../docs/history/N3A-VERIFICATION.md)
-- [N2 tests, visual comparisons, performance and limitations](../docs/history/N2-VERIFICATION.md)
-- [Architecture and decision records](../docs/history/ARCHITECTURE.md)
-- [Reference inventory, migration criteria and roadmap](../docs/history/MIGRATION.md)
-- [N0 verification](../docs/history/N0-VERIFICATION.md) and [N1 verification, screenshots and limits](../docs/history/N1-VERIFICATION.md)
-- [Windows x64 verification policy and checklist](../docs/history/WINDOWS-VERIFICATION.md)

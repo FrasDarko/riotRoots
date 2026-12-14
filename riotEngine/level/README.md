@@ -1,0 +1,58 @@
+# level
+
+A level as data, and everything generated from it. A `LevelDocument` holds what the designer decided.
+`generateTerrain` and `ConstructionIslands` turn those decisions into rock, structures and rooms.
+The results are immutable and cached, so an edit regenerates only what it touched.
+
+| Header | Gives you |
+| --- | --- |
+| `riot/level/levelDocument.hpp` | `riot::LevelDocument`: the level file (load, save, validate, allocate identifiers) |
+| `riot/level/levelTerrain.hpp` | `riot::TerrainBrief` (the authored terrain), `riot::generateTerrain` and `riot::LevelTerrain` (the rock, its collision and its ground survey), `riot::terrainControls` (the parameters an editor shows) |
+| `riot/level/groundSurvey.hpp` | `riot::GroundSurvey`: solid regions and walkable lines that structures avoid and stand on, from whichever generator made them |
+| `riot/level/constructionIslands.hpp` | `riot::ConstructionIslands`: the cache of generated structures and rooms, updated per edit |
+| `riot/level/spatialSurvey.hpp` | `riot::SpatialSurvey`: the measured free space, openings and attachment faces of a generated level |
+
+Depends on: `riot::architecture`, `riot::terrain` (and through them `structure`, `geometry`,
+`core`). No SDL. Target: `riot::level`. All coordinates are metres, +X right, +Y down.
+
+## Example
+
+Load a level, generate it and find where a character can stand:
+
+```cpp
+#include "riot/level/constructionIslands.hpp"
+#include "riot/level/levelDocument.hpp"
+#include "riot/level/levelTerrain.hpp"
+
+riot::LevelDocument document = riot::LevelDocument::load("assets/levels/examples/rock-gallery.json");
+
+// The rock first (a worker thread is a good place: about 0.1-0.2 s for a 75 x 25 m level) ...
+std::shared_ptr<const riot::LevelTerrain> rock;
+if (document.terrain) {
+    rock = riot::generateTerrain(*document.terrain);
+}
+// ... then the structures, which stand on it and keep out of it.
+riot::ConstructionIslands islands;
+islands.update(document, rock ? rock->ground : riot::GroundSurvey{});
+
+for (const riot::Path& walk : rock->ground.walks) { /* walkable rock tops */ }
+bool blocked = rock->solid({30, 18}); // exact collision test
+```
+
+To change the level, edit the document and call `update` again. Only the islands whose inputs
+changed are generated again, and everything else is shared with the previous result:
+
+```cpp
+document.terrain->setParameter("arches", 3);
+auto next = riot::generateTerrain(*document.terrain, riot::TerrainDetail::Full, rock.get());
+riot::UpdateStats stats = islands.update(document, next->ground); // stats.generated, stats.reused
+document.save("my-level.json");
+```
+
+## Rules
+
+- A document holds decisions only. Anything computable is recomputed when the level is opened.
+  Unknown fields from newer or older files are preserved on save.
+- Generation is pure: the same document gives the same result on every machine and thread. No
+  clocks, no globals.
+- `generateTerrain` may run on any thread. `ConstructionIslands` belongs to one thread at a time.

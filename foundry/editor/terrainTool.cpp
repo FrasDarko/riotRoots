@@ -543,6 +543,7 @@ void LevelEditor::inspectTerrain() {
                 ImGui::SliderFloat(("##" + name).c_str(), &value, float(control.minimum),
                                    float(control.maximum), (std::string(control.label) + ": %.2f").c_str());
         }
+        traceItem(name.c_str());
         if (changed) {
             const double snapped = std::clamp(
                 control.minimum + std::round((value - control.minimum) / control.step) * control.step,

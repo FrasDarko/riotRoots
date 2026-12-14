@@ -28,9 +28,15 @@ target_include_directories(foundry_graphics PUBLIC "${FOUNDRY_SOURCE_DIR}")
 target_link_libraries(foundry_graphics PUBLIC riot::runtime riot::platform)
 riot_warnings(foundry_graphics)
 
-file(GLOB foundry_sources CONFIGURE_DEPENDS app/*.cpp editor/*.cpp ui/*.cpp view/*.cpp labs/*.cpp)
+# The editor workspace and its widgets. A library so that interface tests can drive it.
+file(GLOB foundry_editor_sources CONFIGURE_DEPENDS editor/*.cpp ui/*.cpp view/*.cpp)
+add_library(foundry_editor STATIC ${foundry_editor_sources})
+target_link_libraries(foundry_editor PUBLIC foundry_editing foundry_graphics riot_imgui)
+riot_warnings(foundry_editor)
+
+file(GLOB foundry_sources CONFIGURE_DEPENDS app/*.cpp labs/*.cpp)
 add_executable(foundry ${foundry_sources})
-target_link_libraries(foundry PRIVATE foundry_editing foundry_graphics riot_imgui)
+target_link_libraries(foundry PRIVATE foundry_editor)
 riot_warnings(foundry)
 riot_windows_runtime(foundry)
 

@@ -1,0 +1,60 @@
+# Foundry
+
+The procedural level editor. [GUIDE.md](GUIDE.md) explains how to use it. This page is for working
+on it.
+
+```
+foundry/
+  app/        main(): command line, window, event loop (waits for input unless something is busy)
+  editing/    headless and unit-tested: EditSession (document, undo, generated terrain and islands),
+              terrainCurves (rules of the Terrain tool), terrainPreview (background generation),
+              roomPlacement
+  editor/     LevelEditor, the workspace: one file per concern
+                workspace.cpp     layout, toolbar, canvas input, shortcuts, dialogs
+                navigation.cpp    camera controls, fitting, the minimap
+                terrainTool.cpp   the Terrain tool and the inspector's Terrain tab
+                levelEditor.cpp   commands (action), selection, canvas drawing
+                inspector.cpp, regionInspector.cpp, surveyPanel.cpp, roomGesture.cpp
+  ui/         Dear ImGui lifetime and shared widgets (tooltips, buttons, numeric fields)
+  view/       drawing helpers shared by the editor and the labs
+  graphics/   window, GPU device and the material renderer
+  labs/       stand-alone studies of single generators (--case, --metric)
+  tests/      headless editing tests (ctest) and GPU probes (built by hand)
+```
+
+## How a frame works
+
+1. `workspace()` first calls `updateTerrain()`. It commits a terrain edit that finished in the
+   background, starts painting a new terrain and picks up previews.
+2. The toolbar, the canvas item and the minimap are laid out. `canvasInput()` runs
+   `navigate()` (camera) and then the current tool.
+3. `paintCanvas()` redraws the canvas texture only when something changed: the camera, the document,
+   a gesture, new material maps or new terrain tiles. Otherwise the cached texture is shown again.
+4. `main` blocks on the next input event unless `LevelEditor::busy()` is true: materials loading,
+   terrain tiles painting or a terrain generating.
+
+All edits go through `EditSession`. One call is one undo step, and a call that throws changes
+nothing. The session regenerates the terrain when the terrain brief changes and the islands on its
+ground. The editor never generates anything itself. It only edits the document and shows the results.
+
+## Adding a tool
+
+1. Add it to `LevelEditor::Tool`, to the `tools` table in `workspace.cpp` (name, key, tooltip) and
+   to the key list in `shortcuts()`, and select it in `action()`.
+2. Give it an input function called from `canvasInput()` and a line in `toolHint()`.
+3. Put its rules (hit tests, snapping, validation) in `editing/` as free functions and test them in
+   `tests/`. The editor file keeps only the gesture handling.
+4. Describe it in `GUIDE.md` and in the help dialog (`dialogs()` in `workspace.cpp`).
+
+## Checks
+
+```sh
+ctest --test-dir build/release -R foundry          # editing rules, undo, rooms, terrain editing, the Terrain tool
+ctest --test-dir build/release -LE gui             # the same without the interface test (no desktop needed)
+build/release/bin/foundry --open assets/levels/examples/rock-gallery.json --hidden --capture f.png
+```
+
+`tests/terrainToolTests.cpp` drives a hidden editor window with synthetic mouse and keyboard
+events, saves after every step and checks the file. Use it as the template for testing another
+tool. It finds the canvas and the controls through the F12 trace, so call `traceItem` after a
+control the test must find. Without a desktop session or GPU it reports itself as skipped.
