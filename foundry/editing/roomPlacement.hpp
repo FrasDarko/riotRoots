@@ -17,11 +17,4 @@ BoundaryInspection inspectBoundary(const riot::LevelDocument& doc, const riot::C
 /// @brief First failed clearance on an edited room, across all sides. Empty when every intent fits.
 std::string roomClearanceIssue(const riot::LevelDocument& document, const riot::ConstructionIslands& islands,
                                const riot::organic::Id& id);
-/// @brief Cycle deterministic wall profiles. Publish only a changed wall with surviving rooms,
-/// routes and physical passages. A locked profile or constrained shared seam can exhaust the choices.
-std::optional<riot::architecture::BoundaryEdit> nextWallProfile(const riot::LevelDocument& document,
-                                                                const riot::ConstructionIslands& islands,
-                                                                const riot::architecture::Region& room,
-                                                                const std::string& side,
-                                                                const riot::architecture::BoundaryEdit& edit);
 } // namespace foundry

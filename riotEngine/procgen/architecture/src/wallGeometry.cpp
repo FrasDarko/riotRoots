@@ -13,49 +13,18 @@ double roomThickness(double specified, double span, bool vertical, bool partitio
     }
     return std::clamp(.16 + .014 * span, .19, .54);
 }
-BoundaryEdit automaticBoundary(const Region& room, std::string_view side) {
-    BoundaryEdit edit;
-    if (room.purpose == "wing") {
-        if (side == "left") {
-            edit.riseM = .12 * (room.bounds.right - room.bounds.left);
-        } else if (side == "roof") {
-            edit.bowM = .15 * (room.bounds.bottom - room.bounds.top);
-        }
-    }
-    return edit;
-}
-Ring roomProfile(const Region& room, std::string_view side) {
-    const auto b = room.bounds;
-    const bool vertical = side == "left" || side == "right";
-    const bool left = side == "left";
-    const auto& edits = room.envelope->boundaries;
-    auto it = edits.find(std::string(side));
-    const auto automatic = it == edits.end() ? automaticBoundary(room, side) : BoundaryEdit{};
-    const auto& edit = it == edits.end() ? automatic : it->second;
-    if (!edit.lockedProfile.empty()) {
-        auto result = edit.lockedProfile;
-        for (auto& p : result) {
-            p.x += b.left - edit.lockOrigin.value_or(WorldPoint{}).x;
-            p.y += b.top - edit.lockOrigin.value_or(WorldPoint{}).y;
-        }
-        return result;
-    }
-    const double width = b.right - b.left, height = b.bottom - b.top;
-    const double lean = edit.riseM, bow = edit.bowM;
-    const double limit = .32 * (vertical ? width : height);
-    // Profile stations belong to the boundary, independent of zoom. A quadratic rise and
-    // fall gives the roof a single quiet crown. Straight runs need just two endpoints.
-    const int steps = std::abs(bow) > .001 ? 16 : 1;
+Ring floorProfile(const RoomShape& shape, Bounds b) {
+    // A flat floor needs only its ends. A walking line the designer gave it rises to the right by
+    // floorRiseM and in the middle by floorBowM, a quadratic crown, never more than a third of the
+    // room's height.
+    const double limit = .32 * (b.bottom - b.top);
+    const int steps = std::abs(shape.floorBowM) > .001 ? 16 : 1;
     Ring line;
     for (int i = 0; i <= steps; ++i) {
         const double t = double(i) / steps;
         const double offset =
-            std::clamp(lean * (vertical ? 1. - t : t) + 4. * bow * t * (1. - t), -limit, limit);
-        if (vertical) {
-            line.push_back({left ? b.left + offset : b.right - offset, std::lerp(b.top, b.bottom, t)});
-        } else {
-            line.push_back({std::lerp(b.left, b.right, t), (side == "floor" ? b.bottom : b.top) - offset});
-        }
+            std::clamp(shape.floorRiseM * t + 4. * shape.floorBowM * t * (1. - t), -limit, limit);
+        line.push_back({std::lerp(b.left, b.right, t), b.bottom - offset});
     }
     return line;
 }

@@ -290,9 +290,7 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
                  {"rear", "Rear wall", "Adjust the integrated rear window and its glazing."}});
         dirtyCanvas |= previousBoundary != roomBoundary;
         auto saved = design.boundaries.find(roomBoundary);
-        auto edit = saved == design.boundaries.end()
-                        ? riot::architecture::automaticBoundary(region, roomBoundary)
-                        : saved->second;
+        auto edit = saved == design.boundaries.end() ? riot::architecture::BoundaryEdit{} : saved->second;
         const auto evidence =
             inspectBoundary(session.document(), session.islands(), region, roomBoundary, false);
         value("Boundary role", evidence.role);
@@ -323,29 +321,10 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
             const bool rear = roomBoundary == "rear",
                        side = roomBoundary == "left" || roomBoundary == "right";
             if (!rear) {
-                inputNumber("Rise (m)", edit.riseM);
-                traceItem("Rise (m)");
-                tip("End displacement in metres. Positive values incline a wall inward or lift the right end "
-                    "of "
-                    "a deck.");
-                inputNumber("Bow (m)", edit.bowM);
-                traceItem("Bow (m)");
-                tip("Midspan curvature in metres, measured inward on sides and upward on a deck.");
                 inputNumber("Thickness (m)", edit.thicknessM, std::optional<double>{0.});
                 tip("Structural cross-section in metres. Zero chooses thickness from span and role.");
             }
             if (side) {
-                if (button("Next wall profile",
-                           "Fit another local inclination and curvature while retaining supported routes and "
-                           "openings.",
-                           edit.lockedProfile.empty(), "Unlock this boundary to fit an alternative.")) {
-                    if (auto profile = nextWallProfile(session.document(), session.islands(), region,
-                                                       roomBoundary, edit)) {
-                        edit = std::move(*profile);
-                    } else {
-                        message = "No other wall profile fits the current connections and footing.";
-                    }
-                }
                 if (design.organicContours) {
                     inputNumber("Expansion (m)", edit.expansionM, std::optional<double>{-1.});
                     tip("Maximum extra wall relief in metres (0 to 3). Use -1 for automatic sizing. "

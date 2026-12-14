@@ -145,7 +145,7 @@ double approachX(const Room& r, const std::string& side) {
     const double thickness =
         roomThickness(choice(*r.mark, side).thicknessM, line.back().y - line.front().y, true, false);
     const double reach = std::max(.65, 1.32 * thickness + .35);
-    return (west ? r.mark->bounds.left : r.mark->bounds.right) + (west ? -reach : reach);
+    return line.back().x + (west ? -reach : reach);
 }
 
 // What a door at the foot of a side wall would open onto.
@@ -320,7 +320,7 @@ void doorFittings(Room& r, const std::string& side, const std::vector<Room>& roo
                  {}, door.peer);
         const double tread = sill - doorThresholdM;
         if (door.peer == u"exterior") {
-            // The landing ends where the walls' cut ends (installationBox in level/excavation.cpp),
+            // The landing ends where the walls' cut ends (installation in level/excavation.cpp),
             // which is where the ground outside it is clipped.
             const double floor = hi, end = face - inward * (section + .05);
             const double length = std::abs(end - face), slab = slabDepth(r, "floor");
@@ -853,30 +853,6 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
         }
         if (roundStart) {
             outline = roundCorners(outline, {floor ? outline.size() - 1 : 0}, rounding);
-        }
-        if (vertical && !partition && start == lo && end - start > 1.2 && thickness > .20 &&
-            (std::abs(choice(*r.mark, side).bowM) > .05 || std::abs(choice(*r.mark, "roof").bowM) > .05)) {
-            // A single cast haunch turns the head of a load-bearing wall into the roof.
-            // The fillet occupies just the top of the remaining uninterrupted wall interval.
-            const double height = std::min(.92, .36 * (end - lo)),
-                         width = std::min(.9, .12 * (bounds.right - bounds.left));
-            Ring inner;
-            for (int i = 0; i <= 8; ++i) {
-                double t = i / 8.;
-                auto head = profileSpan(section, true, lo, lo + height * t);
-                auto p = head.empty() ? section.front() : head.back();
-                p.x += (side == "left" ? 1. : -1.) * width *
-                       (1. - std::sqrt(std::max(0., 1. - (1. - t) * (1. - t))));
-                inner.push_back(p);
-            }
-            for (auto p : section) {
-                if (p.y > lo + height) {
-                    inner.push_back(p);
-                }
-            }
-            inner.insert(inner.end(), outline.begin() + static_cast<std::ptrdiff_t>(section.size()),
-                         outline.end());
-            outline = std::move(inner);
         }
         if (vertical && !partition && organic) {
             // An organic wall rounds the edges of its windows. The outline runs down the inner face

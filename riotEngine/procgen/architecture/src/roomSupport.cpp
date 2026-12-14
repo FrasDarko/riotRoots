@@ -36,6 +36,134 @@ bool matches(const Ring& source, const Ring& intended) {
     };
     return close(sub, intended) && close(intended, sub);
 }
+namespace {
+// What stands around a room and limits how far its shape may depart from its rectangle: a room or a
+// passage sharing a side keeps that side plain, a storey on the roof or a walk along it keeps the
+// roof flat, and nothing grows more than half way towards a neighbour or into a walk's headroom.
+ShapeLimits shapeLimits(const Region& region, const Site& site) {
+    ShapeLimits limits;
+    const auto b = region.bounds;
+    // Half the gap to a neighbour is the most either may grow towards it. One beside the room limits
+    // its walls, one over it its roof, and one diagonally above, close beside it, both.
+    auto keepFrom = [&](Bounds q) {
+        if (q.top >= b.bottom - jointM) {
+            return;
+        }
+        const double dx = q.left >= b.right - jointM   ? q.left - b.right
+                          : q.right <= b.left + jointM ? b.left - q.right
+                                                       : 0.;
+        const double dy = q.bottom <= b.top + jointM ? b.top - q.bottom : 0.;
+        const double sideways = std::max(0., dx * .5 - .4), upwards = std::max(0., dy * .5 - .3);
+        const bool level = overlaps(b.top, b.bottom, q.top, q.bottom);
+        const bool across = overlaps(b.left, b.right, q.left, q.right);
+        auto side = [&] {
+            (q.left >= b.right - jointM ? limits.rightM : limits.leftM) =
+                std::min(q.left >= b.right - jointM ? limits.rightM : limits.leftM, sideways);
+        };
+        if (level && dx > 0.) {
+            side();
+        } else if (across) {
+            limits.upM = std::min(limits.upM, upwards);
+        } else if (dx < 1.5 && dy < 6.) {
+            limits.upM = std::min(limits.upM, upwards);
+            side();
+        }
+    };
+    for (const auto& other : site.regions) {
+        if (other.id == region.id || !other.envelope || other.reservationOnly ||
+            other.purpose == "exterior" || !(other.layer.empty() || other.layer == "gameplay")) {
+            continue;
+        }
+        const auto q = other.bounds;
+        const bool level = overlaps(b.top, b.bottom, q.top, q.bottom),
+                   across = overlaps(b.left, b.right, q.left, q.right);
+        if (contains(q, b)) {
+            // A room inside another stays inside it; flush with its side, it shares that side.
+            limits.left &= b.left - q.left > jointM;
+            limits.right &= q.right - b.right > jointM;
+            limits.roof &= b.top - q.top > jointM;
+            limits.leftM = std::min(limits.leftM, std::max(0., b.left - q.left - .3));
+            limits.rightM = std::min(limits.rightM, std::max(0., q.right - b.right - .3));
+            limits.upM = std::min(limits.upM, std::max(0., b.top - q.top - .3));
+            continue;
+        }
+        if (contains(b, q)) {
+            limits.left &= q.left - b.left > jointM;
+            limits.right &= b.right - q.right > jointM;
+            limits.roof &= q.top - b.top > jointM;
+            continue;
+        }
+        limits.left &= !(std::abs(q.right - b.left) < jointM && level);
+        limits.right &= !(std::abs(q.left - b.right) < jointM && level);
+        limits.roof &= !(std::abs(q.bottom - b.top) < jointM && across);
+        keepFrom(q);
+    }
+    for (const auto& space : site.protectedSpace) {
+        keepFrom(space.bounds);
+    }
+    // A walk along the roof keeps it flat; a walk over it keeps the roof under its tread.
+    const Ring flat{{b.left, b.top}, {b.right, b.top}};
+    auto walkOver = [&](const Ring& line) {
+        if (matches(line, flat)) {
+            limits.roof = false;
+            return;
+        }
+        for (const auto p : profileSpan(line, false, b.left - 1., b.right + 1.)) {
+            if (p.y < b.top) {
+                limits.upM = std::min(limits.upM, std::max(0., b.top - p.y - .45));
+            }
+        }
+    };
+    // A walk raised inside the room that ends at, or passes through, a wall keeps that wall upright, so
+    // its tread meets the wall where the rectangle puts it. The fitted surfaces are known before any
+    // deck is planned, so the walls its seats are surveyed on stay where they are.
+    auto walkAt = [&](const Ring& line) {
+        for (std::size_t i = 0; i < line.size(); ++i) {
+            const auto p = line[i], q = line[std::min(i + 1, line.size() - 1)];
+            for (const auto& [x, free] :
+                 {std::pair{b.left, &limits.left}, std::pair{b.right, &limits.right}}) {
+                if (x < std::min(p.x, q.x) - .3 || x > std::max(p.x, q.x) + .3) {
+                    continue;
+                }
+                const double t = q.x == p.x ? 0. : std::clamp((x - p.x) / (q.x - p.x), 0., 1.);
+                const double y = std::lerp(p.y, q.y, t);
+                *free &= !(y > b.top + jointM && y < b.bottom - .3);
+            }
+        }
+    };
+    for (const auto& route : site.routes) {
+        walkOver(route.path.points);
+    }
+    for (const auto& surface : site.fitSurfaces) {
+        walkAt(surface.points);
+    }
+    for (const auto& walk : site.groundWalks) {
+        walkOver(walk.points);
+        walkAt(walk.points);
+    }
+    return limits;
+}
+// Whether a shaped outline runs into the ground where the plain rectangle would not: its inner faces,
+// or its walls' outer faces, inside a solid beyond the rectangle's own reach.
+bool intoGround(const ShellOutline& outline, Bounds b, const Site& site) {
+    constexpr double reachM = .45;
+    auto solid = [&](WorldPoint p) {
+        if (p.x > b.left - reachM && p.x < b.right + reachM && p.y > b.top - reachM) {
+            return false;
+        }
+        return std::ranges::any_of(site.ground, [&](const auto& entry) { return entry.second->contains(p); });
+    };
+    for (const auto* line : {&outline.left, &outline.roof, &outline.right}) {
+        const double out = line == &outline.left ? -reachM : line == &outline.right ? reachM : 0.;
+        for (const auto p : *line) {
+            if (solid(p) || solid({p.x + out, p.y - (out == 0. ? .05 : 0.)})) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+} // namespace
 Room prepare(const Region& region, const Site& site) {
     Room room;
     room.mark = &region;
@@ -53,24 +181,52 @@ Room prepare(const Region& region, const Site& site) {
                         : region.purpose == "passage"  ? .5
                                                        : .7;
     b.wallDepth = std::clamp(.18 * (region.bounds.right - region.bounds.left) + base, 1.6, 4.);
+    // The shell's outline around the rectangle, as far as the neighbours and the ground allow: a shape
+    // that would run into the ground keeps half of its departure from a plain box, or none. A dug
+    // room keeps what it was dug for.
+    const auto limits = shapeLimits(region, site);
+    const double dug = b.excavation ? b.excavation->shapeScale : 1.;
+    auto outline = roomOutline(region, site.levelSeed, limits, dug);
+    for (const double scale : {.5 * dug, 0.}) {
+        if (!intoGround(outline, region.bounds, site)) {
+            break;
+        }
+        outline = roomOutline(region, site.levelSeed, limits, scale);
+        room.shapeLimited = true;
+    }
+    b.profiles["left"] = std::move(outline.left);
+    b.profiles["roof"] = std::move(outline.roof);
+    b.profiles["right"] = std::move(outline.right);
+    b.profiles["floor"] = floorProfile(effectiveShape(region, site.levelSeed), region.bounds);
     for (const std::string side : {"floor", "roof", "left", "right"}) {
-        b.profiles[side] = roomProfile(region, side);
+        const auto& lock = choice(region, side);
+        if (lock.lockedProfile.empty()) {
+            continue;
+        }
+        auto& line = b.profiles[side];
+        line = lock.lockedProfile;
+        for (auto& p : line) {
+            p.x += region.bounds.left - lock.lockOrigin.value_or(WorldPoint{}).x;
+            p.y += region.bounds.top - lock.lockOrigin.value_or(WorldPoint{}).y;
+        }
     }
     auto& floor = b.profiles.at("floor");
     auto& roof = b.profiles.at("roof");
     auto& left = b.profiles.at("left");
     auto& right = b.profiles.at("right");
-    // Meet at the same four corners even when a wall leans or the ceiling climbs.
-    for (auto* line : {&floor, &roof}) {
-        if (!choice(region, line == &floor ? "floor" : "roof").lockedProfile.empty()) {
-            continue;
+    // Meet at the same four corners: the floor runs between the walls' feet, the roof between their
+    // heads, unless a lock fixes them.
+    auto span = [](Ring& line, double from, double to) {
+        const double a = line.front().x, z = line.back().x;
+        for (auto& p : line) {
+            p.x = std::lerp(from, to, (p.x - a) / (z - a));
         }
-        const double l = line == &floor ? left.back().x : left.front().x;
-        const double r = line == &floor ? right.back().x : right.front().x;
-        for (auto& p : *line) {
-            const double t = (p.x - region.bounds.left) / (region.bounds.right - region.bounds.left);
-            p.x = std::lerp(l, r, t);
-        }
+    };
+    if (choice(region, "floor").lockedProfile.empty()) {
+        span(floor, left.back().x, right.back().x);
+    }
+    if (choice(region, "roof").lockedProfile.empty()) {
+        span(roof, left.front().x, right.front().x);
     }
     auto reuseWalk = [&](const organic::Path& path) {
         for (auto* profile : {&floor, &roof}) {
@@ -89,6 +245,7 @@ Room prepare(const Region& region, const Site& site) {
     for (const auto& walk : site.groundWalks) {
         reuseWalk(walk);
     }
+    // The walls run from the roof's ends down to the floor's, keeping their shape between.
     for (auto* wall : {&left, &right}) {
         const bool west = wall == &left;
         if (!choice(region, west ? "left" : "right").lockedProfile.empty()) {
@@ -96,9 +253,9 @@ Room prepare(const Region& region, const Site& site) {
         }
         const double top = west ? roof.front().y : roof.back().y;
         const double bottom = west ? floor.front().y : floor.back().y;
+        const double from = wall->front().y, to = wall->back().y;
         for (auto& p : *wall) {
-            p.y = std::lerp(top, bottom,
-                            (p.y - region.bounds.top) / (region.bounds.bottom - region.bounds.top));
+            p.y = std::lerp(top, bottom, (p.y - from) / (to - from));
         }
     }
     return room;
@@ -113,11 +270,12 @@ void shareProfiles(std::vector<Room>& rooms) {
         if (side == "roof" && !room.roofOwner.empty()) {
             return 3;
         }
-        const auto& edit = choice(*room.mark, side);
-        if (!edit.lockedProfile.empty()) {
+        if (!choice(*room.mark, side).lockedProfile.empty()) {
             return 2;
         }
-        return edit.riseM != 0 || edit.bowM != 0 ? 1 : 0;
+        // A walking line the designer gave the floor is a decision; a plain side or roof is not.
+        const auto& shape = room.mark->envelope->shape;
+        return side == "floor" && (shape.floorRiseM != 0 || shape.floorBowM != 0) ? 1 : 0;
     };
     auto reconcile = [&](Room& a, std::string side, Room& b, std::string other, bool partial = false) {
         auto& first = a.building.profiles.at(side);
@@ -194,10 +352,9 @@ void shareProfiles(std::vector<Room>& rooms) {
                 continue;
             }
             const auto x = a.mark->bounds, y = b.mark->bounds;
-            if (std::abs(x.right - y.left) < jointM && std::abs(x.top - y.top) < jointM &&
-                std::abs(x.bottom - y.bottom) < jointM) {
-                reconcile(a, "right", b, "left");
-            } else if (std::abs(x.right - y.left) < jointM && overlaps(x.top, x.bottom, y.top, y.bottom)) {
+            // Walls are reconciled over their common interval: each room's shape decides how far
+            // above it its own wall rises.
+            if (std::abs(x.right - y.left) < jointM && overlaps(x.top, x.bottom, y.top, y.bottom)) {
                 reconcile(a, "right", b, "left", true);
             } else if (std::abs(x.bottom - y.top) < jointM && std::abs(x.left - y.left) < jointM &&
                        std::abs(x.right - y.right) < jointM) {

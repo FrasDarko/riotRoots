@@ -8,7 +8,8 @@ panels that fit the space, the supports and the ground around it.
 | --- | --- |
 | `riot/procgen/architecture/architecture.hpp` | `Region` (authored intent), `Site` (everything one connected group of regions depends on), `organize` (the generator) and `Plan` (its result, with the reasons for every decision) |
 | `riot/procgen/architecture/roomEnvelope.hpp` | space-first rooms: their authored boundary edits and the generated shell |
-| `riot/procgen/architecture/roomBoundary.hpp` | the default profile of each room boundary, shared with the editor's inspector |
+| `riot/procgen/architecture/roomShape.hpp` | the shape of a room's shell around its functional space: one parametric generator and its presets |
+| `riot/procgen/architecture/roomBoundary.hpp` | the thickness a room boundary takes for its span, shared with the editor's inspector |
 | `riot/procgen/architecture/architectureSkins.hpp` | appearance assignments (skins) on stable owners, kept apart from structure |
 
 Depends on: `riot::structure`. No SDL, deterministic. Target: `riot::architecture`. All coordinates
@@ -64,11 +65,34 @@ the tunnel is on, so that doorway gets a door too. A door between rooms whose fl
 ramp (`<side>-stair`, rising 0.6 m per metre) from the higher floor at the wall down into the lower
 room; only where that room is too short for a ramp of 45 degrees does the step stay.
 
+## Shape
+
+The drawn rectangle is a room's functional space: the volume kept clear for movement. Its shell
+stands around it (`roomShape.hpp`): one parametric generator whose presets — rectangular,
+trapezoid, asymmetric, vaulted, leaning, irregular, composite — are only sets of its parameters.
+Walls lean and bow, the roof rises, pitches and curves over the space with its slab clear above
+it, and corners round where they can without entering the space. The floor stays flat unless the
+designer gives it its own walking line. A room left on `auto` takes its preset from its purpose
+(halls vault, workshops pitch, towers taper) and varies it by the level's seed, so the same level
+always builds the same rooms.
+
+The parameters stand for a list of control points (`shapePoints`); a designer who moves one keeps
+the whole list, which then replaces the parameters. Whatever the outline, `shapeOutline` pushes it
+back out of the space.
+
+The surroundings limit a shape (`ShapeLimits`, `src/roomSupport.cpp`): a side or roof another room
+shares stays plain, a room keeps half the gap to a neighbour or a protected space, a walk along the
+roof keeps it flat and one over it keeps the roof under its tread, and a walk that ends at or runs
+through a wall above the floor keeps that wall upright so its deck still meets it. A room dug into
+rock takes only as much of its shape as the rock over it allows (`riot/level/excavation.hpp`); one
+whose shape would still reach into ground beside it falls back to less of it and says so
+(`room-shape-limited`).
+
 ## Organic contours
 
 A room is cast organically unless its design turns `organicContours` off (`roomEnvelope.hpp`):
-each load-bearing wall springs into its roof in a haunch, flares at its foot where it stands on the
-ground, rounds its free eave and the edges of its windows; slabs round their free ends. Then its
+each load-bearing wall springs into its roof in a haunch that stays above the functional space,
+flares outward at its foot where it stands on the ground, rounds its free eave and the edges of its windows; slabs round their free ends. Then its
 free outer faces swell like a cast or grown shell (`swellExterior`): walls bow out, the underside of
 a raised floor bellies, a roof nothing stands on rises to a crown off its middle, and over that the
 surface undulates by smooth noise. It only ever adds material, up to about half a metre, and tapers

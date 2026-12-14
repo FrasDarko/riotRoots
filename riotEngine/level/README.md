@@ -65,4 +65,8 @@ document.save("my-level.json");
   Unknown fields from newer or older files are preserved on save.
 - Generation is pure: the same document gives the same result on every machine and thread. No
   clocks, no globals.
+- A room's shape (`roomEnvelopeV1.shape`: a preset, its parameters or control points) is written
+  only when the designer changed it; an automatic one follows the room's purpose and the level's
+  seed. Older files that bent single boundaries (`riseM`, `bowM`) open with those bends as a custom
+  shape and are saved in the new form.
 - `generateTerrain` may run on any thread. `ConstructionIslands` belongs to one thread at a time.

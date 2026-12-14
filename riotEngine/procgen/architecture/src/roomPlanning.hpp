@@ -32,6 +32,7 @@ struct Room {
     std::set<std::string> absentSides; ///< Explicit open frontage, distinct from a cut in a bearing wall.
     std::set<std::string> entrances;   ///< Sides that get an automatic exterior door (chooseEntrances).
     bool reachable{};                  ///< The room or a room it opens into has a way in from outside.
+    bool shapeLimited{};               ///< The ground kept the shell's shape from departing fully.
     bool grounded{};
     std::string refusal;
     /// @return The joined roof, walls and fitted floor in clockwise order in the +Y-down world.

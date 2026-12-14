@@ -1,6 +1,7 @@
 #pragma once
 /// @file
 /// @brief Space-first industrial boundary intent and published geometry, in metres with +Y down.
+#include "riot/procgen/architecture/roomShape.hpp"
 #include "riot/procgen/structure/organic.hpp"
 #include <map>
 
@@ -8,12 +9,11 @@ namespace riot::architecture {
 /// Maximum automatic lateral expansion in metres, also used by the site dependency sweep.
 inline constexpr double organicReachM = 3.;
 /// @brief Local control of a single named boundary. Zero dimensions select automatic sizing.
-/// @details Rise and bow displace the boundary inward (vertical sides) or upwards (horizontal profiles).
-/// Locked profiles store sampled wall or walking coordinates. lockOrigin preserves their original world
-/// representation during stationary edits and provides the reference for translations.
+/// @details The boundary's shape belongs to the room's `RoomShape`. Locked profiles store sampled wall
+/// or walking coordinates instead. lockOrigin preserves their original world representation during
+/// stationary edits and provides the reference for translations.
 struct BoundaryEdit {
-    double riseM{}, bowM{}; ///< Displacement at the rising end and midspan control, in metres.
-    double thicknessM{};    ///< Metal section depth normal to its longitudinal axis, in metres.
+    double thicknessM{}; ///< Metal section depth normal to its longitudinal axis, in metres.
     double openingOffsetM{}, openingSizeM{}; ///< Sill displacement or shaft shift, and clear extent.
     std::string opening = "auto";
     organic::Ring lockedProfile;
@@ -33,6 +33,7 @@ struct PassageIntent {
 struct RoomDesign {
     double depthM{}; ///< Positive override of the room's depth; zero lets its purpose and width choose it.
     std::map<std::string, BoundaryEdit> boundaries; ///< Keys are left, right, floor, roof and rear.
+    RoomShape shape{};           ///< The shell's outline around the drawn rectangle, its functional space.
     bool organicContours = true; ///< Cast free faces organically: haunches, flared feet, rounded ends.
     double organicStrength = 1.; ///< Fraction of the fitted local wall relief, from zero to one.
     std::vector<PassageIntent> passages{}; ///< Retained even while the two rooms are separated.

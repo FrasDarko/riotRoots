@@ -33,6 +33,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
   sun of the rock and the rooms alike. Characters walk as deep behind the front of a floor as behind
   the front of the rock: rooms are drawn a third of a metre below their gameplay outline, as the
   rock's walkable plates are.
+- A room's drawn rectangle is its functional space and its shell stands around it: one parametric
+  shape generator (`riot/procgen/architecture/roomShape.hpp`) with presets — rectangular,
+  trapezoid, asymmetric, vaulted, leaning, irregular, composite — chosen by purpose and seed unless
+  the designer picks one. Neighbours, decks and the rock over a dug room limit how far it reaches.
 - Rooms are cast organically by default: walls spring into their roofs and flare at their feet,
   free eaves and slab ends are rounded, and free outer faces swell irregularly (bowed walls, crowned
   roofs, bellied floors) while the interior stays as drawn. A room raised over the ground stands on props whose

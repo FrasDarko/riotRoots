@@ -216,8 +216,9 @@ void otherLayouts(const std::filesystem::path& assets) {
         if (std::string_view(name) == "asymmetric") {
             const auto& b = built(session, doc.regions.front().id);
             const auto& aperture = std::ranges::find(b.shell, RoomRole::Back, &RoomPiece::role)->holes.at(0);
-            // Away from the two spring shoulders, the wing window follows the pitched roof's clearance.
-            require(std::abs(aperture[2].y - aperture[aperture.size() - 3].y) > .1,
+            // Between its two spring shoulders, the wing window rises with the curved roof's clearance.
+            const auto crown = std::ranges::min(aperture, {}, &WorldPoint::y).y;
+            require(std::min(aperture[2].y, aperture[aperture.size() - 3].y) - crown > .1,
                     "Wing rear light lost its roof pitch");
             require(std::ranges::any_of(b.shell,
                                         [](auto& p) {
@@ -308,14 +309,10 @@ void lateralBearings(const std::filesystem::path& assets) {
             session.islands().assemblies().at(u"inspection-walk").world->decisions.front().anchors.end(),
         "A protected socket still carried its deck");
     session.replace(doc);
-    auto room = doc.regions.front();
-    room.envelope->boundaries["left"].riseM = .38;
-    room.envelope->boundaries["left"].bowM = .18;
-    session.updateRegion(room);
-    verify(1, 0);
-    session.reshape(u"inspection-walk", {{-5.55, -.1}, {5.70, -.1}});
+    // A deck from wall to wall keeps both walls upright under it and sits on both.
+    session.reshape(u"inspection-walk", {{-5.70, -.1}, {5.70, -.1}});
     verify(2, 0);
-    session.reshape(u"inspection-walk", {{-5.55, -.1}, {4.4, -.1}});
+    session.reshape(u"inspection-walk", {{-5.70, -.1}, {4.4, -.1}});
     verify(1, 1);
     session.reshape(u"inspection-walk", {{-2., -.1}, {2.65, -.1}});
     verify(0, 1);
@@ -419,19 +416,28 @@ void castStudies(const std::filesystem::path& assets) {
     const auto& cast = boundaryPiece(initial, "left");
     const auto& straight = boundaryPiece(neutral, "left");
     const double x = room.bounds.left, floor = room.bounds.bottom, roof = room.bounds.top;
-    require(blocked(initial, {x + .3, roof + .45}) && !blocked(neutral, {x + .3, roof + .45}) &&
-                blocked(initial, {x - .7, floor - .1}) && !blocked(neutral, {x - .7, floor - .1}) &&
+    const double foot = initial.profiles.at("left").back().x;
+    // The casting stays out of the functional space (the drawn rectangle): its crown keeps to the
+    // corner over it, its foot flares outside the wall.
+    require(std::ranges::none_of(
+                cast.outline,
+                [&](auto p) { return p.x > x + 1e-6 && p.y > roof + 1e-6 && p.y < floor - 1e-6; }) &&
+                blocked(initial, {foot - .9, floor - .05}) && !blocked(neutral, {foot - .9, floor - .05}) &&
                 !blocked(initial, {x + .06, (floor + roof) * .5}),
-            "Inner crown, independent outer footing or calm middle span missing");
+            "A casting entered the functional space, or the outer footing or calm middle span is missing");
     auto& lock = room.envelope->boundaries["left"];
     lock.lockedProfile = initial.profiles.at("left");
     lock.lockOrigin = WorldPoint{room.bounds.left, room.bounds.top};
     session.updateRegion(room);
     require(built(session, room.id).shell == initial.shell, "Lock changed the shape of a cast wall");
-    room.envelope->boundaries["right"].riseM = .6;
-    room.envelope->boundaries["right"].bowM = .2;
+    // Editing one wall of an automatic shape first adopts that shape, as the inspector does.
+    auto shape = effectiveShape(room, doc.authored.seed);
+    shape.preset = "custom";
+    shape.rightLeanM = -.6;
+    shape.rightBowM = .2;
+    room.envelope->shape = shape;
     session.updateRegion(room);
-    // The locked wall keeps its shape; only the faces exposed above it follow the changed roof.
+    // The locked wall keeps its shape while the opposite wall leans in.
     require(built(session, room.id).profiles.at("right") != initial.profiles.at("right") &&
                 boundaryPiece(built(session, room.id), "left").outline == cast.outline,
             "Local inclination or locked face was lost");
@@ -459,10 +465,13 @@ void castStudies(const std::filesystem::path& assets) {
     require(std::ranges::none_of(open.shell, [](const auto& p) { return p.boundary == "left"; }) &&
                 std::ranges::none_of(open.openings, [](const auto& o) { return o.boundary == "left"; }),
             "An absent side retained a wall or an aperture");
-    doc.authored.reservations.push_back({u"west-clear", {x - .85, x - .72, floor - .15, floor - .05}});
+    doc.authored.reservations.push_back({u"west-clear", {foot - .85, foot - .72, floor - .15, floor - .05}});
     session.replace(doc);
-    require(!blocked(built(session, room.id), {x - .74, floor - .08}) &&
-                blocked(built(session, room.id), {x + .3, roof + .45}),
+    auto reach = [](const RoomPiece& piece) { return std::ranges::max(piece.outline, {}, &WorldPoint::x).x; };
+    require(blocked(initial, {foot - .74, floor - .08}) &&
+                !blocked(built(session, room.id), {foot - .74, floor - .08}) &&
+                std::abs(reach(boundaryPiece(built(session, room.id), "left")) - reach(cast)) < 1e-6 &&
+                reach(cast) > reach(straight) + .2,
             "A footing restraint failed to preserve the independent upper casting");
     doc = LevelDocument::load(assets / "n622-connected.json");
     session.replace(doc);

@@ -308,6 +308,25 @@ void LevelDocument::validate() const {
                            joint.clearanceM <= 100. && joints.emplace(joint.peer, joint.side).second,
                        "Invalid or duplicate room passage intent");
             }
+            const auto& shape = design.shape;
+            ensure(std::ranges::find(architecture::shapePresets(), shape.preset) !=
+                       architecture::shapePresets().end(),
+                   "Unknown room shape preset");
+            for (const double value : {shape.leftLeanM, shape.rightLeanM, shape.leftBowM, shape.rightBowM,
+                                       shape.roofCurveM, shape.floorRiseM, shape.floorBowM}) {
+                ensure(std::isfinite(value) && std::abs(value) <= 16,
+                       "Room shape dimension outside metric range");
+            }
+            ensure(shape.roofRiseM >= 0 && shape.roofRiseM <= 16 && shape.cornerRadiusM >= 0 &&
+                       shape.cornerRadiusM <= 8 && std::abs(shape.roofAsymmetry) <= 1,
+                   "Room shape dimension outside metric range");
+            ensure(shape.points.empty() || (shape.points.size() >= 3 && shape.points.size() <= 64),
+                   "Invalid room shape points");
+            for (const auto& point : shape.points) {
+                ensure(std::isfinite(point.u) && std::isfinite(point.v) && std::abs(point.u) <= 4 &&
+                           point.v >= -4 && point.v <= 1,
+                       "Room shape point outside its room");
+            }
             for (const auto& [side, edit] : design.boundaries) {
                 ensure(side == "left" || side == "right" || side == "floor" || side == "roof" ||
                            side == "rear",
@@ -316,8 +335,7 @@ void LevelDocument::validate() const {
                         (edit.expansionM >= 0. && edit.expansionM <= architecture::organicReachM)) &&
                            (edit.junctionM == -1. || (edit.junctionM >= 0 && edit.junctionM <= 64.)),
                        "Invalid local cast expansion or junction length");
-                ensure(std::abs(edit.riseM) <= 64 && std::abs(edit.bowM) <= 64 && edit.thicknessM >= 0 &&
-                           edit.thicknessM <= 3 && std::abs(edit.openingOffsetM) <= 100 &&
+                ensure(edit.thicknessM >= 0 && edit.thicknessM <= 3 && std::abs(edit.openingOffsetM) <= 100 &&
                            edit.openingSizeM >= 0 && edit.openingSizeM <= 100,
                        "Room boundary dimensions outside metric range");
                 ensure(edit.opening == "auto" || edit.opening == "closed" || edit.opening == "passage" ||
@@ -590,6 +608,26 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                 design.depthM = data.value("depthM", 0.);
                 design.organicStrength = data.value("organicStrength", 1.);
                 design.organicContours = data.value("organicContours", true);
+                auto& shape = design.shape;
+                if (data.contains("shape")) {
+                    const auto& record = data.at("shape");
+                    ensure(record.is_object(), "Expected room shape object");
+                    shape.preset = record.value("preset", std::string("auto"));
+                    shape.leftLeanM = record.value("leftLeanM", 0.);
+                    shape.rightLeanM = record.value("rightLeanM", 0.);
+                    shape.leftBowM = record.value("leftBowM", 0.);
+                    shape.rightBowM = record.value("rightBowM", 0.);
+                    shape.roofRiseM = record.value("roofRiseM", 0.);
+                    shape.roofCurveM = record.value("roofCurveM", 0.);
+                    shape.roofAsymmetry = record.value("roofAsymmetry", 0.);
+                    shape.cornerRadiusM = record.value("cornerRadiusM", 0.);
+                    shape.floorRiseM = record.value("floorRiseM", 0.);
+                    shape.floorBowM = record.value("floorBowM", 0.);
+                    for (const auto& vertex : array(record, "points")) {
+                        shape.points.push_back({vertex.at("u").get<double>(), vertex.at("v").get<double>(),
+                                                vertex.value("smooth", false)});
+                    }
+                }
                 if (data.contains("passages")) {
                     ensure(data.at("passages").is_array(), "Expected room passage list");
                     for (const auto& joint : data.at("passages")) {
@@ -607,10 +645,27 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                             edit.lockOrigin =
                                 WorldPoint{point.at("x").get<double>(), point.at("y").get<double>()};
                         }
-                        edit.riseM = record.value("riseM", 0.);
+                        // Older files shaped each boundary by a rise and a bow, measured inwards on the
+                        // walls and upwards on the slabs. They become the shape's parameters.
+                        const double rise = record.value("riseM", 0.), bow = record.value("bowM", 0.);
+                        if (rise != 0. || bow != 0.) {
+                            const auto b = region.bounds;
+                            if (side == "floor") {
+                                shape.floorRiseM = rise;
+                                shape.floorBowM = bow;
+                            } else if (side == "roof") {
+                                shape.roofCurveM = bow;
+                                shape.roofAsymmetry = std::clamp(rise / (.3 * (b.right - b.left)), -1., 1.);
+                            } else if (side == "left" || side == "right") {
+                                (side == "left" ? shape.leftLeanM : shape.rightLeanM) = -rise;
+                                (side == "left" ? shape.leftBowM : shape.rightBowM) = bow;
+                            }
+                            if (side != "floor" && side != "rear" && !data.contains("shape")) {
+                                shape.preset = "custom";
+                            }
+                        }
                         edit.expansionM = record.value("expansionM", -1.);
                         edit.junctionM = record.value("junctionM", -1.);
-                        edit.bowM = record.value("bowM", 0.);
                         edit.thicknessM = record.value("thicknessM", 0.);
                         edit.opening = record.value("opening", std::string("auto"));
                         edit.openingOffsetM = record.value("openingOffsetM", 0.);
@@ -912,6 +967,39 @@ std::string LevelDocument::serialize() const {
                         envelope["organicStrength"] = r.envelope->organicStrength;
                     }
                     envelope["depthM"] = r.envelope->depthM;
+                    const auto& shape = r.envelope->shape;
+                    if (shape != architecture::RoomShape{}) {
+                        auto& record = envelope["shape"];
+                        record = Json::object();
+                        record["preset"] = shape.preset;
+                        auto put = [&](const char* key, double value) {
+                            if (value != 0.) {
+                                record[key] = value;
+                            }
+                        };
+                        put("leftLeanM", shape.leftLeanM);
+                        put("rightLeanM", shape.rightLeanM);
+                        put("leftBowM", shape.leftBowM);
+                        put("rightBowM", shape.rightBowM);
+                        put("roofRiseM", shape.roofRiseM);
+                        put("roofCurveM", shape.roofCurveM);
+                        put("roofAsymmetry", shape.roofAsymmetry);
+                        put("cornerRadiusM", shape.cornerRadiusM);
+                        put("floorRiseM", shape.floorRiseM);
+                        put("floorBowM", shape.floorBowM);
+                        if (!shape.points.empty()) {
+                            auto& points = record["points"] = Json::array();
+                            for (const auto& point : shape.points) {
+                                Json vertex{{"u", point.u}, {"v", point.v}};
+                                if (point.smooth) {
+                                    vertex["smooth"] = true;
+                                }
+                                points.push_back(std::move(vertex));
+                            }
+                        }
+                    } else {
+                        envelope.erase("shape");
+                    }
                     if (!r.envelope->passages.empty()) {
                         // Preserve extension fields on the same pair when editing another joint.
                         auto prior = envelope.value("passages", Json::array());
@@ -951,14 +1039,14 @@ std::string LevelDocument::serialize() const {
                         } else {
                             record.erase("lockOrigin");
                         }
-                        record["riseM"] = edit.riseM;
+                        record.erase("riseM");
+                        record.erase("bowM");
                         if (edit.expansionM >= 0. || record.contains("expansionM")) {
                             record["expansionM"] = edit.expansionM;
                         }
                         if (edit.junctionM >= 0. || record.contains("junctionM")) {
                             record["junctionM"] = edit.junctionM;
                         }
-                        record["bowM"] = edit.bowM;
                         record["thicknessM"] = edit.thicknessM;
                         record["opening"] = edit.opening;
                         record["openingOffsetM"] = edit.openingOffsetM;

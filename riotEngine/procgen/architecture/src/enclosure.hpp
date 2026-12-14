@@ -4,9 +4,9 @@
 #include "riot/procgen/architecture/architecture.hpp"
 
 namespace riot::architecture {
-/// @brief Build distinct metric wall and slab profiles from a room's spatial extent.
-/// @return A monotone boundary in world metres, left-to-right or top-to-bottom.
-Ring roomProfile(const Region& room, std::string_view side);
+/// @return The walking line of a room's floor across its rectangle, left to right: flat unless the
+/// shape gives it a rise or a crown.
+Ring floorProfile(const RoomShape& shape, Bounds room);
 /// @brief Sample the cross-axis coordinate of a monotone wall or deck in world metres.
 std::optional<double> crossCoordinate(const Ring& line, bool vertical, double station);
 /// @brief Cut a monotone profile at exact longitudinal coordinates. Both endpoints are interpolated.

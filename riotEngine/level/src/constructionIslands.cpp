@@ -621,6 +621,7 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
             }
         }
         site.seed = assemblySeed(doc, seedOwners);
+        site.levelSeed = doc.authored.seed;
         for (const auto& r : doc.authored.reservations) {
             auto layer = doc.reservationLayers.find(r.id);
             if (layer != doc.reservationLayers.end() && layer->second.starts_with("background") &&

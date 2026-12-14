@@ -336,6 +336,10 @@ void shapeBearings(Room& room, const Site& site, std::span<const organic::Reserv
         if (h <= jointM || extent <= 0. || length <= jointM) {
             continue;
         }
+        // The haunch stays above the functional space: under the roof's slab, or in the headroom
+        // the shape gave the room over it.
+        const double haunch = std::min(length, std::max(b.top, top + slabDepth(room, "roof")) - top);
+        const double haunchReach = std::min(extent, 1.5 * haunch);
         bool changed = false, limited = false;
         double headLift = 0.;
         auto grow = [&](Ring& face, const Ring& curve, int sign) {
@@ -368,11 +372,11 @@ void shapeBearings(Room& room, const Site& site, std::span<const organic::Reserv
         const auto& wall = room.building.profiles.at(side);
         // A lower wing can have its own exposed eave. A slab shared with the storey
         // above has no owned roof piece here, so stacked rooms acquire no repeating returns.
-        if (top == wall.front().y && !shared(top, top + length)) {
+        if (top == wall.front().y && haunch > jointM && !shared(top, top + haunch)) {
             // Spring only into an actual slab at the same station. The soffit and tread
             // retain their authored profiles. Keep the long middle run of the wall plain.
             const auto& roof = room.building.profiles.at("roof");
-            const double x = wall.front().x + inward * extent;
+            const double x = wall.front().x + inward * haunchReach;
             const auto roofY = sampleSurface(roof, x);
             const double origin = wall.front().x;
             const bool capped = std::ranges::any_of(room.building.shell, [&](const auto& slab) {
@@ -386,23 +390,25 @@ void shapeBearings(Room& room, const Site& site, std::span<const organic::Reserv
                 // opposite end is edited as long as that same bevel still has contact.
                 const auto cap = profileSpan(roof, false, std::min(origin, x), std::max(origin, x));
                 const double depth = slabDepth(room, "roof");
+                // Within a millimetre: a roof that leaves the head level must not lose its haunch to
+                // rounding next to the wall.
                 double low = 0., high = INFINITY;
                 for (auto p : cap) {
                     const double t = (p.x - origin) / (x - origin);
                     if (t > 1.e-8) {
-                        low = std::max(low, (top - p.y - depth) / t);
-                        high = std::min(high, (top - p.y) / t);
+                        low = std::max(low, (top - p.y - depth - 1e-3) / t);
+                        high = std::min(high, (top - p.y + 1e-3) / t);
                     }
                 }
                 if (low <= high) {
-                    const double lift = low > 0. ? std::clamp(.20 * extent, low, high) : 0.;
+                    const double lift = low > 0. ? std::clamp(.20 * haunchReach, low, high) : 0.;
                     Ring wedge{{origin, top}, {x, top - lift}, {x, top}};
                     if (lift > 0. && blockedPatch(wedge, room, site, clearances, rooms)) {
                         limited = true;
                     } else {
-                        Ring curve{{extent, top}};
-                        cubic(curve, curve.front(), {.20 * extent, top}, {0., top + .35 * length},
-                              {0., top + length});
+                        Ring curve{{haunchReach, top}};
+                        cubic(curve, curve.front(), {.20 * haunchReach, top}, {0., top + .35 * haunch},
+                              {0., top + haunch});
                         grow(inner, curve, inward);
                         if (changed) {
                             headLift = lift;

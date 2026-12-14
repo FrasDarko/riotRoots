@@ -5,6 +5,7 @@
 #include "tunnels.hpp"
 #include <algorithm>
 #include <cmath>
+#include <ranges>
 
 namespace riot {
 namespace {
@@ -13,6 +14,7 @@ namespace {
 constexpr double wallClearanceM = .05, roofClearanceM = .18;
 // Walk lines this far below the bottom of a cut are hidden under the floor slab, so they go too.
 constexpr double floorReachM = .35;
+constexpr double stripM = .25; // the width of the strips a room is dug in
 
 // Depth of the automatic or authored section on one side of a room (see roomBoundaries.cpp).
 double thickness(const architecture::Region& room, const std::string& side, double span, bool vertical) {
@@ -62,11 +64,14 @@ std::vector<Ring> outside(const Ring& line, Bounds box) {
     if (current.size() >= 2) {
         parts.push_back(std::move(current));
     }
+    // A cut along the shared side of two strips leaves nothing a runner could stand on.
+    std::erase_if(parts, [](const Ring& part) { return part.back().x - part.front().x < 1e-3; });
     return parts;
 }
 } // namespace
 
-std::optional<Bounds> installationBox(const architecture::Region& region) {
+std::optional<Installation> installation(const architecture::Region& region, std::uint32_t seed,
+                                         double scale) {
     const auto b = region.bounds;
     if (!region.envelope || region.reservationOnly || region.purpose == "exterior" ||
         !(region.layer.empty() || region.layer == "gameplay") ||
@@ -74,15 +79,98 @@ std::optional<Bounds> installationBox(const architecture::Region& region) {
         b.right <= b.left || b.bottom <= b.top) {
         return std::nullopt;
     }
-    // A wall stands outside the room and is 32 % thicker at its sill (plateOutline); the floor slab
-    // hangs below the floor line, so the cut goes down to the slab's underside.
+    // The shell at its fullest, as if nothing stood beside it. A wall stands outside its inner face
+    // and is 32 % thicker at its sill (plateOutline); the roof slab hangs under the roof line; the
+    // floor slab hangs below the floor line, so the cut goes down to the slab's underside.
+    const auto outline = architecture::roomOutline(region, seed, {}, scale);
     const double height = b.bottom - b.top, width = b.right - b.left;
     auto wall = [&](const char* side) {
         return 1.32 * thickness(region, side, height, true) + wallClearanceM;
     };
-    return Bounds{b.left - wall("left"), b.right + wall("right"), b.top - roofClearanceM,
-                  b.bottom + thickness(region, "floor", width, false)};
+    Ring top;
+    for (auto it = outline.left.rbegin(); it != outline.left.rend(); ++it) {
+        top.push_back({it->x - wall("left"), it->y - roofClearanceM});
+    }
+    for (const auto p : outline.roof) {
+        top.push_back({p.x, p.y - roofClearanceM});
+    }
+    for (const auto p : outline.right) {
+        top.push_back({p.x + wall("right"), p.y - roofClearanceM});
+    }
+    const auto shape = architecture::effectiveShape(region, seed);
+    const double dip = std::max({0., -shape.floorRiseM, -shape.floorBowM});
+    const double bottom = b.bottom + dip + thickness(region, "floor", width, false);
+    const auto [low, high] = std::ranges::minmax(top | std::views::transform(&WorldPoint::x));
+    Installation result{{low, high, INFINITY, bottom}, {}};
+    // Dig in strips that follow the shell's top, so a vault or a pitched roof keeps rock close over it.
+    for (double x = low; x < high - 1e-9; x += stripM) {
+        const double z = std::min(high, x + stripM);
+        double highest = INFINITY;
+        for (size_t i = 1; i < top.size(); ++i) {
+            auto a = top[i - 1], c = top[i];
+            if (a.x > c.x) {
+                std::swap(a, c);
+            }
+            const double l = std::max(x, a.x), r = std::min(z, c.x);
+            if (r < l) {
+                continue;
+            }
+            auto at = [&](double u) {
+                return c.x > a.x ? std::lerp(a.y, c.y, (u - a.x) / (c.x - a.x)) : std::min(a.y, c.y);
+            };
+            highest = std::min({highest, at(l), at(r)});
+        }
+        if (!std::isfinite(highest)) {
+            continue;
+        }
+        auto& strips = result.strips;
+        if (!strips.empty() && std::abs(strips.back().top - highest) < 1e-9 && strips.back().right == x) {
+            strips.back().right = z;
+        } else {
+            strips.push_back({x, z, highest, bottom});
+        }
+        result.box.top = std::min(result.box.top, highest);
+    }
+    return result;
 }
+
+namespace {
+// Whether digging a room's shape keeps the ground whole: every strip it adds to the plain box leaves
+// rock over it, or lies in the open, and no walk line runs through it. A vault would otherwise break
+// through the thin rock over the room, or cut the walk on top of it.
+bool keepsCover(const Installation& shaped, const Installation& plain, const GroundSurvey& ground) {
+    auto rock = [&](WorldPoint p) {
+        return std::ranges::any_of(ground.solids,
+                                   [&](const auto& entry) { return entry.second->contains(p); });
+    };
+    for (const auto strip : shaped.strips) {
+        const double mid = (strip.left + strip.right) * .5;
+        double floor = strip.bottom; // the plain box's top under this strip, if it reaches here
+        for (const auto box : plain.strips) {
+            if (mid > box.left && mid < box.right) {
+                floor = box.top;
+            }
+        }
+        if (strip.top >= floor - 1e-6) {
+            continue;
+        }
+        bool inRock = false;
+        for (double y = strip.top + .05; y < floor; y += .2) {
+            inRock |= rock({mid, y});
+        }
+        if (inRock && !rock({mid, strip.top - .4})) {
+            return false;
+        }
+        for (const auto& walk : ground.walks) {
+            const auto y = sampleSurface(walk.points, mid);
+            if (y && *y > strip.top && *y < floor) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+} // namespace
 
 const Excavation& Excavator::dig(const LevelDocument& document, const GroundSurvey& ground) {
     // A room is dug in when its interior reaches into a solid. A room standing on the ground, or
@@ -90,12 +178,27 @@ const Excavation& Excavator::dig(const LevelDocument& document, const GroundSurv
     std::vector<tunnels::Installed> installed;
     std::map<Id, architecture::Cavity> cavities;
     std::vector<std::pair<Id, Bounds>> digs; // in a stable order, so cuts always apply alike
+    std::map<Id, std::vector<Bounds>> strips;
+    std::map<Id, double> scales;
     for (const auto& region : document.regions) {
-        const auto box = installationBox(region);
-        if (!box) {
+        auto room = installation(region, document.authored.seed);
+        if (!room) {
             continue;
         }
-        installed.push_back({&region, *box});
+        // A shape that would break the ground over the room is dug at half its departure, or none.
+        const auto plain = *installation(region, document.authored.seed, 0.);
+        double scale = 1.;
+        for (const double fallback : {.5, 0.}) {
+            if (keepsCover(*room, plain, ground)) {
+                break;
+            }
+            scale = fallback;
+            room = installation(region, document.authored.seed, scale);
+        }
+        scales[region.id] = scale;
+        const auto box = room->box;
+        installed.push_back({&region, box});
+        strips[region.id] = std::move(room->strips);
         const auto b = region.bounds;
         const Bounds interior{b.left + .04, b.right - .04, b.top + .04, b.bottom - .04};
         if (interior.right > interior.left && interior.bottom > interior.top &&
@@ -107,12 +210,14 @@ const Excavation& Excavator::dig(const LevelDocument& document, const GroundSurv
             const Bounds middle{interior.left, interior.right, b.top + quarter, b.bottom - quarter};
             const bool buried = std::ranges::any_of(
                 ground.solids, [&](const auto& entry) { return geometry::overlaps(*entry.second, middle); });
-            cavities[region.id] = {*box, buried};
+            cavities[region.id] = {box, buried, scales.at(region.id)};
         }
     }
     std::ranges::sort(installed, {}, [](const auto& room) { return room.region->id; });
     for (const auto& [room, cavity] : cavities) {
-        digs.emplace_back(room, cavity.box);
+        for (const auto strip : strips.at(room)) {
+            digs.emplace_back(room, strip);
+        }
     }
     Excavation result;
     // Passages through the rock, so that every room can be reached (tunnels.hpp).

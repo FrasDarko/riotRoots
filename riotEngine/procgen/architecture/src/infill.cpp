@@ -331,6 +331,8 @@ const char* explanation(std::string_view reason) {
         {"room-rear-clearance", "A protected rear volume keeps the optical wall clear."},
         {"room-rock-conflict", "The room overlaps solid ground that could not be dug out."},
         {"room-excavation", "The room is dug into the ground. The rock under its floor carries it."},
+        {"room-shape-limited",
+         "The ground beside or above the room keeps its shell closer to the drawn space."},
         {"room-no-entrance", "Neither this room nor a room it opens into has a side a door could open "
                              "from. Clear one side, or give it an opening."},
         {"room-plane", "A physical room requires the gameplay plane. Adjust rear optical depth separately."},

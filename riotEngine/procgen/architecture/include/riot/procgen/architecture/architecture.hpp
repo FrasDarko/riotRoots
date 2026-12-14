@@ -67,6 +67,7 @@ struct Entrance {
 struct Cavity {
     Bounds box{};  ///< The box removed from the ground: the interior with its walls, roof and floor slab.
     bool buried{}; ///< Rock stood behind the middle of the room: it looks into rock, so no rear window.
+    double shapeScale = 1.; ///< The share of its shape the room was dug for (roomOutline).
     bool operator==(const Cavity&) const = default;
 };
 /// @brief A supported building with a physical room envelope or an immutable historical rear roof frame.
@@ -118,6 +119,8 @@ struct Route {
 /// supply a synthetic deck seat. Fitting surfaces may include drafts and never grant a bearing.
 struct Site {
     std::uint32_t seed{};
+    std::uint32_t
+        levelSeed{}; ///< The level's own seed: rooms take their shapes from it wherever they are dug.
     std::vector<Region> regions;
     std::vector<Route> routes;
     std::vector<organic::Path>
