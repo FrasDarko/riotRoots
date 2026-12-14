@@ -15,6 +15,7 @@
 #include "riot/geometry/shapes.hpp"
 #include <algorithm>
 #include <array>
+#include <optional>
 namespace riot::geometry {
 /// @brief Signed doubled area of a metric triangle.
 inline double turn(WorldPoint a, WorldPoint b, WorldPoint c) {
@@ -75,4 +76,14 @@ inline bool obstructed(const Ring& ring, const Reservation& space) {
 }
 /// @brief Test an open polyline for any point inside a solid region or on its boundary.
 bool blocksWalk(const SolidRegion& solid, const Path& walk);
+/// @brief Drop a vertical line from a point and find where it first enters the solid.
+/// @details Used to stand columns on the ground below a deck. A crossing exactly at `fromY` counts.
+/// @code
+///   auto ground = riot::solidRegion({{-5, 4}, {5, 4}, {5, 9}, {-5, 9}});
+///   auto top = groundBelow(ground, 0, 1);    // 4: the top of the solid, 3 m below the point
+///   auto none = groundBelow(ground, 0, 6);   // nothing: the point is already inside
+/// @endcode
+/// @return The Y of that boundary crossing, or nothing if the point lies inside the solid or there
+/// is no solid below it.
+std::optional<double> groundBelow(const SolidRegion& solid, double x, double fromY);
 } // namespace riot::geometry

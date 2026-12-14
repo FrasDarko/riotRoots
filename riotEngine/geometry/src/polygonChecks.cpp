@@ -30,4 +30,29 @@ bool blocksWalk(const SolidRegion& solid, const Path& walk) {
     }
     return false;
 }
+std::optional<double> groundBelow(const SolidRegion& solid, double x, double fromY) {
+    if (x < solid.bounds.left || x > solid.bounds.right || fromY > solid.bounds.bottom) {
+        return std::nullopt;
+    }
+    // Every ring edge that straddles the vertical line, half-open at its right end so that a
+    // vertex exactly on the line is counted once. Above all crossings the line is outside.
+    std::vector<double> crossings;
+    auto collect = [&](const Ring& ring) {
+        auto a = ring.back();
+        for (auto b : ring) {
+            if ((a.x <= x) != (b.x <= x)) {
+                crossings.push_back(a.y + (x - a.x) * (b.y - a.y) / (b.x - a.x));
+            }
+            a = b;
+        }
+    };
+    collect(solid.exterior);
+    std::ranges::for_each(solid.holes, collect);
+    std::ranges::sort(crossings);
+    const auto below = std::ranges::lower_bound(crossings, fromY);
+    if ((below - crossings.begin()) % 2 != 0 || below == crossings.end()) {
+        return std::nullopt; // inside, or nothing underneath
+    }
+    return *below;
+}
 } // namespace riot::geometry

@@ -5,7 +5,9 @@
 #include "riot/level/spatialSurvey.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <numbers>
 #include <stdexcept>
 
 namespace {
@@ -117,12 +119,56 @@ void decks() {
     require(!SpatialSurvey::measure(document, islands).naturalFaces.empty(),
             "The spatial survey ignored solid ground");
 }
+// Columns find the ground themselves: on uneven rock with no walk lines, and on the first ground
+// below the deck rather than on ground hidden under a ledge.
+void unevenGround() {
+    LevelDocument document;
+    document.authored.paths = {{u"deck", {{-3, -1}, {3, -1}}}};
+    ConstructionIslands islands;
+
+    // Rolling rock whose top rises by decimetres under the broad foot of every column.
+    Ring rolling;
+    for (int i = -40; i <= 40; ++i) {
+        const double x = i * .25;
+        rolling.push_back({x, 3. - .3 * std::sin(std::numbers::pi * x / 2)});
+    }
+    rolling.push_back({10, 9});
+    rolling.push_back({-10, 9});
+    GroundSurvey rock;
+    rock.solids[u"rolling"] = std::make_shared<const SolidRegion>(solidRegion(rolling));
+    islands.update(document, rock);
+    require(islands.assemblies().at(u"deck").world->built == std::vector<Id>{u"deck"},
+            "Uneven ground without walk lines did not carry the deck");
+
+    // A ledge between the deck and the ground: the columns stand on the ledge.
+    GroundSurvey ledge;
+    ledge.solids[u"ground"] =
+        std::make_shared<const SolidRegion>(solidRegion({{-10, 10}, {10, 10}, {10, 14}, {-10, 14}}));
+    ledge.solids[u"ledge"] =
+        std::make_shared<const SolidRegion>(solidRegion({{-6, 3}, {6, 3}, {6, 4}, {-6, 4}}));
+    islands.update(document, ledge);
+    const auto& above = *islands.assemblies().at(u"deck").world;
+    require(above.built == std::vector<Id>{u"deck"}, "A ledge did not carry the deck above it");
+    for (const auto& node : above.graph.nodes) {
+        require(node.anchorId.empty() || node.position.y == 3, "A column passed through the ledge");
+    }
+
+    // A deck below the ledge stands on the ground beneath it.
+    document.authored.paths = {{u"deck", {{-3, 6}, {3, 6}}}};
+    islands.update(document, ledge);
+    const auto& below = *islands.assemblies().at(u"deck").world;
+    require(below.built == std::vector<Id>{u"deck"}, "The ground under a ledge did not carry the deck");
+    for (const auto& node : below.graph.nodes) {
+        require(node.anchorId.empty() || node.position.y == 10, "A column did not reach the ground");
+    }
+}
 } // namespace
 
 int main() {
     try {
         rooms();
         decks();
+        unevenGround();
         return 0;
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());

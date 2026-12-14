@@ -1,5 +1,6 @@
 #include "riot/core/localSeed.hpp"
 #include "riot/geometry/camera.hpp"
+#include "riot/geometry/polygonChecks.hpp"
 #include "riot/geometry/worldScale.hpp"
 
 #include <cmath>
@@ -123,12 +124,28 @@ void cameraCases() {
         near(shifted.y, pixel.y - 28, "pan Y");
     }
 }
+// A vertical probe finds the top of the first solid below a point, also across holes.
+void groundBelowCases() {
+    using riot::geometry::groundBelow;
+    const auto slab =
+        riot::solidRegion({{-5, 4}, {5, 4}, {5, 9}, {-5, 9}}, {{{-1, 6}, {1, 6}, {1, 7}, {-1, 7}}});
+    optionalNear(groundBelow(slab, 0, 1), 4., "top of the solid");
+    optionalNear(groundBelow(slab, 0, 4), 4., "a point on the top stands on it");
+    optionalNear(groundBelow(slab, 0, 5), std::nullopt, "a point inside the solid");
+    optionalNear(groundBelow(slab, 0, 6.5), 7., "the floor of a hole");
+    optionalNear(groundBelow(slab, 0, 10), std::nullopt, "nothing below the solid");
+    optionalNear(groundBelow(slab, 6, 1), std::nullopt, "beside the solid");
+    optionalNear(groundBelow(slab, -5, 1), 4., "on the edge of the solid");
+    const auto slope = riot::solidRegion({{0, 0}, {10, 5}, {10, 9}, {0, 9}});
+    optionalNear(groundBelow(slope, 4, -2), 2., "an inclined top");
+}
 } // namespace
 int main() {
     try {
         referenceFixture::run();
         cameraCases();
-        std::puts("Metric reference and camera checks passed.");
+        groundBelowCases();
+        std::puts("Metric reference, camera and ground probe checks passed.");
         return 0;
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Metric test failed: %s\n", error.what());

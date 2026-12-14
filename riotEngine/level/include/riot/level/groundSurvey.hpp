@@ -1,8 +1,9 @@
 /// @file
 /// @brief Solid ground handed to level generation as neutral input: filled polygons and walkable tops.
 /// @details The level cache does not know which generator produced the ground. Rooms may not overlap a
-/// solid, rooms and decks may stand on a walk, and castings may bear on the side of a solid. All
-/// coordinates are metres with +X right and +Y down.
+/// solid, rooms may stand on a walk, columns stand on the first solid below their deck (no authored
+/// mount needed), and castings may bear on the side of a solid. All coordinates are metres with +X
+/// right and +Y down.
 ///
 /// @code
 ///   riot::GroundSurvey ground;

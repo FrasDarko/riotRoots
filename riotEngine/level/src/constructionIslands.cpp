@@ -253,6 +253,31 @@ ConstructionIslands::Assembly dependencies(const LevelDocument& doc, Group& grou
     }
     return entry;
 }
+// How deep the broad foot of a column may sink into uneven ground: the highest ground under the
+// foot, measured from the sole, plus the 3 cm seating tolerance. A foot that would have to sink
+// more than a metre does not fit there.
+double footing(const SolidRegion& solid, const Part& trunk) {
+    constexpr double deepestM = 1.;
+    const double sole = trunk.guide.front().y;
+    double left = INFINITY, right = -INFINITY;
+    for (const auto p : trunk.outline) {
+        if (p.y >= sole - deepestM) {
+            left = std::min(left, p.x);
+            right = std::max(right, p.x);
+        }
+    }
+    double rise = 0.;
+    for (int i = 0; i <= 16 && left <= right; ++i) {
+        const double x = std::lerp(left, right, i / 16.);
+        if (solid.contains({x, sole - deepestM})) {
+            return deepestM;
+        }
+        if (const auto top = geometry::groundBelow(solid, x, sole - deepestM); top && *top < sole) {
+            rise = std::max(rise, sole - *top);
+        }
+    }
+    return std::min(deepestM, rise + .03);
+}
 Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) {
     auto input = entry.input;
     std::map<Id, std::string> drafts;
@@ -308,8 +333,8 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
                 retry = true;
             }
         }
-        // Permit a 3 cm seating tolerance only at the sole of a physical column. A
-        // collision invalidates the owning walk(s), including all users of a shared trunk.
+        // The foot of a physical column may be set into the ground it stands on (see footing).
+        // Any other collision invalidates the owning walk(s), including all users of a shared trunk.
         // Re-plan the other walks so an obstructed neighbour cannot remove valid structures.
         std::set<Id> obstructedMounts, obstructedSockets;
         for (const auto& solid : entry.nearbyGround) {
@@ -319,9 +344,9 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
                     continue;
                 }
                 if (part.kind == "trunk") {
-                    const double sole = part.guide.front().y;
+                    const double seat = part.guide.front().y - footing(*solid, part);
                     for (auto& point : boundary.points) {
-                        point.y = std::min(point.y, sole - .03);
+                        point.y = std::min(point.y, seat);
                     }
                 }
                 // Exclude only the socket lip of this particular casting from the ground collision
@@ -649,8 +674,10 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
     }
     return result;
 }
-// Only walkable ground can receive a casting. Sample in the walk's own coordinate frame and restrict
-// the seats to the lateral reach of authored work.
+// Columns stand on the first solid ground straight below a deck or a room floor, walkable or not:
+// the designer never has to place a mount on terrain. The probes lie on a fixed world lattice, so
+// the seats of one deck keep their identity while ground elsewhere changes.
+constexpr double seatPitchM = 2.;
 std::vector<Mount> groundSeats(const LevelDocument& doc, const GroundSurvey& ground) {
     std::set<Id> used;
     for (const auto& p : doc.authored.paths) {
@@ -678,38 +705,45 @@ std::vector<Mount> groundSeats(const LevelDocument& doc, const GroundSurvey& gro
         used.insert(mark.id);
     }
     std::vector<Mount> result;
-    for (const auto& walk : ground.walks) {
-        const auto& line = walk.points;
-        auto seats = [&](double left, double right) {
-            const double width = line.back().x - line.front().x;
-            const int count = std::max(1, int(std::floor(width / 3.)));
-            const double pitch = width / count;
-            const double start = line.front().x + .5 * pitch;
-            for (int k = std::max(0, int(std::clamp(std::ceil((left - start) / pitch), 0., double(count))));
-                 k < count && start + k * pitch <= right; ++k) {
-                const double x = start + k * pitch;
-                const auto key = compositeId({u"ground-seat", walk.id, std::int64_t(k)});
-                if (used.insert(key).second) {
-                    result.push_back({key, {x, profileHeight(line, x)}});
+    // `from(x)` is the height the probe starts at; the nearest solid below it wins.
+    auto probe = [&](double left, double right, auto from) {
+        for (auto k = std::int64_t(std::ceil(left / seatPitchM)); double(k) * seatPitchM <= right; ++k) {
+            const double x = double(k) * seatPitchM, start = from(x);
+            const Id* owner = nullptr;
+            double top = INFINITY;
+            for (const auto& [id, solid] : ground.solids) {
+                const auto y = geometry::groundBelow(*solid, x, start);
+                if (y && *y < top) {
+                    top = *y;
+                    owner = &id;
                 }
             }
-        };
-        for (const auto& p : doc.authored.paths) {
-            seats(p.points.front().x - 5, p.points.back().x + 5);
+            if (!owner) {
+                continue;
+            }
+            // Two decks above the same spot share the seat; ledges at different heights do not.
+            const auto key = compositeId({u"ground-seat", *owner, k, std::int64_t(std::llround(top * 1000))});
+            if (used.insert(key).second) {
+                result.push_back({key, {x, top}});
+            }
         }
-        for (const auto& r : doc.regions) {
-            seats(r.bounds.left, r.bounds.right);
-        }
+    };
+    for (const auto& p : doc.authored.paths) {
+        probe(p.points.front().x - 5, p.points.back().x + 5,
+              [&](double x) { return profileHeight(p.points, x); });
+    }
+    for (const auto& r : doc.regions) {
+        probe(r.bounds.left, r.bounds.right, [&](double) { return r.bounds.bottom - .3; });
     }
     return result;
 }
 } // namespace
 UpdateStats ConstructionIslands::update(const LevelDocument& authored, const GroundSurvey& ground) {
     authored.validate();
-    // Seats on walkable ground act as confirmed mounts for this update only. They never enter the
+    // Seats on solid ground act as confirmed mounts for this update only. They never enter the
     // authored document.
     std::optional<LevelDocument> seated;
-    if (!ground.walks.empty()) {
+    if (!ground.solids.empty()) {
         seated = authored;
         const auto seats = groundSeats(authored, ground);
         seated->authored.anchors.insert(seated->authored.anchors.end(), seats.begin(), seats.end());
