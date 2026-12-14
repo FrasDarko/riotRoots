@@ -53,9 +53,13 @@ room meshes; `sunlight` gives the light the rock is painted with. Each exposed u
 (`RoomPiece::tops`) becomes a face running back, lit as a horizontal surface, with the skin role
 `deck` inside a room and `roof` outside; these faces are drawn before every front face, from the
 lowest up. The rear wall and its window are raised to the room's depth and cut off under the roof
-profile, keeping their material in place. Behind an open door the rear plane shows the doorway:
-its floor running back and the wall past it, in the skin role `recess`. `facadeBounds` gives a
-building's bounds as drawn.
+profile, keeping their material in place. A prop's rear row (`RoomPiece::rearRowM`) is drawn
+before anything else of its room, raised to its depth, cut off under the floor and between the
+walls, and shaded darker and flatter as a frame member behind the gameplay plane is. A room is
+drawn after the rooms it stands on (`appendArchitecture`), so what stands on a roof covers the
+face running back from it. Behind an open door the rear plane shows the doorway: its floor running
+back and the wall past it, in the skin role `recess`. `facadeBounds` gives a building's bounds as
+drawn.
 
 ## Performance
 

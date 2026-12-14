@@ -9,6 +9,8 @@ constexpr double stationM = .25;      ///< Longest stretch of an edge judged as 
 constexpr double facingUp = -.30;     ///< An edge faces up when its outward normal points higher than this.
 constexpr double doorwayFloorM = .15; ///< How near a doorway's tread an edge must be to be its floor.
 constexpr double frameShare = .8;     ///< The share of a room's depth its frame stands back.
+constexpr double rowInsetM = .2;      ///< How far a prop's rear row stands in from the back of its roof.
+constexpr double rowGapM = .6;        ///< Least open depth between a prop's two rows.
 
 Bounds extent(const Ring& ring) {
     Bounds box{INFINITY, -INFINITY, INFINITY, -INFINITY};
@@ -73,31 +75,58 @@ double depthOf(const Room& room, const RoomPiece& piece, const std::vector<Room>
     }
     return shared ? std::max(own, peer->building.wallDepth) : own;
 }
+
+// Whether a room stands on another: the other is among its bearings.
+bool standsOn(const Room& room, const Room& other) {
+    return std::ranges::any_of(room.building.roots, [&](const Mount& m) { return m.id == other.mark->id; });
+}
 } // namespace
 
 void exposeTops(std::vector<Room>& rooms, const Site& site) {
     for (auto& room : rooms) {
         for (auto& piece : room.building.shell) {
             piece.depthM = depthOf(room, piece, rooms);
+            if (!prop(piece)) {
+                continue;
+            }
+            // A prop under a deep room, on the roof of a deep one, stands again at the back of both.
+            const auto receiver = std::ranges::find_if(
+                rooms, [&](const Room& r) { return r.grounded && r.mark->id == piece.peer; });
+            const double row = receiver == rooms.end()
+                                   ? 0.
+                                   : std::min(room.building.wallDepth, receiver->building.wallDepth) -
+                                         piece.depthM - rowInsetM;
+            piece.rearRowM = row >= piece.depthM + rowGapM ? row : 0.;
         }
     }
-    // Every physical piece with its extent, so that most are passed over without a polygon test.
-    std::vector<std::pair<const RoomPiece*, Bounds>> solids;
+    // Every physical piece with its extent and room, so that most are passed over without a polygon test.
+    struct Solid {
+        const RoomPiece* piece;
+        Bounds box;
+        const Room* room;
+    };
+    std::vector<Solid> solids;
     for (const auto& room : rooms) {
         if (!room.grounded) {
             continue;
         }
         for (const auto& piece : room.building.shell) {
             if (piece.properties.physical) {
-                solids.emplace_back(&piece, extent(piece.outline));
+                solids.push_back({&piece, extent(piece.outline), &room});
             }
         }
     }
-    auto covered = [&](const RoomPiece& self, WorldPoint p) {
+    // What stands on an edge hides the face running back from it. A shallower piece of the same room,
+    // or of a room standing on this one, is drawn after the face and over its front (facadeMesh.cpp,
+    // appendArchitecture), so the face stays whole and shows behind it.
+    auto covered = [&](const Room& owner, const RoomPiece& self, double depth, WorldPoint p) {
+        auto after = [&](const Room& other) {
+            return &other == &owner || (standsOn(other, owner) && !standsOn(owner, other));
+        };
         return std::ranges::any_of(solids,
-                                   [&](const auto& entry) {
-                                       return entry.first != &self && within(entry.second, p) &&
-                                              solidAt(*entry.first, p);
+                                   [&](const Solid& s) {
+                                       return s.piece != &self && within(s.box, p) && solidAt(*s.piece, p) &&
+                                              !(s.piece->depthM < depth - 1e-9 && after(*s.room));
                                    }) ||
                buried(site, rooms, p);
     };
@@ -203,11 +232,11 @@ void exposeTops(std::vector<Room>& rooms, const Site& site) {
                                               a.y + (b.y - a.y) * cuts[s - 1]};
                         const WorldPoint to{a.x + (b.x - a.x) * cuts[s], a.y + (b.y - a.y) * cuts[s]};
                         const WorldPoint mid{(from.x + to.x) * .5, (from.y + to.y) * .5};
-                        if (covered(piece, {mid.x, mid.y - probeM})) {
+                        auto next = shape(piece, mid);
+                        if (covered(room, piece, next.depthM, {mid.x, mid.y - probeM})) {
                             flush();
                             continue;
                         }
-                        auto next = shape(piece, mid);
                         if (top.line.empty() || top.line.back() != from || top.depthM != next.depthM ||
                             top.inside != next.inside) {
                             flush();

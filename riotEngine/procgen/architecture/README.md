@@ -176,8 +176,8 @@ not stand.
 A room reaches back from the gameplay plane by `Building::wallDepth`: from its purpose and width
 (passages shallow, halls and workshops deep, 1.6 to 4 m), or the designer's `depthM`. Once every
 shell is final, `exposeTops` (`src/roomDepth.cpp`) gives each piece its `depthM` and its `tops`:
-the parts of its upper edge that no physical piece rests on and no rock covers. A renderer draws
-each top as a face running back, so a room reads in depth the way the terrain does.
+the parts of its upper edge that no physical piece as deep as it rests on and no rock covers. A
+renderer draws each top as a face running back, so a room reads in depth the way the terrain does.
 
 - A piece shared with another room is as deep as the deeper of the two.
 - A top inside a room is that room's floor (`inside`) and ends at its rear wall; outside it is a
@@ -186,3 +186,7 @@ each top as a face running back, so a room reads in depth the way the terrain do
   landing, the ramp, the wall under the door or the floor that runs into it — is only that deep;
   past it the wall stands to full height.
 - A dug room's roof under the rock it was cut from has no top.
+- A shallower piece of the same room, or of a room standing on it, leaves a top whole: a prop, a
+  stair or a shallower room is drawn over the face's front, and the face shows behind it.
+- A prop is 0.9 m deep at the front. Under a room deeper than two props, standing on the roof of
+  one, it stands again at the back of both (`rearRowM`), 0.2 m in from the shallower one's back.

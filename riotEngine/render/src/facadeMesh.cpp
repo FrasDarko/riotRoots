@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <map>
+#include <set>
 
 namespace riot::paint {
 namespace {
@@ -150,8 +152,10 @@ struct FacadePaint {
         record(slot, first);
     }
     // Move what was drawn from `firstVertex` on up by `lift`, keeping its material where it was, and
-    // cut away what rose above `ceiling`: the slab in front of it hides that part, or the rock does.
-    void raise(std::uint32_t firstVertex, size_t firstBatch, double lift, const Ring& ceiling) {
+    // cut away what rose above `ceiling`: the slab in front of it hides that part, or the rock does. The
+    // ceiling's end stretches reach outward, unless `within`: then what lies beyond its ends goes too.
+    void raise(std::uint32_t firstVertex, size_t firstBatch, double lift, const Ring& ceiling,
+               bool within = false) {
         std::vector<Vertex> raised;
         const auto originX = mesh.origin.x, originY = mesh.origin.y;
         std::vector<std::pair<WorldPoint, WorldPoint>> stretches;
@@ -175,8 +179,8 @@ struct FacadePaint {
                 for (size_t k = 0; k < stretches.size(); ++k) {
                     const auto [a, b] = stretches[k];
                     // This stretch of the ceiling governs x from a to b; the end ones reach outward.
-                    const double low = k == 0 ? -INFINITY : a.x - originX;
-                    const double high = k + 1 == stretches.size() ? INFINITY : b.x - originX;
+                    const double low = k == 0 && !within ? -INFINITY : a.x - originX;
+                    const double high = k + 1 == stretches.size() && !within ? INFINITY : b.x - originX;
                     auto part = keep(triangle, [&](const Vertex& v) { return v.x - low; });
                     part = keep(part, [&](const Vertex& v) { return high - v.x; });
                     const double slope = (b.y - a.y) / (b.x - a.x);
@@ -840,6 +844,29 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool
                 paint.doorway(door);
             }
         } else {
+            // A prop's rear row stands back on the roof under the room (RoomPiece::rearRowM). It is
+            // drawn before anything else of the room, raised by its depth and kept under the floor and
+            // between the room's walls: the floor in front of it hides what of it rises higher. Shaded
+            // as a frame member is, it is the darker and flatter the further back it stands.
+            const auto floor = b.profiles.find("floor");
+            std::uint32_t element = 0;
+            for (const auto& piece : b.shell) {
+                if (!piece.properties.physical) {
+                    continue;
+                }
+                ++element;
+                if (piece.rearRowM > 0. && floor != b.profiles.end()) {
+                    paint.element = element;
+                    const auto vertex = static_cast<std::uint32_t>(mesh.vertices.size());
+                    const auto batch = mesh.batches.size();
+                    paint.envelope(piece);
+                    paint.raise(vertex, batch, view.rise * piece.rearRowM, floor->second, true);
+                    const float back = float(std::clamp(piece.rearRowM / std::max(b.wallDepth, .1), 0., 1.));
+                    for (auto i = size_t(vertex); i < mesh.vertices.size(); ++i) {
+                        mesh.vertices[i].capBlend = -10.f - back;
+                    }
+                }
+            }
             // Every face running back is further away than every front face, and of two such faces the
             // higher one is nearer the eye, so they are drawn first, from the lowest up.
             struct Top {
@@ -848,7 +875,7 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool
                 double height;
             };
             std::vector<Top> tops;
-            std::uint32_t element = 0;
+            element = 0;
             for (const auto& piece : b.shell) {
                 if (!piece.properties.physical) {
                     continue;
@@ -948,7 +975,35 @@ Mesh prepareDoorLeaf(const architecture::SlidingDoor& door, size_t leaf, const C
     mesh.uvMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     return std::move(mesh);
 }
+namespace {
+// The order buildings are drawn in: each after the rooms it stands on, so that what stands on a roof
+// covers the face running back from it (RoomTop); otherwise as planned.
+std::vector<const architecture::Building*> drawOrder(const std::vector<architecture::Building>& buildings) {
+    std::map<organic::Id, const architecture::Building*> byOwner;
+    for (const auto& b : buildings) {
+        byOwner.try_emplace(b.owner, &b);
+    }
+    std::vector<const architecture::Building*> order;
+    std::set<const architecture::Building*> seen;
+    auto visit = [&](auto&& self, const architecture::Building& b) -> void {
+        if (!seen.insert(&b).second) {
+            return;
+        }
+        for (const auto& root : b.roots) {
+            if (const auto under = byOwner.find(root.id); under != byOwner.end()) {
+                self(self, *under->second);
+            }
+        }
+        order.push_back(&b);
+    };
+    for (const auto& b : buildings) {
+        visit(visit, b);
+    }
+    return order;
+}
+} // namespace
 void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<const architecture::Plan>& plan) {
+    const auto order = drawOrder(plan->buildings);
     for (const auto& b : plan->buildings) {
         if (!b.rearIdentity ||
             std::ranges::none_of(b.shell, [](const auto& p) { return !p.properties.physical; })) {
@@ -958,7 +1013,8 @@ void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<cons
         rear.rearEnvelope = true;
         scene.push_back(std::move(rear));
     }
-    for (const auto& b : plan->buildings) {
+    for (const auto* drawn : order) {
+        const auto& b = *drawn;
         if (b.rearIdentity &&
             std::ranges::none_of(b.shell, [](const auto& p) { return p.properties.physical; })) {
             continue;

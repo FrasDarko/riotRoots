@@ -1,6 +1,7 @@
 #include "riot/geometry/camera.hpp"
 #include "riot/level/levelDocument.hpp"
 #include "riot/render/painterlyMesh.hpp"
+#include "riot/render/painterlyRenderer.hpp"
 #include "riot/runtime/doorMotion.hpp"
 #include <algorithm>
 #include <cmath>
@@ -196,6 +197,44 @@ void depth(const std::filesystem::path& assets) {
         }
     }
     require(raised, "The rear wall's material does not stay where it was when raised");
+
+    // A prop's rear row is drawn first, raised by its depth, darkened as a member behind the gameplay
+    // plane, and kept under the floor and between the room's walls.
+    b.profiles["floor"] = {{0, 3}, {4, 3}};
+    architecture::RoomPiece prop{u"prop",
+                                 {},
+                                 "left-bearing",
+                                 architecture::RoomRole::Bearing,
+                                 {true, true, false, true, true},
+                                 {{-.5, 3.4}, {1.5, 3.4}, {1.5, 5}, {-.5, 5}},
+                                 {},
+                                 {}};
+    prop.depthM = .9;
+    prop.rearRowM = 1.5;
+    b.shell.push_back(prop);
+    const auto propped = prepareFacade(b, catalog);
+    require(!propped.batches.empty() && propped.batches.front().role == SkinRole::Wall,
+            "A prop's rear row is not drawn before the room's faces running back");
+    bool row = false;
+    for (const auto& v : propped.vertices) {
+        if (v.capBlend < -9.5f) {
+            row = true;
+            const double x = v.x + propped.origin.x, y = v.y + propped.origin.y;
+            require(y >= 3 + walkFrontM - 1e-4 && x >= -1e-4, "A prop's rear row shows above the floor");
+        }
+    }
+    require(row, "A prop's rear row is not drawn behind the gameplay plane");
+
+    // A room is drawn after the room it stands on, whatever order the plan lists them in.
+    auto plan = std::make_shared<architecture::Plan>();
+    plan->buildings.resize(2);
+    plan->buildings[0].owner = u"gallery";
+    plan->buildings[0].roots = {{u"hall", {0, 0}}};
+    plan->buildings[1].owner = u"hall";
+    std::vector<Instance> scene;
+    appendArchitecture(scene, plan);
+    require(scene.size() == 2 && scene[0].facade->owner == u"hall" && scene[1].facade->owner == u"gallery",
+            "A room is drawn before the room it stands on");
 }
 } // namespace
 int main(int argc, char** argv) {

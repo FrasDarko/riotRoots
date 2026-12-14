@@ -437,6 +437,19 @@ void neighbours() {
     require(!piecesOf(propped, "left-bearing").empty() && !piecesOf(propped, "right-bearing").empty() &&
                 restsOn(propped, u"under"),
             "A bridge over a room did not stand on its roof");
+    // A prop stands again at the back of the bridge and the roof under it, and the roof's face running
+    // back stays whole under it: the prop is drawn over its front.
+    const auto* prop = piecesOf(propped, "left-bearing").front();
+    const double foot = std::ranges::max(prop->outline, {}, &WorldPoint::y).x;
+    require(prop->rearRowM >= 2 * prop->depthM, "A prop under a deep room on a deep roof has no rear row");
+    const auto& under = buildingOf(*overHall, u"under");
+    require(std::ranges::any_of(piecesOf(under, "roof"),
+                                [&](const RoomPiece* roof) {
+                                    return std::ranges::any_of(roof->tops, [&](const RoomTop& face) {
+                                        return face.line.front().x < foot && face.line.back().x > foot;
+                                    });
+                                }),
+            "A prop cut the face running back from the roof it stands on");
     const auto west = area("west", "workshop", {-8, -3, -11, 2.9});
     const auto between = plan({west, area("east", "workshop", {6.5, 11, -11.5, 2.9}), bridge});
     const auto& carried = buildingOf(*between, u"bridge");

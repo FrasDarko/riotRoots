@@ -78,8 +78,10 @@ struct RoomProperties {
     bool visible = true; ///< Contributes material triangles.
     bool operator==(const RoomProperties&) const = default;
 };
-/// @brief An exposed upper edge of a piece: nothing rests on it and no rock covers it. A renderer draws
-/// it as a face running `depthM` back from the gameplay plane.
+/// @brief An exposed upper edge of a piece: nothing as deep as it rests on it and no rock covers it. A
+/// renderer draws it as a face running `depthM` back from the gameplay plane. A shallower piece standing
+/// on it (a prop, a stair, a shallower room) leaves it whole: that piece is drawn over its front and the
+/// face shows behind it.
 struct RoomTop {
     organic::Ring line; ///< A polyline along the piece's outline or one of its holes.
     double depthM{};    ///< The piece's depth, or less where a room's rear wall or a doorway ends it.
@@ -98,6 +100,10 @@ struct RoomPiece {
     std::vector<organic::Ring> holes;
     double depthM{};             ///< Distance from the gameplay plane to the piece's far face.
     std::vector<RoomTop> tops{}; ///< Its exposed upper edges.
+    /// A prop under a room deeper than two props stands again further back, on the roof it stands on:
+    /// the distance from the gameplay plane to that row's front face, or zero. It is drawn only; the
+    /// piece's outline is what collides.
+    double rearRowM{};
     bool operator==(const RoomPiece&) const = default;
 };
 /// @brief Measured physical or rear aperture, distinguished by its named boundary. Endpoints describe
