@@ -256,7 +256,8 @@ void entrances() {
         for (const auto* part : {"-door-head", "-door-sill", "-door-leaf"}) {
             require(std::ranges::count_if(roomBuilding(islands).shell,
                                           [&](const auto& piece) {
-                                              return piece.boundary == side + part && !piece.properties.physical;
+                                              return piece.boundary == side + part &&
+                                                     !piece.properties.physical;
                                           }) == 1,
                     "A door is missing its head, threshold or leaf");
         }
