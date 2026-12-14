@@ -133,6 +133,8 @@ struct TerrainLayer::Impl {
 
     // ---- render thread only
     int nextId = 1;
+    int shownId = 0;        ///< The id of the last show(); 0 before the first.
+    bool shownEmpty = true; ///< The last show() asked for nothing.
     std::map<TileKey, Tile> tiles;
     std::vector<TileKey> lastComplete; ///< The tiles of the last frame that had all of them.
     std::uint64_t frame = 0;
@@ -336,6 +338,8 @@ void TerrainLayer::show(std::shared_ptr<const terrain::scene::Scene> scene, Terr
         impl->pendingClear = !impl->pendingScene;
         impl->pendingPlacement = placement;
         impl->pendingId = impl->nextId++;
+        impl->shownId = impl->pendingId;
+        impl->shownEmpty = !impl->pendingScene;
     }
     impl->wake.notify_all();
 }
@@ -427,7 +431,10 @@ TerrainLayerStats TerrainLayer::draw(const Camera& camera, const Viewport& viewp
     }
     keep.insert(m.lastComplete.begin(), m.lastComplete.end());
     m.evict(keep);
-    m.wasComplete = g && missing.empty();
+    // Complete once the terrain of the last show() is prepared and fully painted, or, after show(null),
+    // once the previous terrain is gone.
+    const bool settled = m.shownEmpty ? !g : (g && g->id == m.shownId);
+    m.wasComplete = settled && missing.empty();
 
     stats.visible = visible.size();
     stats.missing = missing.size();

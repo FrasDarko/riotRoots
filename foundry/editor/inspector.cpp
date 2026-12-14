@@ -1,6 +1,6 @@
 #include "levelEditor.hpp"
-#include "ui/numericInput.hpp"
 #include "riot/core/localSeed.hpp"
+#include "ui/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
 #include <cmath>
@@ -545,6 +545,15 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
             }
             ImGui::EndTabItem();
         }
+        const bool terrainTab =
+            ImGui::BeginTabItem("Terrain", nullptr, focusTerrain ? ImGuiTabItemFlags_SetSelected : 0);
+        traceItem("Terrain");
+        tip("The rock under the level: its lines, seed, shape and area.");
+        if (terrainTab) {
+            focusTerrain = false;
+            inspectTerrain();
+            ImGui::EndTabItem();
+        }
         bool display = ImGui::BeginTabItem("Display");
         traceItem("Display");
         tip("Inspect the view's materials, directional light and structural guides.");
@@ -594,54 +603,9 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
             tip("Show span length, width and rise in Selection. Place a 1.75 m figure along the selected "
                 "tread at the pointer X, or at the canvas "
                 "centre.");
-            ImGui::Checkbox("Level overview", &overview);
-            tip("Open the overview map. Click a position to centre the main camera there.");
-            if (overview) {
-                const int width = std::max(1, int(ImGui::GetContentRegionAvail().x));
-                const int height = std::max(1, width / 2);
-                const riot::Viewport mini{width, height, width, height};
-                riot::Camera map;
-                fit(map, mini);
-                const auto pos = ImGui::GetCursorScreenPos();
-                ImGui::InvisibleButton("Overview map", {float(width), float(height)});
-                if (ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-                    auto mouse = ImGui::GetMousePos();
-                    camera.center = map.unproject({mouse.x - pos.x, mouse.y - pos.y}, mini);
-                }
-                tip("Click or drag to centre the camera at a world position. Arrow keys over the main canvas "
-                    "pan.");
-                auto pixel = [&](const auto point) {
-                    const auto p = map.project(point, mini);
-                    return ImVec2{pos.x + float(p.x), pos.y + float(p.y)};
-                };
-                auto* draw = ImGui::GetWindowDrawList();
-                draw->AddRectFilled(pos, {pos.x + width, pos.y + height}, IM_COL32(24, 34, 38, 255));
-                draw->PushClipRect(pos, {pos.x + width, pos.y + height}, true);
-                for (const auto& route : doc.authored.paths) {
-                    for (size_t i = 1; i < route.points.size(); ++i) {
-                        draw->AddLine(pixel(route.points[i - 1]), pixel(route.points[i]),
-                                      IM_COL32(173, 213, 184, 255));
-                    }
-                }
-                for (const auto& region : doc.regions) {
-                    const auto b = region.bounds;
-                    draw->AddRect(pixel(riot::WorldPoint{b.left, b.top}),
-                                  pixel(riot::WorldPoint{b.right, b.bottom}), IM_COL32(114, 151, 160, 255));
-                }
-                draw->AddRect(
-                    pixel(camera.unproject({0, 0}, canvasView)),
-                    pixel(camera.unproject({double(canvasView.pixelWidth), double(canvasView.pixelHeight)},
-                                           canvasView)),
-                    IM_COL32(244, 195, 115, 255));
-                draw->PopClipRect();
-            }
-            if (button("Zoom in", "Increase the camera scale around the canvas centre.")) {
-                camera.zoomAt({canvasView.pixelWidth * .5, canvasView.pixelHeight * .5}, 1, canvasView);
-            }
-            ImGui::SameLine();
-            if (button("Zoom out", "Decrease the camera scale around the canvas centre.")) {
-                camera.zoomAt({canvasView.pixelWidth * .5, canvasView.pixelHeight * .5}, -1, canvasView);
-            }
+            ImGui::Checkbox("Minimap", &showMinimap);
+            tip("Show the whole level in a corner of the canvas. Click or drag in it to move the view "
+                "there.");
             if (ImGui::Checkbox("Metric grid", &showGrid)) {
                 dirtyCanvas = true;
             }

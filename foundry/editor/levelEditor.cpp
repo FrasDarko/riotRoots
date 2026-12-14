@@ -1,6 +1,6 @@
 #include "levelEditor.hpp"
-#include "riot/runtime/levelScene.hpp"
 #include "editing/roomPlacement.hpp"
+#include "riot/runtime/levelScene.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -29,11 +29,22 @@ LevelEditor::LevelEditor(const char* filename, SDL_Window* window, Graphics& gra
         message =
             "Opened " + file.filename().string() +
             (session.document().retainedFields().empty() ? "" : "  |  See preserved fields in the inspector");
+        const auto& doc = session.document();
+        if (doc.terrain && doc.authored.paths.empty() && doc.regions.empty()) {
+            tool = Tool::Terrain; // a level that is only rock so far: start where the work is
+            focusTerrain = true;
+        }
     }
 }
 void LevelEditor::cancelGesture() {
-    dirtyCanvas |= dragging || !draft.empty();
+    dirtyCanvas |= dragging || !draft.empty() || curveDrag || trail || terrainDraft;
     draft.clear();
+    // A terrain gesture or slider in progress is dropped with its preview; nothing was committed yet.
+    curveDrag.reset();
+    trail.reset();
+    terrainDraft.reset();
+    terrainPreview.cancel();
+    previewTerrain.reset();
     firstStroke = false;
     roundingPreview.reset();
     vertex.reset();
@@ -296,73 +307,6 @@ riot::organic::Bounds LevelEditor::regionPreview(riot::organic::Bounds b) const 
     return {std::min(b.left, b.right), std::max(b.left, b.right), std::min(b.top, b.bottom),
             std::max(b.top, b.bottom)};
 }
-void LevelEditor::fit(riot::Camera& camera, const riot::Viewport& view, bool selectedOnly) const {
-    double left = std::numeric_limits<double>::infinity(), right = -left, top = left, bottom = right;
-    auto include = [&](WorldPoint p) {
-        left = std::min(left, p.x);
-        right = std::max(right, p.x);
-        top = std::min(top, p.y);
-        bottom = std::max(bottom, p.y);
-    };
-    for (const auto& path : session.document().authored.paths) {
-        if (selectedOnly && path.id != selected && !group.contains(path.id)) {
-            continue;
-        }
-        for (auto p : path.points) {
-            include(p);
-        }
-    }
-    for (const auto& a : session.document().authored.anchors) {
-        if (selectedOnly && a.id != selected && !group.contains(a.id)) {
-            continue;
-        }
-        include(a.position);
-    }
-    for (const auto& a : session.document().moduleMounts()) {
-        if (selectedOnly && a.id != selected && !group.contains(a.id)) {
-            continue;
-        }
-        include(a.position);
-    }
-    for (const auto& b : session.document().beds) {
-        if (selectedOnly && b.id != selected && !group.contains(b.id)) {
-            continue;
-        }
-        include({b.left, b.top});
-        include({b.right, b.top});
-    }
-    for (const auto& r : session.document().authored.reservations) {
-        if (selectedOnly && r.id != selected && !group.contains(r.id)) {
-            continue;
-        }
-        include({r.bounds.left, r.bounds.top});
-        include({r.bounds.right, r.bounds.bottom});
-    }
-    for (const auto& r : session.document().regions) {
-        if (selectedOnly && r.id != selected && !group.contains(r.id)) {
-            continue;
-        }
-        include({r.bounds.left, r.bounds.top});
-        include({r.bounds.right, r.bounds.bottom});
-    }
-    auto includeSurveyBounds = [&](const auto& owners) {
-        for (const auto& owner : owners) {
-            if (!selectedOnly || owner.id == selected || group.contains(owner.id)) {
-                include({owner.bounds.left, owner.bounds.top});
-                include({owner.bounds.right, owner.bounds.bottom});
-            }
-        }
-    };
-    includeSurveyBounds(session.document().surveyedSolids());
-    includeSurveyBounds(session.document().surveyMarks());
-    camera = {{0, 0}, .25};
-    if (std::isfinite(left)) {
-        camera = {{(left + right) / 2, (top + bottom) / 2}, 1};
-        camera.zoom = std::min(view.pixelWidth * .85 / std::max(2., right - left),
-                               view.pixelHeight * .68 / std::max(2., bottom - top)) /
-                      camera.pixelsPerMeter(view);
-    }
-}
 void LevelEditor::accept(riot::Camera& camera, Graphics& graphics) {
     if (prompt == Prompt::Seed) {
         std::uint32_t seed{};
@@ -457,10 +401,21 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
         cancelGesture();
         confirmation.clear();
         help = false;
+        drawMode = false;
         message = "Gesture cancelled";
         return;
     }
-    if (key != SDLK_W && key != SDLK_TAB && key != SDLK_F1 && key != SDLK_HOME) {
+    if (key == SDLK_D) {
+        drawMode = !drawMode;
+        if (drawMode) {
+            tool = Tool::Terrain;
+        }
+        dirtyCanvas = true;
+        message = drawMode ? "Draw mode: drag a line from left to right to add a level of rock."
+                           : "Draw mode off: drag points, Shift+drag draws.";
+        return;
+    }
+    if (key != SDLK_W && key != SDLK_TAB && key != SDLK_F1 && key != SDLK_HOME && key != SDLK_F) {
         cancelGesture();
     }
     if (key != SDLK_N && key != SDLK_O) {
@@ -501,6 +456,15 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
         tool = Tool::Reserve;
         message = "Drag across the area to protect.";
         break;
+    case SDLK_T:
+        tool = Tool::Terrain;
+        inspector = true;
+        focusTerrain = true;
+        dirtyCanvas = true;
+        message = session.document().terrain
+                      ? "Drag the points of a line to shape the rock."
+                      : "Shift+drag (or Draw mode, D) to draw the first level of rock.";
+        break;
     case SDLK_W:
         why = !why;
         inspector = true;
@@ -512,9 +476,23 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
         help = !help;
         break;
     case SDLK_HOME:
+    case SDLK_F:
         fit(camera, canvasView);
+        dirtyCanvas = true;
         break;
     case SDLK_DELETE:
+        if (tool == Tool::Terrain) {
+            const auto* brief = visibleTerrain();
+            if (!brief || !activeIndex(*brief)) {
+                message = "Select a line to delete: click it.";
+                break;
+            }
+            session.erase(activeCurve);
+            activeCurve.clear();
+            editName = "terrain line";
+            message = "Line deleted.";
+            break;
+        }
         if (!fieldSelection.empty() && why) {
             message = "Select the owning region to delete it. Field corrections have Reset to Auto.";
             break;
@@ -645,6 +623,7 @@ void LevelEditor::captureCanvas(Graphics& graphics, riot::Camera& camera, const 
     overlays = diagnostics;
     why = diagnostics;
     showGrid = false;
+    updateTerrain(graphics);
     drawCanvas(graphics, camera, view, 1.f, section);
     if (trace) {
         SDL_Log("capture visible=%zu builds=%zu reused=%zu draws=%zu vertices=%zu mesh_bytes=%zu "
@@ -695,6 +674,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             line({lo.x, y}, {hi.x, y});
         }
     }
+    drawTerrain(renderer, camera, view); // the rock first: structures stand in front of it
     const auto& doc = session.document();
     const auto& islands = session.islands();
     auto* painter = graphics.materialRenderer();
@@ -1093,5 +1073,6 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             mark(q);
         }
     }
+    drawTerrainGuides(renderer, camera, view, scale);
 }
 } // namespace foundry

@@ -29,8 +29,13 @@ struct Camera {
     WorldPoint unproject(PixelPoint pixel, const Viewport& viewport) const;
     /// @brief Translate the view so visible objects move by pixelDelta drawable pixels.
     void pan(PixelPoint pixelDelta, const Viewport& viewport);
-    /// @brief Scale by 1.2 per wheel step and clamp zoom to [0.25, 8].
+    /// @brief Scale by 1.2 per wheel step and clamp zoom to [minimumZoom, maximumZoom].
     /// @post The world point under cursor projects back to the same pixel within floating-point precision.
-    void zoomAt(PixelPoint cursor, double wheelSteps, const Viewport& viewport);
+    /// @code
+    ///   camera.zoomAt(cursor, wheel, view);             // 1/4 .. 8: a few rooms to a few metres
+    ///   camera.zoomAt(cursor, wheel, view, 0.02, 8);    // an editor that must show a whole level
+    /// @endcode
+    void zoomAt(PixelPoint cursor, double wheelSteps, const Viewport& viewport, double minimumZoom = 0.25,
+                double maximumZoom = 8);
 };
 } // namespace riot

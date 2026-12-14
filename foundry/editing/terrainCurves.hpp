@@ -68,6 +68,9 @@ bool removeCurvePoint(riot::TerrainBrief& brief, CurvePoint point);
 /// height where they join (the generator's rule, riot::terrain::layout::JOIN).
 std::vector<riot::WorldPoint> joinedEnds(const riot::TerrainBrief& brief);
 
+/// @return The collision outline of a generated terrain in metres (even-odd rings), for drawing.
+std::vector<riot::organic::Ring> collisionOutline(const riot::LevelTerrain& terrain);
+
 /// @return A curve as the generator reads it (monotone cubic through its points), sampled every
 /// `step` metres and never below the ground line. For drawing.
 riot::organic::Ring sampleCurve(const riot::organic::Ring& points, double step, double groundY);

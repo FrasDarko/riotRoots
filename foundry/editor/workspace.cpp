@@ -1,5 +1,5 @@
-#include "levelEditor.hpp"
 #include "editing/roomPlacement.hpp"
+#include "levelEditor.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
 #include <cmath>
@@ -13,23 +13,35 @@ struct ToolInfo {
     const char* name;
     const char* key;
     const char* hint;
+    int tool;         ///< LevelEditor::Tool
+    SDL_Keycode code; ///< The shortcut, as action() takes it
 };
+/// The toolbar, in the order a level is usually made: ground first, then structures.
 constexpr ToolInfo tools[] = {
     {"Select", "V",
      "Select a deck, mount, reservation edge or functional space. Drag a deck vertex or room edge to "
      "reshape it. Alt+click a segment to insert a vertex. Ctrl+click groups authored owners for a single "
      "drag. Shift+click cycles spaces under the "
-     "pointer, including rear rooms. V"},
+     "pointer, including rear rooms. Drag empty space to pan. V",
+     0, SDLK_V},
+    {"Terrain", "T",
+     "Draw and shape the rock. Drag a point to move it; Shift+drag (or Draw mode, D) draws a new level from "
+     "left to right; click a line to select it; double-click empty space adds a point to it; double-click "
+     "or right-click a point deletes it; Delete removes the selected line. T",
+     5, SDLK_T},
     {"Surface", "P",
      "Drag once for a straight surface, or click successive vertices in either horizontal direction. Enter "
      "commits. "
-     "Escape cancels. P"},
-    {"Mount", "A",
-     "Click a physical bearing below a deck. Only reachable mounts can support construction. A"},
-    {"Reserve", "R", "Drag two opposite corners to protect a rectangular metric area from construction. R"},
+     "Escape cancels. P",
+     1, SDLK_P},
+    {"Mount", "A", "Click a physical bearing below a deck. Only reachable mounts can support construction. A",
+     2, SDLK_A},
+    {"Reserve", "R", "Drag two opposite corners to protect a rectangular metric area from construction. R", 3,
+     SDLK_R},
     {"Region", "B",
      "Drag opposite corners to define a functional room in metres. Select its interior to move it or drag "
-     "its edges and corners to resize. B"}};
+     "its edges and corners to resize. B",
+     4, SDLK_B}};
 } // namespace
 // Verification can request visible item rectangles using F12 while pointer input remains ordinary SDL
 // input. This reads no authored data and performs no editor command.
@@ -75,21 +87,15 @@ bool option(const char* label, const char* hint, bool selected) {
 }
 void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, float scale, bool hovered) {
     const auto& io = ImGui::GetIO();
-    if (hovered && io.MouseWheel != 0) {
-        camera.zoomAt(cursor, io.MouseWheel, canvasView);
-    }
-    const bool spacePan = ImGui::IsKeyDown(ImGuiKey_Space) && ImGui::IsMouseDown(ImGuiMouseButton_Left);
-    if (hovered && (ImGui::IsMouseClicked(ImGuiMouseButton_Middle) || (spacePan && !dragging))) {
-        panning = true;
-    }
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle) && !spacePan) {
-        panning = false;
-    }
-    if (panning) {
-        camera.pan(canvasView.toPixels(io.MouseDelta.x, io.MouseDelta.y), canvasView);
+    navigate(camera, cursor, hovered);
+    if (pan) {
         return;
     }
     auto point = camera.unproject(cursor, canvasView);
+    if (tool == Tool::Terrain) {
+        terrainInput(camera, point, scale, hovered);
+        return;
+    }
     // Pick against the visible geometry. Snap only placement and displacement after the hit.
     const bool roomGesture = (tool == Tool::Region && drawRoomEnvelope) ||
                              (tool == Tool::Select && dragging && kind == Kind::Region && group.size() <= 1 &&
@@ -183,6 +189,9 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
                     vertex.reset();
                     selectedVertex.reset();
                 }
+                if (selected.empty() && group.empty() && !dragging && !io.KeyCtrl && !io.KeyShift) {
+                    panFromClick(point); // nothing under the pointer: dragging pans, as in the terrain editor
+                }
             }
             break;
         case Tool::Surface:
@@ -211,6 +220,8 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
             origin = point;
             dragging = true;
             dirtyCanvas = true;
+            break;
+        case Tool::Terrain:
             break;
         }
     }
@@ -300,14 +311,29 @@ void LevelEditor::shortcuts(riot::Camera& camera, bool hovered) {
         action(SDLK_Y, camera);
         return;
     }
-    const std::pair<ImGuiKey, SDL_Keycode> keys[] = {
-        {ImGuiKey_V, SDLK_V},           {ImGuiKey_P, SDLK_P},          {ImGuiKey_A, SDLK_A},
-        {ImGuiKey_B, SDLK_B},           {ImGuiKey_R, SDLK_R},          {ImGuiKey_W, SDLK_W},
-        {ImGuiKey_F1, SDLK_F1},         {ImGuiKey_N, SDLK_N},          {ImGuiKey_O, SDLK_O},
-        {ImGuiKey_F2, SDLK_F2},         {ImGuiKey_S, SDLK_S},          {ImGuiKey_Z, SDLK_Z},
-        {ImGuiKey_Y, SDLK_Y},           {ImGuiKey_M, SDLK_M},          {ImGuiKey_L, SDLK_L},
-        {ImGuiKey_G, SDLK_G},           {ImGuiKey_H, SDLK_H},          {ImGuiKey_Home, SDLK_HOME},
-        {ImGuiKey_Delete, SDLK_DELETE}, {ImGuiKey_Escape, SDLK_ESCAPE}};
+    const std::pair<ImGuiKey, SDL_Keycode> keys[] = {{ImGuiKey_V, SDLK_V},
+                                                     {ImGuiKey_P, SDLK_P},
+                                                     {ImGuiKey_A, SDLK_A},
+                                                     {ImGuiKey_B, SDLK_B},
+                                                     {ImGuiKey_R, SDLK_R},
+                                                     {ImGuiKey_W, SDLK_W},
+                                                     {ImGuiKey_F1, SDLK_F1},
+                                                     {ImGuiKey_N, SDLK_N},
+                                                     {ImGuiKey_O, SDLK_O},
+                                                     {ImGuiKey_F2, SDLK_F2},
+                                                     {ImGuiKey_S, SDLK_S},
+                                                     {ImGuiKey_Z, SDLK_Z},
+                                                     {ImGuiKey_Y, SDLK_Y},
+                                                     {ImGuiKey_M, SDLK_M},
+                                                     {ImGuiKey_L, SDLK_L},
+                                                     {ImGuiKey_G, SDLK_G},
+                                                     {ImGuiKey_H, SDLK_H},
+                                                     {ImGuiKey_Home, SDLK_HOME},
+                                                     {ImGuiKey_Delete, SDLK_DELETE},
+                                                     {ImGuiKey_Escape, SDLK_ESCAPE},
+                                                     {ImGuiKey_T, SDLK_T},
+                                                     {ImGuiKey_F, SDLK_F},
+                                                     {ImGuiKey_D, SDLK_D}};
     for (const auto& [key, command] : keys) {
         if (ImGui::IsKeyPressed(key, false)) {
             ImGui::SetNavCursorVisible(false);
@@ -317,6 +343,12 @@ void LevelEditor::shortcuts(riot::Camera& camera, bool hovered) {
     }
     if (hovered && !io.NavVisible && tool == Tool::Surface && ImGui::IsKeyPressed(ImGuiKey_Enter, false)) {
         action(SDLK_RETURN, camera);
+    }
+    // + and - zoom around the centre of the canvas, held keys repeat.
+    const int zoom = int(ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)) -
+                     int(ImGui::IsKeyPressed(ImGuiKey_Minus) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract));
+    if (zoom) {
+        zoomCentre(camera, zoom);
     }
     if (hovered && !io.NavVisible) {
         auto dx =
@@ -414,9 +446,14 @@ void LevelEditor::dialogs(riot::Camera& camera, Graphics& graphics) {
             ImGui::TextColored(brass, "%s   %s", t.key, t.name);
             ImGui::TextWrapped("%s", t.hint);
         }
+        ImGui::TextColored(brass, "Camera");
         ImGui::TextWrapped(
-            "Middle-drag, Space+drag or arrow keys over the canvas pan. Wheel zooms around the pointer. "
-            "Home fits the document. Tab moves focus between controls and shows help; Space activates them.");
+            "Drag empty space, right or middle drag, Space+drag or the arrow keys pan. The wheel zooms "
+            "around "
+            "the pointer; horizontal scroll pans sideways; + and - zoom around the centre. F or Home fits "
+            "the "
+            "level, 1:1 shows the rock at its painted resolution. Click or drag in the minimap to move the "
+            "view. Tab moves focus between controls and shows help; Space activates them.");
         ImGui::TextWrapped("Undo requires an earlier edit. Redo requires an undone edit. Finish requires two "
                            "surface vertices. Material and light options require supported GPU paint. A file "
                            "path or unsigned seed is required to confirm its dialog.");
@@ -505,8 +542,11 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
                 const char* hint;
             };
             for (const Example item :
-                 {Example{"rounded", "Rounded viaduct",
-                          "Inspect and adjust a 3 m trim on a multi-corner gameplay surface."},
+                 {Example{
+                      "rock-gallery", "Rock gallery",
+                      "Shape a generated rock terrain: drag the points of its walk lines (Terrain tool)."},
+                  {"rounded", "Rounded viaduct",
+                   "Inspect and adjust a 3 m trim on a multi-corner gameplay surface."},
                   {"n623-switchhouse", "Cast quarry switchhouse",
                    "Inspect cast returns, shared slabs and the quarry-side opening."},
                   {"n622-asymmetric", "Asymmetric forge wing",
@@ -557,6 +597,9 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
                         if (!session.document().authored.paths.empty()) {
                             selected = session.document().authored.paths.front().id;
                             kind = Kind::Surface;
+                        } else if (session.document().terrain) {
+                            tool = Tool::Terrain;
+                            focusTerrain = true;
                         }
                         inspector = focusSelection = needsFit = dirtyCanvas = true;
                         message = "Sample loaded. Undo restores the previous scene.";
@@ -613,21 +656,23 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
         help = true;
     }
     ImGui::Separator();
-    for (int i = 0; i < int(std::size(tools)); ++i) {
-        if (i) {
-            ImGui::SameLine();
-        }
-        const bool active = int(tool) == i;
-        if (active) {
+    auto toggled = [&](bool on, const char* label, const char* hint) {
+        if (on) {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{.24f, .34f, .32f, 1});
             ImGui::PushStyleColor(ImGuiCol_Text, brass);
         }
-        if (button(tools[i].name, tools[i].hint)) {
-            constexpr SDL_Keycode keys[] = {SDLK_V, SDLK_P, SDLK_A, SDLK_R, SDLK_B};
-            action(keys[i], camera);
-        }
-        if (active) {
+        const bool clicked = button(label, hint);
+        if (on) {
             ImGui::PopStyleColor(2);
+        }
+        return clicked;
+    };
+    for (size_t i = 0; i < std::size(tools); ++i) {
+        if (i) {
+            ImGui::SameLine();
+        }
+        if (toggled(int(tool) == tools[i].tool, tools[i].name, tools[i].hint)) {
+            action(tools[i].code, camera);
         }
     }
     if (ImGui::GetContentRegionAvail().x > 0 && io.DisplaySize.x >= 485 * u) {
@@ -648,6 +693,14 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
         }
         ImGui::SameLine();
     }
+    if (tool == Tool::Terrain) {
+        if (toggled(drawMode, "Draw",
+                    "Draw mode: dragging on empty space draws a new level of rock from left to right. Off: "
+                    "Shift+drag draws and a plain drag pans. D")) {
+            action(SDLK_D, camera);
+        }
+        ImGui::SameLine();
+    }
     if (tool == Tool::Surface) {
         if (button("Finish", "Commit the drafted surface. Enter", draft.size() >= 2,
                    "Place at least two vertices advancing in either horizontal direction.")) {
@@ -662,15 +715,28 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
             "Alt to bypass.");
         ImGui::SameLine();
     }
-    if (button("Fit", "Fit all authored surfaces, mounts and reservations into the canvas. Home")) {
+    if (button("-", "Zoom out. -")) {
+        zoomCentre(camera, -1);
+    }
+    ImGui::SameLine(0, 2 * u);
+    if (button("+", "Zoom in. +")) {
+        zoomCentre(camera, 1);
+    }
+    ImGui::SameLine(0, 2 * u);
+    if (button("1:1", "Show the rock at the resolution it is painted at: one pixel per generator unit.")) {
+        actualSize(camera);
+    }
+    ImGui::SameLine(0, 2 * u);
+    if (button("Fit", "Fit the whole level into the canvas. F or Home")) {
         action(SDLK_HOME, camera);
     }
     ImGui::SameLine();
     if (button("Inspector", "Show or hide authored properties, Why? decisions and display options.")) {
         inspector = !inspector;
     }
+    ImGui::TextDisabled("%s", toolHint());
     const auto avail = ImGui::GetContentRegionAvail();
-    const float sidebar = inspector ? std::min(255 * u, avail.x * .40f) : 0;
+    const float sidebar = inspector ? std::min(300 * u, avail.x * .40f) : 0;
     const float width = std::max(1.f, avail.x - sidebar - (inspector ? ImGui::GetStyle().ItemSpacing.x : 0));
     const float height = std::max(1.f, avail.y - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.y);
     auto pos = ImGui::GetCursorScreenPos();
@@ -693,7 +759,8 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     // The ImGui item owns hit testing, including popup occlusion. Translate logical mouse
     // coordinates to this canvas's drawable pixels before applying any metric transform.
     ImGui::InvisibleButton("Metric authoring canvas", {width, height},
-                           ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
+                           ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle |
+                               ImGuiButtonFlags_MouseButtonRight);
     if (ImGui::IsKeyDown(ImGuiKey_F12)) {
         if (dragging && placementBounds) {
             SDL_Log("room-preview %s", message.c_str());
@@ -703,18 +770,22 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     }
     bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride);
     auto cursor = canvasView.toPixels(io.MousePos.x - pos.x, io.MousePos.y - pos.y);
+    updateTerrain(graphics);
+    ImGui::GetWindowDrawList()->AddImage(reinterpret_cast<ImTextureID>(canvas.get()), pos,
+                                         {pos.x + width, pos.y + height});
+    const bool overMinimap = minimap(graphics, camera, pos.x, pos.y, width, height);
     try {
-        canvasInput(camera, cursor, scale, hovered);
+        canvasInput(camera, cursor, scale, hovered && !overMinimap);
         shortcuts(camera, hovered);
     } catch (const std::exception& ex) {
         cancelGesture();
         message = ex.what();
     }
-    ImGui::GetWindowDrawList()->AddImage(reinterpret_cast<ImTextureID>(canvas.get()), pos,
-                                         {pos.x + width, pos.y + height});
-    if (session.document().authored.paths.empty() && session.document().regions.empty() && draft.empty() &&
+    clampCamera(camera, canvasView);
+    const auto& doc = session.document();
+    if (!doc.terrain && doc.authored.paths.empty() && doc.regions.empty() && draft.empty() &&
         tool == Tool::Select) {
-        const char* hint = "Choose Surface to draw a level";
+        const char* hint = "Press T and Shift+drag to draw rock, or P to draw a deck";
         const auto size = ImGui::CalcTextSize(hint);
         ImGui::GetWindowDrawList()->AddText({pos.x + (width - size.x) * .5f, pos.y + height * .44f},
                                             IM_COL32(174, 195, 190, 255), hint);

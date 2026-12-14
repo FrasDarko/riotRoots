@@ -1,0 +1,581 @@
+// The Terrain tool (T): draw and edit the walk curves the level's rock is generated from.
+//
+// It works like the terrain prototype's editor:
+//   drag a point                         move it; a quick preview of the rock follows the pointer and
+//                                        the final rock is generated when the button is released
+//   Shift + drag, or drag in Draw mode   draw a new level of the terrain (left to right)
+//   click a line                         select it
+//   double-click empty space             add a point to the selected line
+//   double-click or right-click a point  delete it (a line left with one point disappears)
+//   Delete                               delete the selected line
+//   green circle                         a line end that joins another line: a ramp between levels
+// The camera controls are shared with every tool (navigation.cpp).
+#include "levelEditor.hpp"
+#include "riot/platform/graphicsDevice.hpp"
+#include "ui/numericInput.hpp"
+#include "ui/workspaceControls.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <random>
+
+namespace foundry {
+namespace {
+using riot::PixelPoint;
+using riot::WorldPoint;
+using riot::organic::Ring;
+
+constexpr double pointReach = 12; // drawable pixels (before display scaling), as in the prototype
+constexpr double curveReach = 10;
+constexpr double trailStep = 3; // a drawn trail records a point every 3 pixels
+
+constexpr SDL_Color curveColours[] = {{120, 220, 255, 255}, {255, 196, 94, 255},  {156, 240, 138, 255},
+                                      {255, 143, 184, 255}, {201, 166, 255, 255}, {127, 240, 224, 255},
+                                      {255, 160, 122, 255}};
+constexpr SDL_Color previewRock{150, 112, 84, 255}, outline{238, 196, 150, 255}, walkShadow{8, 40, 16, 150},
+    walkLine{110, 255, 140, 242}, areaEdge{255, 255, 255, 46}, groundLine{255, 255, 255, 90},
+    joinedEnd{140, 255, 160, 242}, pointFill{20, 30, 40, 217}, hoverFill{255, 255, 255, 255},
+    dragFill{255, 210, 122, 255}, trailColour{255, 255, 255, 255};
+
+SDL_FColor floatColour(SDL_Color c) {
+    return {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f};
+}
+
+/// A line of the given width through drawable pixels, as one quad per segment.
+void polyline(SDL_Renderer* renderer, const std::vector<PixelPoint>& points, float width, SDL_Color c,
+              bool closed = false) {
+    if (points.size() < 2) {
+        return;
+    }
+    const auto colour = floatColour(c);
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+    const size_t segments = closed ? points.size() : points.size() - 1;
+    vertices.reserve(segments * 4);
+    indices.reserve(segments * 6);
+    for (size_t i = 0; i < segments; ++i) {
+        const PixelPoint a = points[i], b = points[(i + 1) % points.size()];
+        const double dx = b.x - a.x, dy = b.y - a.y, length = std::hypot(dx, dy);
+        if (length == 0) {
+            continue;
+        }
+        const float nx = float(-dy / length * width / 2), ny = float(dx / length * width / 2);
+        const int base = int(vertices.size());
+        for (const auto& [x, y] : {std::pair{a.x + nx, a.y + ny}, std::pair{a.x - nx, a.y - ny},
+                                   std::pair{b.x - nx, b.y - ny}, std::pair{b.x + nx, b.y + ny}}) {
+            vertices.push_back({{float(x), float(y)}, colour, {0, 0}});
+        }
+        for (const int k : {0, 1, 2, 0, 2, 3}) {
+            indices.push_back(base + k);
+        }
+    }
+    checkSdl(SDL_RenderGeometry(renderer, nullptr, vertices.data(), int(vertices.size()), indices.data(),
+                                int(indices.size())),
+             "Draw a terrain guide");
+}
+
+std::vector<PixelPoint> circlePoints(PixelPoint centre, double radius) {
+    std::vector<PixelPoint> points;
+    constexpr int sides = 16;
+    for (int i = 0; i < sides; ++i) {
+        const double a = 2 * std::numbers::pi * i / sides;
+        points.push_back({centre.x + radius * std::cos(a), centre.y + radius * std::sin(a)});
+    }
+    return points;
+}
+
+void disc(SDL_Renderer* renderer, PixelPoint centre, double radius, SDL_Color fill) {
+    const auto rim = circlePoints(centre, radius);
+    const auto colour = floatColour(fill);
+    std::vector<SDL_Vertex> vertices{{{float(centre.x), float(centre.y)}, colour, {0, 0}}};
+    std::vector<int> indices;
+    for (size_t i = 0; i < rim.size(); ++i) {
+        vertices.push_back({{float(rim[i].x), float(rim[i].y)}, colour, {0, 0}});
+        indices.insert(indices.end(), {0, int(i) + 1, int((i + 1) % rim.size()) + 1});
+    }
+    checkSdl(SDL_RenderGeometry(renderer, nullptr, vertices.data(), int(vertices.size()), indices.data(),
+                                int(indices.size())),
+             "Draw a terrain point");
+}
+
+void dashed(SDL_Renderer* renderer, PixelPoint a, PixelPoint b, double dash, double gap, float width,
+            SDL_Color c) {
+    const double length = std::hypot(b.x - a.x, b.y - a.y);
+    for (double t = 0; t < length; t += dash + gap) {
+        const double e = std::min(length, t + dash);
+        polyline(renderer,
+                 {{a.x + (b.x - a.x) * t / length, a.y + (b.y - a.y) * t / length},
+                  {a.x + (b.x - a.x) * e / length, a.y + (b.y - a.y) * e / length}},
+                 width, c);
+    }
+}
+
+/// The terrain a new level gets: the prototype's proportions, under whatever the level holds already.
+riot::TerrainBrief defaultTerrain(const std::optional<riot::organic::Bounds>& content) {
+    riot::TerrainBrief brief;
+    if (content) {
+        brief.area.left = std::floor(content->left) - 5;
+        brief.area.right =
+            std::clamp(std::ceil(content->right) + 5, brief.area.left + 40, brief.area.left + 600);
+        brief.area.bottom = std::ceil(content->bottom) + 5;
+        brief.area.top = brief.area.bottom - 25;
+        brief.groundY = brief.area.bottom - 5;
+    }
+    return brief;
+}
+} // namespace
+
+const riot::TerrainBrief* LevelEditor::visibleTerrain() const {
+    if (terrainDraft) {
+        return &*terrainDraft;
+    }
+    const auto& terrain = session.document().terrain;
+    return terrain ? &*terrain : nullptr;
+}
+
+std::optional<size_t> LevelEditor::activeIndex(const riot::TerrainBrief& brief) const {
+    const auto it = std::ranges::find(brief.curves, activeCurve, &riot::Path::id);
+    return it == brief.curves.end() ? std::nullopt : std::optional(size_t(it - brief.curves.begin()));
+}
+
+riot::TerrainBrief& LevelEditor::draftTerrain() {
+    if (!terrainDraft) {
+        terrainDraft = session.document().terrain.value_or(defaultTerrain(extent()));
+    }
+    return *terrainDraft;
+}
+
+void LevelEditor::commitTerrain(const char* what) {
+    if (!terrainDraft) {
+        return;
+    }
+    auto brief = std::move(*terrainDraft);
+    terrainDraft.reset();
+    terrainPreview.cancel();
+    previewTerrain.reset();
+    dirtyCanvas = true;
+    if (session.document().terrain == brief) {
+        return;
+    }
+    editStart = SDL_GetTicksNS();
+    try {
+        session.setTerrain(std::move(brief));
+    } catch (const std::exception& error) {
+        message = error.what(); // nothing changed
+        return;
+    }
+    editName = what;
+    const auto& terrain = *session.terrain();
+    char text[128];
+    std::snprintf(text, sizeof text, "Terrain generated in %.0f ms: %zu rock outlines, %zu walkable lines.",
+                  terrain.layoutMs + terrain.buildMs + terrain.surveyMs, terrain.ground.solids.size(),
+                  terrain.ground.walks.size());
+    message = text;
+}
+
+void LevelEditor::updateTerrain(Graphics& graphics) {
+    if (!terrainLayer) {
+        terrainLayer =
+            std::make_unique<riot::paint::TerrainLayer>(graphics.drawTarget(), riot::platform::assetRoot());
+    }
+    const auto& terrain = session.terrain();
+    if (terrain.get() != shownTerrain) {
+        shownTerrain = terrain.get();
+        std::shared_ptr<const riot::terrain::scene::Scene> picture;
+        riot::paint::TerrainPlacement placement;
+        if (terrain) {
+            picture = {terrain, &terrain->scene}; // shares the terrain's lifetime
+            placement.origin = {terrain->brief.area.left, terrain->brief.area.top};
+            placement.unitsPerMetre = riot::terrainUnitsPerMetre;
+        }
+        terrainLayer->show(std::move(picture), placement);
+        dirtyCanvas = true;
+    }
+    if (auto fresh = terrainPreview.take(); fresh && terrainDraft) {
+        previewTerrain = std::move(fresh);
+        dirtyCanvas = true;
+    }
+    if (!terrainLayer->complete()) {
+        dirtyCanvas = true; // tiles are still arriving from the painting threads
+    }
+}
+
+bool LevelEditor::busy() const {
+    return renderStats.pending || (terrainLayer && !terrainLayer->complete()) || terrainPreview.busy();
+}
+
+void LevelEditor::terrainInput(riot::Camera& camera, WorldPoint point, float scale, bool hovered) {
+    const auto& io = ImGui::GetIO();
+    const double metresPerPixel = 1 / camera.pixelsPerMeter(canvasView);
+    const double reach = pointReach * scale * metresPerPixel;
+    const riot::TerrainBrief* brief = visibleTerrain();
+    const auto hit =
+        brief && hovered ? hitCurvePoint(*brief, point, reach, activeIndex(*brief)) : std::nullopt;
+
+    if (!curveDrag && !trail && !pan && curveHover != hit) {
+        curveHover = hit;
+        dirtyCanvas = true;
+    }
+    if (hovered && (hit || curveDrag)) {
+        ImGui::SetMouseCursor(curveDrag ? ImGuiMouseCursor_ResizeAll : ImGuiMouseCursor_Hand);
+    }
+
+    // A press that did not become a pan is a click: left selects a line, right deletes a point.
+    if (panClick && brief) {
+        const WorldPoint at = *panClick->click;
+        if (panClick->button == ImGuiMouseButton_Right) {
+            if (const auto target = hitCurvePoint(*brief, at, reach, activeIndex(*brief))) {
+                removeCurvePoint(draftTerrain(), *target);
+                commitTerrain("terrain point");
+                curveHover.reset();
+            }
+        } else if (const auto line = hitCurve(*brief, at, curveReach * scale * metresPerPixel)) {
+            activeCurve = brief->curves[*line].id;
+            message = "Line selected. Double-click empty space to add a point to it; Delete removes it.";
+        } // a click on empty space keeps the selection: it is the first half of a double-click
+        dirtyCanvas = true;
+    }
+
+    if (hovered && !pan && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && brief) {
+            if (hit) {
+                removeCurvePoint(draftTerrain(), *hit);
+                commitTerrain("terrain point");
+                curveHover.reset();
+                message = "Point deleted.";
+            } else if (const auto line = activeIndex(*brief)) {
+                if (addCurvePoint(draftTerrain(), *line, point)) {
+                    commitTerrain("terrain point");
+                    message = "Point added.";
+                } else {
+                    terrainDraft.reset();
+                    message =
+                        "Another point of this line is right above or below; add it further left or right.";
+                }
+            } else {
+                message = "Select a line first (click it), then double-click empty space to add a point.";
+            }
+            return;
+        }
+        if (hit) {
+            curveDrag = hit;
+            activeCurve = brief->curves[hit->curve].id;
+            draftTerrain();
+            dirtyCanvas = true;
+            return;
+        }
+        if (drawMode || io.KeyShift) {
+            trail = Ring{point};
+            dirtyCanvas = true;
+            return;
+        }
+        panFromClick(point);
+        return;
+    }
+
+    if (curveDrag) {
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            auto& edited = draftTerrain();
+            const WorldPoint before = edited.curves.at(curveDrag->curve).points.at(curveDrag->index);
+            moveCurvePoint(edited, *curveDrag, point);
+            const WorldPoint after = edited.curves[curveDrag->curve].points[curveDrag->index];
+            if (before.x != after.x || before.y != after.y) {
+                terrainPreview.request(edited, riot::TerrainDetail::Preview);
+                dirtyCanvas = true;
+            }
+        } else {
+            curveDrag.reset();
+            commitTerrain("terrain point");
+        }
+    }
+
+    if (trail) {
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            const WorldPoint last = trail->back();
+            if (std::hypot(point.x - last.x, point.y - last.y) > trailStep * scale * metresPerPixel) {
+                trail->push_back(point);
+                dirtyCanvas = true;
+            }
+        } else {
+            const auto area = brief ? *brief : defaultTerrain(extent());
+            auto curve = strokeToCurve(*trail, area);
+            trail.reset();
+            dirtyCanvas = true;
+            if (curve.empty()) {
+                message = "Draw a line at least 1.25 m long, from left to right.";
+            } else {
+                editStart = SDL_GetTicksNS();
+                if (!session.document().terrain) {
+                    session.setTerrain(area);
+                }
+                activeCurve = session.addTerrainCurve(std::move(curve));
+                editName = "terrain line";
+                message = "New level drawn. Drag its points to shape it.";
+            }
+        }
+    }
+}
+
+void LevelEditor::drawTerrain(SDL_Renderer* renderer, const riot::Camera& camera,
+                              const riot::Viewport& view) {
+    if (terrainDraft && previewTerrain) {
+        // During a gesture the quick preview stands in for the painted rock, which is a step behind.
+        color(renderer, previewRock);
+        const auto rings = collisionOutline(*previewTerrain);
+        fillSilhouette(renderer, rings, camera, view);
+        color(renderer, outline);
+        for (const auto& ring : rings) {
+            for (size_t i = 0; i < ring.size(); ++i) {
+                const auto a = camera.project(ring[i], view),
+                           b = camera.project(ring[(i + 1) % ring.size()], view);
+                checkSdl(SDL_RenderLine(renderer, float(a.x), float(a.y), float(b.x), float(b.y)),
+                         "Outline the preview");
+            }
+        }
+        return;
+    }
+    if (terrainLayer && shownTerrain) {
+        terrainLayer->draw(camera, view);
+    }
+}
+
+void LevelEditor::drawTerrainGuides(SDL_Renderer* renderer, const riot::Camera& camera,
+                                    const riot::Viewport& view, float scale) {
+    if (tool != Tool::Terrain) {
+        return;
+    }
+    SDL_BlendMode previous{};
+    SDL_GetRenderDrawBlendMode(renderer, &previous);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    const float px = scale; // one display point in drawable pixels
+    auto project = [&](WorldPoint p) { return camera.project(p, view); };
+    auto projected = [&](const Ring& ring) {
+        std::vector<PixelPoint> points;
+        points.reserve(ring.size());
+        for (const WorldPoint p : ring) {
+            points.push_back(project(p));
+        }
+        return points;
+    };
+    const riot::TerrainBrief* brief = visibleTerrain();
+    const auto shownBrief = brief ? *brief : defaultTerrain(extent());
+    const auto& area = shownBrief.area;
+    polyline(renderer,
+             projected({{area.left, area.top},
+                        {area.right, area.top},
+                        {area.right, area.bottom},
+                        {area.left, area.bottom}}),
+             px, areaEdge, true);
+    dashed(renderer, project({area.left, shownBrief.groundY}), project({area.right, shownBrief.groundY}),
+           6 * px, 5 * px, px, groundLine);
+
+    const auto& terrain = session.terrain();
+    if (showWalks && terrain && !terrainDraft) {
+        for (const auto& walk : terrain->ground.walks) {
+            const auto points = projected(walk.points);
+            polyline(renderer, points, 5 * px, walkShadow);
+            polyline(renderer, points, 2.5f * px, walkLine);
+        }
+    }
+    if (brief) {
+        const auto active = activeIndex(*brief);
+        const double step = std::max(2 * px / camera.pixelsPerMeter(view), .02);
+        for (size_t c = 0; c < brief->curves.size(); ++c) {
+            const auto& curve = brief->curves[c];
+            const bool on = active == c;
+            SDL_Color colour = curveColours[c % std::size(curveColours)];
+            colour.a = on ? 255 : 178;
+            polyline(renderer, projected(sampleCurve(curve.points, step, brief->groundY)),
+                     (on ? 2.2f : 1.4f) * px, colour);
+            for (size_t i = 0; i < curve.points.size(); ++i) {
+                const CurvePoint here{c, i};
+                const bool dragged = curveDrag == here, hovering = curveHover == here;
+                const double radius = (dragged || hovering ? 7 : on ? 5 : 4) * px;
+                const auto centre = project(curve.points[i]);
+                disc(renderer, centre, radius, dragged ? dragFill : hovering ? hoverFill : pointFill);
+                polyline(renderer, circlePoints(centre, radius), 1.5f * px, colour, true);
+            }
+        }
+        for (const WorldPoint end : joinedEnds(*brief)) {
+            polyline(renderer, circlePoints(project(end), 9 * px), 2 * px, joinedEnd, true);
+        }
+    }
+    if (trail && trail->size() > 1) {
+        const auto points = projected(*trail);
+        for (size_t i = 1; i < points.size(); ++i) {
+            polyline(renderer, {points[i - 1], points[i]}, 2 * px, trailColour);
+        }
+    }
+    SDL_SetRenderDrawBlendMode(renderer, previous);
+}
+
+void LevelEditor::inspectTerrain() {
+    const auto& doc = session.document();
+    if (!doc.terrain) {
+        ImGui::TextWrapped("This level has no rock terrain yet.");
+        ImGui::Spacing();
+        if (button("Add terrain", "Create a rock terrain under the level: flat ground to begin with. Draw "
+                                  "lines with the Terrain tool (T) to shape it.")) {
+            editStart = SDL_GetTicksNS();
+            session.setTerrain(defaultTerrain(extent()));
+            editName = "terrain";
+            tool = Tool::Terrain;
+            needsFit = true;
+            message = "Terrain added. Shift+drag (or Draw) to draw a level of rock.";
+        }
+        return;
+    }
+    // Every control edits a draft; the draft is generated in the background while a slider moves and
+    // committed as one undo step when the control is released.
+    const riot::TerrainBrief shown = *visibleTerrain(); // a copy: a commit below replaces the draft
+    auto commitWhenReleased = [&](const char* what) {
+        if (ImGui::IsItemDeactivated()) {
+            commitTerrain(what);
+        }
+    };
+    if (const auto& terrain = session.terrain()) {
+        ImGui::TextDisabled("%.0f ms  |  %zu outlines  |  %zu walkable lines",
+                            terrain->layoutMs + terrain->buildMs + terrain->surveyMs,
+                            terrain->ground.solids.size(), terrain->ground.walks.size());
+    }
+
+    section("LEVELS");
+    ImGui::Checkbox("Draw mode", &drawMode);
+    traceItem("Draw mode");
+    tip("Dragging on empty space draws a new level of the terrain. Without it, Shift+drag draws and a plain "
+        "drag pans. D");
+    ImGui::SameLine();
+    ImGui::Checkbox("Walkable", &showWalks);
+    tip("Show the lines a character can walk on, as the generator found them.");
+    if (shown.curves.empty()) {
+        ImGui::TextWrapped("No lines: the terrain is flat ground. Draw a line to raise rock.");
+    }
+    for (size_t c = 0; c < shown.curves.size(); ++c) {
+        const auto& curve = shown.curves[c];
+        const auto& colour = curveColours[c % std::size(curveColours)];
+        ImGui::PushID(int(c));
+        ImGui::ColorButton("##colour", {colour.r / 255.f, colour.g / 255.f, colour.b / 255.f, 1},
+                           ImGuiColorEditFlags_NoTooltip, {12, 12});
+        ImGui::SameLine();
+        const std::string label =
+            riot::idText(curve.id) + "  (" + std::to_string(curve.points.size()) + " points)";
+        if (ImGui::Selectable(label.c_str(), curve.id == activeCurve)) {
+            activeCurve = curve.id;
+            tool = Tool::Terrain;
+            dirtyCanvas = true;
+        }
+        ImGui::PopID();
+    }
+    if (button("Delete line", "Delete the selected line. Delete", !activeCurve.empty() && activeIndex(shown),
+               "Select a line first: click it on the canvas or in the list.")) {
+        session.erase(activeCurve);
+        activeCurve.clear();
+        editName = "terrain line";
+        message = "Line deleted.";
+    }
+
+    section("SEED");
+    int seed = int(shown.seed);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .49f);
+    if (ImGui::InputInt("##seed", &seed, 1, 100)) {
+        draftTerrain().seed = std::uint32_t(seed);
+        terrainPreview.request(*terrainDraft, riot::TerrainDetail::Preview);
+    }
+    tip("The same seed always gives the same rock.");
+    commitWhenReleased("terrain seed");
+    ImGui::SameLine();
+    if (button("New seed", "Roll a different rock for the same lines.")) {
+        draftTerrain().seed = std::random_device{}() % 1000000;
+        commitTerrain("terrain seed");
+    }
+
+    section("SHAPE");
+    for (const auto& control : riot::terrainControls) {
+        const std::string name(control.name);
+        float value = float(shown.parameter(control.name));
+        const bool whole = control.step >= 1;
+        bool changed;
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+        if (whole) {
+            int number = int(std::lround(value));
+            changed = ImGui::SliderInt(("##" + name).c_str(), &number, int(control.minimum),
+                                       int(control.maximum), (std::string(control.label) + ": %d").c_str());
+            value = float(number);
+        } else {
+            changed =
+                ImGui::SliderFloat(("##" + name).c_str(), &value, float(control.minimum),
+                                   float(control.maximum), (std::string(control.label) + ": %.2f").c_str());
+        }
+        if (changed) {
+            const double snapped = std::clamp(
+                control.minimum + std::round((value - control.minimum) / control.step) * control.step,
+                control.minimum, control.maximum);
+            draftTerrain().setParameter(control.name, snapped);
+            terrainPreview.request(*terrainDraft, riot::TerrainDetail::Preview);
+            dirtyCanvas = true;
+        }
+        commitWhenReleased("terrain shape");
+    }
+    if (button("Default shape", "Set every shape parameter back to the generator's default.",
+               !shown.parameters.empty(), "Every parameter already has its default.")) {
+        draftTerrain().parameters.clear();
+        commitTerrain("terrain shape");
+    }
+
+    section("AREA");
+    ImGui::TextWrapped(
+        "The rectangle the rock fills, and the ground line below which everything is solid (m).");
+    auto edge = [&](const char* label, double riot::organic::Bounds::* member) {
+        double v = shown.area.*member;
+        if (inputNumber(label, v)) {
+            draftTerrain() = shown;
+            terrainDraft->area.*member = v;
+            commitTerrain("terrain area"); // an area that is too small or large is refused with a message
+        }
+    };
+    edge("Left", &riot::organic::Bounds::left);
+    edge("Right", &riot::organic::Bounds::right);
+    edge("Top", &riot::organic::Bounds::top);
+    edge("Bottom", &riot::organic::Bounds::bottom);
+    double ground = shown.groundY;
+    if (inputNumber("Ground line", ground)) {
+        draftTerrain() = shown;
+        terrainDraft->groundY = ground;
+        commitTerrain("terrain ground");
+    }
+    ImGui::Spacing();
+    if (button("Remove terrain", "Delete the rock and its lines. Undo brings them back.")) {
+        session.setTerrain(std::nullopt);
+        activeCurve.clear();
+        editName = "terrain";
+        message = "Terrain removed.";
+    }
+}
+
+const char* LevelEditor::toolHint() const {
+    switch (tool) {
+    case Tool::Terrain:
+        return drawMode
+                   ? "Draw: drag a line from left to right; it becomes a new level of rock. Points can still "
+                     "be dragged."
+                   : "Terrain: drag points  |  Shift+drag = draw a new level  |  click a line = select  |  "
+                     "double-click = add point  |  double-click or right-click a point = delete";
+    case Tool::Select:
+        return "Select: click an element  |  drag it to move  |  drag empty space = pan  |  Alt+click = "
+               "insert "
+               "vertex  |  Ctrl+click = group";
+    case Tool::Surface:
+        return "Surface: drag once for a straight deck, or click its vertices one by one  |  Enter = finish  "
+               "|  "
+               "Esc = cancel";
+    case Tool::Anchor:
+        return "Mount: click a bearing point below a deck";
+    case Tool::Reserve:
+        return "Reserve: drag a rectangle to keep construction out of it";
+    case Tool::Region:
+        return "Region: drag a rectangle to create a room  |  select it to move, drag its edges to resize";
+    }
+    return "";
+}
+} // namespace foundry

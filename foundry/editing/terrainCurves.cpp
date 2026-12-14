@@ -191,6 +191,19 @@ std::vector<WorldPoint> joinedEnds(const riot::TerrainBrief& brief) {
     return joined;
 }
 
+std::vector<Ring> collisionOutline(const riot::LevelTerrain& terrain) {
+    std::vector<Ring> rings;
+    rings.reserve(terrain.description.collision.rings.size());
+    for (const auto& flat : terrain.description.collision.rings) {
+        Ring& ring = rings.emplace_back();
+        ring.reserve(flat.size() / 2);
+        for (size_t i = 0; i + 1 < flat.size(); i += 2) {
+            ring.push_back(terrain.toMetres(flat[i], flat[i + 1]));
+        }
+    }
+    return rings;
+}
+
 Ring sampleCurve(const Ring& points, double step, double groundY) {
     if (points.size() < 2) {
         return points;

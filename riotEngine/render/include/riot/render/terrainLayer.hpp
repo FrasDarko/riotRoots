@@ -78,9 +78,9 @@ public:
     /// @brief Draw the painted tiles covering the view and request the missing
     /// ones.
     TerrainLayerStats draw(const Camera& camera, const Viewport& viewport);
-    /// @return Whether the last draw showed every tile of the current terrain at
-    /// full resolution (for screenshots and measurements that must wait for the
-    /// finished picture).
+    /// @return Whether the last draw showed what the last show() asked for: every tile of that
+    /// terrain at full resolution, or nothing after show(nullptr) (also before the first show).
+    /// For screenshots and editors that must keep drawing until the picture is finished.
     bool complete() const;
 
 private:

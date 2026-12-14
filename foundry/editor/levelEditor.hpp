@@ -2,9 +2,13 @@
 /// @brief Native Foundry workspace for metric authoring, contextual inspection and cached scene composition.
 #pragma once
 #include "editing/editSession.hpp"
+#include "editing/terrainCurves.hpp"
+#include "editing/terrainPreview.hpp"
+#include "riot/level/spatialSurvey.hpp"
+#include "riot/render/terrainLayer.hpp"
 #include "ui/editorUi.hpp"
 #include "view/organicView.hpp"
-#include "riot/level/spatialSurvey.hpp"
+#include <imgui.h>
 namespace foundry {
 /// @brief Coordinates one window's authored session, transient gestures and disposable canvas texture.
 /// @details The borrowed window and Graphics must outlive the editor. All calls use the video thread.
@@ -26,15 +30,14 @@ public:
     bool closing() const {
         return closeApproved;
     }
-    /// @return Whether a visible assembly still awaits its first fully textured frame.
-    bool loadingMaterials() const {
-        return renderStats.pending;
-    }
+    /// @return Whether background work (materials, terrain tiles, a terrain preview) will still change
+    /// the picture: the caller keeps drawing instead of waiting for input.
+    bool busy() const;
     /// @brief Record edit-to-presentation latency from monotonic SDL ticks.
     void presented(double frameMs, bool trace);
 
 private:
-    enum class Tool { Select, Surface, Anchor, Reserve, Region };
+    enum class Tool { Select, Surface, Anchor, Reserve, Region, Terrain };
     enum class Kind { None, Surface, Anchor, Reservation, Region };
     enum class Prompt { None, Open, Save, Seed, Report, Image };
     EditorUi ui;
@@ -64,7 +67,7 @@ private:
     riot::WorldPoint origin{}, pointer{};
     std::optional<size_t> vertex;
     bool dragging{}, why{}, help{}, inspector = true, dirtyCanvas = true, needsFit = true, closeApproved{};
-    bool showPrompt{}, showConfirmation{}, panning{}, focusSelection{};
+    bool showPrompt{}, showConfirmation{}, focusSelection{};
     std::optional<std::uint64_t> paintedRevision;
     std::string message = "Ready", input, confirmation;
     const char* editName = nullptr;
@@ -81,7 +84,7 @@ private:
     std::optional<std::uint64_t> surveyRevision;
     std::string measuredKey;
     int surveyLayer{};
-    bool surveyVisible{}, measureScale{}, overview{};
+    bool surveyVisible{}, measureScale{};
     bool snapGrid{}, showGrid = true, firstStroke{}, pinMount{};
     bool overlays = true, materialAvailable{};
     riot::paint::Appearance appearance;
@@ -121,5 +124,73 @@ private:
     riot::organic::Id skinRoom, skinElement; ///< Stable selection in the visual inspector only.
     void dialogs(riot::Camera& camera, Graphics& graphics);
     void shortcuts(riot::Camera& camera, bool canvasHovered);
+
+    // ---- navigation (navigation.cpp): the camera controls and the minimap of the terrain prototype
+    /// A pan in progress: which button started it, how far it has moved (drawable pixels) and the
+    /// world point of a left press on empty space, which becomes a click when the pointer barely moves.
+    struct PanGesture {
+        int button{}; ///< ImGuiMouseButton
+        double moved{};
+        std::optional<riot::WorldPoint> click;
+    };
+    std::optional<PanGesture> pan;
+    std::optional<PanGesture> panClick; ///< A pan released without moving: a click for the tool.
+    /// @return Whether a pan, wheel zoom or horizontal scroll consumed this frame's pointer input.
+    bool navigate(riot::Camera& camera, riot::PixelPoint cursor, bool hovered);
+    /// @brief Begin a pan with the left button on empty space; a release without movement is a click.
+    void panFromClick(riot::WorldPoint point);
+    /// @return Everything worth showing, in metres: terrain area, authored elements and regions.
+    std::optional<riot::organic::Bounds> extent(bool selectedOnly = false) const;
+    /// @brief Keep the zoom between "the level at half its fitted size" and 8, and the view on the level.
+    void clampCamera(riot::Camera& camera, const riot::Viewport& view) const;
+    double minimumZoom(const riot::Viewport& view) const;
+    /// @brief Zoom by wheel steps around the centre of the canvas.
+    void zoomCentre(riot::Camera& camera, double steps) const;
+    /// @brief One drawable pixel per generator unit (24 px/m), like the prototype's 1:1.
+    void actualSize(riot::Camera& camera) const;
+    /// @brief Draw the level overview in a corner of the canvas; click or drag in it to move the view.
+    /// @return Whether the pointer is over the overview (the canvas below then ignores it).
+    bool minimap(Graphics& graphics, riot::Camera& camera, float left, float top, float width, float height);
+    SdlOwner<SDL_Texture, SDL_DestroyTexture> minimapTexture;
+    std::optional<std::uint64_t> minimapRevision;
+    const riot::LevelTerrain* minimapTerrain{};
+    riot::organic::Bounds minimapBounds{};
+    bool minimapDrag{}, showMinimap = true;
+
+    // ---- terrain (terrainTool.cpp): the walk curves of the rock, edited as in the terrain prototype
+    std::unique_ptr<riot::paint::TerrainLayer> terrainLayer;  ///< Created with the first canvas.
+    const riot::LevelTerrain* shownTerrain{};                 ///< What terrainLayer paints.
+    TerrainPreview terrainPreview;                            ///< Generates terrainDraft in the background.
+    std::shared_ptr<const riot::LevelTerrain> previewTerrain; ///< Newest generated terrainDraft.
+    /// The brief a gesture or a slider is changing; committed to the session when it ends.
+    std::optional<riot::TerrainBrief> terrainDraft;
+    riot::organic::Id activeCurve;            ///< The selected curve: double-click adds points to it.
+    std::optional<CurvePoint> curveDrag;      ///< The point being dragged.
+    std::optional<CurvePoint> curveHover;     ///< The point under the pointer.
+    std::optional<riot::organic::Ring> trail; ///< A new curve being drawn.
+    bool drawMode{};                          ///< Dragging on empty space draws a new curve.
+    bool focusTerrain{};                      ///< Bring the inspector's Terrain tab to the front.
+    bool showWalks = true;                    ///< Show the walkable lines the generator found.
+    /// @brief Pointer input of the Terrain tool.
+    void terrainInput(riot::Camera& camera, riot::WorldPoint point, float scale, bool hovered);
+    /// @brief Follow the session's terrain and the background preview. Call once per frame.
+    void updateTerrain(Graphics& graphics);
+    /// @brief Draw the rock: the preview during a gesture, the painted tiles otherwise.
+    void drawTerrain(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view);
+    /// @brief Draw curves, points, joined ends, walkable lines and a stroke in progress.
+    void drawTerrainGuides(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view,
+                           float scale);
+    /// @brief The inspector's Terrain section: seed, parameters, area and ground line.
+    void inspectTerrain();
+    /// @brief Commit the draft brief as one undo step and stop previewing.
+    void commitTerrain(const char* what);
+    /// @brief Start or continue a draft from the session's brief and request its preview.
+    riot::TerrainBrief& draftTerrain();
+    /// @return The brief the canvas shows: the draft during a gesture, otherwise the document's.
+    const riot::TerrainBrief* visibleTerrain() const;
+    /// @return The index of activeCurve in a brief, if it is there.
+    std::optional<size_t> activeIndex(const riot::TerrainBrief& brief) const;
+    /// @return One-line usage of the current tool, shown under the toolbar.
+    const char* toolHint() const;
 };
 } // namespace foundry

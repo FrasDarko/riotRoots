@@ -1,5 +1,5 @@
-#include "labs/lab.hpp"
 #include "editor/levelEditor.hpp"
+#include "labs/lab.hpp"
 #include "labs/scene.hpp"
 #include "riot/core/buildInfo.hpp"
 #include "riot/platform/window.hpp"
@@ -115,11 +115,11 @@ bool handleEvent(const SDL_Event& event, Controls& controls, const riot::Viewpor
 }
 
 int run(const char* capturePath, bool trace, int example, unsigned seed, const char* filename,
-        const CaptureView& captureView) {
+        const CaptureView& captureView, bool hidden) {
     const riot::platform::VideoSession video;
-    foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(
-        SDL_CreateWindow("RIOT ROOTS Foundry", example == -2 ? 1200 : 960, example == -2 ? 720 : 600,
-                         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY));
+    foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow(
+        "RIOT ROOTS Foundry", example == -2 ? 1200 : 960, example == -2 ? 720 : 600,
+        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (hidden ? SDL_WINDOW_HIDDEN : 0)));
     checkSdl(window != nullptr, "Create Foundry window");
     checkSdl(SDL_SetWindowMinimumSize(window.get(), 480, 300), "Set minimum viewport size");
     foundry::Graphics graphics(window.get());
@@ -169,7 +169,7 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
             } else {
                 drawScene(graphics, scene, controls.camera, view, showHelp, hudScale);
             }
-            if (capturePath && !(editor && editor->loadingMaterials())) {
+            if (capturePath && !(editor && editor->busy())) {
                 foundry::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(
                     SDL_RenderReadPixels(graphics.drawTarget(), nullptr));
                 checkSdl(pixels != nullptr, "Read rendered frame");
@@ -187,12 +187,12 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
                         controls.camera.center.x, controls.camera.center.y, controls.camera.zoom,
                         double(SDL_GetTicksNS() - startNs) / 1.0e6);
             }
-            if (capturePath && !(editor && editor->loadingMaterials())) {
+            if (capturePath && !(editor && editor->busy())) {
                 break;
             }
         }
         SDL_Event event;
-        if (editor && (editor->loadingMaterials() || settleFrames > 0) && drawable(view) &&
+        if (editor && (editor->busy() || settleFrames > 0) && drawable(view) &&
             !(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
             // Allow ImGui input transitions to settle and asynchronous material publication to finish.
             // A warm idle editor then blocks on SDL events.
@@ -237,6 +237,7 @@ int main(int argc, char** argv) {
     int example = -2;
     const char* filename = nullptr;
     unsigned seed = 37;
+    bool hidden = false;
     CaptureView captureView;
     for (int i = 1; i < argc; ++i) {
         const std::string_view option = argv[i];
@@ -283,6 +284,8 @@ int main(int argc, char** argv) {
             }
         } else if (option == "--trace") {
             trace = true;
+        } else if (option == "--hidden") {
+            hidden = true; // with --capture: render and save a frame without showing a window
         } else if (option == "--metric") {
             example = -1;
         } else if (option == "--case" && i + 1 < argc && std::string_view(argv[i + 1]).size() == 1 &&
@@ -295,11 +298,12 @@ int main(int argc, char** argv) {
                 return 2;
             }
         } else {
-            std::fputs("Usage: foundry [--open level.json | --case A..I | --metric] [--focus x y widthM] "
-                       "[--view clean|diagnostic|collision] "
-                       "[--channel lit|silhouette|coverage|albedo|uv|normal|height|roughness] "
-                       "[--light left|right|front] [--seed uint32] [--trace] [--capture image.png]\n",
-                       stderr);
+            std::fputs(
+                "Usage: foundry [--open level.json | --case A..I | --metric] [--focus x y widthM] "
+                "[--view clean|diagnostic|collision] "
+                "[--channel lit|silhouette|coverage|albedo|uv|normal|height|roughness] "
+                "[--light left|right|front] [--seed uint32] [--trace] [--capture image.png] [--hidden]\n",
+                stderr);
             return 2;
         }
     }
@@ -308,7 +312,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     try {
-        return run(capture, trace, example, seed, filename, captureView);
+        return run(capture, trace, example, seed, filename, captureView, hidden);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Foundry: %s\n", error.what());
         return 1;
