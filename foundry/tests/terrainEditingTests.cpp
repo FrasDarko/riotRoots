@@ -1,0 +1,189 @@
+// Terrain editing without a window: the curve rules of the Terrain tool, terrain edits in an
+// EditSession (generation, undo, failure atomicity) and the background preview generator.
+//
+//   terrain_editing_tests <examples folder>
+#include "editing/editSession.hpp"
+#include "editing/terrainCurves.hpp"
+#include "editing/terrainPreview.hpp"
+
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <stdexcept>
+#include <thread>
+
+namespace {
+using riot::WorldPoint;
+using riot::organic::Ring;
+
+void require(bool ok, const char* message) {
+    if (!ok) {
+        throw std::runtime_error(message);
+    }
+}
+
+bool valid(const riot::TerrainBrief& brief) {
+    try {
+        brief.validate();
+        return true;
+    } catch (const std::invalid_argument&) {
+        return false;
+    }
+}
+
+riot::TerrainBrief smallBrief() {
+    riot::TerrainBrief brief;
+    brief.area = {.left = 10, .right = 40, .top = 0, .bottom = 15};
+    brief.groundY = 12;
+    brief.curves = {{u"walk-1", {{10, 9}, {20, 7}, {30, 8}, {40, 10}}}};
+    return brief;
+}
+
+void curveRules() {
+    const auto brief = smallBrief();
+    // A right-to-left trail with jitter and points outside the area becomes a clean curve.
+    Ring trail;
+    for (int i = 0; i <= 300; ++i) {
+        const double x = 45 - i * 0.12; // from beyond the right edge to x = 9
+        trail.push_back({x, 6 + std::sin(x) * 0.5 + (i % 2 ? 0.01 : -0.01)});
+    }
+    const Ring curve = foundry::strokeToCurve(trail, brief);
+    require(curve.size() >= 2 && curve.size() <= 24, "a stroke gives 2 to 24 points");
+    for (size_t i = 0; i < curve.size(); ++i) {
+        require(curve[i].x >= brief.area.left && curve[i].x <= brief.area.right, "a stroke stays inside");
+        require(i == 0 || curve[i].x >= curve[i - 1].x + riot::minimumPointSpacingM, "a stroke runs right");
+    }
+    require(foundry::strokeToCurve({{20, 5}, {20.5, 5}}, brief).empty(), "a short stroke is ignored");
+
+    // Hits prefer the curve being edited; curve hits use the generator's smooth curve.
+    auto two = brief;
+    two.curves.push_back({u"walk-2", {{20, 7}, {35, 4}}});
+    require(foundry::hitCurvePoint(two, {20.05, 7}, 0.3) == foundry::CurvePoint{0, 1}, "first curve wins");
+    require(foundry::hitCurvePoint(two, {20.05, 7}, 0.3, 1) == foundry::CurvePoint{1, 0},
+            "the preferred curve wins a tie");
+    require(!foundry::hitCurvePoint(two, {25, 1}, 0.3), "empty space hits nothing");
+    require(foundry::hitCurve(two, {25, 7.4}, 0.5) == 0u, "a point near a curve selects it");
+    require(!foundry::hitCurve(two, {25, 2}, 0.5), "a point away from all curves selects none");
+
+    // Moving keeps the order and the area; adding sorts; removing the last spare point removes the curve.
+    auto edited = brief;
+    foundry::moveCurvePoint(edited, {0, 1}, {35, -4});
+    require(valid(edited), "a moved point keeps the brief valid");
+    require(edited.curves[0].points[1].x < 30 && edited.curves[0].points[1].y > 0, "a moved point is held");
+    require(foundry::addCurvePoint(edited, 0, {25, 6}) == 1u, "a point is inserted in X order");
+    require(!foundry::addCurvePoint(edited, 0, {25.01, 6}), "a point too close to another is refused");
+    require(valid(edited), "an added point keeps the brief valid");
+    auto shrinking = brief;
+    shrinking.curves[0].points = {{10, 9}, {40, 10}};
+    require(foundry::removeCurvePoint(shrinking, {0, 0}) && shrinking.curves.empty(),
+            "a curve without a second point disappears");
+
+    // Ends near another curve join it; the sampled curve never dips below the ground line.
+    auto ramp = brief;
+    ramp.curves.push_back({u"walk-2", {{22, 7.3}, {38, 3}}});
+    const auto joined = foundry::joinedEnds(ramp);
+    require(joined.size() == 1 && std::abs(joined[0].x - 22) < 1e-9, "the lower end joins the curve");
+    const Ring line = foundry::sampleCurve(brief.curves[0].points, 0.5, 8.5);
+    require(line.front().x == 10 && line.back().x == 40, "a sampled curve spans its points");
+    for (const WorldPoint p : line) {
+        require(p.y <= 8.5, "a sampled curve stays above the ground line");
+    }
+}
+
+void sessionEdits(const std::filesystem::path& examples) {
+    foundry::EditSession session;
+    session.replace(riot::LevelDocument::load(examples / "rock-gallery.json"));
+    require(session.terrain() && !session.terrain()->ground.solids.empty(), "an opened level has rock");
+    const auto opened = session.terrain();
+
+    // A parameter change is one undo step that brings back the very same terrain object.
+    auto brief = *session.document().terrain;
+    brief.setParameter("arches", 3);
+    session.setTerrain(brief);
+    require(session.terrain() != opened && session.terrain()->brief == brief,
+            "the terrain follows the brief");
+    require(session.islands().ground().solids.size() == session.terrain()->ground.solids.size(),
+            "the islands stand on the new ground");
+    require(session.undo() && session.terrain()->brief == opened->brief, "undo restores the brief");
+    require(session.redo() && session.terrain()->brief == brief, "redo reapplies it");
+
+    // An invalid brief changes nothing.
+    const auto revision = session.currentRevision();
+    auto broken = brief;
+    broken.curves[0].points[1].x = broken.curves[0].points[0].x; // not left to right
+    try {
+        session.setTerrain(broken);
+        require(false, "an invalid brief is refused");
+    } catch (const std::invalid_argument&) {
+    }
+    require(session.currentRevision() == revision && session.terrain()->brief == brief, "nothing changed");
+
+    // Curves get their own identifiers and can be erased like any authored element.
+    const auto id = session.addTerrainCurve({{2, 18}, {20, 17}});
+    require(session.document().terrain->curves.back().id == id, "a new curve is appended");
+    session.erase(id);
+    require(session.document().terrain->curves.size() == brief.curves.size(), "a curve is erased");
+
+    // Removing the terrain removes the ground under the structures.
+    session.setTerrain(std::nullopt);
+    require(!session.terrain() && session.islands().ground().solids.empty(), "no terrain, no ground");
+    require(session.undo() && session.terrain(), "undo brings the terrain back");
+
+    // A level without a terrain gets a default one with its first curve.
+    foundry::EditSession empty;
+    empty.replace(riot::LevelDocument{});
+    empty.addTerrainCurve({{5, 15}, {30, 12}});
+    require(empty.terrain() && empty.document().terrain->curves.size() == 1, "the first curve adds terrain");
+}
+
+void preview() {
+    foundry::TerrainPreview worker;
+    auto brief = smallBrief();
+    for (int i = 0; i < 5; ++i) { // only the newest of several quick requests matters
+        brief.curves[0].points[1].y = 7 - 0.2 * i;
+        worker.request(brief, riot::TerrainDetail::Preview);
+    }
+    std::shared_ptr<const riot::LevelTerrain> latest;
+    for (int wait = 0; wait < 400 && worker.busy(); ++wait) {
+        if (auto terrain = worker.take()) {
+            latest = terrain;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    if (auto terrain = worker.take()) {
+        latest = terrain;
+    }
+    require(latest && latest->brief == brief && latest->detail == riot::TerrainDetail::Preview,
+            "the newest brief is generated last");
+    require(!worker.busy(), "a taken preview leaves the worker idle");
+
+    auto invalid = brief;
+    invalid.groundY = 99;
+    worker.request(invalid, riot::TerrainDetail::Preview);
+    for (int wait = 0; wait < 400 && worker.busy(); ++wait) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    require(!worker.take() && !worker.error().empty(), "an invalid brief reports an error");
+
+    worker.request(brief, riot::TerrainDetail::Full);
+    worker.cancel();
+    require(!worker.busy() && !worker.take(), "a cancelled request publishes nothing");
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc != 2) {
+        std::fputs("usage: terrain_editing_tests <examples folder>\n", stderr);
+        return 2;
+    }
+    try {
+        curveRules();
+        sessionEdits(argv[1]);
+        preview();
+        std::puts("terrain editing: curve rules, session edits and previews pass");
+        return 0;
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "terrain editing: %s\n", error.what());
+        return 1;
+    }
+}

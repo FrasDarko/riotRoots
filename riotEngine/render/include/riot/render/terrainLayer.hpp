@@ -15,9 +15,8 @@
 /// when the layer holds more than its memory budget.
 ///
 /// @code
-///   riot::paint::TerrainLayer terrain(graphics.renderer(),
-///   riot::platform::assetRoot()); terrain.show(levelTerrain->scene, {.origin =
-///   {0, 0}, .unitsPerMetre = 24});   // after generation
+///   riot::paint::TerrainLayer terrain(graphics.renderer(), riot::platform::assetRoot());
+///   terrain.show(levelTerrain->scene, {.origin = {0, 0}, .unitsPerMetre = 24}); // after generation
 ///
 ///   // every frame, before the structures:
 ///   SDL_RenderClear(renderer);

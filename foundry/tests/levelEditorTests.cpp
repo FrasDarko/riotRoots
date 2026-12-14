@@ -1,6 +1,6 @@
 #include "editing/editSession.hpp"
-#include "riot/geometry/camera.hpp"
 #include "riot/core/localSeed.hpp"
+#include "riot/geometry/camera.hpp"
 #include "riot/level/spatialSurvey.hpp"
 #include <algorithm>
 #include <chrono>
@@ -106,8 +106,8 @@ void documents(const std::filesystem::path& dir) {
     duplicate["paths"][1]["id"] = duplicate["paths"][0]["id"];
     rejected([&] { LevelDocument::parse(duplicate.dump()); });
 }
-// A level saved with the retired rock generator opens, edits and saves without losing its records,
-// and nothing is generated for them.
+// A level saved with the retired rock generator opens, edits and saves without losing its records;
+// its walks become the curves of a terrain.
 void retiredGeology() {
     auto raw = Json::parse(LevelDocument{}.serialize());
     raw["generation"]["bedrockY"] = 13.;
@@ -128,9 +128,12 @@ void retiredGeology() {
     require(doc.retiredGeologicalWalks.size() == 1 && doc.retiredGeologicalWalks.front() == ledgeWalk &&
                 doc.authored.paths.size() == 1 && !doc.settings.contains(u"ledge"),
             "A retired geological walk was not set aside");
-    require(session.islands().assemblies().size() == 1 && session.islands().assemblies().contains(u"deck") &&
-                session.islands().ground().solids.empty(),
-            "A retired geological walk generated geometry");
+    // The walk now shapes the level's terrain, and the structures stand on the ground it generates.
+    require(session.islands().assemblies().size() == 1 && session.islands().assemblies().contains(u"deck"),
+            "A retired geological walk generated a structure");
+    require(doc.terrain && doc.terrain->curves.size() == 1 && session.terrain() &&
+                session.islands().ground().solids.size() == session.terrain()->ground.solids.size(),
+            "A retired geological walk did not become the terrain");
     const auto added = session.addSurface({{20, 1}, {24, 1}});
     require(added != u"ledge", "A new surface reused a retired identity");
     session.translate(u"deck", {.5, 0});

@@ -2,11 +2,24 @@
 /// @brief Native authoring transactions and history, independent of display or input devices.
 #pragma once
 #include "riot/level/constructionIslands.hpp"
+#include "riot/level/levelTerrain.hpp"
 #include <functional>
 namespace foundry {
-/// @brief Owns one working document, its derived islands and authored-only undo states.
+/// @brief Owns one working document, its generated terrain and islands, and authored-only undo states.
 /// @details Each edit validates and builds before publication. A failed edit leaves the current
 /// document and history intact. Only the editor thread accesses this object.
+///
+/// The terrain is regenerated (TerrainDetail::Full) whenever an edit, undo or redo changes the
+/// document's TerrainBrief; the islands are then rebuilt on its ground survey.
+/// @code
+///   foundry::EditSession session;
+///   session.replace(riot::LevelDocument::load("level.json"));
+///   auto brief = session.document().terrain.value_or(riot::TerrainBrief{});
+///   brief.setParameter("arches", 3);
+///   session.setTerrain(brief);                   // one undo step: new rock, islands on its ground
+///   const auto& rock = session.terrain();        // what the canvas paints
+///   session.undo();                              // the previous rock is back
+/// @endcode
 class EditSession {
 public:
     /// @brief Open a validated document, clear history and establish a clean save point.
@@ -59,6 +72,16 @@ public:
     void translateMany(const std::set<riot::organic::Id>& owners, riot::WorldPoint delta);
     /// @brief Change the global generation seed.
     void setSeed(std::uint32_t seed);
+    /// @brief Add, change or remove (nullopt) the level's terrain brief as one undoable edit.
+    /// @throws std::invalid_argument when the brief is invalid (see riot::TerrainBrief::validate).
+    void setTerrain(std::optional<riot::TerrainBrief> brief);
+    /// @brief Add a walk curve to the terrain (creating a default terrain when there is none).
+    /// @return The new curve's id.
+    riot::organic::Id addTerrainCurve(riot::organic::Ring points);
+    /// @return The terrain of the published revision, or null when the level has none.
+    const std::shared_ptr<const riot::LevelTerrain>& terrain() const {
+        return rock;
+    }
     /// @return True when a previous or subsequent state was restored.
     bool undo();
     /// @return True when the next undone revision was reapplied.
@@ -125,7 +148,10 @@ private:
     static RestoreGeometry captureGeometry(const riot::LevelDocument& doc, const riot::organic::Id& owner);
     bool restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to);
     riot::LevelDocument current;
-    void rebuild(const riot::LevelDocument& document);
+    /// @return The terrain of a document: the published one when its brief is unchanged.
+    std::shared_ptr<const riot::LevelTerrain> terrainOf(const riot::LevelDocument& document) const;
+    void rebuild(const riot::LevelDocument& document, std::shared_ptr<const riot::LevelTerrain> terrain);
+    std::shared_ptr<const riot::LevelTerrain> rock;
 
     riot::ConstructionIslands cache;
     std::vector<Snapshot> past, future;

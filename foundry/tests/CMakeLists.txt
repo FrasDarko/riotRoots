@@ -1,6 +1,7 @@
 # Foundry tests.
 #
-# Headless (run by ctest): editing sessions, undo history, room placement, save and reload.
+# Headless (run by ctest): editing sessions, undo history, room placement, terrain editing, save and
+# reload.
 # Probes (built, run by hand): open a real window and measure or capture the GPU renderer.
 set(assets "${RIOT_ASSETS_SOURCE}")
 set(level_fixtures "${RIOT_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
@@ -22,6 +23,12 @@ riot_windows_runtime(room_tests)
 add_test(NAME foundry.editing.exterior-passages COMMAND room_tests
     "${assets}/levels/examples" --exterior-passages)
 add_test(NAME foundry.editing.room-envelopes COMMAND room_tests "${assets}/levels/examples")
+
+add_executable(terrain_editing_tests terrainEditingTests.cpp)
+target_link_libraries(terrain_editing_tests PRIVATE foundry_editing)
+riot_warnings(terrain_editing_tests)
+riot_windows_runtime(terrain_editing_tests)
+add_test(NAME foundry.editing.terrain COMMAND terrain_editing_tests "${assets}/levels/examples")
 
 add_executable(history_probe EXCLUDE_FROM_ALL historyProbe.cpp)
 target_link_libraries(history_probe PRIVATE foundry_editing)

@@ -16,19 +16,17 @@
 /// @code
 ///   riot::TerrainBrief brief;
 ///   brief.seed = 37;
-///   brief.area = {.left = 0, .right = 75, .top = 0, .bottom = 25};        //
-///   metres brief.groundY = 20; // everything below is solid brief.curves =
-///   {{u"walk-1", {{0, 16}, {20, 14}, {45, 9}, {75, 16}}}};  // where the
-///   player walks brief.parameters["arches"] = 2; // the rest keeps its default
+///   brief.area = {.left = 0, .right = 75, .top = 0, .bottom = 25}; // metres
+///   brief.groundY = 20;                                              // everything below is solid
+///   brief.curves = {{u"walk-1", {{0, 16}, {20, 14}, {45, 9}, {75, 16}}}}; // where the player walks
+///   brief.parameters["arches"] = 2;                                  // the rest keeps its default
 ///
-///   // on a worker thread: about 0.1 s for this size (a Preview is several
-///   times faster) std::shared_ptr<const riot::LevelTerrain> terrain =
-///   riot::generateTerrain(brief);
+///   // On a worker thread: about 0.2 s for this size (a Preview is several times faster).
+///   std::shared_ptr<const riot::LevelTerrain> terrain = riot::generateTerrain(brief);
 ///
-///   bool blocked = terrain->solid({30, 18});                 // exact
-///   collision test, metres islands.update(document, terrain->ground); //
-///   structures respect and use the rock for (const riot::Path& walk :
-///   terrain->ground.walks) { /* where a character can stand */ }
+///   bool blocked = terrain->solid({30, 18});       // exact collision test, metres
+///   islands.update(document, terrain->ground);     // structures respect and use the rock
+///   for (const riot::Path& walk : terrain->ground.walks) { /* where a character can stand */ }
 /// @endcode
 ///
 /// generateTerrain is pure: the same brief gives the same terrain on every

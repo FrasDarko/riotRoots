@@ -11,6 +11,10 @@ using Clock = std::chrono::steady_clock;
 double elapsed(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
+const riot::GroundSurvey& groundOf(const std::shared_ptr<const riot::LevelTerrain>& terrain) {
+    static const riot::GroundSurvey none;
+    return terrain ? terrain->ground : none;
+}
 auto findSurface(riot::LevelDocument& doc, const riot::organic::Id& id) {
     auto it = std::find_if(doc.authored.paths.begin(), doc.authored.paths.end(),
                            [&](const auto& path) { return path.id == id; });
@@ -208,26 +212,27 @@ EditSession::RestoreGeometry EditSession::captureGeometry(const riot::LevelDocum
             (*item).*coordinates = value;
         };
     };
-    if (auto geometry = capture(
-            [](auto& d) -> auto& { return d.authored.reservations; }, &riot::organic::Reservation::bounds)) {
+    if (auto geometry = capture([](auto& d) -> auto& { return d.authored.reservations; },
+                                &riot::organic::Reservation::bounds)) {
         return geometry;
     }
-    if (auto geometry = capture(
-            [](auto& d) -> auto& { return d.authored.anchors; }, &riot::Mount::position)) {
+    if (auto geometry =
+            capture([](auto& d) -> auto& { return d.authored.anchors; }, &riot::Mount::position)) {
         return geometry;
     }
-    if (auto geometry = capture(
-            [](auto& d) -> auto& { return d.regions; }, &riot::architecture::Region::bounds)) {
+    if (auto geometry =
+            capture([](auto& d) -> auto& { return d.regions; }, &riot::architecture::Region::bounds)) {
         return geometry;
     }
-    return capture(
-        [](auto& d) -> auto& { return d.authored.paths; }, &riot::organic::Path::points);
+    return capture([](auto& d) -> auto& { return d.authored.paths; }, &riot::organic::Path::points);
 }
 void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operation,
                        const riot::organic::Id& geometryOwner, bool visualOnly) {
     const auto start = Clock::now();
     auto next = current;
     operation(next);
+    // Generate a changed terrain first: an invalid brief fails the edit before anything is published.
+    auto nextTerrain = visualOnly ? rock : terrainOf(next);
     // Reserve history capacity before cache publication so a failed allocation cannot split the transaction.
     prepareHistory(past);
     Snapshot snapshot{{}, revision};
@@ -254,7 +259,7 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
             prepareRoomEdit(current, next);
         }
         auto candidate = cache;
-        auto stats = candidate.update(next);
+        auto stats = candidate.update(next, groundOf(nextTerrain));
         // A new footing or receiver can seat a previously unsupported pair without a room edit.
         // Look only at old and new sites actually invalidated by this transaction.
         auto affected = changed;
@@ -276,12 +281,13 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
                 snapshot.document = std::make_unique<riot::LevelDocument>();
                 snapshot.geometry.reset();
             }
-            includeRefit(stats, candidate.update(next));
+            includeRefit(stats, candidate.update(next, groundOf(nextTerrain)));
         }
         latest = std::move(stats);
         cache = std::move(candidate);
+        rock = std::move(nextTerrain);
     } else {
-        rebuild(next);
+        rebuild(next, std::move(nextTerrain));
     }
     if (snapshot.document) {
         *snapshot.document = std::move(current);
@@ -305,11 +311,21 @@ void EditSession::assignSkin(riot::SkinScope scope, const riot::organic::Id& own
         edit([&](auto& doc) { doc.skins.assign(scope, owner, name); }, {}, true);
     }
 }
-void EditSession::rebuild(const riot::LevelDocument& doc) {
-    latest = cache.update(doc);
+std::shared_ptr<const riot::LevelTerrain> EditSession::terrainOf(const riot::LevelDocument& doc) const {
+    if (!doc.terrain) {
+        return nullptr;
+    }
+    if (rock && rock->brief == *doc.terrain) {
+        return rock;
+    }
+    return riot::generateTerrain(*doc.terrain, riot::TerrainDetail::Full, rock.get());
+}
+void EditSession::rebuild(const riot::LevelDocument& doc, std::shared_ptr<const riot::LevelTerrain> terrain) {
+    latest = cache.update(doc, groundOf(terrain));
+    rock = std::move(terrain);
 }
 void EditSession::replace(riot::LevelDocument document) {
-    rebuild(document);
+    rebuild(document, terrainOf(document));
     modificationMs = 0;
     current = std::move(document);
     past.clear();
@@ -462,6 +478,9 @@ void EditSession::erase(const riot::organic::Id& id) {
         if (std::erase_if(doc.regions, matches)) {
             return;
         }
+        if (doc.terrain && std::erase_if(doc.terrain->curves, matches)) {
+            return;
+        }
         if (std::erase_if(doc.authored.anchors, matches)) {
             return;
         }
@@ -551,6 +570,22 @@ void EditSession::setSeed(std::uint32_t seed) {
         doc.authored.seed = seed;
     });
 }
+void EditSession::setTerrain(std::optional<riot::TerrainBrief> brief) {
+    if (brief) {
+        brief->validate();
+    }
+    edit([&](auto& doc) { doc.terrain = std::move(brief); });
+}
+riot::organic::Id EditSession::addTerrainCurve(riot::organic::Ring points) {
+    riot::organic::Id id;
+    edit([&](auto& doc) {
+        auto& terrain = doc.terrain ? *doc.terrain : doc.terrain.emplace();
+        id = doc.allocateId("walk");
+        terrain.curves.push_back({id, std::move(points)});
+        terrain.validate();
+    });
+    return id;
+}
 bool EditSession::restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to) {
     if (from.empty()) {
         return false;
@@ -576,7 +611,7 @@ bool EditSession::restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to
     if (snapshot.visualOnly) {
         latest = {};
     } else {
-        rebuild(restored);
+        rebuild(restored, terrainOf(restored));
     }
     if (inverse.document) {
         *inverse.document = std::move(current);
