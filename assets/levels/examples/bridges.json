@@ -1,0 +1,111 @@
+{
+  "version": 3,
+  "units": "m",
+  "generation": {
+    "structure": "4.2",
+    "space": "3.2",
+    "assets": "slikarski-c-1",
+    "architecture": "industrija-1.3",
+    "seed": 37
+  },
+  "paths": [],
+  "foundationBeds": [
+    {
+      "id": "bed",
+      "left": -24,
+      "right": -1,
+      "top": 2.9,
+      "depth": 0.85
+    },
+    {
+      "id": "bed-a",
+      "left": 2,
+      "right": 11,
+      "top": 2.9,
+      "depth": 0.85
+    },
+    {
+      "id": "bed-b",
+      "left": 16.5,
+      "right": 25,
+      "top": 2.9,
+      "depth": 0.85
+    }
+  ],
+  "environment": {
+    "areas": [
+      {
+        "id": "hall",
+        "purpose": "hall",
+        "snap": false,
+        "bounds": {
+          "left": -22,
+          "right": -3,
+          "top": -6,
+          "bottom": 2.9
+        },
+        "roomEnvelopeV1": {}
+      },
+      {
+        "id": "tower",
+        "purpose": "workshop",
+        "snap": false,
+        "bounds": {
+          "left": -22,
+          "right": -17,
+          "top": -11,
+          "bottom": -6
+        },
+        "roomEnvelopeV1": {}
+      },
+      {
+        "id": "gallery",
+        "purpose": "hall",
+        "snap": false,
+        "bounds": {
+          "left": -17,
+          "right": -8,
+          "top": -10.5,
+          "bottom": -8.5
+        },
+        "roomEnvelopeV1": {}
+      },
+      {
+        "id": "tower-a",
+        "purpose": "workshop",
+        "snap": false,
+        "bounds": {
+          "left": 4,
+          "right": 9,
+          "top": -9,
+          "bottom": 2.9
+        },
+        "roomEnvelopeV1": {}
+      },
+      {
+        "id": "tower-b",
+        "purpose": "workshop",
+        "snap": false,
+        "bounds": {
+          "left": 18.5,
+          "right": 23,
+          "top": -9.5,
+          "bottom": 2.9
+        },
+        "roomEnvelopeV1": {}
+      },
+      {
+        "id": "span",
+        "purpose": "hall",
+        "snap": false,
+        "bounds": {
+          "left": 9,
+          "right": 18.5,
+          "top": -2.5,
+          "bottom": 1.3
+        },
+        "roomEnvelopeV1": {}
+      }
+    ]
+  }
+}
