@@ -11,9 +11,11 @@
 ///   for (const auto& [id, solid] : world.ground().solids) { /* solid->contains(p): collision */ }
 ///   world.advance(stepSeconds, actors);                     // every step: doors open and close
 ///   painter.draw(world.scene(), camera, viewport, look);   // every frame, look from perspective()
+///   earthLayer.draw(camera, viewport);                     // world.earthworks(): rock over the rooms
 ///   riot::Bounds extent = world.bounds();                  // to frame the camera
 /// @endcode
 #pragma once
+#include "riot/level/earthworks.hpp"
 #include "riot/runtime/doorMotion.hpp"
 #include "riot/runtime/levelScene.hpp"
 
@@ -43,6 +45,11 @@ public:
     const std::shared_ptr<const riot::LevelTerrain>& terrain() const {
         return generatedTerrain;
     }
+    /// @return The rock laid over the rooms where they meet the terrain, or null without a terrain.
+    /// Draw it after the rooms, placed like the terrain.
+    const std::shared_ptr<const riot::Earthworks>& earthworks() const {
+        return generatedEarthworks;
+    }
     /// @return The rock as characters meet it: the terrain's ground with every room dug into it.
     const riot::GroundSurvey& ground() const {
         return islands.ground();
@@ -63,6 +70,7 @@ public:
 private:
     riot::LevelDocument document;
     std::shared_ptr<const riot::LevelTerrain> generatedTerrain;
+    std::shared_ptr<const riot::Earthworks> generatedEarthworks;
     riot::ConstructionIslands islands;
     std::vector<riot::paint::Instance> instances;
     riot::paint::DoorMotion doors;

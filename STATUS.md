@@ -22,7 +22,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
   (`riot/runtime/doorMotion.hpp`); Foundry's pointer and the game's camera stand in for a player.
   Thresholds, tunnel mouths and ramps are walked without a gap or a step: doors to the outside
   have sloping landings, tunnel floors are rounded and land on the ground at their mouths.
-  The terrain is painted as generated; rooms and tunnels are drawn over the cut.
+  The terrain is painted as generated and rooms and tunnels are drawn over the cut; then rock is
+  laid over them where they meet it (`riot/level/earthworks.hpp`): broken lips over the outer edge
+  of walls, roofs, floor slabs and props in rock, and earth heaped with stones where a wall or a
+  prop trunk comes out of the ground.
 - Rooms are drawn in depth like the terrain: each reaches back by a depth from its purpose and
   width, floors and roofs show their upper faces, the rear wall stands at the room's depth and an
   open doorway shows its floor and the wall behind it. Roofs under rock show no face.

@@ -64,6 +64,9 @@ World::World(const std::filesystem::path& levelFile) {
                                                  document.perspective);
     }
     islands.update(document, generatedTerrain ? generatedTerrain->ground : riot::GroundSurvey{});
+    if (generatedTerrain) {
+        generatedEarthworks = riot::buildEarthworks(*generatedTerrain, islands);
+    }
     riot::paint::prepareLevelScene(instances, document, islands);
     extent = authoredExtent(document);
     loadMilliseconds =

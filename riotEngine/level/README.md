@@ -10,6 +10,7 @@ The results are immutable and cached, so an edit regenerates only what it touche
 | `riot/level/levelTerrain.hpp` | `riot::TerrainBrief` (the authored terrain), `riot::generateTerrain` and `riot::LevelTerrain` (the rock, its collision and its ground survey), `riot::terrainControls` (the parameters an editor shows). The rock is built for the level's `Perspective` (`LevelDocument::perspective`, saved as `view`) |
 | `riot/level/groundSurvey.hpp` | `riot::GroundSurvey`: solid regions and walkable lines that structures avoid and stand on, from whichever generator made them |
 | `riot/level/excavation.hpp` | `riot::Excavator`: digs the rooms drawn into rock out of the ground, so they stand on the rock under their floor, and digs tunnels so that rooms in rock can be reached |
+| `riot/level/earthworks.hpp` | `riot::buildEarthworks`: rock laid over the rooms where they meet the terrain (lips over their edges, earth and stones at their feet), as terrain plates drawn after the rooms |
 | `riot/level/constructionIslands.hpp` | `riot::ConstructionIslands`: the cache of generated structures and rooms, updated per edit |
 | `riot/level/spatialSurvey.hpp` | `riot::SpatialSurvey`: the measured free space, openings and attachment faces of a generated level |
 
@@ -38,6 +39,14 @@ islands.update(document, rock ? rock->ground : riot::GroundSurvey{});
 
 for (const riot::Path& walk : islands.ground().walks) { /* walkable rock tops, rooms dug in */ }
 bool blocked = rock->solid({30, 18}); // exact test against the rock as generated (rooms not dug in)
+```
+
+Rooms are drawn over the rock. To make those dug into it look set into the ground, lay rock over
+them and draw it after the rooms with a second terrain layer (`riot::paint::TerrainLayer`):
+
+```cpp
+std::shared_ptr<const riot::Earthworks> works = riot::buildEarthworks(*rock, islands);
+earthLayer.show({works, &works->scene}, placement); // placed like the terrain
 ```
 
 To change the level, edit the document and call `update` again. Only the islands whose inputs

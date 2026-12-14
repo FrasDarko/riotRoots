@@ -4,6 +4,7 @@
 #include "editing/editSession.hpp"
 #include "editing/terrainCurves.hpp"
 #include "editing/terrainPreview.hpp"
+#include "riot/level/earthworks.hpp"
 #include "riot/level/spatialSurvey.hpp"
 #include "riot/render/terrainLayer.hpp"
 #include "riot/runtime/doorMotion.hpp"
@@ -163,8 +164,13 @@ private:
     bool minimapDrag{}, showMinimap = true;
 
     // ---- terrain (terrainTool.cpp): the walk curves of the rock, edited as in the terrain prototype
-    std::unique_ptr<riot::paint::TerrainLayer> terrainLayer;  ///< Created with the first canvas.
-    const riot::LevelTerrain* shownTerrain{};                 ///< What terrainLayer paints.
+    std::unique_ptr<riot::paint::TerrainLayer> terrainLayer; ///< Created with the first canvas.
+    const riot::LevelTerrain* shownTerrain{};                ///< What terrainLayer paints.
+    /// The rock laid over the rooms where they meet the terrain, drawn after them.
+    std::unique_ptr<riot::paint::TerrainLayer> earthLayer;
+    std::shared_ptr<const riot::Earthworks> earthworks;       ///< What earthLayer paints.
+    std::optional<std::uint64_t> earthRevision;               ///< The revision earthworks were laid for.
+    const riot::LevelTerrain* earthTerrain{};                 ///< ... and the terrain.
     TerrainPreview terrainPreview;                            ///< Generates terrainDraft in the background.
     std::shared_ptr<const riot::LevelTerrain> previewTerrain; ///< Newest generated terrainDraft.
     /// The brief a gesture or a slider is changing; committed to the session when it ends.
@@ -182,6 +188,8 @@ private:
     void updateTerrain(Graphics& graphics);
     /// @brief Draw the rock: the preview during a gesture, the painted tiles otherwise.
     void drawTerrain(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view);
+    /// @brief Draw the rock laid over the rooms; nothing while a terrain gesture shows its preview.
+    void drawEarthworks(const riot::Camera& camera, const riot::Viewport& view);
     /// @brief Draw curves, points, joined ends, walkable lines and a stroke in progress.
     void drawTerrainGuides(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view,
                            float scale);

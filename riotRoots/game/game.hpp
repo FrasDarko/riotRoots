@@ -52,6 +52,7 @@ private:
     riot::platform::GraphicsDevice graphics;
     riot::paint::PainterlyRenderer painter;
     riot::paint::TerrainLayer terrainLayer;
+    riot::paint::TerrainLayer earthLayer; ///< The rock laid over the rooms, drawn after them.
     World world;
     FreeCamera camera;
     std::vector<double> frameMs; ///< One entry per counted frame, for the timing report.

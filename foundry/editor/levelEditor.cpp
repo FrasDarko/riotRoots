@@ -731,6 +731,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         renderStats = painter->draw({}, camera, view, appearance);
         painter = nullptr;
     }
+    drawEarthworks(camera, view); // the rock in front of the rooms where they are dug in
     for (const auto& [id, assembly] : islands.assemblies()) {
         const auto& world = *assembly.world;
         color(renderer, {110, 140, 142, 255});

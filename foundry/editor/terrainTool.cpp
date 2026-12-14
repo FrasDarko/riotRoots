@@ -264,6 +264,36 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         terrainLayer->show(std::move(picture), placement);
         dirtyCanvas = true;
     }
+    if (!earthLayer) {
+        earthLayer = std::make_unique<riot::paint::TerrainLayer>(graphics.drawTarget(),
+                                                                 riot::platform::assetRoot(), 2);
+    }
+    if (earthRevision != session.currentRevision() || earthTerrain != terrain.get()) {
+        // The rooms or the rock changed: lay the rock over the rooms again. Painting starts over only
+        // when the plates are not the same as before (an edit far from any room keeps them).
+        earthRevision = session.currentRevision();
+        earthTerrain = terrain.get();
+        std::shared_ptr<const riot::Earthworks> works;
+        if (terrain && terrain->detail == riot::TerrainDetail::Full) {
+            works = riot::buildEarthworks(*terrain, session.islands());
+        }
+        const auto plates = [](const auto& w) {
+            return w ? riot::terrain::toJson(w->description) : std::string();
+        };
+        if (!earthworks || !works || plates(earthworks) != plates(works)) {
+            riot::paint::TerrainPlacement placement;
+            if (terrain) {
+                placement.origin = {terrain->brief.area.left, terrain->brief.area.top};
+                placement.unitsPerMetre = riot::terrainUnitsPerMetre;
+            }
+            earthworks = std::move(works);
+            earthLayer->show(earthworks ? std::shared_ptr<const riot::terrain::scene::Scene>(
+                                              earthworks, &earthworks->scene)
+                                        : nullptr,
+                             placement);
+            dirtyCanvas = true;
+        }
+    }
     if (pendingTerrain && session.currentRevision() != pendingRevision) {
         // Another edit reached the document first; the draft was made on an older one.
         dropTerrainDraft();
@@ -298,14 +328,14 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         viewDraft.reset();
         pendingView = false;
     }
-    if (!terrainLayer->complete()) {
+    if (!terrainLayer->complete() || !earthLayer->complete()) {
         dirtyCanvas = true; // tiles are still arriving from the painting threads
     }
 }
 
 bool LevelEditor::busy() const {
     return doorsMoving || renderStats.pending || (terrainLayer && !terrainLayer->complete()) ||
-           terrainPreview.busy();
+           (earthLayer && !earthLayer->complete()) || terrainPreview.busy();
 }
 
 void LevelEditor::terrainInput(riot::Camera& camera, WorldPoint point, float scale, bool hovered) {
@@ -437,6 +467,12 @@ void LevelEditor::drawTerrain(SDL_Renderer* renderer, const riot::Camera& camera
     }
     if (terrainLayer) {
         terrainLayer->draw(camera, view); // also without terrain, so that it reports itself complete
+    }
+}
+
+void LevelEditor::drawEarthworks(const riot::Camera& camera, const riot::Viewport& view) {
+    if (earthLayer && !(terrainDraft && previewTerrain)) {
+        earthLayer->draw(camera, view);
     }
 }
 

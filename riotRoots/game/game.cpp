@@ -25,13 +25,17 @@ Game::Game(const Options& requested)
       window({.title = "Riot Roots", .width = 1280, .height = 720, .hidden = requested.hidden}),
       graphics(window.handle()),
       painter(requireGpu(graphics), graphics.renderer(), riot::platform::assetRoot(), true),
-      terrainLayer(graphics.renderer(), riot::platform::assetRoot()), world(levelToLoad(requested)) {
+      terrainLayer(graphics.renderer(), riot::platform::assetRoot()),
+      earthLayer(graphics.renderer(), riot::platform::assetRoot(), 2), world(levelToLoad(requested)) {
     camera.frame(world.bounds());
     if (const auto& terrain = world.terrain()) {
         // the layer keeps the terrain alive through an aliasing pointer to its scene
-        terrainLayer.show({terrain, &terrain->scene},
-                          {.origin = {terrain->brief.area.left, terrain->brief.area.top},
-                           .unitsPerMetre = riot::terrainUnitsPerMetre});
+        const riot::paint::TerrainPlacement placement{
+            .origin = {terrain->brief.area.left, terrain->brief.area.top},
+            .unitsPerMetre = riot::terrainUnitsPerMetre};
+        terrainLayer.show({terrain, &terrain->scene}, placement);
+        const auto& works = world.earthworks();
+        earthLayer.show({works, &works->scene}, placement);
         SDL_Log("Terrain generated in %.1f ms (layout %.1f, description %.1f, ground %.1f)",
                 terrain->layoutMs + terrain->buildMs + terrain->surveyMs, terrain->layoutMs, terrain->buildMs,
                 terrain->surveyMs);
@@ -135,7 +139,9 @@ bool Game::draw(double alpha) {
     look.perspective = world.perspective();
     look.light = riot::paint::sunlight(look.perspective);
     const auto stats = painter.draw(world.scene(), view, viewport, look);
-    const bool finished = !stats.pending && (!world.terrain() || terrainLayer.complete());
+    earthLayer.draw(view, viewport); // the rock in front of the rooms where they are dug in
+    const bool finished =
+        !stats.pending && (!world.terrain() || (terrainLayer.complete() && earthLayer.complete()));
     const bool lastFrame = options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;
     if (lastFrame && finished && !options.capture.empty()) {
         riot::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(

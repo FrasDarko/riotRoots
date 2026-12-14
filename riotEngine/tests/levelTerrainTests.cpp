@@ -1,13 +1,16 @@
 // Checks the bridge between the level (metres) and the terrain generator (world
 // units): the brief, its validation, the conversion of units, the ground survey
-// handed to level generation, reuse of unchanged solids, previews, and
-// generation on several threads.
+// handed to level generation, reuse of unchanged solids, previews,
+// generation on several threads, and the rock laid over rooms dug into it.
 //
 //     level_terrain_tests
+#include "riot/geometry/polygonChecks.hpp"
+#include "riot/level/earthworks.hpp"
 #include "riot/level/levelDocument.hpp"
 #include "riot/level/levelTerrain.hpp"
 
 #include "riot/procgen/terrain/build.hpp"
+#include "riot/procgen/terrain/core.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -253,11 +256,116 @@ void documentChecks() {
 }
 } // namespace
 
+/// Three rooms on one terrain: one raised on props over the ground, one sunk into the top of a
+/// bank, one dug into the rock below it.
+constexpr std::string_view groundedRooms = R"({"version":3,"units":"m",
+  "generation":{"structure":"4.2","space":"3.2","assets":"slikarski-c-1","architecture":"industrija-1.3","seed":37},
+  "paths":[],"nextObjectId":4,
+  "terrain":{"seed":37,"area":{"left":0,"right":75,"top":0,"bottom":25},"groundY":19.75,"curves":[
+    {"id":"walk-1","points":[{"x":0,"y":16.75},{"x":5,"y":16.5},{"x":10.75,"y":15.75},{"x":16.75,"y":15.75},
+      {"x":23.25,"y":16.25},{"x":31.75,"y":16},{"x":40,"y":16.25},{"x":48.25,"y":16},{"x":55.75,"y":15.75},
+      {"x":62.5,"y":16.25},{"x":68.75,"y":16.5},{"x":75,"y":16.75}]},
+    {"id":"walk-2","points":[{"x":15.75,"y":8.25},{"x":21.75,"y":7.5},{"x":29.25,"y":7},{"x":36.75,"y":7.5},
+      {"x":43.25,"y":7.75},{"x":47.5,"y":9},{"x":51.75,"y":12},{"x":55,"y":15.25},{"x":56,"y":16}]}],
+    "parameters":{}},
+  "environment":{"areas":[
+    {"id":"room-raised","purpose":"hall","snap":false,"bounds":{"left":2,"right":10,"top":8.5,"bottom":13.9},"roomEnvelopeV1":{}},
+    {"id":"room-sunk","purpose":"hall","snap":false,"bounds":{"left":24,"right":32,"top":3,"bottom":9},"roomEnvelopeV1":{}},
+    {"id":"room-dug","purpose":"workshop","snap":false,"bounds":{"left":36,"right":44,"top":10,"bottom":16.2},"roomEnvelopeV1":{}}]}})";
+
+void earthworksChecks() {
+    using riot::terrain::PlateKind;
+    const auto document = riot::LevelDocument::parse(groundedRooms);
+    const auto rock = riot::generateTerrain(*document.terrain);
+    riot::ConstructionIslands islands;
+    islands.update(document, rock->ground);
+    const auto works = riot::buildEarthworks(*rock, islands);
+    const auto& plates = works->description.parts.plates;
+    std::printf("earthworks: %zu lips, %zu stones and fillets\n", works->lips, works->boulders);
+    check(works->lips >= 6 && works->boulders >= 4, "rooms in rock get lips, and props on rock heaps");
+    check(works->scene.prisms.size() == plates.size(), "every plate is drawn");
+    check(riot::terrain::toJson(riot::buildEarthworks(*rock, islands)->description) ==
+              riot::terrain::toJson(works->description),
+          "earthworks are deterministic");
+
+    // A room's open space: its space less the pieces of its shell (a dug room's roof hangs into it).
+    std::vector<riot::Bounds> interiors;
+    std::vector<const riot::Ring*> shells;
+    for (const auto& [key, site] : islands.architectureSites()) {
+        for (const auto& space : site.plan->spaces) {
+            interiors.push_back(space.fittedBounds);
+        }
+        for (const auto& building : site.plan->buildings) {
+            for (const auto& piece : building.shell) {
+                if (piece.properties.physical) { // (not the rear wall, which lies behind the room)
+                    shells.push_back(&piece.outline);
+                }
+            }
+        }
+    }
+    check(interiors.size() >= 3, "the rooms are built");
+    bool simple = true, clockwise = true, roofCovered = false, floorCovered = false;
+    for (const auto& plate : plates) {
+        riot::Ring ring;
+        for (size_t i = 0; i < plate.ring.size(); i += 2) {
+            ring.push_back(rock->toMetres(plate.ring[i], plate.ring[i + 1]));
+        }
+        simple = simple && riot::geometry::simple(ring);
+        clockwise = clockwise && riot::terrain::core::ringArea(plate.ring) > 0;
+        // The dug room is covered by rock along its roof and its floor slab, never inside it.
+        const bool over = std::ranges::any_of(ring, [](riot::WorldPoint p) { return p.x > 37 && p.x < 43; });
+        const double top = std::ranges::min_element(ring, {}, &riot::WorldPoint::y)->y;
+        roofCovered = roofCovered || (plate.kind != PlateKind::Talus && over && top > 9.2 && top < 10.4);
+        floorCovered = floorCovered || (plate.kind != PlateKind::Talus && over && top > 16.2 && top < 16.9);
+    }
+    check(simple, "every plate outline is simple");
+    check(clockwise, "plate outlines run like the terrain's");
+    check(roofCovered, "rock lies over the roof of the dug room");
+    check(floorCovered, "rock lies over the floor slab of the dug room");
+    // A room's open space is never covered: sample it where it is drawn.
+    bool clear = true;
+    for (const auto& room : interiors) {
+        for (double x = room.left + .05; x < room.right; x += .2) {
+            for (double y = room.top + .05; y < room.bottom; y += .1) {
+                if (std::ranges::any_of(shells, [&](const riot::Ring* shell) {
+                        return riot::insidePolygon({x, y}, *shell);
+                    })) {
+                    continue;
+                }
+                const auto at = rock->toUnits({x, y + riot::walkFrontM});
+                clear = clear && std::ranges::none_of(plates, [&](const auto& plate) {
+                            return riot::terrain::core::pointInRings({plate.ring}, at.x, at.y);
+                        });
+            }
+        }
+    }
+    // ... and no corner of a plate reaches into it.
+    for (const auto& plate : plates) {
+        for (size_t i = 0; i < plate.ring.size(); i += 2) {
+            const auto shown = rock->toMetres(plate.ring[i], plate.ring[i + 1]);
+            const riot::WorldPoint p{shown.x, shown.y - riot::walkFrontM};
+            const bool inside = std::ranges::any_of(interiors, [&](const riot::Bounds& room) {
+                return p.x > room.left + .02 && p.x < room.right - .02 && p.y > room.top + .02 &&
+                       p.y < room.bottom - .02;
+            });
+            clear = clear && (!inside || std::ranges::any_of(shells, [&](const riot::Ring* shell) {
+                        return riot::insidePolygon(p, *shell);
+                    }));
+        }
+    }
+    check(clear, "no earthwork covers the inside of a room");
+
+    riot::ConstructionIslands empty;
+    empty.update(riot::LevelDocument{}, rock->ground);
+    check(riot::buildEarthworks(*rock, empty)->description.parts.plates.empty(), "no rooms, no earthworks");
+}
+
 int main() {
     try {
         briefChecks();
         documentChecks();
         generationChecks();
+        earthworksChecks();
     } catch (const std::exception& error) {
         std::printf("FAIL  unexpected exception: %s\n", error.what());
         return 1;
