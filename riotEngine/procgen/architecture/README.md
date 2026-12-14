@@ -109,7 +109,9 @@ rib is a column that flares into the floor and into the ceiling in quarter-ellip
 `post` flares a little, an `arched` rib springs into arches towards its neighbours, a `braced` one
 carries a curved brace up to the ceiling. Ribs stand at about the spacing, each moved, leaned,
 bowed and sized a little by the level's seed, and are tied by a beam under the ceiling and a sill on
-the floor. They keep clear of the rear windows and inside the shell. On `auto` a tunnel is arched
+the floor. They keep clear of the rear windows and inside the shell. The terrain embedding tucks the
+ribs into the ceiling and, through `Building::embeddingM`, sets how far the rock laid over the shell
+reaches across it (`riot/level/earthworks.hpp`). On `auto` a tunnel is arched
 every 2.4 m and a room at least 7 m wide gets posts every 4.8 m. Where a tunnel meets a room it ends
 in one heavier portal rib and keeps its other ribs clear of the room's wall, which frames the
 doorway with it (`TunnelDesign::autoJunction`).

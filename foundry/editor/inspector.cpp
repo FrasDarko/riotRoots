@@ -64,6 +64,15 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                      "Select this authored functional space, including overlapping depths.");
                 list(doc.authored.anchors, Kind::Anchor, "Select this explicit physical mounting point.");
                 list(doc.authored.reservations, Kind::Reservation, "Select this protected metric rectangle.");
+                std::vector<riot::architecture::Region> tunnels;
+                for (const auto& [key, site] : session.islands().architectureSites()) {
+                    for (const auto& r : site.input.regions) {
+                        if (r.envelope && r.envelope->tunnel) {
+                            tunnels.push_back(r);
+                        }
+                    }
+                }
+                list(tunnels, Kind::Tunnel, "Select this generated tunnel to shape it and its frame.");
                 ImGui::EndCombo();
             } else {
                 traceItem("Find owner");
@@ -94,6 +103,8 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                     group.clear();
                     dirtyCanvas = true;
                 }
+            } else if (kind == Kind::Tunnel) {
+                inspectTunnel(selected);
             } else if (region == doc.regions.end()) {
                 if (hasSelection) {
                     section(surface != doc.authored.paths.end()   ? "GAMEPLAY SURFACE"
@@ -530,6 +541,8 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
             } else {
                 inspectRegion(*region);
             }
+            // A slider let go ends its gesture: the next change is a new undo step.
+            amending = amending && ImGui::IsAnyItemActive();
             if (why) {
                 section("LAST COMMITTED EDIT");
                 const auto& stats = session.stats();

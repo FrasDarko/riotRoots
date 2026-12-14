@@ -127,6 +127,42 @@ with the points on the canvas.
 Rooms beside, above or on a deck, and the rock over a room dug into it, limit how far a shape
 reaches: a shared wall stays upright, and a room under thin rock is dug for less of its shape.
 
+### Frame and wall infill
+
+Below ROOM GEOMETRY, two more sections set what stands in front of the room's back wall. Neither
+changes what the player collides with or the space kept clear.
+
+- **STRUCTURAL FRAME**: the **support style** (Automatic, None, Post, Arched or Braced), the
+  **frame thickness**, the **rib spacing**, the **rib curvature** (how far a rib curves into the
+  floor and the ceiling) and the **terrain embedding** (how far the ribs run into the ceiling, and
+  how far the rock where the room meets the terrain laps over its shell). Thickness and spacing read Automatic at the left end of their slider: the room's size
+  chooses them. Ribs keep clear of windows and vary a little from one to the next, by the level seed.
+- **WALL INFILL**: the **wall coverage** (below 1, recessed bays open between the wall panels), the
+  **panel spacing**, the **window density** (Automatic at the left end; 0 means no windows) and the
+  **opening distribution** (from one centred window to windows spread along the wall).
+
+### Tunnels
+
+The tunnels between rooms, and from a room to the open, are dug by the engine. Click inside one to
+select it; it is outlined in yellow and can be found in **Find owner**. A tunnel never moves, but
+its shape is yours:
+
+- **TUNNEL GEOMETRY**: the **floor profile** (Curved, Straight or Segmented: how the floor eases
+  where its slope changes; it never steps), the **ceiling profile** (Follow floor, Level, Arched or
+  Segmented), the **minimum clearance** over the
+  walking line, the **ceiling rise** of an arched or level ceiling, the **entrance** and **exit
+  flare** (how much higher the ceiling stands at the left and right mouth), the **transition length**
+  over which a flare eases in, and **Auto junction**, which meets each room with one shared portal
+  rib instead of two frames.
+- **STRUCTURAL FRAME** and **WALL INFILL** work as in a room. A tunnel's ribs are arched unless you
+  choose otherwise.
+- **Restore automatic tunnel** clears its settings.
+
+When a shape would run the tunnel into a room or up through the ground, the tunnel is dug plain and
+the inspector says so; its settings are kept for when they fit.
+
+Every slider in these sections changes the level while it moves; one drag is one undo step.
+
 ### View
 
 The **View** section at the top of the **Display** tab sets how the whole level is seen, rock and

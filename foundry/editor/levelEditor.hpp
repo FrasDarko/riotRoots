@@ -41,7 +41,7 @@ public:
 
 private:
     enum class Tool { Select, Surface, Anchor, Reserve, Region, Terrain };
-    enum class Kind { None, Surface, Anchor, Reservation, Region };
+    enum class Kind { None, Surface, Anchor, Reservation, Region, Tunnel };
     enum class Prompt { None, Open, Save, Seed, Report, Image };
     EditorUi ui;
     EditSession session;
@@ -79,6 +79,17 @@ private:
     std::optional<ShapeOverlay> shapeOverlay() const;
     /// @brief Start dragging the control point under `point` of the selected room, if there is one.
     bool grabShapeHandle(riot::WorldPoint point, double reach);
+    /// @brief The STRUCTURAL FRAME and WALL INFILL sections of a room or a tunnel.
+    /// @return Whether a value changed.
+    bool inspectLayers(riot::architecture::FrameDesign& frame, riot::architecture::InfillDesign& infill,
+                       bool tunnel);
+    /// @brief Inspect a generated tunnel: its geometry, frame and infill, kept by its identifier.
+    void inspectTunnel(const riot::organic::Id& tunnel);
+    /// @return The generated tunnel with this identifier in the current plan, if it exists.
+    const riot::architecture::Region* findTunnel(const riot::organic::Id& tunnel) const;
+    /// True while a slider that changed the level is still held: its next changes amend the same undo
+    /// step, so the level follows the slider live and one undo takes the whole drag back.
+    bool amending{};
     std::optional<riot::architecture::RoomShape> shapePreview; ///< Transient shape until released.
     riot::organic::Id shapeOwner;                              ///< The room `shapePreview` belongs to.
     std::optional<size_t> shapeHandle;                         ///< The control point being dragged.

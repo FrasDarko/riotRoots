@@ -273,23 +273,12 @@ constexpr std::string_view groundedRooms = R"({"version":3,"units":"m",
     {"id":"room-sunk","purpose":"hall","snap":false,"bounds":{"left":24,"right":32,"top":3,"bottom":9},"roomEnvelopeV1":{}},
     {"id":"room-dug","purpose":"workshop","snap":false,"bounds":{"left":36,"right":44,"top":10,"bottom":16.2},"roomEnvelopeV1":{}}]}})";
 
-void earthworksChecks() {
-    using riot::terrain::PlateKind;
-    const auto document = riot::LevelDocument::parse(groundedRooms);
-    const auto rock = riot::generateTerrain(*document.terrain);
-    riot::ConstructionIslands islands;
-    islands.update(document, rock->ground);
-    const auto works = riot::buildEarthworks(*rock, islands);
-    const auto& plates = works->description.parts.plates;
-    std::printf("earthworks: %zu lips, %zu stones and fillets\n", works->lips, works->boulders);
-    check(works->lips >= 6 && works->boulders >= 4, "rooms in rock get lips, and props on rock heaps");
-    check(works->scene.prisms.size() == plates.size(), "every plate is drawn");
-    check(riot::terrain::toJson(riot::buildEarthworks(*rock, islands)->description) ==
-              riot::terrain::toJson(works->description),
-          "earthworks are deterministic");
-
-    // A room's open space: its space less the pieces of its shell (a dug room's roof hangs into it),
-    // within its outline (that of its rear wall): a tunnel's ceiling follows its own line, not its box.
+/// @return Whether no plate of `works` covers the open space of a room: its space less the pieces of
+/// its shell (a dug room's roof hangs into it), within its outline (that of its rear wall): a tunnel's
+/// ceiling follows its own line, not its box.
+bool roomsClear(const riot::LevelTerrain& rock, const riot::ConstructionIslands& islands,
+                const riot::Earthworks& works) {
+    const auto& plates = works.description.parts.plates;
     std::vector<riot::Bounds> interiors;
     std::vector<const riot::Ring*> outlines, shells;
     for (const auto& [key, site] : islands.architectureSites()) {
@@ -312,6 +301,59 @@ void earthworksChecks() {
         }
     }
     check(interiors.size() >= 3, "the rooms are built");
+    // Sample the open space where it is drawn ...
+    bool clear = true;
+    for (size_t i = 0; i < interiors.size(); ++i) {
+        const auto room = interiors[i];
+        for (double x = room.left + .05; x < room.right; x += .2) {
+            for (double y = room.top + .05; y < room.bottom; y += .1) {
+                if (!riot::insidePolygon({x, y}, *outlines[i]) ||
+                    std::ranges::any_of(shells, [&](const riot::Ring* shell) {
+                        return riot::insidePolygon({x, y}, *shell);
+                    })) {
+                    continue;
+                }
+                const auto at = rock.toUnits({x, y + riot::walkFrontM});
+                clear = clear && std::ranges::none_of(plates, [&](const auto& plate) {
+                            return riot::terrain::core::pointInRings({plate.ring}, at.x, at.y);
+                        });
+            }
+        }
+    }
+    // ... and no corner of a plate reaches into it.
+    for (const auto& plate : plates) {
+        for (size_t i = 0; i < plate.ring.size(); i += 2) {
+            const auto shown = rock.toMetres(plate.ring[i], plate.ring[i + 1]);
+            const riot::WorldPoint p{shown.x, shown.y - riot::walkFrontM};
+            bool inside = false;
+            for (size_t k = 0; k < interiors.size(); ++k) {
+                const auto room = interiors[k];
+                inside = inside || (p.x > room.left + .02 && p.x < room.right - .02 && p.y > room.top + .02 &&
+                                    p.y < room.bottom - .02 && riot::insidePolygon(p, *outlines[k]));
+            }
+            clear = clear && (!inside || std::ranges::any_of(shells, [&](const riot::Ring* shell) {
+                        return riot::insidePolygon(p, *shell);
+                    }));
+        }
+    }
+    return clear;
+}
+
+void earthworksChecks() {
+    using riot::terrain::PlateKind;
+    const auto document = riot::LevelDocument::parse(groundedRooms);
+    const auto rock = riot::generateTerrain(*document.terrain);
+    riot::ConstructionIslands islands;
+    islands.update(document, rock->ground);
+    const auto works = riot::buildEarthworks(*rock, islands);
+    const auto& plates = works->description.parts.plates;
+    std::printf("earthworks: %zu lips, %zu stones and fillets\n", works->lips, works->boulders);
+    check(works->lips >= 6 && works->boulders >= 4, "rooms in rock get lips, and props on rock heaps");
+    check(works->scene.prisms.size() == plates.size(), "every plate is drawn");
+    check(riot::terrain::toJson(riot::buildEarthworks(*rock, islands)->description) ==
+              riot::terrain::toJson(works->description),
+          "earthworks are deterministic");
+
     bool simple = true, clockwise = true, roofCovered = false, floorCovered = false;
     for (const auto& plate : plates) {
         riot::Ring ring;
@@ -330,42 +372,26 @@ void earthworksChecks() {
     check(clockwise, "plate outlines run like the terrain's");
     check(roofCovered, "rock lies over the roof of the dug room");
     check(floorCovered, "rock lies over the floor slab of the dug room");
-    // A room's open space is never covered: sample it where it is drawn.
-    bool clear = true;
-    for (size_t i = 0; i < interiors.size(); ++i) {
-        const auto room = interiors[i];
-        for (double x = room.left + .05; x < room.right; x += .2) {
-            for (double y = room.top + .05; y < room.bottom; y += .1) {
-                if (!riot::insidePolygon({x, y}, *outlines[i]) ||
-                    std::ranges::any_of(shells, [&](const riot::Ring* shell) {
-                        return riot::insidePolygon({x, y}, *shell);
-                    })) {
-                    continue;
-                }
-                const auto at = rock->toUnits({x, y + riot::walkFrontM});
-                clear = clear && std::ranges::none_of(plates, [&](const auto& plate) {
-                            return riot::terrain::core::pointInRings({plate.ring}, at.x, at.y);
-                        });
-            }
+    check(roomsClear(*rock, islands, *works), "no earthwork covers the inside of a room");
+
+    // The frame's terrain embedding sets how far the rock laps over a room's shell, never into it.
+    const auto lapped = [&](double embeddingM) {
+        auto deeper = document;
+        for (auto& region : deeper.regions) {
+            region.envelope->frame.embeddingM = embeddingM;
         }
-    }
-    // ... and no corner of a plate reaches into it.
-    for (const auto& plate : plates) {
-        for (size_t i = 0; i < plate.ring.size(); i += 2) {
-            const auto shown = rock->toMetres(plate.ring[i], plate.ring[i + 1]);
-            const riot::WorldPoint p{shown.x, shown.y - riot::walkFrontM};
-            bool inside = false;
-            for (size_t k = 0; k < interiors.size(); ++k) {
-                const auto room = interiors[k];
-                inside = inside || (p.x > room.left + .02 && p.x < room.right - .02 && p.y > room.top + .02 &&
-                                    p.y < room.bottom - .02 && riot::insidePolygon(p, *outlines[k]));
-            }
-            clear = clear && (!inside || std::ranges::any_of(shells, [&](const riot::Ring* shell) {
-                        return riot::insidePolygon(p, *shell);
-                    }));
+        riot::ConstructionIslands built;
+        built.update(deeper, rock->ground);
+        const auto laid = riot::buildEarthworks(*rock, built);
+        check(roomsClear(*rock, built, *laid), "an embedded room's inside stays clear");
+        double area = 0;
+        for (const auto& plate : laid->description.parts.plates) {
+            area += plate.kind == PlateKind::Talus ? 0. : riot::terrain::core::ringArea(plate.ring);
         }
-    }
-    check(clear, "no earthwork covers the inside of a room");
+        return area;
+    };
+    const double usual = lapped(.35);
+    check(lapped(1.2) > usual && lapped(0.) < usual, "a deeper embedding laps more rock over the rooms");
 
     riot::ConstructionIslands empty;
     empty.update(riot::LevelDocument{}, rock->ground);

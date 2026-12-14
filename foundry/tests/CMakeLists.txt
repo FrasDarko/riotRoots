@@ -57,6 +57,16 @@ add_test(NAME foundry.editor.room-shape COMMAND room_shape_tool_tests
 set_tests_properties(foundry.editor.room-shape PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
+add_executable(tunnel_tool_tests tunnelToolTests.cpp)
+target_link_libraries(tunnel_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
+add_dependencies(tunnel_tool_tests foundry_assets)
+riot_warnings(tunnel_tool_tests)
+riot_windows_runtime(tunnel_tool_tests)
+add_test(NAME foundry.editor.tunnel COMMAND tunnel_tool_tests
+    "${assets}/levels/examples/tunnels.json" "${CMAKE_CURRENT_BINARY_DIR}/tunnel-tool")
+set_tests_properties(foundry.editor.tunnel PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
 add_executable(history_probe EXCLUDE_FROM_ALL historyProbe.cpp)
 target_link_libraries(history_probe PRIVATE foundry_editing)
 riot_warnings(history_probe)

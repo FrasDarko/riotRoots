@@ -194,6 +194,9 @@ public:
         for (auto& station : st) {
             station.beside = beside(station);
         }
+        // The frame's terrain embedding sets how far rock laps over the shell; the default is 1.
+        static const double usual = Building{}.embeddingM;
+        const double lap = b.embeddingM / usual;
         const size_t n = st.size();
         size_t start = n;
         for (size_t i = 0; i < n; ++i) {
@@ -204,7 +207,7 @@ public:
         }
         if (start == n) { // the same all around
             if (st[0].beside == Beside::Rock) {
-                lip(piece, grain, st, 0, n, true);
+                lip(piece, grain, st, 0, n, true, lap);
             }
             return;
         }
@@ -214,7 +217,7 @@ public:
                 ++count;
             }
             if (st[i].beside == Beside::Rock) {
-                lip(piece, grain, st, i, count, false);
+                lip(piece, grain, st, i, count, false, lap);
             }
             // Where the rock's surface meets an upright face from outside, heap a few boulders.
             const auto& last = st[(i + count - 1) % n];
@@ -288,9 +291,10 @@ private:
         return {round(x / length), round(y / length), round(1 / length)};
     }
 
-    /// Lay flakes of rock over a run of stations that have rock beside them.
+    /// Lay flakes of rock over a run of stations that have rock beside them, reaching `lap` times
+    /// their usual depth over the piece, and never through it.
     void lip(const Piece& piece, const Grain& grain, const std::vector<Station>& st, size_t first,
-             size_t count, bool closed) {
+             size_t count, bool closed, double lap) {
         const size_t n = st.size(), total = closed ? count + 1 : count;
         std::vector<double> along(total, 0.);
         for (size_t k = 1; k < total; ++k) {
@@ -307,7 +311,8 @@ private:
             const double end = closed ? 1. : smoothstep(std::min(along[k], length - along[k]) / .35);
             const double taper = std::max(.12, end);
             const double broken = .65 * grain.noise(s.s, .55, 1) + .35 * grain.noise(s.s, .22, 2);
-            inner[k] = std::min(.4, thickness(piece, s) * (.3 + .42 * broken)) * taper;
+            const double solid = thickness(piece, s);
+            inner[k] = std::min({.4 * lap, solid * (.3 + .42 * broken) * lap, .9 * solid}) * taper;
             double reach = (.14 + .3 * grain.noise(s.s, .8, 3)) * taper;
             for (int tries = 0; tries < 3; ++tries) {
                 const WorldPoint q{s.p.x + s.n.x * reach, s.p.y + s.n.y * reach};

@@ -269,6 +269,7 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
     }
     if (next.envelope) {
         inspectShape(next);
+        inspectLayers(next.envelope->frame, next.envelope->infill, false);
         section("ROOM BOUNDARIES");
         auto& design = *next.envelope;
         ImGui::Checkbox("Organic contours", &design.organicContours);
@@ -518,7 +519,8 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
             editName = "delete-region";
         } else if (next != region) {
             editStart = SDL_GetTicksNS();
-            session.updateRegion(std::move(next));
+            session.updateRegion(std::move(next), amending);
+            amending = ImGui::IsAnyItemActive();
             editName = "region-properties";
             const auto issue = roomClearanceIssue(session.document(), session.islands(), selected);
             if (!issue.empty()) {

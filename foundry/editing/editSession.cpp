@@ -227,7 +227,7 @@ EditSession::RestoreGeometry EditSession::captureGeometry(const riot::LevelDocum
     return capture([](auto& d) -> auto& { return d.authored.paths; }, &riot::organic::Path::points);
 }
 void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operation,
-                       const riot::organic::Id& geometryOwner, bool visualOnly) {
+                       const riot::organic::Id& geometryOwner, bool visualOnly, bool amend) {
     const auto start = Clock::now();
     auto next = current;
     operation(next);
@@ -289,10 +289,15 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
     } else {
         rebuild(next, std::move(nextTerrain));
     }
-    if (snapshot.document) {
-        *snapshot.document = std::move(current);
+    // An amending change keeps the latest step, whose saved state is the one before the gesture.
+    const bool continues = amend && !past.empty() && !past.back().geometry && !past.back().visualOnly &&
+                           (past.back().document || past.back().archive);
+    if (!continues) {
+        if (snapshot.document) {
+            *snapshot.document = std::move(current);
+        }
+        past.push_back(std::move(snapshot));
     }
-    past.push_back(std::move(snapshot));
     future.clear();
     current = std::move(next);
     revision = ++sequence;
@@ -527,15 +532,28 @@ const riot::architecture::Decision* EditSession::roomPlacementIssue(const riot::
     }
     return nullptr;
 }
-void EditSession::updateRegion(riot::architecture::Region region) {
-    edit([&](auto& doc) {
-        auto it = std::find_if(doc.regions.begin(), doc.regions.end(),
-                               [&](const auto& r) { return r.id == region.id; });
-        if (it == doc.regions.end()) {
-            throw std::invalid_argument("Select an existing functional region.");
-        }
-        *it = std::move(region);
-    });
+void EditSession::updateRegion(riot::architecture::Region region, bool amend) {
+    edit(
+        [&](auto& doc) {
+            auto it = std::find_if(doc.regions.begin(), doc.regions.end(),
+                                   [&](const auto& r) { return r.id == region.id; });
+            if (it == doc.regions.end()) {
+                throw std::invalid_argument("Select an existing functional region.");
+            }
+            *it = std::move(region);
+        },
+        {}, false, amend);
+}
+void EditSession::setTunnel(const riot::organic::Id& tunnel, riot::TunnelEdit settings, bool amend) {
+    edit(
+        [&](auto& doc) {
+            if (settings == riot::TunnelEdit{}) {
+                doc.tunnels.erase(tunnel);
+            } else {
+                doc.tunnels[tunnel] = std::move(settings);
+            }
+        },
+        {}, false, amend);
 }
 void EditSession::correctField(const riot::organic::Id& field, std::string role) {
     setFieldChoice(field, std::move(role), {});

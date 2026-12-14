@@ -217,6 +217,10 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
                                 pickRegion(*it);
                                 roomBoundary = piece.boundary.substr(0, piece.boundary.find('-'));
                                 best = d;
+                            } else if (findTunnel(building.owner)) {
+                                selected = building.owner;
+                                kind = Kind::Tunnel;
+                                best = d;
                             }
                         }
                         prior = p;
@@ -226,6 +230,10 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
         }
         if (kind == Kind::Region) {
             dragging = true;
+            focusSelection = true;
+            return;
+        }
+        if (kind == Kind::Tunnel) {
             focusSelection = true;
             return;
         }
@@ -267,6 +275,20 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
             }
             dragging = fieldSelection.empty();
             focusSelection = true;
+        } else {
+            // A generated tunnel is selected by its interior, to shape it; it never moves.
+            for (const auto& [key, site] : session.islands().architectureSites()) {
+                for (const auto& building : site.plan->buildings) {
+                    const auto rear =
+                        std::ranges::find(building.shell, "rear", &riot::architecture::RoomPiece::boundary);
+                    if (rear != building.shell.end() && riot::insidePolygon(point, rear->outline) &&
+                        findTunnel(building.owner)) {
+                        selected = building.owner;
+                        kind = Kind::Tunnel;
+                        focusSelection = true;
+                    }
+                }
+            }
         }
         return;
     }
@@ -975,6 +997,22 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             const auto evidence = inspectBoundary(doc, islands, *room, roomBoundary, false);
             for (const auto& opening : evidence.openings) {
                 highlightOpening(opening);
+            }
+        }
+    }
+    if (kind == Kind::Tunnel && inspector) {
+        color(renderer, {255, 211, 91, 255});
+        for (const auto& [key, site] : islands.architectureSites()) {
+            for (const auto& building : site.plan->buildings) {
+                if (building.owner != selected) {
+                    continue;
+                }
+                for (const auto& piece : building.shell) {
+                    if (piece.boundary == "rear") {
+                        pathLine(piece.outline);
+                        line(piece.outline.back(), piece.outline.front());
+                    }
+                }
             }
         }
     }

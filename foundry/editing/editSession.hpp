@@ -54,7 +54,12 @@ public:
     /// @return The recorded refusal for a conflicted room, or null. Borrowed until the next edit.
     const riot::architecture::Decision* roomPlacementIssue(const riot::organic::Id& owner) const;
     /// @brief Commit geometry and properties together as one undoable authored operation.
-    void updateRegion(riot::architecture::Region region);
+    /// @param amend Fold this change into the latest undo step, as a slider does while it is held:
+    /// undo then returns to the state before the whole gesture.
+    void updateRegion(riot::architecture::Region region, bool amend = false);
+    /// @brief Set a generated tunnel's settings (LevelDocument::tunnels); the defaults clear them.
+    /// @param amend As for updateRegion.
+    void setTunnel(const riot::organic::Id& tunnel, riot::TunnelEdit settings, bool amend = false);
     /// @brief Set or clear a local, stable facade field correction. An empty role restores automatic
     /// selection.
     void correctField(const riot::organic::Id& field, std::string role);
@@ -156,7 +161,7 @@ private:
     std::shared_ptr<const std::filesystem::path> historyDirectory;
     static void reserveSnapshot(std::vector<Snapshot>& history);
     void edit(const std::function<void(riot::LevelDocument&)>& operation,
-              const riot::organic::Id& geometryOwner = {}, bool visualOnly = false);
+              const riot::organic::Id& geometryOwner = {}, bool visualOnly = false, bool amend = false);
     static RestoreGeometry captureGeometry(const riot::LevelDocument& doc, const riot::organic::Id& owner);
     bool restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to);
     riot::LevelDocument current;
