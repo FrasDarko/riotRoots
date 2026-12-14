@@ -125,7 +125,21 @@ with the points on the canvas.
 - **Restore automatic shape** hands the shape back to the room's purpose.
 
 Rooms beside, above or on a deck, and the rock over a room dug into it, limit how far a shape
-reaches: a shared wall stays upright, and a room under thin rock is dug for less of its shape.
+reaches: a shared wall stays upright where the two rooms share it, and a room under thin rock is dug
+for less of its shape. A room keeps the rest of its shape beside a neighbour, and a room that cannot
+be built (nothing carries it, or it overlaps another) changes nothing about the rooms around it.
+
+### Rooms that meet
+
+Rooms that touch grow together: where a lower roof meets a taller room's wall, or a roof runs on past
+the room standing on it, the corner fills with a rounded cove; a higher floor beside a taller room
+gets a bracket into its wall. Draw rooms so that they touch to join them. A room drawn over part of
+another is fitted beside it when you let go, so that the two share a wall; one drawn wholly inside
+another, or around it, nests in it as drawn.
+
+A **Framed infill** region drawn over part of a room, or inside it, does not take the room's space:
+it is not built, and the status line says why. Only a framed region that encloses a whole room owns
+its space.
 
 ### Frame and wall infill
 

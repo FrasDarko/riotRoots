@@ -550,7 +550,9 @@ struct FacadePaint {
                 fitting(Material::Rivet, mid, .11, .11);
             }
         }
-        if (piece.properties.physical && (piece.role == Role::Bearing || piece.role == Role::Partition)) {
+        // A joint between two rooms is cast with the faces it rounds into: it has no edge of its own.
+        if (piece.properties.physical && (piece.role == Role::Bearing || piece.role == Role::Partition) &&
+            piece.boundary != "joint") {
             // Lighting follows the cross-section, including an inclined or curved inner haunch.
             // Form a narrow turned steel edge; the material normal remains registered to each tangent.
             auto prior = piece.outline.back();

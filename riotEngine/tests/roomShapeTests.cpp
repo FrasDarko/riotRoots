@@ -4,6 +4,7 @@
 /// rock only as far as the rock over it allows. A tunnel keeps its clearance under any ceiling profile,
 /// rooms and tunnels stand their frames clear of windows and doorways, and a save keeps all their settings.
 #include "riot/core/localSeed.hpp"
+#include "riot/geometry/polygonChecks.hpp"
 #include "riot/level/constructionIslands.hpp"
 #include "riot/level/excavation.hpp"
 #include "riot/level/levelDocument.hpp"
@@ -327,8 +328,9 @@ double ribAt(const RoomPiece& rib) {
     return (low + high) * .5;
 }
 
-// Rooms side by side keep their own shapes but where they share a wall, and a room that cannot be
-// built changes nothing about its neighbours. The rooms stand on a surveyed footing.
+// Rooms side by side keep their own shapes but where they share a wall, meet in a cove where a lower
+// roof runs into a taller wall, and a room that cannot be built changes nothing about its neighbours.
+// The rooms stand on a surveyed footing.
 void neighbours() {
     auto plan = [](std::initializer_list<std::string_view> areas) {
         std::string json =
@@ -364,6 +366,48 @@ void neighbours() {
     const auto& wall = buildingOf(*joined, u"high").profiles.at("right");
     require(std::ranges::all_of(wall, [](WorldPoint p) { return p.y < -1.6 || std::abs(p.x) < eps; }),
             "A wall left the line it shares with a lower neighbour");
+
+    // Where a lower roof meets a taller room's wall, a cove rounds the corner between them: a physical
+    // piece of the lower room, out of both spaces, filling against both. Plain rooms are not joined.
+    const auto hall = area("hall", "hall", {-8, 0, -6, 2.9});
+    const auto works = area("works", "workshop", {0, 9, -1, 2.9});
+    const auto withHall = plan({hall, works});
+    const auto joints = piecesOf(buildingOf(*withHall, u"works"), "joint");
+    require(joints.size() == 1 && joints.front()->properties.physical && joints.front()->peer == u"hall",
+            "A lower roof was not joined to the taller wall beside it");
+    const auto& cove = joints.front()->outline;
+    const auto [left, right] = std::ranges::minmax(cove, {}, &WorldPoint::x);
+    const auto [top, bottom] = std::ranges::minmax(cove, {}, &WorldPoint::y);
+    require(right.x - left.x > .3 && bottom.y - top.y > .3 && left.x > -.1 && bottom.y < -1. && top.y > -6.,
+            "The cove does not sit in the corner over the lower roof");
+    auto solidOf = [](const Building& building, WorldPoint p) {
+        return std::ranges::any_of(building.shell, [&](const RoomPiece& piece) {
+            return piece.boundary != "joint" && piece.properties.physical && insidePolygon(p, piece.outline);
+        });
+    };
+    bool clear = true;
+    for (double x = left.x; x <= right.x; x += .05) {
+        for (double y = top.y; y <= bottom.y; y += .05) {
+            const WorldPoint p{x, y};
+            clear &= !insidePolygon(p, cove) || !((x > -8 && x < 0 && y > -6) || (x > 0 && x < 9 && y > -1));
+        }
+    }
+    require(clear, "A cove entered a room's space");
+    require(solidOf(buildingOf(*withHall, u"hall"), {left.x + .01, (top.y + bottom.y) * .5}) ||
+                solidOf(buildingOf(*withHall, u"hall"), {left.x + .02, bottom.y - .1}),
+            "A cove does not meet the wall it rounds into");
+    require(piecesOf(buildingOf(*plan({hall, works}), u"works"), "joint").front()->outline == cove,
+            "A cove differs from one plan to the next");
+    auto plainArea = [&](std::string_view id, std::string_view purpose, Bounds b) {
+        auto text = area(id, purpose, b);
+        text.replace(text.find(R"("roomEnvelopeV1":{})"), 19,
+                     R"("roomEnvelopeV1":{"organicContours":false})");
+        return text;
+    };
+    require(
+        piecesOf(buildingOf(*plan({plainArea("hall", "hall", {-8, 0, -6, 2.9}), works}), u"works"), "joint")
+            .empty(),
+        "A plain room was joined");
 
     // A room too high over the ground to stand is not built, and its neighbour keeps its shape.
     const auto tall = area("tall", "workshop", {0, 7, -6, 2.9});

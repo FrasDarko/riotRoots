@@ -67,6 +67,10 @@ double depthOf(const Room& room, const RoomPiece& piece, const std::vector<Room>
     if (piece.role == RoomRole::Frame) {
         return frameShare * own; // the frame stands a little in front of the rear wall
     }
+    if (piece.boundary == "joint") {
+        // A joint between two rooms stands no deeper than the shallower of them.
+        return shared ? std::min(own, peer->building.wallDepth) : own;
+    }
     return shared ? std::max(own, peer->building.wallDepth) : own;
 }
 } // namespace

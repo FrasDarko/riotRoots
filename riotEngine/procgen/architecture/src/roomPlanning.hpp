@@ -68,6 +68,12 @@ void swellExterior(Room& room, const Site& site, std::span<const organic::Reserv
 /// under the ceiling and a sill on the floor. A tunnel meets a room with one heavier portal rib. Ribs
 /// keep clear of the rear windows and inside the shell; they never collide.
 void frameRoom(Room& room, const std::vector<Room>& rooms, const Site& site);
+/// @brief Join touching organic rooms where they leave a re-entrant corner: a lower roof, or a roof
+/// running on past the room standing on it, meets the other's wall in a concave round (a cove); a
+/// higher floor, or one overhanging the room under it, is carried into the other's wall by a bracket
+/// under it. Each is a physical piece of the room whose roof or floor it lies on, named `joint`, and
+/// only where it stays out of every space, doorway, opening, protected space, rock and walk.
+void joinRooms(std::vector<Room>& rooms, const Site& site, std::span<const organic::Reservation> clearances);
 /// @brief Reconcile complete adjacent profiles before support resolution. Locks retain priority.
 /// Rooms in `unbuilt` share nothing.
 void shareProfiles(std::vector<Room>& rooms, const std::set<Id>& unbuilt = {});

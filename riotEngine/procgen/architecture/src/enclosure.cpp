@@ -364,6 +364,9 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
         if (r.grounded) {
             frameRoom(r, rooms, site);
         }
+    }
+    joinRooms(rooms, site, clearances);
+    for (auto& r : rooms) {
         for (const auto& piece : r.building.shell) {
             for (auto p : piece.outline) {
                 auto& b = r.building.bounds;

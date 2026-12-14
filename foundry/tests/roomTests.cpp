@@ -1,5 +1,6 @@
 /// @file Native room planning through the same document and transaction entry points used by Foundry.
 #include "editing/editSession.hpp"
+#include "editing/roomPlacement.hpp"
 #include "riot/geometry/polygonChecks.hpp"
 #include "riot/level/spatialSurvey.hpp"
 #include <algorithm>
@@ -247,6 +248,20 @@ void historicalRoom(const std::filesystem::path& assets) {
     }
     require(explained && session.undo() && session.document().regions == original.regions,
             "Overlapping historical space lost its explanation or reversibility");
+}
+// A room drawn over part of another is fitted beside it; one drawn inside or around it nests.
+void fittedBeside(const std::filesystem::path& assets) {
+    const auto document = LevelDocument::load(assets / "n622-asymmetric.json");
+    const auto room = document.regions.front().bounds; // -4.8 .. 4.8, -2.6 .. 2.9
+    const auto beside = foundry::fitBeside({3., 12., -4., 2.9}, document);
+    require(beside == Bounds{room.right, 12., -4., 2.9},
+            "A room over another's side was not fitted beside it");
+    const auto above = foundry::fitBeside({-3., 3., -8., -1.}, document);
+    require(above == Bounds{-3., 3., -8., room.top}, "A room over another's roof was not fitted on it");
+    const Bounds nested{-2., 2., -1., 2.9};
+    require(foundry::fitBeside(nested, document) == nested, "A room drawn inside another was moved");
+    const Bounds sliver{4.5, 5.5, -2., 2.};
+    require(foundry::fitBeside(sliver, document) == sliver, "A room too small to fit beside another was cut");
 }
 // A framed region drawn over part of a room, or inside it, leaves the room standing.
 void framedOverRoom(const std::filesystem::path& assets) {
@@ -552,8 +567,15 @@ void matchedRooms(const std::filesystem::path& assets) {
         for (const auto& room : doc.regions) {
             const auto& a = built(plain, room.id);
             const auto& b = built(cast, room.id);
+            // Casting adds nothing but the joints between rooms, after every other piece.
+            const auto joints = std::ranges::count(b.shell, std::string_view("joint"), &RoomPiece::boundary);
             require(a.profiles == b.profiles && a.openings == b.openings && a.roots == b.roots &&
-                        a.shell.size() == b.shell.size(),
+                        a.shell.size() + size_t(joints) == b.shell.size() &&
+                        std::ranges::all_of(b.shell.end() - joints, b.shell.end(),
+                                            [](const RoomPiece& joint) {
+                                                return joint.boundary == "joint" &&
+                                                       geometry::simple(joint.outline);
+                                            }),
                     "Toggle changed topology in " + std::string(study));
             for (size_t i = 0; i < a.shell.size(); ++i) {
                 const auto& original = a.shell[i];
@@ -710,6 +732,7 @@ int main(int argc, char** argv) try {
     otherLayouts(argv[1]);
     historicalRoom(argv[1]);
     framedOverRoom(argv[1]);
+    fittedBeside(argv[1]);
     lateralBearings(argv[1]);
     skinHistory(argv[1]);
     std::cout << "Four cast envelope studies, local controls and platform heels verified. Six editable "

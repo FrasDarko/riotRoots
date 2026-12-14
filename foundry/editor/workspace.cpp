@@ -303,15 +303,18 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
                     }
                 }
             } else if (tool == Tool::Region) {
-                selected = session.addRegion({std::min(origin.x, point.x), std::max(origin.x, point.x),
-                                              std::min(origin.y, point.y), std::max(origin.y, point.y)},
-                                             newPurpose, drawRoomEnvelope);
+                // A room drawn over part of another is fitted beside it, so that the two share a wall.
+                const riot::organic::Bounds drawn{std::min(origin.x, point.x), std::max(origin.x, point.x),
+                                                  std::min(origin.y, point.y), std::max(origin.y, point.y)};
+                const auto fitted = drawRoomEnvelope ? fitBeside(drawn, session.document()) : drawn;
+                selected = session.addRegion(fitted, newPurpose, drawRoomEnvelope);
                 kind = Kind::Region;
                 fieldSelection.clear();
                 focusSelection = true;
                 inspector = true;
                 editName = "region";
-                message = "Functional region created.";
+                message = fitted == drawn ? "Functional region created."
+                                          : "Room fitted beside its neighbour: the two share a wall.";
                 if (const auto* issue = session.roomPlacementIssue(selected)) {
                     message = riot::architecture::explanation(issue->reason);
                 }

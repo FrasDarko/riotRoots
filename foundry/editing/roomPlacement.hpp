@@ -17,4 +17,14 @@ BoundaryInspection inspectBoundary(const riot::LevelDocument& doc, const riot::C
 /// @brief First failed clearance on an edited room, across all sides. Empty when every intent fits.
 std::string roomClearanceIssue(const riot::LevelDocument& document, const riot::ConstructionIslands& islands,
                                const riot::organic::Id& id);
+/// @brief Fit a new room's rectangle beside the rooms already on the gameplay plane: where it overlaps
+/// part of one, it gives up the smallest strip that leaves the two sharing a wall. A room drawn wholly
+/// inside another, or around it, nests in it and is kept as drawn.
+/// @code
+///   const auto fitted = foundry::fitBeside(dragged, session.document());
+///   session.addRegion(fitted, "hall", true);
+/// @endcode
+/// @return The fitted rectangle, or `bounds` when no such cut leaves it `minimumM` on each axis.
+riot::organic::Bounds fitBeside(riot::organic::Bounds bounds, const riot::LevelDocument& document,
+                                double minimumM = 2.);
 } // namespace foundry

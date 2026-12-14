@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
+#include <optional>
 #include <sstream>
 
 namespace foundry {
@@ -145,5 +146,49 @@ std::string roomClearanceIssue(const riot::LevelDocument& document, const riot::
         }
     }
     return {};
+}
+riot::organic::Bounds fitBeside(riot::organic::Bounds bounds, const riot::LevelDocument& document,
+                                double minimumM) {
+    using riot::organic::Bounds;
+    auto area = [](Bounds b) { return (b.right - b.left) * (b.bottom - b.top); };
+    auto inside = [](Bounds outer, Bounds inner) {
+        return outer.left <= inner.left && outer.right >= inner.right && outer.top <= inner.top &&
+               outer.bottom >= inner.bottom;
+    };
+    auto crossing = [&](Bounds a, Bounds b) {
+        return std::min(a.right, b.right) - std::max(a.left, b.left) > 1e-6 &&
+               std::min(a.bottom, b.bottom) - std::max(a.top, b.top) > 1e-6 && !inside(a, b) && !inside(b, a);
+    };
+    auto fitted = bounds;
+    for (int pass = 0; pass < 4; ++pass) {
+        bool changed = false;
+        for (const auto& room : document.regions) {
+            const auto q = room.bounds;
+            if (!room.envelope || room.purpose == "exterior" ||
+                !(room.layer.empty() || room.layer == "gameplay") || !crossing(fitted, q)) {
+                continue;
+            }
+            // Move one edge to the other room's: the cut that keeps the most of the room.
+            std::optional<Bounds> best;
+            for (auto cut : {Bounds{q.right, fitted.right, fitted.top, fitted.bottom},
+                             Bounds{fitted.left, q.left, fitted.top, fitted.bottom},
+                             Bounds{fitted.left, fitted.right, q.bottom, fitted.bottom},
+                             Bounds{fitted.left, fitted.right, fitted.top, q.top}}) {
+                if (cut.right - cut.left >= minimumM && cut.bottom - cut.top >= minimumM &&
+                    inside(fitted, cut) && (!best || area(cut) > area(*best))) {
+                    best = cut;
+                }
+            }
+            if (!best) {
+                return bounds;
+            }
+            fitted = *best;
+            changed = true;
+        }
+        if (!changed) {
+            return fitted;
+        }
+    }
+    return bounds;
 }
 } // namespace foundry

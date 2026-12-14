@@ -82,9 +82,14 @@ the whole list, which then replaces the parameters. Whatever the outline, `shape
 back out of the space.
 
 The surroundings limit a shape (`ShapeLimits`, `src/roomSupport.cpp`): a side or roof another room
-shares stays plain, a room keeps half the gap to a neighbour or a protected space, a walk along the
-roof keeps it flat and one over it keeps the roof under its tread, and a walk that ends at or runs
-through a wall above the floor keeps that wall upright so its deck still meets it. A room dug into
+shares stays plain where it is shared (beside a room whose roof stands well below this one's, the
+wall stands upright only up to the other's roof and eases into its shape above it), a room keeps
+half the gap to a neighbour or a protected space, a walk along the roof keeps it flat and one over
+it keeps the roof under its tread, and a walk that ends at or runs through a wall above the floor
+keeps that wall upright so its deck still meets it. A neighbour limits nothing else: a room keeps
+its roof beside a taller one. A room that is not built (unsupported or refused) limits nothing; the
+rooms near it are fitted again without it. A framed region on the gameplay plane takes a room's
+space only by enclosing all of it; one over part of a room is refused (`room-owns-space`). A room dug into
 rock takes only as much of its shape as the rock over it allows (`riot/level/excavation.hpp`); one
 whose shape would still reach into ground beside it falls back to less of it and says so
 (`room-shape-limited`).
@@ -134,6 +139,14 @@ to nothing where a face meets another piece, another room, rock, a doorway or pr
 much and where the crown stands vary from room to room. Nothing that bounds the walkable interior
 moves, a floor keeps its walking line, and a haunch, a foot or a swell gives way to anything it
 would run into.
+
+Touching organic rooms grow together where they leave a re-entrant corner (`joinRooms`,
+`src/roomJoints.cpp`): a lower roof, or a roof running on past the room that stands on it, meets the
+other room's wall in a concave round, a cove; a higher floor, or one overhanging the room under it,
+is carried into the other's wall by a bracket under it. Each is a `joint` piece of the room whose
+roof or floor it lies on, as deep as the shallower room, up to three quarters of a metre round and
+a little different at every corner. It fills against the faces as they were cast and keeps out of
+every space, doorway, opening, protected space, rock and walk; a roof a walk runs along gets none.
 
 ## Supports
 
