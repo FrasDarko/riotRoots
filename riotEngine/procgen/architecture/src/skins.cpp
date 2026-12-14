@@ -66,20 +66,27 @@ std::map<Id, Id> buildingOwners(const architecture::Plan& site,
         connect(space.owner, space.parent);
     }
     std::map<Id, Id> groups;
-    for (const auto& region : authored) {
-        if (!neighbors.contains(region.id) || groups.contains(region.id)) {
-            continue;
+    auto gather = [&](const Id& first) {
+        if (!neighbors.contains(first) || groups.contains(first)) {
+            return;
         }
-        std::vector<Id> pending{region.id};
+        std::vector<Id> pending{first};
         while (!pending.empty()) {
             auto owner = std::move(pending.back());
             pending.pop_back();
-            if (groups.emplace(owner, region.id).second) {
+            if (groups.emplace(owner, first).second) {
                 for (const auto& peer : neighbors.at(owner)) {
                     pending.push_back(peer);
                 }
             }
         }
+    };
+    for (const auto& region : authored) {
+        gather(region.id);
+    }
+    // Generated rooms (such as passages dug through rock) not joined to an authored room.
+    for (const auto& [owner, peers] : neighbors) {
+        gather(owner);
     }
     return groups;
 }

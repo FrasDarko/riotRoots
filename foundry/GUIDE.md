@@ -21,7 +21,9 @@ build/release/bin/foundry --open assets/levels/examples/rock-gallery.json
    and so on. **New seed** rolls a different rock for the same lines.
 5. Add structures with **Surface** (decks), **Mount** (bearings) and **Region** (rooms). Decks stand on
    the rock below them by themselves; a **Mount** is only needed where you want a column of your
-   own. A room drawn into the rock is dug into it and stands on the rock under its floor.
+   own. A room drawn into the rock is dug into it and stands on the rock under its floor. Every
+   room gets a way in: doors where ground meets its sides, and tunnels through the rock between
+   rooms in it and out to the air.
 6. Press **Ctrl+S** to save. On the first save Foundry asks for a path.
 
 ## The screen

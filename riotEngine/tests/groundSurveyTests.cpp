@@ -1,6 +1,7 @@
 /// @file
 /// @brief Solid ground as neutral generation input: a hand-built GroundSurvey carries, digs in and
 /// invalidates rooms and decks without any terrain generator.
+#include "riot/core/localSeed.hpp"
 #include "riot/level/constructionIslands.hpp"
 #include "riot/level/spatialSurvey.hpp"
 
@@ -40,6 +41,17 @@ bool built(const ConstructionIslands& islands) {
         return std::ranges::any_of(site.second.plan->buildings,
                                    [](const auto& building) { return building.owner == u"room"; });
     });
+}
+// The building generated for the authored room (tunnels dug for it are buildings too).
+const architecture::Building& roomBuilding(const ConstructionIslands& islands) {
+    for (const auto& [key, site] : islands.architectureSites()) {
+        for (const auto& building : site.plan->buildings) {
+            if (building.owner == u"room") {
+                return building;
+            }
+        }
+    }
+    throw std::runtime_error("The room was not built");
 }
 bool decided(const ConstructionIslands& islands, std::string_view reason) {
     return std::ranges::any_of(islands.architectureSites(), [&](const auto& site) {
@@ -84,7 +96,7 @@ void rooms() {
     require(islands.ground().solids.at(u"bank") == ground.solids.at(u"bank") &&
                 islands.ground().walks == ground.walks && !decided(islands, "room-excavation"),
             "A room standing on the ground was dug in");
-    require(std::ranges::any_of(islands.architectureSites().begin()->second.plan->buildings.front().shell,
+    require(std::ranges::any_of(roomBuilding(islands).shell,
                                 [](const auto& piece) {
                                     return piece.role == architecture::RoomRole::Back && !piece.holes.empty();
                                 }),
@@ -102,14 +114,13 @@ void rooms() {
     const auto& dug = islands.ground();
     const auto& bank = *dug.solids.at(u"bank");
     require(!bank.contains({0, 4}) && !bank.contains({0, 6.1}) && !bank.contains({-4.3, 5}) &&
-                bank.contains({0, 6.5}) && bank.contains({-5, 5}),
+                bank.contains({0, 6.5}) && bank.contains({-5, 7}) && bank.contains({5, 7}),
             "The cut does not match the room with its walls and floor slab");
     require(dug.solids.at(u"remote") == remote.solids.at(u"remote"), "Digging replaced an untouched solid");
     require(dug.walks.size() == 2 && dug.walks[0].points.back().x < -4.4 &&
                 dug.walks[1].points.front().x > 4.4,
             "The walk line was not cut at the sides of the room");
-    const auto& site = islands.architectureSites().begin()->second;
-    const auto& roots = site.plan->buildings.front().roots;
+    const auto& roots = roomBuilding(islands).roots;
     require(roots.size() >= 2 && std::ranges::all_of(roots,
                                                      [](const auto& root) {
                                                          return root.id == u"bank" &&
@@ -123,12 +134,13 @@ void rooms() {
     require(stats.changedSites.empty() && islands.ground().solids.at(u"bank") == cutBank,
             "Unchanged rooms dug the ground again");
 
-    // A room entirely inside the rock leaves a cavity and is still carried by its floor.
+    // A room entirely inside the rock leaves a cavity under a roof of rock and is still carried.
     islands.update(roomAt(4, 8), ground);
-    require(built(islands) && decided(islands, "room-excavation") &&
-                islands.ground().solids.at(u"bank")->holes.size() == 1,
+    const auto& cave = *islands.ground().solids.at(u"bank");
+    require(built(islands) && decided(islands, "room-excavation") && !cave.contains({0, 6}) &&
+                cave.contains({0, 3.5}),
             "A buried room did not leave a cavity in the rock");
-    const auto& shell = islands.architectureSites().begin()->second.plan->buildings.front().shell;
+    const auto& shell = roomBuilding(islands).shell;
     require(std::ranges::all_of(shell,
                                 [](const auto& piece) {
                                     return piece.role != architecture::RoomRole::Back || piece.holes.empty();
@@ -257,10 +269,66 @@ void entrances() {
     require(built(islands) && doors(islands).empty() && decided(islands, "room-no-entrance"),
             "A room closed on both sides did not explain its missing entrance");
 }
+LevelDocument roomsAt(std::initializer_list<std::pair<const char16_t*, Bounds>> rooms) {
+    LevelDocument document;
+    for (const auto& [id, bounds] : rooms) {
+        architecture::Region room{id, bounds, "room", "auto", {}, true, false, {}};
+        room.envelope.emplace();
+        document.regions.push_back(std::move(room));
+    }
+    return document;
+}
+bool decidedFor(const ConstructionIslands& islands, const Id& owner, std::string_view reason) {
+    return std::ranges::any_of(islands.architectureSites(), [&](const auto& site) {
+        return std::ranges::any_of(site.second.plan->decisions, [&](const auto& decision) {
+            return decision.owner == owner && decision.reason == reason;
+        });
+    });
+}
+bool builtFor(const ConstructionIslands& islands, const Id& owner) {
+    return std::ranges::any_of(islands.architectureSites(), [&](const auto& site) {
+        return std::ranges::any_of(site.second.plan->buildings,
+                                   [&](const auto& building) { return building.owner == owner; });
+    });
+}
+// Rooms deep in the rock are reached through tunnels: rooms facing each other are joined, and the
+// group gets one way out to the air.
+void tunnels() {
+    ConstructionIslands islands;
+    // Closed in on every side: an end of the bank, six metres away, is the nearest air.
+    islands.update(roomAt(4, 8), bank());
+    const Id west = compositeId({u"tunnel", u"room", u"left"}),
+             east = compositeId({u"tunnel", u"room", u"right"});
+    require(builtFor(islands, u"room") && builtFor(islands, west) != builtFor(islands, east) &&
+                !decided(islands, "room-no-entrance"),
+            "A room closed in by rock was not given one tunnel out");
+    require(!islands.ground().solids.at(u"bank")->contains({builtFor(islands, west) ? -8. : 8., 7}),
+            "The tunnel out was not dug through the rock");
+
+    // Two rooms in the same rock are joined, and the pair gets one way out.
+    auto pair = roomsAt({{u"east", {2, 7, 4, 8}}, {u"west", {-8, -3, 4, 8}}});
+    islands.update(pair, bank());
+    const Id joint = compositeId({u"tunnel", u"east", u"west"});
+    require(builtFor(islands, joint) && builtFor(islands, u"east") && builtFor(islands, u"west"),
+            "Two rooms in the same rock were not joined");
+    require(!decidedFor(islands, u"east", "room-no-entrance") &&
+                !decidedFor(islands, u"west", "room-no-entrance"),
+            "Two joined rooms in the rock have no way out");
+    require(pair.regions.size() == 2, "Tunnels leaked into the authored document");
+
+    // A closed side is never tunnelled through.
+    auto sealed = roomAt(4, 8);
+    sealed.regions.front().envelope->boundaries["left"].opening = "closed";
+    sealed.regions.front().envelope->boundaries["right"].opening = "closed";
+    islands.update(sealed, bank());
+    require(!builtFor(islands, west) && !builtFor(islands, east) && decided(islands, "room-no-entrance"),
+            "A tunnel was dug through a side the designer closed");
+}
 int main() {
     try {
         rooms();
         entrances();
+        tunnels();
         decks();
         unevenGround();
         return 0;

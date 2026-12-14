@@ -751,11 +751,14 @@ UpdateStats ConstructionIslands::update(const LevelDocument& authored, const Gro
     const GroundSurvey& ground = dug.ground;
     // Seats on solid ground act as confirmed mounts for this update only. They never enter the
     // authored document.
+    // The passages dug for rooms in rock are generated with the authored rooms, also for this
+    // update only.
     std::optional<LevelDocument> seated;
     if (!ground.solids.empty()) {
         seated = authored;
         const auto seats = groundSeats(authored, ground);
         seated->authored.anchors.insert(seated->authored.anchors.end(), seats.begin(), seats.end());
+        seated->regions.insert(seated->regions.end(), dug.passages.begin(), dug.passages.end());
     }
     const LevelDocument& document = seated ? *seated : authored;
     auto start = Clock::now();

@@ -7,6 +7,11 @@
 /// in the cut, and the rock left under the slab carries it (architecture: "room-excavation").
 /// A room that only stands on the ground or touches it with a wall is not dug in.
 ///
+/// Rooms in the rock are also given ways in. Two rooms facing each other through rock are joined
+/// by a tunnel (a ramp if their floors differ), and a group of rooms closed in by rock gets one tunnel
+/// out, level or climbing to the surface. Tunnels are generated rooms of purpose "passage": they
+/// are dug like rooms and built like rooms, with an open end.
+///
 /// ConstructionIslands digs before it generates anything, so rooms, decks and columns all see the dug
 /// ground, and islands.ground() publishes it (use it for collision). The terrain itself, and its
 /// painting, are not changed: the room is drawn over the cut.
@@ -15,6 +20,7 @@
 ///   riot::Excavator excavator;
 ///   const riot::Excavation& dug = excavator.dig(document, terrain->ground);
 ///   for (const auto& [room, cavity] : dug.cuts) { /* cavity.box was removed for this room */ }
+///   for (const auto& tunnel : dug.passages) { /* add to the regions that are generated */ }
 ///   islands.update(document, terrain->ground);   // does the same internally
 /// @endcode
 #pragma once
@@ -31,7 +37,9 @@ std::optional<Bounds> installationBox(const architecture::Region& region);
 /// @brief The ground after digging in the rooms of one document.
 struct Excavation {
     GroundSurvey ground;                     ///< Solids without the rooms' boxes, walk lines outside them.
-    std::map<Id, architecture::Cavity> cuts; ///< Every room that was dug in, with what it removed.
+    std::map<Id, architecture::Cavity> cuts; ///< Every room and passage dug in, with what it removed.
+    /// Passages dug through the rock (purpose "passage"): generate them with the authored rooms.
+    std::vector<architecture::Region> passages;
     bool operator==(const Excavation&) const = default;
 };
 

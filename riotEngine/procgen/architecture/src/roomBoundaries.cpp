@@ -154,9 +154,10 @@ Approach approach(const Room& r, const std::string& side, const std::vector<Room
     const double x = approachX(r, side), face = side == "left" ? r.mark->bounds.left : r.mark->bounds.right;
     const double head = std::max(lo + .20, hi - doorM);
     Approach result;
+    // Ground up to a step (.35 m) above the threshold leaves the doorway usable.
     for (const double probe : {x, (x + face) * .5}) {
         result.sealed |= std::ranges::any_of(site.ground, [&](const auto& entry) {
-            return entry.second->contains({probe, head + .05}) || entry.second->contains({probe, hi - .05});
+            return entry.second->contains({probe, head + .05}) || entry.second->contains({probe, hi - .40});
         });
     }
     auto level = [&](std::optional<double> y) {
@@ -538,7 +539,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 const bool sealedByGround =
                     (passage && outside.sealed) || std::ranges::any_of(site.ground, [&](const auto& entry) {
                         return entry.second->contains({ahead, head + .05}) ||
-                               entry.second->contains({ahead, sill - .05});
+                               entry.second->contains({ahead, sill - (passage ? .40 : .05)});
                     });
                 if (!sealedByGround && sill - head >= (passage ? personM : .35)) {
                     const bool glazed = edit.opening == "glazed" || (daylight && r.mark->purpose != "wing");

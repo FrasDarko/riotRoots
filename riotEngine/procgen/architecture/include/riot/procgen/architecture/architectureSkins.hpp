@@ -22,6 +22,7 @@ struct ArchitectureSkins {
 };
 /// @brief Group rooms with recorded shared pieces, passages, shafts or containment using stable IDs.
 /// @details The earliest authored member represents each connected building, regardless of solver order.
+/// A generated room joined to no authored one (a passage dug through rock) represents itself.
 std::map<organic::Id, organic::Id> buildingOwners(const architecture::Plan& site,
                                                   std::span<const architecture::Region> authored);
 } // namespace riot

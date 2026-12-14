@@ -2,6 +2,7 @@
 #include "riot/core/localSeed.hpp"
 #include "riot/geometry/solidCuts.hpp"
 #include "riot/procgen/architecture/roomBoundary.hpp"
+#include "tunnels.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -86,12 +87,15 @@ std::optional<Bounds> installationBox(const architecture::Region& region) {
 const Excavation& Excavator::dig(const LevelDocument& document, const GroundSurvey& ground) {
     // A room is dug in when its interior reaches into a solid. A room standing on the ground, or
     // touching it with a wall, is left alone: it keeps the walk line under it as its floor.
-    std::vector<std::pair<Id, architecture::Cavity>> rooms;
+    std::vector<tunnels::Installed> installed;
+    std::map<Id, architecture::Cavity> cavities;
+    std::vector<std::pair<Id, Bounds>> digs; // in a stable order, so cuts always apply alike
     for (const auto& region : document.regions) {
         const auto box = installationBox(region);
         if (!box) {
             continue;
         }
+        installed.push_back({&region, *box});
         const auto b = region.bounds;
         const Bounds interior{b.left + .04, b.right - .04, b.top + .04, b.bottom - .04};
         if (interior.right > interior.left && interior.bottom > interior.top &&
@@ -103,20 +107,33 @@ const Excavation& Excavator::dig(const LevelDocument& document, const GroundSurv
             const Bounds middle{interior.left, interior.right, b.top + quarter, b.bottom - quarter};
             const bool buried = std::ranges::any_of(
                 ground.solids, [&](const auto& entry) { return geometry::overlaps(*entry.second, middle); });
-            rooms.emplace_back(region.id, architecture::Cavity{*box, buried});
+            cavities[region.id] = {*box, buried};
         }
     }
-    // A stable order, so that overlapping cuts always apply in the same sequence.
-    std::ranges::sort(rooms, {}, &std::pair<Id, architecture::Cavity>::first);
-
+    std::ranges::sort(installed, {}, [](const auto& room) { return room.region->id; });
+    for (const auto& [room, cavity] : cavities) {
+        digs.emplace_back(room, cavity.box);
+    }
     Excavation result;
+    // Passages through the rock, so that every room can be reached (tunnels.hpp).
+    for (auto& tunnel : tunnels::plan(installed, ground)) {
+        Bounds extent = tunnel.boxes.front();
+        for (const auto box : tunnel.boxes) {
+            digs.emplace_back(tunnel.region.id, box);
+            extent = {std::min(extent.left, box.left), std::max(extent.right, box.right),
+                      std::min(extent.top, box.top), std::max(extent.bottom, box.bottom)};
+        }
+        cavities[tunnel.region.id] = {extent, true};
+        result.passages.push_back(std::move(tunnel.region));
+    }
+
     std::map<Id, Cut> next;
     for (const auto& [id, solid] : ground.solids) {
         std::vector<Bounds> boxes;
-        for (const auto& [room, cavity] : rooms) {
-            if (geometry::overlaps(*solid, cavity.box)) {
-                boxes.push_back(cavity.box);
-                result.cuts[room] = cavity;
+        for (const auto& [owner, box] : digs) {
+            if (geometry::overlaps(*solid, box)) {
+                boxes.push_back(box);
+                result.cuts[owner] = cavities.at(owner);
             }
         }
         if (boxes.empty()) {
@@ -158,8 +175,7 @@ const Excavation& Excavator::dig(const LevelDocument& document, const GroundSurv
     // Walk lines end at the sides of a cut. The room's own floor slab is the floor inside it.
     for (const auto& walk : ground.walks) {
         std::vector<Ring> parts{walk.points};
-        for (const auto& [room, cavity] : result.cuts) {
-            const auto box = cavity.box;
+        for (const auto& [owner, box] : digs) {
             std::vector<Ring> remaining;
             for (const auto& part : parts) {
                 auto pieces = outside(part, {box.left, box.right, box.top, box.bottom + floorReachM});

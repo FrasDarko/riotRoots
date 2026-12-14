@@ -16,8 +16,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - Foundry's camera works like the prototype's (wheel zoom around the pointer, drag empty space to
   pan, F to fit) and a minimap in the canvas corner shows the whole level.
 - Structures meet the rock without help: deck columns find the first rock below them, and a room
-  drawn into the rock is dug into it (`riot/level/excavation.hpp`). The terrain is painted as
-  generated; the room is drawn over the cut.
+  drawn into the rock is dug into it (`riot/level/excavation.hpp`). Every room gets a way in:
+  doors where ground meets its sides, and tunnels between rooms in the rock and out to the air.
+  The terrain is painted as generated; rooms and tunnels are drawn over the cut.
 - An interface test (`foundry.editor.terrain-tool`, label `gui`) drives the real editor window with
   synthetic input.
 
