@@ -68,7 +68,7 @@ room; only where that room is too short for a ramp of 45 degrees does the step s
 
 A room is cast organically unless its design turns `organicContours` off (`roomEnvelope.hpp`):
 each load-bearing wall springs into its roof in a haunch, flares at its foot where it stands on the
-ground, and rounds its free eave; slabs round their free ends. Nothing that bounds the walkable
+ground, rounds its free eave and the edges of its windows; slabs round their free ends. Nothing that bounds the walkable
 interior moves, and a haunch or a foot gives way to anything it would run into.
 
 ## Supports

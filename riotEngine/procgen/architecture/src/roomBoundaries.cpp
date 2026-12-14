@@ -878,6 +878,23 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                          outline.end());
             outline = std::move(inner);
         }
+        if (vertical && !partition && organic) {
+            // An organic wall rounds the edges of its windows. The outline runs down the inner face
+            // and back up the outer one.
+            auto window = [&](double y, bool head) {
+                return std::ranges::any_of(b.openings, [&](const auto& opening) {
+                    return opening.boundary == side && opening.window &&
+                           std::abs((head ? opening.a.y : opening.b.y) - y) < 1e-6;
+                });
+            };
+            const double edge = std::min(.1, .3 * thickness);
+            if (window(end, true)) {
+                outline = roundCorners(outline, {section.size() - 1, section.size()}, edge);
+            }
+            if (window(start, false)) {
+                outline = roundCorners(outline, {0, outline.size() - 1}, edge);
+            }
+        }
         addPiece(r, side,
                  vertical ? (partition ? RoomRole::Partition : RoomRole::Bearing)
                           : (floor ? RoomRole::Floor : RoomRole::Roof),
