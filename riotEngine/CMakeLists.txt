@@ -37,6 +37,7 @@ add_subdirectory(geometry)
 add_subdirectory(procgen/structure)
 add_subdirectory(procgen/legacyTerrain)
 add_subdirectory(procgen/terrain)
+add_subdirectory(procgen/terrainPaint)
 add_subdirectory(procgen/architecture)
 add_subdirectory(level)
 add_subdirectory(render)
@@ -46,7 +47,8 @@ add_subdirectory(platform)
 # One name for games that want the whole engine.
 add_library(riot_engine INTERFACE)
 target_link_libraries(riot_engine INTERFACE
-    riot::core riot::geometry riot::structure riot::legacyTerrain riot::architecture
+    riot::core riot::geometry riot::structure riot::legacyTerrain riot::terrain riot::terrainPaint
+    riot::architecture
     riot::level riot::render riot::runtime riot::platform)
 add_library(riot::engine ALIAS riot_engine)
 

@@ -50,7 +50,7 @@ if(NOT TARGET riot::terrainPaint)
 endif()
 set(terrain_material "${assets}/materials/terrain/gen")
 # Material colour rule and baked textures against values recorded from the reference; painted tiles.
-set(terrain_test_extra_libs riot::terrainPaint)
+set(terrain_test_extra_libs riot::terrainPaint Threads::Threads)
 terrain_test(terrain_paint_tests paintTests.cpp engine.terrain.paint
     "${terrain_fixtures}" "${terrain_material}")
 # By hand: paint a terrain description to a PNG.  terrain_paint_probe --help

@@ -1,0 +1,149 @@
+# terrainPaint — the terrain painter
+
+Turns a terrain **scene** (`riot::terrain::scene::Scene`, module `procgen/terrain`) and a **material**
+(a `material.jsonc` pack from `assets/materials/terrain/`) into pictures, on the CPU: RGBA8 tiles with
+straight alpha, transparent where there is no rock. The engine never paints terrain per frame; tiles are
+painted on worker threads once per edit or level load and then drawn as textured quads.
+
+Namespace `riot::terrain::paint`. No SDL, no window, no global state. It is the C++ counterpart of three
+files of the terrainGen prototype:
+
+| Prototype | Here | Relation |
+| --- | --- | --- |
+| `src/material.js` | `material.hpp`, `src/material.cpp` | exact port, bit for bit |
+| `src/materialbake.js` | `material.hpp`, `src/materialBake.cpp` | exact port, bit for bit |
+| `src/render/gbuffer.js` | `painter.hpp`, `src/painter*.cpp`, `src/raster.hpp` | same steps, own rasteriser |
+
+## Usage
+
+```cpp
+using namespace riot::terrain;
+
+const Description terrain = fromJson(text);
+const scene::Scene sceneData = scene::build(terrain);
+
+const paint::Descriptor descriptor = paint::parseDescriptor(materialJsonc);    // throws MaterialError
+const paint::Texture detail = paint::bakeDetail(), facets = paint::bakeFacets(); // or the pack's images
+const paint::Material material = paint::compile(descriptor, &detail, &facets);
+
+const paint::PreparedScene prepared = paint::prepare(sceneData, &material);    // once per terrain
+
+// on any worker thread: one context per thread, reused for every tile
+paint::PaintContext context;
+paint::Image tile;
+paint::paintTile(prepared, {.worldX = 512, .worldY = 0, .worldWidth = 512, .worldHeight = 512,
+                            .pixelsPerUnit = 1}, context, tile);
+```
+
+- `prepare` does everything that depends on the scene and the material only (faces, visible wall quads with
+  their normals and depth gradients, edges for the relief, colours). The result is immutable and shared;
+  the material is referenced, not copied, and must outlive it.
+- `paintTile` does everything that depends on the view. It is re-entrant: any number of threads may paint
+  tiles of one `PreparedScene` at once. All scratch memory lives in the `PaintContext`.
+- A picture does not depend on how the world is cut into tiles (see below), and painting is deterministic.
+- `Mode::Material` paints with the material, `Mode::Clay` the bare shading, `Mode::Parts` the kinds of
+  the parts in fixed colours (debugging).
+
+## The material
+
+`parseDescriptor` reads `material.jsonc` (comments and trailing commas allowed), fills in the defaults and
+names the member in every error. `compile` builds the ramp lookup table, the mip chains and the automatic
+colours (`stoneOf`, `harmonize`). `facetNormal` and `colour` are the rule per pixel; what the prototype
+keeps in the mutable material between the two calls lives in a `MaterialState` per thread. `bakeDetail` and
+`bakeFacets` produce the procedural textures.
+
+All of it matches the prototype bit for bit: `tools/terrain-reference/paintReference.js` records values from
+the JavaScript code into `tests/fixtures/terrain/paint-reference.json`, and `terrain_paint_tests` compares
+the baked textures, the compiled tables and 161 920 colours exactly. Regenerate the fixture from the
+repository root with
+
+```sh
+tools/terrain-reference/jsrun.sh tools/terrain-reference/paintReference.js \
+    > riotEngine/tests/fixtures/terrain/paint-reference.json
+```
+
+Not ported: `toJSONC` and the comment table of `material.js` (writing a material pack is an editor task).
+
+## The steps of a tile
+
+The steps and their constants are those of `gbuffer.js` (terrainGen `ARCHITECTURE.md`, section 6):
+
+1. **G-buffer** at full resolution: per pixel the face that owns it and its depth; for walls the normal.
+   Prisms are drawn far to near: back face, floors of the holes, visible walls, front face.
+2. **Relief**: the distance of every front-face pixel to the edges of its own face, which rounds the edges.
+3. **Volume** of the rounded masses (blurred mask, three scales), **shingles** (cells along the ribs) and
+   **hole depth** (funnels, the light and the haze inside the holes) as low-resolution fields.
+4. **Low-resolution depth**, with a 200 unit margin on the side of the light.
+5. **Shadows**: one ray per texel towards the light through a min-depth pyramid (blocks of 16 and 4),
+   softened 3 x 3.
+6. **Ambient occlusion**: depth against its box mean, radius 9 and radius 32.
+7. **Shading** per pixel: toon steps, sky ambient and rim, bounce from below, light inside holes, contact
+   lines, the tone of the plate; then the colour rule of the material (with drips below top edges).
+
+## Deliberate deviations from `gbuffer.js`
+
+The prototype draws with Canvas2D and works around its blending. This module has its own scanline
+rasteriser, so those workarounds are replaced. Each is marked where it happens in the code.
+
+- **No blending in the G-buffer.** A pixel belongs to the one face that covers its centre and has that
+  face's exact depth and normal (the prototype encodes them in 8-bit colours and repairs blended edge
+  pixels). Shared edges are evaluated the same way from both sides, so walls are not grown by a fraction
+  of a pixel to hide seams.
+- **Separate coverage.** The alpha is the coverage of the union of all faces, sampled 8 x 4 times per
+  pixel. A covered pixel whose centre lies outside every face takes the face of a direct neighbour. The
+  colour of an edge pixel is the full colour of its face: nothing of a background bleeds in. Along almost
+  horizontal edges the alpha has 4 levels only.
+- **Analytic edge distance.** Relief and hole funnels use the exact distance to the outline (a band per
+  edge, a sector at every reflex corner) instead of strokes of decreasing width. The slope of the relief is
+  the difference of its profile over one world unit, taken no closer than 1.25 units to the edge: that is
+  what the prototype's pixel differences give at 0.906 pixels per unit, the scale its look was tuned at,
+  and here it holds at every scale.
+- **Fields on world lattices.** The low-resolution targets lie on lattices fixed in the world and have the
+  margin their filters need; the small margin of the depth target is 34 units instead of 12, the radius of
+  the large occlusion. In the prototype the filters are cut off at the border of the target, differently
+  for every view; here a tile equals the same area of a larger picture.
+- **Pixel coordinates are snapped** to 2^-20 pixels, so that an edge running exactly through a sample falls
+  on the same side in every tile.
+- **Masks of the volume and of the holes are not anti-aliased** (they are blurred right afterwards).
+- **Shingles** keep the constants of a cell in a small grid per tile instead of hashing them per pixel; the
+  values are the same.
+- **Haze inside holes** lowers the alpha (straight alpha) unless the request names a colour to fade to.
+
+Tile independence, as tested: at scales that are a power of two a picture painted as tiles must be
+identical, byte for byte, to the picture painted in one piece. At other scales the sample positions of two
+tiles differ in the last bit, so the test allows 0.05 % of the pixels to differ by up to 3 of 255; the
+tilings it paints (scales 0.906 and 3.3) come out identical too.
+
+## Performance
+
+`reference_s37` (1800 x 600 units, 84 prisms), one thread, RelWithDebInfo, measured with
+`terrain_paint_probe --repeat 9` on the development machine while other builds were running:
+
+| Tile | Time | Per megapixel | raster | relief | fields | shadow | AO | shade |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 512 x 512 px at 1 px per unit | 49 ms | 188 ms | 4.9 | 0.7 | 8.0 | 13.1 | 1.2 | 21.2 |
+| 512 x 512 px at 2 px per unit | 56 ms | 212 ms | 4.9 | 0.5 | 4.2 | 22.3 | 1.4 | 22.1 |
+
+`prepare` takes about 2 ms. Painting scales with the number of threads: 16 threads painting the same tile
+at once need about 10 ms per tile (8 cores with two threads each). `terrain_paint_tests` prints these numbers on every run.
+
+The time goes into the colour rule of the material (about 60 % of the shading; it is an exact port and has
+not been restructured for speed) and into the shadow rays. Zoomed out, the cost per pixel rises: the fields
+keep their resolution in world units and the margins stay 200 units wide.
+
+## Files
+
+| File | Content |
+| --- | --- |
+| `include/.../material.hpp` | descriptor, compiled material, colour rule, baked textures |
+| `include/.../painter.hpp` | `prepare`, `PaintContext`, `paintTile` |
+| `src/material.cpp`, `src/materialBake.cpp` | the ports of `material.js` and `materialbake.js` |
+| `src/raster.hpp` | polygon and convex scanners, the coverage plane |
+| `src/painterScene.hpp`, `src/painterPrepare.cpp` | the prepared scene |
+| `src/painterBuffers.hpp`, `src/painterInternal.hpp` | scratch buffers, lattices, the edge distance |
+| `src/painterFields.cpp` | rasterising the G-buffer, the volume and hole fields |
+| `src/painter.cpp` | `paintTile`: relief, shingles, shadows, occlusion, shading |
+
+Tests and tools (in `riotEngine/tests/terrain`): `terrain_paint_tests` (test `engine.terrain.paint`) checks
+the material against the prototype and the painter for determinism, thread safety, tile independence and
+alpha; `terrain_paint_probe` paints a description or a golden case to a PNG (`--help` lists the options).

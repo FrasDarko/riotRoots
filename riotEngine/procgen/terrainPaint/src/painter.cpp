@@ -1,0 +1,822 @@
+// paintTile(): one tile of the 2.5D scene, deferred "clay" shading and the material. Follows `render()` of
+// src/render/gbuffer.js step by step (see ARCHITECTURE.md of terrainGen, section 6); the Canvas2D parts
+// are replaced by the scanners of raster.hpp. Deliberate deviations are marked "DEVIATION" where they
+// happen and listed in README.md.
+#include "painterInternal.hpp"
+
+#include "riot/procgen/terrain/core.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+
+namespace riot::terrain::paint {
+namespace {
+using Data = PreparedScene::Data;
+using Buffers = PaintContext::Buffers;
+
+constexpr double ZFAR = 160;
+constexpr double BIAS = 1.6;         // shadow bias (world units)
+constexpr double RELIEF_HEIGHT = 12; // largest bulge of a relief (world units)
+constexpr float NO_DISTANCE = 1e30f;
+
+double milliseconds(std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {
+    return std::chrono::duration<double, std::milli>(b - a).count();
+}
+std::uint8_t toByte(double v) {
+    return static_cast<std::uint8_t>(v <= 0 ? 0 : v >= 255 ? 255 : v + 0.5);
+}
+
+// Relief (step 2): slope dh/dd of the rounded edge at distance d from the edge; height h(d) = H *
+// sqrt(1 - (1 - d / R)^2) for d < R, H beyond.
+// DEVIATION: the reference takes pixel differences of h inside the face (the anti-aliased outermost row left
+// out, a forward difference next to it, central ones further in, then a 3 x 3 mean), so its slope depends
+// on the zoom: at its calibration scale (0.906 px per world unit) the steep first unit of the profile never
+// shows, zoomed in the edges get steeper. Here the slope is the difference quotient of h over one world unit
+// taken at max(d, 1.25) (forward at the edge, central from 2.25 on): what the reference computes at its
+// calibration scale, at every scale. The direction is exact (away from the nearest edge point).
+double reliefSlope(double dist, double R, double H) {
+    const double e = 1.25, w = 1;
+    const auto height = [R, H](double x) {
+        if (x >= R) {
+            return H;
+        }
+        const double u = 1 - x / R;
+        return H * std::sqrt(std::max(0.0, 1 - u * u));
+    };
+    const double dd = std::max(dist, e), lower = dd - std::min(w, dd - e);
+    return (height(dd + w) - height(lower)) / (dd + w - lower);
+}
+
+// SHINGLES (step 2c): the plates of a kind over the part of the rib frame a tile covers. The reference hashes
+// 33 grid cells per pixel; the seeds and the bisectors of a cell are the same for every pixel, so they are
+// computed once per tile and cell (the bisectors when a cell is first the nearest).
+void shingleGrid(ShingleGrid& g, const scene::Shingles& C, int salt, double uMin, double uMax, double vMin,
+                 double vMax) {
+    const double L = C.size[0], W = C.size[1], J = C.jitter;
+    g.i0 = static_cast<int>(std::floor(uMin / L)) - 3;
+    g.j0 = static_cast<int>(std::floor(vMin / W)) - 3;
+    g.w = static_cast<int>(std::floor(uMax / L)) + 4 - g.i0;
+    g.h = static_cast<int>(std::floor(vMax / W)) + 4 - g.j0;
+    g.cells.resize(static_cast<size_t>(g.w) * static_cast<size_t>(g.h));
+    for (int j = 0; j < g.h; j++) {
+        for (int i = 0; i < g.w; i++) {
+            // (cells: per seed hash h bits 0-9 / 10-19 = jitter u / v, 20-25 = tilt, 26-31 = offset; a second
+            // hash: value, twist)
+            const int ci = g.i0 + i, cj = g.j0 + j;
+            const std::uint32_t h = core::ihash(ci, cj, salt), h2 = core::ihash(ci, cj, salt + 1);
+            ShingleCell& c =
+                g.cells[static_cast<size_t>(j) * static_cast<size_t>(g.w) + static_cast<size_t>(i)];
+            c.sU = ci + 0.5 + J * ((h & 1023u) / 1023.0 - 0.5);
+            c.sV = cj + 0.5 + J * (((h >> 10) & 1023u) / 1023.0 - 0.5);
+            c.tilt = C.tilt + C.tiltJitter * (((h >> 20) & 63u) / 31.5 - 1);
+            c.off = C.offset * (((h >> 26) & 63u) / 31.5 - 1);
+            c.twist = C.twist * (((h2 >> 10) & 1023u) / 511.5 - 1);
+            c.value = 1 + C.value * ((h2 & 1023u) / 511.5 - 1);
+            c.lines = false;
+        }
+    }
+}
+// The plate at the rib frame point (u, v); lu, lv, lz = light direction in the frame.
+// Writes out = [dh/du, dh/dv, value factor, shadow].
+void shingleAt(ShingleGrid& g, const scene::Shingles& C, double u, double v, double lu, double lv, double lz,
+               double out[4]) {
+    const double L = C.size[0], W = C.size[1], U = u / L, V = v / W;
+    const int iu = static_cast<int>(std::floor(U)) - g.i0, iv = static_cast<int>(std::floor(V)) - g.j0;
+    out[0] = out[1] = out[3] = 0;
+    out[2] = 1;
+    if (iu < 3 || iv < 3 || iu >= g.w - 3 || iv >= g.h - 3) {
+        return; // outside the prepared part of the frame (cannot happen for a pixel of the tile)
+    }
+    const size_t gw = static_cast<size_t>(g.w);
+    // pass 1: the nearest seed (in the scaled frame; seeds stay inside their cells)
+    double bd = 1e9;
+    int mi = 0, mj = 0;
+    for (int dj = -1; dj <= 1; dj++) {
+        for (int di = -1; di <= 1; di++) {
+            const ShingleCell& c = g.cells[static_cast<size_t>(iv + dj) * gw + static_cast<size_t>(iu + di)];
+            const double dd = (c.sU - U) * (c.sU - U) + (c.sV - V) * (c.sV - V);
+            if (dd < bd) {
+                bd = dd;
+                mi = iu + di;
+                mj = iv + dj;
+            }
+        }
+    }
+    ShingleCell& m = g.cells[static_cast<size_t>(mj) * gw + static_cast<size_t>(mi)];
+    if (!m.lines) {
+        int k = 0;
+        for (int dj = -2; dj <= 2; dj++) {
+            for (int di = -2; di <= 2; di++) {
+                if (!di && !dj) {
+                    continue;
+                }
+                const ShingleCell& c =
+                    g.cells[static_cast<size_t>(mj + dj) * gw + static_cast<size_t>(mi + di)];
+                const double dU = c.sU - m.sU, dV = c.sV - m.sV, dl = std::sqrt(dU * dU + dV * dV);
+                if (dl < 1e-6) {
+                    m.e0[k] = 1e18;
+                    m.eU[k] = m.eV[k] = 0;
+                } else {
+                    m.eU[k] = dU / dl;
+                    m.eV[k] = dV / dl;
+                    m.e0[k] = ((m.sU + c.sU) / 2 * dU + (m.sV + c.sV) / 2 * dV) / dl;
+                }
+                k++;
+            }
+        }
+        m.lines = true;
+    }
+    // pass 2: the nearest cell edge (distance to the bisector) and the neighbour behind it
+    double eb = 1e9;
+    int best = 0;
+    for (int k = 0; k < 24; k++) {
+        const double bk = m.e0[k] - m.eU[k] * U - m.eV[k] * V;
+        if (bk < eb) {
+            eb = bk;
+            best = k;
+        }
+    }
+    const int slot = best < 12 ? best : best + 1; // (the 5 x 5 block without its centre)
+    const ShingleCell& nb =
+        g.cells[static_cast<size_t>(mj + slot / 5 - 2) * gw + static_cast<size_t>(mi + slot % 5 - 2)];
+    // the edge in the world frame: normal (towards the neighbour) and distance
+    double gu = m.eU[best] / L, gv = m.eV[best] / W;
+    const double gl0 = std::sqrt(gu * gu + gv * gv), gl = gl0 != 0 ? gl0 : 1;
+    gu /= gl;
+    gv /= gl;
+    const double bw = eb / gl;
+    const double dh = (m.tilt * (v - m.sV * W) + m.twist * (u - m.sU * L) + m.off) -
+                      (nb.tilt * (v - nb.sV * W) + nb.twist * (u - nb.sU * L) + nb.off);
+    double du = m.twist, dv = m.tilt, val = m.value, shd = 0;
+    if (dh > 0) {
+        if (bw < C.bevel) {
+            const double sl = 2 * std::min(dh, C.step) * (1 - bw / C.bevel) / C.bevel;
+            du -= sl * gu;
+            dv -= sl * gv;
+        }
+    } else {
+        const double st = std::min(-dh, C.step);
+        if (bw < C.seam) {
+            val *= 1 - C.seamDark * (1 - bw / C.seam) * st / C.step;
+        }
+        const double t = lu * gu + lv * gv;
+        if (t > 0 && C.shade != 0) {
+            const double ws = st * t / std::max(0.1, lz);
+            shd = C.shade * std::max(0.0, std::min(1.0, ws - bw));
+        }
+    }
+    out[0] = du;
+    out[1] = dv;
+    out[2] = val;
+    out[3] = shd;
+}
+
+// bilinear sample of a field of a lattice at the world point (wx, wy)
+struct Tap {
+    size_t i;
+    float w00, w10, w01, w11;
+};
+inline Tap tapOf(const Lattice& L, double wx, double wy) {
+    const double vx = std::max(0.0, std::min(L.w - 1.001, (wx - L.x0) * L.scale - 0.5));
+    const double vy = std::max(0.0, std::min(L.h - 1.001, (wy - L.y0) * L.scale - 0.5));
+    const int ix = static_cast<int>(vx), iy = static_cast<int>(vy);
+    const double tx = vx - ix, ty = vy - iy;
+    return {static_cast<size_t>(iy) * static_cast<size_t>(L.w) + static_cast<size_t>(ix),
+            static_cast<float>((1 - tx) * (1 - ty)), static_cast<float>(tx * (1 - ty)),
+            static_cast<float>((1 - tx) * ty), static_cast<float>(tx * ty)};
+}
+template <class T> inline double tapValue(const std::vector<T>& a, const Tap& t, size_t stride) {
+    return a[t.i] * t.w00 + a[t.i + 1] * t.w10 + a[t.i + stride] * t.w01 + a[t.i + stride + 1] * t.w11;
+}
+} // namespace
+
+PaintContext::PaintContext() : owned(std::make_unique<Buffers>()) {}
+PaintContext::~PaintContext() = default;
+
+void paintTile(const PreparedScene& prepared, const TileRequest& view, PaintContext& context, Image& out) {
+    const Data* data = prepared.data();
+    if (!data) {
+        throw std::invalid_argument("paintTile: the scene is not prepared");
+    }
+    const Data& d = *data;
+    const double S = view.pixelsPerUnit, ox = view.worldX, oy = view.worldY;
+    if (!(S > 0) || !std::isfinite(S) || !(view.worldWidth > 0) || !(view.worldHeight > 0) ||
+        !std::isfinite(ox) || !std::isfinite(oy) || !(view.worldWidth * S < 32768) ||
+        !(view.worldHeight * S < 32768)) {
+        throw std::invalid_argument(
+            "paintTile: the scale and the size of a tile must be positive and finite");
+    }
+    Buffers& b = context.buffers();
+    const Material* MAT = view.mode == Mode::Material ? d.material : nullptr;
+    const int cw = std::max(1, static_cast<int>(jsm::round(view.worldWidth * S)));
+    const int ch = std::max(1, static_cast<int>(jsm::round(view.worldHeight * S)));
+    out.width = cw;
+    out.height = ch;
+    out.rgba.assign(static_cast<size_t>(cw) * static_cast<size_t>(ch) * 4, 0);
+    auto clock = std::chrono::steady_clock::now();
+    const auto start = clock;
+    const auto lap = [&clock](double& slot) {
+        const auto now = std::chrono::steady_clock::now();
+        slot = milliseconds(clock, now);
+        clock = now;
+    };
+
+    // ---- step 1: full resolution G-buffer with a margin (neighbours for the contact lines)
+    const double Rmax = d.reliefMax;
+    // (the margin: the reach of the contact line, plus the one pixel an edge pixel may borrow its face from)
+    const int inkR = static_cast<int>(std::max(1.0, std::min(4.0, jsm::round(0.9 * S)))); // ~0.9 world units
+    const int mr = inkR + 1;
+    const int fw = cw + 2 * mr, fh = ch + 2 * mr;
+    const double fox = ox - mr / S, foy = oy - mr / S;
+    const size_t NF = static_cast<size_t>(fw) * static_cast<size_t>(fh), sfw = static_cast<size_t>(fw);
+    b.gb.assign(NF, Pixel{0, 0});
+    b.ax.resize(NF);
+    b.ay.resize(NF);
+    b.cover.reset(cw, ch);
+    rasterise(d, b, Target{b.gb.data(), fw, fh, b.ax.data(), b.ay.data()}, S, fox, foy, &b.cover, mr, mr);
+
+    // shadow rays: screen motion per unit along the light; the ray depth decreases by lz per unit
+    const double lx = d.light[0], ly = d.light[1], lz = d.light[2], ppx = d.proj.px, ppy = d.proj.py;
+    double sdx = lx - ppx * lz, sdy = ly + ppy * lz;
+    const double sl0 = std::sqrt(sdx * sdx + sdy * sdy), sl = sl0 != 0 ? sl0 : 1;
+    sdx /= sl;
+    sdy /= sl;
+
+    // ---- step 3: low resolution depth for shadows and AO, with a wide margin on the side of the light
+    // (occluders that cast shadows into the view) and a small one elsewhere (AO radius, relief); up to 2 px
+    // per world unit: when zoomed in the tile covers less world, so the cost stays similar (and above the
+    // view at least the longest drip of the material: drips start at top edges above the view)
+    // DEVIATION: the small margin is at least 34 units (the reference: 12), the radius of the large AO, and
+    // the target lies on a lattice fixed in the world: the reference's AO boxes are cut off by the target's
+    // border, differently in every tile.
+    const double Ss = std::min(S, 2.0), M = 200, m = std::max({12.0, std::ceil(Rmax) + 4, 34.0});
+    const double mDrip = MAT && MAT->dripAmount != 0 ? std::ceil(1.7 * MAT->dripLen) + 2 : 0;
+    const double mx0 = sdx < -0.05 ? M : m, mx1 = sdx > 0.05 ? M : m,
+                 my0 = std::max(sdy < -0.05 ? M : m, mDrip), my1 = sdy > 0.05 ? M : m;
+    Lattice LL;
+    LL.cover(Ss, ox - mx0, oy - my0, ox + cw / S + mx1, oy + ch / S + my1);
+    const int lw = LL.w, lh = LL.h;
+    const double lox = LL.x0, loy = LL.y0;
+    const size_t NL = LL.size(), slw = static_cast<size_t>(lw);
+    b.lo.assign(NL, Pixel{0, 0});
+    rasterise(d, b, Target{b.lo.data(), lw, lh, nullptr, nullptr}, Ss, lox, loy, nullptr, 0, 0);
+    const float NaN = std::numeric_limits<float>::quiet_NaN();
+    b.zf.resize(NL);
+    for (size_t i = 0; i < NL; i++) {
+        b.zf[i] = b.lo[i].face ? b.lo[i].z : NaN;
+    }
+    const std::vector<float>& zf = b.zf;
+    lap(context.stats.raster);
+
+    // ---- step 2: relief. The distance of every front-face pixel to the edges of its own face (and the
+    // direction away from them), only where the face owns the pixel: a part in front does not round the face
+    // behind it. Shadows and AO use the flat faces; the relief only shapes the shading.
+    b.dist.assign(NF, NO_DISTANCE);
+    if (Rmax > 0) {
+        const double vx1 = fox + fw / S, vy1 = foy + fh / S;
+        for (const PreparedPrism& p : d.prisms) {
+            if (p.bbox[2] < fox || p.bbox[0] > vx1 || p.bbox[3] < foy || p.bbox[1] > vy1) {
+                continue;
+            }
+            for (std::uint32_t r = p.reliefBegin; r < p.reliefEnd; r++) {
+                const DistanceShape& shape = d.relief[r];
+                const std::uint32_t face = shape.face;
+                scatterDistance(d, shape, S, fox, foy, fw, fh,
+                                [&](size_t i, double dist, double dirX, double dirY) {
+                                    if (b.gb[i].face == face && dist < b.dist[i]) {
+                                        b.dist[i] = static_cast<float>(dist);
+                                        b.ax[i] = static_cast<float>(dirX);
+                                        b.ay[i] = static_cast<float>(dirY);
+                                    }
+                                });
+            }
+        }
+    }
+    lap(context.stats.relief);
+    volumeField(d, b, S, ox, oy, cw, ch);
+    holeField(d, b, S, ox, oy, cw, ch);
+    lap(context.stats.fields);
+
+    // ---- step 4: shadows. Only the part under the output (+ the blur border) needs shadow and AO values
+    const int x0l = std::max(0, static_cast<int>(std::floor((ox - lox) * Ss)) - 3);
+    const int y0l = std::max(0, static_cast<int>(std::floor((oy - loy) * Ss)) - 3);
+    const int x1l = std::min(lw, static_cast<int>(std::ceil((ox + cw / S - lox) * Ss)) + 3);
+    const int y1l = std::min(lh, static_cast<int>(std::ceil((oy + ch / S - loy) * Ss)) + 3);
+    const double dzStep = (lz / sl) / Ss, zMin = d.zMin - Rmax;
+    const int maxSteps = static_cast<int>(std::ceil(M * Ss));
+    // hierarchical minimum depth (blocks of 16 and 4 pixels): a block whose nearest part is not in front of
+    // the ray cannot shadow it now or later (the ray only moves towards the viewer), so the ray jumps to the
+    // last sample inside that block. Gives the same result as testing every step.
+    const int bw16 = (lw >> 4) + 1, bw4 = (lw >> 2) + 1;
+    const float inf = std::numeric_limits<float>::infinity();
+    b.mn16.assign(static_cast<size_t>(bw16) * static_cast<size_t>((lh >> 4) + 1), inf);
+    b.mn4.assign(static_cast<size_t>(bw4) * static_cast<size_t>((lh >> 2) + 1), inf);
+    for (int y = 0; y < lh; y++) {
+        for (int x = 0; x < lw; x++) {
+            const float z = zf[static_cast<size_t>(y) * slw + static_cast<size_t>(x)];
+            if (z != z) {
+                continue;
+            }
+            float& k4 =
+                b.mn4[static_cast<size_t>(y >> 2) * static_cast<size_t>(bw4) + static_cast<size_t>(x >> 2)];
+            float& k16 =
+                b.mn16[static_cast<size_t>(y >> 4) * static_cast<size_t>(bw16) + static_cast<size_t>(x >> 4)];
+            k4 = std::min(k4, z);
+            k16 = std::min(k16, z);
+        }
+    }
+    b.sh.assign(NL, 0.0f);
+    {
+        const double ix = sdx != 0 ? 1 / sdx : 0, iy = sdy != 0 ? 1 / sdy : 0;
+        for (int y = y0l; y < y1l; y++) {
+            for (int x = x0l; x < x1l; x++) {
+                const size_t i = static_cast<size_t>(y) * slw + static_cast<size_t>(x);
+                const float z0 = zf[i];
+                if (z0 != z0) {
+                    continue;
+                }
+                double fx = x + 0.5, fy = y + 0.5, zr = z0;
+                int s = 0;
+                while (s < maxSteps) {
+                    fx += sdx;
+                    fy += sdy;
+                    zr -= dzStep;
+                    s++;
+                    if (zr < zMin - 1 || fx < 0 || fy < 0 || fx >= lw || fy >= lh) {
+                        break;
+                    }
+                    const int px = static_cast<int>(fx), py = static_cast<int>(fy);
+                    const double lim = zr - BIAS;
+                    int size = 0;
+                    if (b.mn16[static_cast<size_t>(py >> 4) * static_cast<size_t>(bw16) +
+                               static_cast<size_t>(px >> 4)] >= lim) {
+                        size = 16;
+                    } else if (b.mn4[static_cast<size_t>(py >> 2) * static_cast<size_t>(bw4) +
+                                     static_cast<size_t>(px >> 2)] >= lim) {
+                        size = 4;
+                    }
+                    if (size) { // empty for this ray: jump to the last sample still inside the block
+                        const int bx0 = px & -size, by0 = py & -size;
+                        const double tx = sdx < 0 ? (bx0 - fx) * ix : sdx > 0 ? (bx0 + size - fx) * ix : 1e9;
+                        const double ty = sdy < 0 ? (by0 - fy) * iy : sdy > 0 ? (by0 + size - fy) * iy : 1e9;
+                        int n = static_cast<int>(std::ceil(tx < ty ? tx : ty)) - 1;
+                        if (n > maxSteps - s) {
+                            n = maxSteps - s;
+                        }
+                        if (n > 0) {
+                            fx += n * sdx;
+                            fy += n * sdy;
+                            zr -= n * dzStep;
+                            s += n;
+                        }
+                        continue;
+                    }
+                    const float zq = zf[static_cast<size_t>(py) * slw + static_cast<size_t>(px)];
+                    if (zq == zq && zq < lim) {
+                        b.sh[i] = 1;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    // soften the shadow edge (box 3x3)
+    b.shs.assign(NL, 0.0f);
+    for (int y = y0l; y < y1l; y++) {
+        for (int x = x0l; x < x1l; x++) {
+            float s = 0;
+            int n = 0;
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    const int xx = x + dx, yy = y + dy;
+                    if (xx < 0 || yy < 0 || xx >= lw || yy >= lh) {
+                        continue;
+                    }
+                    s += b.sh[static_cast<size_t>(yy) * slw + static_cast<size_t>(xx)];
+                    n++;
+                }
+            }
+            b.shs[static_cast<size_t>(y) * slw + static_cast<size_t>(x)] = s / static_cast<float>(n);
+        }
+    }
+    lap(context.stats.shadow);
+
+    // ---- step 5: AO: depth against the blurred depth around it (summed-area table, empty = far)
+    // small AO (radius 9) and large AO (radius 32: value masses - recessed parts of a formation darker)
+    const int ra = static_cast<int>(std::max(1.0, jsm::round(9 * Ss))),
+              rb = static_cast<int>(std::max(2.0, jsm::round(32 * Ss)));
+    const double aoL = d.style.aoLarge;
+    b.ao.assign(NL, 1.0f);
+    {
+        // (the table only over the texels the boxes of the computed part reach)
+        const int tx0 = std::max(0, x0l - rb), ty0 = std::max(0, y0l - rb), tx1 = std::min(lw, x1l + rb + 1),
+                  ty1 = std::min(lh, y1l + rb + 1);
+        const size_t SW = static_cast<size_t>(tx1 - tx0) + 1;
+        b.sat.assign(SW * (static_cast<size_t>(ty1 - ty0) + 1), 0.0);
+        for (int y = ty0; y < ty1; y++) {
+            double row = 0;
+            const double* above = b.sat.data() + static_cast<size_t>(y - ty0) * SW;
+            double* line = b.sat.data() + static_cast<size_t>(y - ty0 + 1) * SW;
+            const float* zl = zf.data() + static_cast<size_t>(y) * slw;
+            for (int x = tx0; x < tx1; x++) {
+                const float z = zl[x];
+                row += z == z ? z : ZFAR;
+                line[x - tx0 + 1] = above[x - tx0 + 1] + row;
+            }
+        }
+        const auto boxMean = [&](int x, int y, int r) {
+            const int xa = std::max(tx0, x - r) - tx0, xb = std::min(tx1, x + r + 1) - tx0,
+                      ya = std::max(ty0, y - r) - ty0, yb = std::min(ty1, y + r + 1) - ty0;
+            const double* t = b.sat.data();
+            return (t[static_cast<size_t>(yb) * SW + static_cast<size_t>(xb)] -
+                    t[static_cast<size_t>(ya) * SW + static_cast<size_t>(xb)] -
+                    t[static_cast<size_t>(yb) * SW + static_cast<size_t>(xa)] +
+                    t[static_cast<size_t>(ya) * SW + static_cast<size_t>(xa)]) /
+                   (static_cast<double>(xb - xa) * (yb - ya));
+        };
+        for (int y = y0l; y < y1l; y++) {
+            for (int x = x0l; x < x1l; x++) {
+                const size_t i = static_cast<size_t>(y) * slw + static_cast<size_t>(x);
+                const double z = zf[i];
+                if (z != z) {
+                    continue;
+                }
+                double a = std::max(0.3, std::min(1.0, 1 - 0.022 * (z - boxMean(x, y, ra))));
+                if (aoL != 0) {
+                    a *= 1 - aoL * (1 - std::max(0.4, std::min(1.0, 1 - 0.012 * (z - boxMean(x, y, rb)))));
+                }
+                b.ao[i] = static_cast<float>(a);
+            }
+        }
+    }
+    lap(context.stats.ao);
+
+    // ---- step 6: shading at full resolution
+    const double amb = d.ambient, dif = d.diffuse, shk = d.shadow;
+    // bounce: warm light reflected from the ground, from below (n.y > 0 faces down), without shadows, scaled
+    // by AO
+    const double bnc = d.bounceAmount;
+    const Colour bcol = d.bounceColour;
+    // sky: the ambient light is partly the colour of the sky (cool), and faces turned away from the light
+    // pick up a rim of it near the silhouette (normal turned sideways, away from the light)
+    const double skA = d.skyAmount, skR = d.skyRim, skP = d.skyRimPower;
+    const Colour skC = d.skyColour;
+    const double lxy0 = std::sqrt(lx * lx + ly * ly), lxy = lxy0 != 0 ? lxy0 : 1;
+    // the inner walls of the holes (step 2d): sky light through the hole, the tunnel's own shadow
+    const scene::HoleDepth* HD = d.style.holeDepth && !d.holes.empty() ? &*d.style.holeDepth : nullptr;
+    const double hdSky = HD ? HD->sky : 0, hdShade = HD ? HD->shade : 0, hdUp = HD ? HD->up : 0,
+                 hdAmb = HD ? HD->ambient : 0;
+    const double hdCool = HD ? HD->cool : 0, hdGrey = HD ? HD->grey : 0, hdHaze = HD ? HD->haze : 0;
+    const Colour hdC = d.holeColour;
+    // toon: the direct light in `steps` levels with soft transitions of width `soft` (share of a level)
+    const double tnS = d.toonSteps, tnW = d.toonSoft;
+    const auto toon = [tnS, tnW](double v) {
+        const double x = v * tnS, f = std::floor(x), t = (x - f - 0.5 + tnW / 2) / tnW;
+        return (f + (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))) / tnS;
+    };
+    // distance below the top edge of each front face (world units, -1 = not a front face), for the material's
+    // drips: a run down each low resolution column that restarts where the texel above is not the same front
+    // face (empty, not a front face, another kind or a depth step)
+    const bool drips = MAT && MAT->dripAmount != 0;
+    if (drips) {
+        b.dtop.assign(NL, -1.0f);
+        for (int x = 0; x < lw; x++) {
+            int prevK = -1, run = 0;
+            double prevZ = 0;
+            for (int y = 0; y < lh; y++) {
+                const size_t i = static_cast<size_t>(y) * slw + static_cast<size_t>(x);
+                const FaceInfo& f = d.faces[b.lo[i].face];
+                if (!b.lo[i].face || f.code == 0) {
+                    prevK = -1;
+                    continue;
+                }
+                const double z = b.lo[i].z;
+                run = f.kind == prevK && std::abs(z - prevZ) < 3 ? run + 1 : 0;
+                b.dtop[i] = static_cast<float>(run / Ss);
+                prevK = f.kind;
+                prevZ = z;
+            }
+        }
+    }
+    const int matLevel = MAT ? mipLevel(*MAT, S) : 0;
+    const double ribAng = d.ribAngle * jsm::PI / 180;
+    const double inkK = d.style.ink;
+    const std::ptrdiff_t inkOff[4] = {-inkR, inkR, -inkR * static_cast<std::ptrdiff_t>(fw),
+                                      inkR * static_cast<std::ptrdiff_t>(fw)};
+    // shingles (step 2c): the rib frame and the light in it
+    bool anyVolume = false;
+    for (const bool v : d.volumeKind) {
+        anyVolume = anyVolume || v;
+    }
+    const scene::Shingles* SHG = anyVolume && d.style.shingles ? &*d.style.shingles : nullptr;
+    const double shAng = ribAng * (SHG ? SHG->turn : 1), rca = jsm::cos(shAng), rsa = jsm::sin(shAng);
+    // the material's streaks and facets run along the plates when there are plates, or at matTurn x the rib
+    // angle when the shingles give one
+    const double matAng = SHG ? (SHG->matTurn ? ribAng * *SHG->matTurn : shAng) : ribAng;
+    const double slu = lx * rca + ly * rsa, slv = -lx * rsa + ly * rca;
+    if (SHG) {
+        double uMin = 1e300, uMax = -1e300, vMin = 1e300, vMax = -1e300;
+        for (int corner = 0; corner < 4; corner++) {
+            const double wx = ox + (corner & 1 ? cw / S : 0), wy = oy + (corner & 2 ? ch / S : 0);
+            const double u = wx * rca + wy * rsa, v = -wx * rsa + wy * rca;
+            uMin = std::min(uMin, u);
+            uMax = std::max(uMax, u);
+            vMin = std::min(vMin, v);
+            vMax = std::max(vMax, v);
+        }
+        for (int kind = 0; kind < 8; kind++) {
+            if (d.volumeKind[static_cast<size_t>(kind)]) {
+                shingleGrid(b.shingles[kind], *SHG, 0x5a17 + kind * 7919, uMin, uMax, vMin, vMax);
+            }
+        }
+    }
+    // depth-aware (bilateral) bilinear sampling of the low resolution shadow / AO: a low resolution texel
+    // counts only if its depth is close to the depth of the full resolution pixel, so values do not bleed
+    // across depth edges (silhouettes, rims of holes, plates over the body)
+    double BW[4] = {0, 0, 0, 0};
+    size_t BI[4] = {0, 0, 0, 0};
+    const auto bilateral = [&](double fx, double fy, double zc) {
+        fx = std::max(0.0, std::min(lw - 1.001, fx));
+        fy = std::max(0.0, std::min(lh - 1.001, fy));
+        const int x = static_cast<int>(fx), y = static_cast<int>(fy);
+        const double tx = fx - x, ty = fy - y;
+        const size_t i = static_cast<size_t>(y) * slw + static_cast<size_t>(x);
+        BI[0] = i;
+        BI[1] = i + 1;
+        BI[2] = i + slw;
+        BI[3] = i + slw + 1;
+        BW[0] = (1 - tx) * (1 - ty);
+        BW[1] = tx * (1 - ty);
+        BW[2] = (1 - tx) * ty;
+        BW[3] = tx * ty;
+        double ws = 0, bd = 1e300;
+        int best = 0;
+        for (int k = 0; k < 4; k++) {
+            const double z = zf[BI[k]];
+            if (z != z) {
+                BW[k] = 0;
+                continue;
+            }
+            const double dz = z - zc;
+            BW[k] *= 1 / (1 + 0.5 * dz * dz);
+            ws += BW[k];
+            if (std::abs(dz) < bd) {
+                bd = std::abs(dz);
+                best = k;
+            }
+        }
+        if (ws < 1e-4) {
+            BW[0] = BW[1] = BW[2] = BW[3] = 0;
+            BW[best] = 1;
+            ws = 1;
+        }
+        for (double& w : BW) {
+            w /= ws;
+        }
+    };
+    const auto sampled = [&](const std::vector<float>& a) {
+        return a[BI[0]] * BW[0] + a[BI[1]] * BW[1] + a[BI[2]] * BW[2] + a[BI[3]] * BW[3];
+    };
+
+    MaterialState state;
+    Colour col{0, 0, 0}, lcol{1, 1, 1};
+    double nv[3] = {0, 0, 1}, shg[4] = {0, 0, 1, 0};
+    const int full = raster::CoveragePlane::full();
+    const std::ptrdiff_t around[4] = {-static_cast<std::ptrdiff_t>(fw), static_cast<std::ptrdiff_t>(fw), -1,
+                                      1};
+    const double reliefScale = d.style.reliefScale;
+    for (int y = 0; y < ch; y++) {
+        const double wyp = oy + (y + 0.5) / S, fy = (wyp - loy) * Ss - 0.5;
+        for (int x = 0; x < cw; x++) {
+            const int a = b.cover.samples(x, y);
+            if (a == 0) {
+                continue;
+            }
+            // a pixel that the rock covers only partly and whose centre lies outside every face takes the
+            // face, depth and normal of a neighbour (the reference: every anti-aliased pixel does)
+            size_t j = static_cast<size_t>(y + mr) * sfw + static_cast<size_t>(x + mr);
+            if (!b.gb[j].face) {
+                bool found = false;
+                for (const std::ptrdiff_t o : around) {
+                    const size_t q = static_cast<size_t>(static_cast<std::ptrdiff_t>(j) + o);
+                    if (b.gb[q].face) {
+                        j = q;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    continue;
+                }
+            }
+            const FaceInfo& F = d.faces[b.gb[j].face];
+            const double zc = b.gb[j].z;
+            const int kind = F.kind, code = F.code;
+            double nx = F.wall ? b.ax[j] : F.normal[0], ny = F.wall ? b.ay[j] : F.normal[1], nz = F.normal[2];
+            const double ny0 = ny;
+            if (code > 0 && b.dist[j] < code) { // the relief: n ~ (-dh/dx, -dh/dy, 1)
+                const double g = reliefSlope(
+                    b.dist[j], code, std::min(static_cast<double>(code), RELIEF_HEIGHT) * reliefScale);
+                const double gx = std::max(-5.0, std::min(5.0, g * b.ax[j])),
+                             gy = std::max(-5.0, std::min(5.0, g * b.ay[j]));
+                nx -= gx * nz;
+                ny -= gy * nz;
+            }
+            const double wxp = ox + (x + 0.5) / S;
+            double shV = 1, shS = 0;
+            const bool volumeFace = code > 0 && d.volumeKind[static_cast<size_t>(kind)];
+            if (volumeFace) { // the volume: front faces (relief code > 0) of a kind with a volume
+                if (SHG) {    // the shingles of that front face (step 2c)
+                    shingleAt(b.shingles[kind], *SHG, wxp * rca + wyp * rsa, -wxp * rsa + wyp * rca, slu, slv,
+                              lz, shg);
+                    const double gx = shg[0] * rca - shg[1] * rsa, gy = shg[0] * rsa + shg[1] * rca;
+                    nx -= gx * nz;
+                    ny -= gy * nz;
+                    shV = shg[2];
+                    shS = shg[3];
+                }
+                const KindField& vk = b.volume[kind];
+                if (vk.used) {
+                    const Tap t = tapOf(b.volumeLattice, wxp, wyp);
+                    const size_t vw = static_cast<size_t>(b.volumeLattice.w);
+                    nx -= tapValue(vk.gx, t, vw) * nz;
+                    ny -= tapValue(vk.gy, t, vw) * nz;
+                }
+            }
+            double hAO = 1, hSk = 0, hHz = 0;
+            const KindField& hk = b.hole[kind];
+            if (hk.used) { // the funnels of the holes (step 2d): faces of a kind with holes (the tilt: front
+                           // faces
+                // only; the light of the inner wall also on the tunnel walls the projection shows inside a
+                // hole)
+                const Tap t = tapOf(b.holeLattice, wxp, wyp);
+                const size_t hw = static_cast<size_t>(b.holeLattice.w);
+                if (code > 0) {
+                    nx -= tapValue(hk.gx, t, hw) * nz;
+                    ny -= tapValue(hk.gy, t, hw) * nz;
+                }
+                hAO = tapValue(hk.ao, t, hw);
+                if (hdSky != 0 || hdShade != 0 || hdCool != 0 || hdGrey != 0) {
+                    hSk = tapValue(hk.sk, t, hw);
+                }
+                if (hdHaze != 0 && code == 0 &&
+                    hk.depth > 0) { // the haze inside a hole: by the depth into the tunnel
+                    const double ins = tapValue(hk.ins, t, hw);
+                    if (ins > 0) {
+                        hHz = hdHaze * ins * std::max(0.0, std::min(1.0, (zc - hk.z) / hk.depth));
+                    }
+                }
+            }
+            const double nl0 = std::sqrt(nx * nx + ny * ny + nz * nz), nl = nl0 != 0 ? nl0 : 1;
+            nx /= nl;
+            ny /= nl;
+            nz /= nl;
+            int mFace = 0;
+            double ang = matAng;
+            if (MAT) {
+                // the face kind for the material: relief code > 0 = front face, a wall = top face if it faces
+                // up, otherwise side, else floor
+                mFace = F.wall ? (ny0 < -0.3 ? Face::Top : Face::Side) : F.material;
+                ang = mFace == Face::Top ? 0 : matAng;
+                nv[0] = nx;
+                nv[1] = ny;
+                nv[2] = nz;
+                facetNormal(*MAT, state, nv, kind, mFace, wxp, wyp, ang, matLevel);
+                nx = nv[0];
+                ny = nv[1];
+                nz = nv[2];
+            }
+            bilateral((wxp - lox) * Ss - 0.5, fy, zc);
+            const double s = std::max({shS, static_cast<double>(sampled(b.shs)), hdShade * hSk}),
+                         oc = sampled(b.ao) * hAO;
+            double dl = std::max(0.0, nx * lx + ny * ly + nz * lz);
+            if (tnS != 0) {
+                dl = toon(dl);
+            }
+            const double bv = bnc != 0 && ny > 0 ? bnc * ny * oc : 0;
+            double rv = 0;
+            if (skR != 0) {
+                const double away = std::max(0.0, -(nx * lx + ny * ly) / lxy), flat = std::max(0.0, 1 - nz);
+                rv = skR * oc * away * (skP == 2 ? flat * flat : jsm::pow(flat, skP));
+            }
+            // the sky seen through a hole lights its inner wall, more where the wall faces up
+            const double hv =
+                hdSky != 0 && hSk != 0 ? hdSky * hSk * (1 - hdUp + hdUp * std::max(0.0, -ny)) : 0;
+            const double v0 = amb * oc + dif * dl * (1 - shk * s) * (0.6 + 0.4 * oc) + bv + rv + hv;
+            double v = v0 * shV;
+            // contact line: a nearer part close by on screen -> this (farther) pixel is at the foot of its
+            // edge (not between two front faces of the same rounded mass (a kind with a volume): a terrace of
+            // a tafone and the face around it are one weathered surface, not two parts)
+            if (inkK != 0) {
+                double dzMax = 0;
+                for (const std::ptrdiff_t off : inkOff) {
+                    const Pixel& q = b.gb[static_cast<size_t>(static_cast<std::ptrdiff_t>(j) + off)];
+                    if (!q.face) {
+                        continue;
+                    }
+                    const FaceInfo& fq = d.faces[q.face];
+                    if (volumeFace && fq.code > 0 && fq.kind == kind) {
+                        continue;
+                    }
+                    dzMax = std::max(dzMax, zc - q.z);
+                }
+                if (dzMax > 5) {
+                    v *= 1 - inkK * std::min(1.0, (dzMax - 5) / 12);
+                }
+            }
+            // the plate's own value (its tone), in light and in shade: with a material the colour moves by
+            // tone x its luminance in every channel (the chroma stays), without one v x (1 + tone)
+            const double tn = F.tone;
+            if (tn != 0 && !MAT) {
+                v *= 1 + tn;
+            }
+            std::uint8_t* o = out.rgba.data() +
+                              (static_cast<size_t>(y) * static_cast<size_t>(cw) + static_cast<size_t>(x)) * 4;
+            double alpha = a / static_cast<double>(full);
+            if (MAT) {
+                // drips: the distance below the top edge, depth-aware from the low resolution texels of front
+                // faces
+                double dT = -1;
+                if (drips && mFace == Face::Front) {
+                    double dw = 0, dsum = 0;
+                    for (int k = 0; k < 4; k++) {
+                        const double q = b.dtop[BI[k]];
+                        if (q >= 0 && BW[k] > 0) {
+                            dsum += q * BW[k];
+                            dw += BW[k];
+                        }
+                    }
+                    if (dw > 1e-3) {
+                        dT = dsum / dw;
+                    }
+                }
+                // the colour of the light: white, tinted by the shares of the bounce, the sky part of the
+                // ambient and the rim
+                const double iv = v0 > 1e-4 ? 1 / v0 : 0, bs = bv * iv,
+                             ss = (amb * oc * skA + rv) * (1 - hdAmb * hSk) * iv, hs = hv * iv;
+                for (size_t c = 0; c < 3; c++) {
+                    lcol[c] = 1 + bs * (bcol[c] - 1) + ss * (skC[c] - 1) + hs * (hdC[c] - 1);
+                }
+                // the inner wall reflects the sky seen through the hole: its light turns towards that colour
+                if (hdCool != 0 && hSk != 0) {
+                    const double k = std::min(1.0, hdCool * hSk * (1 - hdUp + hdUp * std::max(0.0, -ny)));
+                    for (size_t c = 0; c < 3; c++) {
+                        lcol[c] += (hdC[c] - lcol[c]) * k;
+                    }
+                }
+                colour(*MAT, state, col, v, kind, mFace, wxp, wyp, ang, matLevel, oc, dT, &lcol,
+                       hdGrey * hSk);
+                if (tn != 0) {
+                    const double Y = 0.299 * col[0] + 0.587 * col[1] + 0.114 * col[2];
+                    for (size_t c = 0; c < 3; c++) {
+                        col[c] = std::max(0.0, std::min(255.0, col[c] + Y * tn));
+                    }
+                }
+                if (view.materialValue) { // calibration: v'
+                    col[0] = col[1] = col[2] = std::min(255.0, state.v * 200);
+                } else if (hHz != 0) {
+                    // the haze inside a hole: the wall goes transparent, whatever is behind the rock shows
+                    // through
+                    if (view.hazeOver) {
+                        for (size_t c = 0; c < 3; c++) {
+                            col[c] += ((*view.hazeOver)[c] - col[c]) * hHz;
+                        }
+                    } else {
+                        alpha *= 1 - hHz;
+                    }
+                }
+                o[0] = toByte(col[0]);
+                o[1] = toByte(col[1]);
+                o[2] = toByte(col[2]);
+            } else if (view.mode == Mode::Parts) {
+                const std::array<int, 3>& kc =
+                    KIND_COLOURS[static_cast<size_t>(kind >= 1 && kind <= 5 ? kind : 0)];
+                const double k = 0.35 + 0.75 * v;
+                o[0] = toByte(kc[0] * k);
+                o[1] = toByte(kc[1] * k);
+                o[2] = toByte(kc[2] * k);
+            } else {
+                o[0] = toByte(v * 238);
+                o[1] = toByte(v * 230);
+                o[2] = toByte(v * 218);
+            }
+            o[3] = toByte(alpha * 255);
+        }
+    }
+    lap(context.stats.shade);
+    context.stats.total = milliseconds(start, clock);
+}
+
+Image paintTile(const PreparedScene& scene, const TileRequest& request) {
+    PaintContext context;
+    Image out;
+    paintTile(scene, request, context, out);
+    return out;
+}
+Image paintTile(const scene::Scene& scene, const Material& material, const TileRequest& request) {
+    return paintTile(prepare(scene, &material), request);
+}
+} // namespace riot::terrain::paint

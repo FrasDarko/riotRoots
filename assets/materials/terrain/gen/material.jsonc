@@ -1,0 +1,182 @@
+// Rock MATERIAL - colour and surface detail of the 2.5D rock (JSONC: JSON with comments).
+// The renderer computes a shading value v per pixel from the geometry (light, shadows, AO; 0 = black, about
+// 1.1 = fully lit) and turns it into a colour with this descriptor. The exact rule is in the header of
+// src/material.js. Lighting is never baked into the colours or the detail texture.
+{
+  // Format tag - always "rock-material".
+  "format": "rock-material",
+  // Format version.
+  "version": 1,
+  // Display name.
+  "name": "sandstone (generated maps)",
+  // Gradient map: [v, "#rrggbb"] stops from dark to light (v from 0 to 1.3). The colour of a pixel is the ramp
+  // colour at its (modulated) shading value - the main control of the look (shadow, mid-tone and highlight colours).
+  "ramp": [
+    [0, "#1b1a16"],
+    [0.188, "#362925"],
+    [0.221, "#402b26"],
+    [0.271, "#452c25"],
+    [0.31, "#4e3229"],
+    [0.375, "#5e3d2e"],
+    [0.485, "#6f4733"],
+    [0.565, "#865136"],
+    [0.667, "#9a5c39"],
+    [0.777, "#b26936"],
+    [0.864, "#f49c49"],
+    [0.935, "#ffbe63"],
+    [0.999, "#ffd37a"],
+    [1.025, "#ffdf87"],
+    [1.3, "#ffdf87"]
+  ],
+  // Per part kind: value = multiplier of v (brighter / darker material), warmth = 0 (redder) ... 1 (yellower),
+  // detail = multiplier of all detail (texture and facets; calmer far walls), cracks / stains = multipliers of the
+  // crack and stain strength.
+  // recess = gallery back walls, body = rock mass, cap = walkable plates and raised plates, capLow = plates below
+  // them, talus = blocks at the base.
+  // (references/ref6_painted.png, step 3: the body cracks 1 -> 0.4 and the detail cracks 0.9 -> 0.35 - the painting's
+  // body has a few long cracks, not a net of thin black lines over every face)
+  "parts": {
+    "recess": {
+      "value": 0.85,
+      "warmth": 0.45,
+      "detail": 0.55,
+      "cracks": 0.3,
+      "stains": 0.4
+    },
+    "body": {
+      "value": 0.92,
+      "warmth": 0.5,
+      "detail": 1,
+      "cracks": 0.4,
+      "stains": 1
+    },
+    "cap": {
+      "value": 1,
+      "warmth": 0.5,
+      "detail": 1,
+      "cracks": 1.2,
+      "stains": 0.35
+    },
+    "capLow": {
+      "value": 1,
+      "warmth": 0.5,
+      "detail": 1,
+      "cracks": 1,
+      "stains": 0.5
+    },
+    "talus": {
+      "value": 1,
+      "warmth": 0.45,
+      "detail": 1,
+      "cracks": 1,
+      "stains": 0.6
+    }
+  },
+  // Per face kind: value and warmth are added to the part's (value multiplies), detail scales the strength of
+  // the detail texture. front = front faces, top = upward facing walls (top faces of plates), side = other walls
+  // (tunnel walls, undersides), floor = floors of blind holes.
+  "faces": {
+    "front": {
+      "value": 1,
+      "warmth": 0,
+      "detail": 1
+    },
+    "top": {
+      "value": 0.9,
+      "warmth": -0.2,
+      "detail": 0.7
+    },
+    "side": {
+      "value": 0.95,
+      "warmth": -0.1,
+      "detail": 0.6
+    },
+    "floor": {
+      "value": 0.9,
+      "warmth": -0.15,
+      "detail": 0.4
+    }
+  },
+  // Dark, cool patches: where the mottling channel sampled at `scale` times the tile size is in its top `coverage`
+  // share, the colour is multiplied by `tint` with strength `amount` (times face.detail and part.stains); fade = [v0, v1]:
+  // the stains fade out between these values (highlights stay clean). tint null = automatic: a cool tint that follows
+  // the colour of the stone (the ramp; see AUTOMATIC COLOURS in src/material.js).
+  // drips: desert varnish, dark streaks in the same tint running down from the top edge of every front face (below the
+  // cap, below holes). amount = strength, length = mean length in world units (each column its own: 0.3 to 1.7 times),
+  // scale = width of the streak pattern (times the tile size), stretch = how far the streaks run along the drip,
+  // coverage = share of the columns that carry a streak. amount 0 turns them off (references/ref6_painted.png, step 3:
+  // the painting has no vertical streaks; at 0.8 they read as dark vertical stripes through the body and the second
+  // course under the cap).
+  "stains": {
+    "tint": null,
+    "amount": 0.25,
+    "coverage": 0.38,
+    "scale": 1.2,
+    "fade": [0.75, 1],
+    "drips": {
+      "amount": 0,
+      "length": 50,
+      "scale": 2,
+      "stretch": 4,
+      "coverage": 0.35
+    }
+  },
+  // Occluded areas (holes, crevices, under plates) are multiplied towards `tint` with strength `amount` * (1 - AO) / 0.7.
+  // tint null = automatic: a cool tint that follows the colour of the stone.
+  "cavity": {
+    "tint": null,
+    "amount": 0.9
+  },
+  // Colour temperature: the ramp colour is multiplied by lerp(red, gold, w) with w from the part / face warmth plus
+  // variation * large-scale noise (the mottling channel sampled at `scale` times the tile size).
+  "warmth": {
+    "red": [1.08, 0.9, 0.92],
+    "gold": [1, 1.04, 0.8],
+    "variation": 0.3,
+    "scale": 3
+  },
+  // Saturation variety at the same luminance (dull, dusty flakes next to vivid ones, as in painted rock): the
+  // colour is moved away from / towards its DUST colour (luma * dust, dust scaled to luma 1: a warm sandy grey of the
+  // same luminance) by the factor clamp(1 + variation * n, range[0], range[1]). n = a field of the detail textures at
+  // several scales: mottling at 1/4 and 1 times the tile size, grain, the streaks weighted by `strokes` and the facet
+  // cells weighted by `cells` (sharp-edged flakes of about 18 x 12 units). range[1] keeps the vivid flakes short of
+  // neon. cavity = how much occluded areas (holes, crevices, under plates; by the AO) turn dull. The luminance does not
+  // change. variation = 0 and cavity = 0 turn it off.
+  "saturation": {
+    "variation": 0.5,
+    "strokes": 0.5,
+    "cells": 0.5,
+    "range": [0.3, 1.4],
+    "cavity": 1,
+    "dust": [1.14, 0.99, 0.8]
+  },
+  // Detail texture: tileable RGBA image sampled in world coordinates. R = mottling, G = streaks (along the image's
+  // x axis; on front faces rotated to the rib direction + streakAngle degrees, on top faces horizontal), B = grain,
+  // A = cracks (255 = none ... 128 = full crack; alpha stays >= 128 so that premultiplying image pipelines keep R, G,
+  // B). image = file name next to this descriptor, or null for the procedurally baked default
+  // (src/materialbake.js). unitsPerTile = world units covered by one tile. mottle / streaks / grain = strength of
+  // the value modulation by that channel, cracks = darkening by the crack channel. patches = how much the strength of the
+  // detail varies over the rock (worn smooth patches next to rough, flaky ones; 0 = the same everywhere).
+  // (step 3 of references/ref6_painted.png: with fewer cracks and no drips the faces went flat - 7x7 windows with a
+  // luminance std < 4: 0.13 -> 0.16 on the corpus, the painting 0.10; mottle 0.1 -> 0.25 gives the texture back
+  // without lines. Grain 0.55 did too, but the user found it too grainy (dark specks at 303 %): grain 0.35 -> 0.2)
+  // facets: chisel facets (second texture: R, G = tilt, B = value, A = distance to the facet edge, 128 = on the edge ... 255 = far; image = file
+  // name or null for the baked default). amount = normal tilt, value = value variation per facet, seam = darkening
+  // of the thin seams between facets.
+  "detail": {
+    "image": "detail.png",
+    "unitsPerTile": 160,
+    "mottle": 0.25,
+    "streaks": 0.35,
+    "streakAngle": 0,
+    "grain": 0.2,
+    "cracks": 0.35,
+    "patches": 0.3,
+    "facets": {
+      "image": null,
+      "amount": 0.08,
+      "value": 0.06,
+      "seam": 0.06
+    }
+  }
+}
