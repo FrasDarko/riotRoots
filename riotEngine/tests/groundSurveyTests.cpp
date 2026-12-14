@@ -301,6 +301,45 @@ void entrances() {
     require(built(islands) && doors(islands).empty() && decided(islands, "room-no-entrance"),
             "A room closed on both sides did not explain its missing entrance");
 }
+// Every line a runner can stand on: the dug ground, and the walks of rooms, landings and tunnels.
+std::vector<Ring> walkLines(const ConstructionIslands& islands) {
+    std::vector<Ring> lines;
+    for (const auto& walk : islands.ground().walks) {
+        lines.push_back(walk.points);
+    }
+    for (const auto& [key, site] : islands.architectureSites()) {
+        for (const auto& building : site.plan->buildings) {
+            for (const auto& piece : building.shell) {
+                if (piece.properties.traversable && piece.walk.size() > 1) {
+                    lines.push_back(piece.walk);
+                }
+            }
+        }
+    }
+    return lines;
+}
+// Whether a runner starting at (from, y) reaches `to` on foot: at every 2 cm there is a line to
+// stand on, and none of them meets the next one with a step of more than 5 cm.
+bool walkable(const ConstructionIslands& islands, double from, double y, double to) {
+    const auto lines = walkLines(islands);
+    const double direction = to > from ? 1. : -1.;
+    for (double x = from; direction * (to - x) >= 0.; x += direction * .02) {
+        std::optional<double> next;
+        for (const auto& line : lines) {
+            const auto height = sampleSurface(line, x);
+            if (height && std::abs(*height - y) <= .05 &&
+                (!next || std::abs(*height - y) < std::abs(*next - y))) {
+                next = height;
+            }
+        }
+        if (!next) {
+            std::fprintf(stderr, "no footing at x %.2f near y %.2f\n", x, y);
+            return false;
+        }
+        y = *next;
+    }
+    return true;
+}
 LevelDocument roomsAt(std::initializer_list<std::pair<const char16_t*, Bounds>> rooms) {
     LevelDocument document;
     for (const auto& [id, bounds] : rooms) {
@@ -356,11 +395,38 @@ void tunnels() {
     require(!builtFor(islands, west) && !builtFor(islands, east) && decided(islands, "room-no-entrance"),
             "A tunnel was dug through a side the designer closed");
 }
+// A runner crosses every door and tunnel on foot: no gap at a threshold, no pit at a tunnel's
+// mouth, no step anywhere.
+void smoothPassages() {
+    ConstructionIslands islands;
+    // A room sunk 20 cm into a bank: both landings slope from its floor up to the ground outside.
+    islands.update(roomAt(-.5, 3.2), bank());
+    require(doors(islands) == std::vector<std::string>{"left", "right"}, "A sunken room lost a door");
+    require(walkable(islands, -8., 3., 8.), "A runner cannot cross a sunken room from side to side");
+    for (const std::string side : {"left", "right"}) {
+        const auto& shell = roomBuilding(islands).shell;
+        const auto landing = std::ranges::find_if(
+            shell, [&](const auto& piece) { return piece.boundary == side + "-landing"; });
+        require(landing != shell.end() && landing->properties.physical && landing->properties.traversable &&
+                    std::abs(std::ranges::min(landing->walk, {}, &WorldPoint::y).y - 3.) < 1e-6,
+                "A door's landing does not slope up to the ground outside");
+    }
+    // A room deep in a wide bank climbs out through a tunnel that comes up onto the bank's top.
+    GroundSurvey wide;
+    wide.solids[u"bank"] =
+        std::make_shared<const SolidRegion>(solidRegion({{-30, 3}, {30, 3}, {30, 9}, {-30, 9}}));
+    wide.walks.push_back({u"bank-top", {{-30, 3}, {30, 3}}});
+    islands.update(roomAt(4, 8), wide);
+    const Id west = compositeId({u"tunnel", u"room", u"left"});
+    require(builtFor(islands, west), "A room deep in rock was not given a tunnel up to the surface");
+    require(walkable(islands, 0., 8., -24.), "A runner cannot climb out of the rock through the tunnel");
+}
 int main() {
     try {
         rooms();
         entrances();
         tunnels();
+        smoothPassages();
         decks();
         unevenGround();
         return 0;

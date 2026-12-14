@@ -10,7 +10,9 @@
 /// Rooms in the rock are also given ways in. Two rooms facing each other through rock are joined
 /// by a tunnel (a ramp if their floors differ), and a group of rooms closed in by rock gets one tunnel
 /// out, level or climbing to the surface. Tunnels are generated rooms of purpose "passage": they
-/// are dug like rooms and built like rooms, with an open end.
+/// are dug like rooms and built like rooms, with an open end. Every change of slope of a tunnel's
+/// floor is rounded, and a tunnel out runs on past the rock until its floor meets the ground outside,
+/// so it is walked from end to end without a step.
 ///
 /// ConstructionIslands digs before it generates anything, so rooms, decks and columns all see the dug
 /// ground, and islands.ground() publishes it (use it for collision). The terrain itself, and its

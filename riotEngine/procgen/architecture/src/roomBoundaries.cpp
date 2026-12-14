@@ -134,6 +134,7 @@ constexpr double doorM = 2.13;         ///< Clear height of an automatic door.
 constexpr double doorLapM = .08;       ///< How far a door's drive housing laps each face of its wall.
 constexpr double doorHousingM = .30;   ///< Height of the drive housing over a sliding door.
 constexpr double doorThresholdM = .01; ///< How far a threshold stands proud of the floor line.
+constexpr double landingRiseM = .5;    ///< The most a door's landing slopes to meet the ground outside.
 
 // Where the ground outside a side wall is examined: past the wall's thickened sill and the cut dug
 // for it, so a dug room looks at the rock beyond its cavity.
@@ -249,10 +250,41 @@ const Room* sideNeighbour(const Room& r, const std::string& side, const std::vec
     return nullptr;
 }
 
+// The walkable line nearest to a height at x outside a room: ground, a bed, a route, or the floor or
+// roof of another room. Only lines within `reach` of the height count.
+std::optional<double> walkableNear(const Room& r, double x, double y, double reach,
+                                   const std::vector<Room>& rooms, const Site& site) {
+    std::optional<double> best;
+    auto consider = [&](std::optional<double> found) {
+        if (found && std::abs(*found - y) <= reach && (!best || std::abs(*found - y) < std::abs(*best - y))) {
+            best = found;
+        }
+    };
+    for (const auto* paths : {&site.beds, &site.groundWalks}) {
+        for (const auto& path : *paths) {
+            consider(sampleSurface(path.points, x));
+        }
+    }
+    for (const auto& route : site.routes) {
+        consider(sampleSurface(route.path.points, x));
+    }
+    for (const auto& peer : rooms) {
+        const auto b = peer.mark->bounds;
+        if (peer.grounded && peer.mark != r.mark && x > b.left && x < b.right) {
+            consider(sampleSurface(peer.building.profiles.at("floor"), x));
+            consider(sampleSurface(peer.building.profiles.at("roof"), x));
+        }
+    }
+    return best;
+}
+
 // A doorway at floor level gets a powered split door: a drive housing over it and a threshold under
 // it, both in the shell, and two sliding leaves published apart (Building::doors) so that a runtime
-// can open them. All of it is seen, never met: the doorway stays clear for movement.
-void doorFittings(Room& r, const std::string& side, const std::vector<Room>& rooms) {
+// can open them. None of that is ever met: the doorway stays clear for movement. A door to the
+// outside also gets a landing: a walkable slab through the wall's section to the edge of the room's
+// cut, sloping to the ground there when it is a little higher or lower, so a runner crosses the
+// threshold without a gap or a jump.
+void doorFittings(Room& r, const std::string& side, const std::vector<Room>& rooms, const Site& site) {
     const auto& line = r.building.profiles.at(side);
     const double lo = line.front().y, hi = line.back().y;
     const double inward = side == "left" ? 1. : -1.;
@@ -286,6 +318,21 @@ void doorFittings(Room& r, const std::string& side, const std::vector<Room>& roo
                   {l, head - chamfer}},
                  {}, door.peer);
         const double tread = sill - doorThresholdM;
+        if (door.peer == u"exterior") {
+            // The landing ends where the walls' cut ends (installationBox in level/excavation.cpp),
+            // which is where the ground outside it is clipped.
+            const double floor = hi, end = face - inward * (section + .05);
+            const double length = std::abs(end - face), slab = slabDepth(r, "floor");
+            const double reach = std::min(landingRiseM, length * .75);
+            const double ground =
+                walkableNear(r, end - inward * .02, floor, reach, rooms, site).value_or(floor);
+            const double low = std::max(floor + slab, ground + .08);
+            addPiece(r, side + "-landing", RoomRole::Floor, {false, true, true, false, true},
+                     inward > 0 ? Ring{{end, ground}, {face, floor}, {face, floor + slab}, {end, low}}
+                                : Ring{{face, floor}, {end, ground}, {end, low}, {face, floor + slab}},
+                     inward > 0 ? Ring{{end, ground}, {face, floor}} : Ring{{face, floor}, {end, ground}},
+                     door.peer);
+        }
         addPiece(r, side + "-door-sill", RoomRole::Lining, seen,
                  {{l + .08, tread},
                   {rgt - .08, tread},
@@ -478,12 +525,15 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             if (!commonProfile(line, opposing, true, begin, end)) {
                 continue;
             }
-            if (side == "left") {
+            // The wall between two rooms belongs to the left one (it is that room's right side),
+            // unless that room has no wall there, as a tunnel has none: then this side owns it.
+            const std::string facing = side == "right" ? "left" : "right";
+            if (side == "left" && !absentSide(p, facing, true)) {
                 cuts.push_back({begin, end, p.mark->id});
                 continue;
             }
             shared.push_back({begin, end, p.mark->id});
-            const auto& adjacentEdit = choice(*p.mark, "left");
+            const auto& adjacentEdit = choice(*p.mark, facing);
             // A closed request seals the joint. Requested access takes precedence over daylight.
             const auto& door = adjacentEdit.opening == "closed" ||
                                        (edit.opening != "closed" &&
@@ -506,11 +556,12 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                                                   : (window ? 1.10 : std::max(2.13, requestedClearance))));
                 if (sill - head >= (window ? .35 : personM)) {
                     cuts.push_back({head, sill, p.mark->id, door.opening == "glazed"});
+                    const double x = side == "left" ? bounds.left : bounds.right;
                     b.openings.push_back({r.mark->id,
                                           p.mark->id,
                                           side,
-                                          {crossCoordinate(line, true, head).value_or(bounds.right), head},
-                                          {crossCoordinate(line, true, sill).value_or(bounds.right), sill},
+                                          {crossCoordinate(line, true, head).value_or(x), head},
+                                          {crossCoordinate(line, true, sill).value_or(x), sill},
                                           door.opening == "glazed",
                                           window});
                 }
@@ -810,7 +861,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
         solid(hi, {});
     }
     if (vertical) {
-        doorFittings(r, side, rooms);
+        doorFittings(r, side, rooms, site);
     }
 }
 } // namespace riot::architecture::enclosure

@@ -20,6 +20,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   doors where ground meets its sides, and tunnels between rooms in the rock and out to the air.
   Doors are powered split doors whose leaves slide into the housing and the threshold
   (`riot/runtime/doorMotion.hpp`); Foundry's pointer and the game's camera stand in for a player.
+  Thresholds, tunnel mouths and ramps are walked without a gap or a step: doors to the outside
+  have sloping landings, tunnel floors are rounded and land on the ground at their mouths.
   The terrain is painted as generated; rooms and tunnels are drawn over the cut.
 - An interface test (`foundry.editor.terrain-tool`, label `gui`) drives the real editor window with
   synthetic input.

@@ -16,7 +16,8 @@ constexpr double longestM = 24.;       // the longest tunnel dug
 constexpr double gradient = .5;        // rise per metre of a tunnel climbing to the surface
 constexpr double jointM = .025;        // rooms closer than this share a wall
 constexpr double roofClearanceM = .18; // as for rooms (excavation.cpp)
-constexpr double mouthM = .3;          // dug past the mouth, so no sliver of rock hangs in it
+constexpr double mouthM = .3;          // a mouth runs at least this far past the rock, to the ground
+constexpr double kneeM = .9;           // half the length of the curve that rounds a change of slope
 
 bool rock(const GroundSurvey& ground, Bounds box) {
     return std::ranges::any_of(ground.solids,
@@ -78,9 +79,54 @@ std::optional<Scan> scan(const std::vector<Installed>& rooms, size_t i, bool wes
     return std::nullopt;
 }
 
+// Round each change of slope of a floor line (increasing X) into a parabola, so that feet and the
+// camera follow it without a knock. Each curve spans up to kneeM on both sides of its corner.
+Ring rounded(const Ring& line) {
+    Ring out{line.front()};
+    for (size_t i = 1; i + 1 < line.size(); ++i) {
+        const auto a = line[i - 1], k = line[i], b = line[i + 1];
+        const double reach = std::min({kneeM, (k.x - a.x) * .5, (b.x - k.x) * .5});
+        const double before = (k.y - a.y) / (k.x - a.x), after = (b.y - k.y) / (b.x - k.x);
+        if (std::abs(before - after) < 1e-9 || reach <= 0.) {
+            out.push_back(k);
+            continue;
+        }
+        // A quadratic Bezier through the two tangent points with the corner as control point.
+        const WorldPoint p{k.x - reach, k.y - before * reach}, q{k.x + reach, k.y + after * reach};
+        constexpr int pieces = 8;
+        for (int j = 0; j <= pieces; ++j) {
+            const double t = double(j) / pieces, u = 1. - t;
+            out.push_back(
+                {u * u * p.x + 2. * u * t * k.x + t * t * q.x, u * u * p.y + 2. * u * t * k.y + t * t * q.y});
+        }
+    }
+    out.push_back(line.back());
+    return out;
+}
+
+// Where the floor of a tunnel leaving the rock at `mouth` should end: on the ground outside, if
+// there is ground it can reach without steepening past the tunnel's gradient, else level a little
+// way out into the air.
+WorldPoint landfall(WorldPoint mouth, double direction, const GroundSurvey& ground) {
+    for (double run = mouthM; run <= 1.5 + 1e-9; run += stepM) {
+        const double x = mouth.x + direction * run;
+        std::optional<double> best;
+        for (const auto& walk : ground.walks) {
+            const auto y = sampleSurface(walk.points, x);
+            if (y && (!best || std::abs(*y - mouth.y) < std::abs(*best - mouth.y))) {
+                best = y;
+            }
+        }
+        if (best && std::abs(*best - mouth.y) <= gradient * run) {
+            return {x, *best};
+        }
+    }
+    return {mouth.x + direction * mouthM, mouth.y};
+}
+
 // A passage room along a floor line (increasing X) and the ground to dig for it.
-// @param mouth -1 or +1 for an end that opens into the air, digging a little past it; 0 for none.
-Tunnel passage(Id id, Ring floor, int mouth) {
+Tunnel passage(Id id, Ring floor) {
+    floor = rounded(floor);
     const double length = floor.back().x - floor.front().x;
     const double slab = architecture::roomThickness(0., length, false, false);
     const double height = clearM + slab; // the roof slab hangs inside the bounds
@@ -109,9 +155,8 @@ Tunnel passage(Id id, Ring floor, int mouth) {
     auto at = [&](const Ring& line, double x) {
         return *sampleSurface(line, std::clamp(x, b.left, b.right));
     };
-    const double from = b.left - (mouth < 0 ? mouthM : 0.), to = b.right + (mouth > 0 ? mouthM : 0.);
-    for (double x = from; x < to - 1e-9; x += stepM) {
-        const double z = std::min(to, x + stepM);
+    for (double x = b.left; x < b.right - 1e-9; x += stepM) {
+        const double z = std::min(b.right, x + stepM);
         const Bounds strip{x, z, std::min(at(roof, x), at(roof, z)) - roofClearanceM,
                            std::max(at(floor, x), at(floor, z)) + slab};
         auto& boxes = tunnel.boxes;
@@ -193,7 +238,7 @@ std::vector<Tunnel> plan(const std::vector<Installed>& rooms, const GroundSurvey
             WorldPoint near{west ? a.bounds.left : a.bounds.right, a.bounds.bottom},
                 far{found->end, b.bounds.bottom};
             auto tunnel = passage(compositeId({u"tunnel", std::min(a.id, b.id), std::max(a.id, b.id)}),
-                                  west ? Ring{far, near} : Ring{near, far}, 0);
+                                  west ? Ring{far, near} : Ring{near, far});
             if (fits(tunnel, i, j)) {
                 taken.insert({i, west});
                 taken.insert({j, !west});
@@ -234,12 +279,13 @@ std::vector<Tunnel> plan(const std::vector<Installed>& rooms, const GroundSurvey
                 const double run = std::abs(found->end - start);
                 const WorldPoint threshold{door, floor}, foot{start, floor},
                     mouth{found->end, floor - climb * run};
-                Ring line = climb == 0. ? Ring{threshold, mouth} : Ring{threshold, foot, mouth};
+                const auto end = landfall(mouth, west ? -1. : 1., ground);
+                Ring line = climb == 0. ? Ring{threshold, mouth, end} : Ring{threshold, foot, mouth, end};
                 if (west) {
                     std::ranges::reverse(line);
                 }
-                auto tunnel = passage(compositeId({u"tunnel", room.id, west ? u"left" : u"right"}),
-                                      std::move(line), west ? -1 : 1);
+                auto tunnel =
+                    passage(compositeId({u"tunnel", room.id, west ? u"left" : u"right"}), std::move(line));
                 if (fits(tunnel, i, std::nullopt)) {
                     exits.push_back({run, i, west, std::move(tunnel)});
                 }

@@ -55,3 +55,9 @@ wall's section, meet at a stepped seam halfway up, and slide up into the housing
 threshold. Each leaf carries its closed outline and the `travel` that opens it fully; a runtime
 moves it (`riot/runtime/doorMotion.hpp`) and the renderer clips it to the door's `aperture`. None
 of it is ever collided with: the doorway stays clear for movement.
+
+A door to the outside also gets a landing (`<side>-landing`): a walkable slab through the wall's
+section to the edge of the room's cut, where the ground outside is clipped. When that ground is up
+to half a metre higher or lower, the landing slopes to meet it, so a runner crosses the threshold
+without a gap or a step. A wall between a room and a tunnel belongs to the room, whichever side
+the tunnel is on, so that doorway gets a door too.

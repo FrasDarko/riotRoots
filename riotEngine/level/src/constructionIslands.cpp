@@ -580,8 +580,11 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
                     site.beds.push_back({bed.id, {{bed.left, bed.top}, {bed.right, bed.top}}});
                 }
             }
+            // Rooms look at the ground just outside their walls, where their doors open (the walls
+            // and the approach to them reach up to about 1.2 m past the room).
+            constexpr double approachM = 1.5;
             for (const auto& [id, solid] : ground.solids) {
-                if (solid->bounds.right >= left && solid->bounds.left <= right) {
+                if (solid->bounds.right >= left - approachM && solid->bounds.left <= right + approachM) {
                     site.ground.emplace(id, solid);
                 }
             }
@@ -591,7 +594,7 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
                 }
             }
             for (const auto& walk : ground.walks) {
-                if (walk.points.back().x >= left && walk.points.front().x <= right) {
+                if (walk.points.back().x >= left - approachM && walk.points.front().x <= right + approachM) {
                     site.groundWalks.push_back(walk);
                     site.beds.push_back(walk);
                 }
