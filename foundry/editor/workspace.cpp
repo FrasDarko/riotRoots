@@ -88,6 +88,10 @@ bool option(const char* label, const char* hint, bool selected) {
 void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, float scale, bool hovered) {
     const auto& io = ImGui::GetIO();
     navigate(camera, cursor, hovered);
+    canvasPointer.reset();
+    if (hovered) {
+        canvasPointer = camera.unproject(cursor, canvasView);
+    }
     if (pan) {
         return;
     }
@@ -470,9 +474,18 @@ void LevelEditor::dialogs(riot::Camera& camera, Graphics& graphics) {
 void LevelEditor::paintCanvas(Graphics& graphics, const riot::Camera& camera, float scale) {
     const auto revision = session.currentRevision();
     const bool mapsReady = renderStats.pending && graphics.materialRenderer()->hasReadyMaps();
-    repainted = dirtyCanvas || mapsReady || paintedRevision != revision || lastScale != scale ||
-                lastCamera.zoom != camera.zoom || lastCamera.center.x != camera.center.x ||
-                lastCamera.center.y != camera.center.y;
+    // Doors run on wall-clock time, a step of at most 1/20 s after an idle wait.
+    const auto now = SDL_GetTicksNS();
+    const double step = doorClock ? std::min(.05, double(now - doorClock) / 1e9) : 0.;
+    doorClock = now;
+    std::vector<riot::WorldPoint> actors;
+    if (canvasPointer) {
+        actors.push_back(*canvasPointer);
+    }
+    doorsMoving = doors.update(scene, actors, step);
+    repainted = doorsMoving || dirtyCanvas || mapsReady || paintedRevision != revision ||
+                lastScale != scale || lastCamera.zoom != camera.zoom ||
+                lastCamera.center.x != camera.center.x || lastCamera.center.y != camera.center.y;
     sceneMs = 0;
     if (!repainted) {
         return;

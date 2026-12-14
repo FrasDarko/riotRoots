@@ -39,6 +39,11 @@ SDL_RenderPresent(renderer);
 `scene` is a `std::vector<riot::paint::Instance>`. `riot::runtime` builds it from a level (see
 `riotEngine/runtime/README.md`).
 
+A sliding door leaf is an instance of its own (`Instance::door`, `Instance::leaf`), with a small
+mesh built once. Opening it changes only `Instance::offset`; the renderer clips it to the doorway,
+so the part that has slid into the housing or the threshold disappears. Door frames and leaves use
+the skin role `door`.
+
 ## Performance
 
 Nothing is generated in `draw`. Meshes are built once per immutable instance and reused while the

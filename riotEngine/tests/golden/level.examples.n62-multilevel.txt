@@ -1,9 +1,9 @@
 document count=0 hash=5ca87850638ed9a4
 structures count=0 hash=cbf29ce484222325
 structure-parts count=0 hash=cbf29ce484222325
-architecture-buildings count=3 hash=b0872948e73a9090
-architecture-pieces count=33 hash=764b27885d5728cf
+architecture-buildings count=3 hash=8e2d9432e82ddcc5
+architecture-pieces count=29 hash=1425998b38fab995
 architecture-decisions count=0 hash=3675a4ad138816b7
 survey-spaces count=30 hash=788656aa033a528a
-paint-instances count=6 hash=ac840bea3af02b8d
-paint-vertices count=1860 hash=ac840bea3af02b8d
+paint-instances count=14 hash=e78d5e8cfd48ad56
+paint-vertices count=3006 hash=e78d5e8cfd48ad56

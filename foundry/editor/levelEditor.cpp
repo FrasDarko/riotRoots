@@ -690,14 +690,15 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             if (section) {
                 std::erase_if(scene, [](const auto& instance) { return instance.rearEnvelope; });
             }
+            doors.update(scene, {}, 0); // the new leaves take over the doors' states
             sectionScene = section;
             paintedRevision.reset();
             sceneRevision = session.currentRevision();
         }
-        const bool reuse = paintedRevision == sceneRevision && paintedAppearance == appearance &&
-                           lastCamera.center == camera.center && lastCamera.zoom == camera.zoom &&
-                           paintedWidth == view.pixelWidth && paintedHeight == view.pixelHeight &&
-                           !painter->hasReadyMaps();
+        const bool reuse = !doorsMoving && paintedRevision == sceneRevision &&
+                           paintedAppearance == appearance && lastCamera.center == camera.center &&
+                           lastCamera.zoom == camera.zoom && paintedWidth == view.pixelWidth &&
+                           paintedHeight == view.pixelHeight && !painter->hasReadyMaps();
         if (reuse) {
             // Overlay selection, handles and drag previews only need the previously shaded scene.
             if (renderStats.visible) {

@@ -240,7 +240,8 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
 }
 
 bool LevelEditor::busy() const {
-    return renderStats.pending || (terrainLayer && !terrainLayer->complete()) || terrainPreview.busy();
+    return doorsMoving || renderStats.pending || (terrainLayer && !terrainLayer->complete()) ||
+           terrainPreview.busy();
 }
 
 void LevelEditor::terrainInput(riot::Camera& camera, WorldPoint point, float scale, bool hovered) {

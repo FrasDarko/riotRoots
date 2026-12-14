@@ -70,4 +70,21 @@ struct RoomOpening {
     bool window{}; ///< Daylight aperture, including open windows without a pane.
     bool operator==(const RoomOpening&) const = default;
 };
+/// @brief One leaf of a sliding door, kept out of the shell so that a runtime can move it.
+/// @details The outline is the closed leaf. Fully open, the leaf is displaced by `travel`; a renderer
+/// clips it to the door's aperture, so the part that has slid into the head or the threshold vanishes.
+struct DoorLeaf {
+    organic::Ring outline;
+    WorldPoint travel{};
+    bool operator==(const DoorLeaf&) const = default;
+};
+/// @brief A powered split door in a wall's cross-section. Its leaves meet at a stepped seam in the
+/// doorway and part vertically: one up into the head, one down into the threshold.
+struct SlidingDoor {
+    organic::Id peer;           ///< The room on the other side, or empty for the outside.
+    std::string boundary;       ///< The wall it stands in: "left" or "right".
+    organic::Bounds aperture{}; ///< The clear doorway across the wall's section.
+    std::vector<DoorLeaf> leaves;
+    bool operator==(const SlidingDoor&) const = default;
+};
 } // namespace riot::architecture

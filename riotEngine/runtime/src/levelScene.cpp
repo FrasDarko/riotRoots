@@ -21,6 +21,11 @@ void prepareLevelScene(std::vector<Instance>& scene, const LevelDocument& doc,
             const auto& b = *instance.facade;
             const auto& group = groups.at(b.owner);
             instance.skinNames.push_back(doc.skins.resolve(group, b.owner, {}));
+            if (instance.door) {
+                // A door leaf is one element in the finish of its room.
+                instance.skinNames.push_back(instance.skinNames.front());
+                continue;
+            }
             for (const auto& p : b.shell) {
                 if (instance.rearEnvelope == !p.properties.physical) {
                     instance.skinNames.push_back(doc.skins.resolve(group, b.owner, p.id));

@@ -130,7 +130,10 @@ static bool commonProfile(const Ring& line, const Ring& peer, bool vertical, dou
     return agrees(line, peer) && agrees(peer, line);
 }
 namespace {
-constexpr double doorM = 2.13; ///< Clear height of an automatic door.
+constexpr double doorM = 2.13;         ///< Clear height of an automatic door.
+constexpr double doorLapM = .08;       ///< How far a door's drive housing laps each face of its wall.
+constexpr double doorHousingM = .30;   ///< Height of the drive housing over a sliding door.
+constexpr double doorThresholdM = .01; ///< How far a threshold stands proud of the floor line.
 
 // Where the ground outside a side wall is examined: past the wall's thickened sill and the cut dug
 // for it, so a dug room looks at the rock beyond its cavity.
@@ -246,16 +249,13 @@ const Room* sideNeighbour(const Room& r, const std::string& side, const std::vec
     return nullptr;
 }
 
-Ring rectangle(double a, double b, double top, double bottom) {
-    return {{std::min(a, b), top}, {std::max(a, b), top}, {std::max(a, b), bottom}, {std::min(a, b), bottom}};
-}
-// A doorway at floor level gets its fittings: a steel head and a threshold across the wall's
-// section, and a leaf standing open against the inner face of the wall. They are seen, never met.
+// A doorway at floor level gets a powered split door: a drive housing over it and a threshold under
+// it, both in the shell, and two sliding leaves published apart (Building::doors) so that a runtime
+// can open them. All of it is seen, never met: the doorway stays clear for movement.
 void doorFittings(Room& r, const std::string& side, const std::vector<Room>& rooms) {
     const auto& line = r.building.profiles.at(side);
     const double lo = line.front().y, hi = line.back().y;
     const double inward = side == "left" ? 1. : -1.;
-    const auto bounds = r.mark->bounds;
     std::vector<RoomOpening> doors;
     for (const auto& opening : r.building.openings) {
         if (opening.boundary == side && !opening.window && !opening.glazed && opening.b.y >= hi - .40 &&
@@ -269,19 +269,71 @@ void doorFittings(Room& r, const std::string& side, const std::vector<Room>& roo
             std::ranges::any_of(rooms, [&](const auto& peer) { return peer.mark->id == door.peer; });
         const double thickness = roomThickness(choice(*r.mark, side).thicknessM, hi - lo, true, partition);
         const double face = crossCoordinate(line, true, sill).value_or(door.b.x);
-        // The section is 32 % deeper at the sill (plateOutline); the fittings lap the wall slightly.
-        const double outer = face - inward * (thickness * 1.32 + .03), inner = face + inward * .03;
+        // The section is 32 % deeper at the sill (plateOutline). The frame laps both faces of the wall.
+        const double section = thickness * 1.32;
+        const double outer = face - inward * (section + doorLapM), inner = face + inward * doorLapM;
+        const double l = std::min(outer, inner), rgt = std::max(outer, inner);
         const RoomProperties seen{false, false, false, false, true};
-        addPiece(r, side + "-door-head", RoomRole::Lining, seen, rectangle(outer, inner, head - .16, head),
+        // The drive housing over the doorway, its lower corners chamfered, and a threshold whose
+        // top stands no more than a centimetre proud of the floor line, so nothing trips a runner.
+        constexpr double chamfer = .07;
+        addPiece(r, side + "-door-head", RoomRole::Lining, seen,
+                 {{l, head - doorHousingM},
+                  {rgt, head - doorHousingM},
+                  {rgt, head - chamfer},
+                  {rgt - chamfer, head},
+                  {l + chamfer, head},
+                  {l, head - chamfer}},
                  {}, door.peer);
+        const double tread = sill - doorThresholdM;
         addPiece(r, side + "-door-sill", RoomRole::Lining, seen,
-                 rectangle(outer, inner, sill - .035, sill + .02), {}, door.peer);
-        const double width = std::min(.92, .44 * (sill - head));
-        if (bounds.right - bounds.left >= 2. * width + 1.) {
-            addPiece(r, side + "-door-leaf", RoomRole::Lining, seen,
-                     rectangle(face + inward * .06, face + inward * (.06 + width), head + .04, sill - .03),
-                     {}, door.peer);
-        }
+                 {{l + .08, tread},
+                  {rgt - .08, tread},
+                  {rgt - .04, tread + .04},
+                  {rgt - .04, sill + .08},
+                  {l + .04, sill + .08},
+                  {l + .04, tread + .04}},
+                 {}, door.peer);
+        // Two heavy leaves fill the wall's section and meet at a stepped seam halfway up the doorway:
+        // the room-side half of the upper leaf laps over the lower one. Each slides out of sight into
+        // the housing or the threshold.
+        const double leaf = std::clamp(section - .06, .10, .40), centre = face - inward * section * .5;
+        const double out = centre - inward * leaf * .5, in = centre + inward * leaf * .5;
+        const double seam = (head + tread) * .5, step = std::min(.045, (tread - head) * .03);
+        auto span = [](double a, double b) { return std::pair{std::min(a, b), std::max(a, b)}; };
+        const auto [la, ra] = span(out, in);
+        const auto [ia, ib] = span(centre, in);  // the room-side half
+        const auto [oa, ob] = span(out, centre); // the outside half
+        SlidingDoor sliding{door.peer, side, {l, rgt, head, tread}, {}};
+        // Ring order starts at a top corner of the tongue so a fan from it covers the leaf.
+        DoorLeaf upper{inward > 0 ? Ring{{ib, head},
+                                         {ib, seam + step},
+                                         {ia, seam + step},
+                                         {ia, seam - step},
+                                         {la, seam - step},
+                                         {la, head}}
+                                  : Ring{{ia, head},
+                                         {ra, head},
+                                         {ra, seam - step},
+                                         {ib, seam - step},
+                                         {ib, seam + step},
+                                         {ia, seam + step}},
+                       {0, head - (seam + step)}};
+        DoorLeaf lower{inward > 0 ? Ring{{oa, tread},
+                                         {oa, seam - step},
+                                         {ob, seam - step},
+                                         {ob, seam + step},
+                                         {ra, seam + step},
+                                         {ra, tread}}
+                                  : Ring{{ob, tread},
+                                         {la, tread},
+                                         {la, seam + step},
+                                         {oa, seam + step},
+                                         {oa, seam - step},
+                                         {ob, seam - step}},
+                       {0, tread - (seam - step)}};
+        sliding.leaves = {std::move(upper), std::move(lower)};
+        r.building.doors.push_back(std::move(sliding));
     }
 }
 } // namespace

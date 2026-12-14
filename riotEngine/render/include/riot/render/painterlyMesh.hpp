@@ -64,7 +64,21 @@ struct Vertex {
     float capShift{}, capBlend{}; ///< Fixed end-cap offset and blend.
 };
 /// @brief Independent visual responsibilities. Each draw uses one role and one registered map set.
-enum class SkinRole { Structural, Wall, Rear, Floor, Ceiling, Edge, Trim, Frame, Glass, Seam, Detail, Count };
+enum class SkinRole {
+    Structural,
+    Wall,
+    Rear,
+    Floor,
+    Ceiling,
+    Edge,
+    Trim,
+    Frame,
+    Glass,
+    Seam,
+    Detail,
+    Door,
+    Count
+};
 /// @brief Contiguous triangle list using one registered surface.
 struct Batch {
     Material material;
@@ -105,4 +119,6 @@ Mesh prepareMesh(const organic::Structure& world, const Catalog& catalog,
 /// mesh.
 /// @return Disposable, camera-independent triangles and registered material ranges.
 Mesh prepareFacade(const architecture::Building& building, const Catalog& catalog, bool rearEnvelope = false);
+/// @brief Prepare one sliding door leaf at its closed place. Instance::offset moves it open.
+Mesh prepareDoorLeaf(const architecture::SlidingDoor& door, size_t leaf, const Catalog& catalog);
 } // namespace riot::paint

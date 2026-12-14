@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <numbers>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -251,16 +252,36 @@ void entrances() {
     islands.update(roomAt(-3, 3), bank());
     require(doors(islands) == std::vector<std::string>{"left", "right"},
             "A room on level ground did not open on both sides");
-    // Each door is fitted: a head and a threshold across the wall, and a leaf that is only seen.
+    // Each door is fitted: a drive housing and a threshold across the wall, which are only seen, and
+    // two sliding leaves that close the doorway between them and slide wholly out of it.
+    const auto& building = roomBuilding(islands);
     for (const std::string side : {"left", "right"}) {
-        for (const auto* part : {"-door-head", "-door-sill", "-door-leaf"}) {
-            require(std::ranges::count_if(roomBuilding(islands).shell,
+        for (const auto* part : {"-door-head", "-door-sill"}) {
+            require(std::ranges::count_if(building.shell,
                                           [&](const auto& piece) {
                                               return piece.boundary == side + part &&
                                                      !piece.properties.physical;
                                           }) == 1,
-                    "A door is missing its head, threshold or leaf");
+                    "A door is missing its housing or threshold");
         }
+        const auto door = std::ranges::find(building.doors, side, &architecture::SlidingDoor::boundary);
+        require(door != building.doors.end() && door->leaves.size() == 2, "A door has no pair of leaves");
+        const auto& aperture = door->aperture;
+        auto extent = [](const Ring& ring) {
+            const auto [left, right] = std::ranges::minmax(ring | std::views::transform(&WorldPoint::x));
+            const auto [top, bottom] = std::ranges::minmax(ring | std::views::transform(&WorldPoint::y));
+            return Bounds{left, right, top, bottom};
+        };
+        const auto upper = extent(door->leaves[0].outline), lower = extent(door->leaves[1].outline);
+        require(std::abs(upper.top - aperture.top) < 1e-9 &&
+                    std::abs(lower.bottom - aperture.bottom) < 1e-9 && upper.bottom > lower.top,
+                "Closed leaves do not meet in an overlapping seam across the doorway");
+        require(upper.bottom + door->leaves[0].travel.y <= aperture.top + 1e-9 &&
+                    lower.top + door->leaves[1].travel.y >= aperture.bottom - 1e-9,
+                "An open leaf still shows in the doorway");
+        require(upper.left > aperture.left && upper.right < aperture.right &&
+                    aperture.bottom > building.bounds.top,
+                "A leaf is not inside its frame");
     }
 
     // A pillar just wider than the room, rising three metres above the surrounding ground.

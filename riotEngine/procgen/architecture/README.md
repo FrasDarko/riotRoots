@@ -46,6 +46,12 @@ Every room is planned with a way in. A side wall gets a door wherever walkable g
 another room's floor lies at its threshold; rooms that share a wall get a door in it. A group of
 connected rooms that still has no way in gets one door on the side with the smallest step down
 outside. Only a designer's explicit `closed` can leave a room without one, and the plan says so
-(`room-no-entrance`). Every door at floor level is fitted with a head and a threshold across the
-wall and a leaf standing open inside the room; these pieces (`<side>-door-head`, `-door-sill`,
-`-door-leaf`) are drawn but never collided with.
+(`room-no-entrance`).
+
+Every door at floor level is a powered split door. Its frame is in the shell: a drive housing over
+the doorway (`<side>-door-head`) and a threshold no more than a centimetre proud of the floor
+(`<side>-door-sill`). Its two leaves are published apart, in `Building::doors`: they fill the
+wall's section, meet at a stepped seam halfway up, and slide up into the housing and down into the
+threshold. Each leaf carries its closed outline and the `travel` that opens it fully; a runtime
+moves it (`riot/runtime/doorMotion.hpp`) and the renderer clips it to the door's `aperture`. None
+of it is ever collided with: the doorway stays clear for movement.

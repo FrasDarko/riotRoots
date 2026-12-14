@@ -18,6 +18,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - Structures meet the rock without help: deck columns find the first rock below them, and a room
   drawn into the rock is dug into it (`riot/level/excavation.hpp`). Every room gets a way in:
   doors where ground meets its sides, and tunnels between rooms in the rock and out to the air.
+  Doors are powered split doors whose leaves slide into the housing and the threshold
+  (`riot/runtime/doorMotion.hpp`); Foundry's pointer and the game's camera stand in for a player.
   The terrain is painted as generated; rooms and tunnels are drawn over the cut.
 - An interface test (`foundry.editor.terrain-tool`, label `gui`) drives the real editor window with
   synthetic input.
