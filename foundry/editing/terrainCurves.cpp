@@ -205,11 +205,14 @@ std::vector<Ring> collisionOutline(const riot::LevelTerrain& terrain) {
 }
 
 Ring sampleCurve(const Ring& points, double step, double groundY) {
-    if (points.size() < 2) {
-        return points;
+    Ring line;
+    if (points.size() < 2) { // nothing to interpolate; still keep the points above the ground line
+        for (const WorldPoint p : points) {
+            line.push_back({p.x, std::min(groundY, p.y)});
+        }
+        return line;
     }
     const auto height = sampler(points);
-    Ring line;
     const double first = points.front().x, last = points.back().x;
     const auto count = size_t(std::ceil((last - first) / std::max(step, spacing)));
     line.reserve(count + 1);
