@@ -1,5 +1,4 @@
 #include "riot/core/localSeed.hpp"
-#include "riot/procgen/legacyTerrain/rockComposition.hpp"
 #include "roomPlanning.hpp"
 #include <algorithm>
 #include <cmath>
@@ -15,10 +14,6 @@ bool overlaps(double a, double b, double c, double d) {
 }
 bool contains(Bounds a, Bounds b) {
     return a != b && a.left <= b.left && a.right >= b.right && a.top <= b.top && a.bottom >= b.bottom;
-}
-bool stoneAt(const legacyTerrain::RockSurface& rock, WorldPoint p) {
-    return insidePolygon(p, rock.exterior) &&
-           std::ranges::none_of(rock.holes, [&](const auto& ring) { return insidePolygon(p, ring); });
 }
 // A reusable floor must cover the entire interval. Check the authored interior vertices as
 // well as both ends so an intermediate dip cannot swallow free space in the room.
@@ -81,11 +76,8 @@ Room prepare(const Region& region, const Site& site) {
     for (const auto& route : site.routes) {
         reuseWalk(route.path);
     }
-    for (const auto& walk : site.rockWalks) {
+    for (const auto& walk : site.groundWalks) {
         reuseWalk(walk);
-    }
-    if (site.cavities.contains(region.id)) {
-        b.excavation = site.cavities.at(region.id);
     }
     for (auto* wall : {&left, &right}) {
         const bool west = wall == &left;
@@ -276,17 +268,6 @@ void findBearings(Room& r, const Site& site, const std::vector<Room>& rooms) {
         seat(peer.mark->id, peer.building.profiles.at("roof"));
         if (contains(peer.mark->bounds, r.mark->bounds)) {
             seat(peer.mark->id, peer.building.profiles.at("floor"));
-        }
-    }
-    if (r.mark->envelope->excavate) {
-        for (const auto& [id, rock] : site.rock) {
-            for (double f : {.06, .25, .5, .75, .94}) {
-                double x = std::lerp(floor.front().x, floor.back().x, f);
-                double y = *sampleSurface(floor, x) + .24;
-                if (stoneAt(*rock, {x, y})) {
-                    contact(id, {x, y});
-                }
-            }
         }
     }
     bool west = false, east = false;

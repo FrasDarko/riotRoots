@@ -6,9 +6,6 @@
 #include <memory>
 #include <set>
 
-namespace riot::legacyTerrain {
-struct RockSurface;
-}
 namespace riot::architecture {
 using organic::Bounds;
 using organic::Id;
@@ -85,7 +82,6 @@ struct Building {
     std::vector<RoomPiece> shell{};            ///< Orthographic envelope pieces, ordered from rear to front.
     std::vector<RoomOpening> openings{};
     std::map<std::string, Ring> profiles{}; ///< Continuous editable boundaries before sharing or cutting.
-    std::optional<Bounds> excavation{};     ///< Approved room cavity in the published rock cross-section.
 };
 /// @brief Effective room after fitting and inheritance. A contained deck supplies occupancy, not a floor.
 struct Space {
@@ -122,13 +118,13 @@ struct Site {
     std::vector<organic::Reservation> barriers;
     std::map<Id, std::string> fields;
     std::map<Id, FieldChoice> choices{};
-    std::vector<organic::Path> beds{}; ///< Confirmed continuous bearings, including grounded rock walks.
-    std::map<Id, std::shared_ptr<const legacyTerrain::RockSurface>> rock{};
+    std::vector<organic::Path> beds{}; ///< Confirmed continuous bearings, including ground walks.
+    /// Solid ground near the site. A room may not overlap it. Compared by identity: a changed region
+    /// arrives as a new object.
+    std::map<Id, std::shared_ptr<const SolidRegion>> ground{};
     std::vector<organic::Reservation> protectedSpace{}; ///< Gameplay-plane clearance constraints.
-    std::map<Id, Bounds> footings{}; ///< Surveyed physical beds, with their measured depth.
-    std::map<Id, Bounds> cavities{}; ///< Accepted excavations keyed by intent owner.
-    std::set<Id> blockedCuts{};      ///< A protected route or disconnected substrate prevented excavation.
-    std::vector<organic::Path> rockWalks{}; ///< Grounded authored terrain that can replace a slab.
+    std::map<Id, Bounds> footings{};          ///< Surveyed physical beds, with their measured depth.
+    std::vector<organic::Path> groundWalks{}; ///< Walkable top of solid ground that can replace a slab.
     bool operator==(const Site&) const = default;
 };
 /// @brief Exclusive stage times in milliseconds, using a technical monotonic clock.

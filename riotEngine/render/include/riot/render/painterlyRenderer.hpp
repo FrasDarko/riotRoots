@@ -1,20 +1,14 @@
 /// @file
-/// @brief Window-thread SDL GPU renderer for immutable metric castings, building envelopes and geology.
+/// @brief Window-thread SDL GPU renderer for immutable metric castings and building envelopes.
 #pragma once
 #include "riot/geometry/camera.hpp"
 #include "riot/render/skinLibrary.hpp"
 #include <memory>
 struct SDL_GPUDevice;
 struct SDL_Renderer;
-namespace riot::legacyTerrain {
-struct Mesh;
-class Land;
-} // namespace riot::legacyTerrain
 namespace riot::paint {
-/// @brief Select the registered pigment pair and soil weights for an existing geological mesh.
-enum class RockTreatment { Golden, Weathered, Mineral, Stratified };
-/// @brief One immutable casting, building envelope or geological section in world metres.
-/// @details Populate one of world, facade or geology. Shared ownership permits device-side cache reuse.
+/// @brief One immutable casting or building envelope in world metres.
+/// @details Populate one of world or facade. Shared ownership permits device-side cache reuse.
 struct Instance {
     std::shared_ptr<const organic::Structure> world;
     bool rear{};
@@ -23,9 +17,6 @@ struct Instance {
     std::shared_ptr<const architecture::Building> facade{}; ///< Aliases an immutable plan for envelope paint.
     /// Optional verified landing fittings. The assembly owns a unique identity per casting and overlap set.
     std::shared_ptr<const std::vector<architecture::Entrance>> landingFinishes{};
-    /// Published section or support. Its bounds include rear and front surface-depth envelopes.
-    std::shared_ptr<const legacyTerrain::Mesh> geology{};
-    std::optional<RockTreatment> localRock{}; ///< Overrides the scene palette for this section.
     std::vector<std::string> skinNames{}; ///< Resolved room and per-piece names, indexed by Batch::element.
     bool rearEnvelope{};                  ///< Emit only the nonphysical rear plane of a space-first building.
 };
@@ -33,22 +24,11 @@ struct Instance {
 /// @param scene Owned destination. Append architecture before the primary castings.
 /// @param plan Immutable site result. Aliasing ownership keeps each building alive through GPU preparation.
 void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<const architecture::Plan>& plan);
-/// @brief Append immutable supports, branches and body sections in geological painter order.
-/// @param scene Destination retaining shared ownership of each appended mesh.
-/// @param land Published grounded result. Later local replacements leave existing instances valid.
-void appendGeology(std::vector<Instance>& scene, const legacyTerrain::Land& land);
-/// @brief Cumulative geological paint stages used by the native comparison inspector.
-/// @details On segmented rock, Recess uses continuous lighting and full fracture relief.
-/// Contours adds plate-linked chips. Complete adds capstones, cavity walls and bedrock variation.
-enum class GeologyStage { Base, Beds, Faces, Edges, Soil, Recess, Contours, Complete };
 /// @brief Explicit preview controls. Direction points from the surface to the light, with +Y down and +Z out.
 struct Appearance {
     View view = View::Lit;
     std::array<float, 3> light{-.65f, -.61f, .55f};
     float relief = 1;
-    GeologyStage composition = GeologyStage::Complete; ///< Highest enabled geological paint stage.
-    RockTreatment rock = RockTreatment::Golden;
-    float depthScale = 1; ///< Fraction of the cached visual envelope, between zero and one.
     bool operator==(const Appearance&) const = default;
 };
 /// @brief Last-frame CPU elapsed milliseconds. Byte counts are live allocation estimates without driver
@@ -61,7 +41,7 @@ struct RenderStats {
     size_t chunkTests{}, indexBytes{}; ///< Tested bounds this frame and live spatial-index bytes.
     double layoutMs{};                 ///< Cold paint scheduling and partition construction.
     bool pending{};                 ///< Visible geometry is temporarily silhouetted while required maps load.
-    size_t visible{}, mapUploads{}; ///< Visible assemblies or sections and newly published sampled textures.
+    size_t visible{}, mapUploads{}; ///< Visible assemblies and newly published sampled textures.
     size_t builds{}, reused{}, textureBytes{}, meshBytes{}, targetBytes{}, draws{};
     size_t vertices{}; ///< Submitted triangle-list vertices, including the parity mask.
 };

@@ -4,10 +4,6 @@ structure-parts count=9 hash=e7e3ab6a0406589f
 architecture-buildings count=0 hash=cbf29ce484222325
 architecture-pieces count=0 hash=cbf29ce484222325
 architecture-decisions count=1 hash=e35dbb4078ee4a7b
-geology-parts count=0 hash=6ae1b36837a12555
-geology-triangles count=0 hash=cbf29ce484222325
-rock-layers count=0 hash=cbf29ce484222325
-rock-facets count=0 hash=cbf29ce484222325
 survey-spaces count=2 hash=63defb6fe9cc79b7
 paint-instances count=1 hash=cf335b1e73d1b933
 paint-vertices count=31530 hash=cf335b1e73d1b933

@@ -1,9 +1,6 @@
-#include "labs/compositionLab.hpp"
 #include "labs/lab.hpp"
 #include "editor/levelEditor.hpp"
 #include "labs/scene.hpp"
-#include "labs/stemLab.hpp"
-#include "labs/terrainLab.hpp"
 #include "riot/core/buildInfo.hpp"
 #include "riot/platform/window.hpp"
 #include <charconv>
@@ -25,6 +22,14 @@ riot::Viewport measure(SDL_Window* window) {
     checkSdl(SDL_GetWindowSizeInPixels(window, &view.pixelWidth, &view.pixelHeight), "Measure drawable");
     return view;
 }
+
+/// @brief Command-line settings of a clean editor capture.
+struct CaptureView {
+    riot::paint::Appearance appearance;
+    riot::WorldPoint center{};
+    double widthM{};               ///< Positive after `--focus`; zero captures the interactive frame.
+    bool diagnostics{}, section{}; ///< Structural guides with Why?, or the physical cross-section.
+};
 
 struct Controls {
     riot::Camera camera;
@@ -110,12 +115,11 @@ bool handleEvent(const SDL_Event& event, Controls& controls, const riot::Viewpor
 }
 
 int run(const char* capturePath, bool trace, int example, unsigned seed, const char* filename,
-        const foundry::TerrainOptions& terrainOptions) {
+        const CaptureView& captureView) {
     const riot::platform::VideoSession video;
-    foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow(
-        "RIOT ROOTS Foundry", terrainOptions.frameReport.empty() ? (example <= -2 ? 1200 : 960) : 1920,
-        terrainOptions.frameReport.empty() ? (example <= -2 ? 720 : 600) : 1080,
-        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY));
+    foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(
+        SDL_CreateWindow("RIOT ROOTS Foundry", example == -2 ? 1200 : 960, example == -2 ? 720 : 600,
+                         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY));
     checkSdl(window != nullptr, "Create Foundry window");
     checkSdl(SDL_SetWindowMinimumSize(window.get(), 480, 300), "Set minimum viewport size");
     foundry::Graphics graphics(window.get());
@@ -123,25 +127,6 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
     Controls controls;
     std::optional<foundry::OrganicLab> lab;
     std::optional<foundry::LevelEditor> editor;
-    std::optional<foundry::TerrainLab> terrain;
-    std::optional<foundry::StemLab> stem;
-    std::optional<foundry::CompositionLab> composition;
-    if (example == -5) {
-        composition.emplace(terrainOptions, window.get(), graphics.drawTarget());
-        composition->fit(controls.camera, measure(window.get()));
-    }
-    if (example == -4) {
-        stem.emplace(terrainOptions, window.get(), graphics.drawTarget());
-        stem->fit(controls.camera, measure(window.get()));
-    }
-    if (example == -3) {
-        terrain.emplace(terrainOptions, window.get(), graphics.drawTarget());
-        terrain->fit(controls.camera, measure(window.get()));
-        if (!terrainOptions.frameReport.empty()) {
-            terrain->benchmark(graphics, controls.camera);
-            return 0;
-        }
-    }
     if (example == -2) {
         editor.emplace(filename, window.get(), graphics);
     }
@@ -167,32 +152,24 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
         if (drawable(view) && !(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
             const auto startNs = SDL_GetTicksNS();
             if (editor) {
-                if (capturePath && terrainOptions.widthM > 0) {
-                    controls.camera.center = terrainOptions.center;
-                    editor->captureCanvas(graphics, controls.camera, view, terrainOptions.widthM, trace,
-                                          terrainOptions.appearance,
-                                          terrainOptions.view == foundry::TerrainView::Diagnostics,
-                                          terrainOptions.view == foundry::TerrainView::Collision);
+                if (capturePath && captureView.widthM > 0) {
+                    controls.camera.center = captureView.center;
+                    editor->captureCanvas(graphics, controls.camera, view, captureView.widthM, trace,
+                                          captureView.appearance, captureView.diagnostics,
+                                          captureView.section);
                 } else {
                     editor->draw(graphics, controls.camera, view, hudScale);
                 }
                 if (editor->closing()) {
                     break;
                 }
-            } else if (composition) {
-                composition->draw(graphics, controls.camera, view, hudScale, capturePath != nullptr);
-            } else if (stem) {
-                stem->draw(graphics, controls.camera, view, hudScale, capturePath != nullptr);
-            } else if (terrain) {
-                terrain->draw(graphics, controls.camera, view, hudScale, capturePath != nullptr);
             } else if (lab) {
                 lab->draw(graphics, controls.camera, view, hudScale, showHelp,
                           controls.pointerInside ? lab->controlAt(cursor, hudScale) : 0);
             } else {
                 drawScene(graphics, scene, controls.camera, view, showHelp, hudScale);
             }
-            if (capturePath && !(editor && editor->loadingMaterials()) &&
-                !(terrain && terrain->loadingMaterials())) {
+            if (capturePath && !(editor && editor->loadingMaterials())) {
                 foundry::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(
                     SDL_RenderReadPixels(graphics.drawTarget(), nullptr));
                 checkSdl(pixels != nullptr, "Read rendered frame");
@@ -210,15 +187,13 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
                         controls.camera.center.x, controls.camera.center.y, controls.camera.zoom,
                         double(SDL_GetTicksNS() - startNs) / 1.0e6);
             }
-            if (capturePath && !(editor && editor->loadingMaterials()) &&
-                !(terrain && terrain->loadingMaterials())) {
+            if (capturePath && !(editor && editor->loadingMaterials())) {
                 break;
             }
         }
         SDL_Event event;
-        if (((editor && editor->loadingMaterials()) || (terrain && terrain->loadingMaterials()) ||
-             ((terrain || editor || stem || composition) && settleFrames > 0)) &&
-            drawable(view) && !(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
+        if (editor && (editor->loadingMaterials() || settleFrames > 0) && drawable(view) &&
+            !(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
             // Allow ImGui input transitions to settle and asynchronous material publication to finish.
             // A warm idle editor then blocks on SDL events.
             if (settleFrames > 0) {
@@ -246,19 +221,6 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
                 }
                 continue;
             }
-            if (terrain || stem || composition) {
-                settleFrames = 2;
-                const bool consumed = terrain ? terrain->event(event, controls.camera, currentView)
-                                      : stem  ? stem->event(event, controls.camera, currentView)
-                                              : composition->event(event, controls.camera, currentView);
-                if (!consumed) {
-                    running = handleEvent(event, controls, currentView, nullptr, hudScale);
-                }
-                if (event.type != SDL_EVENT_MOUSE_MOTION) {
-                    break;
-                }
-                continue;
-            }
             running = handleEvent(event, controls, currentView, lab ? &*lab : nullptr, hudScale);
         } while (running && SDL_PollEvent(&event));
     }
@@ -275,7 +237,7 @@ int main(int argc, char** argv) {
     int example = -2;
     const char* filename = nullptr;
     unsigned seed = 37;
-    foundry::TerrainOptions terrain;
+    CaptureView captureView;
     for (int i = 1; i < argc; ++i) {
         const std::string_view option = argv[i];
         if (option == "--capture" && i + 1 < argc) {
@@ -283,69 +245,6 @@ int main(int argc, char** argv) {
         } else if (option == "--open" && i + 1 < argc) {
             filename = argv[++i];
             example = -2;
-        } else if (option == "--terrain") {
-            example = -3;
-        } else if (option == "--terrain-file" && i + 1 < argc) {
-            example = -3;
-            terrain.file = argv[++i];
-        } else if (option == "--composition-file" && i + 1 < argc) {
-            example = -5;
-            terrain.file = argv[++i];
-        } else if (option == "--stem-file" && i + 1 < argc) {
-            example = -4;
-            terrain.file = argv[++i];
-        } else if (option == "--stem-only") {
-            terrain.stemOnly = true;
-        } else if (option == "--stem-method" && i + 1 < argc) {
-            const std::array<std::string_view, 3> names{"independent", "width", "blend"};
-            const auto it = std::find(names.begin(), names.end(), argv[++i]);
-            if (it == names.end()) {
-                return 2;
-            }
-            terrain.stemMethod = static_cast<riot::legacyTerrain::StemMethod>(it - names.begin());
-        } else if (option == "--variation" && i + 1 < argc) {
-            const std::array<std::string_view, 9> names{
-                "baseline", "double", "deep", "adaptive", "refined", "open", "scour", "network", "wind"};
-            const auto it = std::find(names.begin(), names.end(), argv[++i]);
-            if (it == names.end()) {
-                return 2;
-            }
-            terrain.variation = static_cast<riot::legacyTerrain::Variation>(it - names.begin());
-        } else if (option == "--composition" && i + 1 < argc) {
-            constexpr std::array<std::string_view, 8> names{"base", "beds",   "faces",    "edges",
-                                                            "soil", "recess", "contours", "complete"};
-            const auto it = std::find(names.begin(), names.end(), argv[++i]);
-            if (it == names.end()) {
-                return 2;
-            }
-            terrain.appearance.composition = static_cast<riot::paint::GeologyStage>(it - names.begin());
-        } else if (option == "--depth" && i + 1 < argc) {
-            const std::array<std::string_view, 4> names{"none", "minimal", "moderate", "adaptive"};
-            const auto it = std::find(names.begin(), names.end(), argv[++i]);
-            if (it == names.end()) {
-                return 2;
-            }
-            terrain.depth = static_cast<riot::legacyTerrain::Depth>(it - names.begin());
-        } else if (option == "--terrain-benchmark" && i + 1 < argc) {
-            example = -3;
-            terrain.frameReport = argv[++i];
-        } else if (option == "--no-proxy") {
-            terrain.proxy = false;
-        } else if (option == "--formation" && i + 1 < argc) {
-            const std::array<std::string_view, 5> names{"compact", "bridges", "branched", "cavernous",
-                                                        "mixed"};
-            const auto it = std::find(names.begin(), names.end(), argv[++i]);
-            if (it == names.end()) {
-                return 2;
-            }
-            terrain.style = static_cast<riot::legacyTerrain::Style>(it - names.begin());
-        } else if (option == "--rock" && i + 1 < argc) {
-            const std::array<std::string_view, 3> names{"golden", "weathered", "mineral"};
-            const auto it = std::find(names.begin(), names.end(), argv[++i]);
-            if (it == names.end()) {
-                return 2;
-            }
-            terrain.appearance.rock = static_cast<riot::paint::RockTreatment>(it - names.begin());
         } else if (option == "--channel" && i + 1 < argc) {
             const std::array<std::string_view, 8> names{"lit", "silhouette", "coverage", "albedo",
                                                         "uv",  "normal",     "height",   "roughness"};
@@ -353,26 +252,25 @@ int main(int argc, char** argv) {
             if (it == names.end()) {
                 return 2;
             }
-            terrain.appearance.view = static_cast<riot::paint::View>(it - names.begin());
+            captureView.appearance.view = static_cast<riot::paint::View>(it - names.begin());
         } else if (option == "--light" && i + 1 < argc) {
             const std::string_view light = argv[++i];
             if (light == "right") {
-                terrain.appearance.light = {.69f, .54f, .48f};
+                captureView.appearance.light = {.69f, .54f, .48f};
             } else if (light == "front") {
-                terrain.appearance.light = {0, 0, 1};
+                captureView.appearance.light = {0, 0, 1};
             } else if (light != "left") {
                 return 2;
             }
         } else if (option == "--view" && i + 1 < argc) {
-            const std::array<std::string_view, 5> names{"clean", "routes", "diagnostic", "collision",
-                                                        "painted"};
-            const auto it = std::find(names.begin(), names.end(), argv[++i]);
-            if (it == names.end()) {
+            const std::string_view view = argv[++i];
+            captureView.diagnostics = view == "diagnostic";
+            captureView.section = view == "collision";
+            if (!captureView.diagnostics && !captureView.section && view != "clean") {
                 return 2;
             }
-            terrain.view = static_cast<foundry::TerrainView>(it - names.begin());
         } else if (option == "--focus" && i + 3 < argc) {
-            for (double* value : {&terrain.center.x, &terrain.center.y, &terrain.widthM}) {
+            for (double* value : {&captureView.center.x, &captureView.center.y, &captureView.widthM}) {
                 std::string_view arg = argv[++i];
                 const auto parsed = std::from_chars(arg.data(), arg.data() + arg.size(), *value);
                 if (parsed.ec != std::errc{} || parsed.ptr != arg.data() + arg.size() ||
@@ -380,7 +278,7 @@ int main(int argc, char** argv) {
                     return 2;
                 }
             }
-            if (terrain.widthM <= 0) {
+            if (captureView.widthM <= 0) {
                 return 2;
             }
         } else if (option == "--trace") {
@@ -396,30 +294,21 @@ int main(int argc, char** argv) {
             if (parsed.ec != std::errc{} || parsed.ptr != arg.data() + arg.size()) {
                 return 2;
             }
-            terrain.seed = seed;
-            terrain.stemSeed = seed;
         } else {
-            std::fputs("Usage: foundry [--open level.json | --case A..I | --metric] [--terrain | "
-                       "--terrain-file path | --stem-file path | --composition-file path] [--stem-method "
-                       "independent|width|blend] "
-                       "[--stem-only] [--variation "
-                       "baseline|double|deep|adaptive|refined|open|scour|network|wind] [--formation "
-                       "compact|bridges|branched|cavernous|mixed] [--view "
-                       "clean|painted|routes|diagnostic|collision] [--depth none|minimal|moderate|adaptive] "
-                       "[--composition base|beds|faces|edges|soil|recess|contours|complete] [--rock "
-                       "golden|weathered|mineral] "
-                       "[--focus x y widthM] [--seed uint32] "
-                       "[--trace] [--capture image.png]\n",
+            std::fputs("Usage: foundry [--open level.json | --case A..I | --metric] [--focus x y widthM] "
+                       "[--view clean|diagnostic|collision] "
+                       "[--channel lit|silhouette|coverage|albedo|uv|normal|height|roughness] "
+                       "[--light left|right|front] [--seed uint32] [--trace] [--capture image.png]\n",
                        stderr);
             return 2;
         }
     }
-    if (example != -3 && example != -4 && example != -5 && seed != 7 && seed != 37 && seed != 144) {
+    if (seed != 7 && seed != 37 && seed != 144) {
         std::fputs("The industrial lab accepts seeds 7, 37 and 144.\n", stderr);
         return 2;
     }
     try {
-        return run(capture, trace, example, seed, filename, terrain);
+        return run(capture, trace, example, seed, filename, captureView);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Foundry: %s\n", error.what());
         return 1;

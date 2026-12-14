@@ -40,6 +40,10 @@ double clampValue(double value, double lower, double upper);
 /// @pre Successive vertices have strictly increasing X.
 /// @return World Y in meters, or an empty optional if no segment covers x.
 std::optional<double> sampleSurface(std::span<const WorldPoint> profile, double x);
+/// @brief Sample a strictly increasing profile in metres and clamp outside it to the nearest endpoint.
+/// @pre At least two finite points with distinct X values. The caller retains the span.
+/// @return The original Y verbatim at authored stations, or the interpolated segment height.
+double profileHeight(std::span<const WorldPoint> profile, double x);
 /// @brief Return owned vertices after removing consecutive collinear interiors.
 /// @note The reference uses a twice-triangle-area cutoff of 1e-8 square meters.
 std::vector<WorldPoint> mergeCollinear(std::span<const WorldPoint> points);

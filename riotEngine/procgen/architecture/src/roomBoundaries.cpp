@@ -1,5 +1,4 @@
 #include "riot/core/localSeed.hpp"
-#include "riot/procgen/legacyTerrain/rockComposition.hpp"
 #include "riot/procgen/architecture/roomBoundary.hpp"
 #include "roomPlanning.hpp"
 #include <algorithm>
@@ -48,7 +47,7 @@ void backWall(Room& r) {
     const auto& edit = choice(*r.mark, "rear");
     const bool airy = r.mark->openness == "open" || r.mark->openness == "covered" ||
                       r.mark->purpose == "hall" || r.mark->purpose == "passage";
-    const bool automatic = edit.opening == "auto" && r.mark->purpose != "storage" && !r.building.excavation;
+    const bool automatic = edit.opening == "auto" && r.mark->purpose != "storage";
     if (!automatic && edit.opening != "glazed" && edit.opening != "open-window") {
         return;
     }
@@ -295,7 +294,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
         for (const auto& route : site.routes) {
             protect(route.path);
         }
-        for (const auto& walk : site.rockWalks) {
+        for (const auto& walk : site.groundWalks) {
             protect(walk);
         }
     }
@@ -335,7 +334,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             });
             const bool passage = edit.opening == "passage" || (edit.opening == "auto" && west && grade);
             const bool daylight =
-                edit.opening == "auto" && !west && !grade && !b.excavation &&
+                edit.opening == "auto" && !west && !grade &&
                 (r.mark->purpose == "workshop" || r.mark->purpose == "wing" || r.mark->purpose == "room") &&
                 hi - lo >= 2.8;
             const bool window = daylight || edit.opening == "open-window" || edit.opening == "glazed";
@@ -343,33 +342,16 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 const double size = edit.openingSizeM > 0 ? edit.openingSizeM : (passage ? 2.13 : 1.10);
                 const double sill = std::clamp(hi - (window ? 1.05 : 0.) - edit.openingOffsetM, lo + .36, hi);
                 const double head = std::max(lo + .20, sill - size);
-                const bool sealedByRock = std::ranges::any_of(site.rock, [&](const auto& entry) {
-                    const double outside = b.excavation
-                                               ? (west ? b.excavation->left - .04 : b.excavation->right + .04)
-                                               : approach;
-                    return stoneAt(*entry.second, {outside, head + .05}) ||
-                           stoneAt(*entry.second, {outside, sill - .05});
+                const bool sealedByGround = std::ranges::any_of(site.ground, [&](const auto& entry) {
+                    return entry.second->contains({approach, head + .05}) ||
+                           entry.second->contains({approach, sill - .05});
                 });
-                if (!sealedByRock && sill - head >= (passage ? personM : .35)) {
+                if (!sealedByGround && sill - head >= (passage ? personM : .35)) {
                     const bool glazed = edit.opening == "glazed" || (daylight && r.mark->purpose != "wing");
                     cuts.push_back({head, sill, u"exterior", glazed});
                     b.openings.push_back(
                         {r.mark->id, u"exterior", side, {x, head}, {x, sill}, glazed, window});
                 }
-            }
-        }
-        // A rock reveal can serve as the actual wall of an excavated room. Keep the cut
-        // footprint and the adjacent uncut stone as evidence for this replacement.
-        if (b.excavation && cuts.empty()) {
-            auto c = *b.excavation;
-            const double station = west ? c.left - .03 : c.right + .03;
-            const bool rock = std::ranges::any_of(site.rock, [&](const auto& entry) {
-                return stoneAt(*entry.second, {station, lo + .18}) &&
-                       stoneAt(*entry.second, {station, hi - .18}) &&
-                       stoneAt(*entry.second, {station, (lo + hi) * .5});
-            });
-            if (rock) {
-                return;
             }
         }
         if (edit.opening == "absent" ||

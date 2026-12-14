@@ -21,12 +21,6 @@ enum class Material {
     Wall,
     Reveal,
     Plinth,
-    Sandstone,
-    WeatheredRock,
-    Earth,
-    MineralStone,
-    ScouredFace,
-    StratifiedFace,
     Count
 };
 /// @brief Both/Along tile the source in metres. EndsFixed preserves caps and repeats the centre; None clamps.
@@ -40,7 +34,6 @@ struct Registration {
     Repeat repeat{};
     organic::Ring bolts; ///< Registered rivet sockets in normalized top-left image coordinates.
     std::map<std::string, std::string> maps;
-    bool opaqueGeology{}; ///< Opaque geological pigment can store linear roughness in its unused alpha.
 };
 /// @brief Registered C tables indexed by Material.
 using Catalog = std::array<Registration, static_cast<size_t>(Material::Count)>;
@@ -64,15 +57,11 @@ enum class View {
 /// @return English inspection label suitable for an editor or a capture caption.
 const char* viewName(View view);
 /// @brief One GPU vertex. Position is relative to the island origin in meters. U/V are source meters.
-/// @note Segmented geological role 6 uses tx/ty to address its boundary, height and facet grids in one UV
-/// frame.
 struct Vertex {
-    float x, y, u, v; ///< Island-relative position and material coordinates, both in metres.
-    float tx, ty;     ///< World unit tangent for increasing longitudinal U, with +Y down.
-    /// Surface slope and opacity. On a wind-eroded rock face, weight is its transverse coordinate [0,1].
-    float slope, weight;
-    /// Industrial cap offset/blend, or geological depth offset in metres and face role in the terrain shader.
-    float capShift{}, capBlend{};
+    float x, y, u, v;             ///< Island-relative position and material coordinates, both in metres.
+    float tx, ty;                 ///< World unit tangent for increasing longitudinal U, with +Y down.
+    float slope, weight;          ///< Surface slope and opacity.
+    float capShift{}, capBlend{}; ///< Fixed end-cap offset and blend.
 };
 /// @brief Independent visual responsibilities. Each draw uses one role and one registered map set.
 enum class SkinRole { Structural, Wall, Rear, Floor, Ceiling, Edge, Trim, Frame, Glass, Seam, Detail, Count };

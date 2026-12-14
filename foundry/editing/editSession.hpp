@@ -2,7 +2,6 @@
 /// @brief Native authoring transactions and history, independent of display or input devices.
 #pragma once
 #include "riot/level/constructionIslands.hpp"
-#include "riot/level/geologicalPlan.hpp"
 #include <functional>
 namespace foundry {
 /// @brief Owns one working document, its derived islands and authored-only undo states.
@@ -10,55 +9,11 @@ namespace foundry {
 /// document and history intact. Only the editor thread accesses this object.
 class EditSession {
 public:
-    enum class MorphologyScope { Document, Brush, Formation };
-    /// @brief Fully validated candidate. Mesh pointers borrow immutable cache entries; revision guards
-    /// publication.
-    class MorphologyPreview {
-    public:
-        /// @return Candidate geometry for display until the originating session changes revision.
-        const auto& geometry() const {
-            return islands;
-        }
-        const auto& measurements() const {
-            return stats;
-        }
-        bool validFor(const EditSession& session) const {
-            return origin == &session && revision == session.currentRevision();
-        }
-
-    private:
-        friend class EditSession;
-        explicit MorphologyPreview(const EditSession& session)
-            : origin(&session), revision(session.currentRevision()), document(session.document()),
-              islands(session.islands()) {}
-        const EditSession* origin;
-        std::uint64_t revision;
-        riot::LevelDocument document;
-        riot::ConstructionIslands islands;
-        riot::UpdateStats stats;
-    };
-    /// @brief Fit a preference change against the current cache without changing history or the displayed
-    /// result.
-    MorphologyPreview previewMorphology(MorphologyScope scope, const riot::organic::Id& walk,
-                                        std::optional<riot::TerrainMorphology> choice) const;
-    /// @brief Commit one current preview in one undo step. Reject superseded revisions.
-    void commitMorphology(MorphologyPreview preview);
-    /// @brief Pin or release every walk carried by the selected connected formation.
-    void lockFormation(const riot::organic::Id& walk, bool lock);
     /// @brief Open a validated document, clear history and establish a clean save point.
     void replace(riot::LevelDocument document);
     /// @brief Load a sample as a single undoable authored edit. The caller retains its current file
     /// association.
     void useExample(riot::LevelDocument sample);
-    /// @brief Assign selected walks to one generator as a single undoable edit.
-    void assignGenerator(const std::set<riot::organic::Id>& owners, riot::SurfaceGenerator generator);
-    /// @brief Switch the authored generator and its geological substrate in one undoable edit.
-    /// @param upgradeComposition Opt in to contextual composition on an existing saved landscape.
-    void setGeology(bool enabled, double bedrockY, bool upgradeComposition = false);
-    /// @return Borrowed geological owners, support decisions and unresolved walks for the current revision.
-    const riot::legacyTerrain::GeologicalPlan& geology() const {
-        return cache.geology();
-    }
     /// @return The published metric tread for picking and measurement, or null for an unknown owner.
     const riot::organic::Ring* walkProfile(const riot::organic::Id& id) const;
     /// @brief Set a measured space classification by boundary identity. Empty restores inference.
@@ -68,8 +23,7 @@ public:
     /// @brief Set the survey's vertical datum in metres, without supplying a physical foundation.
     void setFoundationY(double metres);
     /// @brief Create an open metric tread. Points must progress left to right.
-    riot::organic::Id addSurface(riot::organic::Ring points,
-                                 std::optional<riot::SurfaceGenerator> generator = {});
+    riot::organic::Id addSurface(riot::organic::Ring points);
     /// @brief Define an explicit physical mounting point in world meters.
     void addAnchor(riot::WorldPoint point, const riot::organic::Id& owner = {});
     /// @brief Reserve an axis-aligned box of gameplay space in meters.
@@ -81,10 +35,9 @@ public:
     /// @brief Delete an authored path, mount or reservation and its interpreted settings.
     void erase(const riot::organic::Id& id);
     /// @brief Create a metric functional region and commit its placement as one undoable gesture.
-    /// @param excavate Request a reversible cut under the usual footing and walking-clearance rules.
-    /// Only physical room envelopes support this intent.
+    /// @param spaceFirst Create a physical room envelope instead of a framed region.
     riot::organic::Id addRegion(riot::organic::Bounds bounds, std::string purpose = "hall",
-                                bool spaceFirst = false, bool excavate = false);
+                                bool spaceFirst = false);
     /// @return The recorded refusal for a conflicted room, or null. Borrowed until the next edit.
     const riot::architecture::Decision* roomPlacementIssue(const riot::organic::Id& owner) const;
     /// @brief Commit geometry and properties together as one undoable authored operation.
@@ -138,7 +91,7 @@ public:
     const riot::ConstructionIslands& islands() const {
         return cache;
     }
-    /// @brief Change one appearance assignment in history without invoking structural or geological work.
+    /// @brief Change one appearance assignment in history without invoking structural work.
     void assignSkin(riot::SkinScope scope, const riot::organic::Id& owner, const std::string& name);
     /// @return Exclusive stage measurements for the last committed edit.
     const riot::UpdateStats& stats() const {
@@ -168,8 +121,7 @@ private:
     std::shared_ptr<const std::filesystem::path> historyDirectory;
     static void reserveSnapshot(std::vector<Snapshot>& history);
     void edit(const std::function<void(riot::LevelDocument&)>& operation,
-              const riot::organic::Id& geometryOwner = {}, bool visualOnly = false,
-              MorphologyPreview* prepared = nullptr, bool checkMorphology = false);
+              const riot::organic::Id& geometryOwner = {}, bool visualOnly = false);
     static RestoreGeometry captureGeometry(const riot::LevelDocument& doc, const riot::organic::Id& owner);
     bool restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to);
     riot::LevelDocument current;

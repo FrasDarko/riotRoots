@@ -7,15 +7,12 @@
 ///
 /// Usage:
 /// @code
-///   engine_snapshot write <goldenDir> <catalog.json> level:bridge.json land:ravine.json ...
-///   engine_snapshot check <goldenDir> <catalog.json> level:bridge.json land:ravine.json ...
+///   engine_snapshot write <goldenDir> <catalog.json> level:bridge.json level:yard.json ...
+///   engine_snapshot check <goldenDir> <catalog.json> level:bridge.json level:yard.json ...
 /// @endcode
-/// Input kinds: `level` (Foundry level document), `land` (terrain v1 route document), `stem` (single
-/// rooted formation study) and `composition` (multi-part geological study).
-#include "render/src/geologyMesh.hpp"
+/// The only input kind is `level` (Foundry level document).
 #include "riot/runtime/levelScene.hpp"
 #include "riot/render/painterlyRenderer.hpp"
-#include "riot/procgen/legacyTerrain/rockSegmentation.hpp"
 #include "riot/level/spatialSurvey.hpp"
 
 #include <cinttypes>
@@ -268,7 +265,6 @@ public:
         add(b.shell);
         add(b.openings);
         add(b.profiles);
-        add(b.excavation);
     }
     void add(const architecture::Decision& d) {
         add(d.owner);
@@ -280,89 +276,6 @@ public:
         add(d.optionalOpening);
     }
 
-    void add(const legacyTerrain::Strip& s) {
-        add(s.a);
-        add(s.b);
-        add(s.c);
-        add(s.d);
-        add(s.layer);
-    }
-    void add(const legacyTerrain::SurfaceDepth& s) {
-        add(s.contact);
-        add(s.rearM);
-        add(s.frontM);
-        add(s.soilCover);
-    }
-    void add(const legacyTerrain::Mesh& m) {
-        add(m.strips);
-        add(m.bounds);
-        add(m.surface);
-        add(m.windCarved);
-        add(m.contourFloorM);
-    }
-    void add(const legacyTerrain::Bearing& b) {
-        add(b.receiver);
-        add(b.root);
-        add(b.crown);
-        add(b.foot);
-        add(b.junction);
-    }
-    void add(const legacyTerrain::Decision& d) {
-        add(d.parent);
-        add(d.root);
-        add(d.crown);
-        add(d.foot);
-        add(d.reason);
-        add(d.bearings);
-    }
-    void add(const legacyTerrain::NeutralSurface& s) {
-        add(s.vertices);
-        add(s.grounded);
-    }
-    void add(const legacyTerrain::RockSurface& s) {
-        add(s.exterior);
-        add(s.holes);
-        add(s.triangles);
-        add(s.bounds);
-    }
-    void add(const legacyTerrain::ArchMouth& m) {
-        add(m.leftX);
-        add(m.rightX);
-        add(m.crownY);
-        add(m.bias);
-        add(m.spurDepth);
-    }
-    void add(const legacyTerrain::ErosionCell& c) {
-        add(c.center);
-        add(c.widthM);
-        add(c.heightM);
-        add(c.angleRad);
-        add(c.skew);
-    }
-    void add(const legacyTerrain::RockPart& p) {
-        add(p.id);
-        add(p.receiver);
-        add(p.walks);
-        add(p.saddleDepthsM);
-        add(p.bank);
-        add(p.leftRootX);
-        add(p.rightRootX);
-        add(p.neckRatio);
-        add(p.waistDepth);
-        add(p.mouths);
-        add(p.cells);
-        add(p.seed);
-        add(p.onWorldBedrock);
-        add(p.weathered);
-        add(p.spatialVariation);
-    }
-    void add(const legacyTerrain::StemGeometry& g) {
-        add(g.outline);
-        add(g.triangles);
-        add(g.neck);
-        add(g.root);
-        add(g.diagnostic);
-    }
     void add(const paint::Mesh& m) {
         add(m.origin);
         add(m.bounds);
@@ -400,7 +313,7 @@ template <class Fill> void line(std::ostream& out, const char* name, size_t coun
     out << name << " count=" << count << " hash=" << text << '\n';
 }
 
-/// @brief Snapshot a Foundry level: document round trip, islands, architecture, geology, survey and paint.
+/// @brief Snapshot a Foundry level: document round trip, islands, architecture, survey and paint.
 void snapshotLevel(const std::filesystem::path& file, const paint::Catalog& catalog, std::ostream& out) {
     const auto doc = LevelDocument::load(file);
     line(out, "document", doc.authored.paths.size(), [&](Digest& d) { d.add(doc.serialize()); });
@@ -454,74 +367,6 @@ void snapshotLevel(const std::filesystem::path& file, const paint::Catalog& cata
         d.add(islands.openRoutes());
     });
 
-    const auto& geology = islands.geology();
-    size_t triangles = 0;
-    for (const auto& [id, surface] : geology.surfaces()) {
-        triangles += surface->triangles.size();
-    }
-    line(out, "geology-parts", geology.parts().size(), [&](Digest& d) {
-        d.add(geology.parts());
-        d.add(geology.rejections());
-        d.add(geology.roomCavities());
-        d.add(geology.rejectedCavities());
-    });
-    line(out, "geology-triangles", triangles, [&](Digest& d) {
-        for (const auto& [id, surface] : geology.surfaces()) {
-            d.add(id);
-            d.add(*surface);
-        }
-    });
-
-    size_t layers = 0, facets = 0;
-    for (const auto& [id, rock] : islands.rockSections()) {
-        layers += rock.layers.size();
-        for (const auto& layer : rock.layers) {
-            if (layer->field) {
-                facets += layer->field->get().facets.size();
-            }
-        }
-    }
-    line(out, "rock-layers", layers, [&](Digest& d) {
-        for (const auto& [id, rock] : islands.rockSections()) {
-            d.add(id);
-            for (const auto& layer : rock.layers) {
-                d.add(*layer);
-            }
-        }
-    });
-    // Baked relief is 8-bit raster data. Hash the facet geometry and the map dimensions; the texel
-    // bytes themselves are compared through their sum, which tolerates no drift but stays cheap.
-    line(out, "rock-facets", facets, [&](Digest& d) {
-        for (const auto& [id, rock] : islands.rockSections()) {
-            for (const auto& layer : rock.layers) {
-                if (!layer->field) {
-                    continue;
-                }
-                const auto& field = layer->field->get();
-                d.add(field.bounds);
-                for (const auto* map : {&field.boundary, &field.relief, &field.surface}) {
-                    d.add(map->width);
-                    d.add(map->height);
-                    std::uint64_t sum = 0;
-                    for (auto byte : map->rgba) {
-                        sum += byte;
-                    }
-                    d.add(sum);
-                }
-                for (const auto& facet : field.facets) {
-                    for (const auto& p : facet.points) {
-                        d.add(p.x);
-                        d.add(p.y);
-                        d.add(p.z);
-                    }
-                    d.add(facet.mineral);
-                    d.add(facet.angleRad);
-                    d.add(facet.face);
-                }
-            }
-        }
-    });
-
     const auto survey = SpatialSurvey::measure(doc, islands);
     line(out, "survey-spaces", survey.spaces.size(), [&](Digest& d) { d.add(survey.report()); });
 
@@ -531,9 +376,7 @@ void snapshotLevel(const std::filesystem::path& file, const paint::Catalog& cata
     Digest paintDigest;
     for (const auto& instance : scene) {
         paint::Mesh mesh;
-        if (instance.geology) {
-            mesh = paint::prepareGeology(*instance.geology, catalog);
-        } else if (instance.facade) {
+        if (instance.facade) {
             mesh = paint::prepareFacade(*instance.facade, catalog, instance.rearEnvelope);
         } else if (instance.world) {
             std::span<const architecture::Entrance> landings;
@@ -551,70 +394,6 @@ void snapshotLevel(const std::filesystem::path& file, const paint::Catalog& cata
     std::snprintf(text, sizeof text, "%016" PRIx64, paintDigest.value());
     out << "paint-instances count=" << scene.size() << " hash=" << text << '\n';
     out << "paint-vertices count=" << vertices << " hash=" << text << '\n';
-}
-
-/// @brief Snapshot the grounded land grammar for every style at the baseline and wind-carved studies.
-void snapshotLand(const std::filesystem::path& file, std::ostream& out) {
-    const auto document = legacyTerrain::Document::load(file);
-    using legacyTerrain::Style;
-    using legacyTerrain::Variation;
-    for (const auto variation : {Variation::Baseline, Variation::Adaptive, Variation::WindCarved}) {
-        for (const auto style :
-             {Style::Compact, Style::NaturalBridges, Style::Branched, Style::Cavernous, Style::Mixed}) {
-            legacyTerrain::Land land;
-            land.update(document, style, 37, variation);
-            const std::string label = "land-" + std::string(legacyTerrain::name(variation)) + "-" +
-                                      std::string(legacyTerrain::name(style));
-            line(out, label.c_str(), land.sections().size(), [&](Digest& d) {
-                for (const auto& [key, mesh] : land.sections()) {
-                    d.add(key.first);
-                    d.add(key.second);
-                    d.add(*mesh);
-                }
-                for (const auto& [id, mesh] : land.supports()) {
-                    d.add(id);
-                    d.add(*mesh);
-                }
-                for (const auto& [key, mesh] : land.branches()) {
-                    d.add(key.first);
-                    d.add(key.second);
-                    d.add(*mesh);
-                }
-                d.add(land.collision());
-                d.add(land.decisions());
-            });
-        }
-    }
-}
-
-/// @brief Snapshot the three parametric stem constructions of one study input.
-void snapshotStem(const std::filesystem::path& file, std::ostream& out) {
-    const auto input = legacyTerrain::StemInput::load(file);
-    using legacyTerrain::StemMethod;
-    const char* names[] = {"stem-independent", "stem-width", "stem-blend"};
-    for (const auto method : {StemMethod::Independent, StemMethod::VariableWidth, StemMethod::Blended}) {
-        legacyTerrain::RockStem stem;
-        const auto& geometry = stem.update(input, method);
-        line(out, names[size_t(method)], geometry.triangles.size(), [&](Digest& d) { d.add(geometry); });
-    }
-}
-
-/// @brief Snapshot the published surfaces of one multi-part geological composition study.
-void snapshotComposition(const std::filesystem::path& file, std::ostream& out) {
-    const auto input = legacyTerrain::CompositionInput::load(file);
-    legacyTerrain::RockComposition composition;
-    composition.update(input);
-    size_t triangles = 0;
-    for (const auto& [id, surface] : composition.surfaces()) {
-        triangles += surface->triangles.size();
-    }
-    line(out, "composition-surfaces", composition.surfaces().size(), [&](Digest& d) {
-        for (const auto& [id, surface] : composition.surfaces()) {
-            d.add(id);
-            d.add(*surface);
-        }
-    });
-    line(out, "composition-triangles", triangles, [&](Digest&) {});
 }
 
 std::string readFile(const std::filesystem::path& file) {
@@ -645,17 +424,10 @@ int main(int argc, char** argv) {
             const std::filesystem::path file(spec.substr(colon + 1));
             std::ostringstream text;
             try {
-                if (kind == "level") {
-                    snapshotLevel(file, catalog, text);
-                } else if (kind == "land") {
-                    snapshotLand(file, text);
-                } else if (kind == "stem") {
-                    snapshotStem(file, text);
-                } else if (kind == "composition") {
-                    snapshotComposition(file, text);
-                } else {
+                if (kind != "level") {
                     throw std::invalid_argument("Unknown snapshot kind " + kind);
                 }
+                snapshotLevel(file, catalog, text);
             } catch (const std::exception& error) {
                 // A rejected input is itself a stable, comparable outcome.
                 text.str({});

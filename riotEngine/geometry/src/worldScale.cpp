@@ -62,6 +62,21 @@ std::optional<double> sampleSurface(std::span<const WorldPoint> profile, double 
     }
     return std::nullopt;
 }
+double profileHeight(std::span<const WorldPoint> profile, double x) {
+    if (x <= profile.front().x) {
+        return profile.front().y;
+    }
+    if (x >= profile.back().x) {
+        return profile.back().y;
+    }
+    const auto right = std::lower_bound(profile.begin() + 1, profile.end(), x,
+                                        [](auto p, double station) { return p.x < station; });
+    // Interpolating even an endpoint can lose a low-order bit after subtracting a steep elevation.
+    if (right->x == x) {
+        return right->y;
+    }
+    return *sampleSurface(std::span(right - 1, 2), x);
+}
 
 std::optional<WalkContact> walkContact(std::span<const WorldPoint> profile, double x) {
     for (size_t i = 1; i < profile.size(); ++i) {

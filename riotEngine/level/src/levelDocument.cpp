@@ -23,38 +23,15 @@ std::uint32_t seedValue(const Json& value) {
            "Seed must be an unsigned 32-bit integer");
     return value.get<std::uint32_t>();
 }
-void validateMorphology(const TerrainMorphology& prefs) {
-    for (auto axis : morphologyAxes) {
-        const double value = prefs.*axis.value;
-        ensure(value >= 0. && value <= 1., std::string("Invalid terrain morphology: ") + axis.key);
+// The retired rock generator owned every path marked geological, and every unmarked path of a
+// document whose default generator was geological.
+bool retiredWalk(const Json& item, bool geologicalDefault) {
+    if (!item.contains("surfaceGenerator")) {
+        return geologicalDefault;
     }
-}
-std::optional<TerrainMorphology> readMorphology(const Json& parent, const char* key) {
-    if (!parent.contains(key)) {
-        return {};
-    }
-    const auto& record = parent.at(key);
-    ensure(record.is_object(), "Expected terrain morphology object");
-    TerrainMorphology prefs;
-    for (auto axis : morphologyAxes) {
-        prefs.*axis.value = record.value(axis.key, prefs.*axis.value);
-    }
-    if (record.contains("interpretation")) {
-        prefs.interpretation = seedValue(record.at("interpretation"));
-    }
-    validateMorphology(prefs);
-    return prefs;
-}
-void writeMorphology(Json& parent, const char* key, const std::optional<TerrainMorphology>& prefs) {
-    if (!prefs) {
-        parent.erase(key);
-        return;
-    }
-    auto& record = parent[key];
-    for (auto axis : morphologyAxes) {
-        record[axis.key] = (*prefs).*axis.value;
-    }
-    record["interpretation"] = prefs->interpretation;
+    const auto& value = item.at("surfaceGenerator");
+    ensure(value == "industrial" || value == "geological", "Unsupported surface generator");
+    return value == "geological";
 }
 WorldPoint point(const Json& value) {
     return {value.at("x").get<double>(), value.at("y").get<double>()};
@@ -185,21 +162,7 @@ std::string LevelDocument::ownerName(const organic::Id& id) const {
     const auto it = names.find(id);
     return it == names.end() ? idText(id) : it->second;
 }
-SurfaceGenerator LevelDocument::generatorFor(const Id& id) const {
-    const auto it = settings.find(id);
-    if (it != settings.end() && it->second.generator) {
-        return *it->second.generator;
-    }
-    return geological ? SurfaceGenerator::Geological : SurfaceGenerator::Industrial;
-}
 void LevelDocument::validate() const {
-    if (morphology) {
-        validateMorphology(*morphology);
-    }
-    if (brushMorphology) {
-        validateMorphology(*brushMorphology);
-    }
-    ensure(std::abs(bedrockY) < 1e6, "Invalid geological bedrock elevation");
     ensure(std::isfinite(foundationY) && std::abs(foundationY) <= 1000000, "Invalid survey datum");
     // The core owns the metric and identity checks. Its budget applies to each connected island.
     organic::validateGeometry(authored, false);
@@ -216,19 +179,14 @@ void LevelDocument::validate() const {
         ids.insert(p.id);
     }
     for (const auto& [id, options] : settings) {
-        if (options.lockedDefaults) {
-            validateMorphology(*options.lockedDefaults);
-        }
-        ensure(options.formationLocked || (!options.lockedDefaults && !options.lockedSeed),
-               "Unexpected unlocked formation settings");
-        if (options.morphology) {
-            validateMorphology(*options.morphology);
-        }
         ensure(!options.variant || canVarySurface(id),
                "The source structural override uses an unsupported format");
         ensure(ids.contains(id) && options.roundingM >= 0 && options.roundingM <= 6 &&
                    (!options.seed || *options.seed <= 999999),
                "Invalid surface settings");
+    }
+    for (const auto& walk : retiredGeologicalWalks) {
+        ensure(ids.insert(walk.id).second, "A retired geological walk shares an authored identity");
     }
     for (const auto& a : authored.anchors) {
         ids.insert(a.id);
@@ -337,16 +295,6 @@ LevelDocument LevelDocument::parse(std::string_view json) {
     doc.versions.space = generation.at("space").get<std::string>();
     doc.versions.assets = generation.at("assets").get<std::string>();
     doc.versions.architecture = generation.value("architecture", std::string("none"));
-    if (generation.contains("geology")) {
-        ensure(generation.at("geology") == "contour-1", "Unsupported geological generator");
-        doc.geological = true;
-    }
-    if (generation.contains("geologicalComposition")) {
-        ensure(generation.at("geologicalComposition") == 2, "Unsupported geological composition version");
-    }
-    doc.morphology = readMorphology(generation, "terrainMorphology");
-    doc.brushMorphology = readMorphology(generation, "surfaceBrushMorphology");
-    doc.bedrockY = generation.value("bedrockY", 12.);
     doc.source = std::make_shared<const std::string>(json);
     collectOwners(raw, doc.retainedIds);
     // Older files may omit the allocation cursor. A saved, currently absent room or column still
@@ -419,22 +367,13 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         for (const auto& q : array(item, "points")) {
             path.points.push_back(point(q));
         }
+        if (retiredWalk(item, generation.contains("geology"))) {
+            doc.retiredGeologicalWalks.push_back(std::move(path));
+            continue;
+        }
         auto& settings = doc.settings[path.id];
         const auto depth = item.value("depth", std::string("front"));
         ensure(depth == "front" || depth == "back", "Unsupported surface depth");
-        if (item.contains("surfaceGenerator")) {
-            const auto& value = item.at("surfaceGenerator");
-            ensure(value == "industrial" || value == "geological", "Unsupported surface generator");
-            settings.generator =
-                value == "industrial" ? SurfaceGenerator::Industrial : SurfaceGenerator::Geological;
-        }
-        settings.morphology = readMorphology(item, "terrainMorphology");
-        settings.lockedDefaults = readMorphology(item, "lockedTerrainDefaults");
-        if (item.contains("lockedTerrainSeed")) {
-            settings.lockedSeed = seedValue(item.at("lockedTerrainSeed"));
-        }
-        settings.formationLocked = item.value("formationLocked", false);
-        settings.separateStem = item.value("separateGeologicalStem", false);
         settings.rear = depth == "back";
         settings.roundingM = item.value("rounding", 0.);
         ensure(settings.roundingM >= 0 && settings.roundingM <= 6, "Invalid rounding radius");
@@ -565,7 +504,6 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                 design.depthM = data.value("depthM", 0.);
                 design.organicStrength = data.value("organicStrength", 1.);
                 design.organicContours = data.value("organicContours", false);
-                design.excavate = data.value("excavate", false);
                 if (data.contains("passages")) {
                     ensure(data.at("passages").is_array(), "Expected room passage list");
                     for (const auto& joint : data.at("passages")) {
@@ -660,42 +598,25 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         }
     }
     for (auto it = generation.begin(); it != generation.end(); ++it) {
-        if (it.key() != "seed" && it.key() != "structure" && it.key() != "geology" &&
-            it.key() != "terrainMorphology" && it.key() != "surfaceBrushMorphology" &&
-            it.key() != "bedrockY" && it.key() != "geologicalComposition") {
+        if (it.key() != "seed" && it.key() != "structure") {
             doc.preservedFields.push_back("generation." + it.key());
         }
     }
     for (const auto& item : array(raw, "paths")) {
-        static const std::set<std::string> supported{"id",
-                                                     "points",
-                                                     "name",
-                                                     "depth",
-                                                     "rounding",
-                                                     "seed",
-                                                     "anchorId",
-                                                     "terrainMorphology",
-                                                     "formationLocked",
-                                                     "lockedTerrainDefaults",
-                                                     "lockedTerrainSeed",
-                                                     "separateGeologicalStem",
-                                                     "surfaceGenerator"};
+        static const std::set<std::string> supported{"id",       "points", "name",     "depth",
+                                                     "rounding", "seed",   "anchorId", "surfaceGenerator"};
         for (auto it = item.begin(); it != item.end(); ++it) {
             if (!supported.contains(it.key())) {
                 doc.preservedFields.push_back("paths." + it.key());
             }
         }
     }
+    if (!doc.retiredGeologicalWalks.empty()) {
+        doc.preservedFields.push_back("Retired geological walks");
+    }
     std::sort(doc.preservedFields.begin(), doc.preservedFields.end());
     doc.preservedFields.erase(std::unique(doc.preservedFields.begin(), doc.preservedFields.end()),
                               doc.preservedFields.end());
-    // Preserve saved geological levels. An industrial or empty document acquires the
-    // current planner on its first natural stroke, including after a save and reopen.
-    doc.versions.contextualGeology =
-        generation.contains("geologicalComposition") ||
-        (!doc.geological && std::ranges::none_of(doc.authored.paths, [&](const auto& p) {
-            return doc.generatorFor(p.id) == SurfaceGenerator::Geological;
-        }));
     doc.validate();
     return doc;
 }
@@ -748,28 +669,21 @@ std::string LevelDocument::serialize() const {
     if (versions.architecture != "none" || generation.contains("architecture")) {
         generation["architecture"] = versions.architecture;
     }
-    if (geological) {
-        generation["geology"] = "contour-1";
-    } else {
-        generation.erase("geology");
-    }
-    writeMorphology(generation, "terrainMorphology", morphology);
-    writeMorphology(generation, "surfaceBrushMorphology", brushMorphology);
-    if (versions.contextualGeology && (geological || std::ranges::any_of(authored.paths, [&](const auto& p) {
-                                           return generatorFor(p.id) == SurfaceGenerator::Geological;
-                                       }))) {
-        generation["geologicalComposition"] = 2;
-    } else {
-        generation.erase("geologicalComposition");
-    }
-    if (bedrockY != 12. || generation.contains("bedrockY")) {
-        generation["bedrockY"] = bedrockY;
-    }
     generation["seed"] = authored.seed;
     raw["nextObjectId"] = nextId;
+    // A retired walk keeps its record and slot untouched while it remains listed.
+    std::set<Id> retired;
+    for (const auto& walk : retiredGeologicalWalks) {
+        retired.insert(walk.id);
+    }
+    const bool geologicalDefault = generation.contains("geology");
     patchRecords(
-        raw, "paths", authored.paths, [](const auto&) { return true; },
+        raw, "paths", authored.paths, [&](const Json& item) { return !retired.contains(owner(item)); },
         [&](Json& item, const organic::Path& path) {
+            // An authored surface must not read back as a walk of the retired generator.
+            if (retiredWalk(item, geologicalDefault)) {
+                item["surfaceGenerator"] = "industrial";
+            }
             if (!item.contains("name")) {
                 item["name"] = idText(path.id);
             }
@@ -787,29 +701,6 @@ std::string LevelDocument::serialize() const {
             const auto it = settings.find(path.id);
             const SurfaceSettings defaults{};
             const auto& options = it == settings.end() ? defaults : it->second;
-            writeMorphology(item, "terrainMorphology", options.morphology);
-            writeMorphology(item, "lockedTerrainDefaults", options.lockedDefaults);
-            if (options.lockedSeed) {
-                item["lockedTerrainSeed"] = *options.lockedSeed;
-            } else {
-                item.erase("lockedTerrainSeed");
-            }
-            if (options.formationLocked) {
-                item["formationLocked"] = true;
-            } else {
-                item.erase("formationLocked");
-            }
-            if (options.generator) {
-                item["surfaceGenerator"] =
-                    *options.generator == SurfaceGenerator::Industrial ? "industrial" : "geological";
-            } else {
-                item.erase("surfaceGenerator");
-            }
-            if (options.separateStem) {
-                item["separateGeologicalStem"] = true;
-            } else {
-                item.erase("separateGeologicalStem");
-            }
             if (options.rear || item.contains("depth")) {
                 item["depth"] = options.rear ? "back" : "front";
             }
@@ -905,7 +796,6 @@ std::string LevelDocument::serialize() const {
                         envelope["organicStrength"] = r.envelope->organicStrength;
                     }
                     envelope["depthM"] = r.envelope->depthM;
-                    envelope["excavate"] = r.envelope->excavate;
                     if (!r.envelope->passages.empty()) {
                         // Preserve extension fields on the same pair when editing another joint.
                         auto prior = envelope.value("passages", Json::array());

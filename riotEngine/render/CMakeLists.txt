@@ -7,8 +7,7 @@ riot_engine_module(render
 #
 #   Create a build target that compiles the engine's GLSL into SPIR-V files in the given folder.
 #   The renderer loads them from <asset root>/shaders at start-up, so pass <staged assets>/shaders.
-#   One fragment source is compiled three times: plain castings, rooms (transmission and skins) and
-#   geology (second pigment plus baked relief fields).
+#   One fragment source is compiled twice: plain castings and rooms (transmission and skins).
 #
 #   Example:
 #       riot_compile_shaders(game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")
@@ -22,9 +21,7 @@ function(riot_compile_shaders target output_dir)
         "casting.vert|casting.vert|"
         "casting.frag|casting.frag|"
         "parity.frag|parity.frag|"
-        "room.frag|casting.frag|-DROOM_MATERIAL=1"
-        "geology.vert|casting.vert|-DTERRAIN_MATERIAL=1"
-        "geology.frag|casting.frag|-DTERRAIN_MATERIAL=1")
+        "room.frag|casting.frag|-DROOM_MATERIAL=1")
     foreach(variant IN LISTS variants)
         string(REPLACE "|" ";" fields "${variant}")
         list(GET fields 0 name)

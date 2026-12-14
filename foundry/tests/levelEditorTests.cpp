@@ -1,8 +1,6 @@
 #include "editing/editSession.hpp"
-#include "riot/procgen/legacyTerrain/compositionShape.hpp"
 #include "riot/geometry/camera.hpp"
 #include "riot/core/localSeed.hpp"
-#include "riot/procgen/legacyTerrain/rockSegmentation.hpp"
 #include "riot/level/spatialSurvey.hpp"
 #include <algorithm>
 #include <chrono>
@@ -30,520 +28,6 @@ template <class Operation> void rejected(Operation operation) {
 }
 auto result(const EditSession& s, const riot::organic::Id& id) {
     return s.islands().assemblies().at(id).world;
-}
-void morphologyEdits(const std::filesystem::path& folder, bool measure) {
-    using Scope = EditSession::MorphologyScope;
-    using Clock = std::chrono::steady_clock;
-    const std::array sources{"06-landscape", "03-branches", "06-landscape", "02-platforms",
-                             "06-landscape", "03-branches", "03-branches",  "06-landscape"};
-    EditSession session;
-    for (size_t i = 0; i < sources.size(); ++i) {
-        const auto base = LevelDocument::load(folder / (std::string(sources[i]) + ".json"));
-        session.replace(base);
-        riot::legacyTerrain::RockComposition::Surfaces low;
-        for (const double value : {0., .5, 1.}) {
-            riot::TerrainMorphology prefs;
-            prefs.*riot::morphologyAxes[i].value = value;
-            if (i == 2) {
-                prefs.guideAdherence = .25;
-            }
-            auto proposal = session.previewMorphology(Scope::Document, {}, prefs);
-            const auto& plan = proposal.geometry().geology();
-            require(plan.rejections().empty(), "Parameter sweep lost a walk");
-            for (const auto& guide : base.authored.paths) {
-                const auto& physical = *plan.walkProfile(guide.id);
-                require(physical.front() == guide.points.front() && physical.back() == guide.points.back(),
-                        "Crest endpoint drifted");
-                if (prefs.guideAdherence == 1.) {
-                    require(physical == guide.points, "Maximum adherence moved a guide");
-                }
-            }
-            if (i == 4 && value == 1.) {
-                const auto ridge =
-                    std::ranges::find(plan.parts(), u"rock/surface-2", &riot::legacyTerrain::RockPart::id);
-                require(ridge != plan.parts().end() && !ridge->mouths.empty(),
-                        "High erosion lost a viable arch to oversized spring setbacks");
-            }
-            if (value == 0.) {
-                low = plan.surfaces();
-            }
-            if (value == 1.) {
-                require(std::ranges::any_of(plan.surfaces(),
-                                            [&](const auto& entry) {
-                                                return !low.contains(entry.first) ||
-                                                       low.at(entry.first)->triangles !=
-                                                           entry.second->triangles;
-                                            }),
-                        "Slider failed to affect the physical mesh");
-            }
-            session.commitMorphology(std::move(proposal));
-            require(session.document().authored.paths == base.authored.paths &&
-                        LevelDocument::parse(session.document().serialize()).morphology == prefs,
-                    "Lost authored morphology");
-            require(session.undo() && session.redo(), "Missing slider history");
-        }
-    }
-    const auto remote = session.addSurface({{100., 4.}, {113., 3.}}, riot::SurfaceGenerator::Geological);
-    auto remoteMesh = session.geology().surfaces().at(u"rock/" + remote);
-    const auto id = session.document().authored.paths.back().id;
-    session.lockFormation(id, true);
-    auto prefs = riot::TerrainMorphology{};
-    prefs.massiveness = .15;
-    auto stale = session.previewMorphology(Scope::Brush, {}, prefs);
-    auto local = session.previewMorphology(Scope::Formation, u"surface-5", prefs);
-    require(local.geometry().geology().surfaces().at(u"rock/" + remote)->triangles == remoteMesh->triangles &&
-                local.measurements().generated == 1,
-            "Local preview rebuilt unrelated terrain");
-    session.commitMorphology(std::move(local));
-    rejected([&] { session.commitMorphology(std::move(stale)); });
-    rejected([&] { session.reshape(id, {{100., 1.}, {113., 1.}}); });
-    rejected([&] { session.previewMorphology(Scope::Formation, id, prefs); });
-    const auto saved = session.document().serialize();
-    session.replace(LevelDocument::parse(saved));
-    require(session.document().settings.at(id).formationLocked, "Lost lock on reload");
-    session.commitMorphology(session.previewMorphology(Scope::Brush, {}, prefs));
-    auto added = session.addSurface({{150., 3.}, {164., 4.}}, riot::SurfaceGenerator::Geological);
-    require(session.document().settings.at(added).morphology == prefs, "Brush inheritance failed");
-    session.lockFormation(id, false);
-    session.commitMorphology(session.previewMorphology(Scope::Formation, id, std::nullopt));
-    require(!session.document().settings.at(id).morphology, "Auto failed to restore inheritance");
-    prefs.perforation = 2.;
-    rejected([&] { session.previewMorphology(Scope::Document, {}, prefs); });
-    // Surface brush settings round-trip independently of document and formation.
-    require(LevelDocument::parse(session.document().serialize()).brushMorphology ==
-                session.document().brushMorphology,
-            "Brush preference lost on reopen");
-    EditSession mixed;
-    const auto bank = mixed.addSurface({{-30., 4.}, {30., 4.}}, riot::SurfaceGenerator::Geological);
-    mixed.addSurface({{-6., -1.}, {6., -1.}}, riot::SurfaceGenerator::Industrial);
-    require(!mixed.islands().assemblies().begin()->second.world->built.empty(),
-            "Expected a rock-supported industrial deck");
-    const auto before = mixed.geology().surfaces().at(u"rock/" + bank);
-    const auto revision = mixed.currentRevision();
-    riot::TerrainMorphology bowed;
-    bowed.guideAdherence = 0.;
-    rejected([&] { mixed.previewMorphology(Scope::Formation, bank, bowed); });
-    require(mixed.geology().surfaces().at(u"rock/" + bank) == before && mixed.currentRevision() == revision,
-            "Rejected bearing edit disturbed the published scene");
-    // Exercise a designated passage and an unmarked ravine at both ends of every slider.
-    for (const bool reserved : {false, true}) {
-        const riot::organic::Reservation air{u"clearance", reserved
-                                                               ? riot::organic::Bounds{-3.8, -1.8, .1, 2.6}
-                                                               : riot::organic::Bounds{-2.5, 1.5, -2., 11.8}};
-        auto scene = LevelDocument::load(folder / (reserved ? "04-bridge.json" : "05-ravine.json"));
-        if (reserved) {
-            scene.authored.reservations.push_back(air);
-        }
-        session.replace(scene);
-        for (const auto axis : riot::morphologyAxes) {
-            for (const double value : {0., 1.}) {
-                riot::TerrainMorphology extreme;
-                extreme.*axis.value = value;
-                const auto preview = session.previewMorphology(Scope::Document, {}, extreme);
-                const auto& plan = preview.geometry().geology();
-                require(plan.rejections().empty() &&
-                            std::ranges::none_of(plan.surfaces(),
-                                                 [&](const auto& entry) {
-                                                     return riot::legacyTerrain::detail::blocksSpace(*entry.second,
-                                                                                               air);
-                                                 }),
-                        "Extreme setting filled a gameplay opening");
-            }
-        }
-    }
-    if (measure) {
-        session.replace(LevelDocument::load(folder / "06-landscape.json"));
-        std::puts("trial,scope,preview_ms,commit_ms,rebuilt");
-        for (const auto scope : {Scope::Formation, Scope::Document}) {
-            for (int i = 0; i < 101; ++i) {
-                riot::TerrainMorphology timing;
-                timing.massiveness = i % 2 ? .23 : .78;
-                const auto start = Clock::now();
-                auto trial = session.previewMorphology(scope, u"surface-5", timing);
-                const auto count = trial.measurements().generated;
-                const auto prepared = Clock::now();
-                session.commitMorphology(std::move(trial));
-                const auto done = Clock::now();
-                std::printf("%d,%s,%.5f,%.5f,%zu\n", i, scope == Scope::Formation ? "formation" : "document",
-                            std::chrono::duration<double, std::milli>(prepared - start).count(),
-                            std::chrono::duration<double, std::milli>(done - prepared).count(), count);
-            }
-        }
-    }
-}
-
-void geologicalEdits() {
-    LevelDocument doc;
-    doc.authored.paths = {
-        {u"floor", {{-20, 5}, {20, 5}}}, {u"left", {{-8, -3}, {-2, -3}}}, {u"right", {{1, -3}, {7, -3}}}};
-    EditSession session;
-    session.replace(doc);
-    const auto industrial = session.islands().assemblies().size();
-    session.setGeology(true, 13.);
-    require(session.geology().parts().size() == 2 && session.islands().assemblies().empty(),
-            "Geological mode did not share a stem");
-    riot::SurfaceSettings choice;
-    choice.separateStem = true;
-    session.configureSurface(u"left", choice);
-    require(session.geology().parts().size() == 3, "Separate stem override ignored");
-    auto copy = LevelDocument::parse(session.document().serialize());
-    require(copy.geological && copy.bedrockY == 13. && copy.settings.at(u"left").separateStem,
-            "Authored geological settings lost on save");
-    require(session.undo() && session.geology().parts().size() == 2 && session.undo() &&
-                !session.document().geological && session.islands().assemblies().size() == industrial,
-            "Undo failed to reconstruct both generators");
-    require(session.redo() && session.redo() && session.geology().parts().size() == 3,
-            "Redo lost local override");
-    session.replace(copy);
-    session.reserve({-1.9, .9, -3.1, 4.9});
-    require(session.geology().rejections().empty() && session.geology().parts().size() == 3,
-            "Independent stems obstructed a passage");
-    choice.separateStem = false;
-    session.configureSurface(u"left", choice);
-    require(session.geology().parts().size() == 3, "Automatic fork filled a protected gap");
-    auto regionDoc = session.document();
-    regionDoc.regions.push_back(
-        {u"clear-sky", {-8.1, -7.8, -1., 1.}, "keep-open", "auto", "gameplay", false, true, {}});
-    session.replace(regionDoc);
-    require(session.geology().rejections().contains(u"left") &&
-                !session.geology().rejections().contains(u"right"),
-            "Gameplay region failed to protect the sky above its bounds");
-    // A saved contour-1 project keeps its original interpretation until an explicit upgrade.
-    auto legacy = copy;
-    legacy.versions.contextualGeology = false;
-    session.replace(LevelDocument::parse(legacy.serialize()));
-    const auto oldParts = session.geology().parts();
-    require(!session.document().versions.contextualGeology, "Implicitly upgraded an old landscape");
-    session.setGeology(true, legacy.bedrockY, true);
-    require(LevelDocument::parse(session.document().serialize()).versions.contextualGeology &&
-                session.geology().parts() != oldParts,
-            "Explicit composition upgrade failed to reach the planner");
-    require(session.undo() && session.geology().parts() == oldParts && session.redo() &&
-                session.document().versions.contextualGeology,
-            "Composition upgrade lost its revision history");
-    LevelDocument empty;
-    session.replace(empty);
-    session.setGeology(true, 12.);
-    require(session.geology().surfaces().empty(), "Empty world generated rock");
-    auto id = session.addSurface({{-.1, 1}, {0, 0}, {.1, 1}});
-    choice.roundingM = .025;
-    session.configureSurface(id, choice);
-    require(session.document().settings.at(id).roundingM == .025, "Fine rounded gameplay samples rejected");
-}
-void mixedEdits() {
-    using riot::SurfaceGenerator;
-    EditSession session;
-    const auto bank = session.addSurface({{-30, 4}, {30, 4}}, SurfaceGenerator::Geological);
-    const auto source = session.geology().surfaces().at(u"rock/" + bank);
-    const auto face = session.islands().rockSections().at(u"rock/" + bank).layers.front();
-    const auto deck = session.addSurface({{-6, -1}, {6, -1}}, SurfaceGenerator::Industrial);
-    const auto& casting = *session.islands().assemblies().at(deck).world;
-    require(casting.built == std::vector{deck} && !casting.decisions.front().anchors.empty(),
-            "Mixed deck failed to use the grounded rock bank");
-    for (const auto& root : casting.graph.nodes) {
-        if (!root.anchorId.empty()) {
-            require(root.position.y == 4, "Bearing escaped the authored rock contact");
-        }
-    }
-    const auto ledge = session.addSurface({{54, 1}, {62, 1}}, SurfaceGenerator::Geological);
-    require(session.geology().surfaces().at(u"rock/" + bank) == source &&
-                session.islands().rockSections().at(u"rock/" + bank).layers.front() == face,
-            "Unrelated editing invalidated the rock or its paint");
-    const auto published = session.islands().assemblies().at(deck).world;
-    const auto mixed = session.document().serialize();
-    require(mixed.find("rock-seat") == std::string::npos, "Derived receiver leaked into the document");
-    session.assignGenerator({bank, ledge}, SurfaceGenerator::Industrial);
-    require(session.geology().parts().empty() && session.document().authored.paths.size() == 3 &&
-                session.islands().assemblies().at(bank).world->built.empty(),
-            "A missing rock receiver survived group conversion");
-    require(session.undo() && session.document().serialize() == mixed && session.redo() && session.undo(),
-            "Group assignment did not form one undoable revision");
-    session.replace(LevelDocument::parse(mixed));
-    require(*session.islands().assemblies().at(deck).world == *published &&
-                session.geology().surfaces().at(u"rock/" + bank)->triangles == source->triangles,
-            "Reload changed the mixed assembly or rock");
-    const auto evidence = riot::SpatialSurvey::measure(session.document(), session.islands());
-    require(!evidence.naturalFaces.empty() && !evidence.faces.empty(), "Shared survey omitted a generator");
-    // Place a separate explicit root below the rock. Its casting must remain an authored draft.
-    const auto buried = session.addSurface({{-4, 5.5}, {4, 5.5}}, SurfaceGenerator::Industrial);
-    session.addAnchor({0, 10}, buried);
-    const auto& mixedWorld = *session.islands().assemblies().begin()->second.world;
-    const auto buriedDecision =
-        std::ranges::find(mixedWorld.decisions, buried, &riot::organic::Decision::pathId);
-    require(buriedDecision != mixedWorld.decisions.end() && !buriedDecision->rejection.empty() &&
-                std::ranges::find(mixedWorld.built, deck) != mixedWorld.built.end(),
-            "Buried geometry was accepted or an unrelated deck was removed");
-}
-std::vector<const riot::organic::Ring*> walkingProfiles(const riot::ConstructionIslands& world,
-                                                        const riot::legacyTerrain::RockPart& part) {
-    std::vector<const riot::organic::Ring*> walks;
-    for (const auto& id : part.walks) {
-        walks.push_back(world.geology().walkProfile(id));
-    }
-    return walks;
-}
-// Independently intersect orthographic rays with cached polygon triangles. Check the
-// foremost height and facet classification, including samples with a second hidden surface.
-void verifyPlateProjection(const riot::legacyTerrain::RockField& field) {
-    using riot::legacyTerrain::PlateFace;
-    const auto& map = field.relief;
-    std::array<unsigned, 3> hits{};
-    unsigned overlaps = 0;
-    auto intersect = [&](double px, double py) {
-        double front = -1, back = -1;
-        PlateFace visible{};
-        for (const auto& facet : field.facets) {
-            const auto& p = facet.points;
-            auto cross = [&](int a, int b) {
-                return (p[a].x - px) * (p[b].y - py) - (p[a].y - py) * (p[b].x - px);
-            };
-            const double u = cross(1, 2), v = cross(2, 0), w = cross(0, 1);
-            if (std::min({u, v, w}) < 0. && std::max({u, v, w}) > 0.) {
-                continue;
-            }
-            const double sum = u + v + w;
-            if (std::abs(sum) < 1e-9) {
-                continue;
-            }
-            const double z = (u * p[0].z + v * p[1].z + w * p[2].z) / sum;
-            if (z > front) {
-                back = front;
-                front = z;
-                visible = facet.face;
-            } else {
-                back = std::max(z, back);
-            }
-        }
-        if (front < 0) {
-            return std::pair{0., 0.};
-        }
-        overlaps += back >= 0 && front - back > .025;
-        ++hits[size_t(visible)];
-        return std::pair{front, visible == PlateFace::Wall ? 1. : visible == PlateFace::Bevel ? .36 : 0.};
-    };
-    for (unsigned y = 2; y < map.height; y += 5) {
-        for (unsigned x = 2; x < map.width; x += 5) {
-            double height = 0, exposure = 0;
-            for (const double sy : {.25, .75}) {
-                for (const double sx : {.25, .75}) {
-                    const auto [z, wall] =
-                        intersect((x + sx) * (field.bounds.right - field.bounds.left) / map.width,
-                                  (y + sy) * (field.bounds.bottom - field.bounds.top) / map.height);
-                    height += .25 * z;
-                    exposure += .25 * wall;
-                }
-            }
-            const size_t i = 4 * (size_t(y) * map.width + x);
-            require(std::abs(2. * map.rgba[i] / 255. - height) <= .0041 &&
-                        std::abs(field.surface.rgba[i + 2] / 255. - exposure) < .0021,
-                    "Polygon height or exposed fracture coverage disagrees with supersampled rays");
-        }
-    }
-    require(std::ranges::all_of(hits, [](auto n) { return n > 0; }) && overlaps > 0,
-            "Projection did not expose tops, bevels, fracture walls and overlapping plates");
-}
-void verifyBoundaryField() {
-    using namespace riot;
-    // A flat crest above a square erosion window gives exact independent distance oracles.
-    legacyTerrain::RockSurface rock;
-    rock.bounds = {0, 12, 0, 7};
-    rock.exterior = {{0, 0}, {12, 0}, {12, 7}, {0, 7}};
-    rock.holes = {{{4, 2}, {8, 2}, {8, 5}, {4, 5}}};
-    const organic::Ring crest{{0, 0}, {12, 0}};
-    const std::array walks{&crest};
-    const std::array strips{legacyTerrain::Strip{{0, 0}, {12, 0}, {12, 7}, {0, 7}, legacyTerrain::Layer::Rock}};
-    const auto field = legacyTerrain::segmentRock(rock, walks, strips, false, 27);
-    verifyPlateProjection(field);
-    const auto& map = field.boundary;
-    const auto b = field.bounds;
-    for (unsigned y = 0; y < map.height; ++y) {
-        for (unsigned x = 0; x < map.width; ++x) {
-            const double px = std::lerp(b.left, b.right, (x + .5) / map.width);
-            const double py = std::lerp(b.top, b.bottom, (y + .5) / map.height);
-            auto rectangle = [&](double l, double r, double t, double bottom) {
-                const double dx = std::max({l - px, 0., px - r}), dy = std::max({t - py, 0., py - bottom});
-                return dx + dy > 0 ? -std::hypot(dx, dy) : std::min({px - l, r - px, py - t, bottom - py});
-            };
-            const double outer = rectangle(0, 12, 0, 7), hole = rectangle(4, 8, 2, 5);
-            const size_t i = 4 * (size_t(y) * map.width + x);
-            const double walk = std::hypot(px - std::clamp(px, 0., 12.), py);
-            require(std::abs(map.rgba[i] * 8. / 255. - 4. - std::clamp(std::min(outer, -hole), -4., 4.)) <
-                            .017 &&
-                        std::abs(map.rgba[i + 1] * 4. / 255. - std::min(walk, 4.)) < .009 &&
-                        std::abs(map.rgba[i + 2] * 4. / 255. - std::min(std::abs(outer), 4.)) < .009 &&
-                        std::abs(map.rgba[i + 3] * 4. / 255. - std::min(std::abs(hole), 4.)) < .009,
-                    "Signed mask, walk, exterior or hole distance failed its metric oracle");
-        }
-    }
-    auto alternate = legacyTerrain::segmentRock(rock, walks, strips, false, 28);
-    require(alternate.boundary == field.boundary && alternate.relief != field.relief,
-            "Changing the plate seed altered the mask or failed to alter the cells");
-    // A crest changes shallow splits on this flat bank. Removing the walk must not
-    // perturb the deep parent and child diagrams when there is no erosion opening.
-    rock.holes.clear();
-    const auto capped = legacyTerrain::segmentRock(rock, walks, strips, false, 27);
-    const auto bare = legacyTerrain::segmentRock(rock, {}, strips, false, 27);
-    int suppressed = 0, upperDark = 0, bareDark = 0;
-    for (unsigned y = 0; y < capped.relief.height; ++y) {
-        const auto py = std::lerp(b.top, b.bottom, (y + .5) / capped.relief.height);
-        for (unsigned x = 0; x < capped.relief.width; ++x) {
-            const size_t i = 4 * (size_t(y) * capped.relief.width + x);
-            if (py > 1.4) {
-                require(std::equal(capped.relief.rgba.begin() + i, capped.relief.rgba.begin() + i + 4,
-                                   bare.relief.rgba.begin() + i),
-                        "Crest changed deep bedding");
-            } else if (py >= 0 && py < .45) {
-                upperDark += capped.relief.rgba[i + 2];
-                bareDark += bare.relief.rgba[i + 2];
-                suppressed += capped.relief.rgba[i + 2] < bare.relief.rgba[i + 2];
-            }
-        }
-    }
-    require(suppressed > 0 && upperDark < bareDark, "Walking crest retained all secondary fracture depth");
-    // A shelf only 55 cm deep must retain exposed rock beneath its authored walking cap.
-    rock.bounds.bottom = .55;
-    rock.holes.clear();
-    rock.exterior[2].y = rock.exterior.back().y = .55;
-    auto thinStrips = strips;
-    thinStrips[0].c.y = thinStrips[0].d.y = .55;
-    const auto shelf = legacyTerrain::segmentRock(rock, walks, thinStrips, false, 27);
-    const auto centre =
-        4 * (size_t(shelf.surface.height / 2) * shelf.surface.width + shelf.surface.width / 2);
-    require(std::abs(2. * shelf.surface.rgba[centre + 3] / 255. - .42 * .55) < .005,
-            "Cap depth did not respect the local solid interval");
-}
-// Measure only the CPU publication payload. File loading, planning, rendering and timed
-// output run outside each interval so the segmentation cost can be compared across owners.
-void measureRockPlates(const std::filesystem::path& file) {
-    const auto doc = LevelDocument::load(file);
-    riot::ConstructionIslands world;
-    world.update(doc);
-    for (const auto& part : world.geology().parts()) {
-        const auto& face = *world.rockSections().at(part.id).layers.front();
-        const auto seed = riot::localSeed(part.seed.value_or(doc.authored.seed), {part.id});
-        const auto walks = walkingProfiles(world, part);
-        for (int trial = 0; trial < 51; ++trial) {
-            const auto start = std::chrono::steady_clock::now();
-            const riot::legacyTerrain::RockBake recipe(world.rockSections().at(part.id).source, walks, face.strips,
-                                                 !part.bank, seed, world.rockSections().at(part.id).contacts);
-            const auto ready = std::chrono::steady_clock::now();
-            const auto& field = recipe.get();
-            const auto done = std::chrono::steady_clock::now();
-            require(field == face.field->get() && &field == &recipe.get(),
-                    "Benchmark changed or repeated the cached bake");
-            std::printf("%s,%s,%d,%.3f,%.3f,%zu,%zu,%zu\n", file.stem().string().c_str(),
-                        riot::idText(part.id).c_str(), trial,
-                        std::chrono::duration<double, std::micro>(ready - start).count(),
-                        std::chrono::duration<double, std::micro>(done - ready).count(),
-                        field.relief.rgba.size() / 4,
-                        field.relief.rgba.capacity() + field.boundary.rgba.capacity() +
-                            field.surface.rgba.capacity() +
-                            field.facets.capacity() * sizeof(riot::legacyTerrain::RockFacet),
-                        field.facets.size());
-        }
-    }
-}
-void verifyRockSections(const std::filesystem::path& file) {
-    const auto doc = LevelDocument::load(file);
-    riot::ConstructionIslands world;
-    world.update(doc);
-    auto doubledArea = [](riot::WorldPoint a, riot::WorldPoint b, riot::WorldPoint c) {
-        return std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
-    };
-    size_t supported = 0;
-    for (const auto& [id, island] : world.assemblies()) {
-        supported += island.world->built.size();
-        for (const auto& d : island.world->decisions) {
-            require(d.rejection.empty() && !d.anchors.empty(), "Unsupported gallery deck");
-        }
-    }
-    for (const auto& part : world.geology().parts()) {
-        supported += part.walks.size();
-        const auto& section = world.rockSections().at(part.id);
-        double reference = 0, painted = 0;
-        for (const auto& t : section.source->triangles) {
-            reference += doubledArea(t[0], t[1], t[2]);
-        }
-        for (const auto& s : section.layers.front()->strips) {
-            painted += doubledArea(s.a, s.b, s.c) + doubledArea(s.a, s.c, s.d);
-        }
-        require(reference > 0 && std::abs(reference - painted) < 1e-7 * reference,
-                "Paint sections changed the occupied G7 contour area");
-        const auto& face = *section.layers.front();
-        const auto& field = face.field->get();
-        const auto seed = riot::localSeed(part.seed.value_or(doc.authored.seed), {part.id});
-        const auto walks = walkingProfiles(world, part);
-        require(field == riot::legacyTerrain::segmentRock(*section.source, walks, face.strips, !part.bank, seed,
-                                                    section.contacts),
-                "Distance and relief fields changed on identical input");
-        for (const auto* map : {&field.boundary, &field.relief, &field.surface}) {
-            require(map->rgba.size() == 4ull * map->width * map->height && map->width >= 2 &&
-                        map->height >= 2,
-                    "Malformed cached field");
-        }
-        // Both owners must select the same world-space material at a bearing midpoint. Their
-        // independent atlas origins, sizes and seeds may differ.
-        for (const auto& bearing : section.contacts) {
-            for (size_t i = 1; i < bearing.size(); ++i) {
-                const auto p = std::midpoint(bearing[i - 1].x, bearing[i].x);
-                const auto q = std::midpoint(bearing[i - 1].y, bearing[i].y);
-                const auto b = field.bounds;
-                const auto x = unsigned((p - b.left) * field.relief.width / (b.right - b.left));
-                const auto y = unsigned((q - b.top) * field.relief.height / (b.bottom - b.top));
-                require(x < field.relief.width && y < field.relief.height &&
-                            field.relief.rgba[4 * (size_t(y) * field.relief.width + x) + 3] == 255,
-                        "A shared bearing retained a discontinuous owner-local material");
-            }
-        }
-        for (size_t i = 0; i < part.walks.size(); ++i) {
-            const auto& profile = *world.geology().walkProfile(part.walks[i]);
-            require(!section.layers[i + 1]->field, "Segmentation reached the walking band");
-            for (const auto& station : section.layers[i + 1]->surface) {
-                const auto y = riot::sampleSurface(profile, station.contact.x);
-                require(y && std::abs(*y - station.contact.y) < 1e-9 && station.frontM >= 0 &&
-                            station.rearM >= 0,
-                        "Visual depth moved the walking line");
-            }
-        }
-    }
-    require(supported == doc.authored.paths.size(), "A gallery walk was duplicated or unsupported");
-    require(world.update(doc).generated == 0, "Unchanged mixed document rebuilt geometry");
-    if (file.stem() == "01-slender-platforms") {
-        // Moving only the west cap relocates its contact on the same approved bank. Repaint
-        // that receiver and the edited cap, preserving the independent eastern material cache.
-        const auto bank = world.rockSections().at(u"rock/valley-floor");
-        const auto east = world.rockSections().at(u"rock/east-cap").layers.front();
-        const auto& west = world.rockSections().at(u"rock/west-cap");
-        require(!west.contacts.empty() &&
-                    std::ranges::find(bank.contacts, west.contacts.front()) != bank.contacts.end(),
-                "The cap and receiver did not share their surveyed bearing");
-        auto edited = doc;
-        for (auto& path : edited.authored.paths) {
-            if (path.id == u"west-cap") {
-                for (auto& p : path.points) {
-                    p.x += .23;
-                }
-            }
-        }
-        world.update(edited);
-        const auto& changed = world.rockSections().at(u"rock/valley-floor");
-        require(changed.contacts != bank.contacts && changed.layers.front() != bank.layers.front() &&
-                    changed.source == bank.source &&
-                    world.rockSections().at(u"rock/east-cap").layers.front() == east,
-                "A moved bearing did not limit repainting to the touching owners");
-    }
-    if (file.stem() == "03-bank") {
-        const auto owner = world.geology().parts().front().id;
-        const auto prior = world.rockSections().at(owner).layers;
-        const auto b = prior.front()->bounds;
-        const double x = std::midpoint(b.left, b.right);
-        auto edited = doc;
-        edited.authored.reservations.push_back({u"overhead", {x - 1., x + 1., b.top - .9, b.top - .15}});
-        world.update(edited);
-        const auto& layers = world.rockSections().at(owner).layers;
-        require(layers.front() == prior.front() && layers.at(1) != prior.at(1),
-                "A clearance-only edit did not retain the segmented face and update its tread");
-    }
 }
 void reconstructed(const LevelDocument& doc) {
     const auto bytes = doc.serialize();
@@ -621,6 +105,62 @@ void documents(const std::filesystem::path& dir) {
     auto duplicate = original;
     duplicate["paths"][1]["id"] = duplicate["paths"][0]["id"];
     rejected([&] { LevelDocument::parse(duplicate.dump()); });
+}
+// A level saved with the retired rock generator opens, edits and saves without losing its records,
+// and nothing is generated for them.
+void retiredGeology() {
+    auto raw = Json::parse(LevelDocument{}.serialize());
+    raw["generation"]["bedrockY"] = 13.;
+    raw["generation"]["geologicalComposition"] = 2;
+    raw["paths"] = Json::parse(R"([
+        {"id": "ledge", "surfaceGenerator": "geological", "separateGeologicalStem": true,
+         "terrainMorphology": {"massiveness": 0.25},
+         "points": [{"x": -8, "y": 4}, {"x": 8, "y": 3}]},
+        {"id": "deck", "points": [{"x": -2, "y": 0}, {"x": 2, "y": 0}]}])");
+    raw["environment"]["areas"] = Json::parse(R"([
+        {"id": "cut", "bounds": {"left": 0, "right": 4, "top": 5, "bottom": 8},
+         "roomEnvelopeV1": {"depthM": 0, "excavate": true}}])");
+    const auto ledge = raw["paths"][0];
+    EditSession session;
+    session.replace(LevelDocument::parse(raw.dump()));
+    const auto& doc = session.document();
+    const riot::organic::Path ledgeWalk{u"ledge", {{-8, 4}, {8, 3}}};
+    require(doc.retiredGeologicalWalks.size() == 1 && doc.retiredGeologicalWalks.front() == ledgeWalk &&
+                doc.authored.paths.size() == 1 && !doc.settings.contains(u"ledge"),
+            "A retired geological walk was not set aside");
+    require(session.islands().assemblies().size() == 1 && session.islands().assemblies().contains(u"deck") &&
+                session.islands().ground().solids.empty(),
+            "A retired geological walk generated geometry");
+    const auto added = session.addSurface({{20, 1}, {24, 1}});
+    require(added != u"ledge", "A new surface reused a retired identity");
+    session.translate(u"deck", {.5, 0});
+    for (int i = 0; i < 140; ++i) {
+        session.setSeed(200 + i);
+    }
+    auto saved = Json::parse(session.document().serialize());
+    require(saved["paths"][0] == ledge && saved["generation"]["bedrockY"] == 13. &&
+                saved["generation"]["geologicalComposition"] == 2 &&
+                saved["environment"]["areas"][0]["roomEnvelopeV1"]["excavate"] == true,
+            "Saving lost data of the retired generator");
+    for (int i = 0; i < 142; ++i) {
+        require(session.undo(), "Missing history over a retired walk");
+    }
+    require(Json::parse(session.document().serialize())["paths"][0] == ledge,
+            "Archived history changed a retired walk");
+    // A document whose default generator was geological keeps unmarked walks retired and marks
+    // surfaces drawn afterwards, so they stay industrial on the next load.
+    raw["generation"]["geology"] = "contour-1";
+    raw["paths"][0].erase("surfaceGenerator");
+    raw["paths"][1]["surfaceGenerator"] = "industrial";
+    auto legacy = LevelDocument::parse(raw.dump());
+    legacy.authored.paths.push_back({legacy.allocateId("surface"), {{30, 1}, {34, 1}}});
+    const auto reopened = LevelDocument::parse(legacy.serialize());
+    require(reopened.retiredGeologicalWalks.size() == 1 && reopened.authored.paths.size() == 2 &&
+                Json::parse(reopened.serialize())["paths"][0] == raw["paths"][0],
+            "The geological document default changed on save");
+    // Removing an entry after conversion removes its record.
+    legacy.retiredGeologicalWalks.clear();
+    require(Json::parse(legacy.serialize())["paths"].size() == 2, "A converted walk kept its record");
 }
 void sharedDependencies() {
     LevelDocument doc;
@@ -820,17 +360,6 @@ void roomPassageEdits(bool measure = false) {
                 neighbours.contains(riot::organic::Id{}),
             "Partial-height seam lost an exterior interval or a neighbouring storey");
     session.undo();
-    // Build the rooms first, then draw their common footing. The footing edit owns both the new
-    // support and the newly valid passage, including when both are undone.
-    EditSession late;
-    late.addRegion({-8, 0, -3, 3}, "hall", true);
-    late.addRegion({0, 8, -3, 3}, "workshop", true);
-    require(late.document().regions.front().envelope->passages.empty(), "Unsupported rooms invented access");
-    late.addSurface({{-12, 3}, {12, 3}}, riot::SurfaceGenerator::Geological);
-    require(late.document().regions.front().envelope->passages.size() == 1 && late.undo() &&
-                late.document().regions.front().envelope->passages.empty() && late.redo() &&
-                late.document().regions.front().envelope->passages.size() == 1,
-            "Footing edit lost passage history");
     if (measure) {
         const auto remoteBefore = session.islands().architectureSites().at(remote).plan;
         std::vector<double> samples;
@@ -1070,25 +599,6 @@ int main(int argc, char** argv) {
             roomPassageEdits(true);
             return 0;
         }
-        if (argc >= 3 && std::string_view(argv[1]) == "--morphology") {
-            morphologyEdits(argv[2], argc == 4);
-            return 0;
-        }
-        if (argc >= 3 && std::string_view(argv[1]) == "--plate-bench") {
-            std::puts("layout,owner,trial,recipe_us,generation_us,relief_texels,capacity_bytes,triangles");
-            for (int i = 2; i < argc; ++i) {
-                measureRockPlates(argv[i]);
-            }
-            return 0;
-        }
-        if (argc >= 3 && std::string_view(argv[1]) == "--mixed") {
-            verifyBoundaryField();
-            mixedEdits();
-            for (int i = 2; i < argc; ++i) {
-                verifyRockSections(argv[i]);
-            }
-            return 0;
-        }
         if (argc < 3) {
             throw std::runtime_error("Expected fixture directory and output file");
         }
@@ -1151,7 +661,7 @@ int main(int argc, char** argv) {
                 "A new mount inherited an orphan bounding axis");
         documents(argv[1]);
         edits(argv[2]);
-        geologicalEdits();
+        retiredGeology();
         roomPassageEdits();
         functionalEdits();
         sharedDependencies();

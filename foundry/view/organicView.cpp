@@ -40,6 +40,20 @@ void fillSilhouette(SDL_Renderer* renderer, const std::vector<Ring>& rings, cons
         }
     }
 }
+void drawScaleProxy(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view,
+                    riot::WorldPoint contact) {
+    const auto foot = camera.project(contact, view);
+    const float ppm = float(camera.pixelsPerMeter(view));
+    auto part = [&](float x, float up, float width, float height) {
+        const SDL_FRect rect{float(foot.x) + x * ppm, float(foot.y) - up * ppm, width * ppm, height * ppm};
+        SDL_RenderFillRect(renderer, &rect);
+    };
+    SDL_SetRenderDrawColor(renderer, 76, 109, 119, 255);
+    part(-.09f, 1.75f, .18f, .23f);
+    part(-.16f, 1.52f, .32f, .70f);
+    part(-.13f, .82f, .10f, .82f);
+    part(.03f, .82f, .10f, .82f);
+}
 const char* reasonText(std::string_view reason) {
     if (reason == "no-anchor") {
         return "Platform has no reachable bearing";
@@ -59,8 +73,8 @@ const char* reasonText(std::string_view reason) {
     if (reason == "missing-anchor") {
         return "Required bearing was not used";
     }
-    if (reason == "geological-obstruction") {
-        return "Platform support would enter solid rock";
+    if (reason == "ground-obstruction") {
+        return "Platform support would enter solid ground";
     }
     if (reason == "organic-budget") {
         return "Assembly exceeds 4.2 item budget";

@@ -329,18 +329,12 @@ void populate(Building& building, const Volume& volume, const std::vector<Room>&
 const char* explanation(std::string_view reason) {
     static constexpr std::pair<std::string_view, const char*> explanations[] = {
         {"room-rear-clearance", "A protected rear volume keeps the optical wall clear."},
-        {"room-cut-conflict",
-         "Excavation would interrupt an authored walk, divide the substrate or lose its footing."},
-        {"room-rock-conflict",
-         "The room overlaps solid rock. Place its floor on the crest, or enable Excavate local rock "
-         "for a chamber clear of authored walks."},
+        {"room-rock-conflict", "The room overlaps solid ground. Place its floor on the walkable top."},
         {"room-plane", "A physical room requires the gameplay plane. Adjust rear optical depth separately."},
         {"room-existing-enclosure", "A built historical enclosure owns the same gameplay space. Move this "
                                     "room or place the historical region on a rear layer."},
         {"room-profile-conflict",
          "The boundary coordinates do not meet at a usable enclosure. Adjust the shape or release its lock."},
-        {"room-excavation",
-         "The room occupies a reversible cut in grounded rock. Its surviving foot carries the floor."},
         {"room-floor-reuse",
          "This confirmed authored surface supplies the floor at its exact walking coordinates."},
         {"room-roof-reuse",

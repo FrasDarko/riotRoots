@@ -381,7 +381,6 @@ void addSpatialEvidence(SpatialSurvey& survey, const LevelDocument& document,
             survey.unsupported.emplace(solid.id, "survey-no-bearing");
         }
     }
-    survey.unsupported.insert(islands.geology().rejections().begin(), islands.geology().rejections().end());
     for (const auto& [key, island] : islands.assemblies()) {
         for (const auto& route : island.world->decisions) {
             if (!route.rejection.empty()) {

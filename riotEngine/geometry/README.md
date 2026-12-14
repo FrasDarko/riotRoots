@@ -6,9 +6,9 @@ All coordinates are `double` **metres**, `x` to the right, **`y` downwards**.
 | Header | Gives you |
 | --- | --- |
 | `riot/geometry/worldScale.hpp` | `WorldPoint`, surface sampling, point-in-polygon, mounts and module placement |
-| `riot/geometry/shapes.hpp` | `Ring`, `Path` (a walkable line), `Bounds`, `Reservation` |
+| `riot/geometry/shapes.hpp` | `Ring`, `Path` (a walkable line), `Bounds`, `Reservation`, `SolidRegion` (filled polygon with holes) |
 | `riot/geometry/camera.hpp` | `Camera`, `Viewport`, `PixelPoint` — world ↔ pixels |
-| `riot/geometry/metricCurve.hpp` | cubic Bézier evaluation and adaptive curve sampling |
+| `riot/geometry/polygonChecks.hpp` | exact segment, ring and solid-region predicates (`intersects`, `simple`, `obstructed`, `blocksWalk`) |
 | `riot/geometry/polygonSlabs.hpp` | decomposition of polygons with holes into trapezoids |
 | `riot/geometry/walkContact.hpp` | where and at what angle something stands on a walkable line |
 

@@ -281,9 +281,6 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
         }
         inputNumber("Rear depth (m)", design.depthM, std::optional<double>{0.});
         tip("Enter the optical depth of the rear metal face in metres. Zero follows the connected building.");
-        ImGui::Checkbox("Excavate local rock", &design.excavate);
-        tip("Cut a local chamber only where solid footing remains and authored walking paths stay clear. "
-            "Removing this intent restores the rock.");
         auto previousBoundary = roomBoundary;
         choices("Boundary", roomBoundary, "Choose the room boundary to adjust.",
                 {{"floor", "Floor", "Edit the walking line and shared vertical aperture."},

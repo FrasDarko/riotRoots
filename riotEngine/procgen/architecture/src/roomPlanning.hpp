@@ -27,8 +27,6 @@ const BoundaryEdit& choice(const Region& region, const std::string& side);
 bool overlaps(double a, double b, double c, double d);
 /// @return Whether a distinct region is fully contained in another.
 bool contains(Bounds outer, Bounds inner);
-/// @return Membership in the effective rock solid, excluding its erosion holes and cut cavities.
-bool stoneAt(const legacyTerrain::RockSurface& rock, WorldPoint point);
 /// @brief Fit four joined wall and deck profiles to the intent and confirmed walking surfaces.
 Room prepare(const Region& mark, const Site& site);
 /// @return Specified or span-derived horizontal slab depth in metres.

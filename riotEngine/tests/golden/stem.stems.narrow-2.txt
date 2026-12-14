@@ -1,3 +1,0 @@
-stem-independent count=242 hash=0c8394c295309de1
-stem-width count=250 hash=ba08281fcb72c39d
-stem-blend count=242 hash=f92a187451bd924d

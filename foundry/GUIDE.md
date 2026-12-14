@@ -4,8 +4,6 @@ Foundry is a native C++20 procedural level editor in development. The default wi
 
 Open **File → Examples → Enclosed workshop** for an editable industrial room. In the **Empty bearing yard**, press **B**, keep **Room envelope** selected and drag from the ceiling to the surveyed footing. Press **V** and select a wall or floor. The inspector can change its shape, opening, thickness and lock. **Why?** shows the measured bearings and openings. **Framed infill** selects the historical industrial generator for the next region. [N6.2 gallery and verification](../docs/history/N6.2-VERIFICATION.md)
 
-Open **File → Examples → Natural geological landscape** to edit an automatically grounded level. Draw or move a gameplay surface, or reserve air with the reservation tool. Select a walk and enable **Why?** to see its receiver, bearing interval and openings. **Separate stem** is an optional per-walk override. Use the generator button beside the Surface tool to choose how to draw the next walk. **Selection → Surface generator** assigns existing walks together in one undoable edit. **File → Examples → Mixed quarry crossing** opens an industrial deck supported by a painted rock bank. [G8 gallery and verification](../docs/history/G8-VERIFICATION.md) [G6–G7 gallery and verification](../docs/history/G6-G7-VERIFICATION.md)
-
 ## Build on Linux
 
 On this workstation the persistent SDK is already in `.local/`. From the Native checkout:
@@ -45,46 +43,6 @@ Keyboard shortcuts include V/P/A/R/B for Select, Surface, Mount, Reserve and Reg
 ```
 
 The recorded level contains four surfaces, three explicit mounts and a protected reservation. The [N3A report](../docs/history/N3A-VERIFICATION.md) includes the live recording, file compatibility, interactive timings and reconstruction checks.
-
-### Inspect the G3–G5 geological composition
-
-```sh
-./build/linux-release/foundry --composition-file docs/g3-g5/studies/06-horizontal-landscape.json
-```
-
-Open any of the six study files with the same command. Middle-drag or scroll to inspect a boundary. **Home** restores the review camera, **Diagnostics** shows authored walks and clearances, and **F1** explains the support chain. [Reference and Foundry gallery](../assets/history/g3-g5/comparison.jpg) · [Verification](../docs/history/G3-G5-VERIFICATION.md)
-
-### Inspect the G2 geological stems
-
-Open the reference-driven tall stem from the Native directory.
-
-```sh
-./build/linux-release/foundry --stem-file docs/g1-g2/inputs/tall.json
-```
-
-Keys **1–3** compare the independent contours, constrained width and local root blend at the same camera. **Diagnostics** marks the walking lines, waist and root. **Isolate stem** reveals the entire contour, **Scale proxy** shows 1.75 m on the upper walk and **F1** opens Why?. Open `docs/g1-g2/inputs/hillside-4.json` in the same way to inspect a displaced root on a sloped bank. [G1/G2 visual evaluation](../assets/history/g1-g2/GALLERY.md)
-
-### Inspect grounded natural terrain
-
-From the native project directory, open the reference walking lines in the land inspector.
-
-```sh
-./build/linux-release/foundry --terrain
-```
-
-Use **1–5** or the formation menu to compare the five interpretations without moving the camera. Choose **Walking lines**, **Silhouette**, **Diagnostics** or **Neutral collision** in the view menu. Enter a seed and press Enter. **Why?** lists each route's receiving surface and ultimate ground owner, or the reason it has no generated rock. Middle-drag pans, the wheel zooms, and Home fits the document. To inspect the sloping bank, protected passage and unsupported shelf, run `./build/linux-release/foundry --terrain-file assets/terrain/ravine.json`. [Comparison gallery](../assets/history/n7a/GALLERY.md) · [Land specification](../docs/history/NATURAL-TERRAIN.md) · [N7A verification](../docs/history/N7A-VERIFICATION.md)
-
-### Compare geological formations
-
-Open the ten authored routes with the A–D study selector, or start directly on an adaptive ravine:
-
-```sh
-./build/linux-release/foundry --terrain --variation adaptive --formation bridges
-./build/linux-release/foundry --terrain-file assets/terrain/rift.json --variation adaptive --formation bridges --view diagnostic
-./build/linux-release/foundry --terrain-file assets/terrain/needles.json --variation adaptive --formation branched --view diagnostic
-```
-
-**Geometry study** changes the mass and support policy. **1–5** change the geological interpretation. Both keep the same seed, routes and camera. **Why?** lists each direct bearing or shared trunk junction, the actual contact in metres and its grounded owner. Choose the refined study to reproduce the N7C/D geometry. Select A to reproduce the N7A baseline. [Comparison gallery](../assets/history/n7b/GALLERY.md) · [Engineering verification](../docs/history/N7B-VERIFICATION.md)
 
 ### Inspect painterly materials
 
@@ -142,25 +100,3 @@ Use Node 24 and the adjacent locked reference repository for the last two develo
 - [Reference inventory, migration criteria and roadmap](../docs/history/MIGRATION.md)
 - [N0 verification](../docs/history/N0-VERIFICATION.md) and [N1 verification, screenshots and limits](../docs/history/N1-VERIFICATION.md)
 - [Windows x64 verification policy and checklist](../docs/history/WINDOWS-VERIFICATION.md)
-
-### Painterly natural terrain
-
-```sh
-./build/linux-release/foundry --terrain
-./build/linux-release/foundry --terrain --formation bridges --rock weathered --focus 11 1 24
-./build/linux-release/foundry --terrain-file assets/terrain/shelter.json --view painted --light right --focus 0 3 13
-```
-
-Choose **Painted terrain** to compare Golden sandstone, Weathered stone and Mineral beds. Inspect pigment, normal, height, roughness or metric coordinates in **Map**. **Sample local mineral** applies a temporary section override near the view centre. **Clear sample** restores the common palette. **Surface depth** and **Scale proxy** control visual depth and a 1.75 m standing reference. The geometry, diagnostic and collision views remain available. [Combined native gallery](../assets/history/n7d/GALLERY.md) · [Material catalog](../docs/history/GEOLOGY-MATERIALS.md) · [Verification](../docs/history/N7D-VERIFICATION.md)
-
-### Wind-carved natural terrain
-
-Start the native inspector with the revised mixed formation, or open the thin-stem and bridge fixtures at their review cameras.
-
-```sh
-./build/linux-release/foundry --terrain
-./build/linux-release/foundry --terrain-file assets/terrain/needles.json --formation branched --focus 0 -6 23
-./build/linux-release/foundry --terrain-file assets/terrain/rift.json --formation bridges --focus 0 2 44
-```
-
-**Geometry study** compares historical and experimental geology. **Silhouette** isolates its shape. **Surface depth** changes the visible envelope around the 1.75 m proxy's feet. In **Painted terrain**, **Composition** exposes successive rock, edge, soil and recess stages. **Why?** displays the measured local station and support evidence. [Combined review gallery](../assets/history/n7-revision/GALLERY.md) · [Technical verification](../docs/history/N7-REVISION-VERIFICATION.md)

@@ -78,7 +78,7 @@ bool bearing(const RoomPiece& p) {
 }
 } // namespace
 void surveyFaces(ConstructionIslands::Assembly& entry, const std::map<Id, Assembly>& rooms,
-                 const legacyTerrain::GeologicalPlan& geology) {
+                 const GroundSurvey& ground) {
     std::set<Id> seen;
     for (const auto& p : entry.input.paths) {
         seen.insert(p.id);
@@ -112,14 +112,14 @@ void surveyFaces(ConstructionIslands::Assembly& entry, const std::map<Id, Assemb
                 }
             }
         }
-        for (const auto& [id, rock] : geology.surfaces()) {
-            if (rock->bounds.right + .85 >= path.points.front().x &&
-                rock->bounds.left - .85 <= path.points.back().x) {
-                collect(path, id, u"stone", rock->exterior, rock->exterior, rock->holes, sockets);
-                // The far side of an erosion opening is also a real boundary. Its opposite face
-                // is checked against occupied rock, never against the empty aperture.
-                for (const auto& hole : rock->holes) {
-                    collect(path, id, u"stone", hole, rock->exterior, rock->holes, sockets);
+        for (const auto& [id, solid] : ground.solids) {
+            if (solid->bounds.right + .85 >= path.points.front().x &&
+                solid->bounds.left - .85 <= path.points.back().x) {
+                collect(path, id, u"ground", solid->exterior, solid->exterior, solid->holes, sockets);
+                // The far side of a hole is also a real boundary. Its opposite face is checked
+                // against occupied ground, never against the empty aperture.
+                for (const auto& hole : solid->holes) {
+                    collect(path, id, u"ground", hole, solid->exterior, solid->holes, sockets);
                 }
             }
         }

@@ -1,4 +1,3 @@
-#include "render/src/geologyMesh.hpp"
 #include "riot/geometry/camera.hpp"
 #include "riot/level/levelDocument.hpp"
 #include "riot/render/painterlyMesh.hpp"
@@ -18,53 +17,8 @@ void require(bool condition, const char* message) {
 bool near(double a, double b) {
     return std::abs(a - b) < 1e-5;
 }
-void verifyGeology(const Catalog& catalog) {
-    using legacyTerrain::Layer;
-    for (const auto slot : {Material::Sandstone, Material::WeatheredRock, Material::Earth,
-                            Material::MineralStone, Material::ScouredFace, Material::StratifiedFace}) {
-        const auto& entry = catalog[size_t(slot)];
-        require(entry.repeat == Repeat::Both && entry.sizeM == catalog[size_t(Material::Sandstone)].sizeM &&
-                    entry.maps.contains("normal") && entry.maps.contains("height") &&
-                    entry.maps.contains("roughness") && entry.reliefM > 0,
-                "Incomplete shared geology registration");
-    }
-    // Both sides of a section boundary use the same metric phase, even near a distant origin.
-    // The formula also checks that visual offsets disappear together from geometry and UVs.
-    for (double start : {-10000008., 0., 8., 10000000.}) {
-        legacyTerrain::Mesh part;
-        part.bounds = {start, start + 8, -1, 5};
-        part.strips.push_back({{start, 0}, {start + 8, 0}, {start + 8, 5}, {start, 5}, Layer::Rock});
-        part.strips.push_back({{start, 5}, {start + 8, 5}, {start + 8, 6}, {start, 6}, Layer::Through});
-        part.surface = {{{start, 0}, .4, .25}, {{start + 8, 0}, .6, .12}};
-        const auto mesh = prepareGeology(part, catalog);
-        require(mesh.batches.size() == 2 && mesh.maskCount == 0 && mesh.vertices.size() == 24 &&
-                    mesh.batches.back().material == Material::Earth,
-                "Incorrect terrain, soil or opening coverage");
-        const double period = 16. * catalog[size_t(Material::Sandstone)].sizeM.x;
-        for (const auto& v : mesh.vertices) {
-            const double x = mesh.origin.x + v.x, y = mesh.origin.y + v.y;
-            require(near(std::remainder(x - v.u, period), 0.) && near(std::remainder(y - v.v, period), 0.),
-                    "A geological vertex lost its metric phase");
-            if (v.capShift != 0.f) {
-                require(near(y - v.capShift, 0.), "Decorative edge lost the contact reference");
-            }
-        }
-    }
-}
 void verify(const std::filesystem::path& assets, const std::filesystem::path& file) {
     const auto catalog = loadCatalog(assets / "catalog.json");
-    verifyGeology(catalog);
-    legacyTerrain::Land wind;
-    wind.update(legacyTerrain::Document::load(assets.parent_path() / "terrain/needles.json"),
-                legacyTerrain::Style::Branched, 37, legacyTerrain::Variation::WindCarved);
-    for (const auto& [key, section] : wind.sections()) {
-        const auto painted = prepareGeology(*section, catalog);
-        require(!painted.vertices.empty(), "Wind section lost all paint coverage");
-        for (const auto& v : painted.vertices) {
-            require(std::isfinite(v.u) && std::isfinite(v.v),
-                    "Wind section has invalid registered coordinates");
-        }
-    }
     const auto& plate = catalog[size_t(Material::Foot)];
     require(plate.sizeM == WorldPoint{2.1, .62} && plate.pivot == WorldPoint{.5, 1} && plate.capM == .42 &&
                 plate.bolts.size() == 4,

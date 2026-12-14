@@ -1,6 +1,6 @@
 # G6–G7 · Automatic geological planning in Foundry
 
-[Comparison gallery](../../assets/history/g6-g7/comparison.jpg) · [Nine editable v3 levels](../../assets/levels/geology-automatic) · [Support intervals and opening counts](../../assets/history/g6-g7/measurements/decisions.txt)
+[Comparison gallery](../../assets/history/g6-g7/comparison.jpg) · Nine editable v3 levels · [Support intervals and opening counts](../../assets/history/g6-g7/measurements/decisions.txt)
 
 The planner grounded all 28 authored walks in 27 rock masses. The first six rows compare the G3–G5 studies with automatic output on the same camera. Amber lines mark authored walks and blue boxes mark protected air. The last three rows start from new gameplay layouts. Commit `07e6327` records all nine inputs before implementation. They contain no formation types, receivers, roots, apertures or per-walk overrides.
 

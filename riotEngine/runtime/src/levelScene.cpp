@@ -28,16 +28,6 @@ void prepareLevelScene(std::vector<Instance>& scene, const LevelDocument& doc,
             }
         }
     }
-    // Each approved outline and its contact band share the industrial material pass.
-    // Immutable section identities let unaffected GPU buffers survive local edits.
-    for (const auto& [id, rock] : islands.rockSections()) {
-        for (const auto& layer : rock.layers) {
-            riot::paint::Instance item{};
-            item.geology = layer;
-            item.localRock = riot::paint::RockTreatment::Stratified;
-            scene.push_back(std::move(item));
-        }
-    }
     scene.reserve(scene.size() + islands.assemblies().size());
     for (const auto& [id, assembly] : islands.assemblies()) {
         auto settings = doc.settings.find(id);

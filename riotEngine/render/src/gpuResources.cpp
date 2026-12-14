@@ -87,9 +87,6 @@ Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Ui
     return texture;
 }
 } // namespace
-Texture uploadRockMap(SDL_GPUDevice* device, const legacyTerrain::RockMap& map, size_t& total) {
-    return uploadTexture(device, map.rgba, map.width, map.height, false, total);
-}
 Buffer uploadMesh(SDL_GPUDevice* device, std::span<const Vertex> vertices) {
     if (vertices.size_bytes() > UINT32_MAX) {
         throw std::length_error("Casting vertex buffer exceeds SDL limit");
@@ -125,11 +122,8 @@ PackedMaps packMaps(const std::filesystem::path& folder, const Registration& d, 
     const bool compact = compactConstants && d.maps.size() == 1;
     std::vector<Uint8> detail =
         compact ? std::vector<Uint8>{128, 128, 255, 0} : std::vector<Uint8>(color.size());
-    // SDL samples the alpha component of an sRGB texture linearly. Geological
-    // opacity comes from section geometry, leaving this byte available for roughness.
-    const bool combineRoughness = compactConstants && d.opaqueGeology;
-    std::vector<Uint8> response = compact ? std::vector<Uint8>{179, 0, 0, 255}
-                                          : std::vector<Uint8>(combineRoughness ? 0 : color.size());
+    std::vector<Uint8> response =
+        compact ? std::vector<Uint8>{179, 0, 0, 255} : std::vector<Uint8>(color.size());
     auto image = [&](const char* role) {
         auto it = maps.find(role);
         return it == maps.end() ? nullptr : it->second.get();
@@ -159,12 +153,7 @@ PackedMaps packMaps(const std::filesystem::path& folder, const Registration& d, 
             detail[k + 1] = n ? n[x * 4 + 1] : 128;
             detail[k + 2] = n ? n[x * 4 + 2] : 255;
             detail[k + 3] = z ? z[x * 4] : 0;
-            const Uint8 roughness = r ? r[x * 4] : 179;
-            if (combineRoughness) {
-                color[k + 3] = roughness;
-                continue;
-            }
-            response[k] = roughness;
+            response[k] = r ? r[x * 4] : 179;
             response[k + 1] = m ? m[x * 4] : 0;
             response[k + 2] = t ? t[x * 4] : 0;
             response[k + 3] = 255;
@@ -194,10 +183,8 @@ SurfaceMaps loadMaps(SDL_GPUDevice* device, const std::filesystem::path& folder,
     result.albedo = uploadTexture(device, color, w, h, true, result.bytes);
     const bool constant = detail.size() == 4;
     result.relief = uploadTexture(device, detail, constant ? 1 : w, constant ? 1 : h, false, result.bytes);
-    if (!response.empty()) {
-        result.response =
-            uploadTexture(device, response, constant ? 1 : w, constant ? 1 : h, false, result.bytes);
-    }
+    result.response =
+        uploadTexture(device, response, constant ? 1 : w, constant ? 1 : h, false, result.bytes);
     result.constantHeight = !d.maps.contains("height");
     SDL_GPUSamplerCreateInfo sampler{};
     sampler.min_filter = sampler.mag_filter = SDL_GPU_FILTER_LINEAR;

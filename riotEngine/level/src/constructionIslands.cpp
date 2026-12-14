@@ -1,7 +1,7 @@
 #include "riot/level/constructionIslands.hpp"
 #include "faceSockets.hpp"
 #include "riot/core/localSeed.hpp"
-#include "riot/procgen/legacyTerrain/compositionShape.hpp"
+#include "riot/geometry/polygonChecks.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -312,7 +312,7 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
         // collision invalidates the owning walk(s), including all users of a shared trunk.
         // Re-plan the other walks so an obstructed neighbour cannot remove valid structures.
         std::set<Id> obstructedMounts, obstructedSockets;
-        for (const auto& rock : entry.nearbyRock) {
+        for (const auto& solid : entry.nearbyGround) {
             for (const auto& part : world.parts) {
                 organic::Path boundary{part.id, part.outline};
                 if (boundary.points.empty()) {
@@ -324,8 +324,8 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
                         point.y = std::min(point.y, sole - .03);
                     }
                 }
-                // Exclude only the socket lip of this particular casting from the rock collision
-                // test. Clip the polygon to the deck side of the face. Other parts and rocks
+                // Exclude only the socket lip of this particular casting from the ground collision
+                // test. Clip the polygon to the deck side of the face. Other parts and solids
                 // still receive the complete obstruction test, including the remote deck end.
                 for (const auto& socket : input.sockets) {
                     const auto selected = std::ranges::find_if(world.decisions, [&](const auto& d) {
@@ -338,10 +338,7 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
                          part.id != u"deck/" + socket.path)) {
                         continue;
                     }
-                    if (!insidePolygon(socket.root.position, rock->exterior) ||
-                        std::ranges::any_of(rock->holes, [&](const auto& h) {
-                            return insidePolygon(socket.root.position, h);
-                        })) {
+                    if (!solid->contains(socket.root.position)) {
                         continue;
                     }
                     const double x = socket.root.position.x + socket.inward * .26;
@@ -366,8 +363,8 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
                     continue;
                 }
                 boundary.points.push_back(boundary.points.front());
-                if (!legacyTerrain::detail::blocksWalk(*rock, boundary) &&
-                    !insidePolygon(rock->exterior.front(), boundary.points)) {
+                if (!geometry::blocksWalk(*solid, boundary) &&
+                    !insidePolygon(solid->exterior.front(), boundary.points)) {
                     continue;
                 }
                 if (part.kind == "trunk") {
@@ -399,7 +396,7 @@ Structure build(const ConstructionIslands::Assembly& entry, UpdateStats& stats) 
                             }
                         }
                         if (!lateral) {
-                            drafts[decision.pathId] = "geological-obstruction";
+                            drafts[decision.pathId] = "ground-obstruction";
                         }
                         retry = true;
                     }
@@ -440,7 +437,7 @@ std::optional<Bounds> regionClearance(const architecture::Region& space) {
 // depth planes because a window can look into another built room. Selection and camera never enter a key.
 auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIslands::Assembly>& structures,
                    const std::map<Id, architecture::Assembly>& previous, architecture::Timings& timings,
-                   const legacyTerrain::GeologicalPlan& geology, bool independent = false) {
+                   const GroundSurvey& ground, bool independent = false) {
     std::map<Id, architecture::Assembly> result;
     if (!doc.hasArchitecture() || doc.regions.empty()) {
         return result;
@@ -461,7 +458,7 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
     std::vector<Interval> intervals;
     for (const auto& r : doc.regions) {
         // A cast wall can grow beyond its spatial mark. Include its maximum reach in the site key
-        // so nearby routes, rock and other rooms invalidate it. Conventional marks use fitting tolerance.
+        // so nearby routes, ground and other rooms invalidate it. Conventional marks use fitting tolerance.
         const double margin = r.envelope && r.envelope->organicContours ? architecture::organicReachM
                               : r.snap                                  ? .5
                                                                         : .025;
@@ -542,7 +539,7 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
                                       [&](const auto& v) { return v.pathId == p.id; });
                 if (d != a.world->decisions.end() && d->rejection.empty()) {
                     const bool carried = std::ranges::any_of(a.input.sockets, [&](const auto& socket) {
-                        return socket.path == p.id && !geology.surfaces().contains(socket.owner) &&
+                        return socket.path == p.id && !ground.solids.contains(socket.owner) &&
                                std::ranges::find(d->anchors, socket.root.id) != d->anchors.end();
                     });
                     site.routes.push_back({p, d->anchors, carried});
@@ -557,23 +554,15 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
                     site.beds.push_back({bed.id, {{bed.left, bed.top}, {bed.right, bed.top}}});
                 }
             }
-            for (const auto& part : geology.parts()) {
-                const auto& solid = geology.surfaces().at(part.id);
-                if (solid->bounds.right < left || solid->bounds.left > right) {
-                    continue;
-                }
-                site.rock.emplace(part.id, solid);
-                for (const auto& id : part.walks) {
-                    site.rockWalks.push_back({id, *geology.walkProfile(id)});
-                    site.beds.push_back(site.rockWalks.back());
+            for (const auto& [id, solid] : ground.solids) {
+                if (solid->bounds.right >= left && solid->bounds.left <= right) {
+                    site.ground.emplace(id, solid);
                 }
             }
-            for (const auto& r : site.regions) {
-                if (geology.rejectedCavities().contains(r.id)) {
-                    site.blockedCuts.insert(r.id);
-                }
-                if (geology.roomCavities().contains(r.id)) {
-                    site.cavities.emplace(r.id, geology.roomCavities().at(r.id));
+            for (const auto& walk : ground.walks) {
+                if (walk.points.back().x >= left && walk.points.front().x <= right) {
+                    site.groundWalks.push_back(walk);
+                    site.beds.push_back(walk);
                 }
             }
             for (const auto& space : doc.regions) {
@@ -660,9 +649,72 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
     }
     return result;
 }
+// Only walkable ground can receive a casting. Sample in the walk's own coordinate frame and restrict
+// the seats to the lateral reach of authored work.
+std::vector<Mount> groundSeats(const LevelDocument& doc, const GroundSurvey& ground) {
+    std::set<Id> used;
+    for (const auto& p : doc.authored.paths) {
+        used.insert(p.id);
+    }
+    for (const auto& m : doc.authored.anchors) {
+        used.insert(m.id);
+    }
+    for (const auto& r : doc.authored.reservations) {
+        used.insert(r.id);
+    }
+    for (const auto& bed : doc.beds) {
+        used.insert(bed.id);
+    }
+    for (const auto& region : doc.regions) {
+        used.insert(region.id);
+    }
+    for (const auto& mount : doc.moduleMounts()) {
+        used.insert(mount.id);
+    }
+    for (const auto& solid : doc.surveyedSolids()) {
+        used.insert(solid.id);
+    }
+    for (const auto& mark : doc.surveyMarks()) {
+        used.insert(mark.id);
+    }
+    std::vector<Mount> result;
+    for (const auto& walk : ground.walks) {
+        const auto& line = walk.points;
+        auto seats = [&](double left, double right) {
+            const double width = line.back().x - line.front().x;
+            const int count = std::max(1, int(std::floor(width / 3.)));
+            const double pitch = width / count;
+            const double start = line.front().x + .5 * pitch;
+            for (int k = std::max(0, int(std::clamp(std::ceil((left - start) / pitch), 0., double(count))));
+                 k < count && start + k * pitch <= right; ++k) {
+                const double x = start + k * pitch;
+                const auto key = compositeId({u"ground-seat", walk.id, std::int64_t(k)});
+                if (used.insert(key).second) {
+                    result.push_back({key, {x, profileHeight(line, x)}});
+                }
+            }
+        };
+        for (const auto& p : doc.authored.paths) {
+            seats(p.points.front().x - 5, p.points.back().x + 5);
+        }
+        for (const auto& r : doc.regions) {
+            seats(r.bounds.left, r.bounds.right);
+        }
+    }
+    return result;
+}
 } // namespace
-UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
-                                                  const legacyTerrain::GeologicalPlan& rocks) {
+UpdateStats ConstructionIslands::update(const LevelDocument& authored, const GroundSurvey& ground) {
+    authored.validate();
+    // Seats on walkable ground act as confirmed mounts for this update only. They never enter the
+    // authored document.
+    std::optional<LevelDocument> seated;
+    if (!ground.walks.empty()) {
+        seated = authored;
+        const auto seats = groundSeats(authored, ground);
+        seated->authored.anchors.insert(seated->authored.anchors.end(), seats.begin(), seats.end());
+    }
+    const LevelDocument& document = seated ? *seated : authored;
     auto start = Clock::now();
     auto groups = groupsFor(document);
     const auto mounts = physicalMounts(document);
@@ -672,18 +724,18 @@ UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
     decltype(bearingSites) surveyed;
     if (!groups.empty() &&
         std::ranges::any_of(document.regions, [](const auto& r) { return r.envelope.has_value(); })) {
-        surveyed = organizeSites(document, {}, bearingSites, surveyTimes, rocks, true);
+        surveyed = organizeSites(document, {}, bearingSites, surveyTimes, ground, true);
     }
     for (auto& group : groups) {
         auto entry = dependencies(document, group, mounts);
-        for (const auto& [owner, rock] : rocks.surfaces()) {
-            if (rock->bounds.left <= group.right && rock->bounds.right >= group.left) {
-                entry.nearbyRock.push_back(rock);
+        for (const auto& [owner, solid] : ground.solids) {
+            if (solid->bounds.left <= group.right && solid->bounds.right >= group.left) {
+                entry.nearbyGround.push_back(solid);
             }
         }
         const auto id = entry.input.paths.front().id;
         const auto old = entries.find(id);
-        if (!group.rear && (!surveyed.empty() || !entry.nearbyRock.empty())) {
+        if (!group.rear && (!surveyed.empty() || !entry.nearbyGround.empty())) {
             for (const auto& [siteKey, site] : surveyed) {
                 for (const auto& room : site.plan->buildings) {
                     if (room.bounds.right >= group.left && room.bounds.left <= group.right) {
@@ -700,21 +752,22 @@ UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
                 }
             }
             // Optical edits can replace a room plan while every physical socket is identical.
-            // Skip the polygon survey unless a local wall, rock, clearance or route actually moved.
+            // Skip the polygon survey unless a local wall, solid, clearance or route actually moved.
             if (old != entries.end() && old->second.input.paths == entry.input.paths &&
                 old->second.input.anchors == entry.input.anchors &&
                 old->second.input.reservations == entry.input.reservations &&
-                old->second.faceOwners == entry.faceOwners && old->second.nearbyRock == entry.nearbyRock &&
+                old->second.faceOwners == entry.faceOwners &&
+                old->second.nearbyGround == entry.nearbyGround &&
                 old->second.faceClearance == entry.faceClearance) {
                 entry.input.sockets = old->second.input.sockets;
                 entry.faceEvidence = old->second.faceEvidence;
             } else {
-                architecture::surveyFaces(entry, surveyed, rocks);
+                architecture::surveyFaces(entry, surveyed, ground);
             }
         }
         if (old != entries.end() && old->second.input == entry.input &&
             old->second.required == entry.required && old->second.columnsOnly == entry.columnsOnly &&
-            old->second.nearbyRock == entry.nearbyRock) {
+            old->second.nearbyGround == entry.nearbyGround) {
             entry.world = old->second.world;
             entry.withdrawn = old->second.withdrawn;
             ++stats.reused;
@@ -727,7 +780,7 @@ UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
         next.emplace(id, std::move(entry));
     }
     stats.dependencyMs = milliseconds(start) - stats.generationMs;
-    auto nextSites = organizeSites(document, next, sites, stats.architecture, rocks);
+    auto nextSites = organizeSites(document, next, sites, stats.architecture, ground);
     // A route can become a reused floor or change a cut. Recheck committed sockets on the
     // final envelope and withdraw lost contacts before publication. Each retry removes a candidate.
     auto wallIdentity = [](const auto& plans, const Id& owner) -> const int* {
@@ -746,7 +799,7 @@ UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
         for (auto& [key, entry] : next) {
             bool changed = false;
             for (const auto& socket : entry.input.sockets) {
-                if (rocks.surfaces().contains(socket.owner)) {
+                if (ground.solids.contains(socket.owner)) {
                     continue;
                 }
                 if (entry.withdrawn.contains(socket.root.id)) {
@@ -777,20 +830,9 @@ UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
         if (!retry) {
             break;
         }
-        nextSites = organizeSites(document, next, nextSites, stats.architecture, rocks);
+        nextSites = organizeSites(document, next, nextSites, stats.architecture, ground);
     }
     // Compare actual output identities after dependency evaluation, including vanished components.
-    for (const auto& [key, rock] : rocks.surfaces()) {
-        const auto previous = natural.surfaces().find(key);
-        if (previous == natural.surfaces().end() || previous->second != rock) {
-            stats.changedStructures.push_back(key);
-        }
-    }
-    for (const auto& [key, rock] : natural.surfaces()) {
-        if (!rocks.surfaces().contains(key)) {
-            stats.changedStructures.push_back(key);
-        }
-    }
     for (const auto& [key, entry] : next) {
         if (!entries.contains(key) || entries.at(key).world != entry.world) {
             stats.changedStructures.push_back(key);
@@ -867,6 +909,7 @@ UpdateStats ConstructionIslands::updateIndustrial(const LevelDocument& document,
     sites.swap(nextSites);
     bearingSites.swap(surveyed);
     entries.swap(next);
+    surveyedGround = ground;
     stats.generationMs -= stats.unionMs;
     return stats;
 }

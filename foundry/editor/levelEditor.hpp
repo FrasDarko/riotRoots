@@ -37,9 +37,6 @@ private:
     enum class Tool { Select, Surface, Anchor, Reserve, Region };
     enum class Kind { None, Surface, Anchor, Reservation, Region };
     enum class Prompt { None, Open, Save, Seed, Report, Image };
-    std::vector<SDL_Vertex> rockVertices; ///< Reused visible silhouette batch, in drawable pixels.
-    std::optional<riot::SurfaceGenerator>
-        brushGenerator; ///< New-stroke tool choice, independent of selection.
     EditorUi ui;
     EditSession session;
     Tool tool = Tool::Select;
@@ -76,18 +73,8 @@ private:
         {{-.65f, -.61f, .55f}, {.65f, -.61f, .55f}, {-.93f, .17f, .32f}}};
     size_t lightIndex{};
     bool drawRoomEnvelope = true;          ///< Default to the physical room grammar when drawing a region.
-    bool excavateNewRooms{};               ///< Explicit brush intent to cut a chamber in grounded rock.
     std::string newPurpose = "hall";       ///< Purpose chosen before drawing the region rectangle.
     std::optional<double> roundingPreview; ///< Transient trim in metres until the slider is released.
-    void inspectMorphology();
-    void clearMorphologyPreview();
-    EditSession::MorphologyScope morphologyScope = EditSession::MorphologyScope::Document;
-    std::optional<EditSession::MorphologyPreview> morphologyPreview;
-    std::optional<riot::TerrainMorphology> morphologyDraft;
-    riot::TerrainMorphology previewedMorphology;
-    bool morphologyPreviewPending{};
-    Uint64 nextMorphologyPreview{}, morphologyRevision{};
-    riot::organic::Id morphologyOwner;
     void surveyPanel(riot::Camera& camera);
     void refreshSurvey();
     riot::SpatialSurvey survey;

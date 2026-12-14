@@ -32,7 +32,6 @@ struct PassageIntent {
 /// @brief Version-one editable room envelope. The default planner chooses all geometry and material roles.
 struct RoomDesign {
     double depthM{}; ///< Positive local override of the room's optical depth. Projection stays orthographic.
-    bool excavate{}; ///< Permit a strictly local cut into confirmed rock while preserving authored walks.
     std::map<std::string, BoundaryEdit> boundaries; ///< Keys are left, right, floor, roof and rear.
     bool organicContours{};      ///< Fit independent cast boundaries on eligible, unconstrained faces.
     double organicStrength = 1.; ///< Fraction of the fitted local wall relief, from zero to one.

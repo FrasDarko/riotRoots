@@ -258,10 +258,9 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
                     }
                 }
             } else if (tool == Tool::Region) {
-                selected =
-                    session.addRegion({std::min(origin.x, point.x), std::max(origin.x, point.x),
-                                       std::min(origin.y, point.y), std::max(origin.y, point.y)},
-                                      newPurpose, drawRoomEnvelope, drawRoomEnvelope && excavateNewRooms);
+                selected = session.addRegion({std::min(origin.x, point.x), std::max(origin.x, point.x),
+                                              std::min(origin.y, point.y), std::max(origin.y, point.y)},
+                                             newPurpose, drawRoomEnvelope);
                 kind = Kind::Region;
                 fieldSelection.clear();
                 focusSelection = true;
@@ -508,13 +507,6 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
             for (const Example item :
                  {Example{"rounded", "Rounded viaduct",
                           "Inspect and adjust a 3 m trim on a multi-corner gameplay surface."},
-                  {"quarry", "Mixed quarry crossing",
-                   "Edit geological ledges and an industrial deck seated on rock."},
-                  {"geological-strokes", "Geology from Surface strokes",
-                   "Inspect an asymmetric landscape drawn with five ordinary strokes. Change a tip to refit "
-                   "its neighbours."},
-                  {"geology", "Natural geological landscape",
-                   "Edit the walks and protected air of a complete automatically grounded landscape."},
                   {"n623-switchhouse", "Cast quarry switchhouse",
                    "Inspect cast returns, shared slabs and the quarry-side opening."},
                   {"n622-asymmetric", "Asymmetric forge wing",
@@ -540,7 +532,6 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
                   {"n62-multilevel", "Stacked workshop", "Adjust a shared floor with a vertical shaft."},
                   {"n62-hall", "Turbine hall", "Inspect a continuous enclosure around internal landings."},
                   {"n62-asymmetric", "Foundry wing", "Reshape inclined and curved metal boundaries."},
-                  {"n62-embedded", "Cliff workshop", "Inspect reversible excavation and bearings on rock."},
                   {"n62-switchhouse", "Quarry switchhouse",
                    "Inspect a new mixed building and industrial access."},
                   {"yard", "Empty bearing yard", "Begin drawing on a confirmed 48 m foundation at Y = 5 m."},
@@ -656,30 +647,11 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
             }
         }
         ImGui::SameLine();
-        if (drawRoomEnvelope) {
-            ImGui::Checkbox("Excavate rock", &excavateNewRooms);
-            traceItem("Excavate rock");
-            tip("Cut a chamber for the next room inside one rock mass. Keep the drawn room clear of authored "
-                "walks and leave solid footing beneath it. For a room on the crest, draw its floor near the "
-                "walk and leave excavation off.");
-            ImGui::SameLine();
-        }
     }
     if (tool == Tool::Surface) {
         if (button("Finish", "Commit the drafted surface. Enter", draft.size() >= 2,
                    "Place at least two vertices advancing in either horizontal direction.")) {
             action(SDLK_RETURN, camera);
-        }
-        ImGui::SameLine();
-    }
-    if (tool == Tool::Surface) {
-        const bool natural = brushGenerator ? *brushGenerator == riot::SurfaceGenerator::Geological
-                                            : session.document().geological;
-        if (button(
-                natural ? "New: geology" : "New: industry",
-                "Choose the generator for the next stroke. Existing surfaces keep their generation type.")) {
-            brushGenerator =
-                natural ? riot::SurfaceGenerator::Industrial : riot::SurfaceGenerator::Geological;
         }
         ImGui::SameLine();
     }
@@ -752,8 +724,6 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
         ImGui::BeginChild("Context inspector", {sidebar, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
         inspect(camera, graphics.materialRenderer());
         ImGui::EndChild();
-    } else {
-        clearMorphologyPreview();
     }
     // The footer stays visible while the inspector scrolls. A live grid scale is useful for
     // placement even when material and guide overlays are disabled.
@@ -762,11 +732,6 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     ImGui::SameLine();
     ImGui::TextDisabled("|  %.1f px/m", camera.pixelsPerMeter(canvasView));
     ImGui::SameLine();
-    if (!session.geology().parts().empty() || !session.geology().rejections().empty()) {
-        ImGui::Text("Geology: %zu masses, %zu unresolved", session.geology().parts().size(),
-                    session.geology().rejections().size());
-        ImGui::SameLine();
-    }
     ImGui::TextUnformatted(message.c_str());
     dialogs(camera, graphics);
     paintCanvas(graphics, camera, scale);

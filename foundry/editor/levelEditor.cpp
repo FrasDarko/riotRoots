@@ -1,7 +1,6 @@
 #include "levelEditor.hpp"
 #include "riot/runtime/levelScene.hpp"
 #include "editing/roomPlacement.hpp"
-#include "view/terrainCanvas.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -113,13 +112,6 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
         }
     }
     for (const auto& path : paths) {
-        if (session.document().generatorFor(path.id) == riot::SurfaceGenerator::Geological) {
-            if (const auto* points = session.geology().walkProfile(path.id)) {
-                for (size_t i = 1; i < points->size(); ++i) {
-                    pickSurface(path.id, segmentDistance(point, (*points)[i - 1], (*points)[i]));
-                }
-            }
-        }
         for (const auto handle : path.points) {
             pickSurface(path.id, distance(point, handle));
         }
@@ -454,7 +446,7 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
         if (points.size() >= 2 && points.front().x > points.back().x) {
             std::reverse(points.begin(), points.end());
         }
-        selected = session.addSurface(std::move(points), brushGenerator);
+        selected = session.addSurface(std::move(points));
         kind = Kind::Surface;
         editName = "draw";
         cancelGesture();
@@ -704,9 +696,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         }
     }
     const auto& doc = session.document();
-    const auto& islands = morphologyPreview && morphologyPreview->validFor(session)
-                              ? morphologyPreview->geometry()
-                              : session.islands();
+    const auto& islands = session.islands();
     auto* painter = graphics.materialRenderer();
     if (painter && doc.versions.assets == "slikarski-c-1") {
         if (sceneRevision != session.currentRevision() || sectionScene != section) {
@@ -749,34 +739,6 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         renderStats = painter->draw({}, camera, view, appearance);
         painter = nullptr;
     }
-    if (!painter) {
-        const auto& geology = islands.geology();
-        rockVertices.clear();
-        for (const auto& [id, surface] : geology.surfaces()) {
-            const auto b = surface->bounds;
-            if (b.left <= hi.x && b.right >= lo.x && b.top <= hi.y && b.bottom >= lo.y) {
-                projectRock(surface->triangles, camera, view, rockVertices);
-            }
-        }
-        if (!rockVertices.empty()) {
-            checkSdl(SDL_RenderGeometry(renderer, nullptr, rockVertices.data(), int(rockVertices.size()),
-                                        nullptr, 0),
-                     "Draw geological terrain");
-        }
-    }
-    for (const auto& walk : doc.authored.paths) {
-        if (doc.generatorFor(walk.id) != riot::SurfaceGenerator::Geological) {
-            continue;
-        }
-        const auto& geology = islands.geology();
-        const bool rejected = geology.rejections().contains(walk.id);
-        if (overlays || rejected) {
-            color(renderer, rejected ? SDL_Color{255, 147, 121, 255} : SDL_Color{248, 195, 108, 255});
-            if (const auto* profile = geology.walkProfile(walk.id)) {
-                pathLine(*profile);
-            }
-        }
-    }
     for (const auto& [id, assembly] : islands.assemblies()) {
         const auto& world = *assembly.world;
         color(renderer, {110, 140, 142, 255});
@@ -818,7 +780,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         }
     }
     if (measureScale && selected.empty()) {
-        // Seat the scale figure on the nearest visible, supported tread in either system.
+        // Seat the scale figure on the nearest visible, supported tread.
         double best = std::numeric_limits<double>::infinity();
         WorldPoint contact{};
         const bool inspectingRoom =
@@ -826,20 +788,6 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         auto clearHead = [&](double x, double foot) {
             if (!inspectingRoom) {
                 return true;
-            }
-            for (const auto& [id, rock] : islands.geology().surfaces()) {
-                const auto bounds = rock->bounds;
-                if (x < bounds.left || x > bounds.right || foot < bounds.top || foot - 1.75 > bounds.bottom) {
-                    continue;
-                }
-                for (double height : {.10, .85, 1.70}) {
-                    WorldPoint p{x, foot - height};
-                    if (riot::insidePolygon(p, rock->exterior) &&
-                        std::ranges::none_of(
-                            rock->holes, [&](const auto& hole) { return riot::insidePolygon(p, hole); })) {
-                        return false;
-                    }
-                }
             }
             for (const auto& [key, site] : islands.architectureSites()) {
                 for (const auto& house : site.plan->buildings) {
@@ -873,11 +821,6 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                 }
             }
         };
-        for (const auto& part : islands.geology().parts()) {
-            for (const auto& id : part.walks) {
-                candidate(*islands.geology().walkProfile(id));
-            }
-        }
         for (const auto& [id, island] : islands.assemblies()) {
             for (size_t i = 0; i < island.world->gameplay.size(); ++i) {
                 if (island.world->decisions[i].rejection.empty()) {

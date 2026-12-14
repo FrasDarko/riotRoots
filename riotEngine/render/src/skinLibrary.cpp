@@ -40,7 +40,7 @@ SkinFinish readFinish(const Json& data, const Catalog& catalog, const std::files
         return f;
     }
     auto base = std::ranges::find(catalog, data.at("material").get<std::string>(), &Registration::id);
-    if (base == catalog.end() || base->opaqueGeology) {
+    if (base == catalog.end()) {
         throw std::runtime_error("Unknown industrial material");
     }
     f.material = static_cast<Material>(base - catalog.begin());

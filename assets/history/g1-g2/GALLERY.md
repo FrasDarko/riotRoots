@@ -12,7 +12,7 @@ Start with the four rows below. Each row shows the original painting, its traced
 | [24 clean silhouettes](variations.jpg) · [Full-size clean PNGs](clean) | Six rows show short, medium, tall, wide, narrow and hillside formations. Across each row the cap slope, receiver interval, offset and seed change. |
 | [24 diagnostic views](diagnostics.jpg) · [Full-size diagnostics](diagnostic) | Amber walks, cyan waist, pink root interval and six 1.75 m proxies. [Live Foundry inspector with Why?](diagnostic/inspector.png) |
 | [Three grounded integrations](ground-contacts.jpg) | An approximately flat bank, an inclined receiver and a toe on the side of a broader rock mass. Clean and diagnostic views share a camera. |
-| [Verification](../../../docs/history/G2-VERIFICATION.md) · [Authored inputs](../../terrain/stems) | [Raw CPU samples](measurements/samples.csv.gz), [percentiles](measurements/summary.csv), [tangent measurements](measurements/landmarks.csv) and [industrial pixel checks](measurements/industrial.csv). |
+| [Verification](../../../docs/history/G2-VERIFICATION.md) · Authored inputs | [Raw CPU samples](measurements/samples.csv.gz), [percentiles](measurements/summary.csv), [tangent measurements](measurements/landmarks.csv) and [industrial pixel checks](measurements/industrial.csv). |
 
 From the Native checkout, launch the same executable used for the captures.
 

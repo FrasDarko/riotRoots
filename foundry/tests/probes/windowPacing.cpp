@@ -1,7 +1,6 @@
 #include "editing/editSession.hpp"
 #include "riot/runtime/levelScene.hpp"
 #include "labs/lab.hpp"
-#include "render/src/geologyMesh.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -40,16 +39,11 @@ void run(const std::filesystem::path& file, int frames, const char* level, const
     foundry::EditSession session;
     session.replace(level ? LevelDocument::load(level) : yard());
     const auto& doc = session.document();
-    const auto industrial = std::ranges::find_if(doc.authored.paths, [&](const auto& p) {
-        return doc.generatorFor(p.id) == SurfaceGenerator::Industrial;
-    });
     const bool editRoom = !doc.regions.empty() && doc.regions.front().envelope.has_value();
     if (!editRoom && doc.authored.paths.empty()) {
         throw std::runtime_error("Pacing edits require a walk or room");
     }
-    const auto initial = editRoom                                 ? organic::Path{}
-                         : industrial == doc.authored.paths.end() ? doc.authored.paths.back()
-                                                                  : *industrial;
+    const auto initial = editRoom ? organic::Path{} : doc.authored.paths.front();
     std::vector<Instance> objects;
     auto refresh = [&]() {
         prepareLevelScene(objects, session.document(), session.islands());
@@ -67,8 +61,6 @@ void run(const std::filesystem::path& file, int frames, const char* level, const
                 total += prepareMesh(*object.world, catalog).vertices.size();
             } else if (object.facade) {
                 total += prepareFacade(*object.facade, catalog, object.rearEnvelope).vertices.size();
-            } else if (object.geology) {
-                total += prepareGeology(*object.geology, catalog).vertices.size();
             }
         }
         return total;
@@ -211,44 +203,6 @@ void run(const std::filesystem::path& file, int frames, const char* level, const
             SDL_Log("Manual PNG replacement changed native pixels; corrupt replacement produced a registered "
                     "fallback; warm builds=%zu uploads=%zu",
                     stats.builds, stats.mapUploads);
-        }
-        const auto geological = std::ranges::find_if(doc.authored.paths, [&](const auto& path) {
-            return doc.generatorFor(path.id) == SurfaceGenerator::Geological;
-        });
-        if (geological != doc.authored.paths.end()) {
-            const auto id = geological->id;
-            auto settings = doc.settings.contains(id) ? doc.settings.at(id) : SurfaceSettings{};
-            PainterlyRenderer worker(device, renderer, std::filesystem::path(SDL_GetBasePath()) / "assets",
-                                     true);
-            // Force an older owner revision into the shared map worker, then replace it
-            // before publication. This readback exercises the same pending/ready loop as Foundry.
-            if (!worker.draw(objects, camera, view, {}).pending) {
-                throw std::runtime_error("Missing cold worker request");
-            }
-            const auto start = SDL_GetTicksNS();
-            settings.variant = settings.variant.value_or(doc.authored.seed) + 1;
-            session.configureSurface(id, settings);
-            refresh();
-            const double editMs = since(start);
-            auto state = worker.draw(objects, camera, view, {});
-            while (state.pending && since(start) < 15000.) {
-                if (worker.hasReadyMaps()) {
-                    state = worker.draw(objects, camera, view, {});
-                } else {
-                    SDL_Delay(1);
-                }
-            }
-            if (state.pending) {
-                throw std::runtime_error("Latest geological revision did not publish");
-            }
-            const double publishedMs = since(start);
-            auto published = read(worker), expected = read(reference);
-            if (!samePixels(published.get(), expected.get())) {
-                throw std::runtime_error("Worker published a superseded geological field");
-            }
-            SDL_Log("Async geological replacement matched synchronous pixels; edit %.3f ms; cold publication "
-                    "%.3f ms",
-                    editMs, publishedMs);
         }
     }
     foundry::checkSdl(SDL_WaitForGPUIdle(device), "Drain final window frame");

@@ -18,7 +18,7 @@
 #include "riot/render/painterlyRenderer.hpp"
 
 namespace riot::paint {
-/// @brief Replace the scene with cached architecture, painted rock and industrial castings in painter order.
+/// @brief Replace the scene with cached architecture and industrial castings in painter order.
 /// @pre The published islands correspond to the supplied document revision.
 /// @details Instances retain shared immutable mesh ownership, so GPU buffers of unchanged islands
 /// survive the next edit. Call on committed edits, independently of camera movement.

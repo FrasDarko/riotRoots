@@ -11,8 +11,9 @@
 #     core           identity, deterministic seeds, build info      -> (nothing)
 #     geometry       metric shapes, curves, camera projection       -> core
 #     structure      procedural cast structures                     -> geometry
-#     terrain        procedural rock and land                       -> geometry
-#     architecture   procedural rooms and buildings                 -> structure, terrain
+#     terrain        procedural rock terrain (port of terrainGen)   -> (nothing)
+#     terrainPaint   paints terrain scenes into pictures on the CPU -> terrain
+#     architecture   procedural rooms and buildings                 -> structure
 #     level          level document, generation cache, survey       -> architecture
 #     render         paint meshes and the SDL GPU renderer          -> architecture
 #     runtime        level -> render scene assembly                 -> level, render
@@ -35,7 +36,6 @@ include(RiotEngineDependencies)
 add_subdirectory(core)
 add_subdirectory(geometry)
 add_subdirectory(procgen/structure)
-add_subdirectory(procgen/legacyTerrain)
 add_subdirectory(procgen/terrain)
 add_subdirectory(procgen/terrainPaint)
 add_subdirectory(procgen/architecture)
@@ -47,8 +47,7 @@ add_subdirectory(platform)
 # One name for games that want the whole engine.
 add_library(riot_engine INTERFACE)
 target_link_libraries(riot_engine INTERFACE
-    riot::core riot::geometry riot::structure riot::legacyTerrain riot::terrain riot::terrainPaint
-    riot::architecture
+    riot::core riot::geometry riot::structure riot::terrain riot::terrainPaint riot::architecture
     riot::level riot::render riot::runtime riot::platform)
 add_library(riot::engine ALIAS riot_engine)
 

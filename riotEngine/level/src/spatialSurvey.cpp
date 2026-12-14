@@ -1,6 +1,5 @@
 #include "riot/geometry/polygonSlabs.hpp"
 #include "spatialEvidence.hpp"
-#include "riot/procgen/legacyTerrain/profile.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -50,7 +49,7 @@ std::vector<Strip> collect(const LevelDocument& doc, const ConstructionIslands& 
             }
         }
     }
-    // A geological bridge is solid above a hole and solid below it. Preserve both
+    // A bridge of ground is solid above a hole and solid below it. Preserve both
     // intervals in the shared sweep. Join adjacent trapezoids with matching endpoints
     // so ordinary contour stations do not split a room or create internal walls.
     auto collectSolid = [&](const std::string& owner, const std::string& part,
@@ -77,9 +76,9 @@ std::vector<Strip> collect(const LevelDocument& doc, const ConstructionIslands& 
                               {slab[3], slab[2]}});
         });
     };
-    for (const auto& [id, rock] : islands.geology().surfaces()) {
-        std::vector<const organic::Ring*> rings{&rock->exterior};
-        for (const auto& hole : rock->holes) {
+    for (const auto& [id, solid] : islands.ground().solids) {
+        std::vector<const organic::Ring*> rings{&solid->exterior};
+        for (const auto& hole : solid->holes) {
             rings.push_back(&hole);
         }
         collectSolid(idText(id), "rock", rings);
@@ -389,8 +388,8 @@ SpatialSurvey SpatialSurvey::measure(const LevelDocument& document, const Constr
         double low = sky;
         auto interval = [&](const Strip* floor) {
             auto corners = [&](double at) {
-                return std::pair{roof ? legacyTerrain::profileHeight(roof->lower, at) : sky,
-                                 floor ? legacyTerrain::profileHeight(floor->line, at) : base};
+                return std::pair{roof ? profileHeight(roof->lower, at) : sky,
+                                 floor ? profileHeight(floor->line, at) : base};
             };
             const auto [tl, bl] = corners(l);
             const auto [tr, br] = corners(r);

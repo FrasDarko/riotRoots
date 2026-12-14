@@ -143,7 +143,7 @@ void LevelEditor::previewRoom(riot::organic::Bounds bounds) {
         region.id = id = doc.allocateId("region");
         region.bounds = bounds;
         region.purpose = newPurpose;
-        region.envelope.emplace().excavate = excavateNewRooms;
+        region.envelope.emplace();
         doc.regions.push_back(std::move(region));
     } else {
         for (auto& region : doc.regions) {

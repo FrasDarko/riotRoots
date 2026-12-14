@@ -1,6 +1,6 @@
 /// @file Native room planning through the same document and transaction entry points used by Foundry.
 #include "editing/editSession.hpp"
-#include "riot/procgen/legacyTerrain/contourChecks.hpp"
+#include "riot/geometry/polygonChecks.hpp"
 #include "riot/level/spatialSurvey.hpp"
 #include <algorithm>
 #include <chrono>
@@ -109,44 +109,6 @@ void adjacent(const std::filesystem::path& assets) {
     session.updateRegion(room);
     require(!building(session, room.id), "Unsupported or disconnected locked room published");
 }
-void roomsOnNaturalGround(const std::filesystem::path& assets) {
-    EditSession session;
-    auto cliff = LevelDocument::load(assets / "n62-embedded.json");
-    const auto chamber = cliff.regions.front().bounds;
-    cliff.regions.clear();
-    session.replace(cliff);
-    const auto original = session.geology().surfaces().begin()->second;
-    // The drag ends 0.1–0.23 m inside the sloping crest. The fitted floor follows that crest.
-    const auto house = session.addRegion({-7.5, -4., -6.4, -3.65}, "workshop", true);
-    const auto& floor = built(session, house).profiles.at("floor");
-    require(floor.front().y != floor.back().y &&
-                sampleSurface(floor, -6.) == sampleSurface(*session.walkProfile(u"cliff-crest"), -6.),
-            "A surface room lost the actual sloping rock floor");
-    require(session.geology().surfaces().begin()->second == original &&
-                session.geology().roomCavities().empty(),
-            "Building on the crest cut the underlying rock");
-    session.erase(house);
-
-    const auto buried = session.addRegion(chamber, "workshop", true);
-    const auto* issue = session.roomPlacementIssue(buried);
-    require(!building(session, buried) && issue && issue->reason == "room-rock-conflict" &&
-                session.geology().roomCavities().empty(),
-            "A buried room silently cut rock without excavation");
-    session.erase(buried);
-    const auto cut = session.addRegion(chamber, "workshop", true, true);
-    require(built(session, cut).excavation && !session.roomPlacementIssue(cut) &&
-                session.geology().roomCavities().contains(cut),
-            "Drawing a chamber with excavation enabled did not publish the supported room");
-    require(session.undo() && session.geology().roomCavities().empty() && session.redo() &&
-                built(session, cut).excavation,
-            "Room placement and excavation were not one undoable gesture");
-    session.erase(cut);
-    const auto throughWalk = session.addRegion({-7.5, -4., -5., -.5}, "workshop", true, true);
-    issue = session.roomPlacementIssue(throughWalk);
-    require(issue && issue->reason == "room-cut-conflict" && !building(session, throughWalk) &&
-                session.geology().roomCavities().empty(),
-            "An excavation crossing an authored crest removed its playing surface");
-}
 void layoutsFromGestures(const std::filesystem::path& assets) {
     auto doc = LevelDocument::load(assets / "n62-workshop.json");
     auto bounds = doc.regions.front().bounds;
@@ -201,8 +163,7 @@ void layoutsFromGestures(const std::filesystem::path& assets) {
     require(!building(session, owner), "Fabricated a bearing in empty space");
 }
 void otherLayouts(const std::filesystem::path& assets) {
-    for (const auto* name :
-         {"workshop", "adjacent", "multilevel", "hall", "asymmetric", "embedded", "switchhouse"}) {
+    for (const auto* name : {"workshop", "adjacent", "multilevel", "hall", "asymmetric", "switchhouse"}) {
         auto doc = LevelDocument::load(assets / (std::string("n62-") + name + ".json"));
         EditSession session;
         session.replace(doc);
@@ -254,48 +215,6 @@ void otherLayouts(const std::filesystem::path& assets) {
                                                    !p.properties.structural;
                                         }),
                     "Missing physical window");
-        }
-        if (std::string_view(name) == "embedded") {
-            const auto id = doc.regions.front().id;
-            require(session.geology().roomCavities().contains(id), "Expected a real excavation");
-            const auto shape = session.geology().surfaces().begin()->second;
-            auto original = doc;
-            original.regions.clear();
-            EditSession raw;
-            raw.replace(original);
-            const auto rock = raw.geology().surfaces().begin()->second;
-            require(shape->exterior != rock->exterior || shape->holes != rock->holes,
-                    "Excavation did not remove solid rock");
-            session.erase(id);
-            const auto restored = session.geology().surfaces().begin()->second;
-            require(rock->exterior == restored->exterior && rock->holes == restored->holes,
-                    "Excavation did not restore source rock");
-            require(session.undo() && session.geology().roomCavities().contains(id),
-                    "Excavation undo failed");
-            require(session.geology().surfaces().begin()->second->triangles == shape->triangles,
-                    "Restored cavity differed");
-            auto illegal = session.document().regions.front();
-            illegal.bounds.top = -4.2;
-            session.updateRegion(illegal);
-            require(session.geology().roomCavities().empty() && !building(session, id),
-                    "Cut crossed an authored walking surface");
-            auto underground = doc.regions.front();
-            underground.bounds = {-16., -11., -.65, 2.2};
-            session.updateRegion(underground);
-            require(building(session, id) && session.geology().roomCavities().contains(id) &&
-                        session.geology().surfaces().begin()->second->holes.size() == rock->holes.size() + 1,
-                    "Fully buried room failed to cut one interior rock opening");
-            auto neighbor = underground;
-            neighbor.id = u"adjacent-cut";
-            neighbor.bounds.left += 5.2;
-            neighbor.bounds.right += 5.2;
-            auto conflict = session.document();
-            conflict.regions.push_back(neighbor);
-            session.replace(conflict);
-            require(session.geology().roomCavities().empty() &&
-                        session.geology().surfaces().begin()->second->exterior == rock->exterior &&
-                        session.geology().surfaces().begin()->second->holes == rock->holes,
-                    "Conflicting rock installation joints left an unowned excavation");
         }
     }
 }
@@ -392,26 +311,6 @@ void lateralBearings(const std::filesystem::path& assets) {
     verify(0, 1);
     require(session.undo(), "Cannot undo a support change");
     verify(1, 1);
-    auto natural = LevelDocument::load(assets / "n62-embedded.json");
-    natural.regions.clear();
-    session.replace(natural);
-    const auto& rock = *session.geology().surfaces().begin()->second;
-    // Locate the actual east cliff face at the cantilever's root elevation.
-    constexpr double top = -3.2, width = 3., rootY = top + .285 + (.115 + width * .32) * .5;
-    double x = -1e6;
-    auto a = rock.exterior.back();
-    for (auto b : rock.exterior) {
-        if ((a.y > rootY) != (b.y > rootY)) {
-            x = std::max(x, std::lerp(a.x, b.x, (rootY - a.y) / (b.y - a.y)));
-        }
-        a = b;
-    }
-    require(x > -1e5, "Missing geological shoulder");
-    const double end = x + .23;
-    natural.authored.paths.push_back({u"inspection-walk", {{end, top}, {end + width, top}}});
-    natural.settings[u"inspection-walk"].generator = SurfaceGenerator::Industrial;
-    session.replace(natural);
-    verify(1, 0);
 }
 void skinHistory(const std::filesystem::path& assets) {
     EditSession session;
@@ -463,8 +362,7 @@ void exteriorPassages(const std::filesystem::path& assets) {
                 path.id, {tip.x - 1.5, tip.x + 1.5, tip.y - 2.05 + .001, tip.y - .001}};
             for (const auto& room : doc.regions) {
                 for (const auto& piece : built(session, room.id).shell) {
-                    require(!piece.properties.physical ||
-                                !legacyTerrain::detail::obstructed(piece.outline, corridor),
+                    require(!piece.properties.physical || !geometry::obstructed(piece.outline, corridor),
                             "Physical wall closes " + idText(path.id) +
                                 (cast ? " in cast mode" : " in conventional mode"));
                 }
@@ -590,13 +488,6 @@ void castStudies(const std::filesystem::path& assets) {
     require(!blocked(built(session, u"upper-shop"), {0., -1.52}) &&
                 !blocked(built(session, u"lower-shop"), {0., -1.52}),
             "Storeys lost their shared shaft");
-    doc = LevelDocument::load(assets / "n62-embedded.json");
-    session.replace(doc);
-    const auto embedded = built(session, doc.regions.front().id).shell;
-    room = doc.regions.front();
-    room.envelope->organicContours = true;
-    session.updateRegion(room);
-    require(built(session, room.id).shell == embedded, "Organic fitting expanded into an excavated lining");
 }
 // Compare the complete topology on the four published documents. Side lights and the
 // shared door are scanned as occupied polygons across their width, including any glazing.
@@ -623,7 +514,7 @@ void matchedRooms(const std::filesystem::path& assets) {
                             original.properties == shaped.properties,
                         "Casting moved a walk or replaced an owner");
                 if (original != shaped) {
-                    require(original.role == RoomRole::Bearing && legacyTerrain::detail::simple(shaped.outline),
+                    require(original.role == RoomRole::Bearing && geometry::simple(shaped.outline),
                             "Invalid casting or altered slab, partition, optical or terrain layer");
                     relief = true;
                 }
@@ -639,8 +530,7 @@ void matchedRooms(const std::filesystem::path& assets) {
                     {opening.a.x - .25, opening.a.x + .25, opening.a.y + .001, opening.b.y - .001}};
                 for (const auto& neighbour : doc.regions) {
                     for (const auto& piece : built(cast, neighbour.id).shell) {
-                        require(!piece.properties.physical ||
-                                    !legacyTerrain::detail::obstructed(piece.outline, throat),
+                        require(!piece.properties.physical || !geometry::obstructed(piece.outline, throat),
                                 "Obstructed door or window in " + std::string(study));
                     }
                 }
@@ -713,8 +603,8 @@ void measure(const std::filesystem::path& assets) {
         return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
     };
     std::cout << "layout,sample,fresh_ms,local_edit_ms,changed_sites,reused_sites,reshape_ms,"
-                 "reshape_changed_sites,changed_rock_owners\n";
-    for (auto name : {"hall", "switchhouse", "embedded"}) {
+                 "reshape_changed_sites\n";
+    for (auto name : {"hall", "switchhouse"}) {
         auto doc = LevelDocument::load(assets / (std::string("n62-") + name + ".json"));
         for (int sample = 0; sample < 101; ++sample) {
             EditSession session;
@@ -727,71 +617,23 @@ void measure(const std::filesystem::path& assets) {
             session.updateRegion(region);
             const double edit = elapsed(start);
             const auto depthStats = session.stats().architecture;
-            const auto beforeRock = session.geology().surfaces();
-            // Lower the ceiling by 12 cm. This changes a physical envelope in every scene and the
-            // actual excavation in the cliff. Owner verification and output stay outside the timer.
+            // Lower the ceiling by 12 cm. This changes a physical envelope in every scene. Owner
+            // verification and output stay outside the timer.
             region.bounds.top += .12;
             start = Clock::now();
             session.updateRegion(region);
             const double reshape = elapsed(start);
             require(building(session, region.id), "Benchmark resize lost its building");
-            size_t changedRock = 0;
-            for (const auto& [id, shape] : session.geology().surfaces()) {
-                changedRock += beforeRock.at(id) != shape;
-            }
             std::cout << name << ',' << sample << ',' << generation << ',' << edit << ','
                       << depthStats.generated << ',' << depthStats.reused << ',' << reshape << ','
-                      << session.stats().architecture.generated << ',' << changedRock << '\n';
+                      << session.stats().architecture.generated << '\n';
         }
     }
-}
-void constructionWorkflow(const std::filesystem::path& file) {
-    EditSession session;
-    session.replace(LevelDocument::load(file));
-    const auto& doc = session.document();
-    size_t passages = 0, shafts = 0, mounted = 0;
-    require(doc.regions.size() == 3 && session.geology().parts().size() == 1,
-            "Expected three industrial rooms seated on rock");
-    for (const auto& room : doc.regions) {
-        const auto& body = built(session, room.id);
-        for (const auto& joint : room.envelope->passages) {
-            const auto o = std::ranges::find_if(body.openings, [&](const auto& aperture) {
-                return !aperture.window && aperture.boundary == joint.side && aperture.peer == joint.peer;
-            });
-            require(o != body.openings.end(), "Saved room relationship has no physical aperture");
-            const double clear = joint.side == "right" ? o->b.y - o->a.y : o->b.x - o->a.x;
-            require(clear + 1e-6 >= joint.clearanceM, "Reopened aperture has insufficient clearance");
-            if (joint.side == "floor") {
-                ++shafts;
-            } else {
-                ++passages;
-            }
-        }
-    }
-    for (const auto& [key, assembly] : session.islands().assemblies()) {
-        for (const auto& d : assembly.world->decisions) {
-            require(d.rejection.empty(), "An authored platform lost its support");
-            const auto socket = std::ranges::find_if(assembly.input.sockets, [&](const auto& face) {
-                return face.path == d.pathId && building(session, face.owner) &&
-                       std::ranges::find(d.anchors, face.root.id) != d.anchors.end();
-            });
-            require(socket != assembly.input.sockets.end() && d.anchors.size() == 1,
-                    "Platform lost its single physical wall receiver");
-            ++mounted;
-        }
-    }
-    require(shafts == 1 && passages == 1 && mounted == 2, "The quay has incomplete access or platforms");
-    std::cout << "Reopened three rooms, one 2.13 m passage, one 1.55 m shaft and two independently "
-                 "wall-mounted platforms.\n";
 }
 } // namespace
 int main(int argc, char** argv) try {
     if (argc != 2 && argc != 3) {
         return 2;
-    }
-    if (argc == 3 && std::string_view(argv[2]) == "--construction") {
-        constructionWorkflow(argv[1]);
-        return 0;
     }
     if (argc == 3 && std::string_view(argv[2]) == "--bench-supports") {
         measureSockets(argv[1]);
@@ -814,16 +656,15 @@ int main(int argc, char** argv) try {
     exteriorPassages(argv[1]);
     castStudies(argv[1]);
     adjacent(argv[1]);
-    roomsOnNaturalGround(argv[1]);
     layoutsFromGestures(argv[1]);
     otherLayouts(argv[1]);
     historicalRoom(argv[1]);
     lateralBearings(argv[1]);
     skinHistory(argv[1]);
-    std::cout << "Four cast envelope studies, local controls and platform heels verified. Seven editable "
-                 "layouts, physical openings, support, undo/redo, local identity and "
-                 "excavation verified. Direct, opposed, curved, pinned, mixed and rock sockets, protected "
-                 "space, skin inheritance and visual-only history verified.\n";
+    std::cout << "Four cast envelope studies, local controls and platform heels verified. Six editable "
+                 "layouts, physical openings, support, undo/redo and local identity verified. Direct, "
+                 "opposed, curved, pinned and mixed sockets, protected space, skin inheritance and "
+                 "visual-only history verified.\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

@@ -1,5 +1,4 @@
-#include "riot/procgen/legacyTerrain/contourChecks.hpp"
-#include "riot/procgen/legacyTerrain/rockComposition.hpp"
+#include "riot/geometry/polygonChecks.hpp"
 #include "roomPlanning.hpp"
 #include <algorithm>
 #include <cmath>
@@ -12,7 +11,7 @@ void record(Plan& plan, const Room& r, std::string reason, const Id& evidence = 
 }
 // Test the fitted interior. A hand-drawn rectangle can extend below a crest even when the
 // resulting floor follows that crest exactly. Keep the existing four-centimetre contact tolerance.
-bool rockOccupiesRoom(const Room& room, const Site& site) {
+bool groundOccupiesRoom(const Room& room, const Site& site) {
     const auto outline = room.outline();
     auto interior = outline;
     Bounds bounds{outline.front().x, outline.front().x, outline.front().y, outline.front().y};
@@ -39,7 +38,7 @@ bool rockOccupiesRoom(const Room& room, const Site& site) {
         if (ring.empty()) {
             return false;
         }
-        // Containment handles a small rock tongue or cavity entirely inside the room.
+        // Containment handles a small tongue of ground or a hole entirely inside the room.
         if (insidePolygon(ring.front(), interior)) {
             return true;
         }
@@ -47,7 +46,7 @@ bool rockOccupiesRoom(const Room& room, const Site& site) {
         for (auto b : ring) {
             auto c = interior.back();
             for (auto d : interior) {
-                if (legacyTerrain::detail::intersects(a, b, c, d)) {
+                if (geometry::intersects(a, b, c, d)) {
                     return true;
                 }
                 c = d;
@@ -56,14 +55,14 @@ bool rockOccupiesRoom(const Room& room, const Site& site) {
         }
         return false;
     };
-    return std::ranges::any_of(site.rock, [&](const auto& entry) {
-        const auto& rock = *entry.second;
-        if (rock.bounds.right < bounds.left || rock.bounds.left > bounds.right ||
-            rock.bounds.bottom < bounds.top || rock.bounds.top > bounds.bottom) {
+    return std::ranges::any_of(site.ground, [&](const auto& entry) {
+        const auto& solid = *entry.second;
+        if (solid.bounds.right < bounds.left || solid.bounds.left > bounds.right ||
+            solid.bounds.bottom < bounds.top || solid.bounds.top > bounds.bottom) {
             return false;
         }
-        return stoneAt(rock, interior.front()) || meetsBoundary(rock.exterior) ||
-               std::ranges::any_of(rock.holes, meetsBoundary);
+        return solid.contains(interior.front()) || meetsBoundary(solid.exterior) ||
+               std::ranges::any_of(solid.holes, meetsBoundary);
     });
 }
 } // namespace
@@ -76,9 +75,6 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
         }
         rooms.push_back(prepare(mark, site));
         auto& room = rooms.back();
-        if (site.blockedCuts.contains(mark.id)) {
-            room.refusal = "room-cut-conflict";
-        }
         if (!mark.layer.empty() && mark.layer != "gameplay") {
             room.refusal = "room-plane";
         }
@@ -111,8 +107,8 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
     std::ranges::sort(rooms, [](const Room& a, const Room& b) { return a.mark->id < b.mark->id; });
     shareProfiles(rooms);
     for (auto& room : rooms) {
-        if (!site.rock.empty() && room.refusal.empty() && !room.building.excavation && validRoom(room) &&
-            rockOccupiesRoom(room, site)) {
+        if (!site.ground.empty() && room.refusal.empty() && validRoom(room) &&
+            groundOccupiesRoom(room, site)) {
             room.refusal = "room-rock-conflict";
         }
     }
@@ -201,30 +197,6 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
         }
         if (!r.roofOwner.empty()) {
             record(plan, r, "room-roof-reuse", r.roofOwner);
-        }
-        if (r.building.excavation) {
-            record(plan, r, "room-excavation");
-        }
-        if (r.building.excavation) {
-            // Back the installation clearance with a recessed lining where uncut rock encloses
-            // the room. This stays behind the playable chamber and leaves exterior entries open.
-            const auto c = *r.building.excavation, b = r.mark->bounds;
-            auto stone = [&](WorldPoint p) {
-                return std::ranges::any_of(site.rock,
-                                           [&](const auto& entry) { return stoneAt(*entry.second, p); });
-            };
-            if (stone({(b.left + b.right) * .5, c.top - .03})) {
-                addPiece(r, "cavity-head", RoomRole::Lining, {false, false, false, true, true},
-                         {{c.left, c.top}, {c.right, c.top}, {c.right, b.top + .03}, {c.left, b.top + .03}});
-            }
-            for (bool west : {true, false}) {
-                const double x = west ? c.left : c.right, inner = west ? b.left : b.right;
-                if (stone({x + (west ? -.03 : .03), (b.top + b.bottom) * .5})) {
-                    addPiece(r, west ? "cavity-west" : "cavity-east", RoomRole::Lining,
-                             {false, false, false, true, true},
-                             {{x, b.top}, {inner, b.top}, {inner, c.bottom}, {x, c.bottom}});
-                }
-            }
         }
         // Show the actual bed directly beneath a seated building. Clip at its surveyed ends and
         // neighboring rooms. The receiver provides the collision and does not acquire a second body.

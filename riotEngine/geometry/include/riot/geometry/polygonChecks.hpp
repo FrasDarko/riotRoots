@@ -1,32 +1,24 @@
-#pragma once
 /// @file
-/// @brief Exact edge predicates shared by the geological generators in metric space.
-#include "riot/procgen/legacyTerrain/profile.hpp"
+/// @brief Exact predicates on metric segments, rings and solid regions.
+/// @details All inputs are binary64 metres with +X right and +Y down. The predicates use closed
+/// comparisons: touching counts as meeting. They borrow their arguments for the call only.
+///
+/// @code
+///   using namespace riot::geometry;
+///   riot::Ring wall{{0, 0}, {1, 0}, {1, 3}, {0, 3}};
+///   bool sound = simple(wall);                                    // true: no self-intersection
+///   bool blocked = obstructed(wall, {u"door", {.5, 2, 1, 2}});    // true: the ring enters the box
+///   auto ground = riot::solidRegion({{-5, 4}, {5, 4}, {5, 9}, {-5, 9}});
+///   bool buried = blocksWalk(ground, {u"deck", {{-2, 5}, {2, 5}}});  // true: the walk is inside
+/// @endcode
+#pragma once
 #include "riot/geometry/shapes.hpp"
 #include <algorithm>
 #include <array>
-#include <cmath>
-namespace riot::legacyTerrain::detail {
+namespace riot::geometry {
 /// @brief Signed doubled area of a metric triangle.
 inline double turn(WorldPoint a, WorldPoint b, WorldPoint c) {
     return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-}
-/// @brief Check an authored open walking line for resolvable points in monotone X order.
-inline bool validProfile(const organic::Ring& points, bool sampled = false) {
-    if (points.size() < 2) {
-        return false;
-    }
-    const bool ascending = points.front().x < points.back().x;
-    for (size_t i = 0; i < points.size(); ++i) {
-        auto p = points[i];
-        if (!isResolvableCoordinate(p.x) || !isResolvableCoordinate(p.y) ||
-            (i && (sampled ? (ascending ? p.x <= points[i - 1].x : p.x >= points[i - 1].x)
-                           : (ascending ? p.x - points[i - 1].x : points[i - 1].x - p.x) <
-                                 minimumPointSpacingM))) {
-            return false;
-        }
-    }
-    return true;
 }
 /// @brief Test two closed segments, including collinear contacts.
 inline bool intersects(WorldPoint a, WorldPoint b, WorldPoint c, WorldPoint d) {
@@ -38,7 +30,7 @@ inline bool intersects(WorldPoint a, WorldPoint b, WorldPoint c, WorldPoint d) {
     return side(turn(a, b, c)) * side(turn(a, b, d)) <= 0 && side(turn(c, d, a)) * side(turn(c, d, b)) <= 0;
 }
 /// @brief Check an implicitly closed ring for duplicate edges and self-intersections.
-inline bool simple(const organic::Ring& ring) {
+inline bool simple(const Ring& ring) {
     for (size_t i = 0; i < ring.size(); ++i) {
         const auto a = ring[i], b = ring[(i + 1) % ring.size()];
         if (a == b) {
@@ -56,7 +48,8 @@ inline bool simple(const organic::Ring& ring) {
     return true;
 }
 /// @brief Check a solid ring against a closed authored clearance rectangle.
-inline bool obstructed(const organic::Ring& ring, const organic::Reservation& space) {
+/// @return True if the ring touches or covers the rectangle, or the rectangle is not a valid box.
+inline bool obstructed(const Ring& ring, const Reservation& space) {
     const auto [l, r, t, b] = space.bounds;
     if (!isResolvableCoordinate(l) || !isResolvableCoordinate(r) || !isResolvableCoordinate(t) ||
         !isResolvableCoordinate(b) || r <= l || b <= t) {
@@ -80,26 +73,6 @@ inline bool obstructed(const organic::Ring& ring, const organic::Reservation& sp
     }
     return false;
 }
-/// @brief Check each exposed segment at both endpoints and all crossed ground corners.
-inline bool clearsGround(const organic::Ring& line, const organic::Ring& ground) {
-    // A piecewise linear edge can enter the ground between two samples only at
-    // a receiver corner or an endpoint. Check both so a crest cannot pierce a flank.
-
-    for (size_t j = 1; j < line.size(); ++j) {
-        const auto a = line[j - 1], b = line[j];
-        for (auto p : {a, b}) {
-            if (p.x >= ground.front().x && p.x <= ground.back().x &&
-                p.y > profileHeight(ground, p.x) + 1e-8) {
-                return false;
-            }
-        }
-        for (auto p : ground) {
-            if (p.x > std::min(a.x, b.x) && p.x < std::max(a.x, b.x) &&
-                std::lerp(a.y, b.y, (p.x - a.x) / (b.x - a.x)) > p.y + 1e-8) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-} // namespace riot::legacyTerrain::detail
+/// @brief Test an open polyline for any point inside a solid region or on its boundary.
+bool blocksWalk(const SolidRegion& solid, const Path& walk);
+} // namespace riot::geometry

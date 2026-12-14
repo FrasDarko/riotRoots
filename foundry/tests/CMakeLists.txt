@@ -14,21 +14,11 @@ riot_warnings(level_tests)
 riot_windows_runtime(level_tests)
 add_test(NAME foundry.editing.level-and-local-edits COMMAND level_tests
     "${level_fixtures}" "${CMAKE_CURRENT_BINARY_DIR}/roundtrip.foundry.json")
-add_test(NAME foundry.editing.mixed-environments COMMAND level_tests --mixed
-    "${assets}/levels/geology-mixed/03-bank.json"
-    "${assets}/levels/geology-automatic/01-slender-platforms.json"
-    "${assets}/levels/geology-mixed/04-quarry-deck.json"
-    "${assets}/levels/geology-mixed/05-quarry-crossing.json"
-    "${assets}/levels/geology-automatic/02-broad-bridge.json")
-add_test(NAME foundry.editing.terrain-morphology COMMAND level_tests --morphology
-    "${assets}/levels/geology-strokes")
 
 add_executable(room_tests roomTests.cpp)
 target_link_libraries(room_tests PRIVATE foundry_editing)
 riot_warnings(room_tests)
 riot_windows_runtime(room_tests)
-add_test(NAME foundry.editing.industrial-construction COMMAND room_tests
-    "${assets}/levels/recorded/quay.foundry.json" --construction)
 add_test(NAME foundry.editing.exterior-passages COMMAND room_tests
     "${assets}/levels/examples" --exterior-passages)
 add_test(NAME foundry.editing.room-envelopes COMMAND room_tests "${assets}/levels/examples")
@@ -50,7 +40,6 @@ if(RIOT_BUILD_PROBES AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     foundry_probe(painter_probe probes/painterProbe.cpp "${FOUNDRY_SOURCE_DIR}/labs/labCases.cpp")
     foundry_probe(architecture_probe probes/architectureProbe.cpp)
     foundry_probe(window_pacing probes/windowPacing.cpp "${FOUNDRY_SOURCE_DIR}/labs/labCases.cpp")
-    foundry_probe(terrain_probe probes/terrainProbe.cpp "${FOUNDRY_SOURCE_DIR}/view/terrainCanvas.cpp")
 
     # The OpenGL comparison renderer consumes the same GLSL, mechanically rewritten to core 3.3.
     set(gl_shaders)

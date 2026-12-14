@@ -3,7 +3,6 @@
 #pragma once
 
 #include "riot/procgen/architecture/architectureSkins.hpp"
-#include "riot/procgen/legacyTerrain/terrainMorphology.hpp"
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -29,33 +28,18 @@ struct SurveyMark {
     std::string kind, layer;
     bool blocksView{}, shelters{};
 };
-/// @brief Generator responsible for one authored route. Serialized names are stable.
-enum class SurfaceGenerator { Industrial, Geological };
 /// @brief Per-surface settings that influence the structural adapter before generation.
 struct SurfaceSettings {
-    std::optional<TerrainMorphology> morphology{}; ///< Local choice, otherwise inherit the document.
-    std::optional<TerrainMorphology>
-        lockedDefaults{}; ///< Inherited settings at lock time; null preserves legacy rounding.
-    std::optional<std::uint32_t> lockedSeed{}; ///< Pinned spatial seed of the first walk in a shared mass.
-    const std::optional<TerrainMorphology>&
-    effectiveMorphology(const std::optional<TerrainMorphology>& defaults) const {
-        return morphology ? morphology : (formationLocked ? lockedDefaults : defaults);
-    }
-    bool formationLocked{}; ///< Preserve the published physical formation across editor transactions.
-    bool rear{};            ///< Rear structural plane is grouped independently of the front plane.
+    bool rear{}; ///< Rear structural plane is grouped independently of the front plane.
     double roundingM{};
-    bool separateStem{}; ///< Keep this walk out of a shared geological fork. Auto is the default.
     std::optional<std::uint32_t> seed;
-    std::optional<std::uint32_t> variant;      ///< Explicit local reroll takes precedence over a path seed.
-    std::optional<SurfaceGenerator> generator; ///< Missing entries inherit the legacy document default.
-    organic::Id requiredAnchor;                ///< Nonempty pins the path to a particular bearing owner.
+    std::optional<std::uint32_t> variant; ///< Explicit local reroll takes precedence over a path seed.
+    organic::Id requiredAnchor;           ///< Nonempty pins the path to a particular bearing owner.
     bool columnsOnly{}; ///< Local industrial override preferring independently grounded vertical supports.
 };
 /// @brief Version tags for the supported metric document and its independently versioned assets.
 struct GeneratorVersions {
     static constexpr int document = 3;
-    bool contextualGeology =
-        true; ///< New documents use spatial composition. Saved contour-1 levels retain their geometry.
     static constexpr std::string_view structure = "4.2";
     std::string space = "3.2", assets = "slikarski-c-1", architecture = "industrija-1.3";
 };
@@ -64,14 +48,12 @@ struct GeneratorVersions {
 /// No selection, camera, derived contours or command history are needed to reconstruct a level.
 struct LevelDocument {
     GeneratorVersions versions;
-    std::optional<TerrainMorphology> morphology{},
-        brushMorphology{};     ///< Document and next-stroke preferences.
     ArchitectureSkins skins{}; ///< Serializable appearance only; excluded from all generator inputs.
     organic::Input authored{37, {}, {}, {}};
-    bool geological{}; ///< Legacy default for paths without a generator. Older v3 levels default to
-                       ///< industrial.
-    double bedrockY =
-        12.; ///< Geological world substrate elevation in metres (+Y down), independent of the survey datum.
+    /// Walk lines of the retired rock generator, in metres, kept so they can be converted to terrain
+    /// curves. They take no part in generation. Each source record is saved unchanged while its entry
+    /// remains here; removing an entry removes the record. Editing the points does not change the file.
+    std::vector<organic::Path> retiredGeologicalWalks;
     double foundationY{}; ///< Survey datum in metres, positive Y down. Does not provide structural support.
     std::map<std::string, std::string> spatialOverrides; ///< Stable boundary key to manual spatial class.
     std::vector<FoundationBed> beds;
@@ -79,8 +61,6 @@ struct LevelDocument {
     std::map<organic::Id, std::string>
         fieldCorrections; ///< Stable field keys, including unresolved overrides.
     std::map<organic::Id, architecture::FieldChoice> fieldChoices; ///< Native field exceptions only.
-    /// @return The sole owner of generation for this route, resolving historical level defaults.
-    SurfaceGenerator generatorFor(const organic::Id& id) const;
     /// @return Whether a manual classification can be stored without replacing opaque source data.
     bool canClassify(const std::string& key) const {
         return hasArchitecture() && !opaqueClassifications && !opaqueSpaceIds.contains(key);

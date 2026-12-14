@@ -1,6 +1,6 @@
 # G3–G5 · Geological composition review
 
-[Six reference crops beside the native Foundry silhouettes](../../assets/history/g3-g5/comparison.jpg) · [Full native captures](../../assets/history/g3-g5/native) · [Authored studies](../../assets/terrain/compositions)
+[Six reference crops beside the native Foundry silhouettes](../../assets/history/g3-g5/comparison.jpg) · [Full native captures](../../assets/history/g3-g5/native) · Authored studies
 
 The broad bridge has a spring span of 23.5 m and a span/rise ratio of 3.16, compared with 2.78 in the G05 reference study. The low central bridge in study 03 measures 3.22 against 3.50 for G06. Native rise uses the crown and mean spring elevation. Source measurements use the visible rim in pixels. The horizontal study captures the central arch and eastern overhang. Its shoulders are smoother and its floor varies less than the painted N01 banks. Each gallery tile vertically trims excess sky and buried rock from the full 1200 × 720 capture. The studies use independently chosen metric scales. [G1 measurements and uncertainties](G1-REFERENCE-GEOMETRY.md)
 

@@ -1,6 +1,6 @@
 # G9 · Automatic geological composition
 
-Eight empty-level Foundry sessions produced 32 ordinary Surface strokes. Each session started with the geological brush. The gallery shows the previous planner on the same finished input, followed by the first stroke, an intermediate save, the final silhouette and the gameplay render at the same 34 m camera. The bottom strip shows the live editor. [Gallery](../../assets/history/g9/comparison.jpg) · [Editable v3 levels](../../assets/levels/geology-strokes)
+Eight empty-level Foundry sessions produced 32 ordinary Surface strokes. Each session started with the geological brush. The gallery shows the previous planner on the same finished input, followed by the first stroke, an intermediate save, the final silhouette and the gameplay render at the same 34 m camera. The bottom strip shows the live editor. [Gallery](../../assets/history/g9/comparison.jpg) · Editable v3 levels
 
 ## Why the studies looked different
 

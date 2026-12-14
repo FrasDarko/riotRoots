@@ -1,6 +1,6 @@
 # Natural material catalog
 
-Two original AI-painted masters supply four registered pigment fields. Registration and mip generation happen offline or during device upload. The Foundry and runtime consume local assets. The masters, preparation script, map registration and source checksums are preserved. [Masters and provenance](../../assets/source/geology/PROVENANCE.md) · [Runtime catalog](../../assets/materials/geology.json) · [Original PNG checksums](../../assets/source/geology/SHA256SUMS)
+Two original AI-painted masters supply four registered pigment fields. Registration and mip generation happen offline or during device upload. The Foundry and runtime consume local assets. The masters, preparation script, map registration and source checksums are preserved. [Masters and provenance](../../assets/source/geology/PROVENANCE.md) · Runtime catalog · [Original PNG checksums](../../assets/source/geology/SHA256SUMS)
 
 | Slot | Artistic use | Source | Height range |
 |---|---|---|---:|

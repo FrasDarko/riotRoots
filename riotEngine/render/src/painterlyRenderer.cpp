@@ -1,4 +1,3 @@
-#include "geologyMesh.hpp"
 #include "gpuResources.hpp"
 #include "paintLayout.hpp"
 #include <algorithm>
@@ -14,19 +13,17 @@ double since(Uint64 start) {
 }
 struct Geometry {
     std::shared_ptr<const void> identity;
-    bool facade{}, geology{}, windCarved{}, walkingFace{}, needsField{};
-    float contourFloorM{};
+    bool facade{};
     Mesh mesh;
     PaintPartition partition;
     Buffer buffer;
-    Texture boundaries, plates, facets;
-    size_t bytes{}, fieldBytes{};
+    size_t bytes{};
     organic::Bounds bounds{};
     std::uint64_t present{}, lastVisible{};
     std::bitset<size_t(Material::Count)> needed;
 };
 Pipeline pipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
-                  SDL_GPUTextureFormat stencil, bool mask, bool useStencil = true) {
+                  SDL_GPUTextureFormat stencil, bool mask) {
     SDL_GPUGraphicsPipelineCreateInfo info{};
     SDL_GPUVertexBufferDescription buffer{0, sizeof(Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0};
     const SDL_GPUVertexAttribute attrs[] = {
@@ -55,7 +52,7 @@ Pipeline pipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* f
     info.target_info.has_depth_stencil_target = true;
     info.target_info.depth_stencil_format = stencil;
     auto& ds = info.depth_stencil_state;
-    ds.enable_stencil_test = useStencil;
+    ds.enable_stencil_test = true;
     ds.compare_mask = 1;
     ds.write_mask = mask ? 1 : 0;
     ds.front_stencil_state = {
@@ -76,7 +73,7 @@ struct PainterlyRenderer::Impl {
     Catalog catalog;
     SkinLibrary skins;
     std::map<std::string, SurfaceMaps> replacements;
-    std::array<std::string, size_t(Material::Sandstone)> revisions{};
+    std::array<std::string, size_t(Material::Count)> revisions{};
     /// Collect source timestamps only on startup and explicit reload.
     std::string revision(const Registration& d) const {
         std::string stamp;
@@ -88,8 +85,7 @@ struct PainterlyRenderer::Impl {
         return stamp;
     }
     SDL_GPUTextureFormat stencilFormat;
-    Pipeline mask, paint, solid, roomPaint, geologicalPaint, geologicalSolid;
-    Sampler fieldSampler;
+    Pipeline mask, paint, solid, roomPaint;
     bool background;
     DrawLayout layout;
     std::vector<Batch> cropped;
@@ -103,7 +99,6 @@ struct PainterlyRenderer::Impl {
         WorldPoint offset;
         bool rear;
         double scale;
-        RockTreatment rock;
         const Instance* source;
     };
     std::vector<Placement> placements;
@@ -111,14 +106,7 @@ struct PainterlyRenderer::Impl {
     Texture stencil;
     SDL_GPUTexture* colorTarget{}; // Borrowed from canvas, for offscreen native GPU passes only.
     int width{}, height{};
-    using Faces = std::vector<std::shared_ptr<const legacyTerrain::Mesh>>;
-    struct FieldMaps {
-        std::shared_ptr<const legacyTerrain::Mesh> owner;
-        Texture boundary, plates, facets;
-        size_t bytes{};
-    };
     struct Loaded {
-        std::vector<FieldMaps> fields;
         std::array<std::optional<SurfaceMaps>, size_t(Material::Count)> maps;
         RenderStats timing;
         std::vector<std::string> diagnostics{};
@@ -220,27 +208,6 @@ struct PainterlyRenderer::Impl {
             loadShader(device, assets / "shaders" / "room.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1);
         roomPaint = pipeline(device, vertex.get(), fragment.get(), stencilFormat, false);
     }
-    void ensureGeologyPipelines() {
-        if (geologicalPaint) {
-            return;
-        }
-        // Industrial-only scenes pay no geological pipeline creation or texture upload costs.
-        const auto vertex = loadShader(device, assets / "shaders" / "geology.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-        const auto fragment =
-            loadShader(device, assets / "shaders" / "geology.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 1);
-        const auto flat = loadShader(device, assets / "shaders" / "parity.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
-        auto painted = pipeline(device, vertex.get(), fragment.get(), stencilFormat, false, false);
-        geologicalSolid = pipeline(device, vertex.get(), flat.get(), stencilFormat, false, false);
-        // Owner-local fields end at their padded bounds. Artistic maps may repeat in both axes.
-        SDL_GPUSamplerCreateInfo sampling{};
-        sampling.min_filter = sampling.mag_filter = SDL_GPU_FILTER_LINEAR;
-        sampling.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
-        sampling.address_mode_u = sampling.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-        sampling.max_lod = 32;
-        fieldSampler = {SDL_CreateGPUSampler(device, &sampling), {device}};
-        requireGpu(bool(fieldSampler), "Create geological field sampler");
-        geologicalPaint = std::move(painted);
-    }
     void resize(int w, int h) {
         if (w == width && h == height) {
             return;
@@ -268,33 +235,18 @@ struct PainterlyRenderer::Impl {
         width = w;
         height = h;
     }
-    Loaded load(Slots missing, const Faces& faces) const {
+    Loaded load(Slots missing) const {
         Loaded result;
         for (size_t i = 0; i < materials.size(); ++i) {
             if (missing.test(i)) {
                 try {
                     result.maps[i] = loadMaps(device, materialFolder, catalog[i], result.timing);
                 } catch (const std::invalid_argument& e) {
-                    if (catalog[i].opaqueGeology) {
-                        throw;
-                    }
                     result.maps[i] = neutralMaps(device);
                     result.diagnostics.push_back(catalog[i].id + ": " + e.what() +
                                                  "; displaying neutral steel.");
                 }
             }
-        }
-        for (const auto& face : faces) {
-            // A deferred CPU field is resolved once here, including for synchronous capture.
-            // Each renderer owns its device textures; both draw layouts share one CPU result.
-            const auto& field = face->field->get();
-            const auto start = SDL_GetTicksNS();
-            size_t bytes = 0;
-            auto boundary = uploadRockMap(device, field.boundary, bytes);
-            auto plates = uploadRockMap(device, field.relief, bytes);
-            auto facets = uploadRockMap(device, field.surface, bytes);
-            result.fields.push_back({face, std::move(boundary), std::move(plates), std::move(facets), bytes});
-            result.timing.uploadMs += since(start);
         }
         return result;
     }
@@ -305,20 +257,7 @@ struct PainterlyRenderer::Impl {
             if (loaded.maps[i]) {
                 materials[i] = std::move(loaded.maps[i]);
                 available.set(i);
-                stats.mapUploads += materials[i]->response ? 3 : 2;
-            }
-        }
-        for (auto& field : loaded.fields) {
-            // Identity pins the exact immutable revision. Discard a completed edit that is
-            // no longer present without ever binding its maps to a replacement formation.
-            stats.mapUploads += 3;
-            const auto it = cache.find(field.owner.get());
-            if (it != cache.end() && it->second.buffer) {
-                auto& g = it->second;
-                g.boundaries = std::move(field.boundary);
-                g.plates = std::move(field.plates);
-                g.facets = std::move(field.facets);
-                g.fieldBytes = field.bytes;
+                stats.mapUploads += 3;
             }
         }
         stats.decodeMs += loaded.timing.decodeMs;
@@ -327,17 +266,17 @@ struct PainterlyRenderer::Impl {
     bool hasReadyMaps() const {
         return loading.valid() && loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     }
-    void requestMaps(Slots needed, Faces faces, RenderStats& stats) {
+    void requestMaps(Slots needed, RenderStats& stats) {
         auto missing = needed & ~available;
-        if (missing.none() && faces.empty()) {
+        if (missing.none()) {
             return;
         }
         if (!background) {
-            publish(load(missing, faces), stats);
+            publish(load(missing), stats);
             return;
         }
         if (!loading.valid()) {
-            loading = std::async(std::launch::async, [this, missing, faces = std::move(faces)] {
+            loading = std::async(std::launch::async, [this, missing] {
                 // std::async owns this thread. SDL asks foreign threads to release their thread-local
                 // state on exit, including when a decode or upload raises an exception.
                 struct ThreadCleanup {
@@ -345,63 +284,16 @@ struct PainterlyRenderer::Impl {
                         SDL_CleanupTLS();
                     }
                 } cleanup;
-                return load(missing, faces);
+                return load(missing);
             });
         }
         stats.pending = true;
-    }
-    // Rock and soil each sample two registered map triples. Changing these bindings leaves
-    // position, UVs and the immutable vertex buffer intact (including section-local overrides).
-    static std::pair<Material, Material> facies(Material source, RockTreatment treatment,
-                                                const Geometry& geometry) {
-        if (source == Material::Earth) {
-            return {source,
-                    treatment == RockTreatment::Weathered ? Material::WeatheredRock : Material::Sandstone};
-        }
-        if (geometry.walkingFace && treatment == RockTreatment::Stratified) {
-            // The horizontal bed exposes worn sandstone. The adjoining cut face reveals strata.
-            return {Material::Sandstone, Material::WeatheredRock};
-        }
-        if (geometry.windCarved) {
-            // One quiet master covers exposed rock. Weathered bands and cool inclusions
-            // occupy different geological regions, while historical pairs retain their registration.
-            switch (treatment) {
-            case RockTreatment::Stratified:
-                return {Material::StratifiedFace, Material::WeatheredRock};
-            case RockTreatment::Golden:
-                return {Material::ScouredFace, Material::Sandstone};
-            case RockTreatment::Weathered:
-                return {Material::WeatheredRock, Material::ScouredFace};
-            case RockTreatment::Mineral:
-                return {Material::ScouredFace, Material::MineralStone};
-            }
-        }
-        if (treatment == RockTreatment::Weathered) {
-            return {Material::WeatheredRock, Material::Sandstone};
-        }
-        return {Material::Sandstone,
-                treatment == RockTreatment::Mineral ? Material::MineralStone : Material::WeatheredRock};
-    }
-    static Slots required(const Geometry& g, RockTreatment treatment) {
-        if (!g.geology) {
-            return g.needed;
-        }
-        Slots slots;
-        for (auto source : {Material::Sandstone, Material::Earth}) {
-            if (g.needed.test(size_t(source))) {
-                const auto [a, b] = facies(source, treatment, g);
-                slots.set(size_t(a));
-                slots.set(size_t(b));
-            }
-        }
-        return slots;
     }
     void prepare(std::span<const Instance> scene, const organic::Bounds& view, const Appearance& look,
                  RenderStats& stats) {
         ++frameNumber;
         placements.clear();
         Slots needed;
-        Faces faces;
         if (hasReadyMaps()) {
             publish(loading.get(), stats);
         }
@@ -409,15 +301,12 @@ struct PainterlyRenderer::Impl {
         // material requests nor draw calls. Frame stamps avoid per-frame allocation of a membership set.
         for (const auto& object : scene) {
             const void* key = object.world.get();
-            if (object.geology) {
-                key = object.geology.get();
-            } else if (object.facade) {
+            if (object.facade) {
                 key = (object.rearEnvelope ? object.facade->rearIdentity : object.facade->meshIdentity).get();
             } else if (object.landingFinishes) {
                 key = object.landingFinishes.get();
             }
-            if (!key || (!object.geology && !object.facade && object.world->contours.empty()) ||
-                (object.geology && object.geology->strips.empty() && object.geology->surface.empty())) {
+            if (!key || (!object.facade && object.world->contours.empty())) {
                 continue;
             }
             auto [it, added] = cache.try_emplace(key);
@@ -425,22 +314,13 @@ struct PainterlyRenderer::Impl {
             if (added) {
                 g.facade = bool(object.facade);
                 g.identity = object.world;
-                g.geology = bool(object.geology);
-                g.needsField = g.geology && bool(object.geology->field);
-                g.contourFloorM = g.needsField ? float(object.geology->contourFloorM) : 0.f;
-                g.windCarved = g.geology && object.geology->windCarved;
-                g.walkingFace = g.windCarved && object.geology->strips.empty();
-                if (g.geology) {
-                    g.identity = object.geology;
-                } else if (g.facade) {
+                if (g.facade) {
                     g.identity =
                         object.rearEnvelope ? object.facade->rearIdentity : object.facade->meshIdentity;
                 } else if (object.landingFinishes) {
                     g.identity = object.landingFinishes;
                 }
-                g.bounds = g.geology  ? object.geology->bounds
-                           : g.facade ? object.facade->bounds
-                                      : contourBounds(object.world->contours);
+                g.bounds = g.facade ? object.facade->bounds : contourBounds(object.world->contours);
             }
             g.present = frameNumber;
             const auto& b = g.bounds;
@@ -450,30 +330,22 @@ struct PainterlyRenderer::Impl {
                 b.top * object.scale + object.offset.y > view.bottom) {
                 continue;
             }
-            if (g.geology) {
-                ensureGeologyPipelines();
-            }
-            if (g.needsField && !g.plates && look.view != View::Silhouette && g.lastVisible != frameNumber) {
-                faces.push_back(object.geology);
-            }
             g.lastVisible = frameNumber;
-            const auto treatment = object.localRock.value_or(look.rock);
             if (!object.skinNames.empty() || (object.facade && !object.facade->shell.empty())) {
                 ensureRoomPipeline();
             }
-            placements.push_back({&g, object.offset, object.rear, object.scale, treatment, &object});
+            placements.push_back({&g, object.offset, object.rear, object.scale, &object});
             ++stats.visible;
             if (!g.buffer) {
                 std::span<const architecture::Entrance> landings;
                 if (object.landingFinishes) {
                     landings = *object.landingFinishes;
                 }
-                auto mesh = g.geology       ? prepareGeology(*object.geology, catalog)
-                            : object.facade ? prepareFacade(*object.facade, catalog, object.rearEnvelope)
-                                            : prepareMesh(*object.world, catalog, g.bounds, landings);
+                auto mesh = object.facade ? prepareFacade(*object.facade, catalog, object.rearEnvelope)
+                                          : prepareMesh(*object.world, catalog, g.bounds, landings);
                 stats.maskMs += mesh.maskMs;
                 stats.uvMs += mesh.uvMs;
-                if (layout == DrawLayout::Optimized && !g.geology) {
+                if (layout == DrawLayout::Optimized) {
                     const auto begin = SDL_GetTicksNS();
                     // On small A/37 assemblies the reordered stream saved only two draws and
                     // slowed the 16-visible-instance pilot. Keep that source layout intact.
@@ -497,7 +369,7 @@ struct PainterlyRenderer::Impl {
                 ++stats.reused;
             }
             if (look.view != View::Silhouette) {
-                needed |= required(g, treatment);
+                needed |= g.needed;
                 if (!object.skinNames.empty() || (object.facade && !object.facade->shell.empty())) {
                     for (const auto& batch : g.mesh.batches) {
                         const auto& style = finish(object, batch);
@@ -509,13 +381,12 @@ struct PainterlyRenderer::Impl {
             }
         }
         std::erase_if(cache, [&](const auto& item) { return item.second.present != frameNumber; });
-        requestMaps(needed, std::move(faces), stats);
+        requestMaps(needed, stats);
         for (const auto& [key, maps] : replacements) {
             stats.textureBytes += maps.bytes;
         }
         for (const auto& item : cache) {
             stats.meshBytes += item.second.bytes;
-            stats.textureBytes += item.second.fieldBytes;
             stats.indexBytes += item.second.partition.bytes();
         }
         // The visible working set is pinned for this frame. Evict the oldest invisible buffer only
@@ -536,11 +407,6 @@ struct PainterlyRenderer::Impl {
             stats.meshBytes -= oldest->bytes;
             oldest->bytes = 0;
             oldest->buffer.reset();
-            stats.textureBytes -= oldest->fieldBytes;
-            oldest->fieldBytes = 0;
-            oldest->boundaries.reset();
-            oldest->plates.reset();
-            oldest->facets.reset();
             oldest->mesh = {};
             stats.indexBytes -= oldest->partition.bytes();
             oldest->partition = {};
@@ -568,24 +434,16 @@ struct PainterlyRenderer::Impl {
     /// Record one already visible assembly into the active shared colour target.
     void paintPart(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Geometry& g, bool rear,
                    const Camera& camera, const Viewport& viewport, const Appearance& look,
-                   RockTreatment treatment, const Instance& source, RenderStats& stats) {
+                   const Instance& source, RenderStats& stats) {
         const double ppm = camera.pixelsPerMeter(viewport);
-        std::array<float, 8> projection{float(camera.center.x - g.mesh.origin.x),
-                                        float(camera.center.y - g.mesh.origin.y),
-                                        float(2 * ppm / width),
-                                        float(-2 * ppm / height),
-                                        look.depthScale,
-                                        0,
-                                        0,
-                                        0};
-        SDL_PushGPUVertexUniformData(cmd, 0, projection.data(),
-                                     g.geology ? sizeof(projection) : sizeof(float) * 4);
+        std::array<float, 4> projection{float(camera.center.x - g.mesh.origin.x),
+                                        float(camera.center.y - g.mesh.origin.y), float(2 * ppm / width),
+                                        float(-2 * ppm / height)};
+        SDL_PushGPUVertexUniformData(cmd, 0, projection.data(), sizeof(projection));
         SDL_GPUBufferBinding vb{g.buffer.get(), 0};
         SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
-        if (!g.geology) {
-            SDL_BindGPUGraphicsPipeline(pass, mask.get());
-            SDL_SetGPUStencilReference(pass, 1);
-        }
+        SDL_BindGPUGraphicsPipeline(pass, mask.get());
+        SDL_SetGPUStencilReference(pass, 1);
         std::span<const Batch> surfaces = g.mesh.batches;
         auto draw = [&](std::uint32_t firstVertex, std::uint32_t count) {
             SDL_DrawGPUPrimitives(pass, count, 1, firstVertex, 0);
@@ -611,10 +469,9 @@ struct PainterlyRenderer::Impl {
         } else if (g.mesh.maskCount) {
             draw(0, g.mesh.maskCount);
         }
-        if ((required(g, treatment) & ~available).any() || look.view == View::Silhouette ||
-            (g.needsField && !g.plates)) {
-            SDL_BindGPUGraphicsPipeline(pass, g.geology ? geologicalSolid.get() : solid.get());
-            if (g.facade || g.geology) {
+        if ((g.needed & ~available).any() || look.view == View::Silhouette) {
+            SDL_BindGPUGraphicsPipeline(pass, solid.get());
+            if (g.facade) {
                 for (const auto& batch : surfaces) {
                     draw(batch.first, batch.count);
                 }
@@ -624,23 +481,17 @@ struct PainterlyRenderer::Impl {
             return;
         }
         const bool styled = !source.skinNames.empty() || (source.facade && !source.facade->shell.empty());
-        SDL_BindGPUGraphicsPipeline(pass, g.geology ? geologicalPaint.get()
-                                          : styled  ? roomPaint.get()
-                                                    : paint.get());
+        SDL_BindGPUGraphicsPipeline(pass, styled ? roomPaint.get() : paint.get());
         Material bound = Material::Count;
         const SkinFinish* boundStyle = nullptr;
         for (const auto& batch : surfaces) {
             // Several visible spans can share one sampler triple and uniform block.
-            if (g.windCarved && batch.material == Material::Earth && look.composition < GeologyStage::Soil) {
-                continue;
-            }
             const auto* style = styled ? &finish(source, batch) : nullptr;
             if (bound != batch.material || boundStyle != style) {
                 boundStyle = style;
                 bound = batch.material;
-                const auto pair = g.geology ? facies(bound, treatment, g) : std::pair{bound, bound};
-                const auto requested = style ? style->material.value_or(pair.first) : pair.first;
-                const auto i = size_t(available.test(size_t(requested)) ? requested : pair.first);
+                const auto requested = style ? style->material.value_or(bound) : bound;
+                const auto i = size_t(available.test(size_t(requested)) ? requested : bound);
                 auto replacement = style && !style->textureKey.empty() ? replacements.find(style->textureKey)
                                                                        : replacements.end();
                 const auto& m = replacement != replacements.end() ? replacement->second : *materials[i];
@@ -648,33 +499,11 @@ struct PainterlyRenderer::Impl {
                 const SDL_GPUTextureSamplerBinding bindings[] = {{m.albedo.get(), m.sampler.get()},
                                                                  {m.relief.get(), m.sampler.get()},
                                                                  {m.response.get(), m.sampler.get()}};
-                SDL_BindGPUFragmentSamplers(pass, 0, bindings, g.geology ? 2 : 3);
-                if (g.geology) {
-                    const auto& other = *materials[size_t(pair.second)];
-                    const SDL_GPUTextureSamplerBinding extra[] = {
-                        {other.albedo.get(), other.sampler.get()},
-                        {other.relief.get(), other.sampler.get()},
-                        {g.boundaries ? g.boundaries.get() : other.relief.get(), fieldSampler.get()},
-                        {g.plates ? g.plates.get() : other.relief.get(), fieldSampler.get()},
-                        {g.facets ? g.facets.get() : other.relief.get(), fieldSampler.get()}};
-                    SDL_BindGPUFragmentSamplers(pass, 2, extra, 5);
-                }
-                std::array<float, 24> params{float(d.sizeM.x),
-                                             float(d.sizeM.y),
-                                             float(d.reliefM),
-                                             rear ? .72f : 1.f,
-                                             look.light[0],
-                                             look.light[1],
-                                             look.light[2],
-                                             float(look.view),
-                                             float(i),
-                                             look.relief,
-                                             float(m.constantHeight),
-                                             float(treatment),
-                                             float(g.windCarved),
-                                             float(look.composition),
-                                             g.contourFloorM,
-                                             0};
+                SDL_BindGPUFragmentSamplers(pass, 0, bindings, 3);
+                std::array<float, 24> params{float(d.sizeM.x),  float(d.sizeM.y),       float(d.reliefM),
+                                             rear ? .72f : 1.f, look.light[0],          look.light[1],
+                                             look.light[2],     float(look.view),       float(i),
+                                             look.relief,       float(m.constantHeight)};
                 if (style) {
                     params[8] = float(bound);
                     params[9] *= style->relief;
@@ -689,11 +518,7 @@ struct PainterlyRenderer::Impl {
                     params[22] = style->returnShade;
                     params[23] = style->daylightReach;
                 }
-                SDL_PushGPUFragmentUniformData(cmd, 0, params.data(),
-                                               (g.geology ? 16
-                                                : styled  ? 24
-                                                          : 12) *
-                                                   sizeof(float));
+                SDL_PushGPUFragmentUniformData(cmd, 0, params.data(), (styled ? 24 : 12) * sizeof(float));
             }
             draw(batch.first, batch.count);
         }
@@ -736,7 +561,6 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
     auto* cmd = SDL_AcquireGPUCommandBuffer(impl->device);
     requireGpu(cmd != nullptr, "Acquire material command");
     bool first = true;
-    SDL_GPURenderPass* rockPass = nullptr;
     for (bool rear : {true, false}) {
         for (const auto& placement : impl->placements) {
             if (placement.rear == rear) {
@@ -746,27 +570,14 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
                 localCamera.center.x /= placement.scale;
                 localCamera.center.y /= placement.scale;
                 localCamera.zoom *= placement.scale;
-                // Consecutive geological sections share one pass. Industrial castings require
-                // independent parity stencil clears and retain their original ordering.
-                const bool rock = placement.geometry->geology;
-                if (!rock && rockPass) {
-                    SDL_EndGPURenderPass(rockPass);
-                    rockPass = nullptr;
-                }
-                auto* pass = rockPass ? rockPass : impl->beginPass(cmd, first);
+                // Each casting requires an independent parity stencil clear.
+                auto* pass = impl->beginPass(cmd, first);
                 impl->paintPart(cmd, pass, *placement.geometry, rear, localCamera, viewport, look,
-                                placement.rock, *placement.source, stats);
-                if (rock) {
-                    rockPass = pass;
-                } else {
-                    SDL_EndGPURenderPass(pass);
-                }
+                                *placement.source, stats);
+                SDL_EndGPURenderPass(pass);
                 first = false;
             }
         }
-    }
-    if (rockPass) {
-        SDL_EndGPURenderPass(rockPass);
     }
     // Rendering and the later SDL compositor submit in order on the same device. Only the profiling
     // path waits on a fence; the interactive path neither reads pixels nor blocks for GPU completion.
