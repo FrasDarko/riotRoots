@@ -124,6 +124,12 @@ Three levels of tests live in `riotEngine/tests/terrain`:
 - `terrain_golden_tests` runs the whole pipeline for the seven golden cases and compares the FNV-1a
   hash of each section (`layout`, `terrain`, `collision`, `scene`) with the reference. A matching
   hash means the port is exact for that case. On a mismatch it reports the first differing value.
+  (The golden `terrain` hash covers the legacy sections too, so that section is compared as text
+  with the golden description read and written back.)
+- `terrain_pipeline_tests` does the same for 21 further inputs recorded by
+  `tools/terrain-reference/pipelineReference.js`: preview builds, every build option, the other
+  rib styles, the older look without rib gaps, unusual parameters, a larger world and a world
+  without curves. It also builds one terrain on four threads at once.
 
 **When a hash differs**, find the first value that diverges, not the last. Print the same
 intermediate from both sides and compare:
@@ -143,5 +149,6 @@ scene); a difference upstream makes everything downstream differ.
 2. Apply the same change to the matching C++ function.
 3. Copy `tests/golden/*.json` to `riotEngine/tests/fixtures/terrain/golden/`, regenerate the
    fixture of every layer whose file changed (`tools/terrain-reference/<layer>Reference.js`, the
-   command is in the first lines of each script), and run the terrain tests.
+   command is in the first lines of each script) and `pipeline-reference.json`, and run the
+   terrain tests.
 4. Update the commit named in section 1.

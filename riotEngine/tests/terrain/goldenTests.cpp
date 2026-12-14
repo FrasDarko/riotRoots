@@ -5,93 +5,53 @@
 //
 // The golden files come from terrainGen (tests/golden, written by tools/golden.html; their format is
 // described in its README.md). A section whose hash differs is compared with the copy stored in the
-// golden file and the first differing values are printed. One function per section: `layout` is
-// ported; `terrain`, `collision` and `scene` are reported as skipped until their layers are.
+// golden file and the first differing values are printed. One function per section: `layout`,
+// `terrain`, `collision` and `scene`, each building on the one before.
 // See riotEngine/procgen/terrain/PORTING.md for how to find the cause of a mismatch.
-#include "riot/procgen/terrain/jsFormat.hpp"
-#include "riot/procgen/terrain/layout.hpp"
+#include "pipelineSupport.hpp"
 
-#include <nlohmann/json.hpp>
+#include "riot/procgen/terrain/build.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-using nlohmann::json;
-using namespace riot::terrain;
+using namespace terrainTest;
 
 namespace {
-enum class Outcome { Match, Mismatch, Skipped };
+enum class Outcome { Match, Mismatch };
 
 /// Everything one golden case produces; later sections build on the earlier ones.
 struct CaseRun {
     std::string name;
-    json golden; ///< the whole CASE.json
+    json golden;               ///< the whole CASE.json
+    std::string goldenTerrain; ///< its `terrain` section with the members in the order of the file
     layout::Layout layout;
-    double layoutMs = 0;
+    Description terrain;
+    double layoutMs = 0, buildMs = 0, sceneMs = 0;
 };
 
-json readJson(const std::string& path) {
+double millisecondsSince(std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+std::string readText(const std::string& path) {
     std::ifstream file(path);
     if (!file) {
         throw std::runtime_error("cannot open " + path);
     }
-    return json::parse(file);
+    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
 
 /// `Math.round(v * 1000) / 1000` of the golden page.
 double r3(double v) {
     return jsm::round(v * 1000) / 1000;
-}
-
-layout::Params readParams(const json& params) {
-    layout::Params p;
-    const auto read = [&](const char* key, double& field) {
-        if (params.contains(key)) {
-            field = params.at(key).get<double>();
-        }
-    };
-    read("seed", p.seed);
-    read("width", p.width);
-    read("height", p.height);
-    read("ground", p.ground);
-    read("capThick", p.capThick);
-    read("capPlates", p.capPlates);
-    read("arches", p.arches);
-    read("legs", p.legs);
-    read("struts", p.struts);
-    read("ribGaps", p.ribGaps);
-    read("ribStyle", p.ribStyle);
-    read("archSize", p.archSize);
-    read("holeDensity", p.holeDensity);
-    read("holeSize", p.holeSize);
-    read("throughRatio", p.throughRatio);
-    read("flowAngle", p.flowAngle);
-    read("undercut", p.undercut);
-    read("slabLen", p.slabLen);
-    read("rubble", p.rubble);
-    read("erosion", p.erosion);
-    read("terrace", p.terrace);
-    read("clearance", p.clearance);
-    read("hang", p.hang);
-    read("backOpen", p.backOpen);
-    return p;
-}
-std::vector<layout::Curve> readCurves(const json& curves) {
-    std::vector<layout::Curve> list;
-    for (const json& curve : curves) {
-        layout::Curve points;
-        for (const json& point : curve) {
-            points.push_back({point.at(0).get<double>(), point.at(1).get<double>()});
-        }
-        list.push_back(std::move(points));
-    }
-    return list;
 }
 
 /// Print where two JSON values differ, depth first, at most `budget` lines.
@@ -150,10 +110,6 @@ Outcome compareSection(const CaseRun& run, const char* section, const std::strin
     printDifferences(json::parse(text), run.golden.at(section), section, budget);
     return Outcome::Mismatch;
 }
-Outcome skipped(const char* section) {
-    std::cout << "  skip  " << section << " (not ported yet)\n";
-    return Outcome::Skipped;
-}
 
 // ---------------------------------------------------------------- sections
 /// `layout`: generate, then the summary of tools/golden.html (slabs, cavities, blocks, galleries,
@@ -164,8 +120,7 @@ Outcome layoutSection(CaseRun& run) {
     const layout::Params params = readParams(input.at("params"));
     const auto start = std::chrono::steady_clock::now();
     run.layout = layout::generate(curves, params);
-    run.layoutMs =
-        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    run.layoutMs = millisecondsSince(start);
     const layout::Layout& L = run.layout;
 
     JsonWriter out;
@@ -217,17 +172,46 @@ Outcome layoutSection(CaseRun& run) {
     out.endObject();
     return compareSection(run, "layout", out.text());
 }
-/// `terrain`: the terrain description built from the layout (trace, plates, ribs, strata, terrain).
-Outcome terrainSection(CaseRun&) {
-    return skipped("terrain");
+/// `terrain`: the terrain description built from the layout (trace, plates, ribs, strata, build).
+/// The golden hash covers the legacy sections `layers` and `sprites` too, which the port leaves out,
+/// so the text is compared with the golden description read and written back (descriptionTests.cpp
+/// proves that this round trip is the reference text without those two sections).
+Outcome terrainSection(CaseRun& run) {
+    const auto start = std::chrono::steady_clock::now();
+    run.terrain = build(run.layout);
+    run.buildMs = millisecondsSince(start);
+    const std::string text = toJson(run.terrain), expected = toJson(fromJson(run.goldenTerrain));
+    if (text == expected) {
+        std::cout << "  ok    terrain " << fnv1aHex(text) << " (without layers and sprites)\n";
+        return Outcome::Match;
+    }
+    std::cout << "  FAIL  terrain " << fnv1aHex(text) << ", reference " << fnv1aHex(expected)
+              << " (without layers and sprites)\n";
+    int budget = 12;
+    printDifferences(json::parse(text), json::parse(expected), "terrain", budget);
+    return Outcome::Mismatch;
 }
-/// `collision`: the collider of the terrain description sampled on a grid.
-Outcome collisionSection(CaseRun&) {
-    return skipped("collision");
+/// `collision`: the collider of the terrain description sampled on a grid (the golden world is
+/// 1800 x 600: 75 rows of 225 cells).
+Outcome collisionSection(CaseRun& run) {
+    const std::vector<std::string> rows = collisionRows(Collider(run.terrain), 1800, 600);
+    const std::string hash = fnv1aHex(joined(rows)),
+                      expected = run.golden.at("hashes").at("collision").get<std::string>();
+    if (hash == expected) {
+        std::cout << "  ok    collision " << hash << '\n';
+        return Outcome::Match;
+    }
+    std::cout << "  FAIL  collision " << hash << ", reference " << expected << '\n';
+    int budget = 6;
+    printDifferences(json(rows), run.golden.at("collision").at("rows"), "collision.rows", budget);
+    return Outcome::Mismatch;
 }
 /// `scene`: the draw order of the scene built from the terrain description.
-Outcome sceneSection(CaseRun&) {
-    return skipped("scene");
+Outcome sceneSection(CaseRun& run) {
+    const auto start = std::chrono::steady_clock::now();
+    const scene::Scene S = scene::build(run.terrain);
+    run.sceneMs = millisecondsSince(start);
+    return compareSection(run, "scene", sceneSummary(S));
 }
 } // namespace
 
@@ -237,26 +221,29 @@ int main(int argc, char** argv) {
         return 2;
     }
     const std::string dir = argv[1];
-    int matched = 0, mismatched = 0, skippedCount = 0;
+    int matched = 0, mismatched = 0;
     try {
-        const json index = readJson(dir + "/index.json");
+        const json index = json::parse(readText(dir + "/index.json"));
         for (const json& entry : index.at("cases")) {
             CaseRun run;
             run.name = entry.at("case").get<std::string>();
-            run.golden = readJson(dir + "/" + run.name + ".json");
+            const std::string text = readText(dir + "/" + run.name + ".json");
+            run.golden = json::parse(text);
+            // (the order of the members matters for `source.params`, which is written as it was read)
+            run.goldenTerrain = nlohmann::ordered_json::parse(text).at("terrain").dump();
             std::cout << run.name << '\n';
             for (const Outcome outcome :
                  {layoutSection(run), terrainSection(run), collisionSection(run), sceneSection(run)}) {
                 matched += outcome == Outcome::Match;
                 mismatched += outcome == Outcome::Mismatch;
-                skippedCount += outcome == Outcome::Skipped;
             }
-            std::printf("  generate %.1f ms\n", run.layoutMs);
+            std::printf("  layout %.1f ms, description %.1f ms, scene %.2f ms\n", run.layoutMs, run.buildMs,
+                        run.sceneMs);
         }
     } catch (const std::exception& error) {
         std::cerr << "error: " << error.what() << '\n';
         return 2;
     }
-    std::cout << matched << " sections match, " << mismatched << " differ, " << skippedCount << " skipped\n";
+    std::cout << matched << " sections match, " << mismatched << " differ\n";
     return mismatched == 0 ? 0 : 1;
 }

@@ -18,11 +18,7 @@
 //
 // prints what `JSON.stringify(Rock.scene.build(T, options))` prints in the reference for the golden
 // terrain T of that case (see PORTING.md, section 4, for running a snippet of the reference).
-#include "riot/procgen/terrain/description.hpp"
-#include "riot/procgen/terrain/jsFormat.hpp"
-#include "riot/procgen/terrain/scene.hpp"
-
-#include <nlohmann/json.hpp>
+#include "pipelineSupport.hpp"
 
 #include <cstdlib>
 #include <fstream>
@@ -35,6 +31,7 @@
 
 using Json = nlohmann::ordered_json; // keeps the order of the members, as JSON.stringify does
 using namespace riot::terrain;
+using terrainTest::sceneSummary; // the draw order as the golden files summarise it
 
 namespace {
 int failures = 0;
@@ -185,27 +182,6 @@ std::string firstNumberFormattedDifferently(const std::string& fileText) {
 }
 
 // ---------------------------------------------------------------- the scene as JSON
-// The summary of the golden files: the draw order.
-std::string sceneSummary(const scene::Scene& S) {
-    JsonWriter json;
-    json.beginObject();
-    json.key("prisms").beginArray();
-    for (const scene::Prism& p : S.prisms) {
-        json.beginArray()
-            .number(p.kind)
-            .number(p.z)
-            .number(p.sortZ)
-            .number(static_cast<double>(p.front.size()))
-            .endArray();
-    }
-    json.endArray();
-    json.key("zMin").number(S.zMin);
-    json.key("zMax").number(S.zMax);
-    json.key("reliefMax").number(S.reliefMax);
-    json.endObject();
-    return json.text();
-}
-
 template <size_t N> void writeNumbers(JsonWriter& json, const std::array<double, N>& values) {
     json.beginArray();
     for (const double v : values) {

@@ -1,0 +1,82 @@
+# procgen/terrain
+
+Generates rock terrain — mesas, arches, galleries, cap plates, ribs and talus — from a few walk
+curves and a seed. Namespace `riot::terrain`. The designer draws where the player walks; the
+generator builds the rock underneath and around it.
+
+The module is a faithful C++ port of the **terrainGen** JavaScript prototype and produces the same
+terrain bit for bit on every machine. [PORTING.md](PORTING.md) explains how that is kept true and
+must be read before changing anything in `src/`.
+
+| Header | Gives you |
+| --- | --- |
+| `riot/procgen/terrain/layout.hpp` | `layout::Params`, `layout::generate` → `Layout`; point queries `regionAt`, `depthAt`; `PARAM_FIELDS` (the parameter table for editors and files) |
+| `riot/procgen/terrain/build.hpp` | `build(layout, options)` → `Description`; `previewOptions()`; `walkLines` |
+| `riot/procgen/terrain/description.hpp` | `Description` (the result: parts, collision rings, walkable lines), `toJson` / `fromJson`, `Collider` |
+| `riot/procgen/terrain/scene.hpp` | `scene::build(description)` → depth-sorted prisms for a renderer |
+| `riot/procgen/terrain/trace.hpp`, `plates.hpp`, `ribs.hpp`, `strata.hpp` | the layers `build` is made of; needed only to work on the generator |
+| `riot/procgen/terrain/core.hpp`, `jsMath.hpp`, `jsFormat.hpp` | seeded random numbers, noise, ring helpers; the arithmetic and number formatting of the reference |
+
+Depends on: nothing but the C++ standard library. Target: `riot::terrain`. Deterministic.
+
+## Units
+
+The generator works in its own **world units** with x to the right and **y downwards**, in a world
+that starts at (0, 0). A character of the prototype is 18 × 44 units, so the engine maps
+**24 units to one metre**. The level layer does that conversion (`riot/level/levelTerrain.hpp`);
+nothing in this module knows about metres.
+
+## Example
+
+```cpp
+#include "riot/procgen/terrain/build.hpp"
+#include "riot/procgen/terrain/scene.hpp"
+
+using namespace riot::terrain;
+
+// 1. Where the player walks: one curve per level, left to right, in world units.
+std::vector<layout::Curve> curves = {
+    {{0, 400}, {300, 380}, {700, 250}, {1100, 240}, {1500, 330}, {1800, 400}},   // the ground level
+    {{500, 120}, {800, 100}, {1050, 110}},                                        // a level above it
+};
+
+// 2. Parameters: the world size, the seed and the character of the rock. Unset ones keep defaults.
+layout::Params params;
+params.seed = 37;
+params.width = 1800;
+params.height = 600;
+params.ground = 472;      // y of the ground line; everything below it is solid
+params.arches = 1.5;      // more arches under the upper levels
+
+// 3. Generate. The layout decides what is rock; `build` traces it into outlines and parts.
+const layout::Layout L = layout::generate(curves, params);
+const Description terrain = build(L);                          // the complete description
+const Description rough = build(L, previewOptions());          // several times faster, while editing
+
+// 4. Use it.
+const Collider collider(terrain);
+bool blocked = collider.solid(640, 300);                       // exact test against the collision
+for (const Polyline& line : terrain.walkable.lines) { /* [x0, y0, x1, y1, ...]: where to stand */ }
+const scene::Scene picture = scene::build(terrain);            // for riot::terrainPaint or any renderer
+std::string saved = toJson(terrain);                           // the reference's file format
+```
+
+All functions are pure and keep no state: build different terrains, or the same one, on several
+threads at once. Nothing here is fast enough to run per frame — generate after an edit, on a worker
+thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times).
+
+## Tests
+
+`ctest -R engine.terrain` runs every layer against fingerprints recorded from the prototype
+(`riotEngine/tests/fixtures/terrain`, written by the scripts in `tools/terrain-reference`):
+
+| Test | Proves |
+| --- | --- |
+| `engine.terrain.core`, `.math` | random numbers, noise and every math function match the reference engine bit for bit |
+| `engine.terrain.trace`, `.plates`, `.ribs`, `.strata` | each layer alone, on the golden layouts and on edge cases |
+| `engine.terrain.description` | the JSON form round-trips; the collider and the scene order match |
+| `engine.terrain.golden` | the whole generator for the prototype's seven golden cases, section by section |
+| `engine.terrain.pipeline` | the whole generator for 21 further inputs: previews, options, rib styles, other world sizes |
+
+A failing fingerprint means the port no longer matches the prototype. Do not re-record a fixture to
+make a test pass; find the difference (PORTING.md, section 4).
