@@ -133,7 +133,10 @@ be built (nothing carries it, or it overlaps another) changes nothing about the 
 
 Rooms that touch grow together: where a lower roof meets a taller room's wall, or a roof runs on past
 the room standing on it, the corner fills with a rounded cove; a higher floor beside a taller room
-gets a bracket into its wall. Draw rooms so that they touch to join them. A room drawn over part of
+gets a bracket into its wall. A room raised above the ground stands on props down to the roof of a
+room under it, or to a bed or route; where no prop reaches, a side rests on the wall of a room
+beside it. A bridge drawn between two towers therefore stands, and one with a tower on one side
+only does not. Draw rooms so that they touch to join them. A room drawn over part of
 another is fitted beside it when you let go, so that the two share a wall; one drawn wholly inside
 another, or around it, nests in it as drawn.
 

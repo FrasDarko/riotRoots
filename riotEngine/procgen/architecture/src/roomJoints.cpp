@@ -235,6 +235,13 @@ void joinRooms(std::vector<Room>& rooms, const Site& site, std::span<const organ
             continue;
         }
         f.slabY = slabFace->y;
+        // A wall that leans or swells off the slab: take its face where the joint starts, at the slab.
+        const WorldPoint beside{f.wallX + d * .3, f.slabY + v * .03};
+        if (!inWall(beside) && !inSlab(beside)) {
+            if (const auto atSlab = march(beside, {-d * stepM, 0.}, .6, freeOfWall)) {
+                f.wallX = atSlab->x + d * stepM;
+            }
+        }
         // How far the two faces run on from the corner bounds the round.
         const auto wallEnd = march({f.wallX - d * .04, f.slabY + v * .04}, {0., v * stepM}, 2., inWall);
         const auto slabEnd = march({f.wallX + d * .04, f.slabY - v * .04}, {d * stepM, 0.}, 3., inSlab);

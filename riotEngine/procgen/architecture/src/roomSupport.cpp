@@ -556,9 +556,37 @@ void findBearings(Room& r, const Site& site, const std::vector<Room>& rooms) {
                     find(route.path);
                 }
             }
+            // The roof of a built room below carries a prop as well as a bed does, unless a walk
+            // runs along it.
+            for (const auto& peer : rooms) {
+                if (peer.grounded && peer.mark != r.mark && peer.roofOwner.empty()) {
+                    find({peer.mark->id, peer.building.profiles.at("roof")});
+                }
+            }
             if (best) {
                 contact(best->foot.id, best->foot.position);
                 r.lowerSeats[side] = std::move(*best);
+                (left ? west : east) = true;
+                break;
+            }
+        }
+    }
+    // A side still free rests on the wall of a built room it shares, where that wall stands beside its
+    // floor and runs on below its slab: the floor is carried into the wall, as a beam into a pier.
+    const auto b = r.mark->bounds;
+    for (bool left : {true, false}) {
+        if (left ? west : east) {
+            continue;
+        }
+        const auto corner = left ? floor.front() : floor.back();
+        const double underside = corner.y + slabDepth(r, "floor");
+        for (const auto& peer : rooms) {
+            const auto q = peer.mark->bounds;
+            const bool beside =
+                left ? std::abs(q.right - b.left) < jointM : std::abs(q.left - b.right) < jointM;
+            if (peer.grounded && peer.mark != r.mark && beside && q.top <= corner.y - .3 &&
+                q.bottom >= underside + .1) {
+                contact(peer.mark->id, corner);
                 (left ? west : east) = true;
                 break;
             }

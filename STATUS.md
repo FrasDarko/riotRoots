@@ -47,7 +47,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - Touching rooms grow together: a neighbour keeps only the shared part of a wall plain, a room keeps
   its roof beside a taller one, and coves and brackets round the corners between them. A room that
   cannot be built changes nothing around it; a room drawn over part of another is fitted beside it,
-  and a framed region no longer takes a room's space.
+  and a framed region no longer takes a room's space. A raised room props itself on the roof of a
+  room under it, or rests on the wall of a room beside it, so a bridge between two towers stands.
 - Rooms are cast organically by default: walls spring into their roofs and flare at their feet,
   free eaves and slab ends are rounded, and free outer faces swell irregularly (bowed walls, crowned
   roofs, bellied floors) while the interior stays as drawn. A room raised over the ground stands on props whose

@@ -422,6 +422,42 @@ void neighbours() {
     require(!built, "A room in the air was built");
     require(buildingOf(*withFloating, u"tall").profiles == buildingOf(*plan({tall}), u"tall").profiles,
             "A room that is not built changed its neighbour's shape");
+
+    // A bridge between two towers standing on a hall stands on the hall's roof, on a prop at each end.
+    // Between two towers that stand beside it down to the ground, the bridge rests on their walls, with
+    // a bracket under each end of its floor. With a tower on one side only it stands nowhere.
+    const auto bridge = area("bridge", "hall", {-3, 6.5, -10.5, -8.5});
+    auto restsOn = [](const Building& building, std::u16string_view peer) {
+        return std::ranges::any_of(building.roots, [&](const Mount& m) { return m.id == peer; });
+    };
+    const auto overHall =
+        plan({area("west", "workshop", {-8, -3, -11, -6}), area("east", "workshop", {6.5, 11, -11.5, -6}),
+              bridge, area("under", "hall", {-8, 11, -6, 2.9})});
+    const auto& propped = buildingOf(*overHall, u"bridge");
+    require(!piecesOf(propped, "left-bearing").empty() && !piecesOf(propped, "right-bearing").empty() &&
+                restsOn(propped, u"under"),
+            "A bridge over a room did not stand on its roof");
+    const auto west = area("west", "workshop", {-8, -3, -11, 2.9});
+    const auto between = plan({west, area("east", "workshop", {6.5, 11, -11.5, 2.9}), bridge});
+    const auto& carried = buildingOf(*between, u"bridge");
+    require(restsOn(carried, u"west") && restsOn(carried, u"east") &&
+                piecesOf(carried, "left-bearing").empty() && piecesOf(carried, "right-bearing").empty(),
+            "A bridge between two towers did not rest on their walls");
+    const auto brackets = piecesOf(carried, "joint");
+    require(brackets.size() == 2 &&
+                std::ranges::all_of(brackets,
+                                    [](const RoomPiece* piece) {
+                                        return std::ranges::all_of(piece->outline,
+                                                                   [](WorldPoint p) { return p.y > -8.8; });
+                                    }),
+            "A bridge resting on walls has no bracket under each end of its floor");
+    bool stands = true;
+    try {
+        (void)buildingOf(*plan({west, bridge}), u"bridge");
+    } catch (const std::exception&) {
+        stands = false;
+    }
+    require(!stands, "A bridge with a tower on one side only was built");
 }
 
 void tunnelSettings() {

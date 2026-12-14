@@ -153,7 +153,8 @@ every space, doorway, opening, protected space, rock and walk; a roof a walk run
 A room stands on what lies at its floor: ground, a bed, a route, rock left under a dug room, a
 mount or another room's roof. A bed under the room is drawn as its `footing`, its free ends rounded.
 A side that nothing carries at floor level gets a prop (`<side>-bearing`, `src/roomProps.cpp`) down
-to the nearest receiver below. Its trunk is a deck column's (`riot/procgen/structure/sections.hpp`),
+to the nearest receiver below: a bed, a route or the roof of a built room no walk runs along, no
+further down than 5 m or 0.46 of the room's span. Its trunk is a deck column's (`riot/procgen/structure/sections.hpp`),
 standing inside the corner with a flared foot, and forks a little above its middle into limbs: one
 out to the wall's face, a long one in under the floor, a short one between them, and a twig that
 springs from the long limb further in. Each limb leaves the fork leaning towards its tip and
@@ -163,6 +164,12 @@ each limb leans varies from prop to prop. It drops a limb that does not fit, and
 nearer the corner, before it gives up; nothing it casts may enter another room, a protected volume,
 the ground or a runner's headroom over a route. A receiver less than 1.1 m under the slab gets a
 pedestal under the wall instead, its foot flaring both ways. A prop is 0.9 m deep and shows no tops.
+
+A side no prop can carry rests on the wall of a built room beside it, where that wall stands above
+the floor and runs on below its slab: the floor is carried into the wall like a beam into a pier,
+and `joinRooms` casts the bracket under it. So a bridge between two towers stands on a roof under
+it where it can, and on the towers' walls where it cannot; with a tower on one side only, it does
+not stand.
 
 ## Depth
 
