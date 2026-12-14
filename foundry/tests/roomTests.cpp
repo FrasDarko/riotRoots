@@ -116,6 +116,8 @@ void layoutsFromGestures(const std::filesystem::path& assets) {
     EditSession session;
     session.replace(doc);
     auto owner = session.addRegion(bounds, "workshop", true);
+    require(session.document().regions.front().envelope->organicContours,
+            "A new room is not cast with organic contours");
     const auto floor = built(session, owner).profiles.at("floor");
     auto frontIdentity = built(session, owner).meshIdentity;
     auto rearIdentity = built(session, owner).rearIdentity;

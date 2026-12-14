@@ -31,7 +31,9 @@ void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<cons
 /// @brief Explicit preview controls. Direction points from the surface to the light, with +Y down and +Z out.
 struct Appearance {
     View view = View::Lit;
-    std::array<float, 3> light{-.65f, -.61f, .55f};
+    /// The terrain's default light (riot::terrain::scene::Options: 25 degrees from the vertical, from
+    /// the left, 0.37 towards the viewer), so rooms and rock are lit alike.
+    std::array<float, 3> light{-.393f, -.842f, .37f};
     float relief = 1;
     bool operator==(const Appearance&) const = default;
 };

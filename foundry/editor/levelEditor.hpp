@@ -74,7 +74,7 @@ private:
     const char* editName = nullptr;
     Uint64 editStart{};
     static constexpr std::array<std::array<float, 3>, 3> lightDirections{
-        {{-.65f, -.61f, .55f}, {.65f, -.61f, .55f}, {-.93f, .17f, .32f}}};
+        {{-.393f, -.842f, .37f}, {.393f, -.842f, .37f}, {-.93f, .17f, .32f}}};
     size_t lightIndex{};
     bool drawRoomEnvelope = true;          ///< Default to the physical room grammar when drawing a region.
     std::string newPurpose = "hall";       ///< Purpose chosen before drawing the region rectangle.
