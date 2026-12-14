@@ -41,7 +41,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   (follow, level, arched, segmented) over a kept clearance, and flared mouths. Rooms and tunnels
   stand a structural frame of seeded, organically flaring ribs behind the gameplay plane (posts,
   arches or braces, a portal where a tunnel meets a room), and their rear wall infill sets panel
-  pitch, window density and spread, and recessed bays. None of it touches collision.
+  pitch, window density and spread, and recessed bays. None of it touches collision. In Foundry a
+  tunnel is selected by clicking inside it; its geometry, frame and infill, and a room's, are set by
+  sliders that change the level while they move, one undo step per drag.
 - Rooms are cast organically by default: walls spring into their roofs and flare at their feet,
   free eaves and slab ends are rounded, and free outer faces swell irregularly (bowed walls, crowned
   roofs, bellied floors) while the interior stays as drawn. A room raised over the ground stands on props whose
