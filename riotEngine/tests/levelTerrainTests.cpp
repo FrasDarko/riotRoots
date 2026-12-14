@@ -4,6 +4,7 @@
 // generation on several threads.
 //
 //     level_terrain_tests
+#include "riot/level/levelDocument.hpp"
 #include "riot/level/levelTerrain.hpp"
 
 #include "riot/procgen/terrain/build.hpp"
@@ -192,11 +193,36 @@ void generationChecks() {
     const auto plain = riot::generateTerrain(flat);
     check(plain->solid({30, 24}) && !plain->solid({30, 10}), "without curves the terrain is flat ground");
 }
+/// The terrain block of a level file: written, read back, validated.
+void documentChecks() {
+    const std::string bare = R"({"version": 3, "units": "m", "paths": [],
+        "generation": {"structure": "4.2", "space": "3.2", "assets": "slikarski-c-1", "seed": 5}})";
+    riot::LevelDocument doc = riot::LevelDocument::parse(bare);
+    check(!doc.terrain, "a level without a terrain block has no terrain");
+    check(doc.serialize().find("\"terrain\"") == std::string::npos, "and writes none");
+
+    doc.terrain = referenceBrief();
+    doc.terrain->setParameter("arches", 3);
+    const riot::LevelDocument reread = riot::LevelDocument::parse(doc.serialize());
+    check(reread.terrain == doc.terrain, "the terrain block survives writing and reading");
+    check(reread.serialize() == doc.serialize(), "and writes the same text again");
+
+    doc.terrain->curves[0].points[2].x = -5; // runs backwards
+    check(throws([&] { (void)doc.serialize(); }), "an invalid terrain is not written");
+    doc.terrain = referenceBrief();
+    doc.terrain->curves[0].id = u"twin";
+    doc.terrain->curves.push_back(doc.terrain->curves[0]);
+    check(throws([&] { doc.validate(); }), "duplicate curve ids are rejected by the document");
+    doc.terrain.reset();
+    check(riot::LevelDocument::parse(doc.serialize()).terrain == std::nullopt,
+          "removing the terrain removes the block");
+}
 } // namespace
 
 int main() {
     try {
         briefChecks();
+        documentChecks();
         generationChecks();
     } catch (const std::exception& error) {
         std::printf("FAIL  unexpected exception: %s\n", error.what());

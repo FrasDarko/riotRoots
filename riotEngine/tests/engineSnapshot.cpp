@@ -313,13 +313,28 @@ template <class Fill> void line(std::ostream& out, const char* name, size_t coun
     out << name << " count=" << count << " hash=" << text << '\n';
 }
 
-/// @brief Snapshot a Foundry level: document round trip, islands, architecture, survey and paint.
+/// @brief Snapshot a Foundry level: document round trip, terrain, islands, architecture, survey and paint.
 void snapshotLevel(const std::filesystem::path& file, const paint::Catalog& catalog, std::ostream& out) {
     const auto doc = LevelDocument::load(file);
     line(out, "document", doc.authored.paths.size(), [&](Digest& d) { d.add(doc.serialize()); });
 
+    // The terrain, when the level has one: its description, and its ground as input of the structures.
+    std::shared_ptr<const LevelTerrain> terrain;
+    if (doc.terrain) {
+        terrain = generateTerrain(*doc.terrain);
+        line(out, "terrain", terrain->description.parts.plates.size(),
+             [&](Digest& d) { d.add(terrain::toJson(terrain->description)); });
+        line(out, "terrain-ground", terrain->ground.walks.size(), [&](Digest& d) {
+            for (const auto& [id, region] : terrain->ground.solids) {
+                d.add(id);
+                d.add(region->exterior);
+                d.add(region->holes);
+            }
+            d.add(terrain->ground.walks);
+        });
+    }
     ConstructionIslands islands;
-    islands.update(doc);
+    islands.update(doc, terrain ? terrain->ground : GroundSurvey{});
 
     size_t parts = 0;
     for (const auto& [id, assembly] : islands.assemblies()) {

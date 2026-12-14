@@ -2,6 +2,7 @@
 /// @brief Authored Foundry v3 data, independent of editor history and generated structures.
 #pragma once
 
+#include "riot/level/levelTerrain.hpp"
 #include "riot/procgen/architecture/architectureSkins.hpp"
 #include <filesystem>
 #include <map>
@@ -54,6 +55,10 @@ struct LevelDocument {
     /// curves. They take no part in generation. Each source record is saved unchanged while its entry
     /// remains here; removing an entry removes the record. Editing the points does not change the file.
     std::vector<organic::Path> retiredGeologicalWalks;
+    /// The rock of the level, generated from walk curves (see levelTerrain.hpp); empty = no terrain.
+    /// A file without a terrain but with retired geological walks gets one made from those walks when
+    /// it is read, so old levels keep rock where they had it.
+    std::optional<TerrainBrief> terrain;
     double foundationY{}; ///< Survey datum in metres, positive Y down. Does not provide structural support.
     std::map<std::string, std::string> spatialOverrides; ///< Stable boundary key to manual spatial class.
     std::vector<FoundationBed> beds;

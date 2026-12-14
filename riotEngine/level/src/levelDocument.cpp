@@ -76,6 +76,82 @@ Json parseObject(std::string_view text) {
         return true;
     });
 }
+// ---- terrain block: {"seed", "area": {left, right, top, bottom}, "groundY", "curves": [{"id",
+// "points": [{"x", "y"}, ...]}], "parameters": {name: value}}, metres. TerrainBrief::validate checks it.
+TerrainBrief terrainFromJson(const Json& value) {
+    ensure(value.is_object(), "The terrain must be an object");
+    TerrainBrief brief;
+    brief.seed = seedValue(value.at("seed"));
+    brief.area = bounds(value.at("area"));
+    brief.groundY = value.at("groundY").get<double>();
+    for (const auto& item : array(value, "curves")) {
+        organic::Path curve{owner(item), {}};
+        for (const auto& q : array(item, "points")) {
+            curve.points.push_back(point(q));
+        }
+        brief.curves.push_back(std::move(curve));
+    }
+    if (value.contains("parameters")) {
+        ensure(value.at("parameters").is_object(), "Terrain parameters must be an object");
+        for (const auto& [name, number] : value.at("parameters").items()) {
+            ensure(number.is_number(), "Terrain parameter " + name + " must be a number");
+            brief.parameters[name] = number.get<double>();
+        }
+    }
+    return brief;
+}
+Json terrainToJson(const TerrainBrief& brief) {
+    Json curves = Json::array();
+    for (const auto& curve : brief.curves) {
+        Json points = Json::array();
+        for (const auto& p : curve.points) {
+            points.push_back({{"x", p.x}, {"y", p.y}});
+        }
+        curves.push_back({{"id", idText(curve.id)}, {"points", std::move(points)}});
+    }
+    Json parameters = Json::object();
+    for (const auto& [name, value] : brief.parameters) {
+        parameters[name] = value;
+    }
+    const auto& a = brief.area;
+    return {{"seed", brief.seed},
+            {"area", {{"left", a.left}, {"right", a.right}, {"top", a.top}, {"bottom", a.bottom}}},
+            {"groundY", brief.groundY},
+            {"curves", std::move(curves)},
+            {"parameters", std::move(parameters)}};
+}
+/// A terrain that carries the walks of the retired rock generator: as wide as the walks, the ground
+/// line a little below the lowest walk. Empty when the walks do not make a valid brief.
+std::optional<TerrainBrief> terrainFromRetiredWalks(const std::vector<organic::Path>& walks,
+                                                    std::uint32_t seed) {
+    TerrainBrief brief;
+    brief.seed = seed;
+    double left = INFINITY, right = -INFINITY, top = INFINITY, bottom = -INFINITY;
+    for (const auto& walk : walks) {
+        for (const auto& p : walk.points) {
+            left = std::min(left, p.x), right = std::max(right, p.x);
+            top = std::min(top, p.y), bottom = std::max(bottom, p.y);
+        }
+    }
+    // The generator's walkable top (its cap plates) lies about a quarter of a metre above a curve;
+    // the curves go down by that much so the rock's top stays where the old walks were.
+    constexpr double capAboveCurveM = 0.25;
+    brief.curves = walks;
+    for (auto& curve : brief.curves) {
+        for (auto& p : curve.points) {
+            p.y += capAboveCurveM;
+        }
+    }
+    brief.groundY = std::ceil(bottom + 3);
+    // the rock spans the walks exactly, as the retired generator's did; the room above is for its cap
+    brief.area = {left, std::max(right, left + 5), std::floor(top - 6), brief.groundY + 4};
+    try {
+        brief.validate();
+    } catch (const std::invalid_argument&) {
+        return std::nullopt;
+    }
+    return brief;
+}
 // Inactive records keep both their contents and relative order. An active owner disappears only on deletion.
 template <class Records, class Active, class Update>
 void patchRecords(Json& object, const char* key, const Records& records, Active active, Update update) {
@@ -119,7 +195,8 @@ organic::Id LevelDocument::allocateId(std::string_view prefix) {
             return std::any_of(group.begin(), group.end(), [&](const auto& item) { return item.id == id; });
         };
         return retainedIds.contains(id) || has(authored.paths) || has(authored.anchors) ||
-               has(authored.reservations) || has(regions) || has(beds) || has(placedMounts);
+               has(authored.reservations) || has(regions) || has(beds) || has(placedMounts) ||
+               (terrain && has(terrain->curves));
     };
     for (;;) {
         ensure(nextId < UINT64_MAX, "Object ID range exhausted");
@@ -187,6 +264,15 @@ void LevelDocument::validate() const {
     }
     for (const auto& walk : retiredGeologicalWalks) {
         ensure(ids.insert(walk.id).second, "A retired geological walk shares an authored identity");
+    }
+    if (terrain) {
+        terrain->validate();
+        for (const auto& curve : terrain->curves) {
+            ensure(ids.insert(curve.id).second ||
+                       std::ranges::any_of(retiredGeologicalWalks,
+                                           [&](const auto& w) { return w.id == curve.id; }),
+                   "A terrain curve shares an authored identity");
+        }
     }
     for (const auto& a : authored.anchors) {
         ids.insert(a.id);
@@ -587,9 +673,9 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         }
     }
     for (auto it = raw.begin(); it != raw.end(); ++it) {
-        static const std::set<std::string> interpreted{"version",        "units",          "generation",
-                                                       "paths",          "supportAnchors", "externalModules",
-                                                       "foundationBeds", "environment",    "nextObjectId"};
+        static const std::set<std::string> interpreted{
+            "version",         "units",          "generation",  "paths",        "supportAnchors",
+            "externalModules", "foundationBeds", "environment", "nextObjectId", "terrain"};
         if (!interpreted.contains(it.key()) &&
             !(doc.hasArchitecture() &&
               (it.key() == "organicFields" ||
@@ -610,6 +696,11 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                 doc.preservedFields.push_back("paths." + it.key());
             }
         }
+    }
+    if (raw.contains("terrain")) {
+        doc.terrain = terrainFromJson(raw.at("terrain"));
+    } else if (!doc.retiredGeologicalWalks.empty()) {
+        doc.terrain = terrainFromRetiredWalks(doc.retiredGeologicalWalks, doc.authored.seed);
     }
     if (!doc.retiredGeologicalWalks.empty()) {
         doc.preservedFields.push_back("Retired geological walks");
@@ -671,6 +762,11 @@ std::string LevelDocument::serialize() const {
     }
     generation["seed"] = authored.seed;
     raw["nextObjectId"] = nextId;
+    if (terrain) {
+        raw["terrain"] = terrainToJson(*terrain);
+    } else {
+        raw.erase("terrain");
+    }
     // A retired walk keeps its record and slot untouched while it remains listed.
     std::set<Id> retired;
     for (const auto& walk : retiredGeologicalWalks) {
