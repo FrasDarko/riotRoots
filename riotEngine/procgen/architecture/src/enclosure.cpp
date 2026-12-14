@@ -165,6 +165,7 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
             rooms[j].building.wallDepth = local > 0 ? local : depth;
         }
     }
+    chooseEntrances(rooms, site);
     for (auto& r : rooms) {
         double area = INFINITY;
         for (const auto& peer : rooms) {
@@ -271,6 +272,9 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
         }
         for (const auto& root : r.building.roots) {
             record(plan, r, "room-bearing", root.id);
+        }
+        if (!r.reachable) {
+            record(plan, r, "room-no-entrance");
         }
         for (const auto& opening : r.building.openings) {
             record(plan, r, "room-clearance", opening.peer);

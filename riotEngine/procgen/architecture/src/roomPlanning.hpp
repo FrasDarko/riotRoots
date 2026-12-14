@@ -15,6 +15,8 @@ struct Room {
     std::map<Id, size_t> pieceCounts;  ///< Distinguish repeated intervals between the same two source owners.
     Bounds clusterBounds{};            ///< Extent of the connected grounded rooms, before surface treatment.
     std::set<std::string> absentSides; ///< Explicit open frontage, distinct from a cut in a bearing wall.
+    std::set<std::string> entrances;   ///< Sides that get an automatic exterior door (chooseEntrances).
+    bool reachable{};                  ///< The room or a room it opens into has a way in from outside.
     bool grounded{};
     std::string refusal;
     /// @return The joined roof, walls and fitted floor in clockwise order in the +Y-down world.
@@ -46,6 +48,10 @@ void addPiece(Room& room, const std::string& side, RoomRole role, RoomProperties
               Ring walk = {}, Id peer = {}, Id from = {}, Id to = {});
 /// @brief Build the optical rear wall and an optional integrated aperture from its interior.
 void backWall(Room& room);
+/// @brief Give every group of connected rooms a way in. A side wall gets an automatic door where
+/// walkable ground, a route or another room's floor lies at its threshold. A group with no such
+/// side, no open frontage and no route through it gets one door where the drop outside is least.
+void chooseEntrances(std::vector<Room>& rooms, const Site& site);
 /// @brief Cut shared, reserved and traversed intervals before emitting any physical wall or slab.
 void boundary(Room& room, const std::string& side, const std::vector<Room>& rooms, const Site& site,
               std::vector<organic::Reservation>* clearances);

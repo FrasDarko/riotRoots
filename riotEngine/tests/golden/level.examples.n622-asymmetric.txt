@@ -3,7 +3,7 @@ structures count=0 hash=cbf29ce484222325
 structure-parts count=0 hash=cbf29ce484222325
 architecture-buildings count=1 hash=550605d1e87c77df
 architecture-pieces count=7 hash=9e835791fa45cacd
-architecture-decisions count=0 hash=25c1ca8bcd2cf13a
+architecture-decisions count=0 hash=b074055e6a4f03ff
 survey-spaces count=7 hash=3d8c47a7219c2f94
 paint-instances count=2 hash=e3494ffe26a099bb
 paint-vertices count=2226 hash=e3494ffe26a099bb

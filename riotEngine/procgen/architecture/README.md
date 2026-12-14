@@ -39,3 +39,11 @@ for (const auto& decision : result.plan->decisions) {
 
 Pass the previous `Assembly` as the second argument to reuse roof frames whose inputs did not
 change.
+
+## Ways in
+
+Every room is planned with a way in. A side wall gets a door wherever walkable ground, a route or
+another room's floor lies at its threshold; rooms that share a wall get a door in it. A group of
+connected rooms that still has no way in gets one door on the side with the smallest step down
+outside. Only a designer's explicit `closed` can leave a room without one, and the plan says so
+(`room-no-entrance`).

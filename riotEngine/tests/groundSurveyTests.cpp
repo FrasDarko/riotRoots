@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <numbers>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace {
 using namespace riot;
@@ -215,9 +217,50 @@ void unevenGround() {
 }
 } // namespace
 
+// Exterior doors of the one room in the islands' plans, by side.
+std::vector<std::string> doors(const ConstructionIslands& islands) {
+    std::vector<std::string> sides;
+    for (const auto& [key, site] : islands.architectureSites()) {
+        for (const auto& building : site.plan->buildings) {
+            for (const auto& opening : building.openings) {
+                if (opening.peer == u"exterior" && !opening.window) {
+                    sides.push_back(opening.boundary);
+                }
+            }
+        }
+    }
+    std::ranges::sort(sides);
+    return sides;
+}
+// Every room gets a way in: a door wherever level ground meets a side, else one door where the
+// step down outside is least. A room the designer closed on both sides says why it has none.
+void entrances() {
+    ConstructionIslands islands;
+    islands.update(roomAt(-3, 3), bank());
+    require(doors(islands) == std::vector<std::string>{"left", "right"},
+            "A room on level ground did not open on both sides");
+
+    // A pillar just wider than the room, rising three metres above the surrounding ground.
+    GroundSurvey pillar;
+    pillar.solids[u"pillar"] = std::make_shared<const SolidRegion>(
+        solidRegion({{-20, 6}, {-4.5, 6}, {-4.5, 3}, {4.5, 3}, {4.5, 6}, {20, 6}, {20, 9}, {-20, 9}}));
+    pillar.walks = {{u"low-west", {{-20, 6}, {-4.5, 6}}},
+                    {u"pillar-top", {{-4.5, 3}, {4.5, 3}}},
+                    {u"low-east", {{4.5, 6}, {20, 6}}}};
+    islands.update(roomAt(-3, 3), pillar);
+    require(built(islands) && doors(islands).size() == 1, "A room above lower ground did not get one door");
+
+    auto closed = roomAt(-3, 3);
+    closed.regions.front().envelope->boundaries["left"].opening = "closed";
+    closed.regions.front().envelope->boundaries["right"].opening = "closed";
+    islands.update(closed, bank());
+    require(built(islands) && doors(islands).empty() && decided(islands, "room-no-entrance"),
+            "A room closed on both sides did not explain its missing entrance");
+}
 int main() {
     try {
         rooms();
+        entrances();
         decks();
         unevenGround();
         return 0;

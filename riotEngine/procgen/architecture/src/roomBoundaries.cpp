@@ -129,6 +129,213 @@ static bool commonProfile(const Ring& line, const Ring& peer, bool vertical, dou
     };
     return agrees(line, peer) && agrees(peer, line);
 }
+namespace {
+constexpr double doorM = 2.13; ///< Clear height of an automatic door.
+
+// Where the ground outside a side wall is examined: past the wall's thickened sill and the cut dug
+// for it, so a dug room looks at the rock beyond its cavity.
+double approachX(const Room& r, const std::string& side) {
+    const auto& line = r.building.profiles.at(side);
+    const bool west = side == "left";
+    const double thickness =
+        roomThickness(choice(*r.mark, side).thicknessM, line.back().y - line.front().y, true, false);
+    const double reach = std::max(.65, 1.32 * thickness + .35);
+    return (west ? r.mark->bounds.left : r.mark->bounds.right) + (west ? -reach : reach);
+}
+
+// What a door at the foot of a side wall would open onto.
+struct Approach {
+    bool sealed{};          ///< Ground fills the doorway outside the wall.
+    double drop = INFINITY; ///< From the threshold down to the nearest walkable line; zero when level.
+};
+Approach approach(const Room& r, const std::string& side, const std::vector<Room>& rooms, const Site& site) {
+    const auto& line = r.building.profiles.at(side);
+    const double lo = line.front().y, hi = line.back().y;
+    const double x = approachX(r, side), face = side == "left" ? r.mark->bounds.left : r.mark->bounds.right;
+    const double head = std::max(lo + .20, hi - doorM);
+    Approach result;
+    for (const double probe : {x, (x + face) * .5}) {
+        result.sealed |= std::ranges::any_of(site.ground, [&](const auto& entry) {
+            return entry.second->contains({probe, head + .05}) || entry.second->contains({probe, hi - .05});
+        });
+    }
+    auto level = [&](std::optional<double> y) {
+        if (!y) {
+            return;
+        }
+        const double d = *y - hi;
+        if (std::abs(d) <= .35) {
+            result.drop = 0.;
+        } else if (d > 0.) {
+            result.drop = std::min(result.drop, d);
+        }
+    };
+    for (const auto& bed : site.beds) {
+        level(sampleSurface(bed.points, x));
+    }
+    for (const auto& route : site.routes) {
+        level(sampleSurface(route.path.points, x));
+    }
+    // The floor of a room this one stands in, and the roof of a lower neighbour, are walkable too.
+    for (const auto& peer : rooms) {
+        const auto b = peer.mark->bounds;
+        if (peer.grounded && peer.mark != r.mark && x > b.left && x < b.right) {
+            level(sampleSurface(peer.building.profiles.at("floor"), x));
+            level(sampleSurface(peer.building.profiles.at("roof"), x));
+        }
+    }
+    return result;
+}
+
+// Authored routes that run through a side wall, as head-to-sill intervals of the wall.
+std::vector<Interval> crossings(const Room& r, const std::string& side, const Site& site) {
+    const auto& line = r.building.profiles.at(side);
+    const double lo = line.front().y, hi = line.back().y;
+    const bool west = side == "left";
+    const auto outer = std::ranges::minmax_element(line, {}, &WorldPoint::x);
+    const auto& edit = choice(*r.mark, side);
+    const double thickness = edit.thicknessM > 0 ? edit.thicknessM : .48;
+    const double xLow = outer.min->x - (west ? 1.32 * thickness : 0.);
+    const double xHigh = outer.max->x + (west ? 0. : 1.32 * thickness);
+    std::vector<Interval> result;
+    for (const auto& path : site.fitSurfaces) {
+        // Project the entire wall footprint onto the actual route to protect sloping
+        // approaches. An authored crossing takes precedence over optional glazing or closure.
+        auto run = profileSpan(path.points, false, xLow - .02, xHigh + .02);
+        if (run.empty()) {
+            continue;
+        }
+        auto range = std::ranges::minmax_element(run, {}, &WorldPoint::y);
+        const double head = std::max(lo, range.min->y - 2.05), sill = std::min(hi, range.max->y + .16);
+        if (sill - head >= personM && range.max->y <= hi + .32) {
+            result.push_back({head, sill, path.id});
+        }
+    }
+    return result;
+}
+
+// A side without any wall: requested, implied by the room's openness, or a passage's through sides.
+bool absentSide(const Room& r, const std::string& side, bool shared) {
+    const auto& mark = *r.mark;
+    return choice(mark, side).opening == "absent" ||
+           (!shared && (mark.openness == "open" || mark.openness == "covered")) ||
+           ((mark.openness == "semi-enclosed" || (mark.openness == "auto" && mark.purpose == "service")) &&
+            side == "right" && !shared) ||
+           mark.purpose == "passage";
+}
+
+// The grounded room whose wall this side shares, or that contains this room flush with the side.
+const Room* sideNeighbour(const Room& r, const std::string& side, const std::vector<Room>& rooms) {
+    const auto& line = r.building.profiles.at(side);
+    const auto bounds = r.mark->bounds;
+    for (const auto& p : rooms) {
+        if (!p.grounded || p.mark == r.mark) {
+            continue;
+        }
+        const auto other = p.mark->bounds;
+        const bool flush =
+            contains(other, bounds) &&
+            std::abs(side == "left" ? other.left - bounds.left : other.right - bounds.right) < jointM;
+        const bool adjacent = side == "right" ? std::abs(bounds.right - other.left) < jointM
+                                              : std::abs(bounds.left - other.right) < jointM;
+        if (flush || (adjacent && overlaps(line.front().y, line.back().y, other.top, other.bottom))) {
+            return &p;
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+void chooseEntrances(std::vector<Room>& rooms, const Site& site) {
+    // Rooms reach each other through a partition door in a shared wall, or by standing one in another.
+    std::vector<size_t> group(rooms.size());
+    for (size_t i = 0; i < rooms.size(); ++i) {
+        group[i] = i;
+    }
+    auto root = [&](size_t i) {
+        while (group[i] != i) {
+            i = group[i] = group[group[i]];
+        }
+        return i;
+    };
+    for (size_t i = 0; i < rooms.size(); ++i) {
+        for (size_t j = 0; j < rooms.size(); ++j) {
+            const auto &a = rooms[i], &b = rooms[j];
+            if (i == j || !a.grounded || !b.grounded) {
+                continue;
+            }
+            const auto p = a.mark->bounds, q = b.mark->bounds;
+            // The same choice of door as boundary() makes for a shared wall (a's right, b's left).
+            const auto &own = choice(*a.mark, "right"), &adjacentEdit = choice(*b.mark, "left");
+            const auto& door = adjacentEdit.opening == "closed" ||
+                                       (own.opening != "closed" &&
+                                        (adjacentEdit.opening == "passage" ||
+                                         (own.opening == "auto" && adjacentEdit.opening != "auto")))
+                                   ? adjacentEdit
+                                   : own;
+            const bool open = own.opening == "absent" || adjacentEdit.opening == "absent" ||
+                              door.opening == "auto" || door.opening == "passage";
+            const bool linked = std::abs(p.right - q.left) < jointM && open &&
+                                std::min(p.bottom, q.bottom) - std::max(p.top, q.top) >= personM + .22 &&
+                                std::abs(p.bottom - q.bottom) <= personM;
+            if (linked || contains(p, q)) {
+                group[root(i)] = root(j);
+            }
+        }
+    }
+    struct Candidate {
+        double drop;
+        size_t room;
+        std::string side;
+    };
+    std::vector<Candidate> candidates;
+    std::set<size_t> open;
+    for (size_t i = 0; i < rooms.size(); ++i) {
+        auto& r = rooms[i];
+        if (!r.grounded) {
+            continue;
+        }
+        for (const std::string side : {"left", "right"}) {
+            const auto& line = r.building.profiles.at(side);
+            const bool shared = sideNeighbour(r, side, rooms) != nullptr;
+            const auto& opening = choice(*r.mark, side).opening;
+            if (absentSide(r, side, shared) || (!shared && !crossings(r, side, site).empty())) {
+                open.insert(root(i));
+                continue;
+            }
+            if (shared || line.back().y - line.front().y <= personM + .45 ||
+                (opening != "auto" && opening != "passage")) {
+                continue;
+            }
+            const auto outside = approach(r, side, rooms, site);
+            if (outside.sealed) {
+                continue;
+            }
+            if (opening == "passage" || outside.drop == 0.) {
+                if (opening == "auto") {
+                    r.entrances.insert(side);
+                }
+                open.insert(root(i));
+            } else {
+                candidates.push_back({outside.drop, i, side});
+            }
+        }
+    }
+    // A closed group gets one door, where stepping out (or in) is easiest.
+    std::ranges::sort(candidates, [&](const auto& a, const auto& b) {
+        return std::tie(a.drop, rooms[a.room].mark->id, a.side) <
+               std::tie(b.drop, rooms[b.room].mark->id, b.side);
+    });
+    for (const auto& c : candidates) {
+        if (open.insert(root(c.room)).second) {
+            rooms[c.room].entrances.insert(c.side);
+        }
+    }
+    for (size_t i = 0; i < rooms.size(); ++i) {
+        rooms[i].reachable = open.contains(root(i));
+    }
+}
+
 void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, const Site& site,
               std::vector<organic::Reservation>* clearances) {
     auto& b = r.building;
@@ -302,23 +509,9 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
     if (vertical) {
         const bool west = side == "left";
         const double x = west ? bounds.left : bounds.right;
-        const auto outer = std::ranges::minmax_element(line, {}, &WorldPoint::x);
-        const double thickness = edit.thicknessM > 0 ? edit.thicknessM : .48;
-        const double xLow = outer.min->x - (west ? 1.32 * thickness : 0.);
-        const double xHigh = outer.max->x + (west ? 0. : 1.32 * thickness);
-        for (const auto& path : site.fitSurfaces) {
-            // Project the entire wall footprint onto the actual route to protect sloping
-            // approaches. An authored crossing takes precedence over optional glazing or closure.
-            auto run = profileSpan(path.points, false, xLow - .02, xHigh + .02);
-            if (run.empty()) {
-                continue;
-            }
-            auto range = std::ranges::minmax_element(run, {}, &WorldPoint::y);
-            const double head = std::max(lo, range.min->y - 2.05), sill = std::min(hi, range.max->y + .16);
-            if (sill - head >= personM && range.max->y <= hi + .32) {
-                cuts.push_back({head, sill, path.id});
-                b.openings.push_back({r.mark->id, path.id, side, {x, head}, {x, sill}});
-            }
+        for (const auto& crossing : crossings(r, side, site)) {
+            cuts.push_back(crossing);
+            b.openings.push_back({r.mark->id, crossing.peer, side, {x, crossing.lo}, {x, crossing.hi}});
         }
         const bool explicitExterior =
             edit.opening == "glazed" || edit.opening == "open-window" || edit.opening == "passage";
@@ -326,27 +519,27 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             return std::ranges::any_of(rooms, [&](const auto& peer) { return peer.mark->id == cut.peer; });
         });
         if (shared.empty() && (cuts.empty() || (explicitExterior && !claimedByRoom))) {
-            // Exposed grade on the approach supplies meaningful exterior access. An upper storey
-            // can instead expose a side window, without promising a reachable jump.
-            const double approach = x + (west ? -.65 : .65);
-            const bool grade = std::ranges::any_of(site.beds, [&](const auto& bed) {
-                const auto y = sampleSurface(bed.points, approach);
-                return y && std::abs(*y - hi) <= .35;
-            });
-            const bool passage = edit.opening == "passage" || (edit.opening == "auto" && west && grade);
+            // chooseEntrances() picked the sides with a door. An upper storey can instead expose a
+            // side window, without promising a reachable jump.
+            const auto outside = approach(r, side, rooms, site);
+            const bool entrance = r.entrances.contains(side);
+            const bool passage = edit.opening == "passage" || (edit.opening == "auto" && entrance);
             const bool daylight =
-                edit.opening == "auto" && !west && !grade &&
+                edit.opening == "auto" && !west && !entrance && outside.drop != 0. &&
                 (r.mark->purpose == "workshop" || r.mark->purpose == "wing" || r.mark->purpose == "room") &&
                 hi - lo >= 2.8;
             const bool window = daylight || edit.opening == "open-window" || edit.opening == "glazed";
             if ((passage || window) && hi - lo > personM + .45) {
-                const double size = edit.openingSizeM > 0 ? edit.openingSizeM : (passage ? 2.13 : 1.10);
+                const double size = edit.openingSizeM > 0 ? edit.openingSizeM : (passage ? doorM : 1.10);
                 const double sill = std::clamp(hi - (window ? 1.05 : 0.) - edit.openingOffsetM, lo + .36, hi);
                 const double head = std::max(lo + .20, sill - size);
-                const bool sealedByGround = std::ranges::any_of(site.ground, [&](const auto& entry) {
-                    return entry.second->contains({approach, head + .05}) ||
-                           entry.second->contains({approach, sill - .05});
-                });
+                // Probe the actual aperture: a window can clear ground that would block a door.
+                const double ahead = approachX(r, side);
+                const bool sealedByGround =
+                    (passage && outside.sealed) || std::ranges::any_of(site.ground, [&](const auto& entry) {
+                        return entry.second->contains({ahead, head + .05}) ||
+                               entry.second->contains({ahead, sill - .05});
+                    });
                 if (!sealedByGround && sill - head >= (passage ? personM : .35)) {
                     const bool glazed = edit.opening == "glazed" || (daylight && r.mark->purpose != "wing");
                     cuts.push_back({head, sill, u"exterior", glazed});
@@ -355,12 +548,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 }
             }
         }
-        if (edit.opening == "absent" ||
-            (shared.empty() && (r.mark->openness == "open" || r.mark->openness == "covered")) ||
-            ((r.mark->openness == "semi-enclosed" ||
-              (r.mark->openness == "auto" && r.mark->purpose == "service")) &&
-             side == "right" && shared.empty()) ||
-            r.mark->purpose == "passage") {
+        if (absentSide(r, side, !shared.empty())) {
             r.absentSides.insert(side);
             std::erase_if(b.openings, [&](const auto& opening) { return opening.boundary == side; });
             cuts = {{lo, hi, r.mark->id}};
