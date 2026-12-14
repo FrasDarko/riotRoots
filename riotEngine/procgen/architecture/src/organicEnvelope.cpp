@@ -155,11 +155,22 @@ void shapeBearings(Room& room, const Site& site, std::span<const organic::Reserv
             face = offsetFace(face, curve, sign);
             changed = true;
         };
-        const bool exposed = west ? b.left == group.left : b.right == group.right;
+        // Whether another room meets this wall's outer face between two heights: a haunch or a foot
+        // must then leave the shared construction plain. A lower neighbour leaves the wall above it
+        // free, so the edge of the whole group is not the test.
+        const double face = west ? b.left : b.right;
+        auto shared = [&](double high, double low) {
+            return std::ranges::any_of(rooms, [&](const auto& other) {
+                const auto q = other.mark->bounds;
+                return other.grounded && other.mark != room.mark &&
+                       std::abs((west ? q.right : q.left) - face) < jointM && q.top < low - jointM &&
+                       q.bottom > high + jointM;
+            });
+        };
         const auto& wall = room.building.profiles.at(side);
         // A lower wing can have its own exposed eave. A slab shared with the storey
         // above has no owned roof piece here, so stacked rooms acquire no repeating returns.
-        if (exposed && top == wall.front().y) {
+        if (top == wall.front().y && !shared(top, top + length)) {
             // Spring only into an actual slab at the same station. The soffit and tread
             // retain their authored profiles. Keep the long middle run of the wall plain.
             const auto& roof = room.building.profiles.at("roof");
@@ -205,7 +216,7 @@ void shapeBearings(Room& room, const Site& site, std::span<const organic::Reserv
             }
         }
         // A wall standing on a prop has the prop's arm for a foot.
-        if (exposed && bottom == wall.back().y && b.bottom == group.bottom &&
+        if (bottom == wall.back().y && b.bottom == group.bottom && !shared(bottom - length, bottom) &&
             !room.lowerSeats.contains(side)) {
             const double toe = std::min(.72, .60 * extent);
             Ring curve{{0., bottom - length}};
@@ -234,15 +245,16 @@ void shapeBearings(Room& room, const Site& site, std::span<const organic::Reserv
             cubic(curve, belly, {reach, start + .42 * depth}, {0., start + .56 * depth}, {0., start + depth});
             grow(inner, curve, inward);
         }
-        // The outer corner of a free eave is rounded, unless a storey stands on it.
+        // The outer corner of a free eave is rounded, unless a storey stands on it or a room meets it.
         const double eaveLeft = std::min(inner.front().x, outer.front().x),
                      eaveRight = std::max(inner.front().x, outer.front().x);
-        const bool eave =
-            exposed && top == wall.front().y && std::ranges::none_of(rooms, [&](const auto& other) {
-                const auto q = other.mark->bounds;
-                return other.grounded && other.mark != room.mark && std::abs(q.bottom - b.top) < jointM &&
-                       q.left < eaveRight && q.right > eaveLeft;
-            });
+        const bool eave = top == wall.front().y && !shared(top, top + .3) &&
+                          std::ranges::none_of(rooms, [&](const auto& other) {
+                              const auto q = other.mark->bounds;
+                              return other.grounded && other.mark != room.mark &&
+                                     std::abs(q.bottom - b.top) < jointM && q.left < eaveRight &&
+                                     q.right > eaveLeft;
+                          });
         if (changed || eave) {
             inner.insert(inner.end(), outer.rbegin(), outer.rend());
             const size_t corner = inner.size() - 1;
