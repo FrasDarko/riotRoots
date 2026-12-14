@@ -6,7 +6,9 @@ Usage:
     ctest --preset release -R workspace.links            # the same check, as a test
 
 Web links (http, https, mailto) and pure in-page anchors are not checked. Build output and
-downloaded third-party sources are skipped.
+downloaded third-party sources are skipped, and so are the frozen history records
+(`docs/history`, `assets/history`): they describe the workspace as it was and are never updated, so
+their links may name files that have since been deleted.
 """
 from __future__ import annotations
 
@@ -16,14 +18,19 @@ from pathlib import Path
 from urllib.parse import unquote
 
 SKIPPED_FOLDERS = {"build", ".local", ".git", "node_modules"}
+FROZEN_RECORDS = (Path("docs/history"), Path("assets/history"))
 LINK = re.compile(r'!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)')
 FENCE = re.compile(r"^\s*(```|~~~)")
 
 
 def markdown_files(root: Path):
     for path in sorted(root.rglob("*.md")):
-        if not SKIPPED_FOLDERS.intersection(path.relative_to(root).parts):
-            yield path
+        relative = path.relative_to(root)
+        if SKIPPED_FOLDERS.intersection(relative.parts):
+            continue
+        if any(relative.is_relative_to(record) for record in FROZEN_RECORDS):
+            continue
+        yield path
 
 
 def main() -> int:

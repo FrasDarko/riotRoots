@@ -86,7 +86,7 @@ Three kinds of test carry most of the weight:
   recorded from the reference. See [terrain reference](#terrain-reference).
 - **Repository rules** (`workspace.layers`, `workspace.links`). `tools/checkLayers.py` fails when an
   `#include` breaks the module layering; `tools/checkLinks.py` fails when a Markdown link points at
-  a file that does not exist.
+  a file that does not exist (the frozen `docs/history` and `assets/history` records are exempt).
 
 One test needs a display: `foundry.editor.terrain-tool` (label `gui`) opens a hidden Foundry window
 and drives the Terrain tool and the camera with synthetic mouse and keyboard events. Without a

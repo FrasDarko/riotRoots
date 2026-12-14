@@ -1,5 +1,9 @@
 # Painterly geological sources
 
+> **Unused.** These masters fed the material maps of the retired rock terrain. The maps
+> (`assets/materials/geology`) were removed when the terrain from the `terrainGen` prototype
+> replaced it, so nothing in the build reads these files any more. They are kept as source art.
+
 Both original PNGs were generated offline for RIOT ROOTS using OpenAI ImageGen during N7D. They remain at the service's original resolution of 1254 × 1254. Neither the application nor the build calls any image generation service. Source art and native rendering evidence have separate directories.
 
 | Master | Direction | Registered use |
@@ -9,7 +13,9 @@ Both original PNGs were generated offline for RIOT ROOTS using OpenAI ImageGen d
 
 N01 guided the palette and the size of calm painted areas. N02, N03 and N04 guided evaluation on several formations. H01 guided scale and surface depth. R02 and R08 informed continuity. Neither master contains reference-image pixels, vegetation, a level illustration or an authored collision boundary. Artistic review is pending.
 
-The offline preparation tool crops the registered sources, overlaps opposite edges, moderates saturation and produces a 512 × 512 runtime representation. All maps of each material occupy the same 6.4 × 6.4 m period, with U increasing right and V down. The master image dimensions are recorded here; the existing runtime schema's masterPx field describes the dimensions decoded by the loader. Source and runtime checksums are in SHA256SUMS. [Preparation tool](../../../tools/legacy/prepareGeologyMaps.py)
+The offline preparation tool crops the registered sources, overlaps opposite edges, moderates saturation and produces a 512 × 512 runtime representation. All maps of each material occupy the same 6.4 × 6.4 m period, with U increasing right and V down. The master image dimensions are recorded here; the existing runtime schema's masterPx field describes the dimensions decoded by the loader. Source and runtime checksums are in SHA256SUMS. The preparation tool was
+`tools/legacy/prepareGeologyMaps.py`; it was deleted with the rest of the old tooling and can be
+recovered from git history (it exists up to commit `0302efd`).
 
 ## Wind-carved revision
 
