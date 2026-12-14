@@ -8,6 +8,7 @@ constexpr double probeM = .03;        ///< How far above an edge something must 
 constexpr double stationM = .25;      ///< Longest stretch of an edge judged as a whole.
 constexpr double facingUp = -.30;     ///< An edge faces up when its outward normal points higher than this.
 constexpr double doorwayFloorM = .15; ///< How near a doorway's tread an edge must be to be its floor.
+constexpr double frameShare = .8;     ///< The share of a room's depth its frame stands back.
 
 Bounds extent(const Ring& ring) {
     Bounds box{INFINITY, -INFINITY, INFINITY, -INFINITY};
@@ -62,6 +63,9 @@ double depthOf(const Room& room, const RoomPiece& piece, const std::vector<Room>
     }
     if (prop(piece)) {
         return std::min(propDepthM, own);
+    }
+    if (piece.role == RoomRole::Frame) {
+        return frameShare * own; // the frame stands a little in front of the rear wall
     }
     return shared ? std::max(own, peer->building.wallDepth) : own;
 }

@@ -288,12 +288,20 @@ void earthworksChecks() {
               riot::terrain::toJson(works->description),
           "earthworks are deterministic");
 
-    // A room's open space: its space less the pieces of its shell (a dug room's roof hangs into it).
+    // A room's open space: its space less the pieces of its shell (a dug room's roof hangs into it),
+    // within its outline (that of its rear wall): a tunnel's ceiling follows its own line, not its box.
     std::vector<riot::Bounds> interiors;
-    std::vector<const riot::Ring*> shells;
+    std::vector<const riot::Ring*> outlines, shells;
     for (const auto& [key, site] : islands.architectureSites()) {
         for (const auto& space : site.plan->spaces) {
-            interiors.push_back(space.fittedBounds);
+            for (const auto& building : site.plan->buildings) {
+                for (const auto& piece : building.shell) {
+                    if (building.owner == space.owner && piece.boundary == "rear") {
+                        interiors.push_back(space.fittedBounds);
+                        outlines.push_back(&piece.outline);
+                    }
+                }
+            }
         }
         for (const auto& building : site.plan->buildings) {
             for (const auto& piece : building.shell) {
@@ -324,10 +332,12 @@ void earthworksChecks() {
     check(floorCovered, "rock lies over the floor slab of the dug room");
     // A room's open space is never covered: sample it where it is drawn.
     bool clear = true;
-    for (const auto& room : interiors) {
+    for (size_t i = 0; i < interiors.size(); ++i) {
+        const auto room = interiors[i];
         for (double x = room.left + .05; x < room.right; x += .2) {
             for (double y = room.top + .05; y < room.bottom; y += .1) {
-                if (std::ranges::any_of(shells, [&](const riot::Ring* shell) {
+                if (!riot::insidePolygon({x, y}, *outlines[i]) ||
+                    std::ranges::any_of(shells, [&](const riot::Ring* shell) {
                         return riot::insidePolygon({x, y}, *shell);
                     })) {
                     continue;
@@ -344,10 +354,12 @@ void earthworksChecks() {
         for (size_t i = 0; i < plate.ring.size(); i += 2) {
             const auto shown = rock->toMetres(plate.ring[i], plate.ring[i + 1]);
             const riot::WorldPoint p{shown.x, shown.y - riot::walkFrontM};
-            const bool inside = std::ranges::any_of(interiors, [&](const riot::Bounds& room) {
-                return p.x > room.left + .02 && p.x < room.right - .02 && p.y > room.top + .02 &&
-                       p.y < room.bottom - .02;
-            });
+            bool inside = false;
+            for (size_t k = 0; k < interiors.size(); ++k) {
+                const auto room = interiors[k];
+                inside = inside || (p.x > room.left + .02 && p.x < room.right - .02 && p.y > room.top + .02 &&
+                                    p.y < room.bottom - .02 && riot::insidePolygon(p, *outlines[k]));
+            }
             clear = clear && (!inside || std::ranges::any_of(shells, [&](const riot::Ring* shell) {
                         return riot::insidePolygon(p, *shell);
                     }));

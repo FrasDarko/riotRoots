@@ -221,7 +221,7 @@ const Excavation& Excavator::dig(const LevelDocument& document, const GroundSurv
     }
     Excavation result;
     // Passages through the rock, so that every room can be reached (tunnels.hpp).
-    for (auto& tunnel : tunnels::plan(installed, ground)) {
+    for (auto& tunnel : tunnels::plan(installed, ground, document.tunnels)) {
         Bounds extent = tunnel.boxes.front();
         for (const auto box : tunnel.boxes) {
             digs.emplace_back(tunnel.region.id, box);

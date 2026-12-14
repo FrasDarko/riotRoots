@@ -38,6 +38,14 @@ struct SurfaceSettings {
     organic::Id requiredAnchor;           ///< Nonempty pins the path to a particular bearing owner.
     bool columnsOnly{}; ///< Local industrial override preferring independently grounded vertical supports.
 };
+/// @brief The designer's settings for one generated tunnel (tunnels are derived, so these are kept apart
+/// from the rooms, by the tunnel's identifier, and apply whenever that tunnel is dug).
+struct TunnelEdit {
+    architecture::TunnelDesign geometry{}; ///< Its floor, ceiling, clearance and flares.
+    architecture::FrameDesign frame{};     ///< Its ribs.
+    architecture::InfillDesign infill{};   ///< Its rear wall.
+    bool operator==(const TunnelEdit&) const = default;
+};
 /// @brief Version tags for the supported metric document and its independently versioned assets.
 struct GeneratorVersions {
     static constexpr int document = 3;
@@ -69,6 +77,9 @@ struct LevelDocument {
     std::map<organic::Id, std::string>
         fieldCorrections; ///< Stable field keys, including unresolved overrides.
     std::map<organic::Id, architecture::FieldChoice> fieldChoices; ///< Native field exceptions only.
+    /// Settings of generated tunnels by the tunnel's identifier, saved as `tunnelsV1`. An entry outlives
+    /// its tunnel, so a tunnel that comes back keeps its settings.
+    std::map<organic::Id, TunnelEdit> tunnels;
     /// @return Whether a manual classification can be stored without replacing opaque source data.
     bool canClassify(const std::string& key) const {
         return hasArchitecture() && !opaqueClassifications && !opaqueSpaceIds.contains(key);

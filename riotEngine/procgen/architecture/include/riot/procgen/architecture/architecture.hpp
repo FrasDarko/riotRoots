@@ -82,6 +82,8 @@ struct Building {
     std::vector<Divider> dividers;
     std::vector<Entrance> entrances;
     double frameDepth{}, wallDepth{};
+    double seamPitchM = 3.6; ///< The pitch of the rear wall's panel joints (InfillDesign::panelSpacingM).
+    double embeddingM = .35; ///< How far rock laps over the building's pieces (FrameDesign::embeddingM).
     WorldPoint eye{};
     /// Stable identity for identical rendered envelopes across site revisions. Geometry owns this tag.
     std::shared_ptr<const int> meshIdentity;

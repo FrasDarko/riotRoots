@@ -200,6 +200,24 @@ struct FacadePaint {
         mesh.vertices.insert(mesh.vertices.end(), raised.begin(), raised.end());
         std::erase_if(mesh.batches, [](const Batch& batch) { return batch.count == 0; });
     }
+    // Stand a frame member in the visible part of the rear wall: its foot raised by `lift`, onto the
+    // back edge of the floor's top face, and its head left under the ceiling, as a rib running from the
+    // rear wall's foot up and forward under the ceiling is seen from above.
+    void stand(std::uint32_t firstVertex, double lift, const std::map<std::string, Ring>& profiles) {
+        const auto floor = profiles.find("floor"), roof = profiles.find("roof");
+        if (floor == profiles.end() || roof == profiles.end()) {
+            return;
+        }
+        auto at = [](const Ring& line, double x) {
+            return *sampleSurface(line, std::clamp(x, line.front().x, line.back().x));
+        };
+        for (size_t i = firstVertex; i < mesh.vertices.size(); ++i) {
+            auto& v = mesh.vertices[i];
+            const double x = v.x + mesh.origin.x, y = v.y + mesh.origin.y;
+            const double top = at(roof->second, x), bottom = at(floor->second, x);
+            v.y -= float(lift * std::clamp((y - top) / std::max(bottom - top, .1), 0., 1.));
+        }
+    }
     // The doorway through a wall's depth, behind its leaves: the wall going on behind the doorway and
     // the floor of the doorway running back to it.
     void doorway(const architecture::SlidingDoor& door) {
@@ -330,6 +348,29 @@ struct FacadePaint {
             v.slope = float(slope);
         }
     }
+    // A member of the structural frame: aged steel with bronze collars where it flares into the floor
+    // and the ceiling. The blend marker carries its depth behind the gameplay plane, which darkens it
+    // and flattens its relief (casting.frag).
+    void frameMember(const architecture::RoomPiece& piece, const std::vector<Ring>& plates, Bounds extent) {
+        const auto first = mesh.vertices.size();
+        for (const auto& quad : plates) {
+            polygon(Material::Steel, quad, 0);
+        }
+        if (piece.boundary == "frame-rib" || piece.boundary == "frame-portal") {
+            role = SkinRole::Trim;
+            const double height = extent.bottom - extent.top;
+            for (const double station : {.2, .74}) {
+                const double y = extent.top + (1. - station) * height;
+                for (const auto& quad : plates) {
+                    polygon(Material::Brass, halfPlane(halfPlane(quad, y - .05, true), y + .05, false), 0);
+                }
+            }
+        }
+        const float back = float(std::clamp(piece.depthM / std::max(building.wallDepth, .1), 0., 1.));
+        for (size_t i = first; i < mesh.vertices.size(); ++i) {
+            mesh.vertices[i].capBlend = -10.f - back;
+        }
+    }
     void envelope(const architecture::RoomPiece& piece) {
         using Role = architecture::RoomRole;
         role = piece.role == Role::Back                                       ? SkinRole::Rear
@@ -369,16 +410,24 @@ struct FacadePaint {
         std::vector<Ring> plates;
         geometry::ringSlabs(rings, [&](Ring polygon) { plates.push_back(std::move(polygon)); });
         const auto first = mesh.vertices.size();
+        if (piece.role == Role::Frame) {
+            frameMember(piece, plates, extent);
+            return;
+        }
         if (piece.role == Role::Back) {
+            // A bay the infill leaves open shows the recessed frame behind the panels.
+            const bool bay = piece.boundary == "rear-reveal";
             for (const auto& quad : plates) {
-                polygon(Material::Wall, halfPlane(quad, sill, false), 0);
+                polygon(bay ? Material::Reveal : Material::Wall, halfPlane(quad, sill, false), 0);
             }
             for (const auto& quad : plates) {
-                polygon(Material::Plinth, halfPlane(quad, sill, true), 0);
+                polygon(bay ? Material::Reveal : Material::Plinth, halfPlane(quad, sill, true), 0);
             }
             for (size_t i = first; i < mesh.vertices.size(); ++i) {
                 auto& v = mesh.vertices[i];
-                v.capShift = float((v.x + mesh.origin.x - extent.left) / (extent.right - extent.left));
+                // A recessed bay stays in the shade of the panels beside it.
+                v.capShift =
+                    bay ? 0.f : float((v.x + mesh.origin.x - extent.left) / (extent.right - extent.left));
                 v.capBlend = -3.f - float((v.y + mesh.origin.y - extent.top) / (extent.bottom - extent.top));
                 // A free-standing rear sheet lets a little of the scene behind it through. A room dug
                 // into the ground has rock behind it, which must not show.
@@ -444,7 +493,7 @@ struct FacadePaint {
             if (width > 4.5 && height > 2.3) {
                 // Set out full-height sheet joints on a shared building-space pitch. Adjoining rooms
                 // continue the same plate rhythm regardless of their own width or window position.
-                constexpr double pitchM = 3.6;
+                const double pitchM = std::max(building.seamPitchM, .5);
                 for (double x = std::ceil((extent.left + .55) / pitchM) * pitchM; x < extent.right - .55;
                      x += pitchM) {
                     double top = extent.top + .32, bottom = sill - .04;
@@ -831,7 +880,9 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool
                 paint.envelope(piece);
                 // The rear wall and its window stand at the room's depth, raised as the terrain's
                 // back is; the floor's top face covers the strip they leave at the bottom.
-                if (piece.role == architecture::RoomRole::Back || piece.boundary == "rear-glass") {
+                if (piece.role == architecture::RoomRole::Frame) {
+                    paint.stand(vertex, view.rise * b.wallDepth, b.profiles);
+                } else if (piece.role == architecture::RoomRole::Back || piece.boundary == "rear-glass") {
                     paint.raise(vertex, batch, view.rise * piece.depthM,
                                 ceiling == b.profiles.end() ? Ring{} : ceiling->second);
                 }

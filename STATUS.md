@@ -37,6 +37,11 @@ One page: what works, what is in progress, what is missing. Update it when that 
   shape generator (`riot/procgen/architecture/roomShape.hpp`) with presets — rectangular,
   trapezoid, asymmetric, vaulted, leaning, irregular, composite — chosen by purpose and seed unless
   the designer picks one. Neighbours, decks and the rock over a dug room limit how far it reaches.
+- Tunnels have their own geometry (`tunnelShape.hpp`): an eased floor, a ceiling by its own profile
+  (follow, level, arched, segmented) over a kept clearance, and flared mouths. Rooms and tunnels
+  stand a structural frame of seeded, organically flaring ribs behind the gameplay plane (posts,
+  arches or braces, a portal where a tunnel meets a room), and their rear wall infill sets panel
+  pitch, window density and spread, and recessed bays. None of it touches collision.
 - Rooms are cast organically by default: walls spring into their roofs and flare at their feet,
   free eaves and slab ends are rounded, and free outer faces swell irregularly (bowed walls, crowned
   roofs, bellied floors) while the interior stays as drawn. A room raised over the ground stands on props whose

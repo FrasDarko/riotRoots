@@ -1,11 +1,15 @@
 /// @file
 /// @brief Room shapes around their functional space: every preset keeps the drawn rectangle clear and
 /// keeps to its limits, a seed repeats it, a save keeps it, and a dug room takes its shape into the
-/// rock only as far as the rock over it allows.
+/// rock only as far as the rock over it allows. A tunnel keeps its clearance under any ceiling profile,
+/// rooms and tunnels stand their frames clear of windows and doorways, and a save keeps all their settings.
+#include "riot/core/localSeed.hpp"
+#include "riot/level/constructionIslands.hpp"
 #include "riot/level/excavation.hpp"
 #include "riot/level/levelDocument.hpp"
 #include "riot/level/spatialSurvey.hpp"
 #include "riot/procgen/architecture/roomShape.hpp"
+#include "riot/procgen/architecture/tunnelShape.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -215,6 +219,292 @@ void digging() {
                 shallow.ground.solids.at(u"bank")->contains({0, 3.1}) && shallow.ground.walks.size() == 1,
             "A shallow room broke through the surface or cut its walk");
 }
+
+void tunnelLinesKeepClear() {
+    // A climbing path: every floor profile under every ceiling profile keeps the clearance, has no step
+    // and repeats itself.
+    const Ring path{{0, 0}, {6, 0}, {12, -3}, {18, -3}};
+    for (const auto floor : tunnelFloorProfiles()) {
+        for (const auto ceiling : tunnelCeilingProfiles()) {
+            TunnelDesign design;
+            design.floorProfile = floor;
+            design.ceilingProfile = ceiling;
+            const auto lines = tunnelLines(path, design, .3);
+            const auto what = std::string(floor) + " floor, " + std::string(ceiling) + " ceiling";
+            require(lines == tunnelLines(path, design, .3), what + ": not repeatable");
+            require(lines.floor.size() == lines.ceiling.size() && lines.floor.size() == lines.roof.size() &&
+                        lines.floor.front() == path.front() && lines.floor.back() == path.back(),
+                    what + ": the lines do not span the path");
+            for (size_t i = 0; i < lines.floor.size(); ++i) {
+                const auto f = lines.floor[i], c = lines.ceiling[i];
+                require(c.x == f.x && f.y - c.y >= design.clearanceM - eps &&
+                            std::abs(c.y - lines.roof[i].y - .3) < eps,
+                        what + ": the clearance is not kept");
+                if (i > 0) {
+                    const auto a = lines.floor[i - 1];
+                    require(f.x > a.x && f.x - a.x <= .25 + eps &&
+                                std::abs(f.y - a.y) <= .5 * (f.x - a.x) + eps,
+                            what + ": the floor steps");
+                    require(std::abs(c.y - lines.ceiling[i - 1].y) <= .35, what + ": the ceiling steps");
+                }
+            }
+        }
+    }
+    // The flares raise the ceiling at the mouths and ease into the clearance over the transition.
+    TunnelDesign flared;
+    flared.entranceFlareM = 1.;
+    flared.exitFlareM = 0.;
+    const auto lines = tunnelLines({{0, 0}, {12, 0}}, flared, .3);
+    require(std::abs(lines.ceiling.front().y - (-flared.clearanceM - 1.)) < eps &&
+                std::abs(lines.ceiling.back().y + flared.clearanceM) < eps &&
+                std::abs(sampleSurface(lines.ceiling, 6.).value() + flared.clearanceM) < eps,
+            "The flares do not open the mouths");
+    // An arched ceiling rises between its springings; a level one is level.
+    TunnelDesign arched;
+    arched.ceilingProfile = "arched";
+    arched.entranceFlareM = arched.exitFlareM = 0.;
+    const auto vault = tunnelLines({{0, 0}, {9, 0}}, arched, .3);
+    require(std::abs(sampleSurface(vault.ceiling, 4.5).value() + arched.clearanceM + arched.ceilingRiseM) <
+                1e-3,
+            "The arched ceiling does not rise to its crown");
+    arched.ceilingProfile = "level";
+    const auto level = tunnelLines(path, arched, .3);
+    require(std::ranges::all_of(level.ceiling, [&](auto p) { return p.y == level.ceiling.front().y; }),
+            "The level ceiling is not level");
+}
+
+// Two stores dug into either end of a deep bank, 22 m apart, joined by a tunnel.
+GroundSurvey deepBank() {
+    GroundSurvey ground;
+    ground.solids[u"bank"] =
+        std::make_shared<const SolidRegion>(solidRegion({{-20, 3}, {20, 3}, {20, 30}, {-20, 30}}));
+    ground.walks.push_back({u"bank-top", {{-20, 3}, {20, 3}}});
+    return ground;
+}
+LevelDocument pairInRock() {
+    LevelDocument document;
+    for (const auto& [id, bounds] :
+         {std::pair{u"east", Bounds{11, 21, 12, 17}}, std::pair{u"west", Bounds{-21, -11, 12, 17}}}) {
+        Region room{id, bounds, "storage", "auto", {}, true, false, {}};
+        room.envelope.emplace();
+        document.regions.push_back(std::move(room));
+    }
+    return document;
+}
+const Building& buildingOf(const ConstructionIslands& islands, const Id& owner) {
+    for (const auto& [key, site] : islands.architectureSites()) {
+        for (const auto& building : site.plan->buildings) {
+            if (building.owner == owner) {
+                return building;
+            }
+        }
+    }
+    throw std::runtime_error("A building was not built");
+}
+std::vector<const RoomPiece*> piecesOf(const Building& building, std::string_view boundary) {
+    std::vector<const RoomPiece*> found;
+    for (const auto& piece : building.shell) {
+        if (piece.boundary == boundary) {
+            found.push_back(&piece);
+        }
+    }
+    return found;
+}
+// Where a rib stands: the middle of its column, halfway up.
+double ribAt(const RoomPiece& rib) {
+    const auto [top, bottom] = std::ranges::minmax(rib.outline, {}, &WorldPoint::y);
+    const double middle = (top.y + bottom.y) * .5;
+    double low = INFINITY, high = -INFINITY;
+    for (size_t i = 0; i < rib.outline.size(); ++i) {
+        const auto a = rib.outline[i], b = rib.outline[(i + 1) % rib.outline.size()];
+        if ((a.y - middle) * (b.y - middle) <= 0. && a.y != b.y) {
+            const double x = std::lerp(a.x, b.x, (middle - a.y) / (b.y - a.y));
+            low = std::min(low, x);
+            high = std::max(high, x);
+        }
+    }
+    return (low + high) * .5;
+}
+
+void tunnelSettings() {
+    // A tunnel takes the designer's geometry: an arched ceiling, dug out of the rock at its crowns.
+    const Id joint = compositeId({u"tunnel", u"east", u"west"});
+    auto document = pairInRock();
+    auto& edit = document.tunnels[joint];
+    edit.geometry.ceilingProfile = "arched";
+    edit.geometry.ceilingRiseM = 1.;
+    Excavator excavator;
+    const auto dug = excavator.dig(document, deepBank());
+    const auto tunnel = std::ranges::find(dug.passages, joint, &Region::id);
+    require(tunnel != dug.passages.end() && tunnel->envelope->tunnel == edit.geometry,
+            "The tunnel did not take the designer's geometry");
+    const auto& roof = tunnel->envelope->boundaries.at("roof").lockedProfile;
+    const auto& floor = tunnel->envelope->boundaries.at("floor").lockedProfile;
+    size_t crown = 0;
+    for (size_t i = 0; i < roof.size(); ++i) {
+        require(floor[i].y - roof[i].y >= edit.geometry.clearanceM, "The tunnel lost its clearance");
+        crown = roof[i].y - floor[i].y < roof[crown].y - floor[crown].y ? i : crown;
+    }
+    require(floor[crown].y - roof[crown].y > edit.geometry.clearanceM + .9,
+            "The tunnel's ceiling was not arched");
+    require(!dug.ground.solids.at(u"bank")->contains(
+                {roof[crown].x, floor[crown].y - edit.geometry.clearanceM - .8}),
+            "The arched crown was not dug out of the rock");
+    // One that would break through the surface is dug plain: here a single room just under the
+    // surface, flared at both mouths of its way out.
+    LevelDocument shallow;
+    Region room{u"room", {-4, 4, 1, 6}, "hall", "auto", {}, true, false, {}};
+    room.envelope.emplace();
+    shallow.regions.push_back(room);
+    for (const auto side : {u"left", u"right"}) {
+        auto& flared = shallow.tunnels[compositeId({u"tunnel", u"room", side})].geometry;
+        flared.entranceFlareM = flared.exitFlareM = 2.;
+    }
+    GroundSurvey bank;
+    bank.solids[u"bank"] =
+        std::make_shared<const SolidRegion>(solidRegion({{-10, 3}, {10, 3}, {10, 9}, {-10, 9}}));
+    bank.walks.push_back({u"bank-top", {{-10, 3}, {10, 3}}});
+    Excavator other;
+    const auto plain = other.dig(shallow, bank);
+    require(!plain.passages.empty() &&
+                std::ranges::all_of(plain.passages,
+                                    [](const Region& passage) {
+                                        return passage.envelope->tunnel->entranceFlareM == 0. &&
+                                               passage.envelope->tunnel->exitFlareM == 0.;
+                                    }),
+            "A flared tunnel broke through the surface");
+}
+
+void frames() {
+    // A hall standing in the open gets posts between its walls, clear of its window, each a little
+    // different, never collided with, standing in front of the rear wall.
+    GroundSurvey ground;
+    ground.solids[u"bank"] =
+        std::make_shared<const SolidRegion>(solidRegion({{-30, 3}, {30, 3}, {30, 9}, {-30, 9}}));
+    ground.walks.push_back({u"bank-top", {{-30, 3}, {30, 3}}});
+    LevelDocument document;
+    Region hall{u"room", {-8, 8, -3, 3}, "hall", "auto", {}, true, false, {}};
+    hall.envelope.emplace();
+    document.regions.push_back(hall);
+    ConstructionIslands islands;
+    islands.update(document, ground);
+    {
+        const auto& building = buildingOf(islands, u"room");
+        const auto ribs = piecesOf(building, "frame-rib");
+        require(ribs.size() >= 2, "A wide hall was not framed");
+        const auto rear = piecesOf(building, "rear");
+        require(rear.size() == 1 && !rear.front()->holes.empty(), "The hall lost its window");
+        for (const auto* rib : ribs) {
+            require(rib->role == RoomRole::Frame && !rib->properties.physical &&
+                        rib->depthM < building.wallDepth,
+                    "A rib is collided with or stands at the rear wall");
+            require(std::ranges::all_of(rib->outline, [&](auto p) { return p.x > -8. && p.x < 8.; }),
+                    "A rib left the room");
+            const double x = ribAt(*rib);
+            for (const auto& hole : rear.front()->holes) {
+                const auto [west, east] = std::ranges::minmax(hole, {}, &WorldPoint::x);
+                require(x < west.x - .1 || x > east.x + .1, "A rib stands in front of the window");
+            }
+        }
+        require(!piecesOf(building, "frame-head").empty() && !piecesOf(building, "frame-sill").empty(),
+                "The ribs are not tied by beams");
+    }
+    // Closer ribs stand at uneven distances; no support stands none.
+    document.regions.front().envelope->frame.spacingM = 2.;
+    document.regions.front().envelope->infill.windowDensity = 0.;
+    islands.update(document, ground);
+    {
+        const auto ribs = piecesOf(buildingOf(islands, u"room"), "frame-rib");
+        require(ribs.size() >= 5, "Closer spacing did not add ribs");
+        std::vector<double> xs;
+        for (const auto* rib : ribs) {
+            xs.push_back(ribAt(*rib));
+        }
+        std::ranges::sort(xs);
+        double least = INFINITY, most = 0.;
+        for (size_t i = 1; i < xs.size(); ++i) {
+            least = std::min(least, xs[i] - xs[i - 1]);
+            most = std::max(most, xs[i] - xs[i - 1]);
+        }
+        require(most - least > .1, "The ribs repeat at one distance");
+        require(piecesOf(buildingOf(islands, u"room"), "rear").front()->holes.empty(),
+                "A window density of zero left a window");
+    }
+    document.regions.front().envelope->frame.support = "none";
+    islands.update(document, ground);
+    require(std::ranges::none_of(buildingOf(islands, u"room").shell,
+                                 [](const auto& piece) { return piece.role == RoomRole::Frame; }),
+            "A room without support was framed");
+    // Spread windows; recessed bays where the infill leaves the frame bare, clear of the windows.
+    auto& infill = document.regions.front().envelope->infill;
+    infill = {};
+    infill.openingSpread = 1.;
+    islands.update(document, ground);
+    require(piecesOf(buildingOf(islands, u"room"), "rear").front()->holes.size() == 3,
+            "The windows were not spread");
+    infill = {};
+    infill.coverage = .7;
+    islands.update(document, ground);
+    {
+        const auto& building = buildingOf(islands, u"room");
+        const auto bays = piecesOf(building, "rear-reveal");
+        require(!bays.empty(), "Partial coverage left no bays");
+        for (const auto* bay : bays) {
+            const auto [west, east] = std::ranges::minmax(bay->outline, {}, &WorldPoint::x);
+            require(east.x - west.x < .3 * infill.panelSpacingM + 1e-6 && east.x - west.x > .5 &&
+                        !bay->properties.physical,
+                    "A bay is not as wide as the infill leaves bare");
+            for (const auto& hole : piecesOf(building, "rear").front()->holes) {
+                const auto [left, right] = std::ranges::minmax(hole, {}, &WorldPoint::x);
+                require(east.x < left.x || west.x > right.x, "A bay runs through a window");
+            }
+        }
+    }
+    // A tunnel meets each room with one portal and keeps its arched ribs clear of their walls.
+    ConstructionIslands rock;
+    rock.update(pairInRock(), deepBank());
+    const auto& tunnel = buildingOf(rock, compositeId({u"tunnel", u"east", u"west"}));
+    const auto portals = piecesOf(tunnel, "frame-portal");
+    const auto ribs = piecesOf(tunnel, "frame-rib");
+    require(portals.size() == 2 && ribs.size() >= 2, "The tunnel was not framed with a portal at each room");
+    for (const auto* rib : ribs) {
+        const double x = ribAt(*rib);
+        require(x > -11. + 1. && x < 11. - 1., "A tunnel rib crowds a room's wall");
+    }
+}
+
+void settingsDocument() {
+    auto document = pairInRock();
+    auto& design = *document.regions.front().envelope;
+    design.frame.support = "braced";
+    design.frame.curvature = .8;
+    design.infill.coverage = .6;
+    auto& edit = document.tunnels[compositeId({u"tunnel", u"east", u"west"})];
+    edit.geometry.ceilingProfile = "segmented";
+    edit.frame.spacingM = 3.;
+    const auto saved = document.serialize();
+    const auto reopened = LevelDocument::parse(saved);
+    require(reopened.regions == document.regions && reopened.tunnels == document.tunnels,
+            "Frame, infill or tunnel settings changed through a save");
+    require(LevelDocument::parse(pairInRock().serialize()).serialize().find("tunnelsV1") ==
+                    std::string::npos &&
+                pairInRock().serialize().find("\"frame\"") == std::string::npos,
+            "Default settings were written");
+    auto refused = [&](auto change) {
+        auto copy = document;
+        change(copy);
+        try {
+            copy.validate();
+        } catch (const std::exception&) {
+            return true;
+        }
+        return false;
+    };
+    require(refused([](LevelDocument& d) { d.regions.front().envelope->frame.support = "gears"; }) &&
+                refused([](LevelDocument& d) { d.regions.front().envelope->infill.coverage = 2.; }) &&
+                refused([](LevelDocument& d) { d.tunnels.begin()->second.geometry.clearanceM = 1.; }),
+            "An invalid frame, infill or tunnel setting was accepted");
+}
 } // namespace
 
 int main() {
@@ -223,6 +513,10 @@ int main() {
         limits();
         document();
         digging();
+        tunnelLinesKeepClear();
+        tunnelSettings();
+        frames();
+        settingsDocument();
         return 0;
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());

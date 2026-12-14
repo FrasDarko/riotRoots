@@ -339,6 +339,9 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
             shapeBearings(r, site, clearances, rooms, plan);
             swellExterior(r, site, clearances, rooms, plan);
         }
+        if (r.grounded) {
+            frameRoom(r, rooms, site);
+        }
         for (const auto& piece : r.building.shell) {
             for (auto p : piece.outline) {
                 auto& b = r.building.bounds;

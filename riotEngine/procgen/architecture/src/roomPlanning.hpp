@@ -6,9 +6,10 @@
 namespace riot::architecture::enclosure {
 inline constexpr double jointM = .025;
 inline constexpr double personM = 1.75;
-inline constexpr double doorDepthM = 1.4; ///< Width of a doorway back from the gameplay plane.
-inline constexpr double propDepthM = .9;  ///< Depth of a prop's column and arms (roomProps.cpp).
-inline constexpr double columnM = 1.1;    ///< Least clear drop under a slab for a prop's column.
+inline constexpr double doorDepthM = 1.4;   ///< Width of a doorway back from the gameplay plane.
+inline constexpr double propDepthM = .9;    ///< Depth of a prop's column and arms (roomProps.cpp).
+inline constexpr double columnM = 1.1;      ///< Least clear drop under a slab for a prop's column.
+inline constexpr double tunnelDepthM = 1.8; ///< Depth of a tunnel from the gameplay plane to its rear wall.
 /// @brief A branching support under a floor corner that nothing carries at floor level: a column
 /// with an arm out under the wall and an arm in under the floor, cast like the columns under a deck.
 struct Prop {
@@ -58,6 +59,11 @@ void shapeBearings(Room& room, const Site& site, std::span<const organic::Reserv
 /// another room, rock, a doorway or protected space. Upper faces keep their line.
 void swellExterior(Room& room, const Site& site, std::span<const organic::Reservation> clearances,
                    std::span<const Room> rooms, Plan& plan);
+/// @brief Stand the room's structural frame in front of its rear wall: ribs between its floor and its
+/// ceiling at about the frame's spacing, each a little different, flaring into both and tied by a beam
+/// under the ceiling and a sill on the floor. A tunnel meets a room with one heavier portal rib. Ribs
+/// keep clear of the rear windows and inside the shell; they never collide.
+void frameRoom(Room& room, const std::vector<Room>& rooms, const Site& site);
 /// @brief Reconcile complete adjacent profiles before support resolution. Locks retain priority.
 void shareProfiles(std::vector<Room>& rooms);
 /// @return Whether all profiles join around a usable interior in the +Y-down metric plane.
@@ -67,8 +73,13 @@ void findBearings(Room& room, const Site& site, const std::vector<Room>& rooms);
 /// @brief Publish one connected polygon with optional walking line and stable terminal IDs.
 void addPiece(Room& room, const std::string& side, RoomRole role, RoomProperties properties, Ring outline,
               Ring walk = {}, Id peer = {}, Id from = {}, Id to = {});
-/// @brief Build the optical rear wall and an optional integrated aperture from its interior.
+/// @brief Build the optical rear wall, its windows, and recessed bays where its infill leaves the frame
+/// bare (InfillDesign).
 void backWall(Room& room);
+/// @brief Cut the rear wall's windows: one in the middle, or up to three spread along it, glazed or
+/// open, as wide in all as the infill's window density asks.
+/// @param rear The rear wall's place in the room's shell.
+void windows(Room& room, size_t rear);
 /// @brief Give every group of connected rooms a way in. A side wall gets an automatic door where
 /// walkable ground, a route or another room's floor lies at its threshold. A group with no such
 /// side, no open frontage and no route through it gets one door where the drop outside is least.

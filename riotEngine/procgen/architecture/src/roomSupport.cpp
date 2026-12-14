@@ -180,7 +180,12 @@ Room prepare(const Region& region, const Site& site) {
                         : region.purpose == "workshop" ? .9
                         : region.purpose == "passage"  ? .5
                                                        : .7;
-    b.wallDepth = std::clamp(.18 * (region.bounds.right - region.bounds.left) + base, 1.6, 4.);
+    // A tunnel's depth is its own cross-section, whatever its length.
+    b.wallDepth = region.envelope->tunnel
+                      ? tunnelDepthM
+                      : std::clamp(.18 * (region.bounds.right - region.bounds.left) + base, 1.6, 4.);
+    b.seamPitchM = region.envelope->infill.panelSpacingM;
+    b.embeddingM = region.envelope->frame.embeddingM;
     // The shell's outline around the rectangle, as far as the neighbours and the ground allow: a shape
     // that would run into the ground keeps half of its departure from a plain box, or none. A dug
     // room keeps what it was dug for.

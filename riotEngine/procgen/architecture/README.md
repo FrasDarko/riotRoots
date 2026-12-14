@@ -9,6 +9,7 @@ panels that fit the space, the supports and the ground around it.
 | `riot/procgen/architecture/architecture.hpp` | `Region` (authored intent), `Site` (everything one connected group of regions depends on), `organize` (the generator) and `Plan` (its result, with the reasons for every decision) |
 | `riot/procgen/architecture/roomEnvelope.hpp` | space-first rooms: their authored boundary edits and the generated shell |
 | `riot/procgen/architecture/roomShape.hpp` | the shape of a room's shell around its functional space: one parametric generator and its presets |
+| `riot/procgen/architecture/tunnelShape.hpp` | a tunnel's own lines: its eased floor, a ceiling over it by its own profile, the clearance and the flares at its mouths |
 | `riot/procgen/architecture/roomBoundary.hpp` | the thickness a room boundary takes for its span, shared with the editor's inspector |
 | `riot/procgen/architecture/architectureSkins.hpp` | appearance assignments (skins) on stable owners, kept apart from structure |
 
@@ -87,6 +88,37 @@ through a wall above the floor keeps that wall upright so its deck still meets i
 rock takes only as much of its shape as the rock over it allows (`riot/level/excavation.hpp`); one
 whose shape would still reach into ground beside it falls back to less of it and says so
 (`room-shape-limited`).
+
+## Tunnels
+
+A tunnel is not a room bent to fit (`tunnelShape.hpp`). Its floor follows the path it was dug along,
+curved, straight or segmented where the slope changes, with no step. Its ceiling is drawn over that
+floor by its own profile — following it, level, arched or in straight segments — never closer to it
+than the clearance, and rises towards each mouth by a flare over a transition length, so the tunnel
+widens where it meets a room or the open air. The tunnel's floor and roof are locked to those
+lines; it is 1.8 m deep whatever its length. The designer's settings are kept by the tunnel's
+identifier (`riot/level/levelDocument.hpp`, `tunnelsV1`); a tunnel they would push into another
+room, or up through the ground, is dug plain instead.
+
+## Frame and infill
+
+The visual layers stand behind the gameplay plane and never change collision or the clear space.
+The structural frame (`FrameDesign`, `src/structuralFrame.cpp`) is a row of ribs between a room's
+floor and its ceiling, in front of its rear wall (`RoomRole::Frame`, 0.8 of the room's depth). Each
+rib is a column that flares into the floor and into the ceiling in quarter-ellipse haunches; a
+`post` flares a little, an `arched` rib springs into arches towards its neighbours, a `braced` one
+carries a curved brace up to the ceiling. Ribs stand at about the spacing, each moved, leaned,
+bowed and sized a little by the level's seed, and are tied by a beam under the ceiling and a sill on
+the floor. They keep clear of the rear windows and inside the shell. On `auto` a tunnel is arched
+every 2.4 m and a room at least 7 m wide gets posts every 4.8 m. Where a tunnel meets a room it ends
+in one heavier portal rib and keeps its other ribs clear of the room's wall, which frames the
+doorway with it (`TunnelDesign::autoJunction`).
+
+The infill (`InfillDesign`) fills the rear wall between the frame: its panel joints follow the panel
+spacing, its windows are as wide in all as the window density asks — one in the middle or up to
+three spread along the wall — and where its coverage is less than whole, recessed bays
+(`rear-reveal`) at the joints show the frame behind. A renderer draws frame members darker and
+flatter the further back they stand.
 
 ## Organic contours
 

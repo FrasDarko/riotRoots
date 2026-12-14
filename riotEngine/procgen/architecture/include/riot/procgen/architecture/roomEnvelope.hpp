@@ -2,8 +2,10 @@
 /// @file
 /// @brief Space-first industrial boundary intent and published geometry, in metres with +Y down.
 #include "riot/procgen/architecture/roomShape.hpp"
+#include "riot/procgen/architecture/tunnelShape.hpp"
 #include "riot/procgen/structure/organic.hpp"
 #include <map>
+#include <optional>
 
 namespace riot::architecture {
 /// Maximum automatic lateral expansion in metres, also used by the site dependency sweep.
@@ -29,6 +31,27 @@ struct PassageIntent {
     double clearanceM{};
     bool operator==(const PassageIntent&) const = default;
 };
+/// @brief The structural frame of a room or a tunnel: ribs standing between its floor and its ceiling,
+/// behind the gameplay plane and in front of the rear wall. Negative lengths are automatic.
+struct FrameDesign {
+    std::string support = "auto"; ///< auto, none, post, arched or braced.
+    double thicknessM = -1.;      ///< A rib's width; automatic follows the height it spans.
+    double spacingM = -1.;        ///< The mean distance between ribs; automatic is 2.4 m in a tunnel.
+    double curvature = .5;        ///< From 0, straight ribs, to 1, bowed ribs with long flared ends.
+    double embeddingM = .35;      ///< How far the ribs run into the ceiling, and rock laps over the building.
+    bool operator==(const FrameDesign&) const = default;
+};
+/// @return The names of the frame's support styles, the default first.
+std::span<const std::string_view> frameSupports();
+/// @brief How the rear wall is filled in between the frame.
+struct InfillDesign {
+    double coverage = 1.;       ///< The share of the rear wall clad in panels; the rest is a recessed frame.
+    double panelSpacingM = 3.6; ///< The pitch of the panel joints along the wall.
+    double windowDensity =
+        -1.; ///< The share of the wall's width given to windows, up to .8; negative: automatic.
+    double openingSpread = 0.; ///< From 0, one window in the middle, to 1, windows spread along the wall.
+    bool operator==(const InfillDesign&) const = default;
+};
 /// @brief Version-one editable room envelope. The default planner chooses all geometry and material roles.
 struct RoomDesign {
     double depthM{}; ///< Positive override of the room's depth; zero lets its purpose and width choose it.
@@ -37,10 +60,15 @@ struct RoomDesign {
     bool organicContours = true; ///< Cast free faces organically: haunches, flared feet, rounded ends.
     double organicStrength = 1.; ///< Fraction of the fitted local wall relief, from zero to one.
     std::vector<PassageIntent> passages{}; ///< Retained even while the two rooms are separated.
+    FrameDesign frame{};
+    InfillDesign infill{};
+    /// A tunnel's own floor and ceiling (tunnelShape.hpp). Generated passages carry it; a room does not.
+    std::optional<TunnelDesign> tunnel{};
     bool operator==(const RoomDesign&) const = default;
 };
 /// @brief Cross-section or rear surface material role. Glazing can independently form a physical barrier.
-enum class RoomRole { Back, Bearing, Partition, Floor, Roof, Glass, Lining };
+/// A frame is a rib behind the gameplay plane: never collided with, drawn darker the further back it is.
+enum class RoomRole { Back, Bearing, Partition, Floor, Roof, Glass, Lining, Frame };
 /// @brief Independently queryable behaviour of one connected piece of solid architecture.
 struct RoomProperties {
     bool structural{};   ///< Participates in the room load path.

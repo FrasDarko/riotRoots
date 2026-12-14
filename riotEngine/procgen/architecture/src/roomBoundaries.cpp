@@ -43,8 +43,47 @@ void backWall(Room& r) {
     }
     const auto& p = r.building.profiles;
     addPiece(r, "rear", RoomRole::Back, {true, false, false, true, true}, r.outline());
-    auto& back = r.building.shell.back();
+    const size_t rear = r.building.shell.size() - 1; // the shell grows below, so keep its place
+    const auto& infill = r.mark->envelope->infill;
+    const auto bounds = r.mark->bounds;
+    const double width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
+    windows(r, rear);
+    // Where the infill does not cover the wall, the frame shows through in recessed bays, one at each
+    // panel joint, clear of the windows.
+    const double pitch = std::max(infill.panelSpacingM, .5), bay = (1. - infill.coverage) * pitch;
+    if (bay < .05 || width < 2. || height < 1.5) {
+        return;
+    }
+    const double slab = slabDepth(r, "roof");
+    for (double x = std::ceil((bounds.left + .55) / pitch) * pitch; x < bounds.right - .55; x += pitch) {
+        const double a = std::max(x - bay * .5, bounds.left + .3),
+                     b = std::min(x + bay * .5, bounds.right - .3);
+        const auto& holes = r.building.shell[rear].holes;
+        if (b - a < .05 || std::ranges::any_of(
+                               holes,
+                               [&](const Ring& hole) {
+                                   const auto [west, east] = std::ranges::minmax(hole, {}, &WorldPoint::x);
+                                   return b > west.x - .1 && a < east.x + .1;
+                               })) {
+            continue;
+        }
+        const auto ceiling = profileSpan(p.at("roof"), false, a, b),
+                   floor = profileSpan(p.at("floor"), false, a, b);
+        if (ceiling.size() < 2 || floor.size() < 2) {
+            continue;
+        }
+        Ring outline;
+        for (const auto point : ceiling) {
+            outline.push_back({point.x, point.y + slab});
+        }
+        outline.insert(outline.end(), floor.rbegin(), floor.rend());
+        addPiece(r, "rear-reveal", RoomRole::Back, {false, false, false, true, true}, std::move(outline));
+    }
+}
+void windows(Room& r, size_t rear) {
+    const auto& p = r.building.profiles;
     const auto& edit = choice(*r.mark, "rear");
+    const auto& infill = r.mark->envelope->infill;
     const bool airy = r.mark->openness == "open" || r.mark->openness == "covered" ||
                       r.mark->purpose == "hall" || r.mark->purpose == "passage";
     const bool automatic = edit.opening == "auto" && r.mark->purpose != "storage" &&
@@ -54,7 +93,7 @@ void backWall(Room& r) {
     }
     const auto bounds = r.mark->bounds;
     const double width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
-    if (width < 3.1 || height < 2.35) {
+    if (width < 3.1 || height < 2.35 || (infill.windowDensity == 0. && edit.openingSizeM <= 0.)) {
         return;
     }
     // Service rooms admit light above equipment. Low, wide storeys use a horizontal light
@@ -62,56 +101,75 @@ void backWall(Room& r) {
     const bool service = r.mark->purpose == "service", wing = r.mark->purpose == "wing";
     const bool ribbon = height < 3.4 && width > 2.2 * height;
     // Preserve the hall's broad quiet spandrels. Manual apertures retain their explicit clear width.
-    const double proportion = airy ? .65 : ribbon ? .61 : (wing || service) ? .55 : .43;
-    const double w = std::clamp(edit.openingSizeM > 0 ? edit.openingSizeM : proportion * width, 1.1,
-                                std::min(.80 * width, width - 1.10));
-    const double center =
-        std::clamp((bounds.left + bounds.right) * .5 + (wing ? .09 * width : 0.) + edit.openingOffsetM,
-                   bounds.left + .55 + w * .5, bounds.right - .55 - w * .5);
-    const double sill = bounds.bottom - (service ? .46 * height : std::clamp(.22 * height, .65, 1.55));
-    const double lintel = std::clamp(.18 * height, .43, 1.15);
-    const double head = bounds.top + lintel;
-    const double arch = std::min(.42 * (sill - head), .26 * w);
-    Ring aperture{{center - w * .5, sill}};
-    if (wing || ribbon || service) {
-        // Two clipped shoulders carry one continuous lintel. Include the roof's actual
-        // interior stations so a curved or pitched wing window retains the metric clearance.
-        const double x0 = center - .5 * w, x1 = center + .5 * w;
-        const double shoulder = std::min(.19 * w, service ? .38 : .66);
-        auto crown = profileSpan(p.at("roof"), false, x0 + shoulder, x1 - shoulder);
-        if (crown.size() < 2) {
-            return;
-        }
-        for (auto& point : crown) {
-            point.y += lintel;
-        }
-        aperture.push_back({x0, crown.front().y + shoulder});
-        aperture.insert(aperture.end(), crown.begin(), crown.end());
-        aperture.push_back({x1, crown.back().y + shoulder});
-    } else {
-        // A broad hall or workshop can spring a single arched head without an intermediate post.
-        for (int i = 0; i <= 20; ++i) {
-            const double angle = 3.141592653589793 * (1. - i / 20.);
-            aperture.push_back({center + .5 * w * std::cos(angle), head + arch * (1. - std::sin(angle))});
-        }
+    const double proportion = infill.windowDensity > 0. ? std::min(infill.windowDensity, .8)
+                              : airy                    ? .65
+                              : ribbon                  ? .61
+                              : (wing || service)       ? .55
+                                                        : .43;
+    // One window, or up to three spread along a wide enough wall, sharing the glazed width.
+    int count = 1 + int(std::lround(2. * std::clamp(infill.openingSpread, 0., 1.)));
+    while (count > 1 && width / count < 3.1) {
+        --count;
     }
-    aperture.push_back({center + w * .5, sill});
-    if (std::ranges::any_of(aperture, [&](auto point) { return !insidePolygon(point, back.outline); }) ||
-        std::ranges::any_of(std::span(aperture).subspan(1, aperture.size() - 2),
-                            [&](auto point) { return point.y >= sill - .15; })) {
-        return;
-    }
-    back.holes.push_back(aperture);
-    const auto headProfile = std::span(aperture).subspan(1, aperture.size() - 2);
-    r.building.openings.push_back({r.mark->id,
-                                   {},
-                                   "rear",
-                                   {center, sampleSurface(headProfile, center).value_or(head)},
-                                   {center, sill},
-                                   edit.opening == "glazed" || (edit.opening == "auto" && !airy),
-                                   true});
-    if (edit.opening == "glazed" || (edit.opening == "auto" && !airy)) {
-        addPiece(r, "rear-glass", RoomRole::Glass, {false, false, false, true, true}, std::move(aperture));
+    const double share = width / count;
+    const double w = std::clamp(edit.openingSizeM > 0 ? edit.openingSizeM : proportion * share, 1.1,
+                                std::min(.80 * share, share - 1.10));
+    const double middle = (bounds.left + bounds.right) * .5 + (wing ? .09 * width : 0.) + edit.openingOffsetM;
+    const double pitch = std::lerp(w + .6, share, std::clamp(infill.openingSpread, 0., 1.));
+    for (int i = 0; i < count; ++i) {
+        const double center = std::clamp(middle + (i - (count - 1) * .5) * pitch, bounds.left + .55 + w * .5,
+                                         bounds.right - .55 - w * .5);
+        const double sill = bounds.bottom - (service ? .46 * height : std::clamp(.22 * height, .65, 1.55));
+        const double lintel = std::clamp(.18 * height, .43, 1.15);
+        const double head = bounds.top + lintel;
+        const double arch = std::min(.42 * (sill - head), .26 * w);
+        Ring aperture{{center - w * .5, sill}};
+        if (wing || ribbon || service) {
+            // Two clipped shoulders carry one continuous lintel. Include the roof's actual
+            // interior stations so a curved or pitched wing window retains the metric clearance.
+            const double x0 = center - .5 * w, x1 = center + .5 * w;
+            const double shoulder = std::min(.19 * w, service ? .38 : .66);
+            auto crown = profileSpan(p.at("roof"), false, x0 + shoulder, x1 - shoulder);
+            if (crown.size() < 2) {
+                continue;
+            }
+            for (auto& point : crown) {
+                point.y += lintel;
+            }
+            aperture.push_back({x0, crown.front().y + shoulder});
+            aperture.insert(aperture.end(), crown.begin(), crown.end());
+            aperture.push_back({x1, crown.back().y + shoulder});
+        } else {
+            // A broad hall or workshop can spring a single arched head without an intermediate post.
+            for (int j = 0; j <= 20; ++j) {
+                const double angle = 3.141592653589793 * (1. - j / 20.);
+                aperture.push_back({center + .5 * w * std::cos(angle), head + arch * (1. - std::sin(angle))});
+            }
+        }
+        aperture.push_back({center + w * .5, sill});
+        auto& back = r.building.shell[rear];
+        if (std::ranges::any_of(aperture, [&](auto point) { return !insidePolygon(point, back.outline); }) ||
+            std::ranges::any_of(std::span(aperture).subspan(1, aperture.size() - 2),
+                                [&](auto point) { return point.y >= sill - .15; }) ||
+            std::ranges::any_of(back.holes, [&](const Ring& hole) {
+                const auto [west, east] = std::ranges::minmax(hole, {}, &WorldPoint::x);
+                return center + w * .5 > west.x - .3 && center - w * .5 < east.x + .3;
+            })) {
+            continue;
+        }
+        back.holes.push_back(aperture);
+        const auto headProfile = std::span(aperture).subspan(1, aperture.size() - 2);
+        r.building.openings.push_back({r.mark->id,
+                                       {},
+                                       "rear",
+                                       {center, sampleSurface(headProfile, center).value_or(head)},
+                                       {center, sill},
+                                       edit.opening == "glazed" || (edit.opening == "auto" && !airy),
+                                       true});
+        if (edit.opening == "glazed" || (edit.opening == "auto" && !airy)) {
+            addPiece(r, "rear-glass", RoomRole::Glass, {false, false, false, true, true},
+                     std::move(aperture));
+        }
     }
 }
 // Shared ownership requires agreement of both sampled curves over their entire common span.

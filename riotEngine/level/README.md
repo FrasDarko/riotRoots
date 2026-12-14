@@ -69,4 +69,8 @@ document.save("my-level.json");
   only when the designer changed it; an automatic one follows the room's purpose and the level's
   seed. Older files that bent single boundaries (`riseM`, `bowM`) open with those bends as a custom
   shape and are saved in the new form.
+- A room's frame and infill (`roomEnvelopeV1.frame`, `.infill`) and a tunnel's settings
+  (`tunnelsV1`, by the tunnel's identifier: its `geometry`, `frame` and `infill`) are written only
+  where they differ from their defaults. Tunnels themselves are derived and never saved; their
+  settings outlive them, so a tunnel that is dug again keeps its settings.
 - `generateTerrain` may run on any thread. `ConstructionIslands` belongs to one thread at a time.

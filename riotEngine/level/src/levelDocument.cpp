@@ -188,6 +188,106 @@ void patchRecords(Json& object, const char* key, const Records& records, Active 
     }
     object[key] = std::move(output);
 }
+
+// The frame, infill and tunnel geometry records: each member is written only when it differs from its
+// default, and a missing member reads as the default.
+template <class T> void read(const Json& record, const char* key, T& value) {
+    value = record.value(key, value);
+}
+template <class T> void write(Json& record, const char* key, const T& value, const T& fallback) {
+    if (value != fallback) {
+        record[key] = value;
+    }
+}
+architecture::FrameDesign frameFrom(const Json& record) {
+    ensure(record.is_object(), "Expected a frame object");
+    architecture::FrameDesign frame;
+    read(record, "support", frame.support);
+    read(record, "thicknessM", frame.thicknessM);
+    read(record, "spacingM", frame.spacingM);
+    read(record, "curvature", frame.curvature);
+    read(record, "embeddingM", frame.embeddingM);
+    return frame;
+}
+Json frameJson(const architecture::FrameDesign& frame) {
+    const architecture::FrameDesign d;
+    Json record = Json::object();
+    write(record, "support", frame.support, d.support);
+    write(record, "thicknessM", frame.thicknessM, d.thicknessM);
+    write(record, "spacingM", frame.spacingM, d.spacingM);
+    write(record, "curvature", frame.curvature, d.curvature);
+    write(record, "embeddingM", frame.embeddingM, d.embeddingM);
+    return record;
+}
+architecture::InfillDesign infillFrom(const Json& record) {
+    ensure(record.is_object(), "Expected an infill object");
+    architecture::InfillDesign infill;
+    read(record, "coverage", infill.coverage);
+    read(record, "panelSpacingM", infill.panelSpacingM);
+    read(record, "windowDensity", infill.windowDensity);
+    read(record, "openingSpread", infill.openingSpread);
+    return infill;
+}
+Json infillJson(const architecture::InfillDesign& infill) {
+    const architecture::InfillDesign d;
+    Json record = Json::object();
+    write(record, "coverage", infill.coverage, d.coverage);
+    write(record, "panelSpacingM", infill.panelSpacingM, d.panelSpacingM);
+    write(record, "windowDensity", infill.windowDensity, d.windowDensity);
+    write(record, "openingSpread", infill.openingSpread, d.openingSpread);
+    return record;
+}
+architecture::TunnelDesign tunnelFrom(const Json& record) {
+    ensure(record.is_object(), "Expected a tunnel geometry object");
+    architecture::TunnelDesign tunnel;
+    read(record, "floorProfile", tunnel.floorProfile);
+    read(record, "ceilingProfile", tunnel.ceilingProfile);
+    read(record, "clearanceM", tunnel.clearanceM);
+    read(record, "ceilingRiseM", tunnel.ceilingRiseM);
+    read(record, "entranceFlareM", tunnel.entranceFlareM);
+    read(record, "exitFlareM", tunnel.exitFlareM);
+    read(record, "transitionM", tunnel.transitionM);
+    read(record, "autoJunction", tunnel.autoJunction);
+    return tunnel;
+}
+Json tunnelJson(const architecture::TunnelDesign& tunnel) {
+    const architecture::TunnelDesign d;
+    Json record = Json::object();
+    write(record, "floorProfile", tunnel.floorProfile, d.floorProfile);
+    write(record, "ceilingProfile", tunnel.ceilingProfile, d.ceilingProfile);
+    write(record, "clearanceM", tunnel.clearanceM, d.clearanceM);
+    write(record, "ceilingRiseM", tunnel.ceilingRiseM, d.ceilingRiseM);
+    write(record, "entranceFlareM", tunnel.entranceFlareM, d.entranceFlareM);
+    write(record, "exitFlareM", tunnel.exitFlareM, d.exitFlareM);
+    write(record, "transitionM", tunnel.transitionM, d.transitionM);
+    write(record, "autoJunction", tunnel.autoJunction, d.autoJunction);
+    return record;
+}
+bool listed(std::span<const std::string_view> names, const std::string& name) {
+    return std::ranges::find(names, name) != names.end();
+}
+void validateFrame(const architecture::FrameDesign& f) {
+    ensure(listed(architecture::frameSupports(), f.support), "Unknown frame support style");
+    ensure((f.thicknessM == -1. || (f.thicknessM >= .08 && f.thicknessM <= 1.2)) &&
+               (f.spacingM == -1. || (f.spacingM >= 1. && f.spacingM <= 24.)) && f.curvature >= 0. &&
+               f.curvature <= 1. && f.embeddingM >= 0. && f.embeddingM <= 1.5,
+           "Frame dimension outside its range");
+}
+void validateInfill(const architecture::InfillDesign& i) {
+    ensure(i.coverage >= 0. && i.coverage <= 1. && i.panelSpacingM >= 1. && i.panelSpacingM <= 12. &&
+               (i.windowDensity == -1. || (i.windowDensity >= 0. && i.windowDensity <= .8)) &&
+               i.openingSpread >= 0. && i.openingSpread <= 1.,
+           "Wall infill value outside its range");
+}
+void validateTunnel(const architecture::TunnelDesign& t) {
+    ensure(listed(architecture::tunnelFloorProfiles(), t.floorProfile) &&
+               listed(architecture::tunnelCeilingProfiles(), t.ceilingProfile),
+           "Unknown tunnel profile");
+    ensure(t.clearanceM >= 2.13 && t.clearanceM <= 8. && t.ceilingRiseM >= 0. && t.ceilingRiseM <= 4. &&
+               t.entranceFlareM >= 0. && t.entranceFlareM <= 3. && t.exitFlareM >= 0. && t.exitFlareM <= 3. &&
+               t.transitionM >= .5 && t.transitionM <= 12.,
+           "Tunnel dimension outside its range");
+}
 } // namespace
 organic::Id LevelDocument::allocateId(std::string_view prefix) {
     auto used = [&](const Id& id) {
@@ -290,6 +390,12 @@ void LevelDocument::validate() const {
                                              layer == "background-architecture" || layer == "foreground"),
                "Invalid reservation owner or depth layer");
     }
+    for (const auto& [id, edit] : tunnels) {
+        ensure(!id.empty(), "A tunnel's settings have no identifier");
+        validateTunnel(edit.geometry);
+        validateFrame(edit.frame);
+        validateInfill(edit.infill);
+    }
     for (const auto& region : regions) {
         const auto& b = region.bounds;
         ensure(!region.id.empty() && ids.insert(region.id).second && std::isfinite(b.left) &&
@@ -322,6 +428,11 @@ void LevelDocument::validate() const {
                    "Room shape dimension outside metric range");
             ensure(shape.points.empty() || (shape.points.size() >= 3 && shape.points.size() <= 64),
                    "Invalid room shape points");
+            validateFrame(design.frame);
+            validateInfill(design.infill);
+            if (design.tunnel) {
+                validateTunnel(*design.tunnel);
+            }
             for (const auto& point : shape.points) {
                 ensure(std::isfinite(point.u) && std::isfinite(point.v) && std::abs(point.u) <= 4 &&
                            point.v >= -4 && point.v <= 1,
@@ -628,6 +739,12 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                                                 vertex.value("smooth", false)});
                     }
                 }
+                if (data.contains("frame")) {
+                    design.frame = frameFrom(data.at("frame"));
+                }
+                if (data.contains("infill")) {
+                    design.infill = infillFrom(data.at("infill"));
+                }
                 if (data.contains("passages")) {
                     ensure(data.at("passages").is_array(), "Expected room passage list");
                     for (const auto& joint : data.at("passages")) {
@@ -728,17 +845,9 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         }
     }
     for (auto it = raw.begin(); it != raw.end(); ++it) {
-        static const std::set<std::string> interpreted{"version",
-                                                       "units",
-                                                       "generation",
-                                                       "paths",
-                                                       "supportAnchors",
-                                                       "externalModules",
-                                                       "foundationBeds",
-                                                       "environment",
-                                                       "nextObjectId",
-                                                       "terrain",
-                                                       "view"};
+        static const std::set<std::string> interpreted{
+            "version",        "units",       "generation",   "paths",   "supportAnchors", "externalModules",
+            "foundationBeds", "environment", "nextObjectId", "terrain", "view",           "tunnelsV1"};
         if (!interpreted.contains(it.key()) &&
             !(doc.hasArchitecture() &&
               (it.key() == "organicFields" ||
@@ -766,6 +875,24 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         doc.perspective.rise = view.value("rise", doc.perspective.rise);
         doc.perspective.sunDeg = view.value("sunDeg", doc.perspective.sunDeg);
         ensure(doc.perspective.valid(), "The view's rise or sun angle is outside its range");
+    }
+    if (raw.contains("tunnelsV1")) {
+        const auto& table = raw.at("tunnelsV1");
+        ensure(table.is_object(), "Expected a table of tunnel settings");
+        for (const auto& [key, record] : table.items()) {
+            ensure(record.is_object(), "Expected a tunnel settings object");
+            TunnelEdit edit;
+            if (record.contains("geometry")) {
+                edit.geometry = tunnelFrom(record.at("geometry"));
+            }
+            if (record.contains("frame")) {
+                edit.frame = frameFrom(record.at("frame"));
+            }
+            if (record.contains("infill")) {
+                edit.infill = infillFrom(record.at("infill"));
+            }
+            doc.tunnels.emplace(idFromText(key), std::move(edit));
+        }
     }
     if (raw.contains("terrain")) {
         doc.terrain = terrainFromJson(raw.at("terrain"));
@@ -841,6 +968,20 @@ std::string LevelDocument::serialize() const {
         raw["view"] = {{"rise", perspective.rise}, {"sunDeg", perspective.sunDeg}};
     } else {
         raw.erase("view");
+    }
+    raw.erase("tunnelsV1");
+    for (const auto& [id, edit] : tunnels) {
+        Json record = Json::object();
+        for (auto&& [key, value] :
+             {std::pair{"geometry", tunnelJson(edit.geometry)}, std::pair{"frame", frameJson(edit.frame)},
+              std::pair{"infill", infillJson(edit.infill)}}) {
+            if (!value.empty()) {
+                record[key] = value;
+            }
+        }
+        if (!record.empty()) {
+            raw["tunnelsV1"][idText(id)] = std::move(record);
+        }
     }
     // A retired walk keeps its record and slot untouched while it remains listed.
     std::set<Id> retired;
@@ -999,6 +1140,14 @@ std::string LevelDocument::serialize() const {
                         }
                     } else {
                         envelope.erase("shape");
+                    }
+                    for (auto&& [key, value] : {std::pair{"frame", frameJson(r.envelope->frame)},
+                                                std::pair{"infill", infillJson(r.envelope->infill)}}) {
+                        if (value.empty()) {
+                            envelope.erase(key);
+                        } else {
+                            envelope[key] = value;
+                        }
                     }
                     if (!r.envelope->passages.empty()) {
                         // Preserve extension fields on the same pair when editing another joint.
