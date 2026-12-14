@@ -136,11 +136,9 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
         }
         std::vector<size_t> cluster{i};
         assigned[i] = true;
-        double depth = 0.;
         for (size_t cursor = 0; cursor < cluster.size(); ++cursor) {
             const auto& member = rooms[cluster[cursor]];
             const auto a = member.mark->bounds;
-            depth = std::max(depth, member.building.wallDepth);
             for (size_t j = 0; j < rooms.size(); ++j) {
                 if (!rooms[j].grounded || assigned[j]) {
                     continue;
@@ -161,8 +159,11 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
         }
         for (auto j : cluster) {
             rooms[j].clusterBounds = extent;
+            // Each room keeps its own depth; a wall shared by two rooms is drawn to the deeper one.
             const auto local = rooms[j].mark->envelope->depthM;
-            rooms[j].building.wallDepth = local > 0 ? local : depth;
+            if (local > 0) {
+                rooms[j].building.wallDepth = local;
+            }
         }
     }
     chooseEntrances(rooms, site);
@@ -317,6 +318,7 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
             }
         }
     }
+    exposeTops(rooms, site);
     for (auto& r : rooms) {
         if (r.grounded && !r.building.shell.empty()) {
             plan.buildings.push_back(std::move(r.building));

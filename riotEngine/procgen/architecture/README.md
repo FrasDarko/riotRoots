@@ -63,3 +63,19 @@ without a gap or a step. A wall between a room and a tunnel belongs to the room,
 the tunnel is on, so that doorway gets a door too. A door between rooms whose floors differ gets a
 ramp (`<side>-stair`, rising 0.6 m per metre) from the higher floor at the wall down into the lower
 room; only where that room is too short for a ramp of 45 degrees does the step stay.
+
+## Depth
+
+A room reaches back from the gameplay plane by `Building::wallDepth`: from its purpose and width
+(passages shallow, halls and workshops deep, 1.6 to 4 m), or the designer's `depthM`. Once every
+shell is final, `exposeTops` (`src/roomDepth.cpp`) gives each piece its `depthM` and its `tops`:
+the parts of its upper edge that no physical piece rests on and no rock covers. A renderer draws
+each top as a face running back, so a room reads in depth the way the terrain does.
+
+- A piece shared with another room is as deep as the deeper of the two.
+- A top inside a room is that room's floor (`inside`) and ends at its rear wall; outside it is a
+  roof or a wall's cap.
+- A doorway is 1.4 m wide (`SlidingDoor::depthM`, never more than either room). Its floor — the
+  landing, the ramp, the wall under the door or the floor that runs into it — is only that deep;
+  past it the wall stands to full height.
+- A dug room's roof under the rock it was cut from has no top.

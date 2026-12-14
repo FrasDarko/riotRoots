@@ -328,7 +328,7 @@ struct PainterlyRenderer::Impl {
                 } else if (g.facade) {
                     g.identity =
                         object.rearEnvelope ? object.facade->rearIdentity : object.facade->meshIdentity;
-                    g.bounds = object.facade->bounds;
+                    g.bounds = facadeBounds(*object.facade);
                 } else {
                     if (object.landingFinishes) {
                         g.identity = object.landingFinishes;

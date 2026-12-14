@@ -46,8 +46,13 @@ Room prepare(const Region& region, const Site& site) {
     if (const auto dug = site.excavations.find(region.id); dug != site.excavations.end()) {
         b.excavation = dug->second;
     }
-    b.wallDepth = std::clamp(
-        .23 * (region.bounds.right - region.bounds.left) + (region.purpose == "hall" ? 1. : 0.), 1.2, 5.);
+    // How far the room reaches back from the gameplay plane: deeper for wider rooms and for halls
+    // and workshops, shallow for passages. A designer's depthM wins (enclosure.cpp).
+    const double base = region.purpose == "hall"       ? 1.2
+                        : region.purpose == "workshop" ? .9
+                        : region.purpose == "passage"  ? .5
+                                                       : .7;
+    b.wallDepth = std::clamp(.18 * (region.bounds.right - region.bounds.left) + base, 1.6, 4.);
     for (const std::string side : {"floor", "roof", "left", "right"}) {
         b.profiles[side] = roomProfile(region, side);
     }

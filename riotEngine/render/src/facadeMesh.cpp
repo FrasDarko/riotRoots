@@ -1,4 +1,5 @@
 #include "riot/geometry/polygonSlabs.hpp"
+#include "riot/procgen/terrain/description.hpp"
 #include "riot/render/painterlyRenderer.hpp"
 #include <algorithm>
 #include <chrono>
@@ -10,8 +11,48 @@ using geometry::Edge;
 using geometry::interpolate;
 using geometry::slabs;
 using organic::Ring;
+/// Rooms are drawn in the terrain's oblique projection: a point a metre behind the gameplay plane
+/// is drawn this far higher, so a face running back from an upper edge shows as a band above it.
+constexpr double rise = terrain::PROJECTION.py;
+/// Tilts the lit normal of such a face towards the sky (casting.frag), so it reads as horizontal.
+constexpr float topSlope = 2.2f;
 Ring rectangle(double l, double r, double top, double bottom) {
     return {{l, top}, {r, top}, {r, bottom}, {l, bottom}};
+}
+using Polygon = std::vector<Vertex>;
+Vertex blend(const Vertex& a, const Vertex& b, float t) {
+    auto mix = [t](float p, float q) { return p + (q - p) * t; };
+    return {mix(a.x, b.x),
+            mix(a.y, b.y),
+            mix(a.u, b.u),
+            mix(a.v, b.v),
+            mix(a.tx, b.tx),
+            mix(a.ty, b.ty),
+            mix(a.slope, b.slope),
+            mix(a.weight, b.weight),
+            mix(a.capShift, b.capShift),
+            mix(a.capBlend, b.capBlend)};
+}
+// The part of a convex polygon where `side` is not negative; attributes are interpolated on the cut.
+template <class Side> Polygon keep(const Polygon& in, Side side) {
+    Polygon out;
+    if (in.empty()) {
+        return out;
+    }
+    auto prior = in.back();
+    double before = side(prior);
+    for (const auto& vertex : in) {
+        const double now = side(vertex);
+        if ((before >= 0) != (now >= 0)) {
+            out.push_back(blend(prior, vertex, float(before / (before - now))));
+        }
+        if (now >= 0) {
+            out.push_back(vertex);
+        }
+        prior = vertex;
+        before = now;
+    }
+    return out;
 }
 // Clip one convex polygon against a horizontal line, retaining partial wall sheets at a sloping sill.
 Ring halfPlane(const Ring& ring, double y, bool below) {
@@ -53,6 +94,10 @@ struct FacadePaint {
                     {float(q.x - mesh.origin.x), float(q.y - mesh.origin.y), float(u), float(v), 1, 0, 0, 1});
             }
         }
+        record(slot, first);
+    }
+    // Close the triangles from `first` on into the current batch, or start one for a new finish.
+    void record(Material slot, std::uint32_t first) {
         auto finish = role;
         if (element) {
             if (slot == Material::Brass) {
@@ -73,6 +118,109 @@ struct FacadePaint {
             mesh.batches.push_back(batch);
         }
         mesh.batches.back().count += static_cast<std::uint32_t>(mesh.vertices.size()) - first;
+    }
+    // The face running back `depth` metres from an exposed upper edge a-b, drawn as the terrain draws
+    // its tops. U runs along the edge in the material's world registration and V back into the depth.
+    void top(Material slot, WorldPoint a, WorldPoint b, double depth) {
+        if (b.x < a.x) {
+            std::swap(a, b);
+        }
+        const double length = std::hypot(b.x - a.x, b.y - a.y), height = rise * depth;
+        if (length < 1e-6 || height <= 0) {
+            return;
+        }
+        const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
+        const double shift = std::fmod(mesh.origin.x, catalog[size_t(slot)].sizeM.x);
+        const float tx = float((b.x - a.x) / length), ty = float((b.y - a.y) / length);
+        auto corner = [&](WorldPoint p, double back) {
+            return Vertex{float(p.x - mesh.origin.x),
+                          float(p.y - height * back - mesh.origin.y),
+                          float(p.x - mesh.origin.x + shift),
+                          float(depth * back),
+                          tx,
+                          ty,
+                          topSlope,
+                          1};
+        };
+        const Vertex quad[] = {corner(a, 0), corner(b, 0), corner(b, 1), corner(a, 1)};
+        for (const size_t i : {0, 1, 2, 0, 2, 3}) {
+            mesh.vertices.push_back(quad[i]);
+        }
+        record(slot, first);
+    }
+    // Move what was drawn from `firstVertex` on up by `lift`, keeping its material where it was, and
+    // cut away what rose above `ceiling`: the slab in front of it hides that part, or the rock does.
+    void raise(std::uint32_t firstVertex, size_t firstBatch, double lift, const Ring& ceiling) {
+        std::vector<Vertex> raised;
+        const auto originX = mesh.origin.x, originY = mesh.origin.y;
+        std::vector<std::pair<WorldPoint, WorldPoint>> stretches;
+        for (size_t k = 0; k + 1 < ceiling.size(); ++k) {
+            if (ceiling[k + 1].x > ceiling[k].x) {
+                stretches.emplace_back(ceiling[k], ceiling[k + 1]);
+            }
+        }
+        for (size_t index = firstBatch; index < mesh.batches.size(); ++index) {
+            auto& batch = mesh.batches[index];
+            const auto start = static_cast<std::uint32_t>(firstVertex + raised.size());
+            for (std::uint32_t i = batch.first; i + 2 < batch.first + batch.count; i += 3) {
+                Polygon triangle(mesh.vertices.begin() + i, mesh.vertices.begin() + i + 3);
+                for (auto& v : triangle) {
+                    v.y -= float(lift);
+                }
+                std::vector<Polygon> parts;
+                if (stretches.empty()) {
+                    parts.push_back(std::move(triangle));
+                }
+                for (size_t k = 0; k < stretches.size(); ++k) {
+                    const auto [a, b] = stretches[k];
+                    // This stretch of the ceiling governs x from a to b; the end ones reach outward.
+                    const double low = k == 0 ? -INFINITY : a.x - originX;
+                    const double high = k + 1 == stretches.size() ? INFINITY : b.x - originX;
+                    auto part = keep(triangle, [&](const Vertex& v) { return v.x - low; });
+                    part = keep(part, [&](const Vertex& v) { return high - v.x; });
+                    const double slope = (b.y - a.y) / (b.x - a.x);
+                    part = keep(part, [&](const Vertex& v) {
+                        return v.y - (a.y - originY + (v.x + originX - a.x) * slope);
+                    });
+                    if (part.size() > 2) {
+                        parts.push_back(std::move(part));
+                    }
+                }
+                for (const auto& part : parts) {
+                    for (size_t k = 2; k < part.size(); ++k) {
+                        raised.insert(raised.end(), {part[0], part[k - 1], part[k]});
+                    }
+                }
+            }
+            batch.first = start;
+            batch.count = static_cast<std::uint32_t>(firstVertex + raised.size()) - start;
+        }
+        mesh.vertices.resize(firstVertex);
+        mesh.vertices.insert(mesh.vertices.end(), raised.begin(), raised.end());
+        std::erase_if(mesh.batches, [](const Batch& batch) { return batch.count == 0; });
+    }
+    // The doorway through a wall's depth, behind its leaves: the wall going on behind the doorway and
+    // the floor of the doorway running back to it.
+    void doorway(const architecture::SlidingDoor& door) {
+        const auto box = door.aperture;
+        const double floorBand = rise * door.depthM;
+        if (box.bottom - floorBand <= box.top) {
+            return;
+        }
+        role = SkinRole::Recess;
+        const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
+        polygon(Material::Reveal, rectangle(box.left, box.right, box.top, box.bottom - floorBand), 0);
+        for (auto i = first; i < mesh.vertices.size(); ++i) {
+            // A dark finish and the rear sheet's shading towards the jambs (casting.frag) make an
+            // open doorway read as a way through rather than as a wall.
+            auto& v = mesh.vertices[i];
+            const float x = v.x + float(mesh.origin.x), y = v.y + float(mesh.origin.y);
+            v.capShift = float((x - box.left) / (box.right - box.left));
+            v.capBlend = -3.f - float((y - box.top) / (box.bottom - floorBand - box.top));
+            v.v += float(floorBand);
+        }
+        role = SkinRole::Deck;
+        top(Material::Steel, {box.left, box.bottom}, {box.right, box.bottom}, door.depthM);
     }
     void strip(Material slot, WorldPoint a, WorldPoint b, double width, double depth) {
         auto length = std::hypot(b.x - a.x, b.y - a.y);
@@ -558,22 +706,33 @@ struct FacadePaint {
     }
 };
 } // namespace
+organic::Bounds facadeBounds(const architecture::Building& b) {
+    double depth = 0;
+    for (const auto& piece : b.shell) {
+        depth = std::max(depth, piece.depthM);
+    }
+    auto drawn = b.bounds;
+    drawn.top -= rise * depth;
+    return drawn;
+}
 Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool rearEnvelope) {
     auto start = std::chrono::steady_clock::now();
     FacadePaint paint{{}, b, catalog};
     auto& mesh = paint.mesh;
     mesh.origin = {b.bounds.left, b.bounds.top};
-    mesh.bounds = b.bounds;
+    // The faces running back from the pieces rise above the building's outline.
+    const auto drawn = rearEnvelope ? b.bounds : facadeBounds(b);
+    mesh.bounds = facadeBounds(b);
     // This assembly has explicit perforated triangles. One bounding stencil permits its batches to
     // share the production casting pass. Its silhouette is drawn from the actual material triangles.
     std::vector<organic::Bounds> cuts;
-    std::vector<double> xs{b.bounds.left, b.bounds.right};
+    std::vector<double> xs{drawn.left, drawn.right};
     for (const auto& contact : b.entrances) {
         const auto q = architecture::projectBehind(contact.point, b.eye, b.wallDepth);
         const double k = 27 / (27 + b.wallDepth), left = q.x - (contact.right ? 1.45 : .4) * k;
         cuts.push_back({left, left + 1.85 * k, q.y - 2.05 * k, q.y + .13 * k});
-        xs.push_back(std::clamp(left, b.bounds.left, b.bounds.right));
-        xs.push_back(std::clamp(left + 1.85 * k, b.bounds.left, b.bounds.right));
+        xs.push_back(std::clamp(left, drawn.left, drawn.right));
+        xs.push_back(std::clamp(left + 1.85 * k, drawn.left, drawn.right));
     }
     std::sort(xs.begin(), xs.end());
     for (size_t i = 1; i < xs.size(); ++i) {
@@ -588,26 +747,73 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool
             }
         }
         std::sort(removed.begin(), removed.end());
-        double top = b.bounds.top;
+        double top = drawn.top;
         for (auto [low, high] : removed) {
-            low = std::clamp(low, b.bounds.top, b.bounds.bottom);
-            high = std::clamp(high, b.bounds.top, b.bounds.bottom);
+            low = std::clamp(low, drawn.top, drawn.bottom);
+            high = std::clamp(high, drawn.top, drawn.bottom);
             if (low > top) {
                 paint.polygon(Material::Steel, rectangle(xs[i - 1], xs[i], top, low), 0);
             }
             top = std::max(top, high);
         }
-        if (top < b.bounds.bottom) {
-            paint.polygon(Material::Steel, rectangle(xs[i - 1], xs[i], top, b.bounds.bottom), 0);
+        if (top < drawn.bottom) {
+            paint.polygon(Material::Steel, rectangle(xs[i - 1], xs[i], top, drawn.bottom), 0);
         }
     }
     mesh.maskCount = static_cast<std::uint32_t>(mesh.vertices.size());
     mesh.batches.clear();
     if (!b.shell.empty()) {
+        if (rearEnvelope) {
+            for (const auto& door : b.doors) {
+                paint.doorway(door);
+            }
+        } else {
+            // Every face running back is further away than every front face, and of two such faces the
+            // higher one is nearer the eye, so they are drawn first, from the lowest up.
+            struct Top {
+                std::uint32_t element; ///< The piece's place among this mesh's pieces, from one.
+                const architecture::RoomTop* top;
+                double height;
+            };
+            std::vector<Top> tops;
+            std::uint32_t element = 0;
+            for (const auto& piece : b.shell) {
+                if (!piece.properties.physical) {
+                    continue;
+                }
+                ++element;
+                for (const auto& top : piece.tops) {
+                    double sum = 0;
+                    for (const auto p : top.line) {
+                        sum += p.y;
+                    }
+                    tops.push_back({element, &top, sum / double(top.line.size())});
+                }
+            }
+            std::ranges::stable_sort(tops, std::greater{}, &Top::height);
+            for (const auto& [index, top, height] : tops) {
+                // Inside a room it is floor, whichever piece carries it; outside, weathered roof and cap.
+                paint.element = index;
+                paint.role = top->inside ? SkinRole::Deck : SkinRole::Roof;
+                for (size_t k = 1; k < top->line.size(); ++k) {
+                    paint.top(Material::Steel, top->line[k - 1], top->line[k], top->depthM);
+                }
+            }
+            paint.element = 0;
+        }
+        const auto ceiling = b.profiles.find("roof");
         for (const auto& piece : b.shell) {
             if (rearEnvelope == !piece.properties.physical) {
                 ++paint.element;
+                const auto vertex = static_cast<std::uint32_t>(mesh.vertices.size());
+                const auto batch = mesh.batches.size();
                 paint.envelope(piece);
+                // The rear wall and its window stand at the room's depth, raised as the terrain's
+                // back is; the floor's top face covers the strip they leave at the bottom.
+                if (piece.role == architecture::RoomRole::Back || piece.boundary == "rear-glass") {
+                    paint.raise(vertex, batch, rise * piece.depthM,
+                                ceiling == b.profiles.end() ? Ring{} : ceiling->second);
+                }
             }
         }
         mesh.uvMs =

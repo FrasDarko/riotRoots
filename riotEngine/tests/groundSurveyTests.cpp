@@ -429,8 +429,57 @@ void smoothPassages() {
     require(builtFor(islands, west), "A room deep in rock was not given a tunnel up to the surface");
     require(walkable(islands, 0., 8., -24.), "A runner cannot climb out of the rock through the tunnel");
 }
+std::vector<architecture::RoomTop> topsOf(const architecture::Building& building, std::string_view boundary) {
+    std::vector<architecture::RoomTop> tops;
+    for (const auto& piece : building.shell) {
+        if (piece.boundary == boundary) {
+            tops.insert(tops.end(), piece.tops.begin(), piece.tops.end());
+        }
+    }
+    return tops;
+}
+// A room reaches back from the gameplay plane, the way the terrain does: a hall more than a narrow
+// room. The faces running back from its upper edges are floor inside it and roof in the open, are
+// absent under rock, and are only as deep as a doorway where they carry the way through one.
+void depthFaces() {
+    ConstructionIslands islands;
+    islands.update(roomAt(-.5, 3.2), bank()); // sunk a little into the bank, with a landing at each door
+    const auto& sunk = roomBuilding(islands);
+    require(sunk.wallDepth > 2.5 && sunk.wallDepth <= 4., "An eight metre hall is not deep enough");
+    const auto floor = topsOf(sunk, "floor");
+    require(!floor.empty() &&
+                std::ranges::all_of(
+                    floor, [&](const auto& top) { return top.inside && top.depthM <= sunk.wallDepth; }),
+            "The floor of a room has no face running back inside it");
+    require(std::ranges::any_of(floor, [&](const auto& top) { return top.depthM == sunk.wallDepth; }),
+            "The floor does not reach the room's rear wall");
+    const auto roof = topsOf(sunk, "roof");
+    require(!roof.empty() && std::ranges::none_of(roof, &architecture::RoomTop::inside),
+            "The roof of a room in the open has no face running back above it");
+    require(sunk.doors.size() == 2, "The sunken room lost a door");
+    for (const auto& door : sunk.doors) {
+        const auto landing =
+            std::ranges::find(sunk.shell, door.boundary + "-landing", &architecture::RoomPiece::boundary);
+        require(door.depthM > 1. && door.depthM < sunk.wallDepth && landing != sunk.shell.end() &&
+                    !landing->tops.empty() &&
+                    std::ranges::all_of(
+                        landing->tops, [&](const auto& top) { return top.depthM == door.depthM; }),
+                "A landing is not as deep as the doorway it leads through");
+    }
+
+    const double hall = sunk.wallDepth;   // the plan is replaced by the next update
+    islands.update(roomAt(4, 8), bank()); // deep in the rock
+    const auto& buried = roomBuilding(islands);
+    require(topsOf(buried, "roof").empty(), "A roof under rock shows a face running back");
+    require(!topsOf(buried, "floor").empty(), "A buried room lost the face of its floor");
+
+    auto narrow = roomsAt({{u"room", {-1.5, 1.5, -3, 3}}});
+    islands.update(narrow, bank());
+    require(roomBuilding(islands).wallDepth < hall, "A narrow room is as deep as a hall");
+}
 int main() {
     try {
+        depthFaces();
         rooms();
         entrances();
         tunnels();

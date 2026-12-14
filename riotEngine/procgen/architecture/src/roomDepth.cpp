@@ -1,0 +1,182 @@
+#include "roomPlanning.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace riot::architecture::enclosure {
+namespace {
+constexpr double probeM = .03;        ///< How far above an edge something must be to rest on it.
+constexpr double stationM = .25;      ///< Longest stretch of an edge judged as a whole.
+constexpr double facingUp = -.30;     ///< An edge faces up when its outward normal points higher than this.
+constexpr double doorwayFloorM = .15; ///< How near a doorway's tread an edge must be to be its floor.
+
+bool solidAt(const RoomPiece& piece, WorldPoint p) {
+    return insidePolygon(p, piece.outline) &&
+           std::ranges::none_of(piece.holes, [&](const auto& hole) { return insidePolygon(p, hole); });
+}
+bool rockAt(const Site& site, WorldPoint p) {
+    return std::ranges::any_of(site.ground, [&](const auto& entry) {
+        const auto& b = entry.second->bounds;
+        return p.x >= b.left && p.x <= b.right && p.y >= b.top && p.y <= b.bottom &&
+               entry.second->contains(p);
+    });
+}
+// Ground over the point, or the clearance a dug room was cut with, outside its interior, when rock
+// stands above that cut.
+bool buried(const Site& site, const std::vector<Room>& rooms, WorldPoint p) {
+    if (rockAt(site, p)) {
+        return true;
+    }
+    return std::ranges::any_of(rooms, [&](const Room& room) {
+        const auto dug = site.excavations.find(room.mark->id);
+        if (dug == site.excavations.end()) {
+            return false;
+        }
+        const auto& b = dug->second.box;
+        const auto& inside = room.mark->bounds;
+        const bool interior =
+            p.x > inside.left && p.x < inside.right && p.y > inside.top && p.y < inside.bottom;
+        return !interior && p.x > b.left && p.x < b.right && p.y > b.top && p.y < b.bottom &&
+               rockAt(site, {p.x, b.top - .05});
+    });
+}
+double depthOf(const Room& room, const RoomPiece& piece, const std::vector<Room>& rooms) {
+    const double own = room.building.wallDepth;
+    const auto peer = std::ranges::find_if(rooms, [&](const auto& r) { return r.mark->id == piece.peer; });
+    const bool shared = !piece.peer.empty() && peer != rooms.end() && peer->grounded;
+    if (piece.boundary.ends_with("-stair") || piece.boundary.ends_with("-landing")) {
+        // A landing or a ramp carries the way through a doorway and is as wide as the doorway.
+        return std::min({doorDepthM, own, shared ? peer->building.wallDepth : own});
+    }
+    return shared ? std::max(own, peer->building.wallDepth) : own;
+}
+} // namespace
+
+void exposeTops(std::vector<Room>& rooms, const Site& site) {
+    for (auto& room : rooms) {
+        for (auto& piece : room.building.shell) {
+            piece.depthM = depthOf(room, piece, rooms);
+        }
+    }
+    auto covered = [&](const RoomPiece& self, WorldPoint p) {
+        return buried(site, rooms, p) || std::ranges::any_of(rooms, [&](const Room& r) {
+                   return r.grounded && std::ranges::any_of(r.building.shell, [&](const RoomPiece& other) {
+                              return &other != &self && other.properties.physical && solidAt(other, p);
+                          });
+               });
+    };
+    std::vector<const SlidingDoor*> doors;
+    for (const auto& room : rooms) {
+        for (const auto& door : room.building.doors) {
+            doors.push_back(&door);
+        }
+    }
+    std::vector<std::pair<Ring, double>> interiors;
+    for (const auto& room : rooms) {
+        if (room.grounded) {
+            interiors.emplace_back(room.outline(), room.building.wallDepth);
+        }
+    }
+    // An edge inside a room is part of its floor, which ends at the room's rear wall. A doorway's
+    // floor, whatever piece carries it, runs back only as far as the doorway is wide: past it the wall
+    // stands to full height.
+    auto shape = [&](const RoomPiece& piece, WorldPoint p) {
+        RoomTop top{{}, piece.depthM, false};
+        for (const auto& [interior, depth] : interiors) {
+            if (insidePolygon({p.x, p.y - probeM}, interior)) {
+                top.depthM = std::min(top.depthM, depth);
+                top.inside = true;
+            }
+        }
+        for (const auto* door : doors) {
+            const auto& a = door->aperture;
+            if (p.x > a.left && p.x < a.right && std::abs(p.y - a.bottom) < doorwayFloorM) {
+                top.depthM = std::min(top.depthM, door->depthM);
+            }
+        }
+        return top;
+    };
+    for (auto& room : rooms) {
+        if (!room.grounded) {
+            continue;
+        }
+        for (auto& piece : room.building.shell) {
+            if (!piece.properties.physical || !piece.properties.visible) {
+                continue;
+            }
+            std::vector<const Ring*> rings{&piece.outline};
+            for (const auto& hole : piece.holes) {
+                rings.push_back(&hole);
+            }
+            for (const auto* ring : rings) {
+                RoomTop top;
+                size_t edge = 0; // the edge the open line's last stretch lies on
+                auto flush = [&] {
+                    if (top.line.size() > 1) {
+                        piece.tops.push_back(std::move(top));
+                    }
+                    top = {};
+                };
+                for (size_t i = 0; i < ring->size(); ++i) {
+                    const auto a = (*ring)[i], b = (*ring)[(i + 1) % ring->size()];
+                    const double length = std::hypot(b.x - a.x, b.y - a.y);
+                    if (length < 1e-6) {
+                        continue;
+                    }
+                    // The outward normal points away from the solid, whichever way the ring winds.
+                    WorldPoint n{(b.y - a.y) / length, (a.x - b.x) / length};
+                    const WorldPoint middle{(a.x + b.x) * .5, (a.y + b.y) * .5};
+                    if (solidAt(piece, {middle.x + n.x * probeM, middle.y + n.y * probeM})) {
+                        n = {-n.x, -n.y};
+                    }
+                    if (n.y > facingUp) {
+                        flush();
+                        continue;
+                    }
+                    // Judge the edge in short stretches, split where a doorway begins or ends.
+                    std::vector<double> cuts{0., 1.};
+                    const int stations = std::max(1, int(std::ceil(length / stationM)));
+                    for (int s = 1; s < stations; ++s) {
+                        cuts.push_back(double(s) / stations);
+                    }
+                    for (const auto* door : doors) {
+                        for (const double x : {door->aperture.left, door->aperture.right}) {
+                            if (std::abs(b.x - a.x) > 1e-9) {
+                                const double t = (x - a.x) / (b.x - a.x);
+                                if (t > 1e-6 && t < 1 - 1e-6) {
+                                    cuts.push_back(t);
+                                }
+                            }
+                        }
+                    }
+                    std::ranges::sort(cuts);
+                    for (size_t s = 1; s < cuts.size(); ++s) {
+                        if (cuts[s] - cuts[s - 1] < 1e-9) {
+                            continue;
+                        }
+                        const WorldPoint from{a.x + (b.x - a.x) * cuts[s - 1],
+                                              a.y + (b.y - a.y) * cuts[s - 1]};
+                        const WorldPoint to{a.x + (b.x - a.x) * cuts[s], a.y + (b.y - a.y) * cuts[s]};
+                        const WorldPoint mid{(from.x + to.x) * .5, (from.y + to.y) * .5};
+                        if (covered(piece, {mid.x, mid.y - probeM})) {
+                            flush();
+                            continue;
+                        }
+                        auto next = shape(piece, mid);
+                        if (top.line.empty() || top.line.back() != from || top.depthM != next.depthM ||
+                            top.inside != next.inside) {
+                            flush();
+                            next.line = {from};
+                            top = std::move(next);
+                        } else if (top.line.size() > 1 && edge == i) {
+                            top.line.pop_back(); // the same straight edge goes on
+                        }
+                        top.line.push_back(to);
+                        edge = i;
+                    }
+                }
+                flush();
+            }
+        }
+    }
+}
+} // namespace riot::architecture::enclosure

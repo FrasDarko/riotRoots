@@ -6,6 +6,7 @@
 namespace riot::architecture::enclosure {
 inline constexpr double jointM = .025;
 inline constexpr double personM = 1.75;
+inline constexpr double doorDepthM = 1.4; ///< Width of a doorway back from the gameplay plane.
 /// @brief One unpublished space with borrowed authored intent and owned metric output.
 struct Room {
     const Region* mark{};
@@ -55,4 +56,10 @@ void chooseEntrances(std::vector<Room>& rooms, const Site& site);
 /// @brief Cut shared, reserved and traversed intervals before emitting any physical wall or slab.
 void boundary(Room& room, const std::string& side, const std::vector<Room>& rooms, const Site& site,
               std::vector<organic::Reservation>* clearances);
+/// @brief Give every piece of every grounded room its depth and its exposed upper edges, once all
+/// shells are final. A piece shared with another room reaches as deep as the deeper of the two; a
+/// landing or a ramp only as deep as the doorway it leads through. An edge is covered where a physical piece
+/// of any room rests on it or ground lies over it, including a dug room's roof under the rock it was cut
+/// from.
+void exposeTops(std::vector<Room>& rooms, const Site& site);
 } // namespace riot::architecture::enclosure

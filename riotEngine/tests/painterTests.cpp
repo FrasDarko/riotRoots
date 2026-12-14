@@ -95,7 +95,7 @@ void doors(const std::filesystem::path& assets) {
     auto building = std::make_shared<architecture::Building>();
     building->owner = u"room";
     building->shell.push_back({});
-    architecture::SlidingDoor door{{}, "left", {-.4, 0, 0, 2.1}, {}};
+    architecture::SlidingDoor door{{}, "left", {-.4, 0, 0, 2.1}, 1.4, {}};
     door.leaves.push_back({{{-.3, 0}, {-.1, 0}, {-.1, 1.1}, {-.3, 1.1}}, {0, -1.1}});
     door.leaves.push_back({{{-.3, 1}, {-.1, 1}, {-.1, 2.1}, {-.3, 2.1}}, {0, 1.1}});
     building->doors.push_back(door);
@@ -131,6 +131,64 @@ void doors(const std::filesystem::path& assets) {
                 mesh.bounds.top == 0 && mesh.bounds.bottom == 1.1,
             "A door leaf has no mesh of its own");
 }
+// A room is drawn as the terrain is: its exposed upper edges run back as faces above them, and its
+// rear wall stands raised at the room's depth, cut off where the roof in front hides it.
+void depth(const std::filesystem::path& assets) {
+    const auto catalog = loadCatalog(assets / "catalog.json");
+    architecture::Building b;
+    b.bounds = {0, 4, 0, 3.4};
+    b.profiles["roof"] = {{0, .2}, {2, .6}, {4, .2}}; // a shallow valley roof over the interior
+    architecture::RoomPiece rear{u"rear",
+                                 {},
+                                 "rear",
+                                 architecture::RoomRole::Back,
+                                 {true, false, false, true, true},
+                                 {{0, .2}, {2, .6}, {4, .2}, {4, 3}, {0, 3}},
+                                 {},
+                                 {}};
+    rear.depthM = 2.5;
+    architecture::RoomPiece floor{u"floor",
+                                  {},
+                                  "floor",
+                                  architecture::RoomRole::Floor,
+                                  {true, true, true, true, true},
+                                  {{0, 3}, {4, 3}, {4, 3.4}, {0, 3.4}},
+                                  {},
+                                  {}};
+    floor.depthM = 2.5;
+    floor.tops.push_back({{{0, 3}, {4, 3}}, 2.5, true});
+    b.shell = {rear, floor};
+    const double lift = .4 * 2.5;
+
+    const auto front = prepareFacade(b, catalog);
+    require(near(front.bounds.top, -lift) && near(facadeBounds(b).top, -lift),
+            "The bounds leave out the faces running back");
+    const auto deck = std::ranges::find(front.batches, SkinRole::Deck, &Batch::role);
+    require(deck != front.batches.end() && deck == front.batches.begin(),
+            "The floor's face is not drawn first");
+    float highest = INFINITY;
+    for (auto i = deck->first; i < deck->first + deck->count; ++i) {
+        highest = std::min(highest, front.vertices[i].y + float(front.origin.y));
+        require(front.vertices[i].slope > 1, "The floor's face is not lit as a horizontal face");
+    }
+    require(near(highest, 3 - lift), "The floor's face does not run back by the room's depth");
+
+    const auto back = prepareFacade(b, catalog, true);
+    const auto period = catalog[size_t(Material::Wall)].sizeM.y;
+    bool raised = false;
+    for (const auto& batch : back.batches) {
+        for (auto i = batch.first; i < batch.first + batch.count; ++i) {
+            const auto& v = back.vertices[i];
+            const double x = v.x + back.origin.x, y = v.y + back.origin.y;
+            const double ceiling = x < 2 ? .2 + .2 * x : .6 - .2 * (x - 2);
+            require(y >= ceiling - 1e-4, "The raised rear wall shows above the roof");
+            if (batch.material == Material::Wall) {
+                raised |= near(v.v - v.y, std::fmod(back.origin.y, period) + lift);
+            }
+        }
+    }
+    require(raised, "The rear wall's material does not stay where it was when raised");
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
@@ -139,6 +197,7 @@ int main(int argc, char** argv) {
         }
         verify(argv[1], argv[2]);
         doors(argv[1]);
+        depth(argv[1]);
         return 0;
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());

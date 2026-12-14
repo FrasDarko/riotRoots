@@ -31,7 +31,7 @@ struct PassageIntent {
 };
 /// @brief Version-one editable room envelope. The default planner chooses all geometry and material roles.
 struct RoomDesign {
-    double depthM{}; ///< Positive local override of the room's optical depth. Projection stays orthographic.
+    double depthM{}; ///< Positive override of the room's depth; zero lets its purpose and width choose it.
     std::map<std::string, BoundaryEdit> boundaries; ///< Keys are left, right, floor, roof and rear.
     bool organicContours{};      ///< Fit independent cast boundaries on eligible, unconstrained faces.
     double organicStrength = 1.; ///< Fraction of the fitted local wall relief, from zero to one.
@@ -49,8 +49,17 @@ struct RoomProperties {
     bool visible = true; ///< Contributes material triangles.
     bool operator==(const RoomProperties&) const = default;
 };
+/// @brief An exposed upper edge of a piece: nothing rests on it and no rock covers it. A renderer draws
+/// it as a face running `depthM` back from the gameplay plane.
+struct RoomTop {
+    organic::Ring line; ///< A polyline along the piece's outline or one of its holes.
+    double depthM{};    ///< The piece's depth, or less where a room's rear wall or a doorway ends it.
+    bool inside{};      ///< In a room, where it reads as floor rather than as roof or a wall's cap.
+    bool operator==(const RoomTop&) const = default;
+};
 /// @brief Owned geometry after resolving shared boundaries and cutting physical passages.
-/// @details Outline and holes describe solid area. A walk follows its exact upper contact in metres.
+/// @details Outline and holes describe solid area in the gameplay plane. A walk follows its exact upper
+/// contact in metres. The piece reaches `depthM` back from that plane.
 struct RoomPiece {
     organic::Id id, peer;
     std::string boundary;
@@ -58,6 +67,8 @@ struct RoomPiece {
     RoomProperties properties;
     organic::Ring outline, walk;
     std::vector<organic::Ring> holes;
+    double depthM{};             ///< Distance from the gameplay plane to the piece's far face.
+    std::vector<RoomTop> tops{}; ///< Its exposed upper edges.
     bool operator==(const RoomPiece&) const = default;
 };
 /// @brief Measured physical or rear aperture, distinguished by its named boundary. Endpoints describe
@@ -84,6 +95,7 @@ struct SlidingDoor {
     organic::Id peer;           ///< The room on the other side, or empty for the outside.
     std::string boundary;       ///< The wall it stands in: "left" or "right".
     organic::Bounds aperture{}; ///< The clear doorway across the wall's section.
+    double depthM{}; ///< Width of the doorway back from the gameplay plane; the wall goes on behind.
     std::vector<DoorLeaf> leaves;
     bool operator==(const SlidingDoor&) const = default;
 };

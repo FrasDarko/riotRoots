@@ -122,9 +122,17 @@ void layoutsFromGestures(const std::filesystem::path& assets) {
     auto adjusted = session.document().regions.front();
     adjusted.envelope->depthM = 3.8;
     session.updateRegion(adjusted);
+    // The faces running back from the front pieces follow the depth, so both planes are redrawn.
+    require(built(session, owner).meshIdentity != frontIdentity &&
+                built(session, owner).rearIdentity != rearIdentity,
+            "Depth edit left a stale render plane");
+    frontIdentity = built(session, owner).meshIdentity;
+    rearIdentity = built(session, owner).rearIdentity;
+    adjusted.envelope->boundaries["rear"].opening = "open-window";
+    session.updateRegion(adjusted);
     require(built(session, owner).meshIdentity == frontIdentity &&
                 built(session, owner).rearIdentity != rearIdentity,
-            "Depth edit invalidated the wrong render plane");
+            "Window edit invalidated the wrong render plane");
     const auto& initialized = built(session, owner);
     require(initialized.frame == nullptr && initialized.panels.empty(),
             "Room used the historical column grammar");

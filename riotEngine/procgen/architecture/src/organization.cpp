@@ -807,16 +807,17 @@ Assembly organize(Site site, const Assembly* previous, Timings& times) {
                     old = &*found;
                 }
             }
-            // A depth or window edit changes only the rear mesh. Preserve the foreground GPU
-            // buffer and compare just the ordered pieces that each immutable plane actually draws.
+            // A window edit changes only the rear mesh; a depth edit changes both, as the faces running
+            // back from the front pieces follow it. Compare just the ordered pieces each plane draws.
             auto unchanged = [&](bool physical) {
                 auto plane = std::views::filter(
                     [physical](const auto& p) { return p.properties.physical == physical; });
                 return old && std::ranges::equal(b.shell | plane, old->shell | plane);
             };
             b.meshIdentity = unchanged(true) ? old->meshIdentity : std::make_shared<const int>(0);
-            // The rear sheet of a dug room is opaque, so digging in or out redraws it.
-            b.rearIdentity = unchanged(false) && b.wallDepth == old->wallDepth &&
+            // The rear sheet of a dug room is opaque, so digging in or out redraws it. The rear plane
+            // also draws the doorways behind the leaves.
+            b.rearIdentity = unchanged(false) && b.wallDepth == old->wallDepth && b.doors == old->doors &&
                                      b.excavation.has_value() == old->excavation.has_value()
                                  ? old->rearIdentity
                                  : std::make_shared<const int>(0);

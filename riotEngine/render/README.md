@@ -44,6 +44,15 @@ mesh built once. Opening it changes only `Instance::offset`; the renderer clips 
 so the part that has slid into the housing or the threshold disappears. Door frames and leaves use
 the skin role `door`.
 
+Rooms are drawn in the terrain's oblique projection (`riot::terrain::PROJECTION`): a point `d`
+metres behind the gameplay plane is drawn `0.4 d` higher. Each exposed upper edge of a room
+(`RoomPiece::tops`) becomes a face running back, lit as a horizontal surface, with the skin role
+`deck` inside a room and `roof` outside; these faces are drawn before every front face, from the
+lowest up. The rear wall and its window are raised to the room's depth and cut off under the roof
+profile, keeping their material in place. Behind an open door the rear plane shows the doorway:
+its floor running back and the wall past it, in the skin role `recess`. `facadeBounds` gives a
+building's bounds as drawn.
+
 ## Performance
 
 Nothing is generated in `draw`. Meshes are built once per immutable instance and reused while the

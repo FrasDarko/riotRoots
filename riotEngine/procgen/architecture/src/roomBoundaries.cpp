@@ -379,7 +379,12 @@ void doorFittings(Room& r, const std::string& side, const std::vector<Room>& roo
         const auto [la, ra] = span(out, in);
         const auto [ia, ib] = span(centre, in);  // the room-side half
         const auto [oa, ob] = span(out, centre); // the outside half
-        SlidingDoor sliding{door.peer, side, {l, rgt, head, tread}, {}};
+        // A doorway is as wide as a person needs, never wider than the shallower of the two rooms.
+        double width = std::min(doorDepthM, r.building.wallDepth);
+        if (peer != rooms.end()) {
+            width = std::min(width, peer->building.wallDepth);
+        }
+        SlidingDoor sliding{door.peer, side, {l, rgt, head, tread}, width, {}};
         // Ring order starts at a top corner of the tongue so a fan from it covers the leaf.
         DoorLeaf upper{inward > 0 ? Ring{{ib, head},
                                          {ib, seam + step},

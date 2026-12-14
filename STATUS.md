@@ -23,6 +23,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   Thresholds, tunnel mouths and ramps are walked without a gap or a step: doors to the outside
   have sloping landings, tunnel floors are rounded and land on the ground at their mouths.
   The terrain is painted as generated; rooms and tunnels are drawn over the cut.
+- Rooms are drawn in depth like the terrain: each reaches back by a depth from its purpose and
+  width, floors and roofs show their upper faces, the rear wall stands at the room's depth and an
+  open doorway shows its floor and the wall behind it. Roofs under rock show no face.
 - An interface test (`foundry.editor.terrain-tool`, label `gui`) drives the real editor window with
   synthetic input.
 
