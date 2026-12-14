@@ -31,7 +31,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   the front of the rock: rooms are drawn a third of a metre below their gameplay outline, as the
   rock's walkable plates are.
 - Rooms are cast organically by default: walls spring into their roofs and flare at their feet,
-  free eaves and slab ends are rounded. A room raised over the ground stands on props whose
+  free eaves and slab ends are rounded, and free outer faces swell irregularly (bowed walls, crowned
+  roofs, bellied floors) while the interior stays as drawn. A room raised over the ground stands on props whose
   trunks fork into limbs like trees, or on a pedestal where the ground is close; the ground under a raised
   floor never cuts it open.
 - An interface test (`foundry.editor.terrain-tool`, label `gui`) drives the real editor window with

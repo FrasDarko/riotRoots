@@ -68,8 +68,14 @@ room; only where that room is too short for a ramp of 45 degrees does the step s
 
 A room is cast organically unless its design turns `organicContours` off (`roomEnvelope.hpp`):
 each load-bearing wall springs into its roof in a haunch, flares at its foot where it stands on the
-ground, rounds its free eave and the edges of its windows; slabs round their free ends. Nothing that bounds the walkable
-interior moves, and a haunch or a foot gives way to anything it would run into.
+ground, rounds its free eave and the edges of its windows; slabs round their free ends. Then its
+free outer faces swell like a cast or grown shell (`swellExterior`): walls bow out, the underside of
+a raised floor bellies, a roof nothing stands on rises to a crown off its middle, and over that the
+surface undulates by smooth noise. It only ever adds material, up to about half a metre, and tapers
+to nothing where a face meets another piece, another room, rock, a doorway or protected space; how
+much and where the crown stands vary from room to room. Nothing that bounds the walkable interior
+moves, a floor keeps its walking line, and a haunch, a foot or a swell gives way to anything it
+would run into.
 
 ## Supports
 

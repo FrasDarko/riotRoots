@@ -52,6 +52,11 @@ double slabDepth(const Room& room, const std::string& side);
 /// @param clearances Stable world-space exclusions from the neutral topology of this site.
 void shapeBearings(Room& room, const Site& site, std::span<const organic::Reservation> clearances,
                    std::span<const Room> rooms, Plan& plan);
+/// @brief Let the free outer faces of a room's walls and slabs swell irregularly, as a cast or grown
+/// shell does: outwards only, by smooth noise up to 17 cm, tapering where a face meets another piece,
+/// another room, rock, a doorway or protected space. Upper faces keep their line.
+void swellExterior(Room& room, const Site& site, std::span<const organic::Reservation> clearances,
+                   std::span<const Room> rooms, Plan& plan);
 /// @brief Reconcile complete adjacent profiles before support resolution. Locks retain priority.
 void shareProfiles(std::vector<Room>& rooms);
 /// @return Whether all profiles join around a usable interior in the +Y-down metric plane.

@@ -545,9 +545,53 @@ void props() {
         require(count == 2, "A raised room does not stand on a prop at each side");
     }
 }
+// A free-standing room is cast like a pod: its walls bow out, its roof rises to a crown and the
+// underside of its floor bellies, while everything a character meets inside stays where it was.
+void swelling() {
+    ConstructionIslands cast, plain;
+    auto document = roomAt(-5, 1.2);
+    cast.update(document, bank());
+    document.regions.front().envelope->organicContours = false;
+    plain.update(document, bank());
+    auto extent = [](const architecture::Building& building, std::string_view boundary) {
+        Bounds box{INFINITY, -INFINITY, INFINITY, -INFINITY};
+        for (const auto& piece : building.shell) {
+            if (piece.boundary == boundary) {
+                for (const auto p : piece.outline) {
+                    box = {std::min(box.left, p.x), std::max(box.right, p.x), std::min(box.top, p.y),
+                           std::max(box.bottom, p.y)};
+                }
+            }
+        }
+        return box;
+    };
+    const auto& a = roomBuilding(plain);
+    const auto& b = roomBuilding(cast);
+    require(extent(b, "left").left < extent(a, "left").left - .1 &&
+                extent(b, "right").right > extent(a, "right").right + .1,
+            "The walls of a free-standing room do not bow out");
+    require(extent(b, "roof").top < extent(a, "roof").top - .15, "Its roof does not rise to a crown");
+    require(extent(b, "floor").bottom > extent(a, "floor").bottom + .05, "Its floor does not belly");
+    const double middle = (-5 + 1.2) / 2;
+    auto wallAt = [&](WorldPoint p) {
+        return std::ranges::any_of(b.shell, [&](const auto& piece) {
+            return (piece.boundary == "left" || piece.boundary == "right") && insidePolygon(p, piece.outline);
+        });
+    };
+    require(wallAt({-4.02, middle}) && !wallAt({-3.98, middle}) && wallAt({4.02, middle}) &&
+                !wallAt({3.98, middle}),
+            "The inner faces of its walls moved");
+    for (const auto& piece : b.shell) {
+        if (piece.boundary == "floor") {
+            require(std::ranges::none_of(piece.outline, [](auto p) { return p.y < 1.2 - 1e-9; }),
+                    "Its floor rose above the walking line");
+        }
+    }
+}
 int main() {
     try {
         depthFaces();
+        swelling();
         raisedFloor();
         props();
         rooms();

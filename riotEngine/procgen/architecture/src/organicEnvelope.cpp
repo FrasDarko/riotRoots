@@ -4,6 +4,7 @@
 #include "roomPlanning.hpp"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <numeric>
 
 namespace riot::architecture::enclosure {
@@ -42,8 +43,11 @@ Ring offsetFace(const Ring& face, const Ring& curve, int direction) {
     }
     return stations;
 }
+// With `exactGround` the patch is tested against the ground itself, not against its extent: a thin
+// swell along a face can lie close to rock without touching it.
 bool blockedPatch(const Ring& patch, const Room& room, const Site& site,
-                  std::span<const organic::Reservation> clearances, std::span<const Room> rooms) {
+                  std::span<const organic::Reservation> clearances, std::span<const Room> rooms,
+                  bool exactGround = false) {
     const auto xs = std::ranges::minmax_element(patch, {}, &WorldPoint::x);
     const auto ys = std::ranges::minmax_element(patch, {}, &WorldPoint::y);
     Bounds extent{xs.min->x, xs.max->x, ys.min->y, ys.max->y};
@@ -52,8 +56,18 @@ bool blockedPatch(const Ring& patch, const Room& room, const Site& site,
                extent.bottom >= b.top && geometry::obstructed(patch, {{}, b});
     };
     auto reserved = [&](const auto& space) { return meets(space.bounds); };
-    if (std::ranges::any_of(clearances, reserved) || std::ranges::any_of(site.protectedSpace, reserved) ||
-        std::ranges::any_of(site.ground, [&](const auto& solid) { return meets(solid.second->bounds); })) {
+    if (std::ranges::any_of(clearances, reserved) || std::ranges::any_of(site.protectedSpace, reserved)) {
+        return true;
+    }
+    if (exactGround) {
+        for (const auto& [id, solid] : site.ground) {
+            if (meets(solid->bounds) &&
+                std::ranges::any_of(patch, [&](WorldPoint p) { return solid->contains(p); })) {
+                return true;
+            }
+        }
+    } else if (std::ranges::any_of(site.ground,
+                                   [&](const auto& solid) { return meets(solid.second->bounds); })) {
         return true;
     }
     for (const auto& other : site.regions) {
@@ -101,7 +115,191 @@ bool blockedPatch(const Ring& patch, const Room& room, const Site& site,
     }
     return false;
 }
+bool solidAt(const RoomPiece& piece, WorldPoint p) {
+    return insidePolygon(p, piece.outline) &&
+           std::ranges::none_of(piece.holes, [&](const auto& hole) { return insidePolygon(p, hole); });
+}
+// Smooth noise in [0, 1] along a run of a face: two octaves of value noise, seeded per piece.
+double swell(std::uint32_t seed, const Id& room, const std::string& face, double s) {
+    auto octave = [&](double wavelength, std::int64_t salt) {
+        const double u = s / wavelength, cell = std::floor(u), t = u - cell;
+        auto at = [&](double k) {
+            return localSeed(seed, {room, Id(face.begin(), face.end()), salt, std::int64_t(k)}) / 4294967296.;
+        };
+        const double smooth = t * t * (3 - 2 * t);
+        return std::lerp(at(cell), at(cell + 1), smooth);
+    };
+    return .68 * octave(1.9, 1) + .32 * octave(.75, 2);
+}
 } // namespace
+
+void swellExterior(Room& room, const Site& site, std::span<const organic::Reservation> clearances,
+                   std::span<const Room> rooms, Plan& plan) {
+    const double strength = room.mark->envelope->organicStrength;
+    if (strength <= 0.) {
+        return;
+    }
+    const Ring interior = room.outline();
+    // A point just outside a face is in the open when nothing of this room or another one, no rock, no
+    // doorway or passage and no protected space lies there.
+    auto open = [&](const RoomPiece& self, WorldPoint q) {
+        if (insidePolygon(q, interior)) {
+            return false;
+        }
+        for (const auto& other : rooms) {
+            if (other.mark != room.mark && other.grounded) {
+                const auto b = other.mark->bounds;
+                if (q.x > b.left - .3 && q.x < b.right + .3 && q.y > b.top - .3 && q.y < b.bottom + .3) {
+                    return false;
+                }
+            }
+        }
+        for (const auto& piece : room.building.shell) {
+            if (&piece != &self && piece.properties.physical && solidAt(piece, q)) {
+                return false;
+            }
+        }
+        for (const auto& door : room.building.doors) {
+            const auto a = door.aperture;
+            if (q.x > a.left - .35 && q.x < a.right + .35 && q.y > a.top - .35 && q.y < a.bottom + .35) {
+                return false;
+            }
+        }
+        auto inside = [&](const auto& space) {
+            const auto b = space.bounds;
+            return q.x > b.left && q.x < b.right && q.y > b.top && q.y < b.bottom;
+        };
+        if (std::ranges::any_of(clearances, inside) || std::ranges::any_of(site.protectedSpace, inside)) {
+            return false;
+        }
+        return std::ranges::none_of(site.ground, [&](const auto& entry) {
+            const auto b = entry.second->bounds;
+            return q.x >= b.left && q.x <= b.right && q.y >= b.top && q.y <= b.bottom &&
+                   entry.second->contains(q);
+        });
+    };
+    for (auto& piece : room.building.shell) {
+        const auto& face = piece.boundary;
+        const bool shell = (piece.role == RoomRole::Bearing && (face == "left" || face == "right")) ||
+                           (piece.role == RoomRole::Roof && face == "roof") ||
+                           (piece.role == RoomRole::Floor && face == "floor");
+        if (!piece.properties.physical || !piece.properties.visible || !shell) {
+            continue;
+        }
+        // Stations every 12 cm along the outline, each with its outward normal.
+        Ring stations;
+        std::vector<char> vertex; // the station is one of the outline's own points
+        for (size_t i = 0; i < piece.outline.size(); ++i) {
+            const auto a = piece.outline[i], b = piece.outline[(i + 1) % piece.outline.size()];
+            const int steps = std::max(1, int(std::ceil(std::hypot(b.x - a.x, b.y - a.y) / .12)));
+            for (int k = 0; k < steps; ++k) {
+                stations.push_back(
+                    {std::lerp(a.x, b.x, double(k) / steps), std::lerp(a.y, b.y, double(k) / steps)});
+                vertex.push_back(k == 0);
+            }
+        }
+        const size_t n = stations.size();
+        if (n < 8) {
+            continue;
+        }
+        std::vector<WorldPoint> normals(n);
+        std::vector<char> exterior(n);
+        for (size_t i = 0; i < n; ++i) {
+            const auto before = stations[(i + n - 1) % n], after = stations[(i + 1) % n];
+            const double length = std::max(1e-9, std::hypot(after.x - before.x, after.y - before.y));
+            WorldPoint normal{(after.y - before.y) / length, (before.x - after.x) / length};
+            if (solidAt(piece, {stations[i].x + normal.x * .02, stations[i].y + normal.y * .02})) {
+                normal = {-normal.x, -normal.y};
+            }
+            normals[i] = normal;
+            // Upper faces keep their line, but for a roof's: what stands or lies on them needs it. A
+            // floor swells only underneath: its ends stay as plain as the slab's edge.
+            const bool facing = face == "floor"  ? normal.y > .45
+                                : face == "roof" ? normal.y > -.45 || room.roofOwner.empty()
+                                                 : normal.y > -.45;
+            exterior[i] =
+                facing && open(piece, {stations[i].x + normal.x * .08, stations[i].y + normal.y * .08});
+        }
+        // Each run of open stations swells outwards, tapering to nothing at its ends: a wall bows, a
+        // floor's underside bellies, a roof rises to a crown off its middle, and over that the
+        // surface undulates a little. How much varies from room to room.
+        const double character = .7 + .6 * swell(site.seed, room.mark->id, "character", 0.);
+        const double amplitude = .12 * strength;
+        const double crownAt = .35 + .3 * swell(site.seed, room.mark->id, "crown", 0.);
+        std::vector<double> lift(n, 0.);
+        size_t start = 0;
+        while (start < n && exterior[start]) {
+            ++start;
+        }
+        if (start == n) {
+            continue; // a piece standing free all round has no ends to taper to; leave it plain
+        }
+        for (size_t k = 0; k < n;) {
+            const size_t i = (start + k) % n;
+            if (!exterior[i]) {
+                ++k;
+                continue;
+            }
+            size_t length = 0;
+            while (k + length < n && exterior[(start + k + length) % n]) {
+                ++length;
+            }
+            std::vector<double> arc(length, 0.);
+            for (size_t j = 1; j < length; ++j) {
+                const auto a = stations[(start + k + j - 1) % n], b = stations[(start + k + j) % n];
+                arc[j] = arc[j - 1] + std::hypot(b.x - a.x, b.y - a.y);
+            }
+            const double total = arc.empty() ? 0. : arc.back();
+            Ring before, after;
+            for (size_t j = 0; j < length; ++j) {
+                const size_t m = (start + k + j) % n;
+                const auto at = stations[m];
+                const double taper = std::clamp(std::min(arc[j], total - arc[j]) / .4, 0., 1.);
+                // The noise follows the world position, so neighbouring pieces of a wall swell alike.
+                const double s = std::abs(normals[m].y) > .7 ? at.x : at.y;
+                const double t = total > 0. ? arc[j] / total : 0.;
+                const double facing = normals[m].y;
+                const double scale = facing < -.45  ? std::min(.5, .065 * total)
+                                     : facing > .45 ? std::min(.3, .045 * total)
+                                                    : std::min(.32, .05 * total);
+                // A crown off the middle: the sine of a power of t that puts its peak at crownAt.
+                const double bend = facing < -.45 ? std::pow(t, std::log(.5) / std::log(crownAt)) : t;
+                lift[m] = (amplitude * (.3 + .7 * swell(site.seed, room.mark->id, face, s)) * taper * taper *
+                               (3 - 2 * taper) +
+                           scale * std::sin(std::numbers::pi * bend)) *
+                          character * strength;
+                before.push_back(at);
+                after.push_back({at.x + normals[m].x * lift[m], at.y + normals[m].y * lift[m]});
+            }
+            // What the face grows into must be free, as for a haunch or a foot.
+            Ring patch = std::move(before);
+            patch.insert(patch.end(), after.rbegin(), after.rend());
+            // A short run would only buckle; a blocked one stays as it was.
+            if (total < 1. || blockedPatch(patch, room, site, clearances, rooms, true)) {
+                for (size_t j = 0; j < length; ++j) {
+                    lift[(start + k + j) % n] = 0.;
+                }
+            }
+            k += length;
+        }
+        if (std::ranges::all_of(lift, [](double l) { return l <= 0.; })) {
+            continue;
+        }
+        // Where nothing swells the outline keeps its own points only.
+        Ring swollen;
+        for (size_t i = 0; i < n; ++i) {
+            if (vertex[i] || lift[i] > 0. || lift[(i + 1) % n] > 0. || lift[(i + n - 1) % n] > 0.) {
+                swollen.push_back(
+                    {stations[i].x + normals[i].x * lift[i], stations[i].y + normals[i].y * lift[i]});
+            }
+        }
+        if (!geometry::simple(swollen)) {
+            plan.decisions.push_back({room.mark->id, "room-cast-limited", room.mark->bounds, piece.id});
+            continue;
+        }
+        piece.outline = std::move(swollen);
+    }
+}
 
 double slabDepth(const Room& room, const std::string& side) {
     const double specified = choice(*room.mark, side).thicknessM;

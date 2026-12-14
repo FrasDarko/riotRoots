@@ -334,6 +334,7 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
         }
         if (r.grounded && r.mark->envelope->organicContours) {
             shapeBearings(r, site, clearances, rooms, plan);
+            swellExterior(r, site, clearances, rooms, plan);
         }
         for (const auto& piece : r.building.shell) {
             for (auto p : piece.outline) {
