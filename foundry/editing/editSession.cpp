@@ -318,6 +318,9 @@ std::shared_ptr<const riot::LevelTerrain> EditSession::terrainOf(const riot::Lev
     if (rock && rock->brief == *doc.terrain) {
         return rock;
     }
+    if (offered && offered->detail == riot::TerrainDetail::Full && offered->brief == *doc.terrain) {
+        return offered;
+    }
     return riot::generateTerrain(*doc.terrain, riot::TerrainDetail::Full, rock.get());
 }
 void EditSession::rebuild(const riot::LevelDocument& doc, std::shared_ptr<const riot::LevelTerrain> terrain) {
@@ -575,16 +578,6 @@ void EditSession::setTerrain(std::optional<riot::TerrainBrief> brief) {
         brief->validate();
     }
     edit([&](auto& doc) { doc.terrain = std::move(brief); });
-}
-riot::organic::Id EditSession::addTerrainCurve(riot::organic::Ring points) {
-    riot::organic::Id id;
-    edit([&](auto& doc) {
-        auto& terrain = doc.terrain ? *doc.terrain : doc.terrain.emplace();
-        id = doc.allocateId("walk");
-        terrain.curves.push_back({id, std::move(points)});
-        terrain.validate();
-    });
-    return id;
 }
 bool EditSession::restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to) {
     if (from.empty()) {

@@ -182,8 +182,17 @@ private:
                            float scale);
     /// @brief The inspector's Terrain section: seed, parameters, area and ground line.
     void inspectTerrain();
-    /// @brief Commit the draft brief as one undo step and stop previewing.
+    /// @brief Finish a terrain edit: the draft is generated in full on the worker and committed as one
+    /// undo step when it is ready (updateTerrain), so the interface never waits for the generator.
     void commitTerrain(const char* what);
+    /// @brief Commit a finished draft now, generating it here if the worker has not finished yet. Every
+    /// other command calls this first, so it applies to the document including the terrain edit.
+    void settleTerrain();
+    void applyTerrain();
+    /// @brief Forget the draft, its preview and a pending commit; nothing reaches the document.
+    void dropTerrainDraft();
+    const char* pendingTerrain{};    ///< The edit whose full generation is running, or null.
+    std::uint64_t pendingRevision{}; ///< The document revision the pending edit was made on.
     /// @brief Start or continue a draft from the session's brief and request its preview.
     riot::TerrainBrief& draftTerrain();
     /// @return The brief the canvas shows: the draft during a gesture, otherwise the document's.

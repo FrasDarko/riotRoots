@@ -493,6 +493,9 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     auto& io = ImGui::GetIO();
     float u = ui.scale();
     materialAvailable = graphics.materialRenderer() && session.document().versions.assets == "slikarski-c-1";
+    // Before any control is drawn: a terrain edit that finished in the background is committed now, so
+    // this frame's toolbar, inspector and canvas all show it.
+    updateTerrain(graphics);
     const bool compact = io.DisplaySize.x <= 690 * u;
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize(io.DisplaySize);
@@ -770,7 +773,6 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     }
     bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride);
     auto cursor = canvasView.toPixels(io.MousePos.x - pos.x, io.MousePos.y - pos.y);
-    updateTerrain(graphics);
     ImGui::GetWindowDrawList()->AddImage(reinterpret_cast<ImTextureID>(canvas.get()), pos,
                                          {pos.x + width, pos.y + height});
     const bool overMinimap = minimap(graphics, camera, pos.x, pos.y, width, height);

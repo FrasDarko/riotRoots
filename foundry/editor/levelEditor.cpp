@@ -42,9 +42,9 @@ void LevelEditor::cancelGesture() {
     // A terrain gesture or slider in progress is dropped with its preview; nothing was committed yet.
     curveDrag.reset();
     trail.reset();
-    terrainDraft.reset();
-    terrainPreview.cancel();
-    previewTerrain.reset();
+    if (terrainDraft) {
+        dropTerrainDraft();
+    }
     firstStroke = false;
     roundingPreview.reset();
     vertex.reset();
@@ -351,6 +351,7 @@ void LevelEditor::accept(riot::Camera& camera, Graphics& graphics) {
     prompt = Prompt::None;
 }
 void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try {
+    settleTerrain(); // a terrain edit still generating applies before any command
     if (!materialAvailable && (key == SDLK_M || key == SDLK_H || key == SDLK_L)) {
         message = "Material inspection requires GPU paint and a supported material set.";
         return;
@@ -566,6 +567,11 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
 bool LevelEditor::event(const SDL_Event& event) {
     ui.process(event);
     if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED || event.type == SDL_EVENT_QUIT) {
+        try {
+            settleTerrain(); // closing right after a terrain edit still counts it as unsaved work
+        } catch (const std::exception& error) {
+            message = error.what();
+        }
         if (!session.dirty()) {
             closeApproved = true;
             return false;

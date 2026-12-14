@@ -150,17 +150,23 @@ void LevelEditor::commitTerrain(const char* what) {
     if (!terrainDraft) {
         return;
     }
-    auto brief = std::move(*terrainDraft);
-    terrainDraft.reset();
-    terrainPreview.cancel();
-    previewTerrain.reset();
     dirtyCanvas = true;
-    if (session.document().terrain == brief) {
+    if (session.document().terrain == terrainDraft) {
+        dropTerrainDraft(); // nothing changed
         return;
     }
     editStart = SDL_GetTicksNS();
+    pendingTerrain = what;
+    pendingRevision = session.currentRevision();
+    terrainPreview.request(*terrainDraft, riot::TerrainDetail::Full, session.terrain());
+}
+
+void LevelEditor::applyTerrain() {
+    auto brief = std::move(*terrainDraft);
+    const char* what = pendingTerrain;
+    dropTerrainDraft();
     try {
-        session.setTerrain(std::move(brief));
+        session.setTerrain(std::move(brief)); // immediate when the worker's terrain was offered
     } catch (const std::exception& error) {
         message = error.what(); // nothing changed
         return;
@@ -172,6 +178,24 @@ void LevelEditor::commitTerrain(const char* what) {
                   terrain.layoutMs + terrain.buildMs + terrain.surveyMs, terrain.ground.solids.size(),
                   terrain.ground.walks.size());
     message = text;
+}
+
+void LevelEditor::dropTerrainDraft() {
+    terrainDraft.reset();
+    previewTerrain.reset();
+    terrainPreview.cancel();
+    pendingTerrain = nullptr;
+    dirtyCanvas = true;
+}
+
+void LevelEditor::settleTerrain() {
+    if (!pendingTerrain) {
+        return;
+    }
+    if (auto fresh = terrainPreview.take(); fresh && fresh->brief == *terrainDraft) {
+        session.offerTerrain(std::move(fresh));
+    }
+    applyTerrain();
 }
 
 void LevelEditor::updateTerrain(Graphics& graphics) {
@@ -192,9 +216,23 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         terrainLayer->show(std::move(picture), placement);
         dirtyCanvas = true;
     }
+    if (pendingTerrain && session.currentRevision() != pendingRevision) {
+        // Another edit reached the document first; the draft was made on an older one.
+        dropTerrainDraft();
+        message = "The terrain change was dropped because another edit came first. Please repeat it.";
+    }
     if (auto fresh = terrainPreview.take(); fresh && terrainDraft) {
-        previewTerrain = std::move(fresh);
+        if (pendingTerrain && fresh->detail == riot::TerrainDetail::Full && fresh->brief == *terrainDraft) {
+            session.offerTerrain(std::move(fresh));
+            applyTerrain();
+        } else {
+            previewTerrain = std::move(fresh);
+        }
         dirtyCanvas = true;
+    }
+    if (pendingTerrain && !terrainPreview.busy() && !terrainPreview.error().empty()) {
+        message = terrainPreview.error();
+        dropTerrainDraft();
     }
     if (!terrainLayer->complete()) {
         dirtyCanvas = true; // tiles are still arriving from the painting threads
@@ -298,19 +336,16 @@ void LevelEditor::terrainInput(riot::Camera& camera, WorldPoint point, float sca
                 dirtyCanvas = true;
             }
         } else {
-            const auto area = brief ? *brief : defaultTerrain(extent());
-            auto curve = strokeToCurve(*trail, area);
+            auto curve = strokeToCurve(*trail, brief ? *brief : defaultTerrain(extent()));
             trail.reset();
             dirtyCanvas = true;
             if (curve.empty()) {
                 message = "Draw a line at least 1.25 m long, from left to right.";
             } else {
-                editStart = SDL_GetTicksNS();
-                if (!session.document().terrain) {
-                    session.setTerrain(area);
-                }
-                activeCurve = session.addTerrainCurve(std::move(curve));
-                editName = "terrain line";
+                auto document = session.document(); // a copy, only to choose the new line's identifier
+                activeCurve = document.allocateId("walk");
+                draftTerrain().curves.push_back({activeCurve, std::move(curve)});
+                commitTerrain("terrain line");
                 message = "New level drawn. Drag its points to shape it.";
             }
         }
@@ -469,6 +504,7 @@ void LevelEditor::inspectTerrain() {
     }
     if (button("Delete line", "Delete the selected line. Delete", !activeCurve.empty() && activeIndex(shown),
                "Select a line first: click it on the canvas or in the list.")) {
+        settleTerrain();
         session.erase(activeCurve);
         activeCurve.clear();
         editName = "terrain line";
@@ -546,6 +582,7 @@ void LevelEditor::inspectTerrain() {
     }
     ImGui::Spacing();
     if (button("Remove terrain", "Delete the rock and its lines. Undo brings them back.")) {
+        settleTerrain();
         session.setTerrain(std::nullopt);
         activeCurve.clear();
         editName = "terrain";

@@ -10,7 +10,8 @@
 ///   riot::TerrainBrief brief = *session.document().terrain;
 ///   // a finished freehand stroke becomes a new level of the terrain
 ///   if (auto curve = foundry::strokeToCurve(trail, brief); !curve.empty()) {
-///       session.addTerrainCurve(std::move(curve));
+///       brief.curves.push_back({u"walk-4", std::move(curve)});
+///       session.setTerrain(brief);
 ///   }
 ///   // dragging a point: edit a copy, preview it, commit it on release
 ///   const double tolerance = 12 / camera.pixelsPerMeter(view); // 12 pixels

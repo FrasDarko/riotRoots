@@ -75,9 +75,17 @@ public:
     /// @brief Add, change or remove (nullopt) the level's terrain brief as one undoable edit.
     /// @throws std::invalid_argument when the brief is invalid (see riot::TerrainBrief::validate).
     void setTerrain(std::optional<riot::TerrainBrief> brief);
-    /// @brief Add a walk curve to the terrain (creating a default terrain when there is none).
-    /// @return The new curve's id.
-    riot::organic::Id addTerrainCurve(riot::organic::Ring points);
+    /// @brief Hand over a Full terrain generated on another thread, so the edit that sets its brief does
+    /// not generate it again. Ignored by edits whose brief differs.
+    /// @code
+    ///   worker.request(brief, riot::TerrainDetail::Full, session.terrain());
+    ///   // ... later, when the worker has finished:
+    ///   session.offerTerrain(worker.take());
+    ///   session.setTerrain(brief);                    // immediate: no generation here
+    /// @endcode
+    void offerTerrain(std::shared_ptr<const riot::LevelTerrain> terrain) {
+        offered = std::move(terrain);
+    }
     /// @return The terrain of the published revision, or null when the level has none.
     const std::shared_ptr<const riot::LevelTerrain>& terrain() const {
         return rock;
@@ -151,7 +159,7 @@ private:
     /// @return The terrain of a document: the published one when its brief is unchanged.
     std::shared_ptr<const riot::LevelTerrain> terrainOf(const riot::LevelDocument& document) const;
     void rebuild(const riot::LevelDocument& document, std::shared_ptr<const riot::LevelTerrain> terrain);
-    std::shared_ptr<const riot::LevelTerrain> rock;
+    std::shared_ptr<const riot::LevelTerrain> rock, offered;
 
     riot::ConstructionIslands cache;
     std::vector<Snapshot> past, future;

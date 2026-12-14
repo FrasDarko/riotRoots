@@ -39,7 +39,9 @@ public:
 
     /// @brief Generate this brief next, replacing a brief that is still waiting. Starts the worker on
     /// first use. A brief equal to the last one requested is ignored.
-    void request(const riot::TerrainBrief& brief, riot::TerrainDetail detail);
+    /// @param previous The terrain the result will replace (see riot::generateTerrain), or null.
+    void request(const riot::TerrainBrief& brief, riot::TerrainDetail detail,
+                 std::shared_ptr<const riot::LevelTerrain> previous = nullptr);
     /// @return The newest terrain finished since the last call, or null.
     std::shared_ptr<const riot::LevelTerrain> take();
     /// @brief Forget the waiting brief and discard what is being generated now.
@@ -53,6 +55,7 @@ private:
     struct Job {
         riot::TerrainBrief brief;
         riot::TerrainDetail detail{};
+        std::shared_ptr<const riot::LevelTerrain> previous;
         std::uint64_t number{};
     };
     void work();

@@ -118,22 +118,29 @@ void sessionEdits(const std::filesystem::path& examples) {
     }
     require(session.currentRevision() == revision && session.terrain()->brief == brief, "nothing changed");
 
-    // Curves get their own identifiers and can be erased like any authored element.
-    const auto id = session.addTerrainCurve({{2, 18}, {20, 17}});
-    require(session.document().terrain->curves.back().id == id, "a new curve is appended");
-    session.erase(id);
+    // Curves can be erased like any authored element.
+    auto withLine = brief;
+    withLine.curves.push_back({u"walk-9", {{2, 18}, {20, 17}}});
+    session.setTerrain(withLine);
+    session.erase(u"walk-9");
     require(session.document().terrain->curves.size() == brief.curves.size(), "a curve is erased");
+
+    // A terrain generated on another thread is adopted by the edit that sets its brief.
+    auto offeredBrief = brief;
+    offeredBrief.seed = 99;
+    const auto generated =
+        riot::generateTerrain(offeredBrief, riot::TerrainDetail::Full, session.terrain().get());
+    session.offerTerrain(generated);
+    session.setTerrain(offeredBrief);
+    require(session.terrain() == generated, "an offered terrain is used, not generated again");
+    session.offerTerrain(riot::generateTerrain(brief, riot::TerrainDetail::Preview));
+    session.setTerrain(brief);
+    require(session.terrain()->detail == riot::TerrainDetail::Full, "a preview is never adopted");
 
     // Removing the terrain removes the ground under the structures.
     session.setTerrain(std::nullopt);
     require(!session.terrain() && session.islands().ground().solids.empty(), "no terrain, no ground");
     require(session.undo() && session.terrain(), "undo brings the terrain back");
-
-    // A level without a terrain gets a default one with its first curve.
-    foundry::EditSession empty;
-    empty.replace(riot::LevelDocument{});
-    empty.addTerrainCurve({{5, 15}, {30, 12}});
-    require(empty.terrain() && empty.document().terrain->curves.size() == 1, "the first curve adds terrain");
 }
 
 void preview() {
