@@ -6,7 +6,8 @@
 
 namespace riotRoots {
 std::string usage() {
-    return "usage: riot-roots [level.json] [--frames N] [--capture file.png] [--hidden] [--version] [--help]\n"
+    return "usage: riot-roots [level.json] [--frames N] [--capture file.png] [--hidden] [--version] "
+           "[--help]\n"
            "\n"
            "  level.json    a level saved from Foundry (default: the staged example level)\n"
            "  --frames N    stop after N frames and print frame timings (vertical sync off)\n"
@@ -33,8 +34,8 @@ Options parseOptions(int argc, char** argv) {
             const std::string_view value = argv[++i];
             const auto parsed = std::from_chars(value.data(), value.data() + value.size(), options.frames);
             if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() || options.frames < 1) {
-                throw std::invalid_argument("--frames needs a positive whole number, got '" + std::string(value) +
-                                            "'");
+                throw std::invalid_argument("--frames needs a positive whole number, got '" +
+                                            std::string(value) + "'");
             }
         } else if (argument == "--capture") {
             if (i + 1 >= argc) {
@@ -46,8 +47,8 @@ Options parseOptions(int argc, char** argv) {
         } else if (options.level.empty()) {
             options.level = argument;
         } else {
-            throw std::invalid_argument("only one level can be given, got a second: '" + std::string(argument) +
-                                        "'");
+            throw std::invalid_argument("only one level can be given, got a second: '" +
+                                        std::string(argument) + "'");
         }
     }
     if (!options.capture.empty() && options.frames == 0) {

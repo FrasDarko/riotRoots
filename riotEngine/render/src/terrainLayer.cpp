@@ -1,0 +1,443 @@
+#include "riot/render/terrainLayer.hpp"
+
+#include "riot/procgen/terrainPaint/painter.hpp"
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <deque>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <thread>
+#include <vector>
+
+namespace riot::paint {
+namespace {
+namespace tp = terrain::paint;
+using Clock = std::chrono::steady_clock;
+
+constexpr int tilePixels = 256;
+constexpr int finestLevel = 1,
+              coarsestLevel = -3; ///< Pixels per unit 2^level: 2 .. 1/8.
+constexpr size_t textureBudgetBytes = size_t{96} << 20;
+constexpr double uploadBudgetMs = 4; ///< Texture uploads per frame stop after this much time.
+
+double millisecondsSince(Clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+}
+
+std::string readText(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        throw std::runtime_error("cannot read " + path.string());
+    }
+    std::ostringstream text;
+    text << file.rdbuf();
+    return text.str();
+}
+tp::Texture readPng(const std::filesystem::path& path) {
+    SDL_Surface* loaded = SDL_LoadPNG(path.string().c_str());
+    if (!loaded) {
+        throw std::runtime_error("cannot read " + path.string() + ": " + SDL_GetError());
+    }
+    SDL_Surface* rgba = SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(loaded);
+    if (!rgba) {
+        throw std::runtime_error("cannot convert " + path.string() + ": " + SDL_GetError());
+    }
+    tp::Texture texture{rgba->w, rgba->h,
+                        std::vector<std::uint8_t>(static_cast<size_t>(rgba->w) * rgba->h * 4)};
+    for (int y = 0; y < rgba->h; y++) {
+        const auto* row =
+            static_cast<const std::uint8_t*>(rgba->pixels) + static_cast<size_t>(y) * rgba->pitch;
+        std::copy_n(row, static_cast<size_t>(rgba->w) * 4,
+                    texture.rgba.data() + static_cast<size_t>(y) * rgba->w * 4);
+    }
+    SDL_DestroySurface(rgba);
+    return texture;
+}
+/// The terrain material of the asset folder: its descriptor and textures (baked
+/// when not supplied).
+tp::Material loadMaterial(const std::filesystem::path& folder) {
+    const tp::Descriptor descriptor = tp::parseDescriptor(readText(folder / "material.jsonc"));
+    const tp::Texture detail =
+        descriptor.detail.image ? readPng(folder / *descriptor.detail.image) : tp::bakeDetail();
+    const tp::Texture facets =
+        descriptor.detail.facets.image ? readPng(folder / *descriptor.detail.facets.image) : tp::bakeFacets();
+    return tp::compile(descriptor, &detail, &facets);
+}
+
+/// One terrain as the workers paint it. Immutable once published.
+struct Generation {
+    int id{};
+    tp::PreparedScene prepared;
+    TerrainPlacement placement;
+    double width{}, height{}; ///< World size in units: no tiles outside it.
+};
+
+/// A tile: which terrain, which resolution, which cell of the tile lattice.
+struct TileKey {
+    int generation, level, ix, iy;
+    auto operator<=>(const TileKey&) const = default;
+};
+double pixelsPerUnit(int level) {
+    return std::ldexp(1.0, level);
+}
+double tileUnits(int level) {
+    return tilePixels / pixelsPerUnit(level);
+}
+
+struct Painted {
+    TileKey key;
+    tp::Image image;
+};
+
+struct TextureDeleter {
+    void operator()(SDL_Texture* texture) const {
+        SDL_DestroyTexture(texture);
+    }
+};
+struct Tile {
+    std::unique_ptr<SDL_Texture, TextureDeleter> texture; ///< Null: the tile is empty (no rock in it).
+    std::uint64_t lastDrawn{};
+    size_t bytes{};
+};
+} // namespace
+
+struct TerrainLayer::Impl {
+    SDL_Renderer* renderer;
+    std::filesystem::path materialFolder;
+
+    // ---- shared with the workers (guarded by mutex)
+    std::mutex mutex;
+    std::condition_variable wake;
+    bool stopping = false;
+    /// A scene waiting to be prepared, with the id its generation will get.
+    std::shared_ptr<const terrain::scene::Scene> pendingScene;
+    TerrainPlacement pendingPlacement;
+    int pendingId = 0;
+    bool pendingClear = false;
+    std::shared_ptr<const Generation> current;
+    std::deque<TileKey> wanted; ///< Nearest to the view first.
+    std::set<TileKey> painting;
+    std::vector<Painted> finished;
+    std::vector<std::jthread> workers;
+
+    // ---- render thread only
+    int nextId = 1;
+    std::map<TileKey, Tile> tiles;
+    std::vector<TileKey> lastComplete; ///< The tiles of the last frame that had all of them.
+    std::uint64_t frame = 0;
+    size_t textureBytes = 0;
+    bool wasComplete = false;
+
+    void work(std::stop_token stop) {
+        tp::PaintContext context;
+        tp::Image image;
+        std::unique_lock lock(mutex);
+        while (true) {
+            wake.wait(lock, [&] { return stopping || pendingScene || pendingClear || !wanted.empty(); });
+            if (stopping || stop.stop_requested()) {
+                return;
+            }
+            if (pendingScene || pendingClear) { // a new terrain comes first
+                const auto scene = std::move(pendingScene);
+                const TerrainPlacement placement = pendingPlacement;
+                const int id = pendingId;
+                pendingScene.reset();
+                pendingClear = false;
+                wanted.clear();
+                if (!scene) {
+                    current.reset();
+                    continue;
+                }
+                lock.unlock();
+                {
+                    std::lock_guard materialLock(materialMutex);
+                    if (!materialReady) {
+                        try {
+                            materialValue = loadMaterial(materialFolder);
+                        } catch (const std::exception& failure) {
+                            SDL_Log("Terrain material: %s; painting without it", failure.what());
+                        }
+                        materialReady = true;
+                    }
+                }
+                auto generation = std::make_shared<Generation>();
+                generation->id = id;
+                generation->prepared = tp::prepare(*scene, materialValue ? &*materialValue : nullptr);
+                generation->placement = placement;
+                generation->width = scene->world.width;
+                generation->height = scene->world.height;
+                lock.lock();
+                if (id > (current ? current->id : 0) && !pendingScene) {
+                    current = std::move(generation);
+                }
+                continue;
+            }
+            const TileKey key = wanted.front();
+            wanted.pop_front();
+            const auto generation = current;
+            if (!generation || generation->id != key.generation) {
+                continue;
+            }
+            painting.insert(key);
+            lock.unlock();
+            const double size = tileUnits(key.level);
+            tp::TileRequest request;
+            request.worldX = key.ix * size;
+            request.worldY = key.iy * size;
+            request.worldWidth = size;
+            request.worldHeight = size;
+            request.pixelsPerUnit = pixelsPerUnit(key.level);
+            tp::paintTile(generation->prepared, request, context, image);
+            lock.lock();
+            painting.erase(key);
+            finished.push_back({key, image});
+        }
+    }
+
+    // the material is loaded once, outside the main lock (it takes a moment)
+    std::mutex materialMutex;
+    bool materialReady = false;
+    std::optional<tp::Material> materialValue;
+
+    /// Turn painted pictures into textures, for at most uploadBudgetMs.
+    size_t upload() {
+        std::vector<Painted> ready;
+        {
+            std::lock_guard lock(mutex);
+            ready.swap(finished);
+        }
+        const auto start = Clock::now();
+        size_t count = 0;
+        for (size_t i = 0; i < ready.size(); i++) {
+            if (millisecondsSince(start) > uploadBudgetMs) { // the rest next frame
+                std::lock_guard lock(mutex);
+                finished.insert(finished.end(), std::make_move_iterator(ready.begin() + i),
+                                std::make_move_iterator(ready.end()));
+                break;
+            }
+            Painted& p = ready[i];
+            Tile tile;
+            tile.lastDrawn = frame;
+            bool empty = true; // no rock in the tile: nothing to upload or draw
+            for (size_t alpha = 3; alpha < p.image.rgba.size() && empty; alpha += 4) {
+                empty = p.image.rgba[alpha] == 0;
+            }
+            if (!empty) {
+                SDL_Texture* texture =
+                    SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
+                                      p.image.width, p.image.height);
+                if (!texture) {
+                    SDL_Log("Terrain tile texture: %s", SDL_GetError());
+                    continue;
+                }
+                SDL_UpdateTexture(texture, nullptr, p.image.rgba.data(), p.image.width * 4);
+                SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+                SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
+                tile.texture.reset(texture);
+                tile.bytes = p.image.rgba.size();
+            }
+            textureBytes += tile.bytes;
+            if (auto old = tiles.find(p.key); old != tiles.end()) {
+                textureBytes -= old->second.bytes;
+            }
+            tiles[p.key] = std::move(tile);
+            count++;
+        }
+        return count;
+    }
+
+    /// Release the least recently drawn textures above the budget, never those on
+    /// screen.
+    void evict(const std::set<TileKey>& keep) {
+        if (textureBytes <= textureBudgetBytes) {
+            return;
+        }
+        std::vector<std::pair<std::uint64_t, TileKey>> byAge;
+        for (const auto& [key, tile] : tiles) {
+            if (!keep.contains(key)) {
+                byAge.push_back({tile.lastDrawn, key});
+            }
+        }
+        std::ranges::sort(byAge);
+        for (const auto& [age, key] : byAge) {
+            if (textureBytes <= textureBudgetBytes * 3 / 4) {
+                break;
+            }
+            textureBytes -= tiles.at(key).bytes;
+            tiles.erase(key);
+        }
+    }
+
+    void drawTile(const TileKey& key, const Generation& g, const Camera& camera, const Viewport& viewport) {
+        const auto found = tiles.find(key);
+        if (found == tiles.end()) {
+            return;
+        }
+        found->second.lastDrawn = frame;
+        if (!found->second.texture) {
+            return;
+        }
+        const double size = tileUnits(key.level), upm = g.placement.unitsPerMetre;
+        const WorldPoint a{g.placement.origin.x + key.ix * size / upm,
+                           g.placement.origin.y + key.iy * size / upm};
+        const WorldPoint b{a.x + size / upm, a.y + size / upm};
+        const PixelPoint p = camera.project(a, viewport), q = camera.project(b, viewport);
+        // whole pixels, so neighbouring tiles share their edges exactly
+        const float x0 = std::floor(static_cast<float>(p.x) + 0.5f),
+                    y0 = std::floor(static_cast<float>(p.y) + 0.5f);
+        const float x1 = std::floor(static_cast<float>(q.x) + 0.5f),
+                    y1 = std::floor(static_cast<float>(q.y) + 0.5f);
+        const SDL_FRect target{x0, y0, x1 - x0, y1 - y0};
+        SDL_RenderTexture(renderer, found->second.texture.get(), nullptr, &target);
+    }
+};
+
+TerrainLayer::TerrainLayer(SDL_Renderer* renderer, const std::filesystem::path& assets, unsigned workers)
+    : impl(std::make_unique<Impl>()) {
+    impl->renderer = renderer;
+    impl->materialFolder = assets / "materials" / "terrain" / "gen";
+    if (!std::filesystem::exists(impl->materialFolder / "material.jsonc")) {
+        throw std::runtime_error("terrain material missing: " +
+                                 (impl->materialFolder / "material.jsonc").string());
+    }
+    const unsigned count = workers ? workers
+                                   : std::max(1u, std::thread::hardware_concurrency() > 1
+                                                      ? std::thread::hardware_concurrency() - 1
+                                                      : 1u);
+    for (unsigned i = 0; i < count; i++) {
+        impl->workers.emplace_back([this](std::stop_token stop) { impl->work(stop); });
+    }
+}
+
+TerrainLayer::~TerrainLayer() {
+    {
+        std::lock_guard lock(impl->mutex);
+        impl->stopping = true;
+    }
+    impl->wake.notify_all();
+    impl->workers.clear(); // joins
+}
+
+void TerrainLayer::show(std::shared_ptr<const terrain::scene::Scene> scene, TerrainPlacement placement) {
+    {
+        std::lock_guard lock(impl->mutex);
+        impl->pendingScene = std::move(scene);
+        impl->pendingClear = !impl->pendingScene;
+        impl->pendingPlacement = placement;
+        impl->pendingId = impl->nextId++;
+    }
+    impl->wake.notify_all();
+}
+
+TerrainLayerStats TerrainLayer::draw(const Camera& camera, const Viewport& viewport) {
+    const auto start = Clock::now();
+    Impl& m = *impl;
+    m.frame++;
+    TerrainLayerStats stats;
+    stats.uploaded = m.upload();
+
+    std::shared_ptr<const Generation> g;
+    {
+        std::lock_guard lock(m.mutex);
+        g = m.current;
+    }
+    std::vector<TileKey> visible;
+    if (g) {
+        const double upm = g->placement.unitsPerMetre;
+        const double screen = camera.pixelsPerMeter(viewport) / upm; // pixels per unit on screen
+        int level = finestLevel;
+        while (level > coarsestLevel && pixelsPerUnit(level - 1) >= screen * 0.7) {
+            level--;
+        }
+        stats.pixelsPerUnit = pixelsPerUnit(level);
+        const WorldPoint a = camera.unproject({0, 0}, viewport);
+        const WorldPoint b = camera.unproject(
+            {static_cast<double>(viewport.pixelWidth), static_cast<double>(viewport.pixelHeight)}, viewport);
+        const double size = tileUnits(level);
+        const auto cell = [&](double metres, double origin) { return (metres - origin) * upm / size; };
+        const int ix0 = std::max(0, static_cast<int>(std::floor(cell(a.x, g->placement.origin.x))));
+        const int iy0 = std::max(0, static_cast<int>(std::floor(cell(a.y, g->placement.origin.y))));
+        const int ix1 = std::min(static_cast<int>(std::ceil(g->width / size)) - 1,
+                                 static_cast<int>(std::floor(cell(b.x, g->placement.origin.x))));
+        const int iy1 = std::min(static_cast<int>(std::ceil(g->height / size)) - 1,
+                                 static_cast<int>(std::floor(cell(b.y, g->placement.origin.y))));
+        const double cx = (cell(a.x, g->placement.origin.x) + cell(b.x, g->placement.origin.x)) / 2;
+        const double cy = (cell(a.y, g->placement.origin.y) + cell(b.y, g->placement.origin.y)) / 2;
+        for (int iy = iy0; iy <= iy1; iy++) {
+            for (int ix = ix0; ix <= ix1; ix++) {
+                visible.push_back({g->id, level, ix, iy});
+            }
+        }
+        std::ranges::sort(visible, [&](const TileKey& p, const TileKey& q) {
+            return std::hypot(p.ix + 0.5 - cx, p.iy + 0.5 - cy) <
+                   std::hypot(q.ix + 0.5 - cx, q.iy + 0.5 - cy);
+        });
+    }
+    std::vector<TileKey> missing;
+    for (const TileKey& key : visible) {
+        if (!m.tiles.contains(key)) {
+            missing.push_back(key);
+        }
+    }
+    {
+        std::lock_guard lock(m.mutex);
+        m.wanted.clear();
+        for (const TileKey& key : missing) {
+            if (!m.painting.contains(key)) {
+                m.wanted.push_back(key);
+            }
+        }
+    }
+    if (!missing.empty()) {
+        m.wake.notify_all();
+    }
+
+    // While tiles are missing, the last complete picture stays underneath (also
+    // one of a replaced terrain: it is drawn where that terrain was, with the
+    // current placement).
+    if (!missing.empty() && g) {
+        for (const TileKey& key : m.lastComplete) {
+            m.drawTile(key, *g, camera, viewport);
+        }
+    }
+    if (g) {
+        for (const TileKey& key : visible) {
+            m.drawTile(key, *g, camera, viewport);
+        }
+    }
+    std::set<TileKey> keep(visible.begin(), visible.end());
+    if (missing.empty() && g) {
+        m.lastComplete = visible;
+        std::erase_if(m.tiles, [&](const auto& entry) { // a replaced terrain is no longer needed
+            const bool stale = entry.first.generation != g->id;
+            m.textureBytes -= stale ? entry.second.bytes : 0;
+            return stale;
+        });
+    }
+    keep.insert(m.lastComplete.begin(), m.lastComplete.end());
+    m.evict(keep);
+    m.wasComplete = g && missing.empty();
+
+    stats.visible = visible.size();
+    stats.missing = missing.size();
+    stats.textures = m.tiles.size();
+    stats.textureBytes = m.textureBytes;
+    stats.drawMs = millisecondsSince(start);
+    return stats;
+}
+
+bool TerrainLayer::complete() const {
+    return impl->wasComplete;
+}
+} // namespace riot::paint

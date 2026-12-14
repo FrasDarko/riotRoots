@@ -15,6 +15,7 @@
 #include "game/world.hpp"
 #include "riot/platform/graphicsDevice.hpp"
 #include "riot/platform/window.hpp"
+#include "riot/render/terrainLayer.hpp"
 
 #include <vector>
 
@@ -50,6 +51,7 @@ private:
     riot::platform::Window window;
     riot::platform::GraphicsDevice graphics;
     riot::paint::PainterlyRenderer painter;
+    riot::paint::TerrainLayer terrainLayer;
     World world;
     FreeCamera camera;
     std::vector<double> frameMs; ///< One entry per counted frame, for the timing report.

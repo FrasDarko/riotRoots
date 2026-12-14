@@ -1,0 +1,91 @@
+/// @file
+/// @brief Draws generated rock terrain: painted in tiles on worker threads,
+/// shown as textured quads.
+/// @details Terrain is far too expensive to paint per frame (riot::terrainPaint
+/// takes tens of milliseconds per tile), so this layer paints each tile once,
+/// on background threads, and keeps it as a texture. Every frame it draws the
+/// finished tiles that cover the view and asks the workers for the missing
+/// ones, nearest to the centre of the view first. Until a tile is ready the
+/// previous picture stays on screen: zooming, panning and replacing the terrain
+/// never show a hole.
+///
+/// Tiles are 256 pixels square at one of five resolutions (1/8 .. 2 pixels per
+/// generator unit), chosen from the camera zoom, so a zoomed-out view paints
+/// few large tiles. Textures that have not been drawn for a while are released
+/// when the layer holds more than its memory budget.
+///
+/// @code
+///   riot::paint::TerrainLayer terrain(graphics.renderer(),
+///   riot::platform::assetRoot()); terrain.show(levelTerrain->scene, {.origin =
+///   {0, 0}, .unitsPerMetre = 24});   // after generation
+///
+///   // every frame, before the structures:
+///   SDL_RenderClear(renderer);
+///   terrain.draw(camera, viewport);
+///   painter.draw(scene, camera, viewport, appearance);
+/// @endcode
+///
+/// All member functions belong to the thread that owns the SDL renderer. The
+/// painting threads are owned by the layer and joined by its destructor.
+#pragma once
+#include "riot/geometry/camera.hpp"
+#include "riot/procgen/terrain/scene.hpp"
+
+#include <filesystem>
+#include <memory>
+
+struct SDL_Renderer;
+
+namespace riot::paint {
+/// @brief Where a terrain lies in the level: its generator world (units, origin
+/// top-left) in metres.
+struct TerrainPlacement {
+    WorldPoint origin{};       ///< Level position of the generator's point (0, 0), metres.
+    double unitsPerMetre = 24; ///< Generator units per metre.
+};
+
+/// @brief What the last draw did.
+struct TerrainLayerStats {
+    size_t visible{};       ///< Tiles that cover the view at the chosen resolution.
+    size_t missing{};       ///< Of those, still being painted (the previous picture is
+                            ///< shown instead).
+    size_t uploaded{};      ///< Tiles that became textures in this frame.
+    size_t textures{};      ///< Tiles held as textures.
+    size_t textureBytes{};  ///< Their memory.
+    double pixelsPerUnit{}; ///< The chosen tile resolution.
+    double drawMs{};        ///< Time spent in draw(), including the uploads.
+};
+
+/// @brief Paints a terrain scene in tiles on worker threads and draws them with
+/// the 2D compositor.
+class TerrainLayer {
+public:
+    /// @param renderer Borrowed SDL renderer; it must outlive the layer.
+    /// @param assets The asset root; the material is read from
+    /// `materials/terrain/gen`.
+    /// @param workers Painting threads; 0 = one less than the hardware threads
+    /// (at least one).
+    /// @throws std::runtime_error when the material cannot be read.
+    TerrainLayer(SDL_Renderer* renderer, const std::filesystem::path& assets, unsigned workers = 0);
+    ~TerrainLayer();
+    TerrainLayer(const TerrainLayer&) = delete;
+    TerrainLayer& operator=(const TerrainLayer&) = delete;
+
+    /// @brief Show another terrain (or the same one placed elsewhere). The scene
+    /// is prepared in the background; the current picture stays until the new
+    /// tiles are painted.
+    /// @param scene The scene to paint; null shows nothing.
+    void show(std::shared_ptr<const terrain::scene::Scene> scene, TerrainPlacement placement);
+    /// @brief Draw the painted tiles covering the view and request the missing
+    /// ones.
+    TerrainLayerStats draw(const Camera& camera, const Viewport& viewport);
+    /// @return Whether the last draw showed every tile of the current terrain at
+    /// full resolution (for screenshots and measurements that must wait for the
+    /// finished picture).
+    bool complete() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+};
+} // namespace riot::paint

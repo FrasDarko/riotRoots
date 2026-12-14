@@ -42,7 +42,8 @@ public:
         const double metresPerSecond = panScreensPerSecond * 16 / target.zoom;
         target.center.x += input.moveX * metresPerSecond * seconds;
         target.center.y += input.moveY * metresPerSecond * seconds;
-        target.zoom = std::clamp(target.zoom * std::pow(zoomPerNotch, input.zoom * seconds), minimumZoom, maximumZoom);
+        target.zoom =
+            std::clamp(target.zoom * std::pow(zoomPerNotch, input.zoom * seconds), minimumZoom, maximumZoom);
         // Exponential approach: frame-rate independent, never overshoots.
         const double blend = 1 - std::exp(-followRate * seconds);
         current.center.x += (target.center.x - current.center.x) * blend;

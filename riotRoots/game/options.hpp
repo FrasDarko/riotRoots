@@ -16,11 +16,11 @@ namespace riotRoots {
 /// @brief What the player or a script asked for on the command line.
 struct Options {
     std::filesystem::path level; ///< Level to load. Empty selects the default staged level.
-    int frames = 0;              ///< Stop after this many presented frames. Zero runs until the window closes.
-    bool hidden = false;         ///< Do not show the window (automated runs and benchmarks).
+    int frames = 0;      ///< Stop after this many presented frames. Zero runs until the window closes.
+    bool hidden = false; ///< Do not show the window (automated runs and benchmarks).
     std::filesystem::path capture; ///< Save the last presented frame here as PNG. Needs `frames`.
-    bool version = false;        ///< Print the version and exit.
-    bool help = false;           ///< Print usage() and exit.
+    bool version = false;          ///< Print the version and exit.
+    bool help = false;             ///< Print usage() and exit.
 };
 
 /// @brief Parse `argv`. Unknown options and missing values are errors.

@@ -4,7 +4,7 @@ The game. It is built on [Riot Engine](../riotEngine/) and plays levels saved by
 [Foundry](../foundry/); it contains only what is specific to *this* game.
 
 ```sh
-build/release/bin/riot-roots                         # the staged example level
+build/release/bin/riot-roots                         # the example level (assets/levels/examples/rock-gallery.json)
 build/release/bin/riot-roots path/to/level.json      # any level saved from Foundry
 build/release/bin/riot-roots --frames 600            # run 600 frames, print frame timings, exit
 build/release/bin/riot-roots --frames 60 --capture shot.png --hidden    # save a picture, no window
@@ -18,7 +18,7 @@ Arrows or WASD move the camera, the mouse wheel or Q / E zoom, F frames the leve
 riotRoots/
   app/main.cpp        options, error reporting, exit codes (0 ok, 1 runtime error, 2 wrong usage)
   game/options.*      the command line
-  game/world.*        a loaded level: document → generated content → drawable scene
+  game/world.*        a loaded level: document → terrain → structures → drawable scene
   game/freeCamera.hpp camera movement with interpolation between simulation steps
   game/game.*         window, renderer, the frame loop
 ```
@@ -35,8 +35,9 @@ every frame:
 The simulation always advances in equal steps, so the game behaves the same at 30, 60 or 144
 frames per second and can be replayed exactly. Drawing never changes game state.
 
-Loading does not block the window: materials are prepared in the background and the level appears
-when they are ready. With `--frames`, frames shown before that moment are not counted, so timings
+Loading generates the level once: the terrain first (its rock is the ground the structures stand
+on), then the structures. Drawing does not block the window: the terrain is painted in tiles on
+worker threads and materials load in the background; each appears when it is ready. With `--frames`, frames shown before that moment are not counted, so timings
 and captures always describe the finished picture.
 
 ## Where new code goes

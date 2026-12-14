@@ -8,7 +8,8 @@ namespace {
 using riot::platform::checkSdl;
 
 std::filesystem::path levelToLoad(const Options& options) {
-    return options.level.empty() ? riot::platform::assetRoot() / "levels" / "examples" / "works.json" : options.level;
+    return options.level.empty() ? riot::platform::assetRoot() / "levels" / "examples" / "rock-gallery.json"
+                                 : options.level;
 }
 
 SDL_GPUDevice* requireGpu(const riot::platform::GraphicsDevice& graphics) {
@@ -20,11 +21,21 @@ SDL_GPUDevice* requireGpu(const riot::platform::GraphicsDevice& graphics) {
 } // namespace
 
 Game::Game(const Options& requested)
-    : options(requested), window({.title = "Riot Roots", .width = 1280, .height = 720, .hidden = requested.hidden}),
+    : options(requested),
+      window({.title = "Riot Roots", .width = 1280, .height = 720, .hidden = requested.hidden}),
       graphics(window.handle()),
       painter(requireGpu(graphics), graphics.renderer(), riot::platform::assetRoot(), true),
-      world(levelToLoad(requested)) {
+      terrainLayer(graphics.renderer(), riot::platform::assetRoot()), world(levelToLoad(requested)) {
     camera.frame(world.bounds());
+    if (const auto& terrain = world.terrain()) {
+        // the layer keeps the terrain alive through an aliasing pointer to its scene
+        terrainLayer.show({terrain, &terrain->scene},
+                          {.origin = {terrain->brief.area.left, terrain->brief.area.top},
+                           .unitsPerMetre = riot::terrainUnitsPerMetre});
+        SDL_Log("Terrain generated in %.1f ms (layout %.1f, description %.1f, ground %.1f)",
+                terrain->layoutMs + terrain->buildMs + terrain->surveyMs, terrain->layoutMs, terrain->buildMs,
+                terrain->surveyMs);
+    }
     // Play in step with the display; measure without that limit.
     if (!SDL_SetRenderVSync(graphics.renderer(), options.frames > 0 ? 0 : 1)) {
         SDL_Log("Vertical sync could not be set: %s", SDL_GetError());
@@ -99,8 +110,10 @@ void Game::simulate(double seconds) {
     const bool* keys = SDL_GetKeyboardState(nullptr);
     const auto held = [&](SDL_Scancode first, SDL_Scancode second) { return keys[first] || keys[second]; };
     CameraInput input;
-    input.moveX = (held(SDL_SCANCODE_RIGHT, SDL_SCANCODE_D) ? 1.0 : 0.0) - (held(SDL_SCANCODE_LEFT, SDL_SCANCODE_A) ? 1.0 : 0.0);
-    input.moveY = (held(SDL_SCANCODE_DOWN, SDL_SCANCODE_S) ? 1.0 : 0.0) - (held(SDL_SCANCODE_UP, SDL_SCANCODE_W) ? 1.0 : 0.0);
+    input.moveX = (held(SDL_SCANCODE_RIGHT, SDL_SCANCODE_D) ? 1.0 : 0.0) -
+                  (held(SDL_SCANCODE_LEFT, SDL_SCANCODE_A) ? 1.0 : 0.0);
+    input.moveY = (held(SDL_SCANCODE_DOWN, SDL_SCANCODE_S) ? 1.0 : 0.0) -
+                  (held(SDL_SCANCODE_UP, SDL_SCANCODE_W) ? 1.0 : 0.0);
     input.zoom = (keys[SDL_SCANCODE_E] ? 4.0 : 0.0) - (keys[SDL_SCANCODE_Q] ? 4.0 : 0.0);
     camera.step(seconds, input);
 }
@@ -113,15 +126,19 @@ bool Game::draw(double alpha) {
     SDL_Renderer* renderer = graphics.renderer();
     checkSdl(SDL_SetRenderDrawColor(renderer, 18, 27, 33, 255), "Set background colour");
     checkSdl(SDL_RenderClear(renderer), "Clear frame");
-    const auto stats = painter.draw(world.scene(), camera.interpolated(alpha), viewport, {});
+    const riot::Camera view = camera.interpolated(alpha);
+    terrainLayer.draw(view, viewport); // the rock first: structures stand in front of it
+    const auto stats = painter.draw(world.scene(), view, viewport, {});
+    const bool finished = !stats.pending && (!world.terrain() || terrainLayer.complete());
     const bool lastFrame = options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;
-    if (lastFrame && !stats.pending && !options.capture.empty()) {
-        riot::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(SDL_RenderReadPixels(renderer, nullptr));
+    if (lastFrame && finished && !options.capture.empty()) {
+        riot::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(
+            SDL_RenderReadPixels(renderer, nullptr));
         checkSdl(pixels != nullptr, "Read frame for capture");
         checkSdl(SDL_SavePNG(pixels.get(), options.capture.string().c_str()), "Save capture");
     }
     checkSdl(SDL_RenderPresent(renderer), "Present frame");
-    return !stats.pending;
+    return finished;
 }
 
 void Game::reportTimings() const {
@@ -130,7 +147,9 @@ void Game::reportTimings() const {
     }
     std::vector<double> sorted = frameMs;
     std::sort(sorted.begin(), sorted.end());
-    const auto at = [&](double share) { return sorted[static_cast<size_t>(share * static_cast<double>(sorted.size() - 1))]; };
+    const auto at = [&](double share) {
+        return sorted[static_cast<size_t>(share * static_cast<double>(sorted.size() - 1))];
+    };
     SDL_Log("frames=%zu backend=%s first_ms=%.2f median_ms=%.2f p95_ms=%.2f max_ms=%.2f", frameMs.size(),
             graphics.backendName().c_str(), frameMs.front(), at(0.5), at(0.95), sorted.back());
 }

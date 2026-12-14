@@ -49,6 +49,9 @@ riot::Bounds authoredExtent(const riot::LevelDocument& document) {
         extent.include(riot::WorldPoint{bed.left, bed.top});
         extent.include(riot::WorldPoint{bed.right, bed.top + bed.depth});
     }
+    if (document.terrain) {
+        extent.include(document.terrain->area);
+    }
     return extent.result();
 }
 } // namespace
@@ -56,9 +59,13 @@ riot::Bounds authoredExtent(const riot::LevelDocument& document) {
 World::World(const std::filesystem::path& levelFile) {
     const auto start = std::chrono::steady_clock::now();
     document = riot::LevelDocument::load(levelFile);
-    islands.update(document);
+    if (document.terrain) {
+        generatedTerrain = riot::generateTerrain(*document.terrain);
+    }
+    islands.update(document, generatedTerrain ? generatedTerrain->ground : riot::GroundSurvey{});
     riot::paint::prepareLevelScene(instances, document, islands);
     extent = authoredExtent(document);
-    loadMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    loadMilliseconds =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 } // namespace riotRoots

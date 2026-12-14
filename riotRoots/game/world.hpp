@@ -1,11 +1,16 @@
 /// @file
 /// @brief The loaded level: what Foundry authored, and everything the engine generated from it.
-/// @details A level file stores only authored intent (surfaces, rooms, mounts, seeds). Loading runs
-/// the engine's generators once and keeps their results for the whole session; nothing is generated
-/// while playing.
+/// @details A level file stores only authored intent (terrain curves, surfaces, rooms, mounts,
+/// seeds). Loading runs the engine's generators once — the terrain first, because the structures
+/// stand on its ground — and keeps their results for the whole session; nothing is generated while
+/// playing.
 ///
 /// @code
-///   riotRoots::World world(assets / "levels/examples/works.json");
+///   riotRoots::World world(assets / "levels/examples/rock-gallery.json");
+///   if (world.terrain()) {
+///       bool blocked = world.terrain()->solid({12, 15});   // collision, metres
+///       for (const riot::Path& walk : world.terrain()->ground.walks) { /* where to stand */ }
+///   }
 ///   painter.draw(world.scene(), camera, viewport, {});     // every frame
 ///   riot::Bounds extent = world.bounds();                  // to frame the camera
 /// @endcode
@@ -13,6 +18,7 @@
 #include "riot/runtime/levelScene.hpp"
 
 #include <filesystem>
+#include <memory>
 #include <vector>
 
 namespace riotRoots {
@@ -27,6 +33,10 @@ public:
     const std::vector<riot::paint::Instance>& scene() const {
         return instances;
     }
+    /// @return The generated terrain of the level, or null when it has none.
+    const std::shared_ptr<const riot::LevelTerrain>& terrain() const {
+        return generatedTerrain;
+    }
     /// @return The rectangle that encloses all authored content, in metres (+Y down).
     riot::Bounds bounds() const {
         return extent;
@@ -38,6 +48,7 @@ public:
 
 private:
     riot::LevelDocument document;
+    std::shared_ptr<const riot::LevelTerrain> generatedTerrain;
     riot::ConstructionIslands islands;
     std::vector<riot::paint::Instance> instances;
     riot::Bounds extent{};

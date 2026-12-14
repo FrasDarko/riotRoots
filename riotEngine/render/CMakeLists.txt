@@ -1,6 +1,6 @@
-# render: CPU paint-mesh preparation and the SDL GPU renderer.
+# render: CPU paint-mesh preparation, the SDL GPU renderer and the terrain tile layer.
 riot_engine_module(render
-    DEPENDS riot::architecture SDL3::SDL3
+    DEPENDS riot::architecture riot::terrainPaint SDL3::SDL3
     PRIVATE_DEPENDS nlohmann_json::nlohmann_json Threads::Threads)
 
 # riot_compile_shaders(<target> <output directory>)
