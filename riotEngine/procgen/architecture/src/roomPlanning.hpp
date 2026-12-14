@@ -7,12 +7,26 @@ namespace riot::architecture::enclosure {
 inline constexpr double jointM = .025;
 inline constexpr double personM = 1.75;
 inline constexpr double doorDepthM = 1.4; ///< Width of a doorway back from the gameplay plane.
+inline constexpr double propDepthM = .9;  ///< Depth of a prop's column and arms (roomProps.cpp).
+inline constexpr double columnM = 1.1;    ///< Least clear drop under a slab for a prop's column.
+/// @brief A branching support under a floor corner that nothing carries at floor level: a column
+/// with an arm out under the wall and an arm in under the floor, cast like the columns under a deck.
+struct Prop {
+    Mount foot;                ///< The receiver under the column's axis.
+    Ring outline;              ///< The column and its arms, fused into one casting.
+    std::vector<Ring> holes{}; ///< The apertures that lighten its arms.
+};
+/// @brief A place a prop's column may stand: its offset inward from the floor corner and the reach of
+/// its inner arm.
+struct PropLayout {
+    double offset, reach;
+};
 /// @brief One unpublished space with borrowed authored intent and owned metric output.
 struct Room {
     const Region* mark{};
     Building building;
     Id floorOwner, roofOwner, parent;
-    std::map<std::string, Mount> lowerSeats;
+    std::map<std::string, Prop> lowerSeats;
     std::map<Id, size_t> pieceCounts;  ///< Distinguish repeated intervals between the same two source owners.
     Bounds clusterBounds{};            ///< Extent of the connected grounded rooms, before surface treatment.
     std::set<std::string> absentSides; ///< Explicit open frontage, distinct from a cut in a bearing wall.
@@ -62,4 +76,20 @@ void boundary(Room& room, const std::string& side, const std::vector<Room>& room
 /// of any room rests on it or ground lies over it, including a dug room's roof under the rock it was cut
 /// from.
 void exposeTops(std::vector<Room>& rooms, const Site& site);
+/// @return Where a prop may stand under the room, best first: a column well inside the corner whose
+/// arms spread both ways, then one nearer the corner, then one on the corner with an inner arm only.
+std::vector<PropLayout> propLayouts(const Room& room);
+/// @brief Cast a prop under one side of the room: a deck column rising from `foot` to the slab, an
+/// inner arm `reach` metres along the floor (none under .6 m) and, if `outer`, an arm out to the
+/// wall's outer face. A receiver less than columnM under the slab gets a pedestal under the wall
+/// instead, its foot following `bed`.
+/// @return The column, then its arms; or the pedestal.
+std::vector<organic::Part> propParts(const Room& room, const std::string& side, const Mount& foot,
+                                     const Ring& bed, double reach, bool outer, std::uint32_t seed);
+/// @brief Fuse a prop's column and arms into one casting, as a deck's are fused.
+Prop fuseProp(const Mount& foot, std::span<const organic::Part> parts);
+/// @return Whether one casting of a prop keeps clear of other rooms, protected space, routes and the
+/// runner's headroom over them, and the ground (but for its sole, standing at `footY`).
+bool propFits(const Room& room, const organic::Part& part, const Id& receiver, double footY,
+              const std::vector<Room>& rooms, const Site& site);
 } // namespace riot::architecture::enclosure

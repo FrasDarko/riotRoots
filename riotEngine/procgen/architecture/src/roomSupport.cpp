@@ -315,58 +315,74 @@ void findBearings(Room& r, const Site& site, const std::vector<Room>& rooms) {
         west |= m.position.x <= mid - .025;
         east |= m.position.x >= mid + .025;
     }
-    // Extend an exterior bearing wall only for the missing side of the load path. The receiver
-    // must lie below the floor within a modest fraction of the room span. A crossing route,
-    // another occupied room or a protected volume takes priority over the extension.
+    // Carry a side that nothing holds at floor level down to a receiver below it, on a prop: a
+    // column inside the corner whose arms spread under the floor and the wall (roomProps.cpp). The
+    // receiver must lie below the floor within a modest fraction of the room span. A crossing route,
+    // another room, a protected volume or the ground takes priority over an arm, and over the column,
+    // which then tries a place nearer the corner.
     for (bool left : {true, false}) {
         if (left ? west : east) {
             continue;
         }
-        auto at = left ? floor.front() : floor.back();
-        double longest = std::min(5., .46 * (floor.back().x - floor.front().x));
-        std::optional<Mount> best;
-        auto find = [&](const organic::Path& receiver) {
-            auto y = sampleSurface(receiver.points, at.x);
-            if (!y || *y - at.y <= .18 || *y - at.y > longest) {
-                return;
-            }
-            Bounds stock{at.x - .5, at.x + .5, at.y + .02, *y - .02};
-            auto cuts = [&](Bounds q) {
-                return overlaps(q.left, q.right, stock.left, stock.right) &&
-                       overlaps(q.top, q.bottom, stock.top, stock.bottom);
-            };
-            if (std::ranges::any_of(site.protectedSpace, [&](const auto& v) { return cuts(v.bounds); }) ||
-                std::ranges::any_of(rooms, [&](const auto& peer) {
-                    return peer.mark != r.mark && cuts(peer.mark->bounds);
-                })) {
-                return;
-            }
-            for (const auto& route : site.fitSurfaces) {
-                if (route.id == receiver.id) {
-                    continue;
+        const std::string side = left ? "left" : "right";
+        const auto corner = left ? floor.front() : floor.back();
+        for (const auto& layout : propLayouts(r)) {
+            const double axis = corner.x + (left ? 1. : -1.) * layout.offset;
+            const double top = *sampleSurface(floor, axis);
+            double longest = std::min(5., .46 * (floor.back().x - floor.front().x));
+            std::optional<Prop> best;
+            auto find = [&](const organic::Path& receiver) {
+                const auto y = sampleSurface(receiver.points, axis);
+                if (!y || *y - top <= .18 || *y - top > longest) {
+                    return;
                 }
-                const auto run = profileSpan(route.points, false, stock.left, stock.right);
-                for (auto p : run) {
-                    if (p.y >= stock.top && p.y <= stock.bottom + personM) {
+                // A receiver close under the slab carries a pedestal under the wall, not a column.
+                if (layout.offset > 0. && *y - top - slabDepth(r, "floor") < columnM) {
+                    return;
+                }
+                const Mount foot{receiver.id, {axis, *y}};
+                double reach = layout.reach;
+                bool outer = true;
+                // Drop an arm that does not fit and cast the rest again: the neck depends on both.
+                for (;;) {
+                    auto parts = propParts(r, side, foot, receiver.points, reach, outer, site.seed);
+                    if (!propFits(r, parts.front(), receiver.id, *y, rooms, site)) {
+                        return;
+                    }
+                    bool dropped = false;
+                    for (size_t i = 1; i < parts.size(); ++i) {
+                        if (!propFits(r, parts[i], receiver.id, *y, rooms, site)) {
+                            // An arm's outline begins behind its root, on the side it does not reach to.
+                            const bool rightward = parts[i].outline.front().x < axis;
+                            if (rightward == left) {
+                                reach = 0.;
+                            } else {
+                                outer = false;
+                            }
+                            dropped = true;
+                        }
+                    }
+                    if (!dropped) {
+                        longest = *y - top;
+                        best = fuseProp(foot, parts);
                         return;
                     }
                 }
+            };
+            for (const auto& receiver : site.beds) {
+                find(receiver);
             }
-            longest = *y - at.y;
-            best = Mount{receiver.id, {at.x, *y}};
-        };
-        for (const auto& receiver : site.beds) {
-            find(receiver);
-        }
-        for (const auto& route : site.routes) {
-            if (!route.carriedByWall) {
-                find(route.path);
+            for (const auto& route : site.routes) {
+                if (!route.carriedByWall) {
+                    find(route.path);
+                }
             }
-        }
-        if (best) {
-            r.lowerSeats[left ? "left" : "right"] = *best;
-            contact(best->id, best->position);
-            (left ? west : east) = true;
+            if (best) {
+                contact(best->foot.id, best->foot.position);
+                r.lowerSeats[side] = std::move(*best);
+                (left ? west : east) = true;
+                break;
+            }
         }
     }
     r.grounded = west && east;

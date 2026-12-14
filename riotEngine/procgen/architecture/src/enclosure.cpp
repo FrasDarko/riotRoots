@@ -2,10 +2,35 @@
 #include "roomPlanning.hpp"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace riot::architecture {
 using namespace enclosure;
 namespace {
+// A footing's section: its free ends rounded at top and bottom, an end cut against a neighbour's
+// footing left square so that the two meet without a notch.
+Ring footing(double left, double right, double top, double bottom, bool roundLeft, bool roundRight) {
+    const double radius = std::min({.3, .4 * (bottom - top), .25 * (right - left)});
+    constexpr int steps = 6;
+    Ring outline;
+    auto corner = [&](double x, double y, double fromDeg, bool round) {
+        if (!round) {
+            outline.push_back({x, y});
+            return;
+        }
+        // Centre the arc inside the corner, sweeping a quarter turn clockwise in the +Y-down plane.
+        const double cx = x + (x == left ? radius : -radius), cy = y + (y == top ? radius : -radius);
+        for (int i = 0; i <= steps; ++i) {
+            const double a = (fromDeg + 90. * i / steps) * std::numbers::pi / 180.;
+            outline.push_back({cx + radius * std::cos(a), cy + radius * std::sin(a)});
+        }
+    };
+    corner(left, top, 180., roundLeft);
+    corner(right, top, 270., roundRight);
+    corner(right, bottom, 0., roundRight);
+    corner(left, bottom, 90., roundLeft);
+    return outline;
+}
 void record(Plan& plan, const Room& r, std::string reason, const Id& evidence = {}) {
     plan.decisions.push_back({r.mark->id, std::move(reason), r.mark->bounds, evidence});
 }
@@ -212,32 +237,34 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
             }
             double left = std::max(bed.left, bounds.left - 1.2),
                    right = std::min(bed.right, bounds.right + 1.2);
+            bool freeLeft = true, freeRight = true;
             for (const auto& other : rooms) {
                 if (!other.grounded || other.mark == r.mark ||
                     std::abs(other.mark->bounds.bottom - bounds.bottom) > jointM) {
                     continue;
                 }
-                if (other.mark->bounds.right <= bounds.left) {
-                    left = std::max(left, (bounds.left + other.mark->bounds.right) * .5);
+                const double nearLeft = (bounds.left + other.mark->bounds.right) * .5,
+                             nearRight = (bounds.right + other.mark->bounds.left) * .5;
+                if (other.mark->bounds.right <= bounds.left && nearLeft >= left) {
+                    left = nearLeft;
+                    freeLeft = false;
                 }
-                if (other.mark->bounds.left >= bounds.right) {
-                    right = std::min(right, (bounds.right + other.mark->bounds.left) * .5);
+                if (other.mark->bounds.left >= bounds.right && nearRight <= right) {
+                    right = nearRight;
+                    freeRight = false;
                 }
             }
             if (right > left && bed.bottom > bed.top) {
                 addPiece(r, "footing", RoomRole::Lining, {true, false, false, false, true},
-                         {{left, bed.top}, {right, bed.top}, {right, bed.bottom}, {left, bed.bottom}}, {}, id,
-                         id);
+                         footing(left, right, bed.top, bed.bottom, freeLeft && left > bed.left,
+                                 freeRight && right < bed.right),
+                         {}, id, id);
             }
         }
-        for (const auto& [side, seat] : r.lowerSeats) {
-            const auto top = side == "left" ? r.building.profiles.at("floor").front()
-                                            : r.building.profiles.at("floor").back();
-            const auto end = seat.position;
-            const auto width = std::clamp(.24 + .06 * (end.y - top.y), .24, .55);
-            auto outline = plateOutline({top, end}, side, width, r.mark->bounds);
-            addPiece(r, side + "-bearing", RoomRole::Bearing, {true, true, false, true, true},
-                     std::move(outline), {}, seat.id);
+        for (const auto& [side, prop] : r.lowerSeats) {
+            addPiece(r, side + "-bearing", RoomRole::Bearing, {true, true, false, true, true}, prop.outline,
+                     {}, prop.foot.id);
+            r.building.shell.back().holes = prop.holes;
         }
         // A protected rear clearance can suppress a free-standing rear screen. Keep the
         // gameplay envelope and supported access intact when that optical plane is reserved.

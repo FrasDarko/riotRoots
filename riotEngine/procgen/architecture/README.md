@@ -64,6 +64,18 @@ the tunnel is on, so that doorway gets a door too. A door between rooms whose fl
 ramp (`<side>-stair`, rising 0.6 m per metre) from the higher floor at the wall down into the lower
 room; only where that room is too short for a ramp of 45 degrees does the step stay.
 
+## Supports
+
+A room stands on what lies at its floor: ground, a bed, a route, rock left under a dug room, a
+mount or another room's roof. A bed under the room is drawn as its `footing`, its free ends rounded.
+A side that nothing carries at floor level gets a prop (`<side>-bearing`, `src/roomProps.cpp`) down
+to the nearest receiver below: a column cast in the sections of the columns under a deck
+(`riot/procgen/structure/sections.hpp`), standing inside the corner, with an arm in under the floor
+and an arm out to the wall's face, fused into one casting. It tries a place nearer the corner, and
+drops an arm, before it gives up; nothing it casts may enter another room, a protected volume, the
+ground or a runner's headroom over a route. A receiver less than 1.1 m under the slab gets a
+pedestal under the wall instead, its foot flaring both ways. A prop is 0.9 m deep and shows no tops.
+
 ## Depth
 
 A room reaches back from the gameplay plane by `Building::wallDepth`: from its purpose and width

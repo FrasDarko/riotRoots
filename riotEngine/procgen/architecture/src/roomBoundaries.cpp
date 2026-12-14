@@ -683,7 +683,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
         for (const auto& walk : site.groundWalks) {
             // Bridge gaps no runner could stand on, so that uneven ground leaves no sliver of floor.
             std::vector<Interval> ground;
-            protect(walk, floor ? -slab - .9 : -2.05 - slab, ground);
+            protect(walk, floor ? -slab - .35 : -2.05 - slab, ground);
             for (const auto& cut : ground) {
                 if (!cuts.empty() && cuts.back().peer == cut.peer && cut.lo - cuts.back().hi < 1.) {
                     cuts.back().hi = std::max(cuts.back().hi, cut.hi);

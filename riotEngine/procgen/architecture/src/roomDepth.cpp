@@ -48,6 +48,10 @@ bool buried(const Site& site, const std::vector<Room>& rooms, WorldPoint p) {
                rockAt(site, {p.x, b.top - .05});
     });
 }
+// A prop under a corner of the room (roomProps.cpp).
+bool prop(const RoomPiece& piece) {
+    return piece.boundary.ends_with("-bearing");
+}
 double depthOf(const Room& room, const RoomPiece& piece, const std::vector<Room>& rooms) {
     const double own = room.building.wallDepth;
     const auto peer = std::ranges::find_if(rooms, [&](const auto& r) { return r.mark->id == piece.peer; });
@@ -55,6 +59,9 @@ double depthOf(const Room& room, const RoomPiece& piece, const std::vector<Room>
     if (piece.boundary.ends_with("-stair") || piece.boundary.ends_with("-landing")) {
         // A landing or a ramp carries the way through a doorway and is as wide as the doorway.
         return std::min({doorDepthM, own, shared ? peer->building.wallDepth : own});
+    }
+    if (prop(piece)) {
+        return std::min(propDepthM, own);
     }
     return shared ? std::max(own, peer->building.wallDepth) : own;
 }
@@ -130,7 +137,8 @@ void exposeTops(std::vector<Room>& rooms, const Site& site) {
             continue;
         }
         for (auto& piece : room.building.shell) {
-            if (!piece.properties.physical || !piece.properties.visible) {
+            // A prop shows no tops, as a deck column shows none.
+            if (!piece.properties.physical || !piece.properties.visible || prop(piece)) {
                 continue;
             }
             std::vector<const Ring*> rings{&piece.outline};

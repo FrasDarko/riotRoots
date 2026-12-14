@@ -498,10 +498,42 @@ void raisedFloor() {
     }
     require(reach >= 4., "The ground under a raised room cut a hole in its floor");
 }
+// A room raised over the ground stands on props that branch like deck columns: a column inside each
+// corner, its arms spreading in under the floor and out under the wall, its foot on the ground.
+// Close over the ground, a narrow pedestal under the wall carries the room instead.
+void props() {
+    ConstructionIslands islands;
+    for (const auto& [top, bottom] : {std::pair{-5., 1.2}, std::pair{-4.2, 2.4}}) {
+        islands.update(roomAt(top, bottom), bank());
+        const bool pedestal = bottom > 2.;
+        int count = 0;
+        for (const auto& piece : roomBuilding(islands).shell) {
+            if (!piece.boundary.ends_with("-bearing")) {
+                continue;
+            }
+            ++count;
+            const double inward = piece.boundary == "left-bearing" ? 1. : -1., corner = -4. * inward;
+            const auto [left, right] = std::ranges::minmax(piece.outline, {}, &WorldPoint::x);
+            const auto [high, low] = std::ranges::minmax(piece.outline, {}, &WorldPoint::y);
+            const double outer = inward > 0 ? left.x : right.x, inner = inward > 0 ? right.x : left.x;
+            require(high.y < bottom + .2 && low.y > 2.99 && low.y < 3.1,
+                    "A prop does not reach from inside the slab to the ground");
+            if (pedestal) {
+                require(right.x - left.x < 1.2 && (outer - corner) * inward < -.3,
+                        "A room close over the ground does not stand on a pedestal under its wall");
+            } else {
+                require((outer - corner) * inward < -.3 && (inner - corner) * inward > 2.,
+                        "A prop does not branch in under the floor and out under the wall");
+            }
+        }
+        require(count == 2, "A raised room does not stand on a prop at each side");
+    }
+}
 int main() {
     try {
         depthFaces();
         raisedFloor();
+        props();
         rooms();
         entrances();
         tunnels();
