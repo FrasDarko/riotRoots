@@ -9,15 +9,24 @@ constexpr double stationM = .25;      ///< Longest stretch of an edge judged as 
 constexpr double facingUp = -.30;     ///< An edge faces up when its outward normal points higher than this.
 constexpr double doorwayFloorM = .15; ///< How near a doorway's tread an edge must be to be its floor.
 
+Bounds extent(const Ring& ring) {
+    Bounds box{INFINITY, -INFINITY, INFINITY, -INFINITY};
+    for (const auto p : ring) {
+        box = {std::min(box.left, p.x), std::max(box.right, p.x), std::min(box.top, p.y),
+               std::max(box.bottom, p.y)};
+    }
+    return box;
+}
+bool within(const Bounds& box, WorldPoint p) {
+    return p.x >= box.left && p.x <= box.right && p.y >= box.top && p.y <= box.bottom;
+}
 bool solidAt(const RoomPiece& piece, WorldPoint p) {
     return insidePolygon(p, piece.outline) &&
            std::ranges::none_of(piece.holes, [&](const auto& hole) { return insidePolygon(p, hole); });
 }
 bool rockAt(const Site& site, WorldPoint p) {
     return std::ranges::any_of(site.ground, [&](const auto& entry) {
-        const auto& b = entry.second->bounds;
-        return p.x >= b.left && p.x <= b.right && p.y >= b.top && p.y <= b.bottom &&
-               entry.second->contains(p);
+        return within(entry.second->bounds, p) && entry.second->contains(p);
     });
 }
 // Ground over the point, or the clearance a dug room was cut with, outside its interior, when rock
@@ -57,12 +66,25 @@ void exposeTops(std::vector<Room>& rooms, const Site& site) {
             piece.depthM = depthOf(room, piece, rooms);
         }
     }
+    // Every physical piece with its extent, so that most are passed over without a polygon test.
+    std::vector<std::pair<const RoomPiece*, Bounds>> solids;
+    for (const auto& room : rooms) {
+        if (!room.grounded) {
+            continue;
+        }
+        for (const auto& piece : room.building.shell) {
+            if (piece.properties.physical) {
+                solids.emplace_back(&piece, extent(piece.outline));
+            }
+        }
+    }
     auto covered = [&](const RoomPiece& self, WorldPoint p) {
-        return buried(site, rooms, p) || std::ranges::any_of(rooms, [&](const Room& r) {
-                   return r.grounded && std::ranges::any_of(r.building.shell, [&](const RoomPiece& other) {
-                              return &other != &self && other.properties.physical && solidAt(other, p);
-                          });
-               });
+        return std::ranges::any_of(solids,
+                                   [&](const auto& entry) {
+                                       return entry.first != &self && within(entry.second, p) &&
+                                              solidAt(*entry.first, p);
+                                   }) ||
+               buried(site, rooms, p);
     };
     std::vector<const SlidingDoor*> doors;
     for (const auto& room : rooms) {
@@ -70,10 +92,17 @@ void exposeTops(std::vector<Room>& rooms, const Site& site) {
             doors.push_back(&door);
         }
     }
-    std::vector<std::pair<Ring, double>> interiors;
+    struct Interior {
+        Ring outline;
+        Bounds box;
+        double depth;
+    };
+    std::vector<Interior> interiors;
     for (const auto& room : rooms) {
         if (room.grounded) {
-            interiors.emplace_back(room.outline(), room.building.wallDepth);
+            auto outline = room.outline();
+            const auto box = extent(outline);
+            interiors.push_back({std::move(outline), box, room.building.wallDepth});
         }
     }
     // An edge inside a room is part of its floor, which ends at the room's rear wall. A doorway's
@@ -81,9 +110,10 @@ void exposeTops(std::vector<Room>& rooms, const Site& site) {
     // stands to full height.
     auto shape = [&](const RoomPiece& piece, WorldPoint p) {
         RoomTop top{{}, piece.depthM, false};
-        for (const auto& [interior, depth] : interiors) {
-            if (insidePolygon({p.x, p.y - probeM}, interior)) {
-                top.depthM = std::min(top.depthM, depth);
+        const WorldPoint above{p.x, p.y - probeM};
+        for (const auto& interior : interiors) {
+            if (within(interior.box, above) && insidePolygon(above, interior.outline)) {
+                top.depthM = std::min(top.depthM, interior.depth);
                 top.inside = true;
             }
         }
