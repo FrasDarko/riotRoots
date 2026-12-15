@@ -22,6 +22,8 @@ enum class Material {
     Wall,
     Reveal,
     Plinth,
+    Splice, ///< A bolted plate over a structural joint.
+    Cap,    ///< A shoe or cap closing the end of a member.
     Count
 };
 /// @brief Both/Along tile the source in metres. EndsFixed preserves caps and repeats the centre; None clamps.
@@ -82,6 +84,8 @@ enum class SkinRole {
     Roof,     ///< Upper face of a roof or a wall's cap, open to the sky.
     Recess,   ///< Shaded wall behind an open doorway, where the wall goes on past the doorway's width.
     Wainscot, ///< Lower band of a rear wall, below its sill.
+    Splice,   ///< Plates bolted over the joints of the structure.
+    Cap,      ///< Shoes and caps at the ends of members.
     Count
 };
 /// @brief Contiguous triangle list using one registered surface.

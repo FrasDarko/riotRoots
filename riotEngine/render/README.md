@@ -58,7 +58,11 @@ the role `seam` along the line between the two. The rear plane is drawn a little
 and cooler than the gameplay plane, as if seen through air. The front of a slab is drawn in layers
 parted by a dark groove (`seam`): a floor's deck plate (`floor`) over its beam (`structural`), a
 roof's thin cladding (`roof`, as the face running back from it) over the beam that carries it
-(`ceiling`). A prop's rear row (`RoomPiece::rearRowM`) is drawn
+(`ceiling`). The structure is bolted together where it meets: a plate (`joint-splice`) across
+each load-bearing wall below its haunch, on a floor's beam near the walls it spans between and
+about every four metres, and high on each frame rib, which stands in a shoe (`joint-cap`) on its
+sill. A wall's edges are turned in one continuous band, mitred at corners and following its
+haunches. A prop's rear row (`RoomPiece::rearRowM`) is drawn
 before anything else of its room, raised to its depth, cut off under the floor and between the
 walls, and shaded darker and flatter as a frame member behind the gameplay plane is. A room is
 drawn after the rooms it stands on (`appendArchitecture`), so what stands on a roof covers the
@@ -70,8 +74,8 @@ drawn.
 
 A skin (`assets/materials/skins/*.json`, `riot/render/skinLibrary.hpp`) finishes the pieces of a
 building by role: `structural`, `wall`, `rear` (the rear wall above its sill), `wainscot` (below
-it), `floor`, `ceiling`, `edge`, `trim`, `frame`, `glass`, `seam`, `detail`, `door`, `deck`, `roof`
-and `recess`. A role tints, scales, rotates and weathers the built-in material, or names a base
+it), `floor`, `ceiling`, `edge`, `trim`, `frame`, `glass`, `seam`, `detail`, `door`, `deck`, `roof`,
+`recess`, `splice` (plates bolted over joints) and `cap` (shoes at the ends of members). A role tints, scales, rotates and weathers the built-in material, or names a base
 material and brings its own maps:
 
 ```json

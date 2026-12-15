@@ -1163,6 +1163,130 @@
     ],
     "reliefM": 0.004
    }
+  ],
+  "splice": [
+   {
+    "material": "joint-splice",
+    "maps": {
+     "albedo": "riot-roots-v1/sprite/plate-splice-bronze-a.albedo.png",
+     "normal": "riot-roots-v1/sprite/plate-splice-bronze-a.normal.png",
+     "height": "riot-roots-v1/sprite/plate-splice-bronze-a.height.png",
+     "roughness": "riot-roots-v1/sprite/plate-splice-bronze-a.roughness.png",
+     "brass-mask": "riot-roots-v1/sprite/plate-splice-bronze-a.brass-mask.png"
+    },
+    "masterPx": [
+     256,
+     128
+    ],
+    "reliefM": 0.012
+   },
+   {
+    "material": "joint-splice",
+    "maps": {
+     "albedo": "riot-roots-v1/sprite/plate-splice-turquoise-a.albedo.png",
+     "normal": "riot-roots-v1/sprite/plate-splice-turquoise-a.normal.png",
+     "height": "riot-roots-v1/sprite/plate-splice-turquoise-a.height.png",
+     "roughness": "riot-roots-v1/sprite/plate-splice-turquoise-a.roughness.png",
+     "brass-mask": "riot-roots-v1/sprite/plate-splice-turquoise-a.brass-mask.png"
+    },
+    "masterPx": [
+     256,
+     128
+    ],
+    "reliefM": 0.012
+   },
+   {
+    "material": "joint-splice",
+    "maps": {
+     "albedo": "riot-roots-v1/sprite/plate-splice-coral-a.albedo.png",
+     "normal": "riot-roots-v1/sprite/plate-splice-coral-a.normal.png",
+     "height": "riot-roots-v1/sprite/plate-splice-coral-a.height.png",
+     "roughness": "riot-roots-v1/sprite/plate-splice-coral-a.roughness.png",
+     "brass-mask": "riot-roots-v1/sprite/plate-splice-coral-a.brass-mask.png"
+    },
+    "masterPx": [
+     256,
+     128
+    ],
+    "reliefM": 0.012
+   },
+   {
+    "material": "joint-splice",
+    "maps": {
+     "albedo": "riot-roots-v1/sprite/plate-splice-ochre-a.albedo.png",
+     "normal": "riot-roots-v1/sprite/plate-splice-ochre-a.normal.png",
+     "height": "riot-roots-v1/sprite/plate-splice-ochre-a.height.png",
+     "roughness": "riot-roots-v1/sprite/plate-splice-ochre-a.roughness.png",
+     "brass-mask": "riot-roots-v1/sprite/plate-splice-ochre-a.brass-mask.png"
+    },
+    "masterPx": [
+     256,
+     128
+    ],
+    "reliefM": 0.012
+   }
+  ],
+  "cap": [
+   {
+    "material": "joint-cap",
+    "maps": {
+     "albedo": "riot-roots-v1/sprite/plate-cap-bronze-a.albedo.png",
+     "normal": "riot-roots-v1/sprite/plate-cap-bronze-a.normal.png",
+     "height": "riot-roots-v1/sprite/plate-cap-bronze-a.height.png",
+     "roughness": "riot-roots-v1/sprite/plate-cap-bronze-a.roughness.png",
+     "brass-mask": "riot-roots-v1/sprite/plate-cap-bronze-a.brass-mask.png"
+    },
+    "masterPx": [
+     128,
+     128
+    ],
+    "reliefM": 0.012
+   },
+   {
+    "material": "joint-cap",
+    "maps": {
+     "albedo": "riot-roots-v1/sprite/plate-cap-turquoise-a.albedo.png",
+     "normal": "riot-roots-v1/sprite/plate-cap-turquoise-a.normal.png",
+     "height": "riot-roots-v1/sprite/plate-cap-turquoise-a.height.png",
+     "roughness": "riot-roots-v1/sprite/plate-cap-turquoise-a.roughness.png",
+     "brass-mask": "riot-roots-v1/sprite/plate-cap-turquoise-a.brass-mask.png"
+    },
+    "masterPx": [
+     128,
+     128
+    ],
+    "reliefM": 0.012
+   },
+   {
+    "material": "joint-cap",
+    "maps": {
+     "albedo": "riot-roots-v1/sprite/plate-cap-coral-a.albedo.png",
+     "normal": "riot-roots-v1/sprite/plate-cap-coral-a.normal.png",
+     "height": "riot-roots-v1/sprite/plate-cap-coral-a.height.png",
+     "roughness": "riot-roots-v1/sprite/plate-cap-coral-a.roughness.png",
+     "brass-mask": "riot-roots-v1/sprite/plate-cap-coral-a.brass-mask.png"
+    },
+    "masterPx": [
+     128,
+     128
+    ],
+    "reliefM": 0.012
+   },
+   {
+    "material": "joint-cap",
+    "maps": {
+     "albedo": "riot-roots-v1/sprite/plate-cap-ochre-a.albedo.png",
+     "normal": "riot-roots-v1/sprite/plate-cap-ochre-a.normal.png",
+     "height": "riot-roots-v1/sprite/plate-cap-ochre-a.height.png",
+     "roughness": "riot-roots-v1/sprite/plate-cap-ochre-a.roughness.png",
+     "brass-mask": "riot-roots-v1/sprite/plate-cap-ochre-a.brass-mask.png"
+    },
+    "masterPx": [
+     128,
+     128
+    ],
+    "reliefM": 0.012
+   }
   ]
  }
 }

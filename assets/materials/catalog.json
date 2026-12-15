@@ -349,6 +349,84 @@
       "maps": {
         "albedo": "M10-hall-plinth-1540.albedo.png"
       }
+    },
+    {
+      "id": "joint-splice",
+      "sizeM": [
+        0.64,
+        0.32
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "repeat": "none",
+      "capM": 0,
+      "boltsUV": [
+        [
+          0.08,
+          0.2
+        ],
+        [
+          0.92,
+          0.2
+        ],
+        [
+          0.08,
+          0.8
+        ],
+        [
+          0.92,
+          0.8
+        ]
+      ],
+      "masterPx": [
+        256,
+        128
+      ],
+      "reliefM": 0.012,
+      "maps": {
+        "albedo": "riot-roots-v1/sprite/plate-splice-bronze-a.albedo.png",
+        "brass-mask": "riot-roots-v1/sprite/plate-splice-bronze-a.brass-mask.png",
+        "height": "riot-roots-v1/sprite/plate-splice-bronze-a.height.png",
+        "normal": "riot-roots-v1/sprite/plate-splice-bronze-a.normal.png",
+        "roughness": "riot-roots-v1/sprite/plate-splice-bronze-a.roughness.png"
+      }
+    },
+    {
+      "id": "joint-cap",
+      "sizeM": [
+        0.32,
+        0.32
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "repeat": "none",
+      "capM": 0,
+      "boltsUV": [
+        [
+          0.3,
+          0.5
+        ],
+        [
+          0.7,
+          0.5
+        ]
+      ],
+      "masterPx": [
+        128,
+        128
+      ],
+      "reliefM": 0.012,
+      "maps": {
+        "albedo": "riot-roots-v1/sprite/plate-cap-bronze-a.albedo.png",
+        "brass-mask": "riot-roots-v1/sprite/plate-cap-bronze-a.brass-mask.png",
+        "height": "riot-roots-v1/sprite/plate-cap-bronze-a.height.png",
+        "normal": "riot-roots-v1/sprite/plate-cap-bronze-a.normal.png",
+        "roughness": "riot-roots-v1/sprite/plate-cap-bronze-a.roughness.png"
+      }
     }
   ]
 }

@@ -266,6 +266,12 @@ void depth(const std::filesystem::path& assets) {
         }
     }
     require(row, "A prop's rear row is not drawn behind the gameplay plane");
+    require(std::ranges::any_of(propped.batches,
+                                [](const Batch& batch) {
+                                    return batch.role == SkinRole::Splice &&
+                                           batch.material == Material::Splice;
+                                }),
+            "A load-bearing member is not bolted to what it carries");
     // A face in the gameplay plane is registered in world metres: rooms meet in one pattern.
     bool registered = false;
     for (const auto& batch : propped.batches) {
@@ -331,6 +337,11 @@ void skins(const std::filesystem::path& assets) {
         }
     }
     require(patternShift(SkinRole::Wall, 1) != patternShift(SkinRole::Wall, 2), "Rooms repeat in step");
+    // Joint plates come in the palette's colours, each image on its own kind of plate.
+    const auto& splice = library.finish("riot-roots-a", SkinRole::Splice);
+    require(splice.texture >= 0 && splice.replaces(Material::Splice) && !splice.replaces(Material::Cap) &&
+                library.finish("riot-roots-a", SkinRole::Cap).replaces(Material::Cap),
+            "A joint plate's image replaces another fitting");
     // A skin without a wainscot of its own finishes it as its rear wall.
     const auto& rear = library.finish("foundry-steel", SkinRole::Rear);
     const auto& wainscot = library.finish("foundry-steel", SkinRole::Wainscot);

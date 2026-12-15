@@ -61,7 +61,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   ceramic, plaster, floor tiles, glass, metal strips and profiles, each colour painted with its own
   stains. A skin's maps keep the size they were painted at and load in the background when a room
   first shows them. The rear wall has a wainscot below its sill, of a height each room picks. Each
-  palette has four colour schemes; every room keeps one, so the rooms of a building differ.
+  palette has four colour schemes; every room keeps one, so the rooms of a building differ. Slab
+  fronts are layered (deck plate or thin roof cladding over a beam), joints carry bolted plates and
+  frame ribs stand in shoes.
 - An interface test (`foundry.editor.terrain-tool`, label `gui`) drives the real editor window with
   synthetic input.
 

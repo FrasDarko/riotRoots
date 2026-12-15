@@ -353,22 +353,99 @@ struct FacadePaint {
             v.slope = float(slope);
         }
     }
-    // A member of the structural frame: aged steel with bronze collars where it flares into the floor
-    // and the ceiling. The blend marker carries its depth behind the gameplay plane, which darkens it
-    // and flattens its relief (casting.frag).
+    // A band `width` wide just inside a closed outline, continuous round its curves and mitred at its
+    // corners, with its material running along it and its cross-section tilted by `slope`.
+    void turnedEdge(const Ring& outline, double width, double slope) {
+        Ring points;
+        for (auto p : outline) {
+            if (points.empty() || std::hypot(p.x - points.back().x, p.y - points.back().y) > .02) {
+                points.push_back(p);
+            }
+        }
+        while (points.size() > 2 &&
+               std::hypot(points.front().x - points.back().x, points.front().y - points.back().y) <= .02) {
+            points.pop_back();
+        }
+        const size_t n = points.size();
+        if (n < 3) {
+            return;
+        }
+        double winding = 0.;
+        for (size_t i = 0; i < n; ++i) {
+            const auto a = points[i], b = points[(i + 1) % n];
+            winding += a.x * b.y - b.x * a.y;
+        }
+        const double sign = winding > 0 ? 1. : -1.;
+        Ring sides(n), mitres(n);
+        for (size_t i = 0; i < n; ++i) {
+            const auto a = points[i], b = points[(i + 1) % n];
+            const double length = std::hypot(b.x - a.x, b.y - a.y);
+            sides[i] = {(a.y - b.y) * sign / length, (b.x - a.x) * sign / length};
+        }
+        for (size_t i = 0; i < n; ++i) {
+            const auto s0 = sides[(i + n - 1) % n], s1 = sides[i];
+            const double d = std::max(.5, 1 + s0.x * s1.x + s0.y * s1.y);
+            mitres[i] = {(s0.x + s1.x) * width / d, (s0.y + s1.y) * width / d};
+        }
+        const double across = catalog[size_t(Material::Steel)].sizeM.y;
+        double arc = 0.;
+        for (size_t i = 0; i < n; ++i) {
+            const size_t j = (i + 1) % n;
+            const auto a = points[i], b = points[j];
+            const WorldPoint ai{a.x + mitres[i].x, a.y + mitres[i].y},
+                bi{b.x + mitres[j].x, b.y + mitres[j].y};
+            const double length = std::hypot(b.x - a.x, b.y - a.y);
+            const auto first = mesh.vertices.size();
+            // The registered cross-section starts at the outline on a counter-clockwise ring.
+            polygon(Material::Steel, sign > 0 ? Ring{a, b, bi, ai} : Ring{ai, bi, b, a}, 0);
+            constexpr WorldPoint corners[] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
+            for (size_t k = 0; k < 6 && first + k < mesh.vertices.size(); ++k) {
+                auto& v = mesh.vertices[first + k];
+                v.u = float(arc + corners[k].x * length);
+                v.v = float(corners[k].y * across);
+                v.tx = float((b.x - a.x) / length);
+                v.ty = float((b.y - a.y) / length);
+                v.slope = float(slope * sign);
+            }
+            arc += length;
+        }
+    }
+    // The horizontal extent of the slabs `plates` at height y, or an empty interval.
+    static std::pair<double, double> across(const std::vector<Ring>& plates, double y) {
+        double l = 1e9, r = -1e9;
+        for (const auto& q : plates) {
+            if (q.size() != 4) {
+                continue;
+            }
+            const double x = (q[0].x + q[1].x) / 2;
+            if (interpolate({q[0], q[1]}, x) <= y && y <= interpolate({q[3], q[2]}, x)) {
+                l = std::min(l, q[0].x);
+                r = std::max(r, q[1].x);
+            }
+        }
+        return {l, r};
+    }
+    // A member of the structural frame: aged steel standing in a shoe, spliced where it turns into its
+    // head. The blend marker carries its depth behind the gameplay plane, which darkens it and
+    // flattens its relief (casting.frag).
     void frameMember(const architecture::RoomPiece& piece, const std::vector<Ring>& plates, Bounds extent) {
         const auto first = mesh.vertices.size();
         for (const auto& quad : plates) {
             polygon(Material::Steel, quad, 0);
         }
         if (piece.boundary == "frame-rib" || piece.boundary == "frame-portal") {
-            role = SkinRole::Trim;
+            // A rib stands in a shoe on its sill and is spliced high up, where it turns into its head.
             const double height = extent.bottom - extent.top;
-            for (const double station : {.2, .74}) {
-                const double y = extent.top + (1. - station) * height;
-                for (const auto& quad : plates) {
-                    polygon(Material::Brass, halfPlane(halfPlane(quad, y - .05, true), y + .05, false), 0);
-                }
+            const double foot = extent.bottom - .15, splice = extent.top + .26 * height;
+            if (const auto [l, r] = across(plates, foot - .1); r > l) {
+                const double w = std::clamp(r - l + .06, .2, .7);
+                role = SkinRole::Cap;
+                fitting(Material::Cap, {(l + r) / 2, foot - w / 2}, w, w);
+            }
+            if (const auto [l, r] = across(plates, splice); r > l) {
+                const double w = std::clamp(r - l + .06, .2, .7);
+                role = SkinRole::Splice;
+                fitting(Material::Splice, {(l + r) / 2, splice}, w, w / 2);
             }
         }
         const float back = float(std::clamp(piece.depthM / std::max(building.wallDepth, .1), 0., 1.));
@@ -379,7 +456,7 @@ struct FacadePaint {
     // The front of a slab in layers: a floor's deck plate over its beam, a roof's thin cladding over
     // the beam that carries it, parted by a dark groove. The layers follow the slab's slope.
     void slabFront(bool floor, const std::vector<Ring>& plates) {
-        const double plate = floor ? .27 : .075, groove = .035;
+        const double plate = floor ? .25 : .075, groove = floor ? .03 : .035;
         auto at = [](WorldPoint top, WorldPoint bottom, double depth) {
             const double t = std::min(depth / std::max(bottom.y - top.y, 1e-9), 1.);
             return WorldPoint{top.x + (bottom.x - top.x) * t, top.y + (bottom.y - top.y) * t};
@@ -392,7 +469,7 @@ struct FacadePaint {
         };
         // A slab too thin for its layers stays one piece.
         const auto layered = [&](const Ring& q) {
-            return q.size() == 4 && std::min(q[3].y - q[0].y, q[2].y - q[1].y) > 2.2 * (plate + groove);
+            return q.size() == 4 && std::min(q[3].y - q[0].y, q[2].y - q[1].y) > plate + groove + .12;
         };
         const auto own = role;
         role = floor ? SkinRole::Floor : SkinRole::Roof;
@@ -409,6 +486,28 @@ struct FacadePaint {
         for (const auto& q : plates) {
             if (layered(q)) {
                 polygon(Material::Steel, band(q, plate + groove, 1e9), 0);
+            }
+        }
+        if (floor && !plates.empty()) {
+            // A floor's beam is spliced near the walls it spans between, and about every four metres.
+            const double left = plates.front()[0].x, right = plates.back()[1].x;
+            const int bays = std::max(1, int(std::round((right - left - 1.1) / 4)));
+            role = SkinRole::Splice;
+            for (int i = 0; i <= bays; ++i) {
+                const double x = left + .55 + (right - left - 1.1) * i / bays;
+                for (const auto& q : plates) {
+                    if (!layered(q) || x < q[0].x || x > q[1].x) {
+                        continue;
+                    }
+                    const auto top = at(q[0], q[3], plate + groove), bottom = q[3];
+                    const double t = (x - q[0].x) / std::max(q[1].x - q[0].x, 1e-9);
+                    const double y0 = top.y + (at(q[1], q[2], plate + groove).y - top.y) * t;
+                    const double y1 = bottom.y + (q[2].y - bottom.y) * t;
+                    const double h = std::min(.32, y1 - y0 - .03);
+                    if (h > .1) {
+                        fitting(Material::Splice, {x, (y0 + y1) / 2}, 2 * h, h);
+                    }
+                }
             }
         }
         role = own;
@@ -584,31 +683,6 @@ struct FacadePaint {
                 perimeter(hole, 0, .155, true);
             }
         }
-        role = SkinRole::Edge;
-        if (piece.role == Role::Bearing && extent.bottom - extent.top > 1.15) {
-            // A seat clamp occurs at the end of a load-bearing plate, away from the doorway.
-            const bool west = piece.boundary == "left";
-            const auto y = extent.top + .23;
-            for (const auto& quad : plates) {
-                polygon(Material::Reveal, halfPlane(halfPlane(quad, y - .095, true), y + .095, false), 0);
-            }
-            // The collar is a short bedded steel plate. Its lip terminates at the side walls
-            // of the actual solid interval, including at an inclined passage jamb.
-            for (const auto& quad : plates) {
-                role = SkinRole::Trim;
-                const auto bed = halfPlane(halfPlane(quad, y + .058, true), y + .090, false);
-                polygon(Material::Brass, bed, 0);
-            }
-            auto mid = piece.outline.front();
-            mid.x += west ? -.11 : .11;
-            mid.y += .20;
-            if (insidePolygon({mid.x - .055, mid.y - .055}, piece.outline) &&
-                insidePolygon({mid.x + .055, mid.y + .055}, piece.outline) &&
-                insidePolygon({mid.x + .055, mid.y - .055}, piece.outline) &&
-                insidePolygon({mid.x - .055, mid.y + .055}, piece.outline)) {
-                fitting(Material::Rivet, mid, .11, .11);
-            }
-        }
         // A joint between two rooms is cast with the faces it rounds into: it has no edge of its own.
         if (piece.properties.physical && (piece.role == Role::Bearing || piece.role == Role::Partition) &&
             piece.boundary != "joint") {
@@ -616,21 +690,15 @@ struct FacadePaint {
             // Form a narrow turned steel edge; the material normal remains registered to each tangent.
             // The edge is the wall's own: it takes the wall's finish.
             role = SkinRole::Wall;
-            auto prior = piece.outline.back();
-            double winding = 0.;
-            for (auto p : piece.outline) {
-                winding += prior.x * p.y - p.x * prior.y;
-                prior = p;
-            }
-            for (auto p : piece.outline) {
-                const double len = std::hypot(p.x - prior.x, p.y - prior.y);
-                if (len > .09) {
-                    const double sign = winding > 0 ? 1. : -1.;
-                    WorldPoint n{(prior.y - p.y) * sign * .034 / len, (p.x - prior.x) * sign * .034 / len};
-                    deckLand(Material::Steel, {prior.x + n.x, prior.y + n.y}, {p.x + n.x, p.y + n.y}, .067,
-                             0., -.76 * sign);
-                }
-                prior = p;
+            turnedEdge(piece.outline, .067, -.76);
+        }
+        if (piece.role == Role::Bearing && extent.bottom - extent.top > 1.15) {
+            // The wall is bolted to what it carries by a plate across it, below the haunch.
+            const double y = extent.top + .42;
+            if (const auto [l, r] = across(plates, y); r > l) {
+                const double w = std::clamp(r - l + .06, .3, .8), h = w / 2;
+                role = SkinRole::Splice;
+                fitting(Material::Splice, {(l + r) / 2, y + h / 2}, w, h);
             }
         }
         if (piece.role == Role::Roof) {
