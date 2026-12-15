@@ -215,8 +215,8 @@ the rooms with the level's sun.
 
 The **Lamp** (K) is a small light that follows the pointer over the canvas, to see how the rooms'
 relief, normal maps and gloss answer to light. Its sliders set how far it hangs in front of the
-surfaces (low lights graze the relief), how far it reaches and how strong it is. It lights rooms and
-castings; the rock's light is painted into its tiles and does not change yet.
+surfaces (low lights graze the relief), how far it reaches and how strong it is. It lights rooms,
+castings and the rock. The sun's light on the rock is painted into its tiles and does not change yet.
 
 **Weathering** shows the rooms' surfaces cleaner or more worn: **Stains** (colour stains and grime in
 joints), **Damage** (chips and scratches through paint and glaze to the primer, cement, brick, wood

@@ -7,7 +7,8 @@ riot_engine_module(render
 #
 #   Create a build target that compiles the engine's GLSL into SPIR-V files in the given folder.
 #   The renderer loads them from <asset root>/shaders at start-up, so pass <staged assets>/shaders.
-#   One fragment source is compiled twice: plain castings and rooms (transmission and skins).
+#   One fragment source is compiled twice: plain castings and rooms (transmission and skins). Every
+#   source may include the shared lamp.glsl.
 #
 #   Example:
 #       riot_compile_shaders(game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")
@@ -21,7 +22,9 @@ function(riot_compile_shaders target output_dir)
         "casting.vert|casting.vert|"
         "casting.frag|casting.frag|"
         "parity.frag|parity.frag|"
-        "room.frag|casting.frag|-DROOM_MATERIAL=1")
+        "room.frag|casting.frag|-DROOM_MATERIAL=1"
+        "terrain.vert|terrain.vert|"
+        "terrain.frag|terrain.frag|")
     foreach(variant IN LISTS variants)
         string(REPLACE "|" ";" fields "${variant}")
         list(GET fields 0 name)
@@ -31,7 +34,7 @@ function(riot_compile_shaders target output_dir)
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}"
             COMMAND "${GLSLANG_VALIDATOR}" --quiet -V ${define} "${source_dir}/${source}"
                 -o "${output_dir}/${name}.spv"
-            DEPENDS "${source_dir}/${source}" VERBATIM)
+            DEPENDS "${source_dir}/${source}" "${source_dir}/lamp.glsl" VERBATIM)
         list(APPEND outputs "${output_dir}/${name}.spv")
     endforeach()
     add_custom_target(${target} ALL DEPENDS ${outputs})

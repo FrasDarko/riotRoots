@@ -2,6 +2,15 @@
 # and obtains sampler / uniform locations after linking. Attribute and output locations are legal.
 file(READ "${input}" shader)
 string(REPLACE "#version 450" "#version 330 core" shader "${shader}")
+# Inline the shared sources the shipped shaders include.
+string(REPLACE "#extension GL_GOOGLE_include_directive : require\n" "" shader "${shader}")
+get_filename_component(folder "${input}" DIRECTORY)
+string(REGEX MATCHALL "#include \"[A-Za-z]+[.]glsl\"" includes "${shader}")
+foreach(line IN LISTS includes)
+    string(REGEX REPLACE "#include \"([A-Za-z]+[.]glsl)\"" "\\1" name "${line}")
+    file(READ "${folder}/${name}" included)
+    string(REPLACE "${line}" "${included}" shader "${shader}")
+endforeach()
 if(input MATCHES "[.]vert$")
     string(REGEX REPLACE "layout\\(location = [0-9]+\\) out " "out " shader "${shader}")
 else()

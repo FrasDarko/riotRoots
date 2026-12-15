@@ -616,7 +616,7 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                 action(SDLK_K, camera);
             }
             tip("A small light that follows the pointer, to see the rooms' relief, normal maps and gloss "
-                "answer to light. The rock's light is painted and does not change. K");
+                "answer to light. It lights the rock as well; the sun's light on the rock is painted. K");
             ImGui::BeginDisabled(!lampOn);
             auto& l = appearance.lamp;
             if (ImGui::SliderFloat("Lamp height (m)", &l.heightM, .1f, 3.f, "%.2f")) {

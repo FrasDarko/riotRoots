@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 layout(location = 0) in vec2 metres;
 layout(location = 1) in vec4 surface;
 layout(location = 2) in vec2 capTransition;
@@ -29,6 +30,7 @@ layout(set = 3, binding = 0, std140) uniform Material {
     vec4 layerSlots;   // Outer and inner substrate, surface rust and scale: array layers, -1 for none.
 #endif
 };
+#include "lamp.glsl"
 vec3 displayColor(vec3 linearColor) {
     return mix(12.92 * linearColor, 1.055 * pow(max(linearColor, vec3(0)), vec3(1. / 2.4)) - .055,
                greaterThan(linearColor, vec3(.0031308)));
@@ -242,15 +244,12 @@ void main() {
     vec3 reflectance = mix(vec3(.045), metalColour, metal);
     vec3 spec = reflectance * pow(max(dot(n, halfway), 0.), mix(95., 5., rough * rough)) * (1. - rough * .72);
     // The lamp lights like the sun, by the inverse square of its distance, and fades out at its reach.
-    vec3 lampDiffuse = vec3(0);
+    vec3 lampLit = vec3(0);
     if (lamp.w > 0.) {
-        vec3 toLamp = vec3(lamp.xy - positionM, lamp.z);
-        float d = length(toLamp);
-        float window = clamp(1. - pow(d / lamp.w, 4.), 0., 1.);
-        vec3 received = lampColour.rgb * window * window / max(d * d, .25);
-        vec3 towards = toLamp / max(d, 1e-4);
-        lampDiffuse = albedo.rgb * .85 * max(dot(n, towards), 0.) * received;
-        diffuse += lampDiffuse;
+        vec3 towards;
+        vec3 received = lampLight(lamp, lampColour, positionM, towards);
+        lampLit = lampDiffuse(albedo.rgb, n, received, towards);
+        diffuse += lampLit;
         spec += reflectance * pow(max(dot(n, normalize(towards + vec3(0, 0, 1))), 0.), mix(95., 5., rough * rough)) *
                 (1. - rough * .72) * received;
     }
@@ -283,7 +282,7 @@ void main() {
         // A frame member behind the gameplay plane: the further back, the darker and flatter it is.
         float back = clamp(-10. - capTransition.y, 0., 1.);
         vec3 level = normalize(mix(n, vec3(0, 0, 1), .4 * back));
-        vec3 shade = albedo.rgb * (.60 * visibility + .85 * max(dot(level, l), 0.)) + lampDiffuse;
+        vec3 shade = albedo.rgb * (.60 * visibility + .85 * max(dot(level, l), 0.)) + lampLit;
         color = displayColor((shade * mix(.97, .64, back) * vec3(.90, .99, 1.02) + spec * (1. - .6 * back)) *
                              sizeReliefPlane.w);
     } else if (capTransition.y < -2.5) {

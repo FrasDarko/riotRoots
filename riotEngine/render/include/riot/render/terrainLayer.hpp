@@ -25,6 +25,11 @@
 ///   painter.draw(scene, camera, viewport, appearance);
 /// @endcode
 ///
+/// A renderer that lights the rock again (PainterlyRenderer::draw, for its lamp)
+/// calls prepare() instead of draw(): the tiles are then painted with their
+/// surface as well, uploaded to the renderer's GPU device, and quads() lists
+/// them for it to draw.
+///
 /// All member functions belong to the thread that owns the SDL renderer. The
 /// painting threads are owned by the layer and joined by its destructor.
 #pragma once
@@ -34,8 +39,10 @@
 
 #include <filesystem>
 #include <memory>
+#include <span>
 
 struct SDL_Renderer;
+struct SDL_GPUTexture;
 
 namespace riot::paint {
 /// @brief Where a terrain lies in the level: its generator world (units, origin
@@ -57,6 +64,14 @@ struct TerrainLayerStats {
     double drawMs{};        ///< Time spent in draw(), including the uploads.
 };
 
+/// @brief A painted tile, for a renderer that draws it itself (TerrainLayer::prepare).
+struct TerrainQuad {
+    SDL_GPUTexture* picture{}; ///< As painted, lit by the level's sun: sRGB, straight alpha.
+    /// The tile's surface (riot::terrain::paint::Surface): albedo (sRGB) and occlusion, normal and depth.
+    /// Null while the tile shown is one painted without it.
+    SDL_GPUTexture *albedo{}, *normal{};
+    WorldPoint topLeft{}, bottomRight{}; ///< Where it lies in the level, metres.
+};
 /// @brief Paints a terrain scene in tiles on worker threads and draws them with
 /// the 2D compositor.
 class TerrainLayer {
@@ -83,6 +98,13 @@ public:
     /// @brief Draw the painted tiles covering the view and request the missing
     /// ones.
     TerrainLayerStats draw(const Camera& camera, const Viewport& viewport);
+    /// @brief Like draw(), but draw nothing: list the tiles in quads() instead,
+    /// painted with their surface.
+    /// @throws std::runtime_error when the renderer has no GPU device.
+    TerrainLayerStats prepare(const Camera& camera, const Viewport& viewport);
+    /// @return The tiles the last prepare() chose, to be drawn in this order (the
+    /// last complete picture underneath while tiles are missing).
+    std::span<const TerrainQuad> quads() const;
     /// @return Whether the last draw showed what the last show() asked for: every tile of that
     /// terrain at full resolution, or nothing after show(nullptr) (also before the first show).
     /// For screenshots and editors that must keep drawing until the picture is finished.

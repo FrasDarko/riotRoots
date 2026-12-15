@@ -133,13 +133,15 @@ bool Game::draw(double alpha) {
     const riot::Camera view = camera.interpolated(alpha);
     terrainLayer.setDetail(options.detail);
     earthLayer.setDetail(options.detail);
-    terrainLayer.draw(view, viewport); // the rock first: structures stand in front of it
+    // The rock behind the structures and in front of them where they are dug in, drawn and lit with them.
+    terrainLayer.prepare(view, viewport);
+    earthLayer.prepare(view, viewport);
     riot::paint::Appearance look;
     look.detail = options.detail;
     look.perspective = world.perspective();
     look.light = riot::paint::sunlight(look.perspective);
-    const auto stats = painter.draw(world.scene(), view, viewport, look);
-    earthLayer.draw(view, viewport); // the rock in front of the rooms where they are dug in
+    const auto stats =
+        painter.draw(world.scene(), view, viewport, look, false, {terrainLayer.quads(), earthLayer.quads()});
     const bool finished =
         !stats.pending && (!world.terrain() || (terrainLayer.complete() && earthLayer.complete()));
     const bool lastFrame = options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;

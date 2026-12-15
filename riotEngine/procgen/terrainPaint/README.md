@@ -43,6 +43,9 @@ paint::paintTile(prepared, {.worldX = 512, .worldY = 0, .worldWidth = 512, .worl
 - A picture does not depend on how the world is cut into tiles (see below), and painting is deterministic.
 - `Mode::Material` paints with the material, `Mode::Clay` the bare shading, `Mode::Parts` the kinds of
   the parts in fixed colours (debugging).
+- Given a `Surface`, `paintTile` also returns what the light does not decide, for a renderer that lights
+  the tile again: the material's colour at shading value 1 in white light, the ambient occlusion, the
+  normal and the depth. The picture is the same with or without it.
 
 ## The material
 
@@ -128,7 +131,9 @@ tilings it paints (scales 0.906 and 3.3) come out identical too.
 at once need about 10 ms per tile (8 cores with two threads each). `terrain_paint_tests` prints these numbers on every run.
 
 The time goes into the colour rule of the material (about 60 % of the shading; it is an exact port and has
-not been restructured for speed) and into the shadow rays. Zoomed out, the cost per pixel rises: the fields
+not been restructured for speed) and into the shadow rays. A `Surface` runs the colour rule a second
+time: `terrain_paint_probe ridge_s37.json --surface` paints in 220 ms instead of 163 (shading 122 ms
+instead of 72). Zoomed out, the cost per pixel rises: the fields
 keep their resolution in world units and the margins stay 200 units wide.
 
 ## Files

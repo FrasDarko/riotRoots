@@ -9,7 +9,7 @@ and a camera, and a different game can feed it its own data.
 | `riot/render/painterlyMesh.hpp` | the CPU side of that renderer: meshes and material slots, without SDL |
 | `riot/render/skinLibrary.hpp` | `riot::paint::SkinLibrary`: editable surface treatments of the architecture, and their PNGs |
 | `riot/render/layerPack.hpp` | `riot::paint::LayerPack`: clean bases skins paint, and the substrates, rust and growth fields that weather them |
-| `riot/render/terrainLayer.hpp` | `riot::paint::TerrainLayer`: paints a terrain scene (`riot::terrainPaint`) in tiles on worker threads and draws them |
+| `riot/render/terrainLayer.hpp` | `riot::paint::TerrainLayer`: paints a terrain scene (`riot::terrainPaint`) in tiles on worker threads and draws them, or lists them for `PainterlyRenderer` to draw (`Backdrop`) |
 | `riot/render/detail.hpp` | `riot::paint::Detail`: how many pixels terrain tiles and room surfaces are made with (Full, Half, Quarter) |
 
 Depends on: `riot::architecture`, `riot::terrainPaint`, `riot::platform`, SDL3. Target:
@@ -18,7 +18,8 @@ Depends on: `riot::architecture`, `riot::terrainPaint`, `riot::platform`, SDL3. 
 
 ## Example
 
-One frame of a game: the rock first, the structures in front of it.
+One frame of a game: the rock first, the structures in front of it, all drawn in one GPU pass so that
+the lamp lights them alike.
 
 ```cpp
 #include "riot/render/painterlyRenderer.hpp"
@@ -32,14 +33,22 @@ terrain.show({rock, &rock->scene},            // keeps the LevelTerrain alive wh
 
 // every frame
 SDL_RenderClear(renderer);
-terrain.draw(camera, viewport);                     // finished tiles; missing ones are requested
-riot::paint::RenderStats stats = painter.draw(scene, camera, viewport, {});
+terrain.prepare(camera, viewport);                  // finished tiles; missing ones are requested
+riot::paint::RenderStats stats = painter.draw(scene, camera, viewport, {}, false, {terrain.quads()});
 bool finished = !stats.pending && terrain.complete(); // e.g. before taking a screenshot
 SDL_RenderPresent(renderer);
 ```
 
 `scene` is a `std::vector<riot::paint::Instance>`. `riot::runtime` builds it from a level (see
-`riotEngine/runtime/README.md`).
+`riotEngine/runtime/README.md`). Without a material renderer, `terrain.draw(camera, viewport)` draws
+the tiles with the SDL renderer instead.
+
+For the rock, `prepare` paints every tile with its surface as well (`riot::terrain::paint::Surface`:
+the material's colour under full light, occlusion, normal and depth) and uploads the three pictures
+to the GPU device at once; `PainterlyRenderer::draw` draws the tiles of `Backdrop::behind` before the
+rooms and those of `Backdrop::front` (rock the rooms are dug into) after them, and adds the lamp's
+light from the surface (`shaders/terrain.frag`; the lamp's light is `shaders/lamp.glsl`, shared with
+the rooms). The sun's light is still the one painted into the tile.
 
 Rooms are drawn in the level's oblique projection (`riot::Perspective`, `Appearance::perspective`):
 a point `d` metres further back is drawn `rise × d` higher (tan 10°, about 0.18, by default), as the rock is. A

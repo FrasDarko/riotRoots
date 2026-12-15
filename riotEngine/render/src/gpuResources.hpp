@@ -22,6 +22,14 @@ void requireGpu(bool ok, const char* operation);
 /// @brief Load a build-compiled SPIR-V shader. The caller owns the returned module.
 Shader loadShader(SDL_GPUDevice* device, const std::filesystem::path& path, SDL_GPUShaderStage stage,
                   unsigned samples, unsigned uniforms);
+/// @brief Upload RGBA8 texels, rows top to bottom, to a new sampled texture; submitted at once, so a pass
+/// recorded after this call sees them.
+/// @param srgb Sample as sRGB. @param allocated Grows by the bytes of every level and layer.
+/// @param layers Zero for a plain 2D texture; above zero `bytes` holds that many images one after another
+/// and the texture is an array, even of one layer.
+/// @param mips Build the mip chain on the GPU.
+Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Uint32 w, Uint32 h, bool srgb,
+                      size_t& allocated, Uint32 layers = 0, bool mips = true);
 /// @brief Device-local static triangles uploaded via a temporary transfer buffer.
 Buffer uploadMesh(SDL_GPUDevice* device, std::span<const Vertex> vertices);
 /// @brief Device textures share one registration and sampler.

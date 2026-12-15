@@ -211,10 +211,19 @@ private:
     void terrainInput(riot::Camera& camera, riot::WorldPoint point, float scale, bool hovered);
     /// @brief Follow the session's terrain and the background preview. Call once per frame.
     void updateTerrain(Graphics& graphics);
-    /// @brief Draw the rock: the preview during a gesture, the painted tiles otherwise.
-    void drawTerrain(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view);
-    /// @brief Draw the rock laid over the rooms; nothing while a terrain gesture shows its preview.
-    void drawEarthworks(const riot::Camera& camera, const riot::Viewport& view);
+    /// @brief Draw the rock: the preview during a gesture, the painted tiles otherwise. With `lit` the tiles
+    /// are prepared for the material renderer to draw and light instead (backdrop()).
+    void drawTerrain(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view,
+                     bool lit);
+    /// @brief Draw the rock laid over the rooms; nothing while a terrain gesture shows its preview. With
+    /// `lit`, prepare it for the material renderer as drawTerrain() does.
+    void drawEarthworks(const riot::Camera& camera, const riot::Viewport& view, bool lit);
+    /// The rock prepared this frame for the material renderer.
+    riot::paint::Backdrop backdrop() const;
+    bool terrainPrepared{}, earthPrepared{}; ///< In this frame, for backdrop().
+    bool paintedRock{};      ///< The cached picture has the finished rock: it may be shown again.
+    bool paintedRockTiles{}; ///< The cached picture has rock at all.
+    size_t rockUploads{};    ///< Tiles that became textures this frame.
     /// @brief Draw curves, points, joined ends, walkable lines and a stroke in progress.
     void drawTerrainGuides(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view,
                            float scale);

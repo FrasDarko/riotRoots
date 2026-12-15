@@ -25,6 +25,39 @@ struct Geometry {
     std::uint64_t present{}, lastVisible{};
     std::bitset<size_t(Material::Count)> needed;
 };
+// Surface passes alpha-composite onto what is drawn already: the canvas holds premultiplied colour.
+SDL_GPUColorTargetDescription paintTarget(bool mask) {
+    SDL_GPUColorTargetDescription target{};
+    target.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    auto& blend = target.blend_state;
+    // The parity pass has no color writes.
+    blend.enable_color_write_mask = mask;
+    blend.color_write_mask = 0;
+    blend.enable_blend = !mask;
+    blend.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+    blend.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    blend.color_blend_op = SDL_GPU_BLENDOP_ADD;
+    blend.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    blend.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    blend.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    return target;
+}
+// Terrain tiles: no vertex buffer (terrain.vert makes the quad) and no stencil.
+Pipeline rockPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
+                      SDL_GPUTextureFormat stencil) {
+    SDL_GPUGraphicsPipelineCreateInfo info{};
+    info.vertex_shader = vertex;
+    info.fragment_shader = fragment;
+    info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    const auto target = paintTarget(false);
+    info.target_info.color_target_descriptions = &target;
+    info.target_info.num_color_targets = 1;
+    info.target_info.has_depth_stencil_target = true;
+    info.target_info.depth_stencil_format = stencil;
+    Pipeline result{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
+    requireGpu(bool(result), "Create terrain pipeline");
+    return result;
+}
 Pipeline pipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
                   SDL_GPUTextureFormat stencil, bool mask) {
     SDL_GPUGraphicsPipelineCreateInfo info{};
@@ -37,19 +70,7 @@ Pipeline pipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* f
     info.vertex_shader = vertex;
     info.fragment_shader = fragment;
     info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-    SDL_GPUColorTargetDescription target{};
-    target.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    auto& blend = target.blend_state;
-    // The parity pass has no color writes. Surface passes alpha-composite onto opaque casting steel.
-    blend.enable_color_write_mask = mask;
-    blend.color_write_mask = 0;
-    blend.enable_blend = !mask;
-    blend.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
-    blend.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-    blend.color_blend_op = SDL_GPU_BLENDOP_ADD;
-    blend.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-    blend.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-    blend.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    const auto target = paintTarget(mask);
     info.target_info.color_target_descriptions = &target;
     info.target_info.num_color_targets = 1;
     info.target_info.has_depth_stencil_target = true;
@@ -103,7 +124,9 @@ struct PainterlyRenderer::Impl {
         return stamp;
     }
     SDL_GPUTextureFormat stencilFormat;
-    Pipeline mask, paint, solid, roomPaint;
+    Pipeline mask, paint, solid, roomPaint, rock;
+    Sampler rockSampler;
+    Texture noAlbedo, flatNormal; ///< For rock tiles painted without their surface: the lamp adds nothing.
     bool background;
     DrawLayout layout;
     std::vector<Batch> cropped;
@@ -160,6 +183,53 @@ struct PainterlyRenderer::Impl {
         mask = pipeline(dev, vert.get(), parity.get(), stencilFormat, true);
         solid = pipeline(dev, vert.get(), parity.get(), stencilFormat, false);
         paint = pipeline(dev, vert.get(), frag.get(), stencilFormat, false);
+        rock = rockPipeline(
+            dev,
+            loadShader(dev, folder / "shaders" / "terrain.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1).get(),
+            loadShader(dev, folder / "shaders" / "terrain.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1)
+                .get(),
+            stencilFormat);
+        SDL_GPUSamplerCreateInfo sampler{};
+        sampler.min_filter = sampler.mag_filter = SDL_GPU_FILTER_LINEAR;
+        sampler.address_mode_u = sampler.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        rockSampler = {SDL_CreateGPUSampler(dev, &sampler), {dev}};
+        requireGpu(bool(rockSampler), "Create terrain sampler");
+        size_t bytes = 0;
+        noAlbedo = uploadTexture(dev, {0, 0, 0, 255}, 1, 1, true, bytes, 0, false);
+        flatNormal = uploadTexture(dev, {128, 128, 0, 0}, 1, 1, false, bytes, 0, false);
+    }
+    /// Draw rock tiles into the active pass, lit by the lamp (in level metres) as the rooms are.
+    void drawRock(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, std::span<const TerrainQuad> tiles,
+                  const Camera& camera, const Viewport& viewport, const Appearance& look,
+                  RenderStats& stats) {
+        SDL_BindGPUGraphicsPipeline(pass, rock.get());
+        const auto& l = look.lamp;
+        const bool lampOn = l.strength > 0 && l.reachM > 0;
+        const std::array<float, 8> light{float(l.position.x),
+                                         float(l.position.y),
+                                         l.heightM,
+                                         lampOn ? l.reachM : 0.f,
+                                         l.colour[0] * l.strength,
+                                         l.colour[1] * l.strength,
+                                         l.colour[2] * l.strength,
+                                         0};
+        SDL_PushGPUFragmentUniformData(cmd, 0, light.data(), sizeof(light));
+        const double ppm = camera.pixelsPerMeter(viewport);
+        for (const auto& tile : tiles) {
+            const std::array<float, 8> place{float(camera.center.x),    float(camera.center.y),
+                                             float(2 * ppm / width),    float(-2 * ppm / height),
+                                             float(tile.topLeft.x),     float(tile.topLeft.y),
+                                             float(tile.bottomRight.x), float(tile.bottomRight.y)};
+            SDL_PushGPUVertexUniformData(cmd, 0, place.data(), sizeof(place));
+            const SDL_GPUTextureSamplerBinding maps[] = {
+                {tile.picture, rockSampler.get()},
+                {tile.albedo ? tile.albedo : noAlbedo.get(), rockSampler.get()},
+                {tile.normal ? tile.normal : flatNormal.get(), rockSampler.get()}};
+            SDL_BindGPUFragmentSamplers(pass, 0, maps, 3);
+            SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
+            ++stats.draws;
+            stats.vertices += 6;
+        }
     }
     void reloadSkins() {
         RenderStats uploads;
@@ -259,7 +329,8 @@ struct PainterlyRenderer::Impl {
         Canvas next{SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h),
                     SDL_DestroyTexture};
         requireGpu(bool(next), "Create painterly canvas");
-        requireGpu(SDL_SetTextureBlendMode(next.get(), SDL_BLENDMODE_BLEND), "Set canvas composition");
+        requireGpu(SDL_SetTextureBlendMode(next.get(), SDL_BLENDMODE_BLEND_PREMULTIPLIED),
+                   "Set canvas composition");
         auto* gpu = static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(
             SDL_GetTextureProperties(next.get()), SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER, nullptr));
         requireGpu(gpu != nullptr, "Borrow GPU canvas texture");
@@ -754,13 +825,14 @@ std::array<float, 3> sunlight(const Perspective& view) {
     return {float(light[0]), float(light[1]), float(light[2])};
 }
 RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camera& camera,
-                                    const Viewport& viewport, const Appearance& look, bool synchronize) {
+                                    const Viewport& viewport, const Appearance& look, bool synchronize,
+                                    const Backdrop& rock) {
     RenderStats stats;
     const auto topLeft = camera.unproject({0, 0}, viewport);
     const auto bottomRight =
         camera.unproject({double(viewport.pixelWidth), double(viewport.pixelHeight)}, viewport);
     impl->prepare(scene, {topLeft.x, bottomRight.x, topLeft.y, bottomRight.y}, look, stats);
-    if (!stats.visible) {
+    if (!stats.visible && rock.behind.empty() && rock.front.empty()) {
         stats.targetBytes = size_t(impl->width) * impl->height *
                             (impl->stencilFormat == SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT ? 8 : 12);
         return stats;
@@ -772,6 +844,12 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
     auto* cmd = SDL_AcquireGPUCommandBuffer(impl->device);
     requireGpu(cmd != nullptr, "Acquire material command");
     bool first = true;
+    if (!rock.behind.empty()) {
+        auto* pass = impl->beginPass(cmd, true);
+        impl->drawRock(cmd, pass, rock.behind, camera, viewport, look, stats);
+        SDL_EndGPURenderPass(pass);
+        first = false;
+    }
     for (bool rear : {true, false}) {
         for (const auto& placement : impl->placements) {
             if (placement.rear == rear) {
@@ -794,6 +872,11 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
                 first = false;
             }
         }
+    }
+    if (!rock.front.empty() || first) {
+        auto* pass = impl->beginPass(cmd, first);
+        impl->drawRock(cmd, pass, rock.front, camera, viewport, look, stats);
+        SDL_EndGPURenderPass(pass);
     }
     // Rendering and the later SDL compositor submit in order on the same device. Only the profiling
     // path waits on a fence; the interactive path neither reads pixels nor blocks for GPU completion.

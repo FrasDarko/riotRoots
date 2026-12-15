@@ -712,11 +712,16 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             line({lo.x, y}, {hi.x, y});
         }
     }
-    drawTerrain(renderer, camera, view); // the rock first: structures stand in front of it
     const auto& doc = session.document();
     const auto& islands = session.islands();
     auto* painter = graphics.materialRenderer();
-    if (painter && doc.versions.assets == "slikarski-c-1") {
+    // With the material renderer the rock is drawn in its pass, so that the lamp lights it too.
+    const bool lit = painter && doc.versions.assets == "slikarski-c-1";
+    drawTerrain(renderer, camera, view, lit); // the rock first: structures stand in front of it
+    if (lit) {
+        drawEarthworks(camera, view, true); // the rock in front of the rooms where they are dug in
+    }
+    if (lit) {
         if (sceneRevision != session.currentRevision() || sectionScene != section) {
             riot::paint::prepareLevelScene(scene, doc, islands);
             if (section) {
@@ -734,10 +739,10 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         const bool reuse = paintedRevision == sceneRevision && paintedAppearance == appearance &&
                            lastCamera.center == camera.center && lastCamera.zoom == camera.zoom &&
                            paintedWidth == view.pixelWidth && paintedHeight == view.pixelHeight &&
-                           !painter->hasReadyMaps();
+                           !painter->hasReadyMaps() && rockUploads == 0 && paintedRock;
         if (reuse) {
             // Overlay selection, handles and drag previews only need the previously shaded scene.
-            if (renderStats.visible) {
+            if (renderStats.visible || paintedRockTiles) {
                 painter->compositeCached();
             }
             // Counters describe this overlay frame; do not attribute previous uploads or waits to it.
@@ -750,7 +755,11 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             renderStats.targetBytes = previous.targetBytes;
             renderStats.indexBytes = previous.indexBytes;
         } else {
-            renderStats = painter->draw(scene, camera, view, appearance);
+            const auto rock = backdrop();
+            renderStats = painter->draw(scene, camera, view, appearance, false, rock);
+            paintedRock =
+                (!terrainPrepared || terrainLayer->complete()) && (!earthPrepared || earthLayer->complete());
+            paintedRockTiles = !rock.behind.empty() || !rock.front.empty();
             paintedAppearance = appearance;
             paintedWidth = view.pixelWidth;
             paintedHeight = view.pixelHeight;
@@ -762,7 +771,9 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         renderStats = painter->draw({}, camera, view, appearance);
         painter = nullptr;
     }
-    drawEarthworks(camera, view); // the rock in front of the rooms where they are dug in
+    if (!lit) {
+        drawEarthworks(camera, view, false); // the rock in front of the rooms where they are dug in
+    }
     if (lampOn) {
         // The lamp: a small star where it hangs.
         const auto at = camera.project(appearance.lamp.position, view);

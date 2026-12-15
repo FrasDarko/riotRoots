@@ -196,7 +196,8 @@ template <class T> inline double tapValue(const std::vector<T>& a, const Tap& t,
 PaintContext::PaintContext() : owned(std::make_unique<Buffers>()) {}
 PaintContext::~PaintContext() = default;
 
-void paintTile(const PreparedScene& prepared, const TileRequest& view, PaintContext& context, Image& out) {
+void paintTile(const PreparedScene& prepared, const TileRequest& view, PaintContext& context, Image& out,
+               Surface* surface) {
     const Data* data = prepared.data();
     if (!data) {
         throw std::invalid_argument("paintTile: the scene is not prepared");
@@ -216,6 +217,12 @@ void paintTile(const PreparedScene& prepared, const TileRequest& view, PaintCont
     out.width = cw;
     out.height = ch;
     out.rgba.assign(static_cast<size_t>(cw) * static_cast<size_t>(ch) * 4, 0);
+    if (surface) {
+        surface->width = cw;
+        surface->height = ch;
+        surface->albedo.assign(out.rgba.size(), 0);
+        surface->normal.assign(out.rgba.size(), 0);
+    }
     auto clock = std::chrono::steady_clock::now();
     const auto start = clock;
     const auto lap = [&clock](double& slot) {
@@ -733,8 +740,20 @@ void paintTile(const PreparedScene& prepared, const TileRequest& view, PaintCont
             if (tn != 0 && !MAT) {
                 v *= 1 + tn;
             }
-            std::uint8_t* o = out.rgba.data() +
-                              (static_cast<size_t>(y) * static_cast<size_t>(cw) + static_cast<size_t>(x)) * 4;
+            const size_t pixel =
+                (static_cast<size_t>(y) * static_cast<size_t>(cw) + static_cast<size_t>(x)) * 4;
+            std::uint8_t* o = out.rgba.data() + pixel;
+            // the surface: what the lighting above does not decide (the picture does not change with it)
+            std::uint8_t* sa = surface ? surface->albedo.data() + pixel : nullptr;
+            if (sa) {
+                std::uint8_t* sn = surface->normal.data() + pixel;
+                sn[0] = toByte((nx + 1) * 127.5);
+                sn[1] = toByte((ny + 1) * 127.5);
+                const double depth = std::max(0.0, std::min(65535.0, std::round((zc - d.zMin) * 16)));
+                sn[2] = static_cast<std::uint8_t>(static_cast<unsigned>(depth) >> 8);
+                sn[3] = static_cast<std::uint8_t>(static_cast<unsigned>(depth) & 255);
+                sa[3] = toByte(oc * 255);
+            }
             double alpha = a / static_cast<double>(full);
             if (MAT) {
                 // drips: the distance below the top edge, depth-aware from the low resolution texels of front
@@ -765,6 +784,16 @@ void paintTile(const PreparedScene& prepared, const TileRequest& view, PaintCont
                     const double k = std::min(1.0, hdCool * hSk * (1 - hdUp + hdUp * std::max(0.0, -ny)));
                     for (size_t c = 0; c < 3; c++) {
                         lcol[c] += (hdC[c] - lcol[c]) * k;
+                    }
+                }
+                if (sa) { // the material at shading value 1, in white light; the facet value is used again
+                    const double facet = state.fv;
+                    Colour base;
+                    colour(*MAT, state, base, 1, kind, mFace, wxp, wyp, ang, matLevel, oc, dT);
+                    state.fv = facet;
+                    const double Y = 0.299 * base[0] + 0.587 * base[1] + 0.114 * base[2];
+                    for (size_t c = 0; c < 3; c++) {
+                        sa[c] = toByte(std::max(0.0, std::min(255.0, base[c] + Y * tn)));
                     }
                 }
                 colour(*MAT, state, col, v, kind, mFace, wxp, wyp, ang, matLevel, oc, dT, &lcol,
@@ -798,10 +827,18 @@ void paintTile(const PreparedScene& prepared, const TileRequest& view, PaintCont
                 o[0] = toByte(kc[0] * k);
                 o[1] = toByte(kc[1] * k);
                 o[2] = toByte(kc[2] * k);
+                for (size_t c = 0; sa && c < 3; c++) {
+                    sa[c] = toByte(kc[c]);
+                }
             } else {
                 o[0] = toByte(v * 238);
                 o[1] = toByte(v * 230);
                 o[2] = toByte(v * 218);
+                if (sa) {
+                    sa[0] = 238;
+                    sa[1] = 230;
+                    sa[2] = 218;
+                }
             }
             o[3] = toByte(alpha * 255);
         }

@@ -1,5 +1,6 @@
 #include "riot/render/terrainLayer.hpp"
 
+#include "gpuResources.hpp"
 #include "riot/procgen/terrainPaint/painter.hpp"
 
 #include <SDL3/SDL.h>
@@ -86,6 +87,7 @@ struct Generation {
 /// A tile: which terrain, which resolution, which cell of the tile lattice.
 struct TileKey {
     int generation, level, ix, iy;
+    bool surface; ///< Painted with its surface (TerrainLayer::prepare).
     auto operator<=>(const TileKey&) const = default;
 };
 double pixelsPerUnit(int level) {
@@ -98,6 +100,7 @@ double tileUnits(int level) {
 struct Painted {
     TileKey key;
     tp::Image image;
+    tp::Surface surface;
 };
 
 struct TextureDeleter {
@@ -106,7 +109,9 @@ struct TextureDeleter {
     }
 };
 struct Tile {
-    std::unique_ptr<SDL_Texture, TextureDeleter> texture; ///< Null: the tile is empty (no rock in it).
+    /// For draw(): the picture. Null: the tile is empty (no rock in it), or painted for prepare().
+    std::unique_ptr<SDL_Texture, TextureDeleter> texture;
+    Texture picture, albedo, normal; ///< For prepare(), on the GPU device.
     std::uint64_t lastDrawn{};
     size_t bytes{};
 };
@@ -138,6 +143,9 @@ struct TerrainLayer::Impl {
     bool shownEmpty = true; ///< The last show() asked for nothing.
     std::map<TileKey, Tile> tiles;
     std::vector<TileKey> lastComplete; ///< The tiles of the last frame that had all of them.
+    std::vector<TileKey> shown;        ///< What the last update chose to show, bottom first.
+    std::vector<TerrainQuad> quads;    ///< The same, for prepare().
+    SDL_GPUDevice* device{};           ///< The renderer's, if it has one.
     std::uint64_t frame = 0;
     size_t textureBytes = 0;
     bool wasComplete = true; // nothing has been asked for yet
@@ -145,6 +153,7 @@ struct TerrainLayer::Impl {
     void work(std::stop_token stop) {
         tp::PaintContext context;
         tp::Image image;
+        tp::Surface surface;
         std::unique_lock lock(mutex);
         while (true) {
             wake.wait(lock, [&] { return stopping || pendingScene || pendingClear || !wanted.empty(); });
@@ -201,10 +210,10 @@ struct TerrainLayer::Impl {
             request.worldWidth = size;
             request.worldHeight = size;
             request.pixelsPerUnit = pixelsPerUnit(key.level);
-            tp::paintTile(generation->prepared, request, context, image);
+            tp::paintTile(generation->prepared, request, context, image, key.surface ? &surface : nullptr);
             lock.lock();
             painting.erase(key);
-            finished.push_back({key, image});
+            finished.push_back({key, image, key.surface ? surface : tp::Surface{}});
         }
     }
 
@@ -236,7 +245,18 @@ struct TerrainLayer::Impl {
             for (size_t alpha = 3; alpha < p.image.rgba.size() && empty; alpha += 4) {
                 empty = p.image.rgba[alpha] == 0;
             }
-            if (!empty) {
+            if (!empty && p.key.surface) {
+                // On the device, submitted now: a pass recorded later this frame samples it.
+                const auto w = static_cast<Uint32>(p.image.width), h = static_cast<Uint32>(p.image.height);
+                try {
+                    tile.picture = uploadTexture(device, p.image.rgba, w, h, true, tile.bytes, 0, false);
+                    tile.albedo = uploadTexture(device, p.surface.albedo, w, h, true, tile.bytes, 0, false);
+                    tile.normal = uploadTexture(device, p.surface.normal, w, h, false, tile.bytes, 0, false);
+                } catch (const std::exception& failure) {
+                    SDL_Log("Terrain tile texture: %s", failure.what());
+                    continue;
+                }
+            } else if (!empty) {
                 SDL_Texture* texture =
                     SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
                                       p.image.width, p.image.height);
@@ -282,19 +302,33 @@ struct TerrainLayer::Impl {
         }
     }
 
-    void drawTile(const TileKey& key, const Generation& g, const Camera& camera, const Viewport& viewport) {
-        const auto found = tiles.find(key);
-        if (found == tiles.end()) {
-            return;
-        }
-        found->second.lastDrawn = frame;
-        if (!found->second.texture) {
-            return;
-        }
+    /// Where the tile `key` lies in the level.
+    static std::pair<WorldPoint, WorldPoint> corners(const TileKey& key, const Generation& g) {
         const double size = tileUnits(key.level), upm = g.placement.unitsPerMetre;
         const WorldPoint a{g.placement.origin.x + key.ix * size / upm,
                            g.placement.origin.y + key.iy * size / upm};
-        const WorldPoint b{a.x + size / upm, a.y + size / upm};
+        return {a, {a.x + size / upm, a.y + size / upm}};
+    }
+    /// The tile `key` for prepare(): one painted for draw() shows its picture, already on the device.
+    std::optional<TerrainQuad> quad(const TileKey& key, const Generation& g) const {
+        const Tile& tile = tiles.at(key);
+        auto* picture = tile.picture   ? tile.picture.get()
+                        : tile.texture ? static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(
+                                             SDL_GetTextureProperties(tile.texture.get()),
+                                             SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER, nullptr))
+                                       : nullptr;
+        if (!picture) {
+            return std::nullopt;
+        }
+        const auto [a, b] = corners(key, g);
+        return TerrainQuad{picture, tile.albedo.get(), tile.normal.get(), a, b};
+    }
+    void drawTile(const TileKey& key, const Generation& g, const Camera& camera, const Viewport& viewport) {
+        const Tile& tile = tiles.at(key);
+        if (!tile.texture) {
+            return;
+        }
+        const auto [a, b] = corners(key, g);
         const PixelPoint p = camera.project(a, viewport), q = camera.project(b, viewport);
         // whole pixels, so neighbouring tiles share their edges exactly
         const float x0 = std::floor(static_cast<float>(p.x) + 0.5f),
@@ -302,13 +336,17 @@ struct TerrainLayer::Impl {
         const float x1 = std::floor(static_cast<float>(q.x) + 0.5f),
                     y1 = std::floor(static_cast<float>(q.y) + 0.5f);
         const SDL_FRect target{x0, y0, x1 - x0, y1 - y0};
-        SDL_RenderTexture(renderer, found->second.texture.get(), nullptr, &target);
+        SDL_RenderTexture(renderer, tile.texture.get(), nullptr, &target);
     }
+    TerrainLayerStats update(const Camera& camera, const Viewport& viewport, bool surface);
+    std::shared_ptr<const Generation> drawn; ///< The terrain the last update showed.
 };
 
 TerrainLayer::TerrainLayer(SDL_Renderer* renderer, const std::filesystem::path& assets, unsigned workers)
     : impl(std::make_unique<Impl>()) {
     impl->renderer = renderer;
+    impl->device = static_cast<SDL_GPUDevice*>(SDL_GetPointerProperty(
+        SDL_GetRendererProperties(renderer), SDL_PROP_RENDERER_GPU_DEVICE_POINTER, nullptr));
     impl->materialFolder = assets / "materials" / "terrain" / "gen";
     if (!std::filesystem::exists(impl->materialFolder / "material.jsonc")) {
         throw std::runtime_error("terrain material missing: " +
@@ -352,8 +390,38 @@ void TerrainLayer::setDetail(Detail detail) {
 
 TerrainLayerStats TerrainLayer::draw(const Camera& camera, const Viewport& viewport) {
     const auto start = Clock::now();
-    Impl& m = *impl;
+    auto stats = impl->update(camera, viewport, false);
+    for (const auto& key : impl->shown) {
+        impl->drawTile(key, *impl->drawn, camera, viewport);
+    }
+    stats.drawMs = millisecondsSince(start);
+    return stats;
+}
+
+TerrainLayerStats TerrainLayer::prepare(const Camera& camera, const Viewport& viewport) {
+    if (!impl->device) {
+        throw std::runtime_error("TerrainLayer::prepare needs a renderer on an SDL GPU device");
+    }
+    auto stats = impl->update(camera, viewport, true);
+    for (const auto& key : impl->shown) {
+        if (auto tile = impl->quad(key, *impl->drawn)) {
+            impl->quads.push_back(*tile);
+        }
+    }
+    return stats;
+}
+
+std::span<const TerrainQuad> TerrainLayer::quads() const {
+    return impl->quads;
+}
+
+// Paint and upload what the view needs, and choose the tiles to show.
+TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewport& viewport, bool surface) {
+    const auto start = Clock::now();
+    Impl& m = *this;
     m.frame++;
+    m.quads.clear();
+    m.shown.clear();
     TerrainLayerStats stats;
     stats.uploaded = m.upload();
 
@@ -386,7 +454,7 @@ TerrainLayerStats TerrainLayer::draw(const Camera& camera, const Viewport& viewp
         const double cy = (cell(a.y, g->placement.origin.y) + cell(b.y, g->placement.origin.y)) / 2;
         for (int iy = iy0; iy <= iy1; iy++) {
             for (int ix = ix0; ix <= ix1; ix++) {
-                visible.push_back({g->id, level, ix, iy});
+                visible.push_back({g->id, level, ix, iy, surface});
             }
         }
         std::ranges::sort(visible, [&](const TileKey& p, const TileKey& q) {
@@ -416,15 +484,18 @@ TerrainLayerStats TerrainLayer::draw(const Camera& camera, const Viewport& viewp
     // While tiles are missing, the last complete picture stays underneath (also
     // one of a replaced terrain: it is drawn where that terrain was, with the
     // current placement).
-    if (!missing.empty() && g) {
-        for (const TileKey& key : m.lastComplete) {
-            m.drawTile(key, *g, camera, viewport);
+    m.drawn = g;
+    const auto show = [&](const TileKey& key) {
+        if (const auto found = m.tiles.find(key); found != m.tiles.end()) {
+            found->second.lastDrawn = m.frame;
+            m.shown.push_back(key);
         }
+    };
+    if (!missing.empty() && g) {
+        std::ranges::for_each(m.lastComplete, show);
     }
     if (g) {
-        for (const TileKey& key : visible) {
-            m.drawTile(key, *g, camera, viewport);
-        }
+        std::ranges::for_each(visible, show);
     }
     std::set<TileKey> keep(visible.begin(), visible.end());
     if (missing.empty() && g) {

@@ -28,7 +28,8 @@ const char* const usage =
     "  --background <r g b>  composite over this colour (default: keep the alpha)\n"
     "  --tiles <n>           paint as n x n tiles and stitch them (to look for seams)  [1]\n"
     "  --baked               use the procedurally baked detail texture instead of the pack's image\n"
-    "  --repeat <n>          paint n times and print the fastest time            [1]\n";
+    "  --repeat <n>          paint n times and print the fastest time            [1]\n"
+    "  --surface             paint the tiles' surface as well (to time it)\n";
 
 std::string readText(const std::string& path) {
     std::ifstream file(path, std::ios::binary);
@@ -68,7 +69,7 @@ int main(int argc, char** argv) {
                        mode = "material";
     double scale = 1, light = 25, view[4] = {0, 0, 0, 0};
     int tiles = 1, repeat = 1, background[3] = {-1, -1, -1};
-    bool hasView = false, baked = false;
+    bool hasView = false, baked = false, withSurface = false;
     for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
         const auto value = [&](int count) {
@@ -97,6 +98,8 @@ int main(int argc, char** argv) {
             repeat = std::max(1, std::atoi(value(1))), i++;
         } else if (arg == "--baked") {
             baked = true;
+        } else if (arg == "--surface") {
+            withSurface = true;
         } else if (arg == "--view") {
             value(4);
             for (double& v : view) {
@@ -155,6 +158,7 @@ int main(int argc, char** argv) {
         std::vector<std::uint8_t> picture(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
         paint::PaintContext context;
         paint::Image tile;
+        paint::Surface tileSurface;
         double best = 1e300;
         paint::PaintStats stats{};
         for (int run = 0; run < repeat; run++) {
@@ -174,7 +178,7 @@ int main(int argc, char** argv) {
                     request.worldHeight = (py1 - py0) / scale;
                     request.pixelsPerUnit = scale;
                     request.mode = paintMode;
-                    paint::paintTile(prepared, request, context, tile);
+                    paint::paintTile(prepared, request, context, tile, withSurface ? &tileSurface : nullptr);
                     for (int y = 0; y < tile.height && py0 + y < height; y++) {
                         std::memcpy(
                             picture.data() + (static_cast<size_t>(py0 + y) * static_cast<size_t>(width) +

@@ -53,16 +53,15 @@ Image decode(const std::filesystem::path& file, int w, int h) {
     requireGpu(bool(rgba), "Convert PNG layout");
     return rgba;
 }
-// Upload RGBA8 texels and build their mip chain. With `layers` above zero, `bytes` holds that many images
-// one after another and the texture is an array, even of one layer.
+} // namespace
 Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Uint32 w, Uint32 h, bool srgb,
-                      size_t& allocated, Uint32 layers = 0) {
+                      size_t& allocated, Uint32 layers, bool mips) {
     SDL_GPUTextureCreateInfo info{};
     info.type = layers ? SDL_GPU_TEXTURETYPE_2D_ARRAY : SDL_GPU_TEXTURETYPE_2D;
     info.width = w;
     info.height = h;
     info.layer_count_or_depth = std::max(1u, layers);
-    info.num_levels = std::bit_width(std::max(w, h));
+    info.num_levels = mips ? std::bit_width(std::max(w, h)) : 1;
     info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
     info.format = srgb ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     Texture texture{SDL_CreateGPUTexture(device, &info), {device}};
@@ -92,7 +91,6 @@ Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Ui
     }
     return texture;
 }
-} // namespace
 Buffer uploadMesh(SDL_GPUDevice* device, std::span<const Vertex> vertices) {
     if (vertices.size_bytes() > UINT32_MAX) {
         throw std::length_error("Casting vertex buffer exceeds SDL limit");

@@ -447,8 +447,10 @@ void LevelEditor::terrainInput(riot::Camera& camera, WorldPoint point, float sca
     }
 }
 
-void LevelEditor::drawTerrain(SDL_Renderer* renderer, const riot::Camera& camera,
-                              const riot::Viewport& view) {
+void LevelEditor::drawTerrain(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view,
+                              bool lit) {
+    terrainPrepared = false;
+    rockUploads = 0;
     if (terrainDraft && previewTerrain) {
         // During a gesture the quick preview stands in for the painted rock, which is a step behind.
         color(renderer, previewRock);
@@ -467,15 +469,38 @@ void LevelEditor::drawTerrain(SDL_Renderer* renderer, const riot::Camera& camera
     }
     if (terrainLayer) {
         terrainLayer->setDetail(appearance.detail);
-        terrainLayer->draw(camera, view); // also without terrain, so that it reports itself complete
+        // also without terrain, so that it reports itself complete
+        if (lit) {
+            rockUploads += terrainLayer->prepare(camera, view).uploaded;
+            terrainPrepared = true;
+        } else {
+            terrainLayer->draw(camera, view);
+        }
     }
 }
 
-void LevelEditor::drawEarthworks(const riot::Camera& camera, const riot::Viewport& view) {
+void LevelEditor::drawEarthworks(const riot::Camera& camera, const riot::Viewport& view, bool lit) {
+    earthPrepared = false;
     if (earthLayer && !(terrainDraft && previewTerrain)) {
         earthLayer->setDetail(appearance.detail);
-        earthLayer->draw(camera, view);
+        if (lit) {
+            rockUploads += earthLayer->prepare(camera, view).uploaded;
+            earthPrepared = true;
+        } else {
+            earthLayer->draw(camera, view);
+        }
     }
+}
+
+riot::paint::Backdrop LevelEditor::backdrop() const {
+    riot::paint::Backdrop rock;
+    if (terrainPrepared) {
+        rock.behind = terrainLayer->quads();
+    }
+    if (earthPrepared) {
+        rock.front = earthLayer->quads();
+    }
+    return rock;
 }
 
 void LevelEditor::drawTerrainGuides(SDL_Renderer* renderer, const riot::Camera& camera,

@@ -447,6 +447,26 @@ void checkPainter(const std::string& fixtures, const std::string& materialDir) {
         if (!sameImage(first, paintTile(sceneData, material, request))) {
             fail("paintTile(scene, material, request) differs from the prepared scene");
         }
+        // -- the surface comes with the same picture: covered pixels have an open, viewer-facing surface
+        Surface surface;
+        paintTile(scene, request, context, again, &surface);
+        if (!sameImage(first, again)) {
+            fail("asking for the surface changes the picture");
+        }
+        size_t covered = 0, lit = 0;
+        for (size_t i = 0; i < again.rgba.size(); i += 4) {
+            if (again.rgba[i + 3] == 0) {
+                continue;
+            }
+            covered++;
+            const double nx = surface.normal[i] / 127.5 - 1, ny = surface.normal[i + 1] / 127.5 - 1;
+            lit += surface.albedo[i + 3] > 60 && nx * nx + ny * ny <= 1.01 &&
+                   surface.albedo[i] + surface.albedo[i + 1] + surface.albedo[i + 2] > 0;
+        }
+        if (surface.width != 512 || surface.normal.size() != again.rgba.size() || covered == 0 ||
+            lit < covered * 99 / 100) {
+            fail("the surface of a tile is missing where the rock is");
+        }
     }
     {
         std::vector<Image> pictures(4);

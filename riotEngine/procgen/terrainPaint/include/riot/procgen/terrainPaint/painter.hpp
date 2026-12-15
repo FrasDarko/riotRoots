@@ -69,6 +69,18 @@ struct Image {
     std::vector<std::uint8_t> rgba;
 };
 
+/// @brief The light-independent part of a tile, for a renderer that lights it again (the lamp of
+/// riot/render/painterlyRenderer.hpp). Same size as the picture; RGBA8, rows top to bottom.
+struct Surface {
+    int width{}, height{};
+    /// The colour the material has at shading value 1 (0..255, as the picture), and the ambient occlusion
+    /// (0 = closed .. 255 = open) in alpha.
+    std::vector<std::uint8_t> albedo;
+    /// The normal's x and y (0..255 for -1..1; z is towards the viewer), and the depth `z - zMin` of the
+    /// scene in sixteenths of a unit: high byte in blue, low byte in alpha.
+    std::vector<std::uint8_t> normal;
+};
+
 /// @brief Time spent in the steps of the last tile, in milliseconds.
 struct PaintStats {
     double raster{}, relief{}, fields{}, shadow{}, ao{}, shade{}, total{};
@@ -123,8 +135,10 @@ private:
 
 /// @brief Paint one tile.
 /// @param out Receives the picture; its pixel buffer is reused when it is large enough.
+/// @param surface Receives the tile's surface as well, when not null. The picture is the same either way.
 /// @throws std::invalid_argument for a scale or size that is not positive and finite.
-void paintTile(const PreparedScene& scene, const TileRequest& request, PaintContext& context, Image& out);
+void paintTile(const PreparedScene& scene, const TileRequest& request, PaintContext& context, Image& out,
+               Surface* surface = nullptr);
 /// @brief Paint one tile with a context of its own (convenient; a reused PaintContext is faster).
 Image paintTile(const PreparedScene& scene, const TileRequest& request);
 /// @brief Prepare and paint in one call. For many tiles of one scene call prepare() once instead.

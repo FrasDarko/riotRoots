@@ -4,6 +4,7 @@
 #include "riot/geometry/camera.hpp"
 #include "riot/render/detail.hpp"
 #include "riot/render/skinLibrary.hpp"
+#include "riot/render/terrainLayer.hpp"
 #include <memory>
 struct SDL_GPUDevice;
 struct SDL_Renderer;
@@ -31,7 +32,7 @@ struct Instance {
 /// @param plan Immutable site result. Aliasing ownership keeps each building alive through GPU preparation.
 void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<const architecture::Plan>& plan);
 /// @brief A small light that can be moved about, to see how surfaces answer to light: their relief, normal
-/// maps and gloss. It lights the rooms and castings; the terrain's light is painted into it.
+/// maps and gloss. It lights the rooms and castings, and the rock drawn with them (Backdrop).
 struct Lamp {
     WorldPoint position{}; ///< Level metres.
     float heightM = .6f;   ///< How far it hangs in front of the surfaces it lights.
@@ -74,6 +75,12 @@ struct RenderStats {
     size_t builds{}, reused{}, textureBytes{}, meshBytes{}, targetBytes{}, draws{};
     size_t vertices{}; ///< Submitted triangle-list vertices, including the parity mask.
 };
+/// @brief Rock drawn in the same pass as the rooms, so that the lamp lights it as well: the tiles of
+/// TerrainLayer::prepare (TerrainLayer::quads), in order.
+struct Backdrop {
+    std::span<const TerrainQuad> behind; ///< Drawn before the rooms: the terrain.
+    std::span<const TerrainQuad> front;  ///< Drawn after them: rock the rooms are dug into.
+};
 /// @brief Source preserves unoptimized draw ranges for regression comparisons on the same device.
 enum class DrawLayout { Optimized, Source };
 /// @brief Owns disposable GPU objects on one borrowed SDL GPU device and renderer.
@@ -110,9 +117,10 @@ public:
     /// @param viewport Positive drawable pixel extent, independent of logical window coordinates.
     /// @param appearance Inspection mode, nonzero world light direction and relief strength in [0,1].
     /// @param synchronize Wait for the GPU pass only during explicit profiling or verification.
+    /// @param rock Terrain tiles to draw behind and in front of the structures, lit by the lamp as they are.
     /// @return Stage timings and resource counts. Normal drawing performs no readback or fence wait.
     RenderStats draw(std::span<const Instance> scene, const Camera& camera, const Viewport& viewport,
-                     const Appearance& appearance, bool synchronize = false);
+                     const Appearance& appearance, bool synchronize = false, const Backdrop& rock = {});
 
 private:
     struct Impl;
