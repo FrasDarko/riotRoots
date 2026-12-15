@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <map>
+#include <numbers>
 #include <set>
 
 namespace riot::paint {
@@ -284,17 +285,18 @@ struct FacadePaint {
             Material material;
             double slope;
         };
-        constexpr Land lands[] = {{-.16, 0, Material::Steel, -.45},
-                                  {0, .24, Material::Brass, -.75},
-                                  {.24, .62, Material::Brass, .15},
-                                  {.62, .82, Material::Brass, .8},
-                                  {.82, 1, Material::Steel, .35}};
+        constexpr Land lands[] = {{-.9, -.16, Material::Steel, -.3}, {-.16, 0, Material::Steel, -.45},
+                                  {0, .24, Material::Brass, -.75},   {.24, .62, Material::Brass, .15},
+                                  {.62, .82, Material::Brass, .8},   {.82, 1, Material::Steel, .35}};
+        const auto own = role;
         for (auto land : lands) {
             // Recessed apertures have a steel jamb and one warm glazing bead. An unglazed opening
             // retains just the jamb, keeping neighbouring rooms and cut passages visually connected.
             if (reveal) {
                 land.material = land.low < .24 ? Material::Reveal : Material::Steel;
             }
+            // The inner face of the opening shows the wall's thickness, in shade.
+            role = reveal && land.low < 0 ? SkinRole::Recess : own;
             double arc = 0;
             for (size_t i = 0; i < ring.size(); ++i) {
                 const auto j = (i + 1) % ring.size();
@@ -320,6 +322,7 @@ struct FacadePaint {
                 arc += lengths[i];
             }
         }
+        role = own;
     }
     // A registered fixing uses the whole source rectangle. Never wrap the sprite as a tile.
     void fitting(Material slot, WorldPoint centre, double width, double height) {
@@ -334,6 +337,38 @@ struct FacadePaint {
             mesh.vertices[first + i].u = float(corners[i].x * size.x);
             mesh.vertices[first + i].v = float(corners[i].y * size.y);
         }
+    }
+    // A soft shadow of opacity `strength` on what lies behind a rectangle, fading out over `blur`.
+    void shadow(Bounds box, double blur, float strength) {
+        const auto own = role;
+        role = SkinRole::Seam;
+        const auto inner =
+            rectangle(box.left + blur / 2, box.right - blur / 2, box.top + blur / 2, box.bottom - blur / 2);
+        const auto outer =
+            rectangle(box.left - blur / 2, box.right + blur / 2, box.top - blur / 2, box.bottom + blur / 2);
+        const auto first = mesh.vertices.size();
+        polygon(Material::Reveal, inner, 0);
+        for (size_t k = 0; k < 4; ++k) {
+            const auto start = mesh.vertices.size();
+            polygon(Material::Reveal, {outer[k], outer[(k + 1) % 4], inner[(k + 1) % 4], inner[k]}, 0);
+            // The fan (0, 1, 2), (0, 2, 3): corners 0 and 1 lie on the outer edge.
+            for (const size_t i : {0, 1, 3}) {
+                mesh.vertices[start + i].capShift = 1;
+            }
+        }
+        for (size_t i = first; i < mesh.vertices.size(); ++i) {
+            mesh.vertices[i].capBlend = -20;
+            mesh.vertices[i].weight = strength;
+        }
+        role = own;
+    }
+    // A plate bolted on, with the short shadow it casts down and away from the light.
+    void plate(Material slot, WorldPoint centre, double width, double height) {
+        const double drop = std::min(.03, .12 * height);
+        shadow({centre.x - width / 2 + drop, centre.x + width / 2 + drop, centre.y - height / 2 + 1.3 * drop,
+                centre.y + height / 2 + 1.3 * drop},
+               2 * drop, .38f);
+        fitting(slot, centre, width, height);
     }
     void deckLand(Material material, WorldPoint a, WorldPoint b, double width, double start, double slope) {
         // Longitudinal UVs keep the registered tread nose and its height ramp upright on slopes.
@@ -429,6 +464,25 @@ struct FacadePaint {
     // head. The blend marker carries its depth behind the gameplay plane, which darkens it and
     // flattens its relief (casting.frag).
     void frameMember(const architecture::RoomPiece& piece, const std::vector<Ring>& plates, Bounds extent) {
+        const auto own = role;
+        // Its shadow falls on the rear wall behind it, down and away from the light.
+        if (const double gap = building.wallDepth - piece.depthM; gap > .05) {
+            const auto start = mesh.vertices.size();
+            const double dx = std::min(.25, .22 * gap + .04), dy = .6 * dx;
+            role = SkinRole::Seam;
+            for (const auto& quad : plates) {
+                Ring moved;
+                for (auto p : quad) {
+                    moved.push_back({p.x + dx, p.y + dy});
+                }
+                polygon(Material::Reveal, moved, 0);
+            }
+            for (size_t i = start; i < mesh.vertices.size(); ++i) {
+                mesh.vertices[i].capBlend = -20;
+                mesh.vertices[i].weight = .24f;
+            }
+            role = own;
+        }
         const auto first = mesh.vertices.size();
         for (const auto& quad : plates) {
             polygon(Material::Steel, quad, 0);
@@ -440,23 +494,58 @@ struct FacadePaint {
             if (const auto [l, r] = across(plates, foot - .1); r > l) {
                 const double w = std::clamp(r - l + .06, .2, .7);
                 role = SkinRole::Cap;
-                fitting(Material::Cap, {(l + r) / 2, foot - w / 2}, w, w);
+                plate(Material::Cap, {(l + r) / 2, foot - w / 2}, w, w);
             }
             if (const auto [l, r] = across(plates, splice); r > l) {
                 const double w = std::clamp(r - l + .06, .2, .7);
                 role = SkinRole::Splice;
-                fitting(Material::Splice, {(l + r) / 2, splice}, w, w / 2);
+                plate(Material::Splice, {(l + r) / 2, splice}, w, w / 2);
+            }
+        }
+        if (piece.boundary == "frame-rib") {
+            // A rib is lightened by round holes along its shaft, through which the rear wall shows.
+            const double height = extent.bottom - extent.top;
+            const double from = extent.top + .26 * height + .45, to = extent.bottom - .8;
+            const int holes = std::clamp(int((to - from) / 1.2), 0, 3);
+            for (int i = 0; i < holes; ++i) {
+                const double y = from + (to - from) * (i + .5) / holes;
+                const auto [l, r] = across(plates, y);
+                if (r - l < .3) {
+                    continue;
+                }
+                const double radius = .32 * (r - l);
+                Ring circle;
+                for (int k = 0; k < 24; ++k) {
+                    const double a = 2 * std::numbers::pi * k / 24;
+                    circle.push_back({(l + r) / 2 + radius * std::cos(a), y + radius * std::sin(a)});
+                }
+                role = SkinRole::Rear;
+                const auto start = mesh.vertices.size();
+                polygon(Material::Wall, circle, 0);
+                for (size_t k = start; k < mesh.vertices.size(); ++k) {
+                    mesh.vertices[k].capShift = .5f;
+                    mesh.vertices[k].capBlend = -3.5f;
+                }
+                role = own;
+                turnedEdge(circle, .035, .76);
             }
         }
         const float back = float(std::clamp(piece.depthM / std::max(building.wallDepth, .1), 0., 1.));
         for (size_t i = first; i < mesh.vertices.size(); ++i) {
-            mesh.vertices[i].capBlend = -10.f - back;
+            // Contact shadows and the rear wall seen through a hole keep their own shading.
+            if (mesh.vertices[i].capBlend > -9.5f && mesh.vertices[i].capBlend < -2.5f) {
+                continue;
+            }
+            if (mesh.vertices[i].capBlend > -19.5f) {
+                mesh.vertices[i].capBlend = -10.f - back;
+            }
         }
+        role = own;
     }
     // The front of a slab in layers: a floor's deck plate over its beam, a roof's thin cladding over
     // the beam that carries it, parted by a dark groove. The layers follow the slab's slope.
     void slabFront(bool floor, const std::vector<Ring>& plates) {
-        const double plate = floor ? .25 : .075, groove = floor ? .03 : .035;
+        const double face = floor ? .25 : .075, groove = floor ? .03 : .035;
         auto at = [](WorldPoint top, WorldPoint bottom, double depth) {
             const double t = std::min(depth / std::max(bottom.y - top.y, 1e-9), 1.);
             return WorldPoint{top.x + (bottom.x - top.x) * t, top.y + (bottom.y - top.y) * t};
@@ -469,23 +558,23 @@ struct FacadePaint {
         };
         // A slab too thin for its layers stays one piece.
         const auto layered = [&](const Ring& q) {
-            return q.size() == 4 && std::min(q[3].y - q[0].y, q[2].y - q[1].y) > plate + groove + .12;
+            return q.size() == 4 && std::min(q[3].y - q[0].y, q[2].y - q[1].y) > face + groove + .12;
         };
         const auto own = role;
         role = floor ? SkinRole::Floor : SkinRole::Roof;
         for (const auto& q : plates) {
-            polygon(Material::Steel, layered(q) ? band(q, 0, plate) : q, 0);
+            polygon(Material::Steel, layered(q) ? band(q, 0, face) : q, 0);
         }
         role = SkinRole::Seam;
         for (const auto& q : plates) {
             if (layered(q)) {
-                polygon(Material::Reveal, band(q, plate, plate + groove), 0);
+                polygon(Material::Reveal, band(q, face, face + groove), 0);
             }
         }
         role = floor ? SkinRole::Structural : SkinRole::Ceiling;
         for (const auto& q : plates) {
             if (layered(q)) {
-                polygon(Material::Steel, band(q, plate + groove, 1e9), 0);
+                polygon(Material::Steel, band(q, face + groove, 1e9), 0);
             }
         }
         if (floor && !plates.empty()) {
@@ -499,13 +588,13 @@ struct FacadePaint {
                     if (!layered(q) || x < q[0].x || x > q[1].x) {
                         continue;
                     }
-                    const auto top = at(q[0], q[3], plate + groove), bottom = q[3];
+                    const auto top = at(q[0], q[3], face + groove), bottom = q[3];
                     const double t = (x - q[0].x) / std::max(q[1].x - q[0].x, 1e-9);
-                    const double y0 = top.y + (at(q[1], q[2], plate + groove).y - top.y) * t;
+                    const double y0 = top.y + (at(q[1], q[2], face + groove).y - top.y) * t;
                     const double y1 = bottom.y + (q[2].y - bottom.y) * t;
                     const double h = std::min(.32, y1 - y0 - .03);
                     if (h > .1) {
-                        fitting(Material::Splice, {x, (y0 + y1) / 2}, 2 * h, h);
+                        plate(Material::Splice, {x, (y0 + y1) / 2}, 2 * h, h);
                     }
                 }
             }
@@ -698,7 +787,7 @@ struct FacadePaint {
             if (const auto [l, r] = across(plates, y); r > l) {
                 const double w = std::clamp(r - l + .06, .3, .8), h = w / 2;
                 role = SkinRole::Splice;
-                fitting(Material::Splice, {(l + r) / 2, y + h / 2}, w, h);
+                plate(Material::Splice, {(l + r) / 2, y + h / 2}, w, h);
             }
         }
         if (piece.role == Role::Roof) {

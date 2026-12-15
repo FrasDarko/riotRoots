@@ -62,7 +62,10 @@ roof's thin cladding (`roof`, as the face running back from it) over the beam th
 each load-bearing wall below its haunch, on a floor's beam near the walls it spans between and
 about every four metres, and high on each frame rib, which stands in a shoe (`joint-cap`) on its
 sill. A wall's edges are turned in one continuous band, mitred at corners and following its
-haunches. A prop's rear row (`RoomPiece::rearRowM`) is drawn
+haunches. Plates and frame members cast soft contact shadows on what lies behind them (vertices
+marked with a blend below -19.5 are drawn as shadow only), and a rib is lightened by round holes
+through which the rear wall shows. A recessed opening shows the wall's thickness in its shaded
+jamb (`recess`); window glass carries diagonal reflections and grime towards its sill. A prop's rear row (`RoomPiece::rearRowM`) is drawn
 before anything else of its room, raised to its depth, cut off under the floor and between the
 walls, and shaded darker and flatter as a frame member behind the gameplay plane is. A room is
 drawn after the rooms it stands on (`appendArchitecture`), so what stands on a roof covers the

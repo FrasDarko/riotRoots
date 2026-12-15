@@ -65,6 +65,14 @@ vec3 inspectSurface(vec3 color, vec3 pigmentRgb, vec3 n, float height, float rou
     return color;
 }
 void main() {
+#ifdef ROOM_MATERIAL
+    // A contact shadow on what lies behind: no material, only darkness fading out across its border.
+    if (capTransition.y < -19.5) {
+        float fade = 1. - smoothstep(0., 1., capTransition.x);
+        pixel = vec4(0, 0, 0, int(lightMode.w) == 0 ? clamp(surface.w, 0., 1.) * fade : 0.);
+        return;
+    }
+#endif
     vec2 uv = metres / sizeReliefPlane.xy;
 #ifdef ROOM_MATERIAL
     mat2 textureRotation=mat2(finishUv.z,finishUv.w,-finishUv.w,finishUv.z);
@@ -129,7 +137,12 @@ void main() {
         float haze=mix(.84,1.08,response.r);
         vec3 transmitted = mix(vec3(.33,.44,.47),vec3(.98,.61,.30),crown) * sky * haze *
                            finishOptics.y * (.68 + .32 * max(l.z, 0.));
-        color = displayColor((diffuse + spec) * sizeReliefPlane.w + transmitted);
+        // Two soft diagonal reflections across each pane, and grime settled towards the sill.
+        float d = pane.x + .55 * pane.y;
+        float sheen = .55 * exp(-pow((d - .42) / .07, 2.)) + .35 * exp(-pow((d - .58) / .025, 2.));
+        float grime = smoothstep(.55, 1., pane.y) * (.65 + .35 * detail.a);
+        vec3 glazed = (diffuse + spec) * sizeReliefPlane.w + transmitted + sheen * vec3(.16, .18, .19) * jamb;
+        color = displayColor(mix(glazed, glazed * vec3(.78, .74, .66), .45 * grime));
         albedo.a = max(albedo.a, .90);
         response.b *= .18;
     } else if (capTransition.y < -9.5) {

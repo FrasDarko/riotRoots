@@ -272,6 +272,8 @@ void depth(const std::filesystem::path& assets) {
                                            batch.material == Material::Splice;
                                 }),
             "A load-bearing member is not bolted to what it carries");
+    require(std::ranges::any_of(propped.vertices, [](const Vertex& v) { return v.capBlend == -20.f; }),
+            "A plate casts no shadow");
     // A face in the gameplay plane is registered in world metres: rooms meet in one pattern.
     bool registered = false;
     for (const auto& batch : propped.batches) {
