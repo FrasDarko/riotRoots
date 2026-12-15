@@ -32,7 +32,8 @@ struct SurfaceMaps {
     bool constantHeight{}; ///< Without a registered height map all height differences are exactly zero.
 };
 /// @brief Row-major top-to-bottom RGBA8 maps with matching registered dimensions.
-/// @details Pigment is sRGB. Relief packs normal XYZ and height. Response packs roughness and metal.
+/// @details Pigment is sRGB. Relief packs normal XYZ and height. Response packs roughness, metal (a brass
+/// mask or a metal map), transmission and the element id (255 without an id map).
 struct PackedMaps {
     std::vector<Uint8> color, detail, response;
 };
@@ -46,4 +47,16 @@ SurfaceMaps neutralMaps(SDL_GPUDevice* device);
 /// until it is not: it keeps its physical size and loses only detail finer than the view shows.
 SurfaceMaps loadMaps(SDL_GPUDevice* device, const std::filesystem::path& folder,
                      const Registration& definition, RenderStats& stats, double texelsPerMetre = 0);
+/// @brief The shared layers of a layered pack on the GPU (riot/render/layerPack.hpp), each an array.
+struct LayerMaps {
+    Texture albedo;  ///< One layer per substrate and corrosion material: sRGB albedo, linear metal in alpha.
+    Texture relief;  ///< The same layers: normal X and Y, roughness, height.
+    Texture breakup; ///< Layer 0: chips, scratches, rust and grime growth; layer 1: blotch growth in red.
+    Sampler sampler; ///< Repeating and filtered.
+    size_t bytes{};
+};
+/// @brief Decode and upload a pack's shared layers once; neutral layers that reveal nothing when the pack
+/// is empty.
+LayerMaps loadLayers(SDL_GPUDevice* device, const std::filesystem::path& folder, const LayerPack& pack,
+                     RenderStats& stats);
 } // namespace riot::paint

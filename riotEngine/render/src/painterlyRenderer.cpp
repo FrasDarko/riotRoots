@@ -112,6 +112,7 @@ struct PainterlyRenderer::Impl {
     Slots available;
     std::array<double, size_t(Material::Count)> loadedAt{}; ///< The detail each catalog map was loaded at.
     std::array<std::optional<SurfaceMaps>, size_t(Material::Count)> materials;
+    std::optional<LayerMaps> layerMaps; ///< The layered pack's shared layers, loaded with the room pipeline.
     std::map<const void*, Geometry> cache;
     Perspective perspective; ///< The view the cached room meshes were prepared for.
     struct Placement {
@@ -188,6 +189,18 @@ struct PainterlyRenderer::Impl {
         skins = std::move(next);
         wanted.assign(skins.textures.size(), 0);
         index();
+        if (layerMaps) {
+            layerMaps.reset();
+            loadLayerMaps(uploads);
+        }
+    }
+    void loadLayerMaps(RenderStats& stats) {
+        try {
+            layerMaps = loadLayers(device, materialFolder, skins.layers, stats);
+        } catch (const std::exception& e) {
+            skins.diagnostics.push_back(std::string("Layered material pack: ") + e.what());
+            layerMaps = loadLayers(device, materialFolder, {}, stats);
+        }
     }
     // Point each registered image set at its resident GPU copy, if it has one.
     void index() {
@@ -228,15 +241,16 @@ struct PainterlyRenderer::Impl {
         return skins.finish(source.skinNames.empty() ? standard : source.skinNames.at(batch.element), role,
                             source.variation);
     }
-    void ensureRoomPipeline() {
+    void ensureRoomPipeline(RenderStats& stats) {
         if (roomPaint) {
             return;
         }
         const auto vertex =
             loadShader(device, assets / "shaders" / "casting.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         const auto fragment =
-            loadShader(device, assets / "shaders" / "room.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1);
+            loadShader(device, assets / "shaders" / "room.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 1);
         roomPaint = pipeline(device, vertex.get(), fragment.get(), stencilFormat, false);
+        loadLayerMaps(stats);
     }
     void resize(int w, int h) {
         if (w == width && h == height) {
@@ -449,7 +463,7 @@ struct PainterlyRenderer::Impl {
             }
             g.lastVisible = frameNumber;
             if (!object.skinNames.empty() || (object.facade && !object.facade->shell.empty())) {
-                ensureRoomPipeline();
+                ensureRoomPipeline(stats);
             }
             placements.push_back({&g, object.offset, object.rear, object.scale, &object});
             ++stats.visible;
@@ -539,6 +553,9 @@ struct PainterlyRenderer::Impl {
         for (const auto& [key, set] : replacements) {
             stats.textureBytes += set.maps.bytes;
         }
+        if (layerMaps) {
+            stats.textureBytes += layerMaps->bytes;
+        }
     }
     SDL_GPURenderPass* beginPass(SDL_GPUCommandBuffer* cmd, bool first) {
         SDL_GPUColorTargetInfo target{};
@@ -604,6 +621,13 @@ struct PainterlyRenderer::Impl {
         }
         const bool styled = !source.skinNames.empty() || (source.facade && !source.facade->shell.empty());
         SDL_BindGPUGraphicsPipeline(pass, styled ? roomPaint.get() : paint.get());
+        if (styled) {
+            const SDL_GPUTextureSamplerBinding layers[] = {
+                {layerMaps->albedo.get(), layerMaps->sampler.get()},
+                {layerMaps->relief.get(), layerMaps->sampler.get()},
+                {layerMaps->breakup.get(), layerMaps->sampler.get()}};
+            SDL_BindGPUFragmentSamplers(pass, 3, layers, 3);
+        }
         // The lamp in the mesh's own frame (the caller placed it in the placement's), its reach zero when
         // off.
         const auto& l = look.lamp;
@@ -638,7 +662,7 @@ struct PainterlyRenderer::Impl {
                                                                  {m.relief.get(), m.sampler.get()},
                                                                  {m.response.get(), m.sampler.get()}};
                 SDL_BindGPUFragmentSamplers(pass, 0, bindings, 3);
-                std::array<float, 36> params{float(d.sizeM.x),
+                std::array<float, 48> params{float(d.sizeM.x),
                                              float(d.sizeM.y),
                                              float(d.reliefM),
                                              rear ? .72f : 1.f,
@@ -683,8 +707,21 @@ struct PainterlyRenderer::Impl {
                     if (d.repeat == Repeat::Both) {
                         params[33] = shift[1];
                     }
+                    // A layered base, weathered by the skin's amounts as the view adjusts them. Until its
+                    // own image set has loaded, the built-in material shows unweathered.
+                    if (style->layered && replacement) {
+                        for (size_t k = 0; k < 3; ++k) {
+                            params[36 + k] = weathered(style->weathering[k], look.weathering[k]);
+                            params[40 + k] = style->stainColour[k];
+                        }
+                        params[39] = 1;
+                        params[43] = .6f;
+                        for (size_t k = 0; k < 4; ++k) {
+                            params[44 + k] = float(style->layers[k]);
+                        }
+                    }
                 }
-                SDL_PushGPUFragmentUniformData(cmd, 0, params.data(), (styled ? 36 : 20) * sizeof(float));
+                SDL_PushGPUFragmentUniformData(cmd, 0, params.data(), (styled ? 48 : 20) * sizeof(float));
             }
             draw(batch.first, batch.count);
         }
@@ -707,6 +744,10 @@ bool PainterlyRenderer::hasReadyMaps() const {
 void PainterlyRenderer::compositeCached() {
     requireGpu(SDL_RenderTexture(impl->renderer, impl->canvas.get(), nullptr, nullptr),
                "Composite painterly canvas");
+}
+float weathered(float skin, float setting) {
+    setting = std::clamp(setting, 0.f, 1.f);
+    return setting <= .5f ? skin * setting * 2 : skin + (1 - skin) * (setting - .5f) * 2;
 }
 std::array<float, 3> sunlight(const Perspective& view) {
     const auto light = terrain::scene::lightFromAngle(view.sunDeg);

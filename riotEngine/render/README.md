@@ -5,9 +5,10 @@ and a camera, and a different game can feed it its own data.
 
 | Header | Gives you |
 | --- | --- |
-| `riot/render/painterlyRenderer.hpp` | `riot::paint::PainterlyRenderer`: draws castings and building envelopes with the registered materials on the SDL GPU device. `Instance` is one thing to draw and `Appearance` sets the light, a movable `Lamp`, the detail and the inspection channel. |
+| `riot/render/painterlyRenderer.hpp` | `riot::paint::PainterlyRenderer`: draws castings and building envelopes with the registered materials on the SDL GPU device. `Instance` is one thing to draw and `Appearance` sets the light, a movable `Lamp`, the detail, the weathering and the inspection channel. |
 | `riot/render/painterlyMesh.hpp` | the CPU side of that renderer: meshes and material slots, without SDL |
 | `riot/render/skinLibrary.hpp` | `riot::paint::SkinLibrary`: editable surface treatments of the architecture, and their PNGs |
+| `riot/render/layerPack.hpp` | `riot::paint::LayerPack`: clean bases skins paint, and the substrates, rust and growth fields that weather them |
 | `riot/render/terrainLayer.hpp` | `riot::paint::TerrainLayer`: paints a terrain scene (`riot::terrainPaint`) in tiles on worker threads and draws them |
 | `riot/render/detail.hpp` | `riot::paint::Detail`: how many pixels terrain tiles and room surfaces are made with (Full, Half, Quarter) |
 
@@ -80,17 +81,42 @@ A skin (`assets/materials/skins/*.json`, `riot/render/skinLibrary.hpp`) finishes
 building by role: `structural`, `wall`, `rear` (the rear wall above its sill), `wainscot` (below
 it), `floor`, `ceiling`, `edge`, `trim`, `frame`, `glass`, `seam`, `detail`, `deck`, `roof`,
 `recess`, `splice` (plates bolted over joints), `splice-long` and `splice-tall` (the long and tall
-plates) and `cap` (shoes at the ends of members). A role tints, scales, rotates and weathers the built-in material, or names a base
-material and brings its own maps (`roughness` multiplies the registered roughness, so one image
-set can be glossy enamel in one role and dull in another):
+plates) and `cap` (shoes at the ends of members). A role tints, scales, rotates and weathers the
+built-in material, finishes it with a base of the layered pack, or names a base material and brings
+its own maps (`roughness` multiplies the registered roughness, so one image set can be glossy in one
+role and dull in another).
+
+A layered base (`riot/render/layerPack.hpp`) is a clean surface, painted, stained, damaged and
+corroded in the shader:
 
 ```json
 "wall": {
   "material": "cast-steel",
-  "maps": {"albedo": "riot-roots-v2/enamel/enamel-turquoise-a.albedo.png", "height": "…"},
-  "masterPx": [1024, 1024],
-  "sizeM": [5.12, 5.12],
-  "reliefM": 0.006
+  "base": "sheet-welded-a",
+  "paint": "#D2553F",
+  "stains": 0.25, "damage": 0.08, "corrosion": 0.1
+}
+```
+
+`paint` colours a paintable base (its neutral paint is sRGB 178); a natural one, as steel strips or
+glass, takes a `tint` instead. Each amount is the fraction of the surface the layer covers, from 0 to
+1, and features grow from where they start as it rises instead of fading in. Stains (in
+`stainColour`, what a fully stained white surface would look like) soak into the paint and settle
+in joints and hollows. Damage chips and scratches through it, more along the joints between tiles,
+boards and sheets (found in the base's `id` map) and on some of them than others, first to the
+base's outer substrate (primer, cement, brick, raw wood) and then to its inner one (bare steel); the
+paint's broken edge catches the light. Corrosion rusts bare steel, and damaged paint over steel as it
+advances. Substrates, rust and the growth fields that place each layer are shared by every room and
+uploaded once as texture arrays. The view's `Appearance::weathering` scales every skin's amounts
+(`weathered`): 0.5 shows them as the skin gives them.
+
+A role's own maps are registered like this:
+
+```json
+"detail": {
+  "material": "rivet-head",
+  "maps": {"albedo": "riot-roots-v2/sprite/rivet-brass-a.albedo.png", "height": "…"},
+  "masterPx": [64, 64]
 }
 ```
 
@@ -110,15 +136,17 @@ at a place of its own (`patternShift`; profiles shift only along their length, f
 each piece of a room is a few percent lighter or darker than its neighbours (`panelTone`). The
 height of the wainscot differs from room to room as well.
 
-The palettes `riot-roots-a` to `riot-roots-e` use the painted material pack in
-`assets/materials/riot-roots-v2` (its `README.md` and `manifest.json` describe every map). Its
-surfaces are painted 5.12 m wide, so a pattern repeats rarely, and stored at 200 texels per metre,
-the resolution they are drawn at. Only the definitions are read at startup. A role's maps are
+The palettes `riot-roots-a` to `riot-roots-e` finish rooms with the layered pack in
+`assets/materials/riot-roots-v3` and the hardware sprites in `assets/materials/riot-roots-v2` (their
+`README.md` and `manifest.json` describe every map). Sheets, cast panels and boards are 5.12 m wide,
+so a pattern repeats rarely; surfaces are stored at 100 texels per metre and the shared layers take
+about 6 MB. Only the definitions are read at startup. A role's maps are
 decoded on a worker when a visible room first uses them; until then the room shows the base
 material. They are loaded at no more than 256 texels per metre at `Detail::Full`, 128 at Half (the
 default) and 64 at Quarter (finer maps are halved), and sets no visible room uses are released beyond
 256 MiB. The terrain's tiles follow the same detail: about the screen's resolution at Full, half of it
-at Half. Three rooms of different schemes take about 217 MB of textures at Full and 76 MB at Half.
+at Half. The works hall and its neighbours in the showcase take about 67 MB of textures at Full and Half (the
+layered pack is drawn at 100 texels per metre, which Half does not reduce) and 44 MB at Quarter.
 
 ## Performance
 

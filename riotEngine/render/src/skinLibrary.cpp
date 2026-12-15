@@ -18,8 +18,21 @@ float bounded(float value, float low, float high) {
     }
     return value;
 }
-SkinFinish readFinish(const Json& data, const Catalog& catalog, const std::filesystem::path& folder,
-                      std::vector<SkinTexture>& textures) {
+// "#RRGGBB" in sRGB, as linear RGB.
+std::array<float, 3> colour(const Json& value) {
+    const auto text = value.get<std::string>();
+    if (text.size() != 7 || text[0] != '#') {
+        throw std::runtime_error("A colour is written #RRGGBB");
+    }
+    std::array<float, 3> linear{};
+    for (size_t c = 0; c < 3; ++c) {
+        const float s = float(std::stoi(text.substr(1 + 2 * c, 2), nullptr, 16)) / 255.f;
+        linear[c] = s <= .04045f ? s / 12.92f : std::pow((s + .055f) / 1.055f, 2.4f);
+    }
+    return linear;
+}
+SkinFinish readFinish(const Json& data, const Catalog& catalog, const LayerPack& pack,
+                      const std::filesystem::path& folder, std::vector<SkinTexture>& textures) {
     SkinFinish f;
     f.tint = data.value("tint", f.tint);
     for (float c : f.tint) {
@@ -42,7 +55,39 @@ SkinFinish readFinish(const Json& data, const Catalog& catalog, const std::files
     if ((data.contains("sizeM") || data.contains("reliefM")) && !data.contains("maps")) {
         throw std::runtime_error("sizeM and reliefM describe the role's own maps");
     }
-    if (!data.contains("material") && !data.contains("maps")) {
+    f.weathering = {bounded(data.value("stains", 0.f), 0, 1), bounded(data.value("damage", 0.f), 0, 1),
+                    bounded(data.value("corrosion", 0.f), 0, 1)};
+    if (data.contains("stainColour")) {
+        f.stainColour = colour(data.at("stainColour"));
+    }
+    const LayeredBase* layered = nullptr;
+    if (data.contains("base")) {
+        if (data.contains("maps") || (data.contains("paint") && data.contains("tint"))) {
+            throw std::runtime_error("A layered base brings its own maps, and a paint replaces its tint");
+        }
+        const auto it = pack.bases.find(data.at("base").get<std::string>());
+        if (it == pack.bases.end()) {
+            throw std::runtime_error("Unknown layered base: " + data.at("base").get<std::string>());
+        }
+        layered = &it->second;
+        f.layered = true;
+        f.layers = {layered->substrates[0], layered->substrates[1], layered->corrosion[0],
+                    layered->corrosion[1]};
+        if (data.contains("paint")) {
+            if (!layered->paintable) {
+                throw std::runtime_error("Only a paintable base takes a paint");
+            }
+            // The base is neutral paint of sRGB 178: scale it to the paint's colour.
+            const auto paint = colour(data.at("paint"));
+            const float neutral = std::pow((178.f / 255.f + .055f) / 1.055f, 2.4f);
+            for (size_t c = 0; c < 3; ++c) {
+                f.tint[c] = bounded(paint[c] / neutral, 0, 3);
+            }
+        }
+    } else if (data.contains("paint")) {
+        throw std::runtime_error("A paint colours a layered base");
+    }
+    if (!data.contains("material") && !data.contains("maps") && !layered) {
         return f;
     }
     auto base = std::ranges::find(catalog, data.at("material").get<std::string>(), &Registration::id);
@@ -51,11 +96,20 @@ SkinFinish readFinish(const Json& data, const Catalog& catalog, const std::files
     }
     f.material = static_cast<Material>(base - catalog.begin());
     f.fitting = base->repeat == Repeat::None;
-    if (!data.contains("maps")) {
+    if (!data.contains("maps") && !layered) {
         return f;
     }
-    auto registration = *base;
-    registration.pixels = data.value("masterPx", base->pixels);
+    if (layered && f.fitting) {
+        throw std::runtime_error("A fitting keeps its own sprite");
+    }
+    auto registration = layered ? layered->registration : *base;
+    if (layered) {
+        registration.id = base->id;
+    }
+    if (layered && (data.contains("masterPx") || data.contains("sizeM") || data.contains("reliefM"))) {
+        throw std::runtime_error("A layered base keeps its registered size and relief");
+    }
+    registration.pixels = data.value("masterPx", registration.pixels);
     for (auto side : registration.pixels) {
         if (side < 1 || side > 4096) {
             throw std::runtime_error("Invalid map dimensions");
@@ -70,10 +124,11 @@ SkinFinish readFinish(const Json& data, const Catalog& catalog, const std::files
         const auto size = data.at("sizeM").get<std::array<float, 2>>();
         registration.sizeM = {bounded(size[0], .01f, 64), bounded(size[1], .01f, 64)};
     }
-    registration.reliefM = bounded(data.value("reliefM", float(base->reliefM)), 0, .1f);
-    for (const auto& [channel, value] : data.at("maps").items()) {
-        constexpr std::array<std::string_view, 6> channels{"albedo",    "normal",     "height",
-                                                           "roughness", "brass-mask", "transmission"};
+    registration.reliefM = bounded(data.value("reliefM", float(registration.reliefM)), 0, .1f);
+    const auto maps = data.value("maps", Json::object());
+    for (const auto& [channel, value] : maps.items()) {
+        constexpr std::array<std::string_view, 8> channels{
+            "albedo", "normal", "height", "roughness", "brass-mask", "metal", "transmission", "id"};
         if (std::ranges::find(channels, channel) == channels.end()) {
             throw std::runtime_error("Unknown map channel: " + channel);
         }
@@ -122,6 +177,11 @@ SkinLibrary loadSkins(const std::filesystem::path& materials, const Catalog& cat
     if (error) {
         out.diagnostics.push_back("Cannot read skin directory: " + error.message());
     }
+    try {
+        out.layers = loadLayerPack(materials);
+    } catch (const std::exception& e) {
+        out.diagnostics.push_back(std::string("Layered material pack: ") + e.what());
+    }
     std::sort(files.begin(), files.end());
     for (const auto& file : files) {
         // A rejected file leaves no image sets behind.
@@ -150,7 +210,7 @@ SkinLibrary loadSkins(const std::filesystem::path& materials, const Catalog& cat
                 }
                 auto& finishes = skin.roles[size_t(it - roleNames.begin())];
                 if (!row.is_array()) {
-                    finishes = {readFinish(row, catalog, materials, out.textures)};
+                    finishes = {readFinish(row, catalog, out.layers, materials, out.textures)};
                     continue;
                 }
                 if (row.empty() || row.size() > 8) {
@@ -158,7 +218,7 @@ SkinLibrary loadSkins(const std::filesystem::path& materials, const Catalog& cat
                 }
                 finishes.clear();
                 for (const auto& entry : row) {
-                    finishes.push_back(readFinish(entry, catalog, materials, out.textures));
+                    finishes.push_back(readFinish(entry, catalog, out.layers, materials, out.textures));
                 }
                 skin.schemes = std::max(skin.schemes, finishes.size());
             }

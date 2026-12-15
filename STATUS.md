@@ -61,10 +61,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
   trunks fork into limbs like trees, or on a pedestal where the ground is close; the ground under a raised
   floor never cuts it open.
 - Rooms can be finished in five painted palettes (skins `riot-roots-a` to `riot-roots-e`, Foundry's
-  Skins tab) from the material pack in `assets/materials/riot-roots-v2`: enamelled and cast metal,
-  rear wall panels, ceramic, plaster, floor tiles, glass, metal strips and profiles, each colour
-  painted 5.12 m wide with its own stains. A skin's maps keep the size they were painted at and load in the background when a room
-  first shows them. The rear wall has a wainscot below its sill, of a height each room picks. Each
+  Skins tab) from the layered material pack in `assets/materials/riot-roots-v3`: clean bases (welded,
+  riveted and corrugated sheet, cast panels, boards, tiles, plaster, floors, glass, strips and
+  profiles) painted in the palette's colours, then stained, damaged through to primer, cement, brick,
+  wood or bare steel, and rusted, each by an amount the skin gives and Foundry's Display tab scales
+  (Weathering). A skin's maps keep the size they were painted at and load in the background when a
+  room first shows them. The rear wall has a wainscot below its sill, of a height each room picks. Each
   palette has four colour schemes; every room keeps one, so the rooms of a building differ. Slab
   fronts are layered (deck plate or thin roof cladding over a beam), joints carry bolted plates (long
   ones on wide walls, tall ones on slender ribs) and frame ribs stand in shoes.

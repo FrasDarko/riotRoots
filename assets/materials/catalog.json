@@ -1,5 +1,6 @@
 {
   "version": "slikarski-c-1",
+  "layers": "riot-roots-v3/manifest.json",
   "materials": [
     {
       "id": "cast-steel",

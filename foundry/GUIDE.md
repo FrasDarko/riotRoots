@@ -218,6 +218,12 @@ relief, normal maps and gloss answer to light. Its sliders set how far it hangs 
 surfaces (low lights graze the relief), how far it reaches and how strong it is. It lights rooms and
 castings; the rock's light is painted into its tiles and does not change yet.
 
+**Weathering** shows the rooms' surfaces cleaner or more worn: **Stains** (colour stains and grime in
+joints), **Damage** (chips and scratches through paint and glaze to the primer, cement, brick, wood
+or steel under it) and **Corrosion** (rust where steel shows). At 0.5 each room shows what its skin
+gives; 0 removes the layer and 1 covers everything. Captures take `--weathering stains damage
+corrosion`.
+
 **Detail**, at the bottom of the tab, sets how finely the rock is painted and room surfaces are
 loaded: **Full** about as finely as the screen shows them, **Half** (the default) at half that
 resolution, **Quarter** at a quarter. Coarser detail paints and loads faster and takes less memory;

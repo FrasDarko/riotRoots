@@ -50,8 +50,14 @@ struct Appearance {
     Perspective perspective{};    ///< The level's view: how far the faces running back from rooms rise.
     Detail detail = Detail::Half; ///< Repeating surfaces load at up to 256 texels per metre at Full.
     Lamp lamp{};                  ///< Off by default.
+    /// How weathered layered bases look: stains, damage, corrosion. One half shows each skin's own amount,
+    /// zero none and one the most (weathered()).
+    std::array<float, 3> weathering{.5f, .5f, .5f};
     bool operator==(const Appearance&) const = default;
 };
+/// @return A skin's weathering amount as a view setting adjusts it: none at zero, the skin's own amount at
+/// one half and everything at one, in straight lines between.
+float weathered(float skin, float setting);
 /// @return The direction towards a level's sun as the terrain painter lights the rock with it.
 std::array<float, 3> sunlight(const Perspective& view);
 /// @brief Last-frame CPU elapsed milliseconds. Byte counts are live allocation estimates without driver

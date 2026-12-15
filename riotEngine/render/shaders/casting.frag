@@ -7,6 +7,12 @@ layout(location = 0) out vec4 pixel;
 layout(set = 2, binding = 0) uniform sampler2D pigment;
 layout(set = 2, binding = 1) uniform sampler2D reliefMap;
 layout(set = 2, binding = 2) uniform sampler2D responseMap;
+#ifdef ROOM_MATERIAL
+// The shared layers of a layered pack (riot/render/layerPack.hpp), one array layer each.
+layout(set = 2, binding = 3) uniform sampler2DArray layerAlbedo; // Substrates and corrosion: albedo, metal.
+layout(set = 2, binding = 4) uniform sampler2DArray layerRelief; // Normal X and Y, roughness, height.
+layout(set = 2, binding = 5) uniform sampler2DArray breakup;     // Chips, scratches, rust, grime; blotch.
+#endif
 layout(set = 3, binding = 0, std140) uniform Material {
     vec4 sizeReliefPlane;
     vec4 lightMode;
@@ -18,6 +24,9 @@ layout(set = 3, binding = 0, std140) uniform Material {
     vec4 finishUv; // Scale in local material axes, followed by cosine and sine of the rotation.
     vec4 finishOptics;
     vec4 finishShift; // Pattern start in repeats along U and V, roughness multiplier; w unused.
+    vec4 layerAmounts; // Stains, damage and corrosion from 0 to 1, and 1 on a layered base.
+    vec4 stainColour;  // What a fully stained white surface looks like, and the stains' opacity.
+    vec4 layerSlots;   // Outer and inner substrate, surface rust and scale: array layers, -1 for none.
 #endif
 };
 vec3 displayColor(vec3 linearColor) {
@@ -66,6 +75,88 @@ vec3 inspectSurface(vec3 color, vec3 pigmentRgb, vec3 n, float height, float rou
     }
     return color;
 }
+#ifdef ROOM_MATERIAL
+// How much of a layer covers a texel: a feature appears where its growth is highest and spreads as the
+// amount rises. Nothing appears at amount zero.
+float coverage(float growth, float amount, float width) {
+    return amount <= 0. ? 0. : smoothstep(1. - amount, 1. - amount + width, min(growth, 1.));
+}
+// The breakup fields are equalized: an amount covers that fraction of a field. Two fields joined by max()
+// each take this share, so that together they still cover about `amount`.
+float either(float amount) {
+    return 1. - sqrt(1. - amount);
+}
+// Lay layer `slot` over the surface by `amount`: colour, metal, normal, roughness and height.
+void reveal(float slot, float amount, vec2 lm, vec2 ldx, vec2 ldy, inout vec3 colour, inout vec4 detail,
+            inout vec3 response) {
+    if (slot < 0. || amount <= 0.) {
+        return;
+    }
+    vec4 a = textureGrad(layerAlbedo, vec3(lm, slot), ldx, ldy);
+    vec4 r = textureGrad(layerRelief, vec3(lm, slot), ldx, ldy);
+    colour = mix(colour, a.rgb, amount);
+    response.rg = mix(response.rg, vec2(r.z, a.a), amount);
+    vec2 slope = mix(detail.rg, r.xy, amount) * 2. - 1.;
+    detail = vec4(slope * .5 + .5, sqrt(max(1. - dot(slope, slope), 0.)) * .5 + .5,
+                  mix(detail.a, r.w * .5, amount));
+}
+// Weather a layered base: stains on its paint, damage through it to the substrates, and rust where steel
+// shows. Returns the screen gradient of the paint's edge, in metres, for the step it leaves.
+vec2 weather(vec2 uv, vec2 dx, vec2 dy, inout vec3 colour, inout vec4 detail, inout vec3 response,
+             out float keep) {
+    // The shared layers are 2.56 m squares, the blotch field 5.12 m.
+    vec2 metresPerRepeat = sizeReliefPlane.xy / 2.56;
+    vec2 lm = uv * metresPerRepeat, ldx = dx * metresPerRepeat, ldy = dy * metresPerRepeat;
+    vec4 fields = textureGrad(breakup, vec3(lm, 0), ldx, ldy);
+    float blotch = textureGrad(breakup, vec3(lm * .5, 1), ldx * .5, ldy * .5).r;
+    // The element under the texel (a tile, board or sheet; 0 in a joint), and whether a neighbour three
+    // texels away is another one. Ids are compared unfiltered, and fade out once texels are too small to see.
+    ivec2 size = textureSize(responseMap, 0);
+    ivec2 at = ivec2(fract(uv) * vec2(size)) % size;
+    float id = texelFetch(responseMap, at, 0).a;
+    float joint = 0.;
+    for (int k = 0; k < 4; ++k) {
+        ivec2 o = ivec2(k == 0 ? 3 : k == 1 ? -3 : 0, k == 2 ? 3 : k == 3 ? -3 : 0);
+        joint += texelFetch(responseMap, (at + o + size) % size, 0).a != id ? .25 : 0.;
+    }
+    float footprint = max(length(dx * vec2(size)), length(dy * vec2(size)));
+    joint *= 1. - smoothstep(1.5, 3., footprint);
+    float element = fract(sin(id * 3317.3 + dot(finishShift.xy, vec2(78.233, 37.719))) * 43758.5453);
+    colour *= 1. + (element - .5) * .08;
+
+    // Stains: broad blotches, and grime that settles in joints and hollows. Soaked into the surface, they
+    // fade out over a wide rim and are densest where they began.
+    float stains = either(layerAmounts.x), damage = either(layerAmounts.y), corrosion = layerAmounts.z;
+    float cavity = 1. - smoothstep(.15, .55, detail.a);
+    float grime = fields.a * .7 + cavity * .25 + joint * .1;
+    float density = max(coverage(blotch, stains, .22) * (.45 + .55 * smoothstep(1. - stains, 1., blotch)),
+                        .6 * coverage(grime, stains, .3));
+    colour *= mix(vec3(1), stainColour.rgb, stainColour.a * density);
+    response.r = mix(response.r, max(response.r, .82), .6 * density);
+
+    // Damage: chips and scratches, more along joints and on some elements than others. The outer
+    // substrate shows first; the inner one where the same damage goes 0.15 deeper.
+    float wear = max(fields.r, fields.g) + joint * (.1 + .2 * fields.r) + (element - .5) * .1;
+    float width = clamp(fwidth(wear) * 1.5, .015, .06);
+    float outer = layerSlots.x < 0. ? 0. : coverage(wear, damage, width);
+    float inner = layerSlots.y < 0. ? 0. : coverage(wear - .15, damage, width);
+    reveal(layerSlots.x, outer, lm, ldx, ldy, colour, detail, response);
+    reveal(layerSlots.y, inner, lm, ldx, ldy, colour, detail, response);
+    keep = 1. - outer;
+
+    // Corrosion where steel is bare, under damaged paint as it advances, and through paint at its height.
+    float steel = layerSlots.z < 0. ? 0. : max(max(response.g, outer * corrosion), .5 * smoothstep(.6, 1., corrosion));
+    float rust = coverage(fields.b, corrosion, clamp(fwidth(fields.b) * 1.5, .015, .06));
+    reveal(layerSlots.z, rust * smoothstep(.1, .6, steel), lm, ldx, ldy, colour, detail, response);
+    reveal(layerSlots.w, coverage(fields.b - .25, corrosion, .04) * smoothstep(.3, .8, steel), lm, ldx, ldy,
+           colour, detail, response);
+
+    // The edge of the paint is a small step: its gradient in the mesh's metres.
+    vec2 screen = vec2(dFdx(outer), dFdy(outer));
+    mat2 jacobian = transpose(mat2(dFdx(positionM), dFdy(positionM)));
+    return abs(determinant(jacobian)) > 1e-14 ? inverse(jacobian) * screen : vec2(0);
+}
+#endif
 void main() {
 #ifdef ROOM_MATERIAL
     // A contact shadow on what lies behind, or below -29.5 the rim of an edge catching the light: no
@@ -98,6 +189,12 @@ void main() {
     albedo.rgb*=finishTintWear.rgb;
     albedo.rgb=mix(albedo.rgb,albedo.rgb*.84+vec3(.035,.029,.021),wear);
     response.r=mix(response.r,.82,wear);
+    // A layered base keeps its relief only where its paint is intact.
+    float keep = 1.;
+    vec2 paintEdge = vec2(0);
+    if (layerAmounts.w > 0.) {
+        paintEdge = weather(uv, dx, dy, albedo.rgb, detail, response, keep);
+    }
 #endif
     vec2 tangent = normalize(surface.xy), across = vec2(-tangent.y, tangent.x);
     vec3 local = detail.rgb * 2. - 1.;
@@ -114,6 +211,9 @@ void main() {
                       sampleMap(reliefMap, uv - vec2(0, texels.y), dx, dy).a);
     }
     vec2 gradient = dh * sizeReliefPlane.z / (2. * texels * sizeReliefPlane.xy);
+#ifdef ROOM_MATERIAL
+    gradient *= keep;
+#endif
     // A mirrored rib land increases V on the opposite side of its guide. The two Jacobians
     // distinguish it from a rotated land without reflecting the machined world-space slope.
     vec2 px = dFdx(positionM), py = dFdy(positionM);
@@ -124,12 +224,22 @@ void main() {
 #endif
     slope.y = slope.y * orientation - surface.z * max(.12, local.z);
     vec3 n = normalize(vec3(tangent * slope.x + across * slope.y, max(.12, local.z)));
+#ifdef ROOM_MATERIAL
+    // Paint about two millimetres thick: its broken edge catches the light on one side.
+    vec2 edgeSlope = paintEdge * .002 * slotScale.y;
+    n = normalize(vec3(n.xy / n.z + edgeSlope * min(1., .6 / max(length(edgeSlope), 1e-4)), 1.));
+#endif
     // Diffuse pigment and roughness-dependent specular are evaluated in linear light.
     vec3 l = normalize(lightMode.xyz), halfway = normalize(l + vec3(0, 0, 1));
     float rough = clamp(response.x, .05, 1.), metal = response.y;
     float visibility = mix(1., .94 + .06 * detail.a, slotScale.y);
     vec3 diffuse = albedo.rgb * (.60 * visibility + .85 * max(dot(n, l), 0.));
-    vec3 reflectance = mix(vec3(.045), mix(vec3(.58, .34, .13), albedo.rgb, .4), metal);
+    // Brass masks reflect warm; the bare steel of a layered base reflects its own colour.
+    vec3 metalColour = mix(vec3(.58, .34, .13), albedo.rgb, .4);
+#ifdef ROOM_MATERIAL
+    metalColour = mix(metalColour, albedo.rgb, layerAmounts.w);
+#endif
+    vec3 reflectance = mix(vec3(.045), metalColour, metal);
     vec3 spec = reflectance * pow(max(dot(n, halfway), 0.), mix(95., 5., rough * rough)) * (1. - rough * .72);
     // The lamp lights like the sun, by the inverse square of its distance, and fades out at its reach.
     vec3 lampDiffuse = vec3(0);

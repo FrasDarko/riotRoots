@@ -292,6 +292,15 @@ int main(int argc, char** argv) {
                 }
             }
             lamp.strength = 1.5f;
+        } else if (option == "--weathering" && i + 3 < argc) {
+            for (float& value : captureView.appearance.weathering) {
+                std::string_view arg = argv[++i];
+                const auto parsed = std::from_chars(arg.data(), arg.data() + arg.size(), value);
+                if (parsed.ec != std::errc{} || parsed.ptr != arg.data() + arg.size() || !(value >= 0) ||
+                    value > 1) {
+                    return 2;
+                }
+            }
         } else if (option == "--focus" && i + 3 < argc) {
             for (double* value : {&captureView.center.x, &captureView.center.y, &captureView.widthM}) {
                 std::string_view arg = argv[++i];
@@ -323,7 +332,8 @@ int main(int argc, char** argv) {
             std::fputs("Usage: foundry [--open level.json | --case A..I | --metric] [--focus x y widthM] "
                        "[--view clean|diagnostic|collision] "
                        "[--channel lit|silhouette|coverage|albedo|uv|normal|height|roughness] "
-                       "[--light left|right|front] [--lamp x y] [--detail quarter|half|full] [--seed uint32] "
+                       "[--light left|right|front] [--lamp x y] [--detail quarter|half|full] [--weathering "
+                       "stains damage corrosion] [--seed uint32] "
                        "[--trace] "
                        "[--capture image.png] [--hidden]\n",
                        stderr);

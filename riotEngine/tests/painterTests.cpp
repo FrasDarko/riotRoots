@@ -259,6 +259,31 @@ void depth(const std::filesystem::path& assets) {
     require(scene.size() == 2 && scene[0].facade->owner == u"hall" && scene[1].facade->owner == u"gallery",
             "A room is drawn before the room it stands on");
 }
+// The layered pack: clean bases, what damage reveals under each, and rust only where there is steel.
+void layers(const std::filesystem::path& assets) {
+    const auto pack = loadLayerPack(assets);
+    require(pack.layers.size() == 8 && pack.breakup[0].id == "breakup-chips-a" &&
+                pack.breakup[4].id == "breakup-blotch-a" && near(pack.breakup[4].sizeM.x, 5.12),
+            "The layered pack lost its shared layers");
+    const auto layer = [&](int i) { return i < 0 ? std::string() : pack.layers.at(size_t(i)).id; };
+    const auto& sheet = pack.bases.at("sheet-welded-a");
+    require(sheet.paintable && layer(sheet.substrates[0]) == "primer-oxide-a" &&
+                layer(sheet.substrates[1]) == "steel-bare-a" &&
+                layer(sheet.corrosion[0]) == "rust-surface-a" &&
+                layer(sheet.corrosion[1]) == "rust-scale-a" && sheet.registration.maps.contains("id"),
+            "A painted sheet does not chip to primer and steel, or does not rust");
+    const auto& tile = pack.bases.at("tile-square-a");
+    require(layer(tile.substrates[0]) == "backing-cement-a" && tile.substrates[1] < 0 &&
+                tile.corrosion[0] < 0,
+            "Tiles do not chip to their cement, or they rust");
+    require(pack.bases.at("floor-checker-a").corrosion[0] >= 0 && !pack.bases.at("floor-checker-a").paintable,
+            "Bare checker plate does not rust");
+    require(pack.bases.at("glass-clear-a").substrates[0] < 0, "Glass reveals something under it");
+    // The view's setting scales each skin's amount: none, as painted, everything.
+    require(weathered(.2f, 0) == 0 && near(weathered(.2f, .5f), .2) && near(weathered(.2f, .75f), .6) &&
+                weathered(.2f, 1) == 1,
+            "The weathering setting does not run from none through the skin's own to everything");
+}
 // The skins in the repository load, and the palettes bring their image sets at the size they were
 // painted at, each set once.
 void skins(const std::filesystem::path& assets) {
@@ -270,13 +295,16 @@ void skins(const std::filesystem::path& assets) {
     }
     const auto& wall = library.finish("riot-roots-a", SkinRole::Wall);
     const auto& roof = library.finish("riot-roots-a", SkinRole::Roof);
-    require(roof.texture >= 0 &&
-                library.finish("riot-roots-a", SkinRole::Wainscot, 2).texture == roof.texture,
+    require(wall.texture >= 0 && library.finish("riot-roots-a", SkinRole::Wainscot).texture == wall.texture,
             "One image set is registered twice");
-    const auto& enamel = library.textures.at(size_t(roof.texture)).registration;
-    require(near(enamel.sizeM.x, 5.12) && near(enamel.sizeM.y, 5.12) && near(enamel.reliefM, .006) &&
-                enamel.pixels == std::array{1024, 1024},
+    const auto& sheet = library.textures.at(size_t(wall.texture)).registration;
+    require(near(sheet.sizeM.x, 5.12) && near(sheet.sizeM.y, 5.12) && near(sheet.reliefM, .006) &&
+                sheet.pixels == std::array{512, 512} && sheet.maps.contains("id"),
             "A skin's image set lost the size it was painted at");
+    // The palettes paint layered bases in their own colours and weather them a little.
+    require(wall.layered && wall.layers[1] >= 0 && wall.layers[2] >= 0 && wall.tint[0] > wall.tint[2] &&
+                wall.weathering[1] > 0 && wall.weathering[1] < .2f,
+            "A palette wall is not a painted, lightly weathered layered base");
     // A rivet's image replaces rivets only, not the springs drawn in the same role.
     const auto& detail = library.finish("riot-roots-a", SkinRole::Detail);
     require(detail.texture >= 0 && detail.replaces(Material::Rivet) && !detail.replaces(Material::Spring),
@@ -323,6 +351,7 @@ int main(int argc, char** argv) {
         }
         verify(argv[1], argv[2]);
         depth(argv[1]);
+        layers(argv[1]);
         skins(argv[1]);
         return 0;
     } catch (const std::exception& error) {

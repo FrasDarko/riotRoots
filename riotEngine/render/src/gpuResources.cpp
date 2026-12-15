@@ -53,13 +53,15 @@ Image decode(const std::filesystem::path& file, int w, int h) {
     requireGpu(bool(rgba), "Convert PNG layout");
     return rgba;
 }
+// Upload RGBA8 texels and build their mip chain. With `layers` above zero, `bytes` holds that many images
+// one after another and the texture is an array, even of one layer.
 Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Uint32 w, Uint32 h, bool srgb,
-                      size_t& allocated) {
+                      size_t& allocated, Uint32 layers = 0) {
     SDL_GPUTextureCreateInfo info{};
-    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.type = layers ? SDL_GPU_TEXTURETYPE_2D_ARRAY : SDL_GPU_TEXTURETYPE_2D;
     info.width = w;
     info.height = h;
-    info.layer_count_or_depth = 1;
+    info.layer_count_or_depth = std::max(1u, layers);
     info.num_levels = std::bit_width(std::max(w, h));
     info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
     info.format = srgb ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -69,20 +71,24 @@ Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Ui
     auto* cmd = SDL_AcquireGPUCommandBuffer(device);
     requireGpu(cmd != nullptr, "Acquire texture upload command");
     auto* copy = SDL_BeginGPUCopyPass(cmd);
-    SDL_GPUTextureTransferInfo source{transfer.get(), 0, w, h};
-    SDL_GPUTextureRegion target{};
-    target.texture = texture.get();
-    target.w = w;
-    target.h = h;
-    target.d = 1;
-    SDL_UploadToGPUTexture(copy, &source, &target, false);
+    for (Uint32 layer = 0; layer < info.layer_count_or_depth; ++layer) {
+        SDL_GPUTextureTransferInfo source{transfer.get(), layer * w * h * 4, w, h};
+        SDL_GPUTextureRegion target{};
+        target.texture = texture.get();
+        target.layer = layer;
+        target.w = w;
+        target.h = h;
+        target.d = 1;
+        SDL_UploadToGPUTexture(copy, &source, &target, false);
+    }
     SDL_EndGPUCopyPass(copy);
     if (info.num_levels > 1) {
         SDL_GenerateMipmapsForGPUTexture(cmd, texture.get());
     }
     requireGpu(SDL_SubmitGPUCommandBuffer(cmd), "Submit texture upload");
     for (unsigned level = 0; level < info.num_levels; ++level) {
-        allocated += size_t(std::max(1u, w >> level)) * std::max(1u, h >> level) * 4;
+        allocated +=
+            size_t(std::max(1u, w >> level)) * std::max(1u, h >> level) * 4 * info.layer_count_or_depth;
     }
     return texture;
 }
@@ -132,8 +138,10 @@ PackedMaps packMaps(const std::filesystem::path& folder, const Registration& d, 
     auto* normals = image("normal");
     auto* height = image("height");
     auto* rough = image("roughness");
-    auto* brass = image("brass-mask");
+    // A brass mask and a metal map are the same channel: how much of the surface is bare metal.
+    auto* brass = image("brass-mask") ? image("brass-mask") : image("metal");
     auto* transmission = image("transmission");
+    auto* id = image("id");
     for (int y = 0; y < h; ++y) {
         auto row = [&](SDL_Surface* s) {
             return s ? static_cast<const Uint8*>(s->pixels) + size_t(y) * s->pitch : nullptr;
@@ -143,6 +151,7 @@ PackedMaps packMaps(const std::filesystem::path& folder, const Registration& d, 
         const auto* r = row(rough);
         const auto* m = row(brass);
         const auto* t = row(transmission);
+        const auto* e = row(id);
         std::memcpy(color.data() + size_t(y) * w * 4, row(pigment), size_t(w) * 4);
         if (compact) {
             continue;
@@ -156,7 +165,7 @@ PackedMaps packMaps(const std::filesystem::path& folder, const Registration& d, 
             response[k] = r ? r[x * 4] : 179;
             response[k + 1] = m ? m[x * 4] : 0;
             response[k + 2] = t ? t[x * 4] : 0;
-            response[k + 3] = 255;
+            response[k + 3] = e ? e[x * 4] : 255;
         }
     }
     return {std::move(color), std::move(detail), std::move(response)};
@@ -223,6 +232,60 @@ SurfaceMaps loadMaps(SDL_GPUDevice* device, const std::filesystem::path& folder,
                                                       : SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     result.sampler = {SDL_CreateGPUSampler(device, &sampler), {device}};
     requireGpu(bool(result.sampler), "Create material sampler");
+    stats.uploadMs += double(SDL_GetTicksNS() - start) / 1e6;
+    return result;
+}
+LayerMaps loadLayers(SDL_GPUDevice* device, const std::filesystem::path& folder, const LayerPack& pack,
+                     RenderStats& stats) {
+    auto start = SDL_GetTicksNS();
+    LayerMaps result;
+    std::vector<Uint8> albedo, relief, breakup;
+    Uint32 layers = 1, w = 1, h = 1, fieldW = 1, fieldH = 1;
+    if (pack.layers.empty()) {
+        // Nothing to reveal: a neutral layer, and breakup fields in which nothing ever appears.
+        albedo = {128, 128, 128, 0};
+        relief = {128, 128, 179, 0};
+        breakup.assign(8, 0);
+    } else {
+        layers = Uint32(pack.layers.size());
+        w = Uint32(pack.layers.front().pixels[0]);
+        h = Uint32(pack.layers.front().pixels[1]);
+        for (const auto& layer : pack.layers) {
+            auto [color, detail, response] = packMaps(folder, layer);
+            for (size_t k = 0; k < color.size(); k += 4) {
+                color[k + 3] = response[k + 1];
+                detail[k + 2] = response[k];
+            }
+            albedo.insert(albedo.end(), color.begin(), color.end());
+            relief.insert(relief.end(), detail.begin(), detail.end());
+        }
+        fieldW = Uint32(pack.breakup.front().pixels[0]);
+        fieldH = Uint32(pack.breakup.front().pixels[1]);
+        breakup.assign(size_t(fieldW) * fieldH * 8, 0);
+        for (size_t field = 0; field < pack.breakup.size(); ++field) {
+            const auto& f = pack.breakup[field];
+            const auto image = decode(folder / f.maps.at("growth"), int(fieldW), int(fieldH));
+            const size_t offset = field < 4 ? field : size_t(fieldW) * fieldH * 4;
+            for (Uint32 y = 0; y < fieldH; ++y) {
+                const auto* row = static_cast<const Uint8*>(image->pixels) + size_t(y) * image->pitch;
+                for (Uint32 x = 0; x < fieldW; ++x) {
+                    breakup[offset + (size_t(y) * fieldW + x) * 4] = row[x * 4];
+                }
+            }
+        }
+    }
+    stats.decodeMs += double(SDL_GetTicksNS() - start) / 1e6;
+    start = SDL_GetTicksNS();
+    result.albedo = uploadTexture(device, albedo, w, h, true, result.bytes, layers);
+    result.relief = uploadTexture(device, relief, w, h, false, result.bytes, layers);
+    result.breakup = uploadTexture(device, breakup, fieldW, fieldH, false, result.bytes, 2);
+    SDL_GPUSamplerCreateInfo sampler{};
+    sampler.min_filter = sampler.mag_filter = SDL_GPU_FILTER_LINEAR;
+    sampler.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+    sampler.max_lod = 32;
+    sampler.address_mode_u = sampler.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+    result.sampler = {SDL_CreateGPUSampler(device, &sampler), {device}};
+    requireGpu(bool(result.sampler), "Create layer sampler");
     stats.uploadMs += double(SDL_GetTicksNS() - start) / 1e6;
     return result;
 }

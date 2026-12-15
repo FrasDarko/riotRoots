@@ -3,8 +3,11 @@
 /// @brief Editable metric surface treatments and PNG registrations for native architecture.
 /// @details A skin is a JSON file under `materials/skins`. Each role (wall, rear, floor, ...) may tint,
 /// scale, rotate and weather the built-in material of the pieces drawn in it, or bring its own image
-/// set with the physical size and relief it was painted at. A role may list several finishes: the
-/// n-th entries of all roles form scheme n, and every room keeps one scheme, chosen by its identity.
+/// set with the physical size and relief it was painted at. A role may also name a `base` of the
+/// layered pack (riot/render/layerPack.hpp), with a `paint` colour for a paintable base and the amounts
+/// of `stains` (in `stainColour`), `damage` and `corrosion` it is weathered by, each 0 to 1. A role may
+/// list several finishes: the n-th entries of all roles form scheme n, and every room keeps one scheme,
+/// chosen by its identity.
 /// @code
 /// const auto library = riot::paint::loadSkins(assets / "materials", catalog);
 /// const std::uint32_t room = riot::localSeed(0, {std::u16string_view(u"hall")});
@@ -15,7 +18,7 @@
 ///     const auto tone = riot::paint::panelTone(riot::paint::SkinRole::Wall, room, 3);   // times tint
 /// }
 /// @endcode
-#include "riot/render/painterlyMesh.hpp"
+#include "riot/render/layerPack.hpp"
 #include <cstdint>
 
 namespace riot::paint {
@@ -30,6 +33,12 @@ struct SkinFinish {
     float returnShade = .16f;   ///< Fraction of the rear sheet shaded beside the architectural returns.
     float daylightReach = .64f; ///< Normalized vertical extent of the transition in a rear window.
     float roughness = 1;        ///< Multiplier on the registered roughness: below one is glossier.
+    /// Weathering of a layered base, each 0 to 1: stains, damage, corrosion (riot/render/layerPack.hpp).
+    std::array<float, 3> weathering{};
+    std::array<float, 3> stainColour{.13f, .09f, .055f}; ///< Linear colour stains darken towards.
+    /// Layers of a layered base: outer and inner substrate, surface rust and scale (LayeredBase); -1 none.
+    std::array<int, 4> layers{-1, -1, -1, -1};
+    bool layered{}; ///< The role's image set is a layered base, with an id map and weathering.
     std::optional<Material> material{}; ///< Empty preserves the source batch and its registration.
     bool fitting{};   ///< The material is a fitting (it never repeats, as a rivet): it replaces only itself.
     int texture = -1; ///< Index into SkinLibrary::textures of the role's own image set, or -1.
@@ -56,6 +65,7 @@ struct SkinTexture {
 struct SkinLibrary {
     std::map<std::string, ArchitecturalSkin> skins;
     std::vector<SkinTexture> textures; ///< Each distinct image set once, shared by every role using it.
+    LayerPack layers; ///< The layered pack roles take their bases from, and its shared layers.
     std::vector<std::string> diagnostics;
     /// @param variation The room's key (Instance::variation); it picks one of the skin's schemes.
     /// @return Effective role parameters, falling back to Foundry steel for unavailable names.
@@ -70,7 +80,8 @@ std::array<float, 2> patternShift(SkinRole role, std::uint32_t variation);
 /// @param element The piece (Batch::element) within the room.
 /// @return Linear RGB multipliers within a few percent of one; exactly one for fittings and glass.
 std::array<float, 3> panelTone(SkinRole role, std::uint32_t variation, std::uint32_t element);
-/// @brief Read JSON files under materials/skins and validate optional PNG map paths and metric settings.
+/// @brief Read JSON files under materials/skins and the layered pack catalog.json names, and validate
+/// optional PNG map paths and metric settings.
 /// @note Load on startup or explicit reload, never during navigation. Only the definitions are read:
 /// the renderer decodes an image set when a visible room first uses it.
 SkinLibrary loadSkins(const std::filesystem::path& materials, const Catalog& catalog);
