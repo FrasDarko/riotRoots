@@ -32,6 +32,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   sun of the rock and the rooms alike. Characters walk as deep behind the front of a floor as behind
   the front of the rock: rooms are drawn a third of a metre below their gameplay outline, as the
   rock's walkable plates are.
+- A lamp that follows the pointer in Foundry (Display tab, K) lights rooms and castings, to see their
+  relief, normal maps and gloss answer to light. The rock does not answer yet: its light is painted.
 - One level of detail for the rock's tiles and the rooms' surfaces (`riot/render/detail.hpp`, Foundry's
   Display tab, the game's `--detail`): Full, Half (the default for now) or Quarter of the screen's
   resolution.

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <numbers>
 #include <sstream>
 namespace foundry {
 namespace {
@@ -376,7 +377,7 @@ void LevelEditor::accept(riot::Camera& camera, Graphics& graphics) {
 }
 void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try {
     settleTerrain(); // a terrain edit still generating applies before any command
-    if (!materialAvailable && (key == SDLK_M || key == SDLK_H || key == SDLK_L)) {
+    if (!materialAvailable && (key == SDLK_M || key == SDLK_H || key == SDLK_L || key == SDLK_K)) {
         message = "Material inspection requires GPU paint and a supported material set.";
         return;
     }
@@ -394,6 +395,13 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
         appearance.light = lightDirections[lightIndex];
         dirtyCanvas |=
             appearance.view == riot::paint::View::Lit || appearance.view == riot::paint::View::Grayscale;
+        return;
+    }
+    if (key == SDLK_K) {
+        lampOn = !lampOn;
+        appearance.lamp.strength = lampOn ? lampStrength : 0.f;
+        dirtyCanvas = true;
+        message = lampOn ? "Lamp on: it follows the pointer" : "Lamp off";
         return;
     }
     if (key == SDLK_G) {
@@ -755,6 +763,17 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         painter = nullptr;
     }
     drawEarthworks(camera, view); // the rock in front of the rooms where they are dug in
+    if (lampOn) {
+        // The lamp: a small star where it hangs.
+        const auto at = camera.project(appearance.lamp.position, view);
+        color(renderer, {255, 214, 150, 255});
+        for (int k = 0; k < 4; ++k) {
+            const double a = k * std::numbers::pi / 4, x = 7 * std::cos(a), y = 7 * std::sin(a);
+            checkSdl(
+                SDL_RenderLine(renderer, float(at.x - x), float(at.y - y), float(at.x + x), float(at.y + y)),
+                "Draw the lamp");
+        }
+    }
     for (const auto& [id, assembly] : islands.assemblies()) {
         const auto& world = *assembly.world;
         color(renderer, {110, 140, 142, 255});

@@ -104,6 +104,8 @@ private:
     static constexpr std::array<std::array<float, 3>, 3> lightDirections{
         {{-.393f, -.842f, .37f}, {.393f, -.842f, .37f}, {-.93f, .17f, .32f}}};
     size_t lightIndex{};
+    bool lampOn{};                         ///< The lamp follows the pointer over the canvas (K).
+    float lampStrength = 1.5f;             ///< Kept while the lamp is off.
     bool drawRoomEnvelope = true;          ///< Default to the physical room grammar when drawing a region.
     std::string newPurpose = "hall";       ///< Purpose chosen before drawing the region rectangle.
     std::optional<double> roundingPreview; ///< Transient trim in metres until the slider is released.

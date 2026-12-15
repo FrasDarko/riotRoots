@@ -213,6 +213,11 @@ step. Characters walk the same distance behind the front of rock and of floors: 
 of a metre of their upper face in front of a character's feet. The preview light **Level sun** lights
 the rooms with the level's sun.
 
+The **Lamp** (K) is a small light that follows the pointer over the canvas, to see how the rooms'
+relief, normal maps and gloss answer to light. Its sliders set how far it hangs in front of the
+surfaces (low lights graze the relief), how far it reaches and how strong it is. It lights rooms and
+castings; the rock's light is painted into its tiles and does not change yet.
+
 **Detail**, at the bottom of the tab, sets how finely the rock is painted and room surfaces are
 loaded: **Full** about as finely as the screen shows them, **Half** (the default) at half that
 resolution, **Quarter** at a quarter. Coarser detail paints and loads faster and takes less memory;
@@ -229,7 +234,7 @@ the picture stays until the new one is ready. The game takes the same choice as 
 | W | Why? (show the generator's reasons) | G | structural guides |
 | M | material channel | L, H | preview light, texture relief |
 | S | level seed | Esc | cancel a gesture or dialog |
-| F1 | help | | |
+| F1 | help | K | lamp at the pointer |
 
 ## Files
 

@@ -610,6 +610,29 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                 tip(materialAvailable ? lightHints[i]
                                       : "Preview lighting requires a supported GPU and material version.");
             }
+            section("LAMP");
+            bool lamp = lampOn;
+            if (ImGui::Checkbox("Lamp at the pointer", &lamp)) {
+                action(SDLK_K, camera);
+            }
+            tip("A small light that follows the pointer, to see the rooms' relief, normal maps and gloss "
+                "answer to light. The rock's light is painted and does not change. K");
+            ImGui::BeginDisabled(!lampOn);
+            auto& l = appearance.lamp;
+            if (ImGui::SliderFloat("Lamp height (m)", &l.heightM, .1f, 3.f, "%.2f")) {
+                dirtyCanvas = true;
+            }
+            tip("How far the lamp hangs in front of the surfaces it lights. Low lights graze the relief.");
+            if (ImGui::SliderFloat("Lamp reach (m)", &l.reachM, .5f, 12.f, "%.1f")) {
+                dirtyCanvas = true;
+            }
+            tip("The lamp lights nothing further away; its light fades out towards here.");
+            if (ImGui::SliderFloat("Lamp strength", &lampStrength, .1f, 6.f, "%.1f")) {
+                l.strength = lampStrength;
+                dirtyCanvas = true;
+            }
+            tip("1 lights a surface facing the lamp from 1 m as brightly as the sun.");
+            ImGui::EndDisabled();
             bool relief = appearance.relief != 0;
             if (ImGui::Checkbox("Normal and height relief", &relief)) {
                 action(SDLK_H, camera);

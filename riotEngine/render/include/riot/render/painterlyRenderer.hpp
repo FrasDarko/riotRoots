@@ -30,6 +30,16 @@ struct Instance {
 /// @param scene Owned destination. Append architecture before the primary castings.
 /// @param plan Immutable site result. Aliasing ownership keeps each building alive through GPU preparation.
 void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<const architecture::Plan>& plan);
+/// @brief A small light that can be moved about, to see how surfaces answer to light: their relief, normal
+/// maps and gloss. It lights the rooms and castings; the terrain's light is painted into it.
+struct Lamp {
+    WorldPoint position{}; ///< Level metres.
+    float heightM = .6f;   ///< How far it hangs in front of the surfaces it lights.
+    float reachM = 4;      ///< It lights nothing further away; its light fades out towards here.
+    float strength = 0;    ///< 0 switches it off; 1 lights a surface facing it from 1 m like the sun.
+    std::array<float, 3> colour{1, .78f, .52f}; ///< Linear, warm by default.
+    bool operator==(const Lamp&) const = default;
+};
 /// @brief Explicit preview controls. Direction points from the surface to the light, with +Y down and +Z out.
 struct Appearance {
     View view = View::Lit;
@@ -39,6 +49,7 @@ struct Appearance {
     float relief = 1;
     Perspective perspective{};    ///< The level's view: how far the faces running back from rooms rise.
     Detail detail = Detail::Half; ///< Repeating surfaces load at up to 256 texels per metre at Full.
+    Lamp lamp{};                  ///< Off by default.
     bool operator==(const Appearance&) const = default;
 };
 /// @return The direction towards a level's sun as the terrain painter lights the rock with it.

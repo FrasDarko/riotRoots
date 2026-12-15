@@ -604,6 +604,17 @@ struct PainterlyRenderer::Impl {
         }
         const bool styled = !source.skinNames.empty() || (source.facade && !source.facade->shell.empty());
         SDL_BindGPUGraphicsPipeline(pass, styled ? roomPaint.get() : paint.get());
+        // The lamp in the mesh's own frame (the caller placed it in the placement's), its reach zero when
+        // off.
+        const auto& l = look.lamp;
+        const bool lampOn = l.strength > 0 && l.reachM > 0;
+        const std::array<float, 7> lamp{float(l.position.x - g.mesh.origin.x),
+                                        float(l.position.y - g.mesh.origin.y),
+                                        l.heightM,
+                                        lampOn ? l.reachM : 0.f,
+                                        l.colour[0] * l.strength,
+                                        l.colour[1] * l.strength,
+                                        l.colour[2] * l.strength};
         Material bound = Material::Count;
         const SkinFinish* boundStyle = nullptr;
         std::uint32_t boundElement{};
@@ -627,38 +638,53 @@ struct PainterlyRenderer::Impl {
                                                                  {m.relief.get(), m.sampler.get()},
                                                                  {m.response.get(), m.sampler.get()}};
                 SDL_BindGPUFragmentSamplers(pass, 0, bindings, 3);
-                std::array<float, 28> params{float(d.sizeM.x),  float(d.sizeM.y),       float(d.reliefM),
-                                             rear ? .72f : 1.f, look.light[0],          look.light[1],
-                                             look.light[2],     float(look.view),       float(i),
-                                             look.relief,       float(m.constantHeight)};
+                std::array<float, 36> params{float(d.sizeM.x),
+                                             float(d.sizeM.y),
+                                             float(d.reliefM),
+                                             rear ? .72f : 1.f,
+                                             look.light[0],
+                                             look.light[1],
+                                             look.light[2],
+                                             float(look.view),
+                                             float(i),
+                                             look.relief,
+                                             float(m.constantHeight),
+                                             0,
+                                             lamp[0],
+                                             lamp[1],
+                                             lamp[2],
+                                             lamp[3],
+                                             lamp[4],
+                                             lamp[5],
+                                             lamp[6]};
                 if (style) {
                     params[8] = float(bound);
                     params[9] *= style->relief;
                     const auto tone = panelTone(batch.role, source.variation, batch.element);
                     for (size_t c = 0; c < 3; ++c) {
-                        params[12 + c] = style->tint[c] * tone[c];
+                        params[20 + c] = style->tint[c] * tone[c];
                     }
-                    params[15] = style->wear;
-                    params[16] = style->scaleX;
-                    params[17] = style->scaleY;
-                    params[18] = style->cosine;
-                    params[19] = style->sine;
-                    params[20] = style->opacity;
-                    params[21] = style->transmission;
-                    params[22] = style->returnShade;
-                    params[23] = style->daylightReach;
-                    params[26] = style->roughness;
+                    params[23] = style->wear;
+                    params[24] = style->scaleX;
+                    params[25] = style->scaleY;
+                    params[26] = style->cosine;
+                    params[27] = style->sine;
+                    params[28] = style->opacity;
+                    params[29] = style->transmission;
+                    params[30] = style->returnShade;
+                    params[31] = style->daylightReach;
+                    params[34] = style->roughness;
                     // Repeating images start at a point of their own in each room and role. A sprite,
                     // and the fixed caps or profile of a strip, keep their registration.
                     const auto shift = patternShift(batch.role, source.variation);
                     if (d.repeat == Repeat::Both || d.repeat == Repeat::Along) {
-                        params[24] = shift[0];
+                        params[32] = shift[0];
                     }
                     if (d.repeat == Repeat::Both) {
-                        params[25] = shift[1];
+                        params[33] = shift[1];
                     }
                 }
-                SDL_PushGPUFragmentUniformData(cmd, 0, params.data(), (styled ? 28 : 12) * sizeof(float));
+                SDL_PushGPUFragmentUniformData(cmd, 0, params.data(), (styled ? 36 : 20) * sizeof(float));
             }
             draw(batch.first, batch.count);
         }
@@ -714,9 +740,14 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
                 localCamera.center.x /= placement.scale;
                 localCamera.center.y /= placement.scale;
                 localCamera.zoom *= placement.scale;
+                auto local = look;
+                local.lamp.position = {(look.lamp.position.x - placement.offset.x) / placement.scale,
+                                       (look.lamp.position.y - placement.offset.y) / placement.scale};
+                local.lamp.heightM /= float(placement.scale);
+                local.lamp.reachM /= float(placement.scale);
                 // Each casting requires an independent parity stencil clear.
                 auto* pass = impl->beginPass(cmd, first);
-                impl->paintPart(cmd, pass, *placement.geometry, rear, localCamera, viewport, look,
+                impl->paintPart(cmd, pass, *placement.geometry, rear, localCamera, viewport, local,
                                 *placement.source, stats);
                 SDL_EndGPURenderPass(pass);
                 first = false;
