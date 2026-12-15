@@ -91,6 +91,35 @@ Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Ui
     }
     return texture;
 }
+Texture uploadPixels(SDL_GPUDevice* device, const void* pixels, Uint32 w, Uint32 h,
+                     SDL_GPUTextureFormat format, Uint32 pixelBytes, size_t& allocated) {
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.width = w;
+    info.height = h;
+    info.layer_count_or_depth = 1;
+    info.num_levels = 1;
+    info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    info.format = format;
+    Texture texture{SDL_CreateGPUTexture(device, &info), {device}};
+    requireGpu(bool(texture), "Create texture");
+    const Uint32 size = w * h * pixelBytes;
+    auto transfer = stage(device, pixels, size);
+    auto* cmd = SDL_AcquireGPUCommandBuffer(device);
+    requireGpu(cmd != nullptr, "Acquire texture upload command");
+    auto* copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureTransferInfo source{transfer.get(), 0, w, h};
+    SDL_GPUTextureRegion target{};
+    target.texture = texture.get();
+    target.w = w;
+    target.h = h;
+    target.d = 1;
+    SDL_UploadToGPUTexture(copy, &source, &target, false);
+    SDL_EndGPUCopyPass(copy);
+    requireGpu(SDL_SubmitGPUCommandBuffer(cmd), "Submit texture upload");
+    allocated += size;
+    return texture;
+}
 Buffer uploadMesh(SDL_GPUDevice* device, std::span<const Vertex> vertices) {
     if (vertices.size_bytes() > UINT32_MAX) {
         throw std::length_error("Casting vertex buffer exceeds SDL limit");

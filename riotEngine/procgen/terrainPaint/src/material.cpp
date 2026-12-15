@@ -607,9 +607,16 @@ void facetNormal(const Material& m, MaterialState& state, double n[3], int kind,
 // ---------------------------------------------------------------- the colour rule (see the header)
 void colour(const Material& m, MaterialState& state, Colour& out, double v, int kind, int face, double wx,
             double wy, double angle, int level, double ao, double dTop, const Colour* light, double grey) {
+    finishColour(m, state, colourTerms(m, state, kind, face, wx, wy, angle, level, ao, dTop), out, v, light,
+                 grey);
+}
+
+ColourTerms colourTerms(const Material& m, MaterialState& state, int kind, int face, double wx, double wy,
+                        double angle, int level, double ao, double dTop) {
     const PartStyle& P = m.parts[kind >= 0 && kind < 6 ? static_cast<size_t>(kind) : 2];
     const FaceStyle& F = m.faces[face >= 0 && face < 4 ? static_cast<size_t>(face) : 0];
-    v *= P.value * F.value * state.fv;
+    ColourTerms terms;
+    terms.value = P.value * F.value * state.fv;
     state.fv = 1;
     double w = P.warmth + F.warmth, stain = 0, sat = 1;
     if (!m.mips.empty()) {
@@ -638,7 +645,7 @@ void colour(const Material& m, MaterialState& state, Colour& out, double v, int 
         const double mod =
             1 + dp * 2 * (m.mottle * (sR - 0.5) + m.streaks * (sG - 0.5) + m.grain * (sB - 0.5));
         const double crack = (1 - sA) * (255.0 / 127.0);
-        v *= mod * (1 - dp * m.cracks * P.cracks * (crack > 0 ? crack : 0));
+        terms.detail = mod * (1 - dp * m.cracks * P.cracks * (crack > 0 ? crack : 0));
         const double big = sample1(mip(level + 2), wx / (T * m.warmScale), wy / (T * m.warmScale), 0);
         w += m.variation * (big - 0.5) * 2;
         const double st = sample1(mip(level + 1), (wx + 0.37 * T) / (T * m.stainScale),
@@ -688,13 +695,24 @@ void colour(const Material& m, MaterialState& state, Colour& out, double v, int 
     if (m.satCavity != 0) {
         sat *= 1 - m.satCavity * std::max(0.0, std::min(1.0, (1 - ao) / 0.7));
     }
+    terms.warmth = w < 0 ? 0 : w > 1 ? 1 : w;
+    terms.stain = stain;
+    terms.saturation = sat;
+    terms.cavity = std::max(0.0, std::min(1.0, (1 - ao) / 0.7)) * m.cavityAmount;
+    return terms;
+}
+
+void finishColour(const Material& m, MaterialState& state, const ColourTerms& terms, Colour& out, double v,
+                  const Colour* light, double grey) {
+    v *= terms.value;
+    v *= terms.detail; // (1 without a detail texture: exactly v)
     state.v = v;
+    double stain = terms.stain;
     if (stain != 0) {
         const double f = (v - m.stainFade[0]) / (m.stainFade[1] - m.stainFade[0]);
         stain *= f <= 0 ? 1 : f >= 1 ? 0 : 1 - f * f * (3 - 2 * f);
     }
-    w = w < 0 ? 0 : w > 1 ? 1 : w;
-    const double cav = std::max(0.0, std::min(1.0, (1 - ao) / 0.7)) * m.cavityAmount;
+    const double w = terms.warmth, cav = terms.cavity, sat = terms.saturation;
     const size_t i = static_cast<size_t>(v <= 0 ? 0 : v >= VMAX ? 255 : static_cast<int>(v / VMAX * 255)) * 3;
     const float* lut = m.lut.data();
     const Colour& ST = m.stainTint;

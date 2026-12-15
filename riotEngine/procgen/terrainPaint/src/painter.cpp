@@ -28,6 +28,9 @@ double milliseconds(std::chrono::steady_clock::time_point a, std::chrono::steady
 std::uint8_t toByte(double v) {
     return static_cast<std::uint8_t>(v <= 0 ? 0 : v >= 255 ? 255 : v + 0.5);
 }
+std::uint16_t toWord(double v) {
+    return static_cast<std::uint16_t>(v <= 0 ? 0 : v >= 65535 ? 65535 : v + 0.5);
+}
 
 // Relief (step 2): slope dh/dd of the rounded edge at distance d from the edge; height h(d) = H *
 // sqrt(1 - (1 - d / R)^2) for d < R, H beyond.
@@ -196,8 +199,42 @@ template <class T> inline double tapValue(const std::vector<T>& a, const Tap& t,
 PaintContext::PaintContext() : owned(std::make_unique<Buffers>()) {}
 PaintContext::~PaintContext() = default;
 
-void paintTile(const PreparedScene& prepared, const TileRequest& view, PaintContext& context, Image& out,
-               Surface* surface) {
+Shading shading(const PreparedScene& prepared) {
+    Shading s;
+    const Data* data = prepared.data();
+    if (!data) {
+        return s;
+    }
+    const Data& d = *data;
+    s.light = d.light;
+    s.ambient = d.ambient;
+    s.diffuse = d.diffuse;
+    s.shadow = d.shadow;
+    s.bounce = d.bounceAmount;
+    s.bounceColour = d.bounceColour;
+    s.sky = d.skyAmount;
+    s.skyRim = d.skyRim;
+    s.skyRimPower = d.skyRimPower;
+    s.skyColour = d.skyColour;
+    if (d.style.holeDepth && !d.holes.empty()) { // as the painter: hole light only where there are holes
+        const scene::HoleDepth& h = *d.style.holeDepth;
+        s.holeSky = h.sky;
+        s.holeUp = h.up;
+        s.holeAmbient = h.ambient;
+        s.holeCool = h.cool;
+        s.holeGrey = h.grey;
+    }
+    s.holeColour = d.holeColour;
+    s.toonSteps = d.toonSteps;
+    s.toonSoft = d.toonSoft;
+    s.material = d.material;
+    return s;
+}
+
+namespace {
+// paintTile() and paintSurface(): exactly one of `picture` and `surface` is given.
+void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext& context, Image* picture,
+           Surface* surface) {
     const Data* data = prepared.data();
     if (!data) {
         throw std::invalid_argument("paintTile: the scene is not prepared");
@@ -214,14 +251,18 @@ void paintTile(const PreparedScene& prepared, const TileRequest& view, PaintCont
     const Material* MAT = view.mode == Mode::Material ? d.material : nullptr;
     const int cw = std::max(1, static_cast<int>(jsm::round(view.worldWidth * S)));
     const int ch = std::max(1, static_cast<int>(jsm::round(view.worldHeight * S)));
-    out.width = cw;
-    out.height = ch;
-    out.rgba.assign(static_cast<size_t>(cw) * static_cast<size_t>(ch) * 4, 0);
-    if (surface) {
+    const size_t outSize = static_cast<size_t>(cw) * static_cast<size_t>(ch) * 4;
+    if (picture) {
+        picture->width = cw;
+        picture->height = ch;
+        picture->rgba.assign(outSize, 0);
+    } else {
         surface->width = cw;
         surface->height = ch;
-        surface->albedo.assign(out.rgba.size(), 0);
-        surface->normal.assign(out.rgba.size(), 0);
+        surface->geometry.assign(outSize, 0);
+        surface->light.assign(outSize, 0);
+        surface->material.assign(outSize, 0);
+        b.written.assign(outSize / 4, 0);
     }
     auto clock = std::chrono::steady_clock::now();
     const auto start = clock;
@@ -699,6 +740,82 @@ void paintTile(const PreparedScene& prepared, const TileRequest& view, PaintCont
             bilateral((wxp - lox) * Ss - 0.5, fy, zc);
             const double s = std::max({shS, static_cast<double>(sampled(b.shs)), hdShade * hSk}),
                          oc = sampled(b.ao) * hAO;
+            // contact line: a nearer part close by on screen -> this (farther) pixel is at the foot of its
+            // edge (not between two front faces of the same rounded mass (a kind with a volume): a terrace of
+            // a tafone and the face around it are one weathered surface, not two parts)
+            double ink = 1;
+            if (inkK != 0) {
+                double dzMax = 0;
+                for (const std::ptrdiff_t off : inkOff) {
+                    const Pixel& q = b.gb[static_cast<size_t>(static_cast<std::ptrdiff_t>(j) + off)];
+                    if (!q.face) {
+                        continue;
+                    }
+                    const FaceInfo& fq = d.faces[q.face];
+                    if (volumeFace && fq.code > 0 && fq.kind == kind) {
+                        continue;
+                    }
+                    dzMax = std::max(dzMax, zc - q.z);
+                }
+                if (dzMax > 5) {
+                    ink = 1 - inkK * std::min(1.0, (dzMax - 5) / 12);
+                }
+            }
+            // drips: the distance below the top edge, depth-aware from the low resolution texels of front
+            // faces
+            double dT = -1;
+            if (drips && mFace == Face::Front) {
+                double dw = 0, dsum = 0;
+                for (int k = 0; k < 4; k++) {
+                    const double q = b.dtop[BI[k]];
+                    if (q >= 0 && BW[k] > 0) {
+                        dsum += q * BW[k];
+                        dw += BW[k];
+                    }
+                }
+                if (dw > 1e-3) {
+                    dT = dsum / dw;
+                }
+            }
+            const double tn = F.tone;
+            double alpha = a / static_cast<double>(full);
+            const size_t pixel = static_cast<size_t>(y) * static_cast<size_t>(cw) + static_cast<size_t>(x);
+            if (surface) { // what the light below does not decide
+                std::uint16_t* sg = surface->geometry.data() + pixel * 4;
+                std::uint8_t *sq = surface->light.data() + pixel * 4,
+                             *sm = surface->material.data() + pixel * 4;
+                // the normal folded onto an octahedron: even precision in every direction, also edge-on
+                const double sum = std::abs(nx) + std::abs(ny) + std::abs(nz);
+                double ou = nx / sum, ov = ny / sum;
+                if (nz < 0) {
+                    const double fu = (1 - std::abs(ov)) * (ou < 0 ? -1 : 1);
+                    ov = (1 - std::abs(ou)) * (ov < 0 ? -1 : 1);
+                    ou = fu;
+                }
+                sg[0] = toWord((ou + 1) * 32767.5);
+                sg[1] = toWord((ov + 1) * 32767.5);
+                sg[2] = toWord(std::round((zc - d.zMin) * 16));
+                double factor = shV * ink;
+                if (MAT) {
+                    const ColourTerms t =
+                        colourTerms(*MAT, state, kind, mFace, wxp, wyp, ang, matLevel, oc, dT);
+                    factor *= t.value * t.detail;
+                    sm[0] = toByte(t.warmth * 255);
+                    sm[1] = toByte(t.stain * 255);
+                    sm[2] = toByte(t.saturation * 128);
+                    sm[3] = toByte(128 + tn * 254);
+                    alpha *= 1 - hHz;
+                } else {
+                    factor *= 1 + tn;
+                }
+                sg[3] = toWord(factor * 16384);
+                sq[0] = toByte(oc * 255);
+                sq[1] = toByte(s * 255);
+                sq[2] = toByte(hSk * 255);
+                sq[3] = toByte(alpha * 255);
+                b.written[pixel] = 1;
+                continue;
+            }
             double dl = std::max(0.0, nx * lx + ny * ly + nz * lz);
             if (tnS != 0) {
                 dl = toon(dl);
@@ -714,64 +831,14 @@ void paintTile(const PreparedScene& prepared, const TileRequest& view, PaintCont
                 hdSky != 0 && hSk != 0 ? hdSky * hSk * (1 - hdUp + hdUp * std::max(0.0, -ny)) : 0;
             const double v0 = amb * oc + dif * dl * (1 - shk * s) * (0.6 + 0.4 * oc) + bv + rv + hv;
             double v = v0 * shV;
-            // contact line: a nearer part close by on screen -> this (farther) pixel is at the foot of its
-            // edge (not between two front faces of the same rounded mass (a kind with a volume): a terrace of
-            // a tafone and the face around it are one weathered surface, not two parts)
-            if (inkK != 0) {
-                double dzMax = 0;
-                for (const std::ptrdiff_t off : inkOff) {
-                    const Pixel& q = b.gb[static_cast<size_t>(static_cast<std::ptrdiff_t>(j) + off)];
-                    if (!q.face) {
-                        continue;
-                    }
-                    const FaceInfo& fq = d.faces[q.face];
-                    if (volumeFace && fq.code > 0 && fq.kind == kind) {
-                        continue;
-                    }
-                    dzMax = std::max(dzMax, zc - q.z);
-                }
-                if (dzMax > 5) {
-                    v *= 1 - inkK * std::min(1.0, (dzMax - 5) / 12);
-                }
-            }
+            v *= ink; // (1 away from contact lines: exactly v)
             // the plate's own value (its tone), in light and in shade: with a material the colour moves by
             // tone x its luminance in every channel (the chroma stays), without one v x (1 + tone)
-            const double tn = F.tone;
             if (tn != 0 && !MAT) {
                 v *= 1 + tn;
             }
-            const size_t pixel =
-                (static_cast<size_t>(y) * static_cast<size_t>(cw) + static_cast<size_t>(x)) * 4;
-            std::uint8_t* o = out.rgba.data() + pixel;
-            // the surface: what the lighting above does not decide (the picture does not change with it)
-            std::uint8_t* sa = surface ? surface->albedo.data() + pixel : nullptr;
-            if (sa) {
-                std::uint8_t* sn = surface->normal.data() + pixel;
-                sn[0] = toByte((nx + 1) * 127.5);
-                sn[1] = toByte((ny + 1) * 127.5);
-                const double depth = std::max(0.0, std::min(65535.0, std::round((zc - d.zMin) * 16)));
-                sn[2] = static_cast<std::uint8_t>(static_cast<unsigned>(depth) >> 8);
-                sn[3] = static_cast<std::uint8_t>(static_cast<unsigned>(depth) & 255);
-                sa[3] = toByte(oc * 255);
-            }
-            double alpha = a / static_cast<double>(full);
+            std::uint8_t* o = picture->rgba.data() + pixel * 4;
             if (MAT) {
-                // drips: the distance below the top edge, depth-aware from the low resolution texels of front
-                // faces
-                double dT = -1;
-                if (drips && mFace == Face::Front) {
-                    double dw = 0, dsum = 0;
-                    for (int k = 0; k < 4; k++) {
-                        const double q = b.dtop[BI[k]];
-                        if (q >= 0 && BW[k] > 0) {
-                            dsum += q * BW[k];
-                            dw += BW[k];
-                        }
-                    }
-                    if (dw > 1e-3) {
-                        dT = dsum / dw;
-                    }
-                }
                 // the colour of the light: white, tinted by the shares of the bounce, the sky part of the
                 // ambient and the rim
                 const double iv = v0 > 1e-4 ? 1 / v0 : 0, bs = bv * iv,
@@ -784,16 +851,6 @@ void paintTile(const PreparedScene& prepared, const TileRequest& view, PaintCont
                     const double k = std::min(1.0, hdCool * hSk * (1 - hdUp + hdUp * std::max(0.0, -ny)));
                     for (size_t c = 0; c < 3; c++) {
                         lcol[c] += (hdC[c] - lcol[c]) * k;
-                    }
-                }
-                if (sa) { // the material at shading value 1, in white light; the facet value is used again
-                    const double facet = state.fv;
-                    Colour base;
-                    colour(*MAT, state, base, 1, kind, mFace, wxp, wyp, ang, matLevel, oc, dT);
-                    state.fv = facet;
-                    const double Y = 0.299 * base[0] + 0.587 * base[1] + 0.114 * base[2];
-                    for (size_t c = 0; c < 3; c++) {
-                        sa[c] = toByte(std::max(0.0, std::min(255.0, base[c] + Y * tn)));
                     }
                 }
                 colour(*MAT, state, col, v, kind, mFace, wxp, wyp, ang, matLevel, oc, dT, &lcol,
@@ -827,24 +884,51 @@ void paintTile(const PreparedScene& prepared, const TileRequest& view, PaintCont
                 o[0] = toByte(kc[0] * k);
                 o[1] = toByte(kc[1] * k);
                 o[2] = toByte(kc[2] * k);
-                for (size_t c = 0; sa && c < 3; c++) {
-                    sa[c] = toByte(kc[c]);
-                }
             } else {
                 o[0] = toByte(v * 238);
                 o[1] = toByte(v * 230);
                 o[2] = toByte(v * 218);
-                if (sa) {
-                    sa[0] = 238;
-                    sa[1] = 230;
-                    sa[2] = 218;
-                }
             }
             o[3] = toByte(alpha * 255);
         }
     }
+    if (surface) { // the terms one pixel past the rock, from a neighbour the rock covers
+        const auto spread = [&](size_t to, size_t from) {
+            std::copy_n(surface->geometry.data() + from * 4, 4, surface->geometry.data() + to * 4);
+            std::copy_n(surface->light.data() + from * 4, 3, surface->light.data() + to * 4);
+            std::copy_n(surface->material.data() + from * 4, 4, surface->material.data() + to * 4);
+            b.written[to] = 2;
+        };
+        for (int y = 0; y < ch; y++) {
+            for (int x = 0; x < cw; x++) {
+                const size_t i = static_cast<size_t>(y) * static_cast<size_t>(cw) + static_cast<size_t>(x);
+                if (b.written[i]) {
+                    continue;
+                }
+                const size_t row = static_cast<size_t>(cw);
+                if (x > 0 && b.written[i - 1] == 1) {
+                    spread(i, i - 1);
+                } else if (x + 1 < cw && b.written[i + 1] == 1) {
+                    spread(i, i + 1);
+                } else if (y > 0 && b.written[i - row] == 1) {
+                    spread(i, i - row);
+                } else if (y + 1 < ch && b.written[i + row] == 1) {
+                    spread(i, i + row);
+                }
+            }
+        }
+    }
     lap(context.stats.shade);
     context.stats.total = milliseconds(start, clock);
+}
+} // namespace
+
+void paintTile(const PreparedScene& scene, const TileRequest& request, PaintContext& context, Image& out) {
+    paint(scene, request, context, &out, nullptr);
+}
+void paintSurface(const PreparedScene& scene, const TileRequest& request, PaintContext& context,
+                  Surface& out) {
+    paint(scene, request, context, nullptr, &out);
 }
 
 Image paintTile(const PreparedScene& scene, const TileRequest& request) {

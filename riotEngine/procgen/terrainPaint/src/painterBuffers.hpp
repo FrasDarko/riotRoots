@@ -56,6 +56,7 @@ struct PaintContext::Buffers {
     std::vector<double> sat;
     std::vector<float> mask, hgt, blurA, blurB, t0, tt;
     std::vector<double> column;
+    std::vector<std::uint8_t> written; ///< Surface pixels the rock covers (1); 2 = taken from a neighbour.
     Lattice volumeLattice, holeLattice;
     KindField volume[8], hole[8];
     ShingleGrid shingles[8];

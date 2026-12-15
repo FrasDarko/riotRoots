@@ -80,6 +80,7 @@ tp::Material loadMaterial(const std::filesystem::path& folder) {
 struct Generation {
     int id{};
     tp::PreparedScene prepared;
+    std::shared_ptr<const TerrainShading> shading;
     TerrainPlacement placement;
     double width{}, height{}; ///< World size in units: no tiles outside it.
 };
@@ -99,8 +100,9 @@ double tileUnits(int level) {
 
 struct Painted {
     TileKey key;
-    tp::Image image;
-    tp::Surface surface;
+    tp::Image image;     ///< For draw().
+    tp::Surface surface; ///< For prepare(), with the constants that light it.
+    std::shared_ptr<const TerrainShading> shading;
 };
 
 struct TextureDeleter {
@@ -111,7 +113,8 @@ struct TextureDeleter {
 struct Tile {
     /// For draw(): the picture. Null: the tile is empty (no rock in it), or painted for prepare().
     std::unique_ptr<SDL_Texture, TextureDeleter> texture;
-    Texture picture, albedo, normal; ///< For prepare(), on the GPU device.
+    Texture geometry, light, material; ///< For prepare(): the surface, on the GPU device.
+    std::shared_ptr<const TerrainShading> shading;
     std::uint64_t lastDrawn{};
     size_t bytes{};
 };
@@ -186,6 +189,8 @@ struct TerrainLayer::Impl {
                 auto generation = std::make_shared<Generation>();
                 generation->id = id;
                 generation->prepared = tp::prepare(*scene, materialValue ? &*materialValue : nullptr);
+                generation->shading =
+                    std::make_shared<const TerrainShading>(terrainShading(generation->prepared));
                 generation->placement = placement;
                 generation->width = scene->world.width;
                 generation->height = scene->world.height;
@@ -210,10 +215,18 @@ struct TerrainLayer::Impl {
             request.worldWidth = size;
             request.worldHeight = size;
             request.pixelsPerUnit = pixelsPerUnit(key.level);
-            tp::paintTile(generation->prepared, request, context, image, key.surface ? &surface : nullptr);
+            if (key.surface) {
+                tp::paintSurface(generation->prepared, request, context, surface);
+            } else {
+                tp::paintTile(generation->prepared, request, context, image);
+            }
             lock.lock();
             painting.erase(key);
-            finished.push_back({key, image, key.surface ? surface : tp::Surface{}});
+            if (key.surface) {
+                finished.push_back({key, {}, surface, generation->shading});
+            } else {
+                finished.push_back({key, image, {}, nullptr});
+            }
         }
     }
 
@@ -241,21 +254,27 @@ struct TerrainLayer::Impl {
             Painted& p = ready[i];
             Tile tile;
             tile.lastDrawn = frame;
+            const auto& alphas = p.key.surface ? p.surface.light : p.image.rgba;
             bool empty = true; // no rock in the tile: nothing to upload or draw
-            for (size_t alpha = 3; alpha < p.image.rgba.size() && empty; alpha += 4) {
-                empty = p.image.rgba[alpha] == 0;
+            for (size_t alpha = 3; alpha < alphas.size() && empty; alpha += 4) {
+                empty = alphas[alpha] == 0;
             }
             if (!empty && p.key.surface) {
                 // On the device, submitted now: a pass recorded later this frame samples it.
-                const auto w = static_cast<Uint32>(p.image.width), h = static_cast<Uint32>(p.image.height);
+                const auto w = static_cast<Uint32>(p.surface.width),
+                           h = static_cast<Uint32>(p.surface.height);
                 try {
-                    tile.picture = uploadTexture(device, p.image.rgba, w, h, true, tile.bytes, 0, false);
-                    tile.albedo = uploadTexture(device, p.surface.albedo, w, h, true, tile.bytes, 0, false);
-                    tile.normal = uploadTexture(device, p.surface.normal, w, h, false, tile.bytes, 0, false);
+                    tile.geometry = uploadPixels(device, p.surface.geometry.data(), w, h,
+                                                 SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM, 8, tile.bytes);
+                    tile.light = uploadPixels(device, p.surface.light.data(), w, h,
+                                              SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, tile.bytes);
+                    tile.material = uploadPixels(device, p.surface.material.data(), w, h,
+                                                 SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, tile.bytes);
                 } catch (const std::exception& failure) {
                     SDL_Log("Terrain tile texture: %s", failure.what());
                     continue;
                 }
+                tile.shading = std::move(p.shading);
             } else if (!empty) {
                 SDL_Texture* texture =
                     SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
@@ -312,16 +331,20 @@ struct TerrainLayer::Impl {
     /// The tile `key` for prepare(): one painted for draw() shows its picture, already on the device.
     std::optional<TerrainQuad> quad(const TileKey& key, const Generation& g) const {
         const Tile& tile = tiles.at(key);
-        auto* picture = tile.picture   ? tile.picture.get()
-                        : tile.texture ? static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(
-                                             SDL_GetTextureProperties(tile.texture.get()),
-                                             SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER, nullptr))
-                                       : nullptr;
+        const auto [a, b] = corners(key, g);
+        if (tile.geometry) {
+            return TerrainQuad{
+                nullptr, tile.geometry.get(), tile.light.get(), tile.material.get(), tile.shading.get(), a,
+                b};
+        }
+        auto* picture = tile.texture ? static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(
+                                           SDL_GetTextureProperties(tile.texture.get()),
+                                           SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER, nullptr))
+                                     : nullptr;
         if (!picture) {
             return std::nullopt;
         }
-        const auto [a, b] = corners(key, g);
-        return TerrainQuad{picture, tile.albedo.get(), tile.normal.get(), a, b};
+        return TerrainQuad{picture, nullptr, nullptr, nullptr, nullptr, a, b};
     }
     void drawTile(const TileKey& key, const Generation& g, const Camera& camera, const Viewport& viewport) {
         const Tile& tile = tiles.at(key);
@@ -341,6 +364,38 @@ struct TerrainLayer::Impl {
     TerrainLayerStats update(const Camera& camera, const Viewport& viewport, bool surface);
     std::shared_ptr<const Generation> drawn; ///< The terrain the last update showed.
 };
+
+TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared) {
+    namespace tp = terrain::paint;
+    const tp::Shading k = tp::shading(prepared);
+    TerrainShading shading;
+    const auto put = [&block = shading.block](size_t row, double x, double y, double z, double w) {
+        block[row * 4] = static_cast<float>(x);
+        block[row * 4 + 1] = static_cast<float>(y);
+        block[row * 4 + 2] = static_cast<float>(z);
+        block[row * 4 + 3] = static_cast<float>(w);
+    };
+    const auto colour = [&put](size_t row, const tp::Colour& c) { put(row, c[0], c[1], c[2], 0); };
+    const double lxy = std::hypot(k.light[0], k.light[1]);
+    put(0, k.light[0], k.light[1], k.light[2], lxy != 0 ? lxy : 1);
+    put(1, k.ambient, k.diffuse, k.shadow, k.bounce);
+    put(2, k.sky, k.skyRim, k.skyRimPower, k.toonSteps);
+    put(3, k.holeSky, k.holeUp, k.holeAmbient, k.holeCool);
+    put(4, k.holeGrey, k.toonSoft, k.material ? 1 : 0, k.material ? k.material->cavityAmount : 0);
+    colour(5, k.bounceColour);
+    colour(6, k.skyColour);
+    colour(7, k.holeColour);
+    if (const tp::Material* m = k.material) {
+        colour(8, m->red);
+        colour(9, m->gold);
+        colour(10, m->stainTint);
+        colour(11, m->cavityTint);
+        colour(12, m->satDust);
+        put(13, m->stainFade[0], m->stainFade[1], tp::VMAX, 0);
+        std::copy_n(m->lut.begin(), std::min<size_t>(m->lut.size(), 256 * 3), shading.block.begin() + 14 * 4);
+    }
+    return shading;
+}
 
 TerrainLayer::TerrainLayer(SDL_Renderer* renderer, const std::filesystem::path& assets, unsigned workers)
     : impl(std::make_unique<Impl>()) {

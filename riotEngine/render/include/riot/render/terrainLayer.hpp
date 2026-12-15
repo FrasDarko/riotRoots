@@ -25,10 +25,11 @@
 ///   painter.draw(scene, camera, viewport, appearance);
 /// @endcode
 ///
-/// A renderer that lights the rock again (PainterlyRenderer::draw, for its lamp)
-/// calls prepare() instead of draw(): the tiles are then painted with their
-/// surface as well, uploaded to the renderer's GPU device, and quads() lists
-/// them for it to draw.
+/// A renderer that lights the rock itself (PainterlyRenderer::draw, with its
+/// lamp) calls prepare() instead of draw(): the tiles are then painted as their
+/// surface (riot::terrain::paint::Surface), not as pictures, uploaded to the
+/// renderer's GPU device, and quads() lists them with the constants that light
+/// them (terrain.frag gives the painted picture, plus the lamp).
 ///
 /// All member functions belong to the thread that owns the SDL renderer. The
 /// painting threads are owned by the layer and joined by its destructor.
@@ -37,12 +38,16 @@
 #include "riot/procgen/terrain/scene.hpp"
 #include "riot/render/detail.hpp"
 
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <span>
 
 struct SDL_Renderer;
 struct SDL_GPUTexture;
+namespace riot::terrain::paint {
+class PreparedScene;
+}
 
 namespace riot::paint {
 /// @brief Where a terrain lies in the level: its generator world (units, origin
@@ -64,12 +69,24 @@ struct TerrainLayerStats {
     double drawMs{};        ///< Time spent in draw(), including the uploads.
 };
 
+/// @brief The constants that light a terrain's tiles (riot::terrain::paint::Shading), laid out as the
+/// Shading uniform block of terrain.frag: 14 vec4 of constants, then the material's ramp, 256 rgb colours
+/// one after another (under the 4 KiB a uniform block of SDL GPU may have).
+struct TerrainShading {
+    std::array<float, 4 * 14 + 256 * 3> block{};
+};
+/// @return The shading constants of a prepared terrain (riot::terrain::paint::shading), as terrain.frag
+/// reads them.
+TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared);
 /// @brief A painted tile, for a renderer that draws it itself (TerrainLayer::prepare).
 struct TerrainQuad {
-    SDL_GPUTexture* picture{}; ///< As painted, lit by the level's sun: sRGB, straight alpha.
-    /// The tile's surface (riot::terrain::paint::Surface): albedo (sRGB) and occlusion, normal and depth.
-    /// Null while the tile shown is one painted without it.
-    SDL_GPUTexture *albedo{}, *normal{};
+    /// A tile painted for draw(), shown while its replacement is painted: as painted, lit by the level's
+    /// sun (sRGB, straight alpha). Null for a tile painted as its surface.
+    SDL_GPUTexture* picture{};
+    /// A tile painted as its surface: Surface::geometry (RGBA16), light and material (RGBA8), and the
+    /// constants that light it. Null for a picture.
+    SDL_GPUTexture *geometry{}, *light{}, *material{};
+    const TerrainShading* shading{};
     WorldPoint topLeft{}, bottomRight{}; ///< Where it lies in the level, metres.
 };
 /// @brief Paints a terrain scene in tiles on worker threads and draws them with
@@ -99,7 +116,7 @@ public:
     /// ones.
     TerrainLayerStats draw(const Camera& camera, const Viewport& viewport);
     /// @brief Like draw(), but draw nothing: list the tiles in quads() instead,
-    /// painted with their surface.
+    /// painted as their surface.
     /// @throws std::runtime_error when the renderer has no GPU device.
     TerrainLayerStats prepare(const Camera& camera, const Viewport& viewport);
     /// @return The tiles the last prepare() chose, to be drawn in this order (the

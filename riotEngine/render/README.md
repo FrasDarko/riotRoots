@@ -43,12 +43,17 @@ SDL_RenderPresent(renderer);
 `riotEngine/runtime/README.md`). Without a material renderer, `terrain.draw(camera, viewport)` draws
 the tiles with the SDL renderer instead.
 
-For the rock, `prepare` paints every tile with its surface as well (`riot::terrain::paint::Surface`:
-the material's colour under full light, occlusion, normal and depth) and uploads the three pictures
-to the GPU device at once; `PainterlyRenderer::draw` draws the tiles of `Backdrop::behind` before the
-rooms and those of `Backdrop::front` (rock the rooms are dug into) after them, and adds the lamp's
-light from the surface (`shaders/terrain.frag`; the lamp's light is `shaders/lamp.glsl`, shared with
-the rooms). The sun's light is still the one painted into the tile.
+For the rock, `prepare` paints every tile as its surface instead of its picture
+(`riot::terrain::paint::Surface`: normal, depth and value factor in an RGBA16 texture; occlusion,
+shadow, hole sky and coverage; the colour rule's terms) and uploads the three textures to the GPU device
+at once, with the terrain's shading constants (`TerrainShading`: the light, the sky, the holes, the
+material's ramp and tints, one uniform block under SDL's 4 KiB). `PainterlyRenderer::draw` draws the
+tiles of `Backdrop::behind` before the rooms and those of `Backdrop::front` (rock the rooms are dug into)
+after them and lights them in `shaders/terrain.frag`: the painter's shading and colour rule, so the tile
+looks as painted (`engine.render.terrain-shading` compares the two: 99.9 % of the pixels within 3 of 255).
+The lamp (`shaders/lamp.glsl`, shared with the rooms) adds to the shading value, so the rock answers it
+along the material's ramp, and turns the light's colour towards its own. The shadow of the sun is still
+the one the painter casts. A tile painted for `draw` shows its picture until its replacement is ready.
 
 Rooms are drawn in the level's oblique projection (`riot::Perspective`, `Appearance::perspective`):
 a point `d` metres further back is drawn `rise × d` higher (tan 10°, about 0.18, by default), as the rock is. A

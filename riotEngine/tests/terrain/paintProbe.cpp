@@ -29,7 +29,7 @@ const char* const usage =
     "  --tiles <n>           paint as n x n tiles and stitch them (to look for seams)  [1]\n"
     "  --baked               use the procedurally baked detail texture instead of the pack's image\n"
     "  --repeat <n>          paint n times and print the fastest time            [1]\n"
-    "  --surface             paint the tiles' surface as well (to time it)\n";
+    "  --surface             paint the tiles' surface instead (to time it; the picture stays empty)\n";
 
 std::string readText(const std::string& path) {
     std::ifstream file(path, std::ios::binary);
@@ -178,7 +178,12 @@ int main(int argc, char** argv) {
                     request.worldHeight = (py1 - py0) / scale;
                     request.pixelsPerUnit = scale;
                     request.mode = paintMode;
-                    paint::paintTile(prepared, request, context, tile, withSurface ? &tileSurface : nullptr);
+                    if (withSurface) {
+                        paint::paintSurface(prepared, request, context, tileSurface);
+                        tile = {};
+                    } else {
+                        paint::paintTile(prepared, request, context, tile);
+                    }
                     for (int y = 0; y < tile.height && py0 + y < height; y++) {
                         std::memcpy(
                             picture.data() + (static_cast<size_t>(py0 + y) * static_cast<size_t>(width) +

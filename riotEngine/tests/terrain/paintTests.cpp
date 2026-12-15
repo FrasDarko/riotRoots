@@ -12,7 +12,9 @@
 // request gives the same bytes (again, with a used context, from several threads at once), a picture
 // painted as tiles equals the picture painted in one piece, the alpha agrees with the description
 // (opaque well inside the collision outline, transparent in the open air above the terrain and through
-// the see-through holes of the body), the three modes give plausible pictures, and one line of timings.
+// the see-through holes of the body), the three modes give plausible pictures, the tile's surface lit
+// again with the scene's shading constants gives its picture (as terrain.frag of riot/render lights it),
+// and one line of timings.
 #include "riot/procgen/terrainPaint/material.hpp"
 #include "riot/procgen/terrainPaint/painter.hpp"
 
@@ -338,6 +340,91 @@ Image paint(const PreparedScene& scene, double x, double y, double w, double h, 
     request.mode = mode;
     return paintTile(scene, request);
 }
+// The colour of pixel `i` lit from its surface: the formula of terrain.frag in riot/render (without lamps).
+std::array<double, 3> relight(const Surface& surface, const Shading& k, size_t i) {
+    const std::uint16_t* g = surface.geometry.data() + i * 4;
+    const std::uint8_t *l = surface.light.data() + i * 4, *m = surface.material.data() + i * 4;
+    const double ou = g[0] / 32767.5 - 1, ov = g[1] / 32767.5 - 1, oz = 1 - std::abs(ou) - std::abs(ov);
+    const double fold = std::max(-oz, 0.0), ox = ou + (ou >= 0 ? -fold : fold),
+                 oy = ov + (ov >= 0 ? -fold : fold);
+    const double length = std::sqrt(ox * ox + oy * oy + oz * oz);
+    const double nx = ox / length, ny = oy / length, nz = oz / length;
+    const double factor = g[3] / 16384.0, oc = l[0] / 255.0, s = l[1] / 255.0, hole = l[2] / 255.0;
+    const auto [lx, ly, lz] = k.light;
+    const double lxy = std::hypot(lx, ly) != 0 ? std::hypot(lx, ly) : 1;
+    double dl = std::max(0.0, nx * lx + ny * ly + nz * lz);
+    if (k.toonSteps != 0) {
+        const double x = dl * k.toonSteps, f = std::floor(x),
+                     t = std::clamp((x - f - 0.5 + k.toonSoft / 2) / k.toonSoft, 0.0, 1.0);
+        dl = (f + t * t * (3 - 2 * t)) / k.toonSteps;
+    }
+    const double bv = ny > 0 ? k.bounce * ny * oc : 0;
+    const double rv = k.skyRim * oc * std::max(0.0, -(nx * lx + ny * ly) / lxy) *
+                      std::pow(std::max(0.0, 1 - nz), k.skyRimPower);
+    const double up = 1 - k.holeUp + k.holeUp * std::max(0.0, -ny), hv = k.holeSky * hole * up;
+    const double v0 = k.ambient * oc + k.diffuse * dl * (1 - k.shadow * s) * (0.6 + 0.4 * oc) + bv + rv + hv;
+    const double v = v0 * factor;
+    if (!k.material) {
+        return {std::min(255.0, v * 238), std::min(255.0, v * 230), std::min(255.0, v * 218)};
+    }
+    const double iv = v0 > 1e-4 ? 1 / v0 : 0,
+                 ss = (k.ambient * oc * k.sky + rv) * (1 - k.holeAmbient * hole) * iv;
+    Colour light;
+    for (size_t c = 0; c < 3; c++) {
+        light[c] = 1 + bv * iv * (k.bounceColour[c] - 1) + ss * (k.skyColour[c] - 1) +
+                   hv * iv * (k.holeColour[c] - 1);
+        light[c] += (k.holeColour[c] - light[c]) * std::min(1.0, k.holeCool * hole * up);
+    }
+    ColourTerms terms;
+    terms.warmth = m[0] / 255.0;
+    terms.stain = m[1] / 255.0;
+    terms.saturation = m[2] / 128.0;
+    terms.cavity = std::clamp((1 - oc) / 0.7, 0.0, 1.0) * k.material->cavityAmount;
+    MaterialState state;
+    Colour out;
+    finishColour(*k.material, state, terms, out, v, &light, k.holeGrey * hole);
+    const double Y = 0.299 * out[0] + 0.587 * out[1] + 0.114 * out[2], tone = (m[3] - 128) / 254.0;
+    for (double& c : out) {
+        c = std::clamp(c + Y * tone, 0.0, 255.0);
+    }
+    return out;
+}
+// The surface of `picture`: its coverage is the picture's alpha, its normals face the viewer, and lit again
+// it gives the picture but for the rounding of its terms.
+void checkSurface(const Image& picture, const Surface& surface, const Shading& constants) {
+    if (surface.width != picture.width || surface.height != picture.height ||
+        surface.geometry.size() != picture.rgba.size() || surface.light.size() != picture.rgba.size()) {
+        fail("the surface does not have the picture's size");
+        return;
+    }
+    size_t covered = 0, close = 0, alphaOff = 0;
+    double sum = 0, worst = 0;
+    for (size_t i = 0; i < picture.rgba.size() / 4; i++) {
+        alphaOff += surface.light[i * 4 + 3] != picture.rgba[i * 4 + 3];
+        if (picture.rgba[i * 4 + 3] < 255) {
+            continue;
+        }
+        covered++;
+        const std::array<double, 3> lit = relight(surface, constants, i);
+        double off = 0;
+        for (size_t c = 0; c < 3; c++) {
+            off = std::max(off, std::abs(std::round(lit[c]) - picture.rgba[i * 4 + c]));
+        }
+        sum += off;
+        worst = std::max(worst, off);
+        close += off <= 3;
+    }
+    std::cout << "surface lit again: " << covered << " pixels, mean difference "
+              << sum / std::max<size_t>(1, covered) << ", largest " << worst
+              << ", within 3: " << 100.0 * close / std::max<size_t>(1, covered) << "%\n";
+    if (alphaOff != 0) {
+        fail("the surface's coverage differs from the picture's alpha in " + std::to_string(alphaOff) +
+             " pixels");
+    }
+    if (covered == 0 || sum / covered > 0.6 || close < covered * 995 / 1000) {
+        fail("the surface lit again differs from the picture");
+    }
+}
 bool sameImage(const Image& a, const Image& b) {
     return a.width == b.width && a.height == b.height && a.rgba == b.rgba;
 }
@@ -447,26 +534,10 @@ void checkPainter(const std::string& fixtures, const std::string& materialDir) {
         if (!sameImage(first, paintTile(sceneData, material, request))) {
             fail("paintTile(scene, material, request) differs from the prepared scene");
         }
-        // -- the surface comes with the same picture: covered pixels have an open, viewer-facing surface
+        // -- the surface, lit again with the scene's shading constants, gives the picture (quantized)
         Surface surface;
-        paintTile(scene, request, context, again, &surface);
-        if (!sameImage(first, again)) {
-            fail("asking for the surface changes the picture");
-        }
-        size_t covered = 0, lit = 0;
-        for (size_t i = 0; i < again.rgba.size(); i += 4) {
-            if (again.rgba[i + 3] == 0) {
-                continue;
-            }
-            covered++;
-            const double nx = surface.normal[i] / 127.5 - 1, ny = surface.normal[i + 1] / 127.5 - 1;
-            lit += surface.albedo[i + 3] > 60 && nx * nx + ny * ny <= 1.01 &&
-                   surface.albedo[i] + surface.albedo[i + 1] + surface.albedo[i + 2] > 0;
-        }
-        if (surface.width != 512 || surface.normal.size() != again.rgba.size() || covered == 0 ||
-            lit < covered * 99 / 100) {
-            fail("the surface of a tile is missing where the rock is");
-        }
+        paintSurface(scene, request, context, surface);
+        checkSurface(first, surface, shading(scene));
     }
     {
         std::vector<Image> pictures(4);

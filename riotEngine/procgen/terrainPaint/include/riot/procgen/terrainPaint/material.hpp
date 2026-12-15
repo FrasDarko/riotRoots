@@ -365,6 +365,7 @@ inline Colour harmonize(const Material& m, const Colour& colour, bool reflected 
 void facetNormal(const Material& m, MaterialState& state, double n[3], int kind, int face, double wx,
                  double wy, double angle, int level);
 /// @brief The colour rule: `out` = [r, g, b] in 0..255 (not rounded).
+/// @details The same as finishColour(m, state, colourTerms(m, state, kind, ...), out, v, light, grey).
 /// @param v Shading value. @param kind,face,wx,wy,angle,level As for facetNormal().
 /// @param ao Ambient occlusion (0.3 = deep cavity ... 1 = open).
 /// @param dTop Distance below the top edge of the front face in world units; negative = no drips.
@@ -373,4 +374,20 @@ void facetNormal(const Material& m, MaterialState& state, double n[3], int kind,
 void colour(const Material& m, MaterialState& state, Colour& out, double v, int kind, int face, double wx,
             double wy, double angle, int level, double ao = 1, double dTop = -1,
             const Colour* light = nullptr, double grey = 0);
+/// @brief What the colour rule takes from the pixel, before the shading value is known: a renderer that
+/// lights the rock again (riot::terrain::paint::Surface) finishes the colour from these.
+struct ColourTerms {
+    double value{1};      ///< part.value * face.value * the facet value: v' = v * value * detail.
+    double detail{1};     ///< The detail texture: (1 + dp * (mottle ...) * 2) * (1 - dp * cracks ...).
+    double warmth{};      ///< w, 0..1.
+    double stain{};       ///< The stain and the drips, before they fade in the highlights (fadeV).
+    double saturation{1}; ///< The saturation factor, with saturation.cavity.
+    double cavity{};      ///< cavity.amount * clamp((1 - ao) / 0.7, 0, 1).
+};
+/// @brief The first half of colour(): everything but the shading value. Consumes the facet value of state.
+ColourTerms colourTerms(const Material& m, MaterialState& state, int kind, int face, double wx, double wy,
+                        double angle, int level, double ao = 1, double dTop = -1);
+/// @brief The second half of colour(): the colour at shading value `v` (also sets state.v = v').
+void finishColour(const Material& m, MaterialState& state, const ColourTerms& terms, Colour& out, double v,
+                  const Colour* light = nullptr, double grey = 0);
 } // namespace riot::terrain::paint

@@ -1,4 +1,4 @@
-# Engine tests. All of them are headless: no window, GPU or network is needed.
+# Engine tests. All of them but the one labelled gui are headless: no window, GPU or network is needed.
 #
 #     ctest --preset release                         run everything
 #     ctest --preset release -R engine.snapshot      run one test
@@ -56,6 +56,16 @@ endforeach()
 add_test(NAME engine.level.survey-examples COMMAND spatial_probe --check ${survey_examples})
 add_test(NAME engine.render.paint-meshes COMMAND painter_tests
     "${assets}/materials" "${CMAKE_CURRENT_BINARY_DIR}/painter-roundtrip.foundry.json")
+
+# The terrain's GPU shading against the painter's picture. Needs an SDL GPU device (no window); skipped
+# (exit code 77) without one.
+riot_engine_test_program(terrain_shading_tests terrainShadingTests.cpp INTERNAL
+    LIBS riot::render nlohmann_json::nlohmann_json)
+add_dependencies(terrain_shading_tests riot_assets)
+add_test(NAME engine.render.terrain-shading COMMAND terrain_shading_tests
+    "${fixtures}/terrain" "${assets}/materials/terrain/gen" "${RIOT_STAGED_ASSETS}")
+set_tests_properties(engine.render.terrain-shading PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
 add_subdirectory(terrain)
 

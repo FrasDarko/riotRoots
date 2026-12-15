@@ -43,9 +43,14 @@ paint::paintTile(prepared, {.worldX = 512, .worldY = 0, .worldWidth = 512, .worl
 - A picture does not depend on how the world is cut into tiles (see below), and painting is deterministic.
 - `Mode::Material` paints with the material, `Mode::Clay` the bare shading, `Mode::Parts` the kinds of
   the parts in fixed colours (debugging).
-- Given a `Surface`, `paintTile` also returns what the light does not decide, for a renderer that lights
-  the tile again: the material's colour at shading value 1 in white light, the ambient occlusion, the
-  normal and the depth. The picture is the same with or without it.
+- `paintSurface` paints a tile's `Surface` instead of its picture, for a renderer that lights the tile
+  itself on the GPU (`riotEngine/render`, `shaders/terrain.frag`): per pixel the normal (octahedral, 16
+  bits), the depth, the value factor (shingles, contact line, the material's value and detail), the
+  occlusion, the shadow of the scene's light, the sky seen through a hole, the coverage, and the colour
+  rule's terms (`ColourTerms`: warmth, stain, saturation, tone). `shading` gives the scene's constants.
+  Lit with them the surface gives the picture to within the rounding of its terms (`terrain_paint_tests`
+  lights it again on the CPU, `engine.render.terrain-shading` on the GPU). The colour rule is split for
+  it: `colour` = `finishColour(colourTerms(...), v)`, bit for bit.
 
 ## The material
 
@@ -131,9 +136,9 @@ tilings it paints (scales 0.906 and 3.3) come out identical too.
 at once need about 10 ms per tile (8 cores with two threads each). `terrain_paint_tests` prints these numbers on every run.
 
 The time goes into the colour rule of the material (about 60 % of the shading; it is an exact port and has
-not been restructured for speed) and into the shadow rays. A `Surface` runs the colour rule a second
-time: `terrain_paint_probe ridge_s37.json --surface` paints in 220 ms instead of 163 (shading 122 ms
-instead of 72). Zoomed out, the cost per pixel rises: the fields
+not been restructured for speed) and into the shadow rays. A `Surface` costs about what the picture does:
+`terrain_paint_probe ridge_s37.json --surface` paints in 165 ms instead of 169 (shading 72 ms instead of
+77). Zoomed out, the cost per pixel rises: the fields
 keep their resolution in world units and the margins stay 200 units wide.
 
 ## Files
@@ -141,7 +146,7 @@ keep their resolution in world units and the margins stay 200 units wide.
 | File | Content |
 | --- | --- |
 | `include/.../material.hpp` | descriptor, compiled material, colour rule, baked textures |
-| `include/.../painter.hpp` | `prepare`, `PaintContext`, `paintTile` |
+| `include/.../painter.hpp` | `prepare`, `PaintContext`, `paintTile`, `paintSurface`, `shading` |
 | `src/material.cpp`, `src/materialBake.cpp` | the ports of `material.js` and `materialbake.js` |
 | `src/raster.hpp` | polygon and convex scanners, the coverage plane |
 | `src/painterScene.hpp`, `src/painterPrepare.cpp` | the prepared scene |

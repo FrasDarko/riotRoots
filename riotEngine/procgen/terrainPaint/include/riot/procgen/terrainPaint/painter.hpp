@@ -29,11 +29,17 @@
 ///   paint::paintTile(prepared, {.worldX = 512, .worldY = 0, .worldWidth = 512, .worldHeight = 512,
 ///                               .pixelsPerUnit = 1}, context, tile);
 ///   // tile.rgba: 512 x 512 RGBA8, straight alpha, transparent where there is no rock
+///
+///   // or, for a renderer that lights the rock on the GPU:
+///   paint::Surface surface;
+///   paint::paintSurface(prepared, request, context, surface);
+///   const paint::Shading constants = paint::shading(prepared);
 /// @endcode
 #pragma once
 #include "riot/procgen/terrain/scene.hpp"
 #include "riot/procgen/terrainPaint/material.hpp"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -69,18 +75,48 @@ struct Image {
     std::vector<std::uint8_t> rgba;
 };
 
-/// @brief The light-independent part of a tile, for a renderer that lights it again (the lamp of
-/// riot/render/painterlyRenderer.hpp). Same size as the picture; RGBA8, rows top to bottom.
+/// @brief What the shading of a tile takes from its pixels, for a renderer that lights the tile itself
+/// (riot/render: TerrainLayer::prepare and terrain.frag) with Shading. Same size as the picture, rows top to
+/// bottom. The terms reach one pixel past the rock (with coverage 0), so a filtered sample at its edge does
+/// not mix in empty pixels. The haze of the tunnels goes transparent (TileRequest::hazeOver is ignored).
+/// @details With the constants of shading(), the picture is, per pixel (Clay: v * (238, 230, 218)):
+/// @verbatim
+///   v0     = ambient * ao + diffuse * toon(max(0, n.l)) * (1 - shadow * s) * (0.6 + 0.4 * ao)
+///            + bounce + rim + hole sky                  (as paintTile(); the light's colour by their shares)
+///   colour = finishColour(terms, v0 * factor, light colour, holeGrey * hole), then + luma * tone
+/// @endverbatim
 struct Surface {
     int width{}, height{};
-    /// The colour the material has at shading value 1 (0..255, as the picture), and the ambient occlusion
-    /// (0 = closed .. 255 = open) in alpha.
-    std::vector<std::uint8_t> albedo;
-    /// The normal's x and y (0..255 for -1..1; z is towards the viewer), and the depth `z - zMin` of the
-    /// scene in sixteenths of a unit: high byte in blue, low byte in alpha.
-    std::vector<std::uint8_t> normal;
+    /// 4 x 16 bits per pixel: the normal (z towards the viewer) in octahedral coordinates u and v (0..65535
+    /// for -1..1: p = n.xy / (|x| + |y| + |z|), folded p = (1 - |p.yx|) * sign(p) where z < 0), the depth
+    /// `z - zMin` of the scene in sixteenths of a unit, and the value factor (16384 = 1, up to 4): shingles,
+    /// contact line and the material's value and detail (ColourTerms::value * detail; Clay: 1 + tone).
+    std::vector<std::uint16_t> geometry;
+    /// RGBA8: the ambient occlusion (0 = closed .. 255 = open), the shadow of the scene's light (255 =
+    /// full), the sky seen through a hole (255 = all of it) and the coverage (the picture's alpha).
+    std::vector<std::uint8_t> light;
+    /// RGBA8, the colour rule's terms (ColourTerms; zero for Clay): warmth (255 = 1), stain (255 = 1),
+    /// saturation (128 = 1) and the plate's tone (128 + 254 * tone).
+    std::vector<std::uint8_t> material;
 };
 
+/// @brief The constants of a prepared scene's shading: what lights a Surface as paintTile() lights its
+/// picture.
+struct Shading {
+    std::array<double, 3> light{}; ///< Towards the light (unit length; +z towards the viewer).
+    double ambient{}, diffuse{}, shadow{};
+    double bounce{};                ///< Warm light from below (faces with n.y > 0), times ao.
+    Colour bounceColour{1, 1, 1};   ///< Luma 1.
+    double sky{};                   ///< Share of the ambient light that has the sky's colour.
+    double skyRim{}, skyRimPower{}; ///< The rim of sky light on faces turned away from the light.
+    Colour skyColour{1, 1, 1};
+    /// The inner walls of the holes (scene::HoleDepth; all zero without holes): sky light, its upward bias,
+    /// the ambient it takes away, the turn of the light to the hole's colour, the grey of the stone.
+    double holeSky{}, holeUp{}, holeAmbient{}, holeCool{}, holeGrey{};
+    Colour holeColour{1, 1, 1};
+    double toonSteps{}, toonSoft{1}; ///< Levels of the direct light (0 = smooth) and their soft share.
+    const Material* material{};      ///< The colour rule; null = Clay. Lives as long as the scene.
+};
 /// @brief Time spent in the steps of the last tile, in milliseconds.
 struct PaintStats {
     double raster{}, relief{}, fields{}, shadow{}, ao{}, shade{}, total{};
@@ -135,10 +171,14 @@ private:
 
 /// @brief Paint one tile.
 /// @param out Receives the picture; its pixel buffer is reused when it is large enough.
-/// @param surface Receives the tile's surface as well, when not null. The picture is the same either way.
 /// @throws std::invalid_argument for a scale or size that is not positive and finite.
-void paintTile(const PreparedScene& scene, const TileRequest& request, PaintContext& context, Image& out,
-               Surface* surface = nullptr);
+void paintTile(const PreparedScene& scene, const TileRequest& request, PaintContext& context, Image& out);
+/// @brief Paint one tile's Surface instead of its picture (Mode::Parts paints that of Clay).
+/// @throws std::invalid_argument for a scale or size that is not positive and finite.
+void paintSurface(const PreparedScene& scene, const TileRequest& request, PaintContext& context,
+                  Surface& out);
+/// @return The shading constants of a prepared scene (empty before prepare()).
+Shading shading(const PreparedScene& scene);
 /// @brief Paint one tile with a context of its own (convenient; a reused PaintContext is faster).
 Image paintTile(const PreparedScene& scene, const TileRequest& request);
 /// @brief Prepare and paint in one call. For many tiles of one scene call prepare() once instead.

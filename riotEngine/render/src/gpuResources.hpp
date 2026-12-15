@@ -30,6 +30,10 @@ Shader loadShader(SDL_GPUDevice* device, const std::filesystem::path& path, SDL_
 /// @param mips Build the mip chain on the GPU.
 Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Uint32 w, Uint32 h, bool srgb,
                       size_t& allocated, Uint32 layers = 0, bool mips = true);
+/// @brief Upload one level of texels of any uncompressed `format` (`pixelBytes` each, rows top to bottom) to
+/// a new sampled texture; submitted at once, as uploadTexture().
+Texture uploadPixels(SDL_GPUDevice* device, const void* pixels, Uint32 w, Uint32 h,
+                     SDL_GPUTextureFormat format, Uint32 pixelBytes, size_t& allocated);
 /// @brief Device-local static triangles uploaded via a temporary transfer buffer.
 Buffer uploadMesh(SDL_GPUDevice* device, std::span<const Vertex> vertices);
 /// @brief Device textures share one registration and sampler.
