@@ -85,18 +85,25 @@ void rooms() {
         std::make_shared<const SolidRegion>(solidRegion({{-10, 3}, {10, 3}, {10, 12}, {-10, 12}}));
     stats = islands.update(standing, revised);
     require(stats.changedSites.size() == 1 && islands.architectureSites().begin()->second.plan != carried &&
-                islands.ground().solids.at(u"bank") == revised.solids.at(u"bank"),
+                islands.ground().solids.at(u"bank")->contains({0, 11}),
             "Changed ground did not regenerate the affected site");
 
     // Removing the ground removes the support again.
     stats = islands.update(standing);
     require(!built(islands) && stats.changedSites.size() == 1, "Removed ground left a carried room");
 
-    // A room standing on the ground is not dug in: the bank keeps its identity and its walk.
+    // A room standing on the ground is set into it: the bank loses the band of the room's floor slab,
+    // the walk ends at the room's sides and the room lies on a floor of its own.
     islands.update(standing, ground);
-    require(islands.ground().solids.at(u"bank") == ground.solids.at(u"bank") &&
-                islands.ground().walks == ground.walks && !decided(islands, "room-excavation"),
-            "A room standing on the ground was dug in");
+    const auto& footing = *islands.ground().solids.at(u"bank");
+    require(decided(islands, "room-excavation") && !footing.contains({0, 3.1}) &&
+                footing.contains({0, 3.6}) && footing.contains({-5, 3.1}) &&
+                islands.ground().walks.size() == 2,
+            "A room standing on the ground was not set into it");
+    require(
+        std::ranges::any_of(roomBuilding(islands).shell,
+                            [](const auto& piece) { return piece.role == architecture::RoomRole::Floor; }),
+        "A room standing on the ground has no floor of its own");
     require(std::ranges::any_of(roomBuilding(islands).shell,
                                 [](const auto& piece) {
                                     return piece.role == architecture::RoomRole::Back && !piece.holes.empty();

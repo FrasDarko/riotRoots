@@ -147,8 +147,9 @@ every space, doorway, opening, protected space, rock and walk; a roof a walk run
 
 ## Supports
 
-A room stands on what lies at its floor: ground, a bed, a route, rock left under a dug room, a
-mount or another room's roof. A bed under the room is drawn as its `footing`, its free ends rounded.
+A room stands on what lies at its floor: a bed, a route, rock left under a dug room, a mount or
+another room's roof. A route at its floor can be its floor; the ground never is: a room standing on
+it is set into it (`riot/level/excavation.hpp`) and builds a floor slab of its own. A bed under the room is drawn as its `footing`, its free ends rounded.
 A side that nothing carries at floor level gets a prop (`<side>-bearing`, `src/roomProps.cpp`) down
 to the nearest receiver below: a bed, a route or the roof of a built room no walk runs along, no
 further down than 5 m or 0.46 of the room's span. Its trunk is a deck column's (`riot/procgen/structure/sections.hpp`),

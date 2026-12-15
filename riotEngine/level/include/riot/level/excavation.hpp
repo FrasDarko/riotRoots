@@ -6,8 +6,9 @@
 /// solid it overlaps, in strips that follow the top of its shell. Where that shape would break through
 /// the rock over the room, or cut a walk line on it, the room is dug for less of its shape. Walk lines
 /// through the box end at its sides. The room builds its own floor slab in the cut, and the rock left under
-/// the slab carries it (architecture: "room-excavation"). A room that only stands on the ground or touches it
-/// with a wall is not dug in.
+/// the slab carries it (architecture: "room-excavation"). A room standing on the ground, its slab in it or
+/// up to 0.18 m over it, is set into it the same way, so it always lies on a floor of its own. A room that
+/// only touches the ground with a wall is not dug in.
 ///
 /// Rooms in the rock are also given ways in. Two rooms facing each other through rock are joined
 /// by a tunnel (a ramp if their floors differ), and a group of rooms closed in by rock gets one tunnel

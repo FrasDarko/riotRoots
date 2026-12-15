@@ -252,8 +252,13 @@ Room prepare(const Region& region, const Site& site, const std::set<Id>& unbuilt
     if (choice(region, "roof").lockedProfile.empty()) {
         span(roof, left.front().x, right.front().x);
     }
-    auto reuseWalk = [&](const organic::Path& path) {
+    // A designer's route can be a room's floor or roof. The ground can only be its roof: a room on the
+    // ground is set into it and builds its own floor (riot/level/excavation.hpp).
+    auto reuseWalk = [&](const organic::Path& path, bool ground) {
         for (auto* profile : {&floor, &roof}) {
+            if (ground && profile == &floor) {
+                continue;
+            }
             if (matches(path.points, *profile) &&
                 (choice(region, profile == &floor ? "floor" : "roof").lockedProfile.empty() ||
                  profileSpan(path.points, false, profile->front().x, profile->back().x) == *profile)) {
@@ -264,10 +269,10 @@ Room prepare(const Region& region, const Site& site, const std::set<Id>& unbuilt
         }
     };
     for (const auto& route : site.routes) {
-        reuseWalk(route.path);
+        reuseWalk(route.path, false);
     }
     for (const auto& walk : site.groundWalks) {
-        reuseWalk(walk);
+        reuseWalk(walk, true);
     }
     // The walls run from the roof's ends down to the floor's, keeping their shape between.
     for (auto* wall : {&left, &right}) {

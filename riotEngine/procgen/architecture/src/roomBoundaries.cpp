@@ -631,10 +631,10 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
     }
     if (!vertical) {
         // Intersect the exact piecewise-linear walking corridor with this slab. A partial
-        // coincident authored deck replaces just its overlap; a raised route can cut a ceiling.
-        // Ground replaces a floor only where it lies within a step under the slab: ground further
-        // under a raised floor leaves the floor whole, or a runner inside would drop through a hole.
-        // Include both profiles' stations so intersections are exact even on inclined runs.
+        // coincident authored deck replaces just its overlap; a raised route or the ground can cut a
+        // ceiling. The ground never replaces a floor: a room on the ground is set into it
+        // (riot/level/excavation.hpp). Include both profiles' stations so intersections are exact
+        // even on inclined runs.
         const double slab = slabDepth(r, side);
         auto protect = [&](const organic::Path& route, double lower, std::vector<Interval>& into) {
             const double left = std::max(lo, route.points.front().x),
@@ -678,9 +678,11 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             protect(route.path, -2.05 - slab, cuts);
         }
         for (const auto& walk : site.groundWalks) {
-            // Bridge gaps no runner could stand on, so that uneven ground leaves no sliver of floor.
+            // Bridge gaps no runner could stand on, so that uneven ground leaves no sliver of ceiling.
             std::vector<Interval> ground;
-            protect(walk, floor ? -slab - .35 : -2.05 - slab, ground);
+            if (!floor) {
+                protect(walk, -2.05 - slab, ground);
+            }
             for (const auto& cut : ground) {
                 if (!cuts.empty() && cuts.back().peer == cut.peer && cut.lo - cuts.back().hi < 1.) {
                     cuts.back().hi = std::max(cuts.back().hi, cut.hi);

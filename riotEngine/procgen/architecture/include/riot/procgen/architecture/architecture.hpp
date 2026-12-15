@@ -137,7 +137,7 @@ struct Site {
     std::map<Id, std::shared_ptr<const SolidRegion>> ground{};
     std::vector<organic::Reservation> protectedSpace{}; ///< Gameplay-plane clearance constraints.
     std::map<Id, Bounds> footings{};          ///< Surveyed physical beds, with their measured depth.
-    std::vector<organic::Path> groundWalks{}; ///< Walkable top of solid ground that can replace a slab.
+    std::vector<organic::Path> groundWalks{}; ///< Walkable top of solid ground; it can replace a roof.
     /// Rooms dug into the ground (riot/level/excavation.hpp). The ground above already has their boxes
     /// cut out. Such a room stands on the rock under its floor slab.
     std::map<Id, Cavity> excavations{};

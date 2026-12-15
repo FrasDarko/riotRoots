@@ -14,6 +14,9 @@ namespace {
 constexpr double wallClearanceM = .05, roofClearanceM = .18;
 // Walk lines this far below the bottom of a cut are hidden under the floor slab, so they go too.
 constexpr double floorReachM = .35;
+// Ground this close under a room's floor slab takes the room down onto it; further down, the room stands
+// on props or pedestals (architecture README, "Supports").
+constexpr double settleM = .18;
 constexpr double stripM = .25; // the width of the strips a room is dug in
 
 // Depth of the automatic or authored section on one side of a room (see roomBoundaries.cpp).
@@ -173,8 +176,9 @@ bool keepsCover(const Installation& shaped, const Installation& plain, const Gro
 } // namespace
 
 const Excavation& Excavator::dig(const LevelDocument& document, const GroundSurvey& ground) {
-    // A room is dug in when its interior reaches into a solid. A room standing on the ground, or
-    // touching it with a wall, is left alone: it keeps the walk line under it as its floor.
+    // A room is dug in when its interior or its floor slab reaches into a solid, or the ground lies
+    // just under the slab: a room standing on the ground is set into it and lies on its own floor. A
+    // room only touching the ground with a wall is left alone.
     std::vector<tunnels::Installed> installed;
     std::map<Id, architecture::Cavity> cavities;
     std::vector<std::pair<Id, Bounds>> digs; // in a stable order, so cuts always apply alike
@@ -200,7 +204,7 @@ const Excavation& Excavator::dig(const LevelDocument& document, const GroundSurv
         installed.push_back({&region, box});
         strips[region.id] = std::move(room->strips);
         const auto b = region.bounds;
-        const Bounds interior{b.left + .04, b.right - .04, b.top + .04, b.bottom - .04};
+        const Bounds interior{b.left + .04, b.right - .04, b.top + .04, box.bottom + settleM};
         if (interior.right > interior.left && interior.bottom > interior.top &&
             std::ranges::any_of(ground.solids, [&](const auto& entry) {
                 return geometry::overlaps(*entry.second, interior);
@@ -275,6 +279,12 @@ const Excavation& Excavator::dig(const LevelDocument& document, const GroundSurv
             result.ground.solids.emplace(pieceId, piece);
         }
         next.emplace(id, std::move(cut));
+    }
+
+    // A room standing a little above the ground is set into it without taking any rock away: it still
+    // stands on the rock under its slab.
+    for (const auto& [room, cavity] : cavities) {
+        result.cuts.try_emplace(room, cavity);
     }
 
     // Walk lines end at the sides of a cut. The room's own floor slab is the floor inside it.

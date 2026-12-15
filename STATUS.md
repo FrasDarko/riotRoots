@@ -16,7 +16,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - Foundry's camera works like the prototype's (wheel zoom around the pointer, drag empty space to
   pan, F to fit) and a minimap in the canvas corner shows the whole level.
 - Structures meet the rock without help: deck columns find the first rock below them, and a room
-  drawn into the rock is dug into it (`riot/level/excavation.hpp`). Every room gets a way in:
+  drawn into the rock is dug into it (`riot/level/excavation.hpp`), and a room standing on the ground
+  is set into it on a floor of its own. Every room gets a way in:
   open doorways where ground meets its sides, and tunnels between rooms in the rock and out to the
   air. Thresholds, tunnel mouths and ramps are walked without a gap or a step: doorways to the
   outside have sloping landings, tunnel floors are rounded and land on the ground at their mouths.
