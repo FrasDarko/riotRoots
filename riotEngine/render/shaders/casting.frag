@@ -156,9 +156,9 @@ void main() {
     } else if (capTransition.y < -9.5) {
         // A frame member behind the gameplay plane: the further back, the darker and flatter it is.
         float back = clamp(-10. - capTransition.y, 0., 1.);
-        vec3 level = normalize(mix(n, vec3(0, 0, 1), .55 * back));
+        vec3 level = normalize(mix(n, vec3(0, 0, 1), .4 * back));
         vec3 shade = albedo.rgb * (.60 * visibility + .85 * max(dot(level, l), 0.));
-        color = displayColor((shade * mix(.95, .52, back) * vec3(.90, .99, 1.02) + spec * (1. - .75 * back)) *
+        color = displayColor((shade * mix(.97, .64, back) * vec3(.90, .99, 1.02) + spec * (1. - .6 * back)) *
                              sizeReliefPlane.w);
     } else if (capTransition.y < -2.5) {
         // The rear sheet receives less indirect light beside its returns and under the ceiling.

@@ -61,8 +61,10 @@ roof's thin cladding (`roof`, as the face running back from it) over the beam th
 (`ceiling`). The structure is bolted together where it meets: a plate (`joint-splice`) across
 each load-bearing wall below its haunch, on a floor's beam near the walls it spans between and
 about every four metres, and high on each frame rib, which stands in a shoe (`joint-cap`) on its
-sill. A wall's edges are turned in one continuous band, mitred at corners and following its
-haunches. Plates and frame members cast soft contact shadows on what lies behind them (vertices
+sill. Each plate differs a little in size and place from the next. A wall's edges, and a frame
+member's, are turned in one continuous band, mitred at corners and following its
+haunches. A fillet between two rooms is finished as the slab it grows from, as a roof where it is
+open to the sky. Plates and frame members cast soft contact shadows on what lies behind them (vertices
 marked with a blend below -19.5 are drawn as shadow only; below -29.5 as a light rim, whose tangent
 carries the edge's outward normal so that only edges facing the level's sun catch it). The solid
 structure has such a rim along its outline, and a rib is lightened by round holes

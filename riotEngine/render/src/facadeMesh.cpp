@@ -364,6 +364,14 @@ struct FacadePaint {
     }
     // A plate bolted on, with the short shadow it casts down and away from the light.
     void plate(Material slot, WorldPoint centre, double width, double height) {
+        // No two joints are fitted quite alike: a few percent in size, a centimetre or two in place.
+        const auto h = localSeed(0x9147Eu, {std::u16string_view(building.owner), std::int64_t(centre.x * 100),
+                                            std::int64_t(centre.y * 100)});
+        auto unit = [&](int shift) { return double((h >> shift) & 0xFFu) / 255. - .5; };
+        width *= 1 + .1 * unit(0);
+        height *= 1 + .1 * unit(8);
+        centre.x += .03 * unit(16);
+        centre.y += .02 * unit(24);
         const double drop = std::min(.03, .12 * height);
         shadow({centre.x - width / 2 + drop, centre.x + width / 2 + drop, centre.y - height / 2 + 1.3 * drop,
                 centre.y + height / 2 + 1.3 * drop},
@@ -530,6 +538,8 @@ struct FacadePaint {
         for (const auto& quad : plates) {
             polygon(Material::Steel, quad, 0);
         }
+        // Its edges are turned like a wall's, so the arch reads as a member, not a cut-out.
+        turnedEdge(piece.outline, .045, -.76);
         if (piece.boundary == "frame-rib" || piece.boundary == "frame-portal") {
             // A rib stands in a shoe on its sill and is spliced high up, where it turns into its head.
             const double height = extent.bottom - extent.top;
@@ -652,6 +662,11 @@ struct FacadePaint {
                : piece.role == Role::Floor                                    ? SkinRole::Floor
                : piece.role == Role::Bearing || piece.role == Role::Partition ? SkinRole::Wall
                                                                               : SkinRole::Structural;
+        if (piece.boundary == "joint") {
+            // A fillet between two rooms continues the slab it grows from: open to the sky above a
+            // roof, it is finished as the roof's face running back from it.
+            role = piece.tops.empty() ? SkinRole::Structural : SkinRole::Roof;
+        }
         Material material = Material::Steel;
         if (piece.role == Role::Back) {
             material = Material::Wall;
