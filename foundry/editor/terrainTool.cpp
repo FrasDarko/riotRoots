@@ -583,7 +583,7 @@ void LevelEditor::inspectView() {
     tip("Where the sunlight comes from, for the rock and the rooms alike: positive from the left. Saved "
         "with the level.");
     commitWhenReleased();
-    if (button("Default view", "Seen from 21.8 degrees, sun 25 degrees from the left.",
+    if (button("Default view", "Seen from 10 degrees, sun 25 degrees from the left.",
                visibleView() != riot::Perspective{}, "The level already has the default view.")) {
         viewDraft = riot::Perspective{};
         commitView();

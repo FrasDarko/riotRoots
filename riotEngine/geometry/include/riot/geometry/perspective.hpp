@@ -9,9 +9,9 @@
 /// renderer all take it from there.
 ///
 /// @code
-///   riot::Perspective view;                       // the default: rise 0.4, sun 25 degrees from the left
+///   riot::Perspective view;                       // the default: seen from 10 degrees, sun 25 from the left
 ///   view.rise = riot::Perspective::riseOf(30);    // look down at 30 degrees
-///   double band = view.rise * 2.5;                // a floor 2.5 m deep shows a 1 m band of its top face
+///   double band = view.rise * 2.5;                // a floor 2.5 m deep shows a 0.44 m band of its top face
 ///   double behind = view.gameplayDepthM();        // characters walk this far behind the floor's front
 /// @endcode
 #pragma once
@@ -27,7 +27,8 @@ inline constexpr double walkFrontM = 1. / 3;
 struct Perspective {
     static constexpr double minimumRise = .15, maximumRise = .8;     ///< About 8.5 to 38.7 degrees.
     static constexpr double minimumSunDeg = -70, maximumSunDeg = 70; ///< Sun angle limits.
-    double rise = .4;    ///< Metres drawn higher per metre of depth: the tangent of the view angle.
+    /// Metres drawn higher per metre of depth: the tangent of the view angle, 10 degrees by default.
+    double rise = .17632698070846498;
     double sunDeg = 25.; ///< Angle of the sunlight from the vertical, degrees; positive from the left.
 
     /// @return The angle at which the world is seen from above, degrees.

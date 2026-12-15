@@ -45,7 +45,7 @@ so the part that has slid into the housing or the threshold disappears. Door fra
 the skin role `door`.
 
 Rooms are drawn in the level's oblique projection (`riot::Perspective`, `Appearance::perspective`):
-a point `d` metres further back is drawn `rise × d` higher (0.4 by default), as the rock is. A
+a point `d` metres further back is drawn `rise × d` higher (tan 10°, about 0.18, by default), as the rock is. A
 room's front lies `walkFrontM` (a third of a metre on screen) in front of the gameplay plane, as the
 front of the rock's walkable plates does, so a room is drawn that much lower than its gameplay
 outline and a character stands as deep on a floor as on the rock. Another perspective rebuilds the

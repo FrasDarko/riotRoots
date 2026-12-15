@@ -163,7 +163,7 @@ void depth(const std::filesystem::path& assets) {
     floor.depthM = 2.5;
     floor.tops.push_back({{{0, 3}, {4, 3}}, 2.5, true});
     b.shell = {rear, floor};
-    const double lift = .4 * 2.5 - walkFrontM;
+    const double lift = Perspective{}.rise * 2.5 - walkFrontM;
 
     const auto front = prepareFacade(b, catalog);
     require(near(front.bounds.top, -lift) && near(facadeBounds(b).top, -lift) &&

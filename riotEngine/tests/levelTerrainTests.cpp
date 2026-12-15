@@ -91,7 +91,8 @@ void generationChecks() {
                 "ground survey %.1f ms\n",
                 T->layoutMs, T->buildMs, T->surveyMs);
 
-    // the same as calling the generator directly in units
+    // the same as calling the generator directly in units, in the prototype's view (rise 0.4)
+    const auto prototypeView = riot::generateTerrain(brief, riot::TerrainDetail::Full, nullptr, {.rise = .4});
     riot::terrain::layout::Params params;
     params.seed = 37;
     params.width = 1800;
@@ -102,7 +103,7 @@ void generationChecks() {
         curves[0].push_back({p.x * 24, p.y * 24});
     }
     const auto direct = riot::terrain::build(riot::terrain::layout::generate(curves, params));
-    check(riot::terrain::toJson(direct) == riot::terrain::toJson(T->description),
+    check(riot::terrain::toJson(direct) == riot::terrain::toJson(prototypeView->description),
           "a brief on the 0.25 m grid gives exactly the generator's terrain");
 
     // units and metres
@@ -198,9 +199,9 @@ void generationChecks() {
 
     // the level's view: the rock is built and lit for it; its walkable plates keep their band on
     // screen, so they reach deeper into the picture when the world is seen from lower down
-    const riot::Perspective low{.rise = .25, .sunDeg = -40};
+    const riot::Perspective low{.rise = .15, .sunDeg = -40};
     const auto seen = riot::generateTerrain(brief, riot::TerrainDetail::Full, nullptr, low);
-    check(seen->view == low && seen->description.projection.py == .25 && seen->scene.proj.py == .25,
+    check(seen->view == low && seen->description.projection.py == .15 && seen->scene.proj.py == .15,
           "the terrain is built for the level's view");
     check(seen->scene.light[0] > 0, "and lit by its sun (from the right)");
     double deepest = 0, usual = 0;
@@ -214,7 +215,7 @@ void generationChecks() {
             usual = std::max(usual, plate.depth);
         }
     }
-    check(usual > 0 && std::abs(deepest / usual - .4 / .25) < .01,
+    check(usual > 0 && std::abs(deepest / usual - riot::Perspective{}.rise / .15) < .01,
           "a walkable plate is as deep as its band at the view's rise");
     check(throws([&] {
               (void)riot::generateTerrain(brief, riot::TerrainDetail::Preview, nullptr, {.rise = 2});

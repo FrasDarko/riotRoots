@@ -207,7 +207,7 @@ rooms alike, and is saved with the level:
 - **Seen from above**: the view angle. Steeper shows more of every upper face: the walkable tops of
   the rock and the floors and roofs of rooms.
 - **Sun from the vertical**: where the sunlight comes from, positive from the left.
-- **Default view** sets 21.8 degrees and a sun 25 degrees from the left.
+- **Default view** sets 10 degrees and a sun 25 degrees from the left.
 
 Rooms follow a slider at once; the rock is built for the new view when it is released, as one undo
 step. Characters walk the same distance behind the front of rock and of floors: both show a third
