@@ -333,7 +333,7 @@ const char* explanation(std::string_view reason) {
         {"room-excavation", "The room is dug into the ground. The rock under its floor carries it."},
         {"room-shape-limited",
          "The ground beside or above the room keeps its shell closer to the drawn space."},
-        {"room-no-entrance", "Neither this room nor a room it opens into has a side a door could open "
+        {"room-no-entrance", "Neither this room nor a room it opens into has a side a doorway could open "
                              "from. Clear one side, or give it an opening."},
         {"room-plane", "A physical room requires the gameplay plane. Adjust rear optical depth separately."},
         {"room-existing-enclosure", "A built historical enclosure owns the same gameplay space. Move this "

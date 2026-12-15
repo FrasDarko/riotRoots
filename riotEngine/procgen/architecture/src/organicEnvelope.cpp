@@ -163,8 +163,8 @@ void swellExterior(Room& room, const Site& site, std::span<const organic::Reserv
                 return false;
             }
         }
-        for (const auto& door : room.building.doors) {
-            const auto a = door.aperture;
+        for (const auto& doorway : room.building.doorways) {
+            const auto a = doorway.aperture;
             if (q.x > a.left - .35 && q.x < a.right + .35 && q.y > a.top - .35 && q.y < a.bottom + .35) {
                 return false;
             }

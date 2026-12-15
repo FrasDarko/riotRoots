@@ -836,9 +836,9 @@ Assembly organize(Site site, const Assembly* previous, Timings& times) {
             };
             b.meshIdentity = unchanged(true) ? old->meshIdentity : std::make_shared<const int>(0);
             // The rear sheet of a dug room is opaque, so digging in or out redraws it. The rear plane
-            // also draws the doorways behind the leaves.
-            b.rearIdentity = unchanged(false) && b.wallDepth == old->wallDepth && b.doors == old->doors &&
-                                     b.seamPitchM == old->seamPitchM &&
+            // also draws the doorways.
+            b.rearIdentity = unchanged(false) && b.wallDepth == old->wallDepth &&
+                                     b.doorways == old->doorways && b.seamPitchM == old->seamPitchM &&
                                      b.excavation.has_value() == old->excavation.has_value()
                                  ? old->rearIdentity
                                  : std::make_shared<const int>(0);

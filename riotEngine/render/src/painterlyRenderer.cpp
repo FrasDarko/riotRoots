@@ -3,7 +3,6 @@
 #include "riot/procgen/terrain/scene.hpp"
 #include <algorithm>
 #include <bitset>
-#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <future>
@@ -394,9 +393,7 @@ struct PainterlyRenderer::Impl {
         // material requests nor draw calls. Frame stamps avoid per-frame allocation of a membership set.
         for (const auto& object : scene) {
             const void* key = object.world.get();
-            if (object.door) {
-                key = &object.door->leaves.at(object.leaf);
-            } else if (object.facade) {
+            if (object.facade) {
                 key = (object.rearEnvelope ? object.facade->rearIdentity : object.facade->meshIdentity).get();
             } else if (object.landingFinishes) {
                 key = object.landingFinishes.get();
@@ -409,10 +406,7 @@ struct PainterlyRenderer::Impl {
             if (added) {
                 g.facade = bool(object.facade);
                 g.identity = object.world;
-                if (object.door) {
-                    g.identity = object.door;
-                    g.bounds = contourBounds(std::span(&object.door->leaves[object.leaf].outline, 1));
-                } else if (g.facade) {
+                if (g.facade) {
                     g.identity =
                         object.rearEnvelope ? object.facade->rearIdentity : object.facade->meshIdentity;
                     g.bounds = facadeBounds(*object.facade, look.perspective);
@@ -442,10 +436,9 @@ struct PainterlyRenderer::Impl {
                 if (object.landingFinishes) {
                     landings = *object.landingFinishes;
                 }
-                auto mesh = object.door     ? prepareDoorLeaf(*object.door, object.leaf, catalog)
-                            : object.facade ? prepareFacade(*object.facade, catalog, object.rearEnvelope,
-                                                            look.perspective)
-                                            : prepareMesh(*object.world, catalog, g.bounds, landings);
+                auto mesh = object.facade ? prepareFacade(*object.facade, catalog, object.rearEnvelope,
+                                                          look.perspective)
+                                          : prepareMesh(*object.world, catalog, g.bounds, landings);
                 stats.maskMs += mesh.maskMs;
                 stats.uvMs += mesh.uvMs;
                 if (layout == DrawLayout::Optimized) {
@@ -699,33 +692,10 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
                 localCamera.center.x /= placement.scale;
                 localCamera.center.y /= placement.scale;
                 localCamera.zoom *= placement.scale;
-                // A door leaf shows only inside its doorway: what has slid into the head or the
-                // threshold is cut away.
-                std::optional<SDL_Rect> clip;
-                bool hidden = false;
-                if (const auto& door = placement.source->door) {
-                    // The room around it is drawn walkFrontM lower than its gameplay outline.
-                    const auto a =
-                        camera.project({door->aperture.left, door->aperture.top + walkFrontM}, viewport);
-                    const auto b =
-                        camera.project({door->aperture.right, door->aperture.bottom + walkFrontM}, viewport);
-                    const int left = std::max(0, int(std::lround(a.x))),
-                              top = std::max(0, int(std::lround(a.y)));
-                    const int right = std::min(viewport.pixelWidth, int(std::lround(b.x)));
-                    const int bottom = std::min(viewport.pixelHeight, int(std::lround(b.y)));
-                    hidden = right <= left || bottom <= top;
-                    clip = SDL_Rect{left, top, right - left, bottom - top};
-                }
-                // Each casting requires an independent parity stencil clear. A hidden leaf still
-                // opens its pass, which clears the canvas when it is the first.
+                // Each casting requires an independent parity stencil clear.
                 auto* pass = impl->beginPass(cmd, first);
-                if (clip && !hidden) {
-                    SDL_SetGPUScissor(pass, &*clip);
-                }
-                if (!hidden) {
-                    impl->paintPart(cmd, pass, *placement.geometry, rear, localCamera, viewport, look,
-                                    *placement.source, stats);
-                }
+                impl->paintPart(cmd, pass, *placement.geometry, rear, localCamera, viewport, look,
+                                *placement.source, stats);
                 SDL_EndGPURenderPass(pass);
                 first = false;
             }

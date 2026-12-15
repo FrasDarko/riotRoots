@@ -44,27 +44,23 @@ change.
 
 ## Ways in
 
-Every room is planned with a way in. A side wall gets a door wherever walkable ground, a route or
-another room's floor lies at its threshold; rooms that share a wall get a door in it. A group of
-connected rooms that still has no way in gets one door on the side with the smallest step down
-outside. Only a designer's explicit `closed` can leave a room without one, and the plan says so
-(`room-no-entrance`).
+Every room is planned with a way in. A side wall gets a doorway wherever walkable ground, a route
+or another room's floor lies at its threshold; rooms that share a wall get a doorway in it. A group
+of connected rooms that still has no way in gets one doorway on the side with the smallest step
+down outside. Only a designer's explicit `closed` can leave a room without one, and the plan says
+so (`room-no-entrance`).
 
-Every door at floor level is a powered split door. Its frame is in the shell: a drive housing over
-the doorway (`<side>-door-head`) and a threshold no more than a centimetre proud of the floor
-(`<side>-door-sill`). Its two leaves are published apart, in `Building::doors`: they fill the
-wall's section, meet at a stepped seam halfway up, and slide up into the housing and down into the
-threshold. Each leaf carries its closed outline and the `travel` that opens it fully; a runtime
-moves it (`riot/runtime/doorMotion.hpp`) and the renderer clips it to the door's `aperture`. None
-of it is ever collided with: the doorway stays clear for movement.
+A doorway at floor level is a plain opening through the wall, kept clear for movement. Each is
+published in `Building::doorways`: the wall it opens, what lies beyond it, its `aperture` across
+the wall's section and how far back from the gameplay plane its floor reaches (`depthM`).
 
-A door to the outside also gets a landing (`<side>-landing`): a walkable slab through the wall's
+A doorway to the outside also gets a landing (`<side>-landing`): a walkable slab through the wall's
 section to the edge of the room's cut, where the ground outside is clipped. When that ground is up
 to half a metre higher or lower, the landing slopes to meet it, so a runner crosses the threshold
 without a gap or a step. A wall between a room and a tunnel belongs to the room, whichever side
-the tunnel is on, so that doorway gets a door too. A door between rooms whose floors differ gets a
-ramp (`<side>-stair`, rising 0.6 m per metre) from the higher floor at the wall down into the lower
-room; only where that room is too short for a ramp of 45 degrees does the step stay.
+the tunnel is on, so the doorway between them is the room's. A doorway between rooms whose floors
+differ gets a ramp (`<side>-stair`, rising 0.6 m per metre) from the higher floor at the wall down
+into the lower room; only where that room is too short for a ramp of 45 degrees does the step stay.
 
 ## Shape
 
@@ -183,8 +179,8 @@ renderer draws each top as a face running back, so a room reads in depth the way
 - A piece shared with another room is as deep as the deeper of the two.
 - A top inside a room is that room's floor (`inside`) and ends at its rear wall; outside it is a
   roof or a wall's cap.
-- A doorway is 1.4 m wide (`SlidingDoor::depthM`, never more than either room). Its floor — the
-  landing, the ramp, the wall under the door or the floor that runs into it — is only that deep;
+- A doorway is 1.4 m wide (`Doorway::depthM`, never more than either room). Its floor — the
+  landing, the ramp, the wall under the doorway or the floor that runs into it — is only that deep;
   past it the wall stands to full height.
 - A dug room's roof under the rock it was cut from has no top.
 - A shallower piece of the same room, or of a room standing on it, leaves a top whole: a prop, a

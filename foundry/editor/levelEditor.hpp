@@ -8,7 +8,6 @@
 #include "riot/level/spatialSurvey.hpp"
 #include "riot/procgen/architecture/roomShape.hpp"
 #include "riot/render/terrainLayer.hpp"
-#include "riot/runtime/doorMotion.hpp"
 #include "ui/editorUi.hpp"
 #include "view/organicView.hpp"
 #include <imgui.h>
@@ -122,10 +121,6 @@ private:
     std::optional<std::uint64_t> sceneRevision;
     bool sectionScene{}; ///< The cached scene contains only the front room pieces during section capture.
     std::vector<riot::paint::Instance> scene;
-    riot::paint::DoorMotion doors;                 ///< Doors open as the pointer nears them, as for a player.
-    std::optional<riot::WorldPoint> canvasPointer; ///< The unsnapped pointer while it is over the canvas.
-    Uint64 doorClock{};
-    bool doorsMoving{};
     /// Visible rejection messages borrow static English strings and track the cached camera in drawable
     /// pixels.
     std::vector<std::pair<riot::PixelPoint, std::string>> rejectionLabels;

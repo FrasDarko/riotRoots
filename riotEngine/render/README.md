@@ -39,11 +39,6 @@ SDL_RenderPresent(renderer);
 `scene` is a `std::vector<riot::paint::Instance>`. `riot::runtime` builds it from a level (see
 `riotEngine/runtime/README.md`).
 
-A sliding door leaf is an instance of its own (`Instance::door`, `Instance::leaf`), with a small
-mesh built once. Opening it changes only `Instance::offset`; the renderer clips it to the doorway,
-so the part that has slid into the housing or the threshold disappears. Door frames and leaves use
-the skin role `door`.
-
 Rooms are drawn in the level's oblique projection (`riot::Perspective`, `Appearance::perspective`):
 a point `d` metres further back is drawn `rise × d` higher (tan 10°, about 0.18, by default), as the rock is. A
 room's front lies `walkFrontM` (a third of a metre on screen) in front of the gameplay plane, as the
@@ -74,15 +69,15 @@ jamb (`recess`); window glass carries diagonal reflections and grime towards its
 before anything else of its room, raised to its depth, cut off under the floor and between the
 walls, and shaded darker and flatter as a frame member behind the gameplay plane is. A room is
 drawn after the rooms it stands on (`appendArchitecture`), so what stands on a roof covers the
-face running back from it. Behind an open door the rear plane shows the doorway: its floor running
-back and the wall past it, in the skin role `recess`. `facadeBounds` gives a building's bounds as
+face running back from it. Through a doorway the rear plane shows the doorway's floor running back
+and the wall past it, in the skin role `recess`. `facadeBounds` gives a building's bounds as
 drawn.
 
 ## Skins
 
 A skin (`assets/materials/skins/*.json`, `riot/render/skinLibrary.hpp`) finishes the pieces of a
 building by role: `structural`, `wall`, `rear` (the rear wall above its sill), `wainscot` (below
-it), `floor`, `ceiling`, `edge`, `trim`, `frame`, `glass`, `seam`, `detail`, `door`, `deck`, `roof`,
+it), `floor`, `ceiling`, `edge`, `trim`, `frame`, `glass`, `seam`, `detail`, `deck`, `roof`,
 `recess`, `splice` (plates bolted over joints), `splice-long` and `splice-tall` (the long and tall
 plates) and `cap` (shoes at the ends of members). A role tints, scales, rotates and weathers the built-in material, or names a base
 material and brings its own maps (`roughness` multiplies the registered roughness, so one image

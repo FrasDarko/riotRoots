@@ -7,7 +7,6 @@ renderer usable for data that does not come from a level file.
 | Header | Gives you |
 | --- | --- |
 | `riot/runtime/levelScene.hpp` | `riot::paint::prepareLevelScene`: the draw list of a level, back to front |
-| `riot/runtime/doorMotion.hpp` | `riot::paint::DoorMotion`: opens each sliding door while an actor is near it and closes it behind them |
 
 Depends on: `riot::level`, `riot::render`. Target: `riot::runtime`. The umbrella target
 `riot::engine` links everything up to here.
@@ -23,12 +22,6 @@ islands.update(document);
 
 std::vector<riot::paint::Instance> scene;
 riot::paint::prepareLevelScene(scene, document, islands); // after every islands.update
-riot::paint::DoorMotion doors;
-doors.update(scene, {}, 0);                               // after every prepareLevelScene
-
-// every step and frame
-const riot::WorldPoint actors[] = {player.position};
-doors.update(scene, actors, stepSeconds);                 // doors near an actor slide open
 painter.draw(scene, camera, viewport, {});                // see riotEngine/render/README.md
 ```
 

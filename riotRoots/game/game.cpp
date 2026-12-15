@@ -120,9 +120,6 @@ void Game::simulate(double seconds) {
                   (held(SDL_SCANCODE_UP, SDL_SCANCODE_W) ? 1.0 : 0.0);
     input.zoom = (keys[SDL_SCANCODE_E] ? 4.0 : 0.0) - (keys[SDL_SCANCODE_Q] ? 4.0 : 0.0);
     camera.step(seconds, input);
-    // Until there is a player, the middle of the view stands in for one and opens the doors it nears.
-    const riot::WorldPoint actors[] = {camera.interpolated(1).center};
-    world.advance(seconds, actors);
 }
 
 bool Game::draw(double alpha) {

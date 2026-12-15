@@ -580,7 +580,7 @@ auto organizeSites(const LevelDocument& doc, const std::map<Id, ConstructionIsla
                     site.beds.push_back({bed.id, {{bed.left, bed.top}, {bed.right, bed.top}}});
                 }
             }
-            // Rooms look at the ground just outside their walls, where their doors open (the walls
+            // Rooms look at the ground just outside their walls, where their doorways open (the walls
             // and the approach to them reach up to about 1.2 m past the room).
             constexpr double approachM = 1.5;
             for (const auto& [id, solid] : ground.solids) {

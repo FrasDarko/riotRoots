@@ -334,7 +334,7 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
 }
 
 bool LevelEditor::busy() const {
-    return doorsMoving || renderStats.pending || (terrainLayer && !terrainLayer->complete()) ||
+    return renderStats.pending || (terrainLayer && !terrainLayer->complete()) ||
            (earthLayer && !earthLayer->complete()) || terrainPreview.busy();
 }
 

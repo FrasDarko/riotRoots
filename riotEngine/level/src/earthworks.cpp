@@ -87,8 +87,8 @@ Rooms gather(const ConstructionIslands& islands, std::vector<std::pair<const Bui
                     rooms.interiors.push_back(space.fittedBounds);
                 }
             }
-            for (const auto& door : b.doors) {
-                const auto a = door.aperture;
+            for (const auto& doorway : b.doorways) {
+                const auto a = doorway.aperture;
                 rooms.openings.push_back({a.left - .1, a.right + .1, a.top - .1, a.bottom + .1});
             }
             for (const auto& opening : b.openings) {

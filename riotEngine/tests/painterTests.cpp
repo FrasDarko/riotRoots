@@ -3,7 +3,6 @@
 #include "riot/render/painterlyMesh.hpp"
 #include "riot/render/painterlyRenderer.hpp"
 #include "riot/render/skinLibrary.hpp"
-#include "riot/runtime/doorMotion.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -90,49 +89,6 @@ void verify(const std::filesystem::path& assets, const std::filesystem::path& fi
     require(original == world && reopened.serialize() == source &&
                 organic::generate(reopened.authored) == world,
             "Render preparation changed saved data or structure");
-}
-// A sliding door opens for an actor near it, stays shut for one far away, and its leaves are drawn
-// as small meshes of their own that move by offset alone.
-void doors(const std::filesystem::path& assets) {
-    auto building = std::make_shared<architecture::Building>();
-    building->owner = u"room";
-    building->shell.push_back({});
-    architecture::SlidingDoor door{{}, "left", {-.4, 0, 0, 2.1}, 1.4, {}};
-    door.leaves.push_back({{{-.3, 0}, {-.1, 0}, {-.1, 1.1}, {-.3, 1.1}}, {0, -1.1}});
-    door.leaves.push_back({{{-.3, 1}, {-.1, 1}, {-.1, 2.1}, {-.3, 2.1}}, {0, 1.1}});
-    building->doors.push_back(door);
-    std::vector<Instance> scene;
-    for (size_t leaf = 0; leaf < 2; ++leaf) {
-        Instance moving{{}, true, {}, 1, building};
-        moving.door = std::shared_ptr<const architecture::SlidingDoor>(building, &building->doors[0]);
-        moving.leaf = leaf;
-        scene.push_back(moving);
-    }
-    DoorMotion motion;
-    const WorldPoint far[] = {{6, 1}}, close[] = {{1.5, 1}};
-    require(!motion.update(scene, far, .5) && scene[0].offset.y == 0, "A door opened for nobody");
-    require(motion.update(scene, close, .2) && scene[0].offset.y < 0 && scene[0].offset.y > -1.1,
-            "A door did not start to open");
-    for (int i = 0; i < 10; ++i) {
-        motion.update(scene, close, .1);
-    }
-    require(near(scene[0].offset.y, -1.1) && near(scene[1].offset.y, 1.1), "A door did not open fully");
-    // A scene prepared again starts with leaves at rest; the door keeps its state.
-    for (auto& instance : scene) {
-        instance.offset = {};
-    }
-    require(motion.update(scene, {}, 0) && near(scene[1].offset.y, 1.1), "A rebuilt scene lost an open door");
-    for (int i = 0; i < 10; ++i) {
-        motion.update(scene, far, .1);
-    }
-    require(scene[0].offset.y == 0 && scene[1].offset.y == 0, "A door did not close behind the actor");
-
-    const auto catalog = loadCatalog(assets / "catalog.json");
-    const auto mesh = prepareDoorLeaf(door, 0, catalog);
-    // A leaf is drawn with its room, walkFrontM lower than its gameplay outline.
-    require(mesh.maskCount == 6 && mesh.vertices.size() > mesh.maskCount && !mesh.batches.empty() &&
-                near(mesh.bounds.top, walkFrontM) && near(mesh.bounds.bottom, 1.1 + walkFrontM),
-            "A door leaf has no mesh of its own");
 }
 // A room is drawn as the terrain is: its exposed upper edges run back as faces above them, and its
 // rear wall stands raised at the room's depth, cut off where the roof in front hides it. Its front
@@ -366,7 +322,6 @@ int main(int argc, char** argv) {
             return 2;
         }
         verify(argv[1], argv[2]);
-        doors(argv[1]);
         depth(argv[1]);
         skins(argv[1]);
         return 0;

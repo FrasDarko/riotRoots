@@ -139,8 +139,8 @@ bool fits(const Ring& joint, const Corner& c, const Faces& f, const std::vector<
             if (in(room.mark->bounds, 0.) || (!joined && solidIn(room, p))) {
                 return true;
             }
-            for (const auto& door : room.building.doors) {
-                if (in(door.aperture, .35)) {
+            for (const auto& doorway : room.building.doorways) {
+                if (in(doorway.aperture, .35)) {
                     return true;
                 }
             }

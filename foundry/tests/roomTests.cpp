@@ -511,7 +511,7 @@ void castStudies(const std::filesystem::path& assets) {
     const auto& stores = built(session, u"stores");
     require(bay.openings.end() != std::ranges::find(bay.openings, stores.owner, &RoomOpening::peer) &&
                 !blocked(bay, {-.4, 1.5}) && !blocked(stores, {-.4, 1.5}),
-            "The shared door lost its clear opening");
+            "The shared doorway lost its clear opening");
     doc = LevelDocument::load(assets / "n622-landings.json");
     session.replace(doc);
     for (const auto& route : doc.authored.paths) {
@@ -553,7 +553,7 @@ void castStudies(const std::filesystem::path& assets) {
             "Storeys lost their shared shaft");
 }
 // Compare the complete topology on the four published documents. Side lights and the
-// shared door are scanned as occupied polygons across their width, including any glazing.
+// shared doorway are scanned as occupied polygons across their width, including any glazing.
 void matchedRooms(const std::filesystem::path& assets) {
     for (const auto* study : {"n622-asymmetric", "n622-connected", "n622-landings", "n623-switchhouse"}) {
         auto doc = LevelDocument::load(assets / (std::string(study) + ".json"));
@@ -603,7 +603,7 @@ void matchedRooms(const std::filesystem::path& assets) {
                 for (const auto& neighbour : doc.regions) {
                     for (const auto& piece : built(cast, neighbour.id).shell) {
                         require(!piece.properties.physical || !geometry::obstructed(piece.outline, throat),
-                                "Obstructed door or window in " + std::string(study));
+                                "Obstructed doorway or window in " + std::string(study));
                     }
                 }
             }

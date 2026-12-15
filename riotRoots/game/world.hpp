@@ -9,19 +9,16 @@
 ///   riotRoots::World world(assets / "levels/examples/rock-gallery.json");
 ///   for (const riot::Path& walk : world.ground().walks) { /* where to stand, rooms dug in */ }
 ///   for (const auto& [id, solid] : world.ground().solids) { /* solid->contains(p): collision */ }
-///   world.advance(stepSeconds, actors);                     // every step: doors open and close
 ///   painter.draw(world.scene(), camera, viewport, look);   // every frame, look from perspective()
 ///   earthLayer.draw(camera, viewport);                     // world.earthworks(): rock over the rooms
 ///   riot::Bounds extent = world.bounds();                  // to frame the camera
 /// @endcode
 #pragma once
 #include "riot/level/earthworks.hpp"
-#include "riot/runtime/doorMotion.hpp"
 #include "riot/runtime/levelScene.hpp"
 
 #include <filesystem>
 #include <memory>
-#include <span>
 #include <vector>
 
 namespace riotRoots {
@@ -32,13 +29,9 @@ public:
     /// @throws std::runtime_error (or a subclass) when the file is missing, malformed or unsupported.
     explicit World(const std::filesystem::path& levelFile);
 
-    /// @return Everything to draw, in painter's order. Only door leaves move (see advance).
+    /// @return Everything to draw, in painter's order. Stable for the lifetime of the world.
     const std::vector<riot::paint::Instance>& scene() const {
         return instances;
-    }
-    /// @brief Advance the world by `seconds`: doors open for the actors near them and close again.
-    void advance(double seconds, std::span<const riot::WorldPoint> actors) {
-        doors.update(instances, actors, seconds);
     }
     /// @return The generated terrain of the level, or null when it has none. Draw it; for collision
     /// use ground(), which has the rooms dug in.
@@ -73,7 +66,6 @@ private:
     std::shared_ptr<const riot::Earthworks> generatedEarthworks;
     riot::ConstructionIslands islands;
     std::vector<riot::paint::Instance> instances;
-    riot::paint::DoorMotion doors;
     riot::Bounds extent{};
     double loadMilliseconds{};
 };

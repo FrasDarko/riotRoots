@@ -188,12 +188,14 @@ static bool commonProfile(const Ring& line, const Ring& peer, bool vertical, dou
     return agrees(line, peer) && agrees(peer, line);
 }
 namespace {
-constexpr double doorM = 2.13;         ///< Clear height of an automatic door.
-constexpr double doorLapM = .08;       ///< How far a door's drive housing laps each face of its wall.
-constexpr double doorHousingM = .30;   ///< Height of the drive housing over a sliding door.
-constexpr double doorThresholdM = .01; ///< How far a threshold stands proud of the floor line.
-constexpr double landingRiseM = .5;    ///< The most a door's landing slopes to meet the ground outside.
-constexpr double stairGrade = .6;      ///< Rise per metre of the ramp between floors of different height.
+constexpr double doorwayHeightM = 2.13; ///< Clear height of a doorway at floor level.
+// A doorway's clear box (Doorway::aperture) reaches a little past both faces of its wall and ends just
+// above the floor line. What must keep out of a doorway, and the floor that runs through it, are
+// measured against that box.
+constexpr double apertureMarginM = .08; ///< How far a doorway's clear box reaches past each face of its wall.
+constexpr double apertureSillM = .01;   ///< How far above the floor line a doorway's clear box ends.
+constexpr double landingRiseM = .5;     ///< The most a doorway's landing slopes to meet the ground outside.
+constexpr double stairGrade = .6;       ///< Rise per metre of the ramp between floors of different height.
 
 // Where the ground outside a side wall is examined: past the wall's thickened sill and the cut dug
 // for it, so a dug room looks at the rock beyond its cavity.
@@ -206,7 +208,7 @@ double approachX(const Room& r, const std::string& side) {
     return line.back().x + (west ? -reach : reach);
 }
 
-// What a door at the foot of a side wall would open onto.
+// What a doorway at the foot of a side wall would open onto.
 struct Approach {
     bool sealed{};          ///< Ground fills the doorway outside the wall.
     double drop = INFINITY; ///< From the threshold down to the nearest walkable line; zero when level.
@@ -215,7 +217,7 @@ Approach approach(const Room& r, const std::string& side, const std::vector<Room
     const auto& line = r.building.profiles.at(side);
     const double lo = line.front().y, hi = line.back().y;
     const double x = approachX(r, side), face = side == "left" ? r.mark->bounds.left : r.mark->bounds.right;
-    const double head = std::max(lo + .20, hi - doorM);
+    const double head = std::max(lo + .20, hi - doorwayHeightM);
     Approach result;
     // Ground up to a step (.35 m) above the threshold leaves the doorway usable.
     for (const double probe : {x, (x + face) * .5}) {
@@ -337,47 +339,27 @@ std::optional<double> walkableNear(const Room& r, double x, double y, double rea
     return best;
 }
 
-// A doorway at floor level gets a powered split door: a drive housing over it and a threshold under
-// it, both in the shell, and two sliding leaves published apart (Building::doors) so that a runtime
-// can open them. None of that is ever met: the doorway stays clear for movement. A door to the
-// outside also gets a landing: a walkable slab through the wall's section to the edge of the room's
-// cut, sloping to the ground there when it is a little higher or lower, so a runner crosses the
-// threshold without a gap or a jump.
-void doorFittings(Room& r, const std::string& side, const std::vector<Room>& rooms, const Site& site) {
+// A doorway at floor level is a plain opening through the wall, published in Building::doorways.
+// The way through it is carried without a gap or a jump: a doorway to the outside gets a landing,
+// a walkable slab through the wall's section to the edge of the room's cut, sloping to the ground
+// there when it is a little higher or lower; a doorway between rooms whose floors differ gets a ramp.
+void fitDoorways(Room& r, const std::string& side, const std::vector<Room>& rooms, const Site& site) {
     const auto& line = r.building.profiles.at(side);
     const double lo = line.front().y, hi = line.back().y;
     const double inward = side == "left" ? 1. : -1.;
-    std::vector<RoomOpening> doors;
     for (const auto& opening : r.building.openings) {
-        if (opening.boundary == side && !opening.window && !opening.glazed && opening.b.y >= hi - .40 &&
-            opening.b.y - opening.a.y >= personM) {
-            doors.push_back(opening);
+        if (opening.boundary != side || opening.window || opening.glazed || opening.b.y < hi - .40 ||
+            opening.b.y - opening.a.y < personM) {
+            continue;
         }
-    }
-    for (const auto& door : doors) {
-        const double head = door.a.y, sill = door.b.y;
+        const double head = opening.a.y, sill = opening.b.y;
         const bool partition =
-            std::ranges::any_of(rooms, [&](const auto& peer) { return peer.mark->id == door.peer; });
+            std::ranges::any_of(rooms, [&](const auto& peer) { return peer.mark->id == opening.peer; });
         const double thickness = roomThickness(choice(*r.mark, side).thicknessM, hi - lo, true, partition);
-        const double face = crossCoordinate(line, true, sill).value_or(door.b.x);
-        // The section is 32 % deeper at the sill (plateOutline). The frame laps both faces of the wall.
+        const double face = crossCoordinate(line, true, sill).value_or(opening.b.x);
+        // The section is 32 % deeper at the sill (plateOutline).
         const double section = thickness * 1.32;
-        const double outer = face - inward * (section + doorLapM), inner = face + inward * doorLapM;
-        const double l = std::min(outer, inner), rgt = std::max(outer, inner);
-        const RoomProperties seen{false, false, false, false, true};
-        // The drive housing over the doorway, its lower corners chamfered, and a threshold whose
-        // top stands no more than a centimetre proud of the floor line, so nothing trips a runner.
-        constexpr double chamfer = .07;
-        addPiece(r, side + "-door-head", RoomRole::Lining, seen,
-                 {{l, head - doorHousingM},
-                  {rgt, head - doorHousingM},
-                  {rgt, head - chamfer},
-                  {rgt - chamfer, head},
-                  {l + chamfer, head},
-                  {l, head - chamfer}},
-                 {}, door.peer);
-        const double tread = sill - doorThresholdM;
-        if (door.peer == u"exterior") {
+        if (opening.peer == u"exterior") {
             // The landing ends where the walls' cut ends (installation in level/excavation.cpp),
             // which is where the ground outside it is clipped.
             const double floor = hi, end = face - inward * (section + .05);
@@ -390,9 +372,10 @@ void doorFittings(Room& r, const std::string& side, const std::vector<Room>& roo
                      inward > 0 ? Ring{{end, ground}, {face, floor}, {face, floor + slab}, {end, low}}
                                 : Ring{{face, floor}, {end, ground}, {end, low}, {face, floor + slab}},
                      inward > 0 ? Ring{{end, ground}, {face, floor}} : Ring{{face, floor}, {end, ground}},
-                     door.peer);
+                     opening.peer);
         }
-        const auto peer = std::ranges::find_if(rooms, [&](const auto& p) { return p.mark->id == door.peer; });
+        const auto peer =
+            std::ranges::find_if(rooms, [&](const auto& p) { return p.mark->id == opening.peer; });
         const auto other = peer == rooms.end()
                                ? std::nullopt
                                : sampleSurface(peer->building.profiles.at("floor"), face - inward * .05);
@@ -416,68 +399,24 @@ void doorFittings(Room& r, const std::string& side, const std::vector<Room>& roo
                 Ring outline = walk;
                 outline.push_back({face, bottom});
                 addPiece(r, side + "-stair", RoomRole::Floor, {false, true, true, false, true},
-                         std::move(outline), std::move(walk), door.peer);
+                         std::move(outline), std::move(walk), opening.peer);
             }
         }
-        addPiece(r, side + "-door-sill", RoomRole::Lining, seen,
-                 {{l + .08, tread},
-                  {rgt - .08, tread},
-                  {rgt - .04, tread + .04},
-                  {rgt - .04, sill + .08},
-                  {l + .04, sill + .08},
-                  {l + .04, tread + .04}},
-                 {}, door.peer);
-        // Two heavy leaves fill the wall's section and meet at a stepped seam halfway up the doorway:
-        // the room-side half of the upper leaf laps over the lower one. Each slides out of sight into
-        // the housing or the threshold.
-        const double leaf = std::clamp(section - .06, .10, .40), centre = face - inward * section * .5;
-        const double out = centre - inward * leaf * .5, in = centre + inward * leaf * .5;
-        const double seam = (head + tread) * .5, step = std::min(.045, (tread - head) * .03);
-        auto span = [](double a, double b) { return std::pair{std::min(a, b), std::max(a, b)}; };
-        const auto [la, ra] = span(out, in);
-        const auto [ia, ib] = span(centre, in);  // the room-side half
-        const auto [oa, ob] = span(out, centre); // the outside half
         // A doorway is as wide as a person needs, never wider than the shallower of the two rooms.
-        double width = std::min(doorDepthM, r.building.wallDepth);
+        double width = std::min(doorwayDepthM, r.building.wallDepth);
         if (peer != rooms.end()) {
             width = std::min(width, peer->building.wallDepth);
         }
-        SlidingDoor sliding{door.peer, side, {l, rgt, head, tread}, width, {}};
-        // Ring order starts at a top corner of the tongue so a fan from it covers the leaf.
-        DoorLeaf upper{inward > 0 ? Ring{{ib, head},
-                                         {ib, seam + step},
-                                         {ia, seam + step},
-                                         {ia, seam - step},
-                                         {la, seam - step},
-                                         {la, head}}
-                                  : Ring{{ia, head},
-                                         {ra, head},
-                                         {ra, seam - step},
-                                         {ib, seam - step},
-                                         {ib, seam + step},
-                                         {ia, seam + step}},
-                       {0, head - (seam + step)}};
-        DoorLeaf lower{inward > 0 ? Ring{{oa, tread},
-                                         {oa, seam - step},
-                                         {ob, seam - step},
-                                         {ob, seam + step},
-                                         {ra, seam + step},
-                                         {ra, tread}}
-                                  : Ring{{ob, tread},
-                                         {la, tread},
-                                         {la, seam + step},
-                                         {oa, seam + step},
-                                         {oa, seam - step},
-                                         {ob, seam - step}},
-                       {0, tread - (seam - step)}};
-        sliding.leaves = {std::move(upper), std::move(lower)};
-        r.building.doors.push_back(std::move(sliding));
+        const double outer = face - inward * (section + apertureMarginM);
+        const double inner = face + inward * apertureMarginM;
+        const Bounds aperture{std::min(outer, inner), std::max(outer, inner), head, sill - apertureSillM};
+        r.building.doorways.push_back({opening.peer, side, aperture, width});
     }
 }
 } // namespace
 
 void chooseEntrances(std::vector<Room>& rooms, const Site& site) {
-    // Rooms reach each other through a partition door in a shared wall, or by standing one in another.
+    // Rooms reach each other through a doorway in a shared wall, or by standing one in another.
     std::vector<size_t> group(rooms.size());
     for (size_t i = 0; i < rooms.size(); ++i) {
         group[i] = i;
@@ -495,7 +434,7 @@ void chooseEntrances(std::vector<Room>& rooms, const Site& site) {
                 continue;
             }
             const auto p = a.mark->bounds, q = b.mark->bounds;
-            // The same choice of door as boundary() makes for a shared wall (a's right, b's left).
+            // The same choice of opening as boundary() makes for a shared wall (a's right, b's left).
             const auto &own = choice(*a.mark, "right"), &adjacentEdit = choice(*b.mark, "left");
             const auto& door = adjacentEdit.opening == "closed" ||
                                        (own.opening != "closed" &&
@@ -551,7 +490,7 @@ void chooseEntrances(std::vector<Room>& rooms, const Site& site) {
             }
         }
     }
-    // A closed group gets one door, where stepping out (or in) is easiest.
+    // A closed group gets one doorway, where stepping out (or in) is easiest.
     std::ranges::sort(candidates, [&](const auto& a, const auto& b) {
         return std::tie(a.drop, rooms[a.room].mark->id, a.side) <
                std::tie(b.drop, rooms[b.room].mark->id, b.side);
@@ -764,7 +703,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             return std::ranges::any_of(rooms, [&](const auto& peer) { return peer.mark->id == cut.peer; });
         });
         if (shared.empty() && (cuts.empty() || (explicitExterior && !claimedByRoom))) {
-            // chooseEntrances() picked the sides with a door. An upper storey can instead expose a
+            // chooseEntrances() picked the sides with a doorway. An upper storey can instead expose a
             // side window, without promising a reachable jump.
             const auto outside = approach(r, side, rooms, site);
             const bool entrance = r.entrances.contains(side);
@@ -775,10 +714,11 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
                 hi - lo >= 2.8;
             const bool window = daylight || edit.opening == "open-window" || edit.opening == "glazed";
             if ((passage || window) && hi - lo > personM + .45) {
-                const double size = edit.openingSizeM > 0 ? edit.openingSizeM : (passage ? doorM : 1.10);
+                const double size =
+                    edit.openingSizeM > 0 ? edit.openingSizeM : (passage ? doorwayHeightM : 1.10);
                 const double sill = std::clamp(hi - (window ? 1.05 : 0.) - edit.openingOffsetM, lo + .36, hi);
                 const double head = std::max(lo + .20, sill - size);
-                // Probe the actual aperture: a window can clear ground that would block a door.
+                // Probe the actual aperture: a window can clear ground that would block a doorway.
                 const double ahead = approachX(r, side);
                 const bool sealedByGround =
                     (passage && outside.sealed) || std::ranges::any_of(site.ground, [&](const auto& entry) {
@@ -970,7 +910,7 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
         solid(hi, {});
     }
     if (vertical) {
-        doorFittings(r, side, rooms, site);
+        fitDoorways(r, side, rooms, site);
     }
 }
 } // namespace riot::architecture::enclosure

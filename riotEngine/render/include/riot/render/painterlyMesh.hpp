@@ -81,7 +81,6 @@ enum class SkinRole {
     Glass,
     Seam,
     Detail,
-    Door,
     Deck,       ///< Upper face of a floor, landing or ramp, running back from the walking line.
     Roof,       ///< Upper face of a roof or a wall's cap, open to the sky.
     Recess,     ///< Shaded wall behind an open doorway, where the wall goes on past the doorway's width.
@@ -137,7 +136,4 @@ Mesh prepareFacade(const architecture::Building& building, const Catalog& catalo
                    const Perspective& view = {});
 /// @return The building's bounds as drawn: the faces running back from its pieces rise above them.
 organic::Bounds facadeBounds(const architecture::Building& building, const Perspective& view = {});
-/// @brief Prepare one sliding door leaf at its closed place, drawn with its room. Instance::offset moves it
-/// open.
-Mesh prepareDoorLeaf(const architecture::SlidingDoor& door, size_t leaf, const Catalog& catalog);
 } // namespace riot::paint

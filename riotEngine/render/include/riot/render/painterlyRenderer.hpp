@@ -22,13 +22,10 @@ struct Instance {
     /// SkinLibrary::finish and patternShift). Every instance of one room carries the same key.
     std::uint32_t variation{};
     bool rearEnvelope{}; ///< Emit only the nonphysical rear plane of a space-first building.
-    /// With facade: draw only leaf `leaf` of this door, clipped to its aperture. Offset opens it.
-    std::shared_ptr<const architecture::SlidingDoor> door{};
-    size_t leaf{};
 };
 /// @brief Append supported envelopes and their independently cached roof frames in back-to-front order.
 /// @details A building follows the rooms it stands on, so that it covers the faces running back from
-/// their roofs. Each sliding door leaf follows its building as an instance of its own, closed.
+/// their roofs.
 /// @param scene Owned destination. Append architecture before the primary castings.
 /// @param plan Immutable site result. Aliasing ownership keeps each building alive through GPU preparation.
 void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<const architecture::Plan>& plan);

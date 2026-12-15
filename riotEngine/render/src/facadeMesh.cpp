@@ -224,11 +224,11 @@ struct FacadePaint {
             v.y -= float(lift * std::clamp((y - top) / std::max(bottom - top, .1), 0., 1.));
         }
     }
-    // The doorway through a wall's depth, behind its leaves: the wall going on behind the doorway and
-    // the floor of the doorway running back to it.
-    void doorway(const architecture::SlidingDoor& door) {
-        const auto box = door.aperture;
-        const double floorBand = rise * door.depthM;
+    // The doorway through a wall's depth: the wall going on behind the doorway and the floor of the
+    // doorway running back to it.
+    void doorway(const architecture::Doorway& opening) {
+        const auto box = opening.aperture;
+        const double floorBand = rise * opening.depthM;
         if (box.bottom - floorBand <= box.top) {
             return;
         }
@@ -245,7 +245,7 @@ struct FacadePaint {
             v.v += float(floorBand);
         }
         role = SkinRole::Deck;
-        top(Material::Steel, {box.left, box.bottom}, {box.right, box.bottom}, door.depthM);
+        top(Material::Steel, {box.left, box.bottom}, {box.right, box.bottom}, opening.depthM);
     }
     void strip(Material slot, WorldPoint a, WorldPoint b, double width, double depth) {
         auto length = std::hypot(b.x - a.x, b.y - a.y);
@@ -689,10 +689,6 @@ struct FacadePaint {
         if (!piece.properties.visible) {
             return;
         }
-        if (piece.boundary.ends_with("-door-head") || piece.boundary.ends_with("-door-sill")) {
-            doorFrame(piece);
-            return;
-        }
         std::vector<const Ring*> rings{&piece.outline};
         for (const auto& hole : piece.holes) {
             rings.push_back(&hole);
@@ -897,81 +893,6 @@ struct FacadePaint {
             rim(piece.outline, .028, .55f);
         }
     }
-    // The frame of a sliding door (roomBoundaries.cpp): a drive housing over the doorway with a
-    // coil-sprung actuator, and a threshold with the slot its lower leaf drops into. The leaves are
-    // separate instances (doorLeaf), drawn after the building so that they slide across the frame.
-    void doorFrame(const architecture::RoomPiece& piece) {
-        const auto box = contourBounds(std::span(&piece.outline, 1));
-        role = SkinRole::Door;
-        polygon(Material::Steel, piece.outline, 0);
-        const bool head = piece.boundary.ends_with("-door-head");
-        const auto side = piece.boundary.substr(0, piece.boundary.find('-'));
-        const auto door = std::ranges::find_if(
-            building.doors, [&](const auto& d) { return d.boundary == side && d.peer == piece.peer; });
-        if (head) {
-            // The drive slot along the underside, a brass rail under the cover and its rivets.
-            role = SkinRole::Edge;
-            polygon(Material::Reveal,
-                    rectangle(box.left + .08, box.right - .08, box.bottom - .075, box.bottom - .035), 0);
-            polygon(Material::Brass,
-                    rectangle(box.left + .02, box.right - .02, box.top + .065, box.top + .09), 0);
-            role = SkinRole::Detail;
-            for (const double x : {box.left + .07, box.right - .07}) {
-                fitting(Material::Rivet, {x, box.top + .17}, .075, .075);
-            }
-            if (box.right - box.left > .5) {
-                fitting(Material::Spring, {(box.left + box.right) * .5, box.top + .17},
-                        std::min(.34, box.right - box.left - .26), .17);
-            }
-            return;
-        }
-        // Brass nosing either side of the slot keeps the tread legible at a glance.
-        double slotLeft = (box.left + box.right) * .5 - .05, slotRight = slotLeft + .1;
-        if (door != building.doors.end() && door->leaves.size() > 1) {
-            const auto leaf = contourBounds(std::span(&door->leaves[1].outline, 1));
-            slotLeft = leaf.left - .012;
-            slotRight = leaf.right + .012;
-        }
-        role = SkinRole::Edge;
-        polygon(Material::Reveal, rectangle(slotLeft, slotRight, box.top, box.top + .055), 0);
-        for (const auto& [from, to] :
-             {std::pair{box.left + .04, slotLeft - .015}, std::pair{slotRight + .015, box.right - .04}}) {
-            if (to - from > .02) {
-                polygon(Material::Brass, rectangle(from, to, box.top, box.top + .02), 0);
-            }
-        }
-    }
-    // One leaf of a sliding door: a steel plate with a recessed panel and a brass running light,
-    // a brass seal along the stepped edge where it meets the other leaf, and a rivet at its heel.
-    void doorLeaf(const architecture::DoorLeaf& leaf) {
-        const auto box = contourBounds(std::span(&leaf.outline, 1));
-        const bool upper = leaf.travel.y < 0;
-        role = SkinRole::Door;
-        const Ring* outline = &leaf.outline;
-        geometry::ringSlabs(std::span(&outline, 1),
-                            [&](const Ring& quad) { polygon(Material::Steel, quad, 0); });
-        const double inset = std::min(.035, (box.right - box.left) * .22), mid = (box.left + box.right) * .5;
-        const double top = box.top + (upper ? .07 : .16), bottom = box.bottom - (upper ? .16 : .07);
-        if (bottom - top > .2) {
-            polygon(Material::Reveal, rectangle(box.left + inset, box.right - inset, top, bottom), 0);
-            role = SkinRole::Trim;
-            polygon(Material::Brass, rectangle(mid - .011, mid + .011, top + .06, bottom - .06), 0);
-        }
-        // The seal follows every edge that lies wholly in the seam band at the leaf's leading end.
-        role = SkinRole::Trim;
-        constexpr double band = .1;
-        for (size_t i = 0; i < leaf.outline.size(); ++i) {
-            const auto a = leaf.outline[i], b = leaf.outline[(i + 1) % leaf.outline.size()];
-            auto inBand = [&](WorldPoint p) {
-                return upper ? p.y >= box.bottom - band : p.y <= box.top + band;
-            };
-            if (inBand(a) && inBand(b)) {
-                strip(Material::Brass, a, b, .024, 0);
-            }
-        }
-        role = SkinRole::Detail;
-        fitting(Material::Rivet, {mid, upper ? box.top + .045 : box.bottom - .045}, .06, .06);
-    }
     void field(const architecture::Panel& p) {
         const auto depth = p.depth;
         double base = INFINITY;
@@ -1126,8 +1047,8 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool
     mesh.batches.clear();
     if (!b.shell.empty()) {
         if (rearEnvelope) {
-            for (const auto& door : b.doors) {
-                paint.doorway(door);
+            for (const auto& doorway : b.doorways) {
+                paint.doorway(doorway);
             }
         } else {
             // A prop's rear row stands back on the roof under the room (RoomPiece::rearRowM). It is
@@ -1240,27 +1161,6 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool
     mesh.uvMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     return std::move(mesh);
 }
-Mesh prepareDoorLeaf(const architecture::SlidingDoor& door, size_t leaf, const Catalog& catalog) {
-    // A leaf belongs to a room, drawn walkFrontM lower than its gameplay outline (bringForward).
-    const auto start = std::chrono::steady_clock::now();
-    static const architecture::Building flat{}; // no projection: a leaf lies in the gameplay plane
-    FacadePaint paint{{}, flat, catalog};
-    auto& mesh = paint.mesh;
-    const auto& outline = door.leaves.at(leaf).outline;
-    const auto box = contourBounds(std::span(&outline, 1));
-    mesh.origin = {box.left, box.top};
-    mesh.bounds = {box.left, box.right, box.top + walkFrontM, box.bottom + walkFrontM};
-    // One rectangle a little larger than the leaf passes the parity stencil for all of its details.
-    paint.polygon(Material::Steel,
-                  rectangle(box.left - .02, box.right + .02, box.top - .02, box.bottom + .02), 0);
-    mesh.maskCount = static_cast<std::uint32_t>(mesh.vertices.size());
-    mesh.batches.clear();
-    paint.element = 1;
-    paint.doorLeaf(door.leaves[leaf]);
-    bringForward(mesh);
-    mesh.uvMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    return std::move(mesh);
-}
 namespace {
 // The order buildings are drawn in: each after the rooms it stands on, so that what stands on a roof
 // covers the face running back from it (RoomTop); otherwise as planned.
@@ -1306,15 +1206,6 @@ void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<cons
             continue;
         }
         scene.push_back({{}, true, {}, 1, std::shared_ptr<const architecture::Building>(plan, &b)});
-        // The leaves of its doors follow the building, so they slide in front of their frames.
-        for (const auto& door : b.doors) {
-            for (size_t leaf = 0; leaf < door.leaves.size(); ++leaf) {
-                Instance moving{{}, true, {}, 1, scene.back().facade};
-                moving.door = std::shared_ptr<const architecture::SlidingDoor>(plan, &door);
-                moving.leaf = leaf;
-                scene.push_back(std::move(moving));
-            }
-        }
         if (!b.frame) {
             continue;
         }

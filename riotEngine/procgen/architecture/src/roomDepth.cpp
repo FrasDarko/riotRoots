@@ -61,7 +61,7 @@ double depthOf(const Room& room, const RoomPiece& piece, const std::vector<Room>
     const bool shared = !piece.peer.empty() && peer != rooms.end() && peer->grounded;
     if (piece.boundary.ends_with("-stair") || piece.boundary.ends_with("-landing")) {
         // A landing or a ramp carries the way through a doorway and is as wide as the doorway.
-        return std::min({doorDepthM, own, shared ? peer->building.wallDepth : own});
+        return std::min({doorwayDepthM, own, shared ? peer->building.wallDepth : own});
     }
     if (prop(piece)) {
         return std::min(propDepthM, own);
@@ -130,10 +130,10 @@ void exposeTops(std::vector<Room>& rooms, const Site& site) {
                                    }) ||
                buried(site, rooms, p);
     };
-    std::vector<const SlidingDoor*> doors;
+    std::vector<const Doorway*> doorways;
     for (const auto& room : rooms) {
-        for (const auto& door : room.building.doors) {
-            doors.push_back(&door);
+        for (const auto& doorway : room.building.doorways) {
+            doorways.push_back(&doorway);
         }
     }
     struct Interior {
@@ -161,10 +161,10 @@ void exposeTops(std::vector<Room>& rooms, const Site& site) {
                 top.inside = true;
             }
         }
-        for (const auto* door : doors) {
-            const auto& a = door->aperture;
+        for (const auto* doorway : doorways) {
+            const auto& a = doorway->aperture;
             if (p.x > a.left && p.x < a.right && std::abs(p.y - a.bottom) < doorwayFloorM) {
-                top.depthM = std::min(top.depthM, door->depthM);
+                top.depthM = std::min(top.depthM, doorway->depthM);
             }
         }
         return top;
@@ -213,8 +213,8 @@ void exposeTops(std::vector<Room>& rooms, const Site& site) {
                     for (int s = 1; s < stations; ++s) {
                         cuts.push_back(double(s) / stations);
                     }
-                    for (const auto* door : doors) {
-                        for (const double x : {door->aperture.left, door->aperture.right}) {
+                    for (const auto* doorway : doorways) {
+                        for (const double x : {doorway->aperture.left, doorway->aperture.right}) {
                             if (std::abs(b.x - a.x) > 1e-9) {
                                 const double t = (x - a.x) / (b.x - a.x);
                                 if (t > 1e-6 && t < 1 - 1e-6) {

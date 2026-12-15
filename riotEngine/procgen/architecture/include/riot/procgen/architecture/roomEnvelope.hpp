@@ -116,22 +116,16 @@ struct RoomOpening {
     bool window{}; ///< Daylight aperture, including open windows without a pane.
     bool operator==(const RoomOpening&) const = default;
 };
-/// @brief One leaf of a sliding door, kept out of the shell so that a runtime can move it.
-/// @details The outline is the closed leaf. Fully open, the leaf is displaced by `travel`; a renderer
-/// clips it to the door's aperture, so the part that has slid into the head or the threshold vanishes.
-struct DoorLeaf {
-    organic::Ring outline;
-    WorldPoint travel{};
-    bool operator==(const DoorLeaf&) const = default;
-};
-/// @brief A powered split door in a wall's cross-section. Its leaves meet at a stepped seam in the
-/// doorway and part vertically: one up into the head, one down into the threshold.
-struct SlidingDoor {
-    organic::Id peer;           ///< The room on the other side, or empty for the outside.
-    std::string boundary;       ///< The wall it stands in: "left" or "right".
-    organic::Bounds aperture{}; ///< The clear doorway across the wall's section.
+/// @brief A doorway at floor level: a plain opening through a side wall's cross-section. The way
+/// through it runs on a landing, a ramp or the floor, which reach back only as far as the doorway is
+/// wide; past that the wall goes on behind it.
+struct Doorway {
+    organic::Id peer;     ///< What lies beyond: another room, a route through the wall, or `exterior`.
+    std::string boundary; ///< The wall it opens: "left" or "right".
+    /// The clear doorway across the wall's section and a little past both its faces, from the head
+    /// down to just above the floor line.
+    organic::Bounds aperture{};
     double depthM{}; ///< Width of the doorway back from the gameplay plane; the wall goes on behind.
-    std::vector<DoorLeaf> leaves;
-    bool operator==(const SlidingDoor&) const = default;
+    bool operator==(const Doorway&) const = default;
 };
 } // namespace riot::architecture

@@ -6,10 +6,10 @@
 namespace riot::architecture::enclosure {
 inline constexpr double jointM = .025;
 inline constexpr double personM = 1.75;
-inline constexpr double doorDepthM = 1.4;   ///< Width of a doorway back from the gameplay plane.
-inline constexpr double propDepthM = .9;    ///< Depth of a prop's column and arms (roomProps.cpp).
-inline constexpr double columnM = 1.1;      ///< Least clear drop under a slab for a prop's column.
-inline constexpr double tunnelDepthM = 1.8; ///< Depth of a tunnel from the gameplay plane to its rear wall.
+inline constexpr double doorwayDepthM = 1.4; ///< Width of a doorway back from the gameplay plane.
+inline constexpr double propDepthM = .9;     ///< Depth of a prop's column and arms (roomProps.cpp).
+inline constexpr double columnM = 1.1;       ///< Least clear drop under a slab for a prop's column.
+inline constexpr double tunnelDepthM = 1.8;  ///< Depth of a tunnel from the gameplay plane to its rear wall.
 inline constexpr double lowNeighbourM =
     1.2; ///< How far below a room's roof a neighbour's must stand to free its wall.
 inline constexpr double neighbourSlabM = .6; ///< The slab taken to stand over a neighbour's roof.
@@ -34,7 +34,7 @@ struct Room {
     std::map<Id, size_t> pieceCounts;  ///< Distinguish repeated intervals between the same two source owners.
     Bounds clusterBounds{};            ///< Extent of the connected grounded rooms, before surface treatment.
     std::set<std::string> absentSides; ///< Explicit open frontage, distinct from a cut in a bearing wall.
-    std::set<std::string> entrances;   ///< Sides that get an automatic exterior door (chooseEntrances).
+    std::set<std::string> entrances;   ///< Sides that get a doorway to the outside (chooseEntrances).
     bool reachable{};                  ///< The room or a room it opens into has a way in from outside.
     bool shapeLimited{};               ///< The ground kept the shell's shape from departing fully.
     bool grounded{};
@@ -91,9 +91,9 @@ void backWall(Room& room);
 /// open, as wide in all as the infill's window density asks.
 /// @param rear The rear wall's place in the room's shell.
 void windows(Room& room, size_t rear);
-/// @brief Give every group of connected rooms a way in. A side wall gets an automatic door where
-/// walkable ground, a route or another room's floor lies at its threshold. A group with no such
-/// side, no open frontage and no route through it gets one door where the drop outside is least.
+/// @brief Give every group of connected rooms a way in. A side wall gets a doorway where walkable
+/// ground, a route or another room's floor lies at its threshold. A group with no such side, no
+/// open frontage and no route through it gets one doorway where the drop outside is least.
 void chooseEntrances(std::vector<Room>& rooms, const Site& site);
 /// @brief Cut shared, reserved and traversed intervals before emitting any physical wall or slab.
 void boundary(Room& room, const std::string& side, const std::vector<Room>& rooms, const Site& site,

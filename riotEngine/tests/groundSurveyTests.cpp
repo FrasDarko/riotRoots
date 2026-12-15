@@ -230,8 +230,8 @@ void unevenGround() {
 }
 } // namespace
 
-// Exterior doors of the one room in the islands' plans, by side.
-std::vector<std::string> doors(const ConstructionIslands& islands) {
+// Exterior doorways of the one room in the islands' plans, by side.
+std::vector<std::string> doorways(const ConstructionIslands& islands) {
     std::vector<std::string> sides;
     for (const auto& [key, site] : islands.architectureSites()) {
         for (const auto& building : site.plan->buildings) {
@@ -245,44 +245,13 @@ std::vector<std::string> doors(const ConstructionIslands& islands) {
     std::ranges::sort(sides);
     return sides;
 }
-// Every room gets a way in: a door wherever level ground meets a side, else one door where the
-// step down outside is least. A room the designer closed on both sides says why it has none.
+// Every room gets a way in: a doorway wherever level ground meets a side, else one doorway where
+// the step down outside is least. A room the designer closed on both sides says why it has none.
 void entrances() {
     ConstructionIslands islands;
     islands.update(roomAt(-3, 3), bank());
-    require(doors(islands) == std::vector<std::string>{"left", "right"},
+    require(doorways(islands) == std::vector<std::string>{"left", "right"},
             "A room on level ground did not open on both sides");
-    // Each door is fitted: a drive housing and a threshold across the wall, which are only seen, and
-    // two sliding leaves that close the doorway between them and slide wholly out of it.
-    const auto& building = roomBuilding(islands);
-    for (const std::string side : {"left", "right"}) {
-        for (const auto* part : {"-door-head", "-door-sill"}) {
-            require(std::ranges::count_if(building.shell,
-                                          [&](const auto& piece) {
-                                              return piece.boundary == side + part &&
-                                                     !piece.properties.physical;
-                                          }) == 1,
-                    "A door is missing its housing or threshold");
-        }
-        const auto door = std::ranges::find(building.doors, side, &architecture::SlidingDoor::boundary);
-        require(door != building.doors.end() && door->leaves.size() == 2, "A door has no pair of leaves");
-        const auto& aperture = door->aperture;
-        auto extent = [](const Ring& ring) {
-            const auto [left, right] = std::ranges::minmax(ring | std::views::transform(&WorldPoint::x));
-            const auto [top, bottom] = std::ranges::minmax(ring | std::views::transform(&WorldPoint::y));
-            return Bounds{left, right, top, bottom};
-        };
-        const auto upper = extent(door->leaves[0].outline), lower = extent(door->leaves[1].outline);
-        require(std::abs(upper.top - aperture.top) < 1e-9 &&
-                    std::abs(lower.bottom - aperture.bottom) < 1e-9 && upper.bottom > lower.top,
-                "Closed leaves do not meet in an overlapping seam across the doorway");
-        require(upper.bottom + door->leaves[0].travel.y <= aperture.top + 1e-9 &&
-                    lower.top + door->leaves[1].travel.y >= aperture.bottom - 1e-9,
-                "An open leaf still shows in the doorway");
-        require(upper.left > aperture.left && upper.right < aperture.right &&
-                    aperture.bottom > building.bounds.top,
-                "A leaf is not inside its frame");
-    }
 
     // A pillar just wider than the room, rising three metres above the surrounding ground.
     GroundSurvey pillar;
@@ -292,13 +261,14 @@ void entrances() {
                     {u"pillar-top", {{-4.5, 3}, {4.5, 3}}},
                     {u"low-east", {{4.5, 6}, {20, 6}}}};
     islands.update(roomAt(-3, 3), pillar);
-    require(built(islands) && doors(islands).size() == 1, "A room above lower ground did not get one door");
+    require(built(islands) && doorways(islands).size() == 1,
+            "A room above lower ground did not get one doorway");
 
     auto closed = roomAt(-3, 3);
     closed.regions.front().envelope->boundaries["left"].opening = "closed";
     closed.regions.front().envelope->boundaries["right"].opening = "closed";
     islands.update(closed, bank());
-    require(built(islands) && doors(islands).empty() && decided(islands, "room-no-entrance"),
+    require(built(islands) && doorways(islands).empty() && decided(islands, "room-no-entrance"),
             "A room closed on both sides did not explain its missing entrance");
 }
 // Every line a runner can stand on: the dug ground, and the walks of rooms, landings and tunnels.
@@ -395,13 +365,13 @@ void tunnels() {
     require(!builtFor(islands, west) && !builtFor(islands, east) && decided(islands, "room-no-entrance"),
             "A tunnel was dug through a side the designer closed");
 }
-// A runner crosses every door and tunnel on foot: no gap at a threshold, no pit at a tunnel's
+// A runner crosses every doorway and tunnel on foot: no gap at a threshold, no pit at a tunnel's
 // mouth, no step anywhere.
 void smoothPassages() {
     ConstructionIslands islands;
     // A room sunk 20 cm into a bank: both landings slope from its floor up to the ground outside.
     islands.update(roomAt(-.5, 3.2), bank());
-    require(doors(islands) == std::vector<std::string>{"left", "right"}, "A sunken room lost a door");
+    require(doorways(islands) == std::vector<std::string>{"left", "right"}, "A sunken room lost a doorway");
     require(walkable(islands, -8., 3., 8.), "A runner cannot cross a sunken room from side to side");
     for (const std::string side : {"left", "right"}) {
         const auto& shell = roomBuilding(islands).shell;
@@ -409,9 +379,9 @@ void smoothPassages() {
             shell, [&](const auto& piece) { return piece.boundary == side + "-landing"; });
         require(landing != shell.end() && landing->properties.physical && landing->properties.traversable &&
                     std::abs(std::ranges::min(landing->walk, {}, &WorldPoint::y).y - 3.) < 1e-6,
-                "A door's landing does not slope up to the ground outside");
+                "A doorway's landing does not slope up to the ground outside");
     }
-    // Two rooms side by side, one a metre lower: a ramp runs from the door down into the lower one.
+    // Two rooms side by side, one a metre lower: a ramp runs from the doorway down into the lower one.
     GroundSurvey terrace;
     terrace.solids[u"terrace"] = std::make_shared<const SolidRegion>(
         solidRegion({{-10, 3}, {0, 3}, {0, 4}, {10, 4}, {10, 9}, {-10, 9}}));
@@ -443,7 +413,7 @@ std::vector<architecture::RoomTop> topsOf(const architecture::Building& building
 // absent under rock, and are only as deep as a doorway where they carry the way through one.
 void depthFaces() {
     ConstructionIslands islands;
-    islands.update(roomAt(-.5, 3.2), bank()); // sunk a little into the bank, with a landing at each door
+    islands.update(roomAt(-.5, 3.2), bank()); // sunk a little into the bank, with a landing at each doorway
     const auto& sunk = roomBuilding(islands);
     require(sunk.wallDepth > 2.5 && sunk.wallDepth <= 4., "An eight metre hall is not deep enough");
     const auto floor = topsOf(sunk, "floor");
@@ -456,14 +426,14 @@ void depthFaces() {
     const auto roof = topsOf(sunk, "roof");
     require(!roof.empty() && std::ranges::none_of(roof, &architecture::RoomTop::inside),
             "The roof of a room in the open has no face running back above it");
-    require(sunk.doors.size() == 2, "The sunken room lost a door");
-    for (const auto& door : sunk.doors) {
+    require(sunk.doorways.size() == 2, "The sunken room lost a doorway");
+    for (const auto& doorway : sunk.doorways) {
         const auto landing =
-            std::ranges::find(sunk.shell, door.boundary + "-landing", &architecture::RoomPiece::boundary);
-        require(door.depthM > 1. && door.depthM < sunk.wallDepth && landing != sunk.shell.end() &&
+            std::ranges::find(sunk.shell, doorway.boundary + "-landing", &architecture::RoomPiece::boundary);
+        require(doorway.depthM > 1. && doorway.depthM < sunk.wallDepth && landing != sunk.shell.end() &&
                     !landing->tops.empty() &&
                     std::ranges::all_of(
-                        landing->tops, [&](const auto& top) { return top.depthM == door.depthM; }),
+                        landing->tops, [&](const auto& top) { return top.depthM == doorway.depthM; }),
                 "A landing is not as deep as the doorway it leads through");
     }
 

@@ -92,7 +92,7 @@ struct Building {
     std::vector<RoomOpening> openings{};
     std::map<std::string, Ring> profiles{}; ///< Continuous editable boundaries before sharing or cutting.
     std::optional<Cavity> excavation{};     ///< The ground dug out for this room, if any.
-    std::vector<SlidingDoor> doors{};       ///< Moving leaves of the doorways; their frames are in the shell.
+    std::vector<Doorway> doorways{};        ///< The side walls' doorways at floor level.
 };
 /// @brief Effective room after fitting and inheritance. A contained deck supplies occupancy, not a floor.
 struct Space {

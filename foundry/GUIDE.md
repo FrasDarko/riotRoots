@@ -29,9 +29,8 @@ deck leaving a cliff, a framed workshop, and every room shape and frame style.
    the rock below them by themselves; a **Mount** is only needed where you want a column of your
    own. A room drawn into the rock is dug into it and stands on the rock under its floor; the rock
    laps over the edges of its shell, and earth heaps up where its walls and props meet the ground. Every
-   room gets a way in: doors where ground meets its sides, and tunnels through the rock between
-   rooms in it and out to the air. The doors are powered split doors: move the pointer near one
-   and it slides open, as it will for a player.
+   room gets a way in: doorways where ground meets its sides, and tunnels through the rock between
+   rooms in it and out to the air.
 6. Press **Ctrl+S** to save. On the first save Foundry asks for a path.
 
 ## The screen

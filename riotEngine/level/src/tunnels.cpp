@@ -10,22 +10,22 @@
 
 namespace riot::tunnels {
 namespace {
-constexpr double doorM = 2.13;         // the doorway every tunnel keeps clear
-constexpr double stepM = .25;          // resolution along a tunnel
-constexpr double longestM = 24.;       // the longest tunnel dug
-constexpr double gradient = .5;        // rise per metre of a tunnel climbing to the surface
-constexpr double jointM = .025;        // rooms closer than this share a wall
-constexpr double roofClearanceM = .18; // as for rooms (excavation.cpp)
-constexpr double mouthM = .3;          // a mouth runs at least this far past the rock, to the ground
+constexpr double doorwayHeightM = 2.13; // the doorway every tunnel keeps clear
+constexpr double stepM = .25;           // resolution along a tunnel
+constexpr double longestM = 24.;        // the longest tunnel dug
+constexpr double gradient = .5;         // rise per metre of a tunnel climbing to the surface
+constexpr double jointM = .025;         // rooms closer than this share a wall
+constexpr double roofClearanceM = .18;  // as for rooms (excavation.cpp)
+constexpr double mouthM = .3;           // a mouth runs at least this far past the rock, to the ground
 
 bool rock(const GroundSurvey& ground, Bounds box) {
     return std::ranges::any_of(ground.solids,
                                [&](const auto& entry) { return geometry::overlaps(*entry.second, box); });
 }
 // The doorway beside a wall between two stations, over a floor at the given height. Ground up to a
-// step (.35 m) above the floor leaves it usable, as for the doors themselves (roomBoundaries.cpp).
+// step (.35 m) above the floor leaves it usable, as for a room's own doorways (roomBoundaries.cpp).
 Bounds doorway(double a, double b, double floor) {
-    return {std::min(a, b), std::max(a, b), floor - doorM + .05, floor - .40};
+    return {std::min(a, b), std::max(a, b), floor - doorwayHeightM + .05, floor - .40};
 }
 bool overlapping(Bounds a, Bounds b) {
     return std::min(a.right, b.right) - std::max(a.left, b.left) > jointM &&

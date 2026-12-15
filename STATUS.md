@@ -17,11 +17,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   pan, F to fit) and a minimap in the canvas corner shows the whole level.
 - Structures meet the rock without help: deck columns find the first rock below them, and a room
   drawn into the rock is dug into it (`riot/level/excavation.hpp`). Every room gets a way in:
-  doors where ground meets its sides, and tunnels between rooms in the rock and out to the air.
-  Doors are powered split doors whose leaves slide into the housing and the threshold
-  (`riot/runtime/doorMotion.hpp`); Foundry's pointer and the game's camera stand in for a player.
-  Thresholds, tunnel mouths and ramps are walked without a gap or a step: doors to the outside
-  have sloping landings, tunnel floors are rounded and land on the ground at their mouths.
+  open doorways where ground meets its sides, and tunnels between rooms in the rock and out to the
+  air. Thresholds, tunnel mouths and ramps are walked without a gap or a step: doorways to the
+  outside have sloping landings, tunnel floors are rounded and land on the ground at their mouths.
   The terrain is painted as generated and rooms and tunnels are drawn over the cut; then rock is
   laid over them where they meet it (`riot/level/earthworks.hpp`): broken lips over the outer edge
   of walls, roofs, floor slabs and props in rock, and earth heaped with stones where a wall or a
