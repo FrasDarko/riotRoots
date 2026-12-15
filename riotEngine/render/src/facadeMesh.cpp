@@ -87,14 +87,13 @@ struct FacadePaint {
             return;
         }
         auto first = static_cast<std::uint32_t>(mesh.vertices.size());
-        const auto period = catalog[size_t(slot)].sizeM;
         for (size_t i = 2; i < points.size(); ++i) {
             for (auto p : {points[0], points[i - 1], points[i]}) {
                 auto q = architecture::projectBehind(p, building.eye, depth);
-                const double u = p.x - mesh.origin.x + std::fmod(mesh.origin.x, period.x);
-                const double v = p.y - mesh.origin.y + std::fmod(mesh.origin.y, period.y);
-                mesh.vertices.push_back(
-                    {float(q.x - mesh.origin.x), float(q.y - mesh.origin.y), float(u), float(v), 1, 0, 0, 1});
+                // Material coordinates are world metres: rooms meet their neighbours in one pattern,
+                // whatever physical size the image a skin gives them was painted at.
+                mesh.vertices.push_back({float(q.x - mesh.origin.x), float(q.y - mesh.origin.y), float(p.x),
+                                         float(p.y), 1, 0, 0, 1});
             }
         }
         record(slot, first);
@@ -133,12 +132,11 @@ struct FacadePaint {
             return;
         }
         const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
-        const double shift = std::fmod(mesh.origin.x, catalog[size_t(slot)].sizeM.x);
         const float tx = float((b.x - a.x) / length), ty = float((b.y - a.y) / length);
         auto corner = [&](WorldPoint p, double back) {
             return Vertex{float(p.x - mesh.origin.x),
                           float(p.y - height * back - mesh.origin.y),
-                          float(p.x - mesh.origin.x + shift),
+                          float(p.x),
                           float(depth * back),
                           tx,
                           ty,
@@ -424,9 +422,21 @@ struct FacadePaint {
             for (const auto& quad : plates) {
                 polygon(bay ? Material::Reveal : Material::Wall, halfPlane(quad, sill, false), 0);
             }
+            if (!bay) {
+                role = SkinRole::Wainscot;
+            }
             for (const auto& quad : plates) {
                 polygon(bay ? Material::Reveal : Material::Plinth, halfPlane(quad, sill, true), 0);
             }
+            if (!bay) {
+                // A thin profile covers the line where the sheet above meets the wainscot below.
+                role = SkinRole::Seam;
+                for (const auto& quad : plates) {
+                    polygon(Material::Reveal,
+                            halfPlane(halfPlane(quad, sill - .024, true), sill + .024, false), 0);
+                }
+            }
+            role = SkinRole::Rear;
             for (size_t i = first; i < mesh.vertices.size(); ++i) {
                 auto& v = mesh.vertices[i];
                 // A recessed bay stays in the shade of the panels beside it.
@@ -559,6 +569,8 @@ struct FacadePaint {
             piece.boundary != "joint") {
             // Lighting follows the cross-section, including an inclined or curved inner haunch.
             // Form a narrow turned steel edge; the material normal remains registered to each tangent.
+            // The edge is the wall's own: it takes the wall's finish.
+            role = SkinRole::Wall;
             auto prior = piece.outline.back();
             double winding = 0.;
             for (auto p : piece.outline) {

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <future>
 #include <optional>
+#include <set>
 namespace riot::paint {
 namespace {
 using Canvas = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
@@ -75,7 +76,20 @@ struct PainterlyRenderer::Impl {
     std::filesystem::path materialFolder;
     Catalog catalog;
     SkinLibrary skins;
-    std::map<std::string, SurfaceMaps> replacements;
+    /// An image set a skin brings, on the GPU. It is decoded when a visible room first uses it.
+    struct Replacement {
+        SurfaceMaps maps;
+        Registration registration;
+        std::uint64_t used{}; ///< The last frame a visible batch was drawn with it.
+    };
+    std::map<std::string, Replacement> replacements; ///< By SkinTexture::key.
+    std::vector<Replacement*> resident;              ///< By index into skins.textures; null until loaded.
+    std::vector<std::uint64_t> wanted;               ///< By index: the last frame a visible batch used it.
+    std::set<std::string> failed;                    ///< Keys that could not be loaded, until a reload.
+    /// Skins bring image sets painted at up to 400 texels per metre; the view never needs more than this.
+    static constexpr double replacementTexelsPerMetre = 256;
+    /// Resident image sets beyond this are released, the least recently used first.
+    static constexpr size_t replacementBudget = 96 * 1024 * 1024;
     std::array<std::string, size_t(Material::Count)> revisions{};
     /// Collect source timestamps only on startup and explicit reload.
     std::string revision(const Registration& d) const {
@@ -112,6 +126,8 @@ struct PainterlyRenderer::Impl {
     int width{}, height{};
     struct Loaded {
         std::array<std::optional<SurfaceMaps>, size_t(Material::Count)> maps;
+        std::vector<std::pair<std::string, Replacement>> sets{};
+        std::vector<std::string> failures{}; ///< Keys of image sets that could not be loaded.
         RenderStats timing;
         std::vector<std::string> diagnostics{};
     };
@@ -147,29 +163,12 @@ struct PainterlyRenderer::Impl {
             publish(loading.get(), uploads);
         }
         auto next = loadSkins(materialFolder, catalog);
-        // Only explicitly replaced channels need additional GPU resources. Deduplicate across all
-        // roles and retire obsolete sets before accepting a new library.
-        std::erase_if(replacements, [&](const auto& item) { return !next.textures.contains(item.first); });
-        size_t bytes = 0;
-        for (const auto& [key, maps] : replacements) {
-            bytes += maps.bytes;
-        }
-        for (const auto& [key, definition] : next.textures) {
-            if (replacements.contains(key)) {
-                continue;
-            }
-            try {
-                const auto estimate = size_t(definition.pixels[0]) * definition.pixels[1] * 16;
-                if (bytes + estimate > 128 * 1024 * 1024) {
-                    throw std::runtime_error("128 MiB custom map budget exceeded");
-                }
-                auto maps = loadMaps(device, materialFolder, definition, uploads);
-                bytes += maps.bytes;
-                replacements.emplace(key, std::move(maps));
-            } catch (const std::exception& e) {
-                next.diagnostics.push_back(definition.id + ": " + e.what());
-            }
-        }
+        // Image sets load when a visible room first uses them (prepare). Keep the ones the new library
+        // still registers, and try again those that failed: their files may have been fixed.
+        std::erase_if(replacements, [&](const auto& item) {
+            return std::ranges::find(next.textures, item.first, &SkinTexture::key) == next.textures.end();
+        });
+        failed.clear();
         for (size_t i = 0; i < revisions.size(); ++i) {
             auto stamp = revision(catalog[i]);
             if (available.test(i) && stamp != revisions[i]) {
@@ -183,6 +182,24 @@ struct PainterlyRenderer::Impl {
             revisions[i] = std::move(stamp);
         }
         skins = std::move(next);
+        wanted.assign(skins.textures.size(), 0);
+        index();
+    }
+    // Point each registered image set at its resident GPU copy, if it has one.
+    void index() {
+        resident.assign(skins.textures.size(), nullptr);
+        for (size_t i = 0; i < skins.textures.size(); ++i) {
+            const auto it = replacements.find(skins.textures[i].key);
+            if (it != replacements.end()) {
+                resident[i] = &it->second;
+            }
+        }
+    }
+    void want(int texture) {
+        wanted[size_t(texture)] = frameNumber;
+        if (auto* set = resident[size_t(texture)]) {
+            set->used = frameNumber;
+        }
     }
     const SkinFinish& finish(const Instance& source, const Batch& batch) const {
         static const std::string standard = "foundry-steel";
@@ -243,7 +260,7 @@ struct PainterlyRenderer::Impl {
         width = w;
         height = h;
     }
-    Loaded load(Slots missing) const {
+    Loaded load(Slots missing, const std::vector<SkinTexture>& sets) const {
         Loaded result;
         for (size_t i = 0; i < materials.size(); ++i) {
             if (missing.test(i)) {
@@ -254,6 +271,18 @@ struct PainterlyRenderer::Impl {
                     result.diagnostics.push_back(catalog[i].id + ": " + e.what() +
                                                  "; displaying neutral steel.");
                 }
+            }
+        }
+        for (const auto& set : sets) {
+            try {
+                result.sets.emplace_back(set.key,
+                                         Replacement{loadMaps(device, materialFolder, set.registration,
+                                                              result.timing, replacementTexelsPerMetre),
+                                                     set.registration});
+            } catch (const std::invalid_argument& e) {
+                result.failures.push_back(set.key);
+                result.diagnostics.push_back(set.registration.maps.at("albedo") + ": " + e.what() +
+                                             "; displaying the built-in material.");
             }
         }
         return result;
@@ -268,34 +297,84 @@ struct PainterlyRenderer::Impl {
                 stats.mapUploads += 3;
             }
         }
+        for (auto& [key, set] : loaded.sets) {
+            set.used = frameNumber;
+            replacements.insert_or_assign(key, std::move(set));
+            stats.mapUploads += 3;
+        }
+        failed.insert(loaded.failures.begin(), loaded.failures.end());
+        if (!loaded.sets.empty()) {
+            index();
+        }
         stats.decodeMs += loaded.timing.decodeMs;
         stats.uploadMs += loaded.timing.uploadMs;
     }
     bool hasReadyMaps() const {
         return loading.valid() && loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     }
+    bool missingSet(size_t i) const {
+        return wanted[i] == frameNumber && !resident[i] && !failed.contains(skins.textures[i].key);
+    }
     void requestMaps(Slots needed, RenderStats& stats) {
         auto missing = needed & ~available;
-        if (missing.none()) {
+        bool sets = false;
+        for (size_t i = 0; i < wanted.size() && !sets; ++i) {
+            sets = missingSet(i);
+        }
+        if (missing.none() && !sets) {
             return;
+        }
+        if (loading.valid()) {
+            stats.pending = true;
+            return;
+        }
+        std::vector<SkinTexture> queue;
+        for (size_t i = 0; sets && i < wanted.size(); ++i) {
+            if (missingSet(i)) {
+                queue.push_back(skins.textures[i]);
+            }
         }
         if (!background) {
-            publish(load(missing), stats);
+            publish(load(missing, queue), stats);
             return;
         }
-        if (!loading.valid()) {
-            loading = std::async(std::launch::async, [this, missing] {
-                // std::async owns this thread. SDL asks foreign threads to release their thread-local
-                // state on exit, including when a decode or upload raises an exception.
-                struct ThreadCleanup {
-                    ~ThreadCleanup() {
-                        SDL_CleanupTLS();
-                    }
-                } cleanup;
-                return load(missing);
-            });
-        }
+        loading = std::async(std::launch::async, [this, missing, queue = std::move(queue)] {
+            // std::async owns this thread. SDL asks foreign threads to release their thread-local
+            // state on exit, including when a decode or upload raises an exception.
+            struct ThreadCleanup {
+                ~ThreadCleanup() {
+                    SDL_CleanupTLS();
+                }
+            } cleanup;
+            return load(missing, queue);
+        });
         stats.pending = true;
+    }
+    // Release resident image sets beyond the budget that no visible batch used this frame.
+    void evictReplacements() {
+        size_t bytes = 0;
+        for (const auto& [key, set] : replacements) {
+            bytes += set.maps.bytes;
+        }
+        bool evicted = false;
+        while (bytes > replacementBudget) {
+            auto oldest = replacements.end();
+            for (auto it = replacements.begin(); it != replacements.end(); ++it) {
+                if (it->second.used != frameNumber &&
+                    (oldest == replacements.end() || it->second.used < oldest->second.used)) {
+                    oldest = it;
+                }
+            }
+            if (oldest == replacements.end()) {
+                break;
+            }
+            bytes -= oldest->second.maps.bytes;
+            replacements.erase(oldest);
+            evicted = true;
+        }
+        if (evicted) {
+            index();
+        }
     }
     void prepare(std::span<const Instance> scene, const organic::Bounds& view, const Appearance& look,
                  RenderStats& stats) {
@@ -396,8 +475,11 @@ struct PainterlyRenderer::Impl {
                 if (!object.skinNames.empty() || (object.facade && !object.facade->shell.empty())) {
                     for (const auto& batch : g.mesh.batches) {
                         const auto& style = finish(object, batch);
-                        if (style.material) {
+                        if (style.replaces(batch.material)) {
                             needed.set(size_t(*style.material));
+                            if (style.texture >= 0) {
+                                want(style.texture);
+                            }
                         }
                     }
                 }
@@ -405,9 +487,7 @@ struct PainterlyRenderer::Impl {
         }
         std::erase_if(cache, [&](const auto& item) { return item.second.present != frameNumber; });
         requestMaps(needed, stats);
-        for (const auto& [key, maps] : replacements) {
-            stats.textureBytes += maps.bytes;
-        }
+        evictReplacements();
         for (const auto& item : cache) {
             stats.meshBytes += item.second.bytes;
             stats.indexBytes += item.second.partition.bytes();
@@ -415,7 +495,7 @@ struct PainterlyRenderer::Impl {
         // The visible working set is pinned for this frame. Evict the oldest invisible buffer only
         // under pressure. Returning to a warm island within the budget reuses its existing allocation.
         constexpr size_t meshBudget = 64 * 1024 * 1024;
-        while (stats.meshBytes + stats.textureBytes > meshBudget) {
+        while (stats.meshBytes > meshBudget) {
             Geometry* oldest = nullptr;
             for (auto& entry : cache) {
                 auto& g = entry.second;
@@ -439,6 +519,9 @@ struct PainterlyRenderer::Impl {
             if (m) {
                 stats.textureBytes += m->bytes;
             }
+        }
+        for (const auto& [key, set] : replacements) {
+            stats.textureBytes += set.maps.bytes;
         }
     }
     SDL_GPURenderPass* beginPass(SDL_GPUCommandBuffer* cmd, bool first) {
@@ -513,12 +596,15 @@ struct PainterlyRenderer::Impl {
             if (bound != batch.material || boundStyle != style) {
                 boundStyle = style;
                 bound = batch.material;
-                const auto requested = style ? style->material.value_or(bound) : bound;
+                // A role's own image set carries its physical size and relief; until it has loaded,
+                // the room shows the built-in material it is based on.
+                const bool own = style && style->replaces(bound);
+                const auto requested = own ? *style->material : bound;
                 const auto i = size_t(available.test(size_t(requested)) ? requested : bound);
-                auto replacement = style && !style->textureKey.empty() ? replacements.find(style->textureKey)
-                                                                       : replacements.end();
-                const auto& m = replacement != replacements.end() ? replacement->second : *materials[i];
-                const auto& d = catalog[i];
+                const auto* replacement =
+                    own && style->texture >= 0 ? resident[size_t(style->texture)] : nullptr;
+                const auto& m = replacement ? replacement->maps : *materials[i];
+                const auto& d = replacement ? replacement->registration : catalog[i];
                 const SDL_GPUTextureSamplerBinding bindings[] = {{m.albedo.get(), m.sampler.get()},
                                                                  {m.relief.get(), m.sampler.get()},
                                                                  {m.response.get(), m.sampler.get()}};

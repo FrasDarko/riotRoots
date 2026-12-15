@@ -172,16 +172,42 @@ SurfaceMaps neutralMaps(SDL_GPUDevice* device) {
     result.constantHeight = true;
     return result;
 }
+namespace {
+// Average each 2 × 2 block of an RGBA8 image with even sides, as the first mip level would.
+std::vector<Uint8> halve(const std::vector<Uint8>& source, int w, int h) {
+    std::vector<Uint8> out(size_t(w / 2) * size_t(h / 2) * 4);
+    for (int y = 0; y < h / 2; ++y) {
+        const auto* upper = source.data() + size_t(2 * y) * size_t(w) * 4;
+        const auto* lower = upper + size_t(w) * 4;
+        auto* target = out.data() + size_t(y) * size_t(w / 2) * 4;
+        for (int x = 0; x < w / 2 * 4; ++x) {
+            const int k = x / 4 * 8 + x % 4;
+            target[x] = Uint8((upper[k] + upper[k + 4] + lower[k] + lower[k + 4] + 2) / 4);
+        }
+    }
+    return out;
+}
+} // namespace
 SurfaceMaps loadMaps(SDL_GPUDevice* device, const std::filesystem::path& folder, const Registration& d,
-                     RenderStats& stats) {
+                     RenderStats& stats, double texelsPerMetre) {
     auto start = SDL_GetTicksNS();
-    const auto [w, h] = d.pixels;
-    const auto [color, detail, response] = packMaps(folder, d, true);
+    auto [w, h] = d.pixels;
+    auto [color, detail, response] = packMaps(folder, d, true);
+    const bool constant = detail.size() == 4;
+    while (texelsPerMetre > 0 && d.repeat != Repeat::None && w % 2 == 0 && h % 2 == 0 &&
+           w / d.sizeM.x > texelsPerMetre && h / d.sizeM.y > texelsPerMetre) {
+        color = halve(color, w, h);
+        if (!constant) {
+            detail = halve(detail, w, h);
+            response = halve(response, w, h);
+        }
+        w /= 2;
+        h /= 2;
+    }
     stats.decodeMs += double(SDL_GetTicksNS() - start) / 1e6;
     start = SDL_GetTicksNS();
     SurfaceMaps result;
     result.albedo = uploadTexture(device, color, w, h, true, result.bytes);
-    const bool constant = detail.size() == 4;
     result.relief = uploadTexture(device, detail, constant ? 1 : w, constant ? 1 : h, false, result.bytes);
     result.response =
         uploadTexture(device, response, constant ? 1 : w, constant ? 1 : h, false, result.bytes);

@@ -2,6 +2,7 @@
 #include "riot/level/levelDocument.hpp"
 #include "riot/render/painterlyMesh.hpp"
 #include "riot/render/painterlyRenderer.hpp"
+#include "riot/render/skinLibrary.hpp"
 #include "riot/runtime/doorMotion.hpp"
 #include <algorithm>
 #include <cmath>
@@ -183,7 +184,6 @@ void depth(const std::filesystem::path& assets) {
             "The faces running back do not follow the level's view");
 
     const auto back = prepareFacade(b, catalog, true);
-    const auto period = catalog[size_t(Material::Wall)].sizeM.y;
     bool raised = false;
     for (const auto& batch : back.batches) {
         for (auto i = batch.first; i < batch.first + batch.count; ++i) {
@@ -192,11 +192,20 @@ void depth(const std::filesystem::path& assets) {
             const double ceiling = walkFrontM + (x < 2 ? .2 + .2 * x : .6 - .2 * (x - 2));
             require(y >= ceiling - 1e-4, "The raised rear wall shows above the roof");
             if (batch.material == Material::Wall) {
-                raised |= near(v.v - v.y, std::fmod(back.origin.y, period) + lift);
+                raised |= near(v.v - v.y, back.origin.y + lift);
             }
         }
     }
     require(raised, "The rear wall's material does not stay where it was when raised");
+    // Below its sill the rear wall is a wainscot, and a profile covers the line between the two.
+    auto drawn = [&](SkinRole role, Material material) {
+        return std::ranges::any_of(back.batches, [&](const Batch& batch) {
+            return batch.role == role && batch.material == material && batch.count > 0;
+        });
+    };
+    require(drawn(SkinRole::Wainscot, Material::Plinth) && drawn(SkinRole::Rear, Material::Wall) &&
+                drawn(SkinRole::Seam, Material::Reveal) && !drawn(SkinRole::Rear, Material::Plinth),
+            "The rear wall has no wainscot below its sill");
 
     // A prop's rear row is drawn first, raised by its depth, darkened as a member behind the gameplay
     // plane, and kept under the floor and between the room's walls.
@@ -224,6 +233,20 @@ void depth(const std::filesystem::path& assets) {
         }
     }
     require(row, "A prop's rear row is not drawn behind the gameplay plane");
+    // A face in the gameplay plane is registered in world metres: rooms meet in one pattern.
+    bool registered = false;
+    for (const auto& batch : propped.batches) {
+        for (auto i = batch.first; i < batch.first + batch.count; ++i) {
+            const auto& v = propped.vertices[i];
+            if (batch.role == SkinRole::Wall && v.capBlend > -9.5f && v.tx == 1 && v.ty == 0 &&
+                v.slope == 0) {
+                require(near(v.u, v.x + propped.origin.x),
+                        "A wall's material is not registered in the world");
+                registered = true;
+            }
+        }
+    }
+    require(registered, "The prop has no front face");
 
     // A room is drawn after the room it stands on, whatever order the plan lists them in.
     auto plan = std::make_shared<architecture::Plan>();
@@ -236,6 +259,32 @@ void depth(const std::filesystem::path& assets) {
     require(scene.size() == 2 && scene[0].facade->owner == u"hall" && scene[1].facade->owner == u"gallery",
             "A room is drawn before the room it stands on");
 }
+// The skins in the repository load, and the palettes bring their image sets at the size they were
+// painted at, each set once.
+void skins(const std::filesystem::path& assets) {
+    const auto catalog = loadCatalog(assets / "catalog.json");
+    const auto library = loadSkins(assets, catalog);
+    require(library.diagnostics.empty(), "A skin in the repository does not load");
+    for (const auto* id : {"riot-roots-a", "riot-roots-b", "riot-roots-c", "riot-roots-d", "riot-roots-e"}) {
+        require(library.skins.contains(id), "A palette skin is missing");
+    }
+    const auto& wall = library.finish("riot-roots-a", SkinRole::Wall);
+    const auto& roof = library.finish("riot-roots-a", SkinRole::Roof);
+    require(wall.texture >= 0 && wall.texture == roof.texture, "One image set is registered twice");
+    const auto& enamel = library.textures.at(size_t(wall.texture)).registration;
+    require(near(enamel.sizeM.x, 2.56) && near(enamel.sizeM.y, 2.56) && near(enamel.reliefM, .006) &&
+                enamel.pixels == std::array{1024, 1024},
+            "A skin's image set lost the size it was painted at");
+    // A rivet's image replaces rivets only, not the springs drawn in the same role.
+    const auto& detail = library.finish("riot-roots-a", SkinRole::Detail);
+    require(detail.texture >= 0 && detail.replaces(Material::Rivet) && !detail.replaces(Material::Spring),
+            "A fitting's image replaces another fitting");
+    // A skin without a wainscot of its own finishes it as its rear wall.
+    const auto& rear = library.finish("foundry-steel", SkinRole::Rear);
+    const auto& wainscot = library.finish("foundry-steel", SkinRole::Wainscot);
+    require(rear.tint == wainscot.tint && rear.material == wainscot.material && rear.wear == wainscot.wear,
+            "A skin without a wainscot does not repeat its rear wall");
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
@@ -245,6 +294,7 @@ int main(int argc, char** argv) {
         verify(argv[1], argv[2]);
         doors(argv[1]);
         depth(argv[1]);
+        skins(argv[1]);
         return 0;
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());

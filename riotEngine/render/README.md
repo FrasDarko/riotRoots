@@ -53,13 +53,45 @@ room meshes; `sunlight` gives the light the rock is painted with. Each exposed u
 (`RoomPiece::tops`) becomes a face running back, lit as a horizontal surface, with the skin role
 `deck` inside a room and `roof` outside; these faces are drawn before every front face, from the
 lowest up. The rear wall and its window are raised to the room's depth and cut off under the roof
-profile, keeping their material in place. A prop's rear row (`RoomPiece::rearRowM`) is drawn
+profile, keeping their material in place; below its sill it is a wainscot, with a thin profile in
+the role `seam` along the line between the two. A prop's rear row (`RoomPiece::rearRowM`) is drawn
 before anything else of its room, raised to its depth, cut off under the floor and between the
 walls, and shaded darker and flatter as a frame member behind the gameplay plane is. A room is
 drawn after the rooms it stands on (`appendArchitecture`), so what stands on a roof covers the
 face running back from it. Behind an open door the rear plane shows the doorway: its floor running
 back and the wall past it, in the skin role `recess`. `facadeBounds` gives a building's bounds as
 drawn.
+
+## Skins
+
+A skin (`assets/materials/skins/*.json`, `riot/render/skinLibrary.hpp`) finishes the pieces of a
+building by role: `structural`, `wall`, `rear` (the rear wall above its sill), `wainscot` (below
+it), `floor`, `ceiling`, `edge`, `trim`, `frame`, `glass`, `seam`, `detail`, `door`, `deck`, `roof`
+and `recess`. A role tints, scales, rotates and weathers the built-in material, or names a base
+material and brings its own maps:
+
+```json
+"wall": {
+  "material": "cast-steel",
+  "maps": {"albedo": "riot-roots-v1/enamel/enamel-turquoise-a.albedo.png", "height": "…"},
+  "masterPx": [1024, 1024],
+  "sizeM": [2.56, 2.56],
+  "reliefM": 0.006
+}
+```
+
+`sizeM` is the physical size the maps were painted at and `reliefM` the depth their height map
+spans. The base material gives the rest: how the maps repeat (use `cast-steel`, which repeats both
+ways, for any surface or strip), and for a fitting such as `rivet-head` the rectangle it is drawn
+on: a fitting's maps keep its size and replace only that fitting, not another one in the same role.
+A skin without `wainscot` finishes it as `rear`. Material coordinates are world metres, so rooms
+side by side continue one pattern whatever size it was painted at.
+
+The palettes `riot-roots-a` to `riot-roots-e` use the painted material pack in
+`assets/materials/riot-roots-v1` (its `README.md` and `manifest.json` describe every map). Only the
+definitions are read at startup. A role's maps are decoded on a worker when a visible room first
+uses them; until then the room shows the base material. They are loaded at no more than 256
+texels per metre, and sets no visible room uses are released beyond 96 MiB.
 
 ## Performance
 

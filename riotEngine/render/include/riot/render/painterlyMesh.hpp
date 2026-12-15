@@ -78,9 +78,10 @@ enum class SkinRole {
     Seam,
     Detail,
     Door,
-    Deck,   ///< Upper face of a floor, landing or ramp, running back from the walking line.
-    Roof,   ///< Upper face of a roof or a wall's cap, open to the sky.
-    Recess, ///< Shaded wall behind an open doorway, where the wall goes on past the doorway's width.
+    Deck,     ///< Upper face of a floor, landing or ramp, running back from the walking line.
+    Roof,     ///< Upper face of a roof or a wall's cap, open to the sky.
+    Recess,   ///< Shaded wall behind an open doorway, where the wall goes on past the doorway's width.
+    Wainscot, ///< Lower band of a rear wall, below its sill.
     Count
 };
 /// @brief Contiguous triangle list using one registered surface.

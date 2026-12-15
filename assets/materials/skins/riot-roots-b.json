@@ -1,0 +1,320 @@
+{
+  "version": 1,
+  "id": "riot-roots-b",
+  "label": "Riot Roots B: bright industry",
+  "roles": {
+    "structural": {
+      "material": "cast-steel",
+      "maps": {
+        "albedo": "riot-roots-v1/cast/cast-green-a.albedo.png",
+        "normal": "riot-roots-v1/cast/cast-green-a.normal.png",
+        "height": "riot-roots-v1/cast/cast-green-a.height.png",
+        "roughness": "riot-roots-v1/cast/cast-green-a.roughness.png",
+        "brass-mask": "riot-roots-v1/cast/cast-green-a.brass-mask.png"
+      },
+      "masterPx": [
+        1024,
+        1024
+      ],
+      "sizeM": [
+        2.56,
+        2.56
+      ],
+      "reliefM": 0.01
+    },
+    "wall": {
+      "material": "cast-steel",
+      "maps": {
+        "albedo": "riot-roots-v1/enamel/enamel-mint-a.albedo.png",
+        "normal": "riot-roots-v1/enamel/enamel-mint-a.normal.png",
+        "height": "riot-roots-v1/enamel/enamel-mint-a.height.png",
+        "roughness": "riot-roots-v1/enamel/enamel-mint-a.roughness.png",
+        "brass-mask": "riot-roots-v1/enamel/enamel-mint-a.brass-mask.png"
+      },
+      "masterPx": [
+        1024,
+        1024
+      ],
+      "sizeM": [
+        2.56,
+        2.56
+      ],
+      "reliefM": 0.006
+    },
+    "ceiling": {
+      "material": "cast-steel",
+      "maps": {
+        "albedo": "riot-roots-v1/cast/cast-green-a.albedo.png",
+        "normal": "riot-roots-v1/cast/cast-green-a.normal.png",
+        "height": "riot-roots-v1/cast/cast-green-a.height.png",
+        "roughness": "riot-roots-v1/cast/cast-green-a.roughness.png",
+        "brass-mask": "riot-roots-v1/cast/cast-green-a.brass-mask.png"
+      },
+      "masterPx": [
+        1024,
+        1024
+      ],
+      "sizeM": [
+        2.56,
+        2.56
+      ],
+      "reliefM": 0.01
+    },
+    "roof": {
+      "material": "cast-steel",
+      "maps": {
+        "albedo": "riot-roots-v1/enamel/enamel-mint-a.albedo.png",
+        "normal": "riot-roots-v1/enamel/enamel-mint-a.normal.png",
+        "height": "riot-roots-v1/enamel/enamel-mint-a.height.png",
+        "roughness": "riot-roots-v1/enamel/enamel-mint-a.roughness.png",
+        "brass-mask": "riot-roots-v1/enamel/enamel-mint-a.brass-mask.png"
+      },
+      "masterPx": [
+        1024,
+        1024
+      ],
+      "sizeM": [
+        2.56,
+        2.56
+      ],
+      "reliefM": 0.006
+    },
+    "floor": {
+      "material": "cast-steel",
+      "maps": {
+        "albedo": "riot-roots-v1/enamel/enamel-cream-a.albedo.png",
+        "normal": "riot-roots-v1/enamel/enamel-cream-a.normal.png",
+        "height": "riot-roots-v1/enamel/enamel-cream-a.height.png",
+        "roughness": "riot-roots-v1/enamel/enamel-cream-a.roughness.png",
+        "brass-mask": "riot-roots-v1/enamel/enamel-cream-a.brass-mask.png"
+      },
+      "masterPx": [
+        1024,
+        1024
+      ],
+      "sizeM": [
+        2.56,
+        2.56
+      ],
+      "reliefM": 0.006
+    },
+    "deck": {
+      "material": "cast-steel",
+      "maps": {
+        "albedo": "riot-roots-v1/floor/floor-sand-tile-a.albedo.png",
+        "normal": "riot-roots-v1/floor/floor-sand-tile-a.normal.png",
+        "height": "riot-roots-v1/floor/floor-sand-tile-a.height.png",
+        "roughness": "riot-roots-v1/floor/floor-sand-tile-a.roughness.png",
+        "brass-mask": "riot-roots-v1/floor/floor-sand-tile-a.brass-mask.png"
+      },
+      "masterPx": [
+        1024,
+        1024
+      ],
+      "sizeM": [
+        2.56,
+        2.56
+      ],
+      "reliefM": 0.005,
+      "tint": [
+        0.86,
+        0.84,
+        0.8
+      ]
+    },
+    "rear": {
+      "material": "cast-steel",
+      "maps": {
+        "albedo": "riot-roots-v1/plaster/plaster-sage-a.albedo.png",
+        "normal": "riot-roots-v1/plaster/plaster-sage-a.normal.png",
+        "height": "riot-roots-v1/plaster/plaster-sage-a.height.png",
+        "roughness": "riot-roots-v1/plaster/plaster-sage-a.roughness.png"
+      },
+      "masterPx": [
+        1024,
+        1024
+      ],
+      "sizeM": [
+        2.56,
+        2.56
+      ],
+      "reliefM": 0.003,
+      "tint": [
+        0.9,
+        0.88,
+        0.84
+      ]
+    },
+    "wainscot": {
+      "material": "cast-steel",
+      "maps": {
+        "albedo": "riot-roots-v1/ceramic/ceramic-light-blue-a.albedo.png",
+        "normal": "riot-roots-v1/ceramic/ceramic-light-blue-a.normal.png",
+        "height": "riot-roots-v1/ceramic/ceramic-light-blue-a.height.png",
+        "roughness": "riot-roots-v1/ceramic/ceramic-light-blue-a.roughness.png"
+      },
+      "masterPx": [
+        1024,
+        1024
+      ],
+      "sizeM": [
+        2.56,
+        2.56
+      ],
+      "reliefM": 0.004
+    },
+    "seam": {
+      "material": "cast-steel",
+      "maps": {
+        "albedo": "riot-roots-v1/profile/profile-turquoise-a.albedo.png",
+        "normal": "riot-roots-v1/profile/profile-turquoise-a.normal.png",
+        "height": "riot-roots-v1/profile/profile-turquoise-a.height.png",
+        "roughness": "riot-roots-v1/profile/profile-turquoise-a.roughness.png",
+        "brass-mask": "riot-roots-v1/profile/profile-turquoise-a.brass-mask.png"
+      },
+      "masterPx": [
+        512,
+        128
+      ],
+      "sizeM": [
+        1.28,
+        0.32
+      ],
+      "reliefM": 0.004
+    },
+    "edge": {
+      "material": "cast-steel",
+      "maps": {
+        "albedo": "riot-roots-v1/profile/profile-turquoise-a.albedo.png",
+        "normal": "riot-roots-v1/profile/profile-turquoise-a.normal.png",
+        "height": "riot-roots-v1/profile/profile-turquoise-a.height.png",
+        "roughness": "riot-roots-v1/profile/profile-turquoise-a.roughness.png",
+        "brass-mask": "riot-roots-v1/profile/profile-turquoise-a.brass-mask.png"
+      },
+      "masterPx": [
+        512,
+        128
+      ],
+      "sizeM": [
+        1.28,
+        0.32
+      ],
+      "reliefM": 0.004
+    },
+    "trim": {
+      "material": "cast-steel",
+      "maps": {
+        "albedo": "riot-roots-v1/strip/strip-brass-a.albedo.png",
+        "normal": "riot-roots-v1/strip/strip-brass-a.normal.png",
+        "height": "riot-roots-v1/strip/strip-brass-a.height.png",
+        "roughness": "riot-roots-v1/strip/strip-brass-a.roughness.png",
+        "brass-mask": "riot-roots-v1/strip/strip-brass-a.brass-mask.png"
+      },
+      "masterPx": [
+        1024,
+        128
+      ],
+      "sizeM": [
+        2.56,
+        0.32
+      ],
+      "reliefM": 0.008
+    },
+    "frame": {
+      "material": "cast-steel",
+      "maps": {
+        "albedo": "riot-roots-v1/strip/strip-brass-a.albedo.png",
+        "normal": "riot-roots-v1/strip/strip-brass-a.normal.png",
+        "height": "riot-roots-v1/strip/strip-brass-a.height.png",
+        "roughness": "riot-roots-v1/strip/strip-brass-a.roughness.png",
+        "brass-mask": "riot-roots-v1/strip/strip-brass-a.brass-mask.png"
+      },
+      "masterPx": [
+        1024,
+        128
+      ],
+      "sizeM": [
+        2.56,
+        0.32
+      ],
+      "reliefM": 0.008
+    },
+    "glass": {
+      "material": "glass-transmission",
+      "maps": {
+        "albedo": "riot-roots-v1/glass/glass-milky-a.albedo.png",
+        "roughness": "riot-roots-v1/glass/glass-milky-a.roughness.png",
+        "transmission": "riot-roots-v1/glass/glass-milky-a.transmission.png"
+      },
+      "masterPx": [
+        512,
+        512
+      ],
+      "sizeM": [
+        1.28,
+        1.28
+      ],
+      "reliefM": 0,
+      "transmission": 0.68,
+      "daylightReach": 0.64
+    },
+    "detail": {
+      "material": "rivet-head",
+      "maps": {
+        "albedo": "riot-roots-v1/sprite/rivet-brass-a.albedo.png",
+        "normal": "riot-roots-v1/sprite/rivet-brass-a.normal.png",
+        "height": "riot-roots-v1/sprite/rivet-brass-a.height.png",
+        "roughness": "riot-roots-v1/sprite/rivet-brass-a.roughness.png",
+        "brass-mask": "riot-roots-v1/sprite/rivet-brass-a.brass-mask.png"
+      },
+      "masterPx": [
+        64,
+        64
+      ],
+      "reliefM": 0.02
+    },
+    "door": {
+      "material": "cast-steel",
+      "maps": {
+        "albedo": "riot-roots-v1/enamel/enamel-cream-a.albedo.png",
+        "normal": "riot-roots-v1/enamel/enamel-cream-a.normal.png",
+        "height": "riot-roots-v1/enamel/enamel-cream-a.height.png",
+        "roughness": "riot-roots-v1/enamel/enamel-cream-a.roughness.png",
+        "brass-mask": "riot-roots-v1/enamel/enamel-cream-a.brass-mask.png"
+      },
+      "masterPx": [
+        1024,
+        1024
+      ],
+      "sizeM": [
+        2.56,
+        2.56
+      ],
+      "reliefM": 0.006
+    },
+    "recess": {
+      "material": "cast-steel",
+      "maps": {
+        "albedo": "riot-roots-v1/plaster/plaster-sage-a.albedo.png",
+        "normal": "riot-roots-v1/plaster/plaster-sage-a.normal.png",
+        "height": "riot-roots-v1/plaster/plaster-sage-a.height.png",
+        "roughness": "riot-roots-v1/plaster/plaster-sage-a.roughness.png"
+      },
+      "masterPx": [
+        1024,
+        1024
+      ],
+      "sizeM": [
+        2.56,
+        2.56
+      ],
+      "reliefM": 0.003,
+      "tint": [
+        0.3,
+        0.3,
+        0.33
+      ],
+      "returnShade": 0.5
+    }
+  }
+}

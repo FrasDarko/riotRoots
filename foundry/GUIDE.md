@@ -180,6 +180,16 @@ the inspector says so; its settings are kept for when they fit.
 
 Every slider in these sections changes the level while it moves; one drag is one undo step.
 
+### Skins
+
+The **Skins** tab chooses how rooms are finished: for the whole level (**Document default**), for a
+building, a room or one of its elements. Besides Foundry steel and smoked nickel there are five
+painted palettes, **Riot Roots A** to **E** (colourful, bright, warm, blue and exotic industry):
+enamelled walls with stains of older paint, cast arches and roofs, ceramic or plaster rear walls
+above an enamelled wainscot, tiled floors, brass and copper frames. A palette's textures load in
+the background the first time a room shows it; for a moment the room appears in plain steel.
+After changing a skin's JSON or its pictures, **Reload skin assets** reads them again.
+
 ### View
 
 The **View** section at the top of the **Display** tab sets how the whole level is seen, rock and

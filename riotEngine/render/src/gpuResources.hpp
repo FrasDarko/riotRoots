@@ -42,6 +42,8 @@ PackedMaps packMaps(const std::filesystem::path& folder, const Registration& def
 /// @brief Opaque neutral steel for an unavailable industrial master, independent of the filesystem.
 SurfaceMaps neutralMaps(SDL_GPUDevice* device);
 /// @brief Decode original maps, pack linear data channels, upload once and build mip chains on the GPU.
+/// @param texelsPerMetre When positive, a repeating image set painted denser than this is halved
+/// until it is not: it keeps its physical size and loses only detail finer than the view shows.
 SurfaceMaps loadMaps(SDL_GPUDevice* device, const std::filesystem::path& folder,
-                     const Registration& definition, RenderStats& stats);
+                     const Registration& definition, RenderStats& stats, double texelsPerMetre = 0);
 } // namespace riot::paint

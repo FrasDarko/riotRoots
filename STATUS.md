@@ -56,6 +56,11 @@ One page: what works, what is in progress, what is missing. Update it when that 
   roofs, bellied floors) while the interior stays as drawn. A room raised over the ground stands on props whose
   trunks fork into limbs like trees, or on a pedestal where the ground is close; the ground under a raised
   floor never cuts it open.
+- Rooms can be finished in five painted palettes (skins `riot-roots-a` to `riot-roots-e`, Foundry's
+  Skins tab) from the material pack in `assets/materials/riot-roots-v1`: enamelled and cast metal,
+  ceramic, plaster, floor tiles, glass, metal strips and profiles, each colour painted with its own
+  stains. A skin's maps keep the size they were painted at and load in the background when a room
+  first shows them. The rear wall has a wainscot below its sill.
 - An interface test (`foundry.editor.terrain-tool`, label `gui`) drives the real editor window with
   synthetic input.
 
