@@ -89,7 +89,7 @@ struct PainterlyRenderer::Impl {
     /// Skins bring image sets painted at up to 400 texels per metre; the view never needs more than this.
     static constexpr double replacementTexelsPerMetre = 256;
     /// Resident image sets beyond this are released, the least recently used first.
-    static constexpr size_t replacementBudget = 96 * 1024 * 1024;
+    static constexpr size_t replacementBudget = 256 * 1024 * 1024;
     std::array<std::string, size_t(Material::Count)> revisions{};
     /// Collect source timestamps only on startup and explicit reload.
     std::string revision(const Registration& d) const {

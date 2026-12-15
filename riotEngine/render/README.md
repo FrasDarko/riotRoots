@@ -59,8 +59,9 @@ and cooler than the gameplay plane, as if seen through air. The front of a slab 
 parted by a dark groove (`seam`): a floor's deck plate (`floor`) over its beam (`structural`), a
 roof's thin cladding (`roof`, as the face running back from it) over the beam that carries it
 (`ceiling`). The structure is bolted together where it meets: a plate (`joint-splice`) across
-each load-bearing wall below its haunch, on a floor's beam near the walls it spans between and
-about every four metres, and high on each frame rib, which stands in a shoe (`joint-cap`) on its
+each load-bearing wall below its haunch, a long one (`joint-splice-long`) across a wide wall, on a
+floor's beam near the walls it spans between and about every four metres, and high on each frame
+rib, a tall one (`joint-splice-tall`) along a slender rib, which stands in a shoe (`joint-cap`) on its
 sill. Each plate differs a little in size and place from the next. A wall's edges, and a frame
 member's, are turned in one continuous band, mitred at corners and following its
 haunches. A fillet between two rooms is finished as the slab it grows from, as a roof where it is
@@ -82,16 +83,17 @@ drawn.
 A skin (`assets/materials/skins/*.json`, `riot/render/skinLibrary.hpp`) finishes the pieces of a
 building by role: `structural`, `wall`, `rear` (the rear wall above its sill), `wainscot` (below
 it), `floor`, `ceiling`, `edge`, `trim`, `frame`, `glass`, `seam`, `detail`, `door`, `deck`, `roof`,
-`recess`, `splice` (plates bolted over joints) and `cap` (shoes at the ends of members). A role tints, scales, rotates and weathers the built-in material, or names a base
+`recess`, `splice` (plates bolted over joints), `splice-long` and `splice-tall` (the long and tall
+plates) and `cap` (shoes at the ends of members). A role tints, scales, rotates and weathers the built-in material, or names a base
 material and brings its own maps (`roughness` multiplies the registered roughness, so one image
 set can be glossy enamel in one role and dull in another):
 
 ```json
 "wall": {
   "material": "cast-steel",
-  "maps": {"albedo": "riot-roots-v1/enamel/enamel-turquoise-a.albedo.png", "height": "…"},
+  "maps": {"albedo": "riot-roots-v2/enamel/enamel-turquoise-a.albedo.png", "height": "…"},
   "masterPx": [1024, 1024],
-  "sizeM": [2.56, 2.56],
+  "sizeM": [5.12, 5.12],
   "reliefM": 0.006
 }
 ```
@@ -113,10 +115,13 @@ each piece of a room is a few percent lighter or darker than its neighbours (`pa
 height of the wainscot differs from room to room as well.
 
 The palettes `riot-roots-a` to `riot-roots-e` use the painted material pack in
-`assets/materials/riot-roots-v1` (its `README.md` and `manifest.json` describe every map). Only the
-definitions are read at startup. A role's maps are decoded on a worker when a visible room first
-uses them; until then the room shows the base material. They are loaded at no more than 256
-texels per metre, and sets no visible room uses are released beyond 96 MiB.
+`assets/materials/riot-roots-v2` (its `README.md` and `manifest.json` describe every map). Its
+surfaces are painted 5.12 m wide, so a pattern repeats rarely, and stored at 200 texels per metre,
+the resolution they are drawn at. Only the definitions are read at startup. A role's maps are
+decoded on a worker when a visible room first uses them; until then the room shows the base
+material. They are loaded at no more than 256 texels per metre (finer maps are halved), and sets no
+visible room uses are released beyond 256 MiB. Three rooms of different schemes take about 250 MB of
+textures and 0.9 s to decode.
 
 ## Performance
 

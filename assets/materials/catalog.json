@@ -386,11 +386,11 @@
       ],
       "reliefM": 0.012,
       "maps": {
-        "albedo": "riot-roots-v1/sprite/plate-splice-bronze-a.albedo.png",
-        "brass-mask": "riot-roots-v1/sprite/plate-splice-bronze-a.brass-mask.png",
-        "height": "riot-roots-v1/sprite/plate-splice-bronze-a.height.png",
-        "normal": "riot-roots-v1/sprite/plate-splice-bronze-a.normal.png",
-        "roughness": "riot-roots-v1/sprite/plate-splice-bronze-a.roughness.png"
+        "albedo": "riot-roots-v2/sprite/plate-splice-bronze-b.albedo.png",
+        "brass-mask": "riot-roots-v2/sprite/plate-splice-bronze-b.brass-mask.png",
+        "height": "riot-roots-v2/sprite/plate-splice-bronze-b.height.png",
+        "normal": "riot-roots-v2/sprite/plate-splice-bronze-b.normal.png",
+        "roughness": "riot-roots-v2/sprite/plate-splice-bronze-b.roughness.png"
       }
     },
     {
@@ -421,11 +421,105 @@
       ],
       "reliefM": 0.012,
       "maps": {
-        "albedo": "riot-roots-v1/sprite/plate-cap-bronze-a.albedo.png",
-        "brass-mask": "riot-roots-v1/sprite/plate-cap-bronze-a.brass-mask.png",
-        "height": "riot-roots-v1/sprite/plate-cap-bronze-a.height.png",
-        "normal": "riot-roots-v1/sprite/plate-cap-bronze-a.normal.png",
-        "roughness": "riot-roots-v1/sprite/plate-cap-bronze-a.roughness.png"
+        "albedo": "riot-roots-v2/sprite/plate-cap-bronze-a.albedo.png",
+        "brass-mask": "riot-roots-v2/sprite/plate-cap-bronze-a.brass-mask.png",
+        "height": "riot-roots-v2/sprite/plate-cap-bronze-a.height.png",
+        "normal": "riot-roots-v2/sprite/plate-cap-bronze-a.normal.png",
+        "roughness": "riot-roots-v2/sprite/plate-cap-bronze-a.roughness.png"
+      }
+    },
+    {
+      "id": "joint-splice-long",
+      "sizeM": [
+        0.96,
+        0.32
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "repeat": "none",
+      "capM": 0,
+      "boltsUV": [
+        [
+          0.11,
+          0.5
+        ],
+        [
+          0.27,
+          0.5
+        ],
+        [
+          0.43,
+          0.5
+        ],
+        [
+          0.57,
+          0.5
+        ],
+        [
+          0.73,
+          0.5
+        ],
+        [
+          0.89,
+          0.5
+        ]
+      ],
+      "masterPx": [
+        384,
+        128
+      ],
+      "reliefM": 0.012,
+      "maps": {
+        "albedo": "riot-roots-v2/sprite/plate-splice-long-bronze-a.albedo.png",
+        "brass-mask": "riot-roots-v2/sprite/plate-splice-long-bronze-a.brass-mask.png",
+        "height": "riot-roots-v2/sprite/plate-splice-long-bronze-a.height.png",
+        "normal": "riot-roots-v2/sprite/plate-splice-long-bronze-a.normal.png",
+        "roughness": "riot-roots-v2/sprite/plate-splice-long-bronze-a.roughness.png"
+      }
+    },
+    {
+      "id": "joint-splice-tall",
+      "sizeM": [
+        0.32,
+        0.64
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "repeat": "none",
+      "capM": 0,
+      "boltsUV": [
+        [
+          0.5,
+          0.15
+        ],
+        [
+          0.5,
+          0.38
+        ],
+        [
+          0.5,
+          0.62
+        ],
+        [
+          0.5,
+          0.85
+        ]
+      ],
+      "masterPx": [
+        128,
+        256
+      ],
+      "reliefM": 0.012,
+      "maps": {
+        "albedo": "riot-roots-v2/sprite/plate-splice-tall-bronze-a.albedo.png",
+        "brass-mask": "riot-roots-v2/sprite/plate-splice-tall-bronze-a.brass-mask.png",
+        "height": "riot-roots-v2/sprite/plate-splice-tall-bronze-a.height.png",
+        "normal": "riot-roots-v2/sprite/plate-splice-tall-bronze-a.normal.png",
+        "roughness": "riot-roots-v2/sprite/plate-splice-tall-bronze-a.roughness.png"
       }
     }
   ]

@@ -8,9 +8,10 @@
 namespace riot::paint {
 namespace {
 using Json = nlohmann::json;
-constexpr std::array roleNames{"structural", "wall",  "rear",   "floor",    "ceiling", "edge",
-                               "trim",       "frame", "glass",  "seam",     "detail",  "door",
-                               "deck",       "roof",  "recess", "wainscot", "splice",  "cap"};
+constexpr std::array roleNames{"structural", "wall",   "rear",  "floor",       "ceiling",
+                               "edge",       "trim",   "frame", "glass",       "seam",
+                               "detail",     "door",   "deck",  "roof",        "recess",
+                               "wainscot",   "splice", "cap",   "splice-long", "splice-tall"};
 static_assert(roleNames.size() == size_t(SkinRole::Count));
 float bounded(float value, float low, float high) {
     if (!std::isfinite(value) || value < low || value > high) {

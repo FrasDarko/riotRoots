@@ -550,9 +550,15 @@ struct FacadePaint {
                 plate(Material::Cap, {(l + r) / 2, foot - w / 2}, w, w);
             }
             if (const auto [l, r] = across(plates, splice); r > l) {
+                // A slender rib takes a tall plate along its shaft, a broad portal one across it.
                 const double w = std::clamp(r - l + .06, .2, .7);
-                role = SkinRole::Splice;
-                plate(Material::Splice, {(l + r) / 2, splice}, w, w / 2);
+                if (w <= .42) {
+                    role = SkinRole::SpliceTall;
+                    plate(Material::SpliceTall, {(l + r) / 2, splice}, w, 2 * w);
+                } else {
+                    role = SkinRole::Splice;
+                    plate(Material::Splice, {(l + r) / 2, splice}, w, w / 2);
+                }
             }
         }
         if (piece.boundary == "frame-rib") {
@@ -843,9 +849,11 @@ struct FacadePaint {
             // The wall is bolted to what it carries by a plate across it, below the haunch.
             const double y = extent.top + .42;
             if (const auto [l, r] = across(plates, y); r > l) {
-                const double w = std::clamp(r - l + .06, .3, .8), h = w / 2;
-                role = SkinRole::Splice;
-                plate(Material::Splice, {(l + r) / 2, y + h / 2}, w, h);
+                // A wide wall takes a long plate rather than a stretched one.
+                const bool wide = r - l + .06 > .7;
+                const double w = std::clamp(r - l + .06, .3, 1.15), h = w / (wide ? 3 : 2);
+                role = wide ? SkinRole::SpliceLong : SkinRole::Splice;
+                plate(wide ? Material::SpliceLong : Material::Splice, {(l + r) / 2, y + h / 2}, w, h);
             }
         }
         if (piece.role == Role::Roof) {

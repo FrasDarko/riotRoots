@@ -13,10 +13,10 @@ Catalog loadCatalog(const std::filesystem::path& file) {
         throw std::runtime_error("Unsupported material registration");
     }
     auto rows = root.at("materials");
-    constexpr std::array names{"cast-steel",         "brass-lip",   "deck-nose",   "shaft-band",
-                               "foot-plate",         "fork-saddle", "rivet-head",  "window-spring",
-                               "glass-transmission", "hall-wall",   "hall-reveal", "hall-plinth",
-                               "joint-splice",       "joint-cap"};
+    constexpr std::array names{"cast-steel",         "brass-lip",   "deck-nose",         "shaft-band",
+                               "foot-plate",         "fork-saddle", "rivet-head",        "window-spring",
+                               "glass-transmission", "hall-wall",   "hall-reveal",       "hall-plinth",
+                               "joint-splice",       "joint-cap",   "joint-splice-long", "joint-splice-tall"};
     const std::map<std::string, Repeat> repeats{{"both", Repeat::Both},
                                                 {"along", Repeat::Along},
                                                 {"ends-fixed", Repeat::EndsFixed},

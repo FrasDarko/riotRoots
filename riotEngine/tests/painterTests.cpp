@@ -266,11 +266,12 @@ void depth(const std::filesystem::path& assets) {
         }
     }
     require(row, "A prop's rear row is not drawn behind the gameplay plane");
-    require(std::ranges::any_of(propped.batches,
-                                [](const Batch& batch) {
-                                    return batch.role == SkinRole::Splice &&
-                                           batch.material == Material::Splice;
-                                }),
+    require(std::ranges::any_of(
+                propped.batches,
+                [](const Batch& batch) {
+                    return (batch.role == SkinRole::Splice && batch.material == Material::Splice) ||
+                           (batch.role == SkinRole::SpliceLong && batch.material == Material::SpliceLong);
+                }),
             "A load-bearing member is not bolted to what it carries");
     require(std::ranges::any_of(propped.vertices, [](const Vertex& v) { return v.capBlend == -20.f; }),
             "A plate casts no shadow");
@@ -317,7 +318,7 @@ void skins(const std::filesystem::path& assets) {
                 library.finish("riot-roots-a", SkinRole::Wainscot, 2).texture == roof.texture,
             "One image set is registered twice");
     const auto& enamel = library.textures.at(size_t(roof.texture)).registration;
-    require(near(enamel.sizeM.x, 2.56) && near(enamel.sizeM.y, 2.56) && near(enamel.reliefM, .006) &&
+    require(near(enamel.sizeM.x, 5.12) && near(enamel.sizeM.y, 5.12) && near(enamel.reliefM, .006) &&
                 enamel.pixels == std::array{1024, 1024},
             "A skin's image set lost the size it was painted at");
     // A rivet's image replaces rivets only, not the springs drawn in the same role.
@@ -341,13 +342,16 @@ void skins(const std::filesystem::path& assets) {
         }
     }
     require(patternShift(SkinRole::Wall, 1) != patternShift(SkinRole::Wall, 2), "Rooms repeat in step");
-    // Enamel is glossier than the image set registers it; plaster is left as painted.
-    require(wall.roughness < 1 && library.finish("riot-roots-a", SkinRole::Rear).roughness == 1,
-            "A palette lost the gloss of its enamel");
+    // The palettes' maps carry their own gloss; a role may still polish a built-in finish, as nickel.
+    require(wall.roughness == 1 && library.finish("smoked-nickel", SkinRole::Structural).roughness < 1,
+            "A role's gloss is not its own");
     // Joint plates come in the palette's colours, each image on its own kind of plate.
     const auto& splice = library.finish("riot-roots-a", SkinRole::Splice);
+    const auto& longer = library.finish("riot-roots-a", SkinRole::SpliceLong);
     require(splice.texture >= 0 && splice.replaces(Material::Splice) && !splice.replaces(Material::Cap) &&
-                library.finish("riot-roots-a", SkinRole::Cap).replaces(Material::Cap),
+                library.finish("riot-roots-a", SkinRole::Cap).replaces(Material::Cap) &&
+                longer.replaces(Material::SpliceLong) && !longer.replaces(Material::Splice) &&
+                library.finish("riot-roots-a", SkinRole::SpliceTall).replaces(Material::SpliceTall),
             "A joint plate's image replaces another fitting");
     // A skin without a wainscot of its own finishes it as its rear wall.
     const auto& rear = library.finish("foundry-steel", SkinRole::Rear);
