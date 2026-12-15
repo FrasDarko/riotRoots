@@ -15,7 +15,7 @@ layout(set = 3, binding = 0, std140) uniform Material {
     vec4 finishTintWear;
     vec4 finishUv; // Scale in local material axes, followed by cosine and sine of the rotation.
     vec4 finishOptics;
-    vec4 finishShift; // Pattern start in repeats along U and V; zw unused.
+    vec4 finishShift; // Pattern start in repeats along U and V, roughness multiplier; w unused.
 #endif
 };
 vec3 displayColor(vec3 linearColor) {
@@ -91,6 +91,7 @@ void main() {
     vec3 response = sampleMap(responseMap, uv, dx, dy).rgb;
 #ifdef ROOM_MATERIAL
     // Weathering follows the registered pigment and height instead of a second patterned overlay.
+    response.r=clamp(response.r*finishShift.z,.05,1.);
     float wear=finishTintWear.a*(.35+.65*max(detail.a,dot(albedo.rgb,vec3(.213,.715,.072))));
     albedo.rgb*=finishTintWear.rgb;
     albedo.rgb=mix(albedo.rgb,albedo.rgb*.84+vec3(.035,.029,.021),wear);

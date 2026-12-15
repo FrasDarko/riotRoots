@@ -341,6 +341,9 @@ void skins(const std::filesystem::path& assets) {
         }
     }
     require(patternShift(SkinRole::Wall, 1) != patternShift(SkinRole::Wall, 2), "Rooms repeat in step");
+    // Enamel is glossier than the image set registers it; plaster is left as painted.
+    require(wall.roughness < 1 && library.finish("riot-roots-a", SkinRole::Rear).roughness == 1,
+            "A palette lost the gloss of its enamel");
     // Joint plates come in the palette's colours, each image on its own kind of plate.
     const auto& splice = library.finish("riot-roots-a", SkinRole::Splice);
     require(splice.texture >= 0 && splice.replaces(Material::Splice) && !splice.replaces(Material::Cap) &&

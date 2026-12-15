@@ -29,6 +29,7 @@ struct SkinFinish {
           transmission = 1;     ///< Coverage fraction and multiplier for transmitted rear-window light.
     float returnShade = .16f;   ///< Fraction of the rear sheet shaded beside the architectural returns.
     float daylightReach = .64f; ///< Normalized vertical extent of the transition in a rear window.
+    float roughness = 1;        ///< Multiplier on the registered roughness: below one is glossier.
     std::optional<Material> material{}; ///< Empty preserves the source batch and its registration.
     bool fitting{};   ///< The material is a fitting (it never repeats, as a rivet): it replaces only itself.
     int texture = -1; ///< Index into SkinLibrary::textures of the role's own image set, or -1.

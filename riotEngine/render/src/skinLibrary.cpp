@@ -38,6 +38,7 @@ SkinFinish readFinish(const Json& data, const Catalog& catalog, const std::files
     f.transmission = bounded(data.value("transmission", 1.f), 0, 2);
     f.returnShade = bounded(data.value("returnShade", .16f), .02, .5);
     f.daylightReach = bounded(data.value("daylightReach", .64f), .10, 1.);
+    f.roughness = bounded(data.value("roughness", 1.f), .2, 2);
     if ((data.contains("sizeM") || data.contains("reliefM")) && !data.contains("maps")) {
         throw std::runtime_error("sizeM and reliefM describe the role's own maps");
     }

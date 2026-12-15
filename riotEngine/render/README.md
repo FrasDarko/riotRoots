@@ -83,7 +83,8 @@ A skin (`assets/materials/skins/*.json`, `riot/render/skinLibrary.hpp`) finishes
 building by role: `structural`, `wall`, `rear` (the rear wall above its sill), `wainscot` (below
 it), `floor`, `ceiling`, `edge`, `trim`, `frame`, `glass`, `seam`, `detail`, `door`, `deck`, `roof`,
 `recess`, `splice` (plates bolted over joints) and `cap` (shoes at the ends of members). A role tints, scales, rotates and weathers the built-in material, or names a base
-material and brings its own maps:
+material and brings its own maps (`roughness` multiplies the registered roughness, so one image
+set can be glossy enamel in one role and dull in another):
 
 ```json
 "wall": {

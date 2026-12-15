@@ -632,6 +632,7 @@ struct PainterlyRenderer::Impl {
                     params[21] = style->transmission;
                     params[22] = style->returnShade;
                     params[23] = style->daylightReach;
+                    params[26] = style->roughness;
                     // Repeating images start at a point of their own in each room and role. A sprite,
                     // and the fixed caps or profile of a strip, keep their registration.
                     const auto shift = patternShift(batch.role, source.variation);

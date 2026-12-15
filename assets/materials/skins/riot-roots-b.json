@@ -99,7 +99,8 @@
      2.56,
      2.56
     ],
-    "reliefM": 0.006
+    "reliefM": 0.006,
+    "roughness": 0.55
    },
    {
     "material": "cast-steel",
@@ -118,7 +119,8 @@
      2.56,
      2.56
     ],
-    "reliefM": 0.006
+    "reliefM": 0.006,
+    "roughness": 0.55
    },
    {
     "material": "cast-steel",
@@ -137,7 +139,8 @@
      2.56,
      2.56
     ],
-    "reliefM": 0.006
+    "reliefM": 0.006,
+    "roughness": 0.55
    },
    {
     "material": "cast-steel",
@@ -156,7 +159,8 @@
      2.56,
      2.56
     ],
-    "reliefM": 0.006
+    "reliefM": 0.006,
+    "roughness": 0.55
    }
   ],
   "ceiling": [
@@ -254,7 +258,8 @@
     2.56,
     2.56
    ],
-   "reliefM": 0.006
+   "reliefM": 0.006,
+   "roughness": 0.55
   },
   "floor": [
    {
@@ -274,7 +279,8 @@
      2.56,
      2.56
     ],
-    "reliefM": 0.006
+    "reliefM": 0.006,
+    "roughness": 0.55
    },
    {
     "material": "cast-steel",
@@ -293,7 +299,8 @@
      2.56,
      2.56
     ],
-    "reliefM": 0.006
+    "reliefM": 0.006,
+    "roughness": 0.55
    },
    {
     "material": "cast-steel",
@@ -312,7 +319,8 @@
      2.56,
      2.56
     ],
-    "reliefM": 0.006
+    "reliefM": 0.006,
+    "roughness": 0.55
    },
    {
     "material": "cast-steel",
@@ -331,7 +339,8 @@
      2.56,
      2.56
     ],
-    "reliefM": 0.006
+    "reliefM": 0.006,
+    "roughness": 0.55
    }
   ],
   "deck": [
@@ -357,7 +366,8 @@
      0.86,
      0.84,
      0.8
-    ]
+    ],
+    "roughness": 0.8
    },
    {
     "material": "cast-steel",
@@ -381,7 +391,8 @@
      0.86,
      0.84,
      0.8
-    ]
+    ],
+    "roughness": 0.8
    },
    {
     "material": "cast-steel",
@@ -405,7 +416,8 @@
      0.86,
      0.84,
      0.8
-    ]
+    ],
+    "roughness": 0.8
    },
    {
     "material": "cast-steel",
@@ -429,7 +441,8 @@
      0.86,
      0.84,
      0.8
-    ]
+    ],
+    "roughness": 0.8
    }
   ],
   "rear": [
@@ -547,7 +560,8 @@
     "scale": [
      2,
      2
-    ]
+    ],
+    "roughness": 0.5
    },
    {
     "material": "cast-steel",
@@ -566,7 +580,8 @@
      2.56,
      2.56
     ],
-    "reliefM": 0.006
+    "reliefM": 0.006,
+    "roughness": 0.55
    },
    {
     "material": "cast-steel",
@@ -588,7 +603,8 @@
     "scale": [
      2,
      2
-    ]
+    ],
+    "roughness": 0.5
    },
    {
     "material": "cast-steel",
@@ -607,7 +623,8 @@
      2.56,
      2.56
     ],
-    "reliefM": 0.006
+    "reliefM": 0.006,
+    "roughness": 0.55
    }
   ],
   "trim": [
@@ -924,7 +941,8 @@
      2.56,
      2.56
     ],
-    "reliefM": 0.006
+    "reliefM": 0.006,
+    "roughness": 0.55
    },
    {
     "material": "cast-steel",
@@ -943,7 +961,8 @@
      2.56,
      2.56
     ],
-    "reliefM": 0.006
+    "reliefM": 0.006,
+    "roughness": 0.55
    },
    {
     "material": "cast-steel",
@@ -962,7 +981,8 @@
      2.56,
      2.56
     ],
-    "reliefM": 0.006
+    "reliefM": 0.006,
+    "roughness": 0.55
    },
    {
     "material": "cast-steel",
@@ -981,7 +1001,8 @@
      2.56,
      2.56
     ],
-    "reliefM": 0.006
+    "reliefM": 0.006,
+    "roughness": 0.55
    }
   ],
   "recess": {
@@ -1026,7 +1047,8 @@
      1.28,
      0.32
     ],
-    "reliefM": 0.004
+    "reliefM": 0.004,
+    "roughness": 0.6
    },
    {
     "material": "cast-steel",
@@ -1045,7 +1067,8 @@
      1.28,
      0.32
     ],
-    "reliefM": 0.004
+    "reliefM": 0.004,
+    "roughness": 0.6
    },
    {
     "material": "cast-steel",
@@ -1064,7 +1087,8 @@
      1.28,
      0.32
     ],
-    "reliefM": 0.004
+    "reliefM": 0.004,
+    "roughness": 0.6
    },
    {
     "material": "cast-steel",
@@ -1083,7 +1107,8 @@
      1.28,
      0.32
     ],
-    "reliefM": 0.004
+    "reliefM": 0.004,
+    "roughness": 0.6
    }
   ],
   "seam": [
@@ -1104,7 +1129,8 @@
      1.28,
      0.32
     ],
-    "reliefM": 0.004
+    "reliefM": 0.004,
+    "roughness": 0.6
    },
    {
     "material": "cast-steel",
@@ -1123,7 +1149,8 @@
      1.28,
      0.32
     ],
-    "reliefM": 0.004
+    "reliefM": 0.004,
+    "roughness": 0.6
    },
    {
     "material": "cast-steel",
@@ -1142,7 +1169,8 @@
      1.28,
      0.32
     ],
-    "reliefM": 0.004
+    "reliefM": 0.004,
+    "roughness": 0.6
    },
    {
     "material": "cast-steel",
@@ -1161,7 +1189,8 @@
      1.28,
      0.32
     ],
-    "reliefM": 0.004
+    "reliefM": 0.004,
+    "roughness": 0.6
    }
   ],
   "splice": [
