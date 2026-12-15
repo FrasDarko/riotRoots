@@ -60,7 +60,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   Skins tab) from the material pack in `assets/materials/riot-roots-v1`: enamelled and cast metal,
   ceramic, plaster, floor tiles, glass, metal strips and profiles, each colour painted with its own
   stains. A skin's maps keep the size they were painted at and load in the background when a room
-  first shows them. The rear wall has a wainscot below its sill.
+  first shows them. The rear wall has a wainscot below its sill, of a height each room picks. Each
+  palette has four colour schemes; every room keeps one, so the rooms of a building differ.
 - An interface test (`foundry.editor.terrain-tool`, label `gui`) drives the real editor window with
   synthetic input.
 

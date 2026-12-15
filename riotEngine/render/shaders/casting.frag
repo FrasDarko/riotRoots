@@ -15,6 +15,7 @@ layout(set = 3, binding = 0, std140) uniform Material {
     vec4 finishTintWear;
     vec4 finishUv; // Scale in local material axes, followed by cosine and sine of the rotation.
     vec4 finishOptics;
+    vec4 finishShift; // Pattern start in repeats along U and V; zw unused.
 #endif
 };
 vec3 displayColor(vec3 linearColor) {
@@ -67,7 +68,7 @@ void main() {
     vec2 uv = metres / sizeReliefPlane.xy;
 #ifdef ROOM_MATERIAL
     mat2 textureRotation=mat2(finishUv.z,finishUv.w,-finishUv.w,finishUv.z);
-    uv=textureRotation*(uv/finishUv.xy);
+    uv=textureRotation*(uv/finishUv.xy)+finishShift.xy;
 #endif
     vec2 dx = dFdx(uv), dy = dFdy(uv);
     vec4 albedo = sampleMap(pigment, uv, dx, dy), detail = sampleMap(reliefMap, uv, dx, dy);

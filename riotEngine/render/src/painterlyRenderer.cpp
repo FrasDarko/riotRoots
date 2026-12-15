@@ -221,7 +221,8 @@ struct PainterlyRenderer::Impl {
                 break;
             }
         }
-        return skins.finish(source.skinNames.empty() ? standard : source.skinNames.at(batch.element), role);
+        return skins.finish(source.skinNames.empty() ? standard : source.skinNames.at(batch.element), role,
+                            source.variation);
     }
     void ensureRoomPipeline() {
         if (roomPaint) {
@@ -590,12 +591,14 @@ struct PainterlyRenderer::Impl {
         SDL_BindGPUGraphicsPipeline(pass, styled ? roomPaint.get() : paint.get());
         Material bound = Material::Count;
         const SkinFinish* boundStyle = nullptr;
+        std::uint32_t boundElement{};
         for (const auto& batch : surfaces) {
             // Several visible spans can share one sampler triple and uniform block.
             const auto* style = styled ? &finish(source, batch) : nullptr;
-            if (bound != batch.material || boundStyle != style) {
+            if (bound != batch.material || boundStyle != style || (style && boundElement != batch.element)) {
                 boundStyle = style;
                 bound = batch.material;
+                boundElement = batch.element;
                 // A role's own image set carries its physical size and relief; until it has loaded,
                 // the room shows the built-in material it is based on.
                 const bool own = style && style->replaces(bound);
@@ -609,14 +612,17 @@ struct PainterlyRenderer::Impl {
                                                                  {m.relief.get(), m.sampler.get()},
                                                                  {m.response.get(), m.sampler.get()}};
                 SDL_BindGPUFragmentSamplers(pass, 0, bindings, 3);
-                std::array<float, 24> params{float(d.sizeM.x),  float(d.sizeM.y),       float(d.reliefM),
+                std::array<float, 28> params{float(d.sizeM.x),  float(d.sizeM.y),       float(d.reliefM),
                                              rear ? .72f : 1.f, look.light[0],          look.light[1],
                                              look.light[2],     float(look.view),       float(i),
                                              look.relief,       float(m.constantHeight)};
                 if (style) {
                     params[8] = float(bound);
                     params[9] *= style->relief;
-                    std::copy(style->tint.begin(), style->tint.end(), params.begin() + 12);
+                    const auto tone = panelTone(batch.role, source.variation, batch.element);
+                    for (size_t c = 0; c < 3; ++c) {
+                        params[12 + c] = style->tint[c] * tone[c];
+                    }
                     params[15] = style->wear;
                     params[16] = style->scaleX;
                     params[17] = style->scaleY;
@@ -626,8 +632,17 @@ struct PainterlyRenderer::Impl {
                     params[21] = style->transmission;
                     params[22] = style->returnShade;
                     params[23] = style->daylightReach;
+                    // Repeating images start at a point of their own in each room and role. A sprite,
+                    // and the fixed caps or profile of a strip, keep their registration.
+                    const auto shift = patternShift(batch.role, source.variation);
+                    if (d.repeat == Repeat::Both || d.repeat == Repeat::Along) {
+                        params[24] = shift[0];
+                    }
+                    if (d.repeat == Repeat::Both) {
+                        params[25] = shift[1];
+                    }
                 }
-                SDL_PushGPUFragmentUniformData(cmd, 0, params.data(), (styled ? 24 : 12) * sizeof(float));
+                SDL_PushGPUFragmentUniformData(cmd, 0, params.data(), (styled ? 28 : 12) * sizeof(float));
             }
             draw(batch.first, batch.count);
         }

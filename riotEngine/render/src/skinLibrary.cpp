@@ -140,14 +140,26 @@ SkinLibrary loadSkins(const std::filesystem::path& materials, const Catalog& cat
                 throw std::runtime_error("Invalid or duplicate skin ID");
             }
             ArchitecturalSkin skin{data.at("label").get<std::string>()};
+            skin.roles.fill({SkinFinish{}});
             const auto& roles = data.at("roles");
             for (const auto& [key, row] : roles.items()) {
                 auto it = std::ranges::find(roleNames, key);
                 if (it == roleNames.end()) {
                     throw std::runtime_error("Unknown architectural role: " + key);
                 }
-                skin.roles[size_t(it - roleNames.begin())] =
-                    readFinish(row, catalog, materials, out.textures);
+                auto& finishes = skin.roles[size_t(it - roleNames.begin())];
+                if (!row.is_array()) {
+                    finishes = {readFinish(row, catalog, materials, out.textures)};
+                    continue;
+                }
+                if (row.empty() || row.size() > 8) {
+                    throw std::runtime_error("A role lists one to eight finishes");
+                }
+                finishes.clear();
+                for (const auto& entry : row) {
+                    finishes.push_back(readFinish(entry, catalog, materials, out.textures));
+                }
+                skin.schemes = std::max(skin.schemes, finishes.size());
             }
             if (!roles.contains("wainscot")) {
                 skin.roles[size_t(SkinRole::Wainscot)] = skin.roles[size_t(SkinRole::Rear)];
@@ -158,11 +170,45 @@ SkinLibrary loadSkins(const std::filesystem::path& materials, const Catalog& cat
             out.diagnostics.push_back(file.filename().string() + ": " + e.what());
         }
     }
-    out.skins.try_emplace("foundry-steel", ArchitecturalSkin{"Foundry steel"});
+    ArchitecturalSkin steel{"Foundry steel"};
+    steel.roles.fill({SkinFinish{}});
+    out.skins.try_emplace("foundry-steel", std::move(steel));
     return out;
 }
-const SkinFinish& SkinLibrary::finish(const std::string& name, SkinRole role) const {
+const SkinFinish& SkinLibrary::finish(const std::string& name, SkinRole role, std::uint32_t variation) const {
     const auto it = skins.find(name);
-    return (it == skins.end() ? skins.at("foundry-steel") : it->second).roles.at(static_cast<size_t>(role));
+    const auto& skin = it == skins.end() ? skins.at("foundry-steel") : it->second;
+    const auto& finishes = skin.roles.at(static_cast<size_t>(role));
+    return finishes[variation % skin.schemes % finishes.size()];
+}
+namespace {
+std::uint32_t mix(std::uint32_t variation, std::uint32_t role, std::uint32_t element) {
+    std::uint32_t h = variation * 0x9E3779B1u ^ (role + 1) * 0x85EBCA77u ^ element * 0xC2B2AE3Du;
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 13;
+    h *= 0x297A2D39u;
+    return h ^ h >> 16;
+}
+} // namespace
+std::array<float, 2> patternShift(SkinRole role, std::uint32_t variation) {
+    if (role == SkinRole::Detail || role == SkinRole::Glass) {
+        return {};
+    }
+    const auto h = mix(variation, std::uint32_t(role), 0);
+    const float u = float(h & 0xFFFFu) / 65536.f, v = float(h >> 16) / 65536.f;
+    const bool profile =
+        role == SkinRole::Edge || role == SkinRole::Trim || role == SkinRole::Frame || role == SkinRole::Seam;
+    return {u, profile ? 0.f : v};
+}
+std::array<float, 3> panelTone(SkinRole role, std::uint32_t variation, std::uint32_t element) {
+    if (role == SkinRole::Detail || role == SkinRole::Glass) {
+        return {1, 1, 1};
+    }
+    const auto h = mix(variation, std::uint32_t(role), element + 1);
+    auto unit = [&](int shift) { return float((h >> shift) & 0xFFu) / 255.f - .5f; };
+    // About five percent in value and two in hue, enough to part two sheets without a new colour.
+    const float value = 1 + .1f * unit(0);
+    return {value * (1 + .05f * unit(8)), value * (1 + .05f * unit(16)), value * (1 + .05f * unit(24))};
 }
 } // namespace riot::paint

@@ -3,15 +3,20 @@
 /// @brief Editable metric surface treatments and PNG registrations for native architecture.
 /// @details A skin is a JSON file under `materials/skins`. Each role (wall, rear, floor, ...) may tint,
 /// scale, rotate and weather the built-in material of the pieces drawn in it, or bring its own image
-/// set with the physical size and relief it was painted at.
+/// set with the physical size and relief it was painted at. A role may list several finishes: the
+/// n-th entries of all roles form scheme n, and every room keeps one scheme, chosen by its identity.
 /// @code
 /// const auto library = riot::paint::loadSkins(assets / "materials", catalog);
-/// const auto& wall = library.finish("riot-roots-a", riot::paint::SkinRole::Wall);
+/// const std::uint32_t room = riot::localSeed(0, {std::u16string_view(u"hall")});
+/// const auto& wall = library.finish("riot-roots-a", riot::paint::SkinRole::Wall, room);
 /// if (wall.texture >= 0) {
 ///     const auto& maps = library.textures[size_t(wall.texture)].registration; // PNGs, sizeM, reliefM
+///     const auto shift = riot::paint::patternShift(riot::paint::SkinRole::Wall, room); // in repeats
+///     const auto tone = riot::paint::panelTone(riot::paint::SkinRole::Wall, room, 3);   // times tint
 /// }
 /// @endcode
 #include "riot/render/painterlyMesh.hpp"
+#include <cstdint>
 
 namespace riot::paint {
 /// @brief Shader parameters in linear colour, metric scale factors, and radians represented by cosine/sine.
@@ -34,9 +39,12 @@ struct SkinFinish {
 };
 /// @brief Named role table. Omitted roles keep the material, registration and full opacity; an omitted
 /// `wainscot` (the rear wall below its sill) repeats `rear`.
+/// @details Every role holds one to eight finishes. Scheme k uses finish `k % size` of each role, so a
+/// role with fewer entries repeats them while the others change.
 struct ArchitecturalSkin {
     std::string label;
-    std::array<SkinFinish, static_cast<size_t>(SkinRole::Count)> roles{};
+    std::array<std::vector<SkinFinish>, static_cast<size_t>(SkinRole::Count)> roles{};
+    size_t schemes = 1; ///< The longest role list.
 };
 /// @brief An image set a skin brings: its PNGs, pixel size, physical size in metres and relief depth.
 struct SkinTexture {
@@ -48,9 +56,19 @@ struct SkinLibrary {
     std::map<std::string, ArchitecturalSkin> skins;
     std::vector<SkinTexture> textures; ///< Each distinct image set once, shared by every role using it.
     std::vector<std::string> diagnostics;
+    /// @param variation The room's key (Instance::variation); it picks one of the skin's schemes.
     /// @return Effective role parameters, falling back to Foundry steel for unavailable names.
-    const SkinFinish& finish(const std::string& name, SkinRole role) const;
+    const SkinFinish& finish(const std::string& name, SkinRole role, std::uint32_t variation = 0) const;
 };
+/// @brief Where a room's pattern starts, so neighbouring rooms and roles sharing an image set do not
+/// repeat the same marks in step.
+/// @return Shift in repeats along U and V. Roles painted as profiles across their width (edge, trim,
+/// frame, seam) shift only along U; fittings and glass are never shifted.
+std::array<float, 2> patternShift(SkinRole role, std::uint32_t variation);
+/// @brief A small tone difference between neighbouring sheets, as if each were painted on its own.
+/// @param element The piece (Batch::element) within the room.
+/// @return Linear RGB multipliers within a few percent of one; exactly one for fittings and glass.
+std::array<float, 3> panelTone(SkinRole role, std::uint32_t variation, std::uint32_t element);
 /// @brief Read JSON files under materials/skins and validate optional PNG map paths and metric settings.
 /// @note Load on startup or explicit reload, never during navigation. Only the definitions are read:
 /// the renderer decodes an image set when a visible room first uses it.

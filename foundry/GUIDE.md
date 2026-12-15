@@ -186,7 +186,9 @@ The **Skins** tab chooses how rooms are finished: for the whole level (**Documen
 building, a room or one of its elements. Besides Foundry steel and smoked nickel there are five
 painted palettes, **Riot Roots A** to **E** (colourful, bright, warm, blue and exotic industry):
 enamelled walls with stains of older paint, cast arches and roofs, ceramic or plaster rear walls
-above an enamelled wainscot, tiled floors, brass and copper frames. A palette's textures load in
+above an enamelled wainscot, tiled floors, brass and copper frames. Each palette has four schemes:
+every room takes one of them by its name, so neighbouring rooms differ in colour, and a room keeps
+its scheme when the level is edited. A palette's textures load in
 the background the first time a room shows it; for a moment the room appears in plain steel.
 After changing a skin's JSON or its pictures, **Reload skin assets** reads them again.
 

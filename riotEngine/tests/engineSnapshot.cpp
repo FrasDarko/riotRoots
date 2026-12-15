@@ -404,6 +404,7 @@ void snapshotLevel(const std::filesystem::path& file, const paint::Catalog& cata
         paintDigest.add(mesh);
         paintDigest.add(instance.rear);
         paintDigest.add(instance.skinNames);
+        paintDigest.add(instance.variation);
     }
     char text[32];
     std::snprintf(text, sizeof text, "%016" PRIx64, paintDigest.value());

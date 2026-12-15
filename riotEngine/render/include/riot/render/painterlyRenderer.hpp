@@ -18,7 +18,10 @@ struct Instance {
     /// Optional verified landing fittings. The assembly owns a unique identity per casting and overlap set.
     std::shared_ptr<const std::vector<architecture::Entrance>> landingFinishes{};
     std::vector<std::string> skinNames{}; ///< Resolved room and per-piece names, indexed by Batch::element.
-    bool rearEnvelope{};                  ///< Emit only the nonphysical rear plane of a space-first building.
+    /// The room's key: it picks one of each skin's schemes and where its patterns start (see
+    /// SkinLibrary::finish and patternShift). Every instance of one room carries the same key.
+    std::uint32_t variation{};
+    bool rearEnvelope{}; ///< Emit only the nonphysical rear plane of a space-first building.
     /// With facade: draw only leaf `leaf` of this door, clipped to its aperture. Offset opens it.
     std::shared_ptr<const architecture::SlidingDoor> door{};
     size_t leaf{};

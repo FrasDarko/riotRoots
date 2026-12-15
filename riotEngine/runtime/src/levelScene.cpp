@@ -1,4 +1,5 @@
 #include "riot/runtime/levelScene.hpp"
+#include "riot/core/localSeed.hpp"
 
 #include <algorithm>
 
@@ -20,6 +21,7 @@ void prepareLevelScene(std::vector<Instance>& scene, const LevelDocument& doc,
             }
             const auto& b = *instance.facade;
             const auto& group = groups.at(b.owner);
+            instance.variation = localSeed(0x5EED5C4Eu, {std::u16string_view(b.owner)});
             instance.skinNames.push_back(doc.skins.resolve(group, b.owner, {}));
             if (instance.door) {
                 // A door leaf is one element in the finish of its room.
@@ -49,6 +51,7 @@ void prepareLevelScene(std::vector<Instance>& scene, const LevelDocument& doc,
             casting.skinNames = {doc.skins.document};
         }
         std::optional<std::string> common;
+        std::uint32_t variation{};
         bool allCarried = !assembly.world->built.empty() && !assembly.input.sockets.empty();
         if (allCarried) {
             for (const auto& decision : assembly.world->decisions) {
@@ -70,6 +73,7 @@ void prepareLevelScene(std::vector<Instance>& scene, const LevelDocument& doc,
                             break;
                         }
                         found = host->skinNames.front();
+                        variation = host->variation;
                     }
                 }
                 if (!found || (common && common != found)) {
@@ -81,6 +85,7 @@ void prepareLevelScene(std::vector<Instance>& scene, const LevelDocument& doc,
         }
         if (allCarried && common) {
             casting.skinNames = {*common};
+            casting.variation = variation;
         }
     }
 }

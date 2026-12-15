@@ -1,3 +1,4 @@
+#include "riot/core/localSeed.hpp"
 #include "riot/geometry/polygonSlabs.hpp"
 #include "riot/render/painterlyRenderer.hpp"
 #include <algorithm>
@@ -122,7 +123,7 @@ struct FacadePaint {
         mesh.batches.back().count += static_cast<std::uint32_t>(mesh.vertices.size()) - first;
     }
     // The face running back `depth` metres from an exposed upper edge a-b, drawn as the terrain draws
-    // its tops. U runs along the edge in the material's world registration and V back into the depth.
+    // its tops. U runs along the edge and V back into the depth, both in metres.
     void top(Material slot, WorldPoint a, WorldPoint b, double depth) {
         if (b.x < a.x) {
             std::swap(a, b);
@@ -133,10 +134,12 @@ struct FacadePaint {
         }
         const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
         const float tx = float((b.x - a.x) / length), ty = float((b.y - a.y) / length);
+        // U is measured along the edge from the world X of its left end: level edges keep the world
+        // registration, steep ones are not stretched.
         auto corner = [&](WorldPoint p, double back) {
             return Vertex{float(p.x - mesh.origin.x),
                           float(p.y - height * back - mesh.origin.y),
-                          float(p.x),
+                          float(a.x + std::hypot(p.x - a.x, p.y - a.y)),
                           float(depth * back),
                           tx,
                           ty,
@@ -406,7 +409,10 @@ struct FacadePaint {
             rings.push_back(&hole);
         }
         const auto extent = contourBounds(std::span(&piece.outline, 1));
-        const double sill = extent.bottom - std::clamp((extent.bottom - extent.top) * .18, .35, 1.05);
+        // Each room clads its rear wall to a height of its own, from a low skirting to a tall dado.
+        const double dado =
+            .12 + .2 * (localSeed(0xDAD0u, {std::u16string_view(building.owner)}) % 1024) / 1023.;
+        const double sill = extent.bottom - std::clamp((extent.bottom - extent.top) * dado, .3, 1.6);
         // The parity cuts are disjoint. Group their pigment by material before submitting the
         // mesh, keeping details that physically overlap in the original back-to-front order.
         std::vector<Ring> plates;

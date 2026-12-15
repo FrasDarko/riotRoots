@@ -178,6 +178,30 @@ void depth(const std::filesystem::path& assets) {
         require(front.vertices[i].slope > 1, "The floor's face is not lit as a horizontal face");
     }
     require(near(highest, 3 - lift), "The floor's face does not run back by the room's depth");
+    // A face running back from a sloped roof is registered along its edge, not stretched over it.
+    architecture::Building gable;
+    gable.bounds = {0, 4, -2, 1};
+    architecture::RoomPiece roof{u"roof",
+                                 {},
+                                 "roof",
+                                 architecture::RoomRole::Roof,
+                                 {true, true, true, true, true},
+                                 {{0, 0}, {2, -2}, {4, 0}, {4, .3}, {2, -1.7}, {0, .3}},
+                                 {},
+                                 {}};
+    roof.depthM = 2;
+    roof.tops.push_back({{{0, 0}, {2, -2}}, 2, false});
+    gable.shell = {roof};
+    const auto pitched = prepareFacade(gable, catalog);
+    bool sloped = false;
+    for (size_t i = 0; i + 1 < pitched.vertices.size(); i += 3) {
+        const auto &a = pitched.vertices[i], &e = pitched.vertices[i + 1];
+        if (a.slope == 2.2f && e.slope == 2.2f && a.v == 0 && e.v == 0 && a.ty != 0) {
+            require(near(e.u - a.u, std::hypot(e.x - a.x, e.y - a.y)), "A sloped top stretches its material");
+            sloped = true;
+        }
+    }
+    require(sloped, "The sloped roof has no face running back");
     const Perspective steep{.rise = .6};
     const auto seen = prepareFacade(b, catalog, false, steep);
     require(near(seen.bounds.top, walkFrontM - .6 * 2.5) && near(facadeBounds(b, steep).top, seen.bounds.top),
@@ -270,8 +294,10 @@ void skins(const std::filesystem::path& assets) {
     }
     const auto& wall = library.finish("riot-roots-a", SkinRole::Wall);
     const auto& roof = library.finish("riot-roots-a", SkinRole::Roof);
-    require(wall.texture >= 0 && wall.texture == roof.texture, "One image set is registered twice");
-    const auto& enamel = library.textures.at(size_t(wall.texture)).registration;
+    require(roof.texture >= 0 &&
+                library.finish("riot-roots-a", SkinRole::Wainscot, 2).texture == roof.texture,
+            "One image set is registered twice");
+    const auto& enamel = library.textures.at(size_t(roof.texture)).registration;
     require(near(enamel.sizeM.x, 2.56) && near(enamel.sizeM.y, 2.56) && near(enamel.reliefM, .006) &&
                 enamel.pixels == std::array{1024, 1024},
             "A skin's image set lost the size it was painted at");
@@ -279,6 +305,23 @@ void skins(const std::filesystem::path& assets) {
     const auto& detail = library.finish("riot-roots-a", SkinRole::Detail);
     require(detail.texture >= 0 && detail.replaces(Material::Rivet) && !detail.replaces(Material::Spring),
             "A fitting's image replaces another fitting");
+    // Each room keeps one of a palette's schemes: walls change between rooms, the roof does not.
+    require(library.skins.at("riot-roots-a").schemes == 4, "A palette lost its room schemes");
+    const auto& otherWall = library.finish("riot-roots-a", SkinRole::Wall, 1);
+    require(wall.texture >= 0 && otherWall.texture >= 0 && otherWall.texture != wall.texture &&
+                library.finish("riot-roots-a", SkinRole::Roof, 1).texture == roof.texture &&
+                &library.finish("riot-roots-a", SkinRole::Wall, 4) == &wall,
+            "Rooms do not take their own scheme");
+    // A pattern starts at its own place in each room, across a profile only along it, never in a sprite.
+    for (std::uint32_t room : {1u, 77u, 4096u}) {
+        require(patternShift(SkinRole::Edge, room)[1] == 0 && patternShift(SkinRole::Detail, room)[0] == 0 &&
+                    panelTone(SkinRole::Glass, room, 2) == std::array{1.f, 1.f, 1.f},
+                "A profile or fitting lost its registration");
+        for (float c : panelTone(SkinRole::Wall, room, 2)) {
+            require(c > .9f && c < 1.1f, "Neighbouring sheets differ by more than a tone");
+        }
+    }
+    require(patternShift(SkinRole::Wall, 1) != patternShift(SkinRole::Wall, 2), "Rooms repeat in step");
     // A skin without a wainscot of its own finishes it as its rear wall.
     const auto& rear = library.finish("foundry-steel", SkinRole::Rear);
     const auto& wainscot = library.finish("foundry-steel", SkinRole::Wainscot);

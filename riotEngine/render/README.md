@@ -85,7 +85,16 @@ spans. The base material gives the rest: how the maps repeat (use `cast-steel`, 
 ways, for any surface or strip), and for a fitting such as `rivet-head` the rectangle it is drawn
 on: a fitting's maps keep its size and replace only that fitting, not another one in the same role.
 A skin without `wainscot` finishes it as `rear`. Material coordinates are world metres, so rooms
-side by side continue one pattern whatever size it was painted at.
+side by side continue one pattern whatever size it was painted at; the face running back from an
+edge measures U along that edge, so a steep roof is not stretched.
+
+A role may list up to eight finishes instead of one. The n-th entries of all roles form scheme n
+(a role with fewer entries repeats them), and each room keeps one scheme, chosen by its identity
+(`Instance::variation`, set from the room's owner by `prepareLevelScene`). Rooms of one building
+then differ in colour while sharing a palette. Each room and role also starts its repeating images
+at a place of its own (`patternShift`; profiles shift only along their length, fittings never), and
+each piece of a room is a few percent lighter or darker than its neighbours (`panelTone`). The
+height of the wainscot differs from room to room as well.
 
 The palettes `riot-roots-a` to `riot-roots-e` use the painted material pack in
 `assets/materials/riot-roots-v1` (its `README.md` and `manifest.json` describe every map). Only the
