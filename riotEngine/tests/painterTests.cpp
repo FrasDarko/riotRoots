@@ -259,7 +259,7 @@ void depth(const std::filesystem::path& assets) {
             "A prop's rear row is not drawn before the room's faces running back");
     bool row = false;
     for (const auto& v : propped.vertices) {
-        if (v.capBlend < -9.5f) {
+        if (v.capBlend < -9.5f && v.capBlend > -19.5f) {
             row = true;
             const double x = v.x + propped.origin.x, y = v.y + propped.origin.y;
             require(y >= 3 + walkFrontM - 1e-4 && x >= -1e-4, "A prop's rear row shows above the floor");
@@ -274,6 +274,8 @@ void depth(const std::filesystem::path& assets) {
             "A load-bearing member is not bolted to what it carries");
     require(std::ranges::any_of(propped.vertices, [](const Vertex& v) { return v.capBlend == -20.f; }),
             "A plate casts no shadow");
+    require(std::ranges::any_of(propped.vertices, [](const Vertex& v) { return v.capBlend == -30.f; }),
+            "The structure's edges catch no light");
     // A face in the gameplay plane is registered in world metres: rooms meet in one pattern.
     bool registered = false;
     for (const auto& batch : propped.batches) {

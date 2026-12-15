@@ -66,10 +66,18 @@ vec3 inspectSurface(vec3 color, vec3 pigmentRgb, vec3 n, float height, float rou
 }
 void main() {
 #ifdef ROOM_MATERIAL
-    // A contact shadow on what lies behind: no material, only darkness fading out across its border.
+    // A contact shadow on what lies behind, or below -29.5 the rim of an edge catching the light: no
+    // material, only darkness or light fading out across its border.
     if (capTransition.y < -19.5) {
         float fade = 1. - smoothstep(0., 1., capTransition.x);
-        pixel = vec4(0, 0, 0, int(lightMode.w) == 0 ? clamp(surface.w, 0., 1.) * fade : 0.);
+        float a = int(lightMode.w) == 0 ? clamp(surface.w, 0., 1.) * fade : 0.;
+        if (capTransition.y < -29.5) {
+            // A rim's tangent slot carries its outward normal: only edges facing the sun catch it.
+            a *= smoothstep(.15, .75, dot(normalize(surface.xy), normalize(lightMode.xy)));
+            pixel = vec4(1., .96, .88, a);
+        } else {
+            pixel = vec4(0, 0, 0, a);
+        }
         return;
     }
 #endif

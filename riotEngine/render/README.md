@@ -63,7 +63,9 @@ each load-bearing wall below its haunch, on a floor's beam near the walls it spa
 about every four metres, and high on each frame rib, which stands in a shoe (`joint-cap`) on its
 sill. A wall's edges are turned in one continuous band, mitred at corners and following its
 haunches. Plates and frame members cast soft contact shadows on what lies behind them (vertices
-marked with a blend below -19.5 are drawn as shadow only), and a rib is lightened by round holes
+marked with a blend below -19.5 are drawn as shadow only; below -29.5 as a light rim, whose tangent
+carries the edge's outward normal so that only edges facing the level's sun catch it). The solid
+structure has such a rim along its outline, and a rib is lightened by round holes
 through which the rear wall shows. A recessed opening shows the wall's thickness in its shaded
 jamb (`recess`); window glass carries diagonal reflections and grime towards its sill. A prop's rear row (`RoomPiece::rearRowM`) is drawn
 before anything else of its room, raised to its depth, cut off under the floor and between the

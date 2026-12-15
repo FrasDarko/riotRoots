@@ -390,8 +390,15 @@ struct FacadePaint {
     }
     // A band `width` wide just inside a closed outline, continuous round its curves and mitred at its
     // corners, with its material running along it and its cross-section tilted by `slope`.
-    void turnedEdge(const Ring& outline, double width, double slope) {
-        Ring points;
+    // The points of a closed outline at least 2 cm apart, the unit normals of its sides pointing into
+    // it, and at each point the mitred offset `width` into it.
+    struct Inset {
+        Ring points, sides, mitres;
+        double sign{};
+    };
+    static Inset inset(const Ring& outline, double width) {
+        Inset out;
+        auto& points = out.points;
         for (auto p : outline) {
             if (points.empty() || std::hypot(p.x - points.back().x, p.y - points.back().y) > .02) {
                 points.push_back(p);
@@ -403,25 +410,61 @@ struct FacadePaint {
         }
         const size_t n = points.size();
         if (n < 3) {
-            return;
+            points.clear();
+            return out;
         }
         double winding = 0.;
         for (size_t i = 0; i < n; ++i) {
             const auto a = points[i], b = points[(i + 1) % n];
             winding += a.x * b.y - b.x * a.y;
         }
-        const double sign = winding > 0 ? 1. : -1.;
-        Ring sides(n), mitres(n);
+        out.sign = winding > 0 ? 1. : -1.;
+        out.sides.resize(n);
+        out.mitres.resize(n);
         for (size_t i = 0; i < n; ++i) {
             const auto a = points[i], b = points[(i + 1) % n];
             const double length = std::hypot(b.x - a.x, b.y - a.y);
-            sides[i] = {(a.y - b.y) * sign / length, (b.x - a.x) * sign / length};
+            out.sides[i] = {(a.y - b.y) * out.sign / length, (b.x - a.x) * out.sign / length};
         }
         for (size_t i = 0; i < n; ++i) {
-            const auto s0 = sides[(i + n - 1) % n], s1 = sides[i];
+            const auto s0 = out.sides[(i + n - 1) % n], s1 = out.sides[i];
             const double d = std::max(.5, 1 + s0.x * s1.x + s0.y * s1.y);
-            mitres[i] = {(s0.x + s1.x) * width / d, (s0.y + s1.y) * width / d};
+            out.mitres[i] = {(s0.x + s1.x) * width / d, (s0.y + s1.y) * width / d};
         }
+        return out;
+    }
+    // A thin light rim just inside an outline. The shader lights only the parts facing the sun.
+    void rim(const Ring& outline, double width, float strength) {
+        const auto band = inset(outline, width);
+        const size_t n = band.points.size();
+        const auto own = role;
+        role = SkinRole::Seam;
+        for (size_t i = 0; i < n; ++i) {
+            const size_t j = (i + 1) % n;
+            const auto a = band.points[i], b = band.points[j];
+            const WorldPoint ai{a.x + band.mitres[i].x, a.y + band.mitres[i].y},
+                bi{b.x + band.mitres[j].x, b.y + band.mitres[j].y};
+            const auto first = mesh.vertices.size();
+            polygon(Material::Reveal, {a, b, bi, ai}, 0);
+            for (size_t k = first; k < mesh.vertices.size(); ++k) {
+                auto& v = mesh.vertices[k];
+                // The fan (0, 1, 2), (0, 2, 3): corners 0 and 1 lie on the outline.
+                const size_t corner = (k - first) % 6;
+                v.capShift = corner == 0 || corner == 1 || corner == 3 ? 0.f : 1.f;
+                v.capBlend = -30;
+                v.weight = strength;
+                v.tx = float(-band.sides[i].x);
+                v.ty = float(-band.sides[i].y);
+            }
+        }
+        role = own;
+    }
+    void turnedEdge(const Ring& outline, double width, double slope) {
+        const auto band = inset(outline, width);
+        const auto& points = band.points;
+        const auto& mitres = band.mitres;
+        const double sign = band.sign;
+        const size_t n = points.size();
         const double across = catalog[size_t(Material::Steel)].sizeM.y;
         double arc = 0.;
         for (size_t i = 0; i < n; ++i) {
@@ -479,7 +522,7 @@ struct FacadePaint {
             }
             for (size_t i = start; i < mesh.vertices.size(); ++i) {
                 mesh.vertices[i].capBlend = -20;
-                mesh.vertices[i].weight = .24f;
+                mesh.vertices[i].weight = .2f;
             }
             role = own;
         }
@@ -823,6 +866,12 @@ struct FacadePaint {
             role = SkinRole::Edge;
             deckLand(Material::Reveal, a, b, .060, arc, .64);
             arc += std::hypot(b.x - a.x, b.y - a.y);
+        }
+        // The edges of the solid structure that face the sun catch it in a thin rim.
+        if (piece.properties.physical && piece.boundary != "joint" &&
+            (piece.role == Role::Bearing || piece.role == Role::Partition || piece.role == Role::Roof ||
+             piece.role == Role::Floor)) {
+            rim(piece.outline, .028, .55f);
         }
     }
     // The frame of a sliding door (roomBoundaries.cpp): a drive housing over the doorway with a
