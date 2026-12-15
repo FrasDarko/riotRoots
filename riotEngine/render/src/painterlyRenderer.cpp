@@ -79,14 +79,16 @@ struct PainterlyRenderer::Impl {
     struct Replacement {
         SurfaceMaps maps;
         Registration registration;
-        std::uint64_t used{}; ///< The last frame a visible batch was drawn with it.
+        std::uint64_t used{};    ///< The last frame a visible batch was drawn with it.
+        double texelsPerMetre{}; ///< The detail it was loaded at (texelsPerMetre below).
     };
     std::map<std::string, Replacement> replacements; ///< By SkinTexture::key.
     std::vector<Replacement*> resident;              ///< By index into skins.textures; null until loaded.
     std::vector<std::uint64_t> wanted;               ///< By index: the last frame a visible batch used it.
     std::set<std::string> failed;                    ///< Keys that could not be loaded, until a reload.
-    /// Skins bring image sets painted at up to 400 texels per metre; the view never needs more than this.
-    static constexpr double replacementTexelsPerMetre = 256;
+    /// Repeating surfaces load at no more than this many texels per metre: 256 at Detail::Full, which the
+    /// view never needs more than. Maps loaded at another detail stay on screen until reloaded.
+    double texelsPerMetre = 256 * detailScale(Appearance{}.detail);
     /// Resident image sets beyond this are released, the least recently used first.
     static constexpr size_t replacementBudget = 256 * 1024 * 1024;
     std::array<std::string, size_t(Material::Count)> revisions{};
@@ -108,6 +110,7 @@ struct PainterlyRenderer::Impl {
     std::uint64_t frameNumber{};
     using Slots = std::bitset<size_t(Material::Count)>;
     Slots available;
+    std::array<double, size_t(Material::Count)> loadedAt{}; ///< The detail each catalog map was loaded at.
     std::array<std::optional<SurfaceMaps>, size_t(Material::Count)> materials;
     std::map<const void*, Geometry> cache;
     Perspective perspective; ///< The view the cached room meshes were prepared for.
@@ -129,6 +132,7 @@ struct PainterlyRenderer::Impl {
         std::vector<std::string> failures{}; ///< Keys of image sets that could not be loaded.
         RenderStats timing;
         std::vector<std::string> diagnostics{};
+        double density{}; ///< The texels per metre repeating surfaces were loaded at.
     };
     // Declared last so a worker finishes before catalog data, textures or device can be released.
     std::future<Loaded> loading;
@@ -172,7 +176,8 @@ struct PainterlyRenderer::Impl {
             auto stamp = revision(catalog[i]);
             if (available.test(i) && stamp != revisions[i]) {
                 try {
-                    materials[i] = loadMaps(device, materialFolder, catalog[i], uploads);
+                    materials[i] = loadMaps(device, materialFolder, catalog[i], uploads, texelsPerMetre);
+                    loadedAt[i] = texelsPerMetre;
                 } catch (const std::exception& e) {
                     next.diagnostics.push_back(catalog[i].id + ": " + e.what());
                     continue;
@@ -260,12 +265,13 @@ struct PainterlyRenderer::Impl {
         width = w;
         height = h;
     }
-    Loaded load(Slots missing, const std::vector<SkinTexture>& sets) const {
+    Loaded load(Slots missing, const std::vector<SkinTexture>& sets, double density) const {
         Loaded result;
+        result.density = density;
         for (size_t i = 0; i < materials.size(); ++i) {
             if (missing.test(i)) {
                 try {
-                    result.maps[i] = loadMaps(device, materialFolder, catalog[i], result.timing);
+                    result.maps[i] = loadMaps(device, materialFolder, catalog[i], result.timing, density);
                 } catch (const std::invalid_argument& e) {
                     result.maps[i] = neutralMaps(device);
                     result.diagnostics.push_back(catalog[i].id + ": " + e.what() +
@@ -275,10 +281,10 @@ struct PainterlyRenderer::Impl {
         }
         for (const auto& set : sets) {
             try {
-                result.sets.emplace_back(set.key,
-                                         Replacement{loadMaps(device, materialFolder, set.registration,
-                                                              result.timing, replacementTexelsPerMetre),
-                                                     set.registration});
+                result.sets.emplace_back(
+                    set.key,
+                    Replacement{loadMaps(device, materialFolder, set.registration, result.timing, density),
+                                set.registration, 0, density});
             } catch (const std::invalid_argument& e) {
                 result.failures.push_back(set.key);
                 result.diagnostics.push_back(set.registration.maps.at("albedo") + ": " + e.what() +
@@ -294,6 +300,7 @@ struct PainterlyRenderer::Impl {
             if (loaded.maps[i]) {
                 materials[i] = std::move(loaded.maps[i]);
                 available.set(i);
+                loadedAt[i] = loaded.density;
                 stats.mapUploads += 3;
             }
         }
@@ -313,10 +320,21 @@ struct PainterlyRenderer::Impl {
         return loading.valid() && loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     }
     bool missingSet(size_t i) const {
-        return wanted[i] == frameNumber && !resident[i] && !failed.contains(skins.textures[i].key);
+        return wanted[i] == frameNumber && (!resident[i] || resident[i]->texelsPerMetre != texelsPerMetre) &&
+               !failed.contains(skins.textures[i].key);
+    }
+    // Catalog maps to load: absent ones, and repeating ones loaded at another detail.
+    Slots stale() const {
+        Slots result = ~available;
+        for (size_t i = 0; i < catalog.size(); ++i) {
+            if (catalog[i].repeat != Repeat::None && loadedAt[i] != texelsPerMetre) {
+                result.set(i);
+            }
+        }
+        return result;
     }
     void requestMaps(Slots needed, RenderStats& stats) {
-        auto missing = needed & ~available;
+        auto missing = needed & stale();
         bool sets = false;
         for (size_t i = 0; i < wanted.size() && !sets; ++i) {
             sets = missingSet(i);
@@ -335,19 +353,21 @@ struct PainterlyRenderer::Impl {
             }
         }
         if (!background) {
-            publish(load(missing, queue), stats);
+            publish(load(missing, queue, texelsPerMetre), stats);
             return;
         }
-        loading = std::async(std::launch::async, [this, missing, queue = std::move(queue)] {
-            // std::async owns this thread. SDL asks foreign threads to release their thread-local
-            // state on exit, including when a decode or upload raises an exception.
-            struct ThreadCleanup {
-                ~ThreadCleanup() {
-                    SDL_CleanupTLS();
-                }
-            } cleanup;
-            return load(missing, queue);
-        });
+        loading = std::async(std::launch::async,
+                             [this, missing, queue = std::move(queue), density = texelsPerMetre] {
+                                 // std::async owns this thread. SDL asks foreign threads to release their
+                                 // thread-local state on exit, including when a decode or upload raises an
+                                 // exception.
+                                 struct ThreadCleanup {
+                                     ~ThreadCleanup() {
+                                         SDL_CleanupTLS();
+                                     }
+                                 } cleanup;
+                                 return load(missing, queue, density);
+                             });
         stats.pending = true;
     }
     // Release resident image sets beyond the budget that no visible batch used this frame.
@@ -381,6 +401,8 @@ struct PainterlyRenderer::Impl {
         ++frameNumber;
         placements.clear();
         Slots needed;
+        // Surfaces loaded at another detail stay on screen until they are loaded again (requestMaps).
+        texelsPerMetre = 256 * detailScale(look.detail);
         if (look.perspective != perspective) {
             // Rooms are prepared in projection: another view angle needs them again.
             std::erase_if(cache, [](const auto& item) { return item.second.facade; });

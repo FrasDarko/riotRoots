@@ -131,8 +131,11 @@ bool Game::draw(double alpha) {
     checkSdl(SDL_SetRenderDrawColor(renderer, 18, 27, 33, 255), "Set background colour");
     checkSdl(SDL_RenderClear(renderer), "Clear frame");
     const riot::Camera view = camera.interpolated(alpha);
+    terrainLayer.setDetail(options.detail);
+    earthLayer.setDetail(options.detail);
     terrainLayer.draw(view, viewport); // the rock first: structures stand in front of it
     riot::paint::Appearance look;
+    look.detail = options.detail;
     look.perspective = world.perspective();
     look.light = riot::paint::sunlight(look.perspective);
     const auto stats = painter.draw(world.scene(), view, viewport, look);

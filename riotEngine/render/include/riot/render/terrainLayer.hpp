@@ -10,8 +10,9 @@
 /// never show a hole.
 ///
 /// Tiles are 256 pixels square at one of five resolutions (1/8 .. 2 pixels per
-/// generator unit), chosen from the camera zoom, so a zoomed-out view paints
-/// few large tiles. Textures that have not been drawn for a while are released
+/// generator unit), chosen from the camera zoom and the detail (riot/render/detail.hpp:
+/// Half by default, tiles at about half the screen's resolution), so a zoomed-out view
+/// paints few large tiles. Textures that have not been drawn for a while are released
 /// when the layer holds more than its memory budget.
 ///
 /// @code
@@ -29,6 +30,7 @@
 #pragma once
 #include "riot/geometry/camera.hpp"
 #include "riot/procgen/terrain/scene.hpp"
+#include "riot/render/detail.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -75,6 +77,9 @@ public:
     /// tiles are painted.
     /// @param scene The scene to paint; null shows nothing.
     void show(std::shared_ptr<const terrain::scene::Scene> scene, TerrainPlacement placement);
+    /// @brief Paint tiles at this detail from the next draw on. Tiles already
+    /// painted at another resolution stay on screen until their replacements are.
+    void setDetail(Detail detail);
     /// @brief Draw the painted tiles covering the view and request the missing
     /// ones.
     TerrainLayerStats draw(const Camera& camera, const Viewport& viewport);

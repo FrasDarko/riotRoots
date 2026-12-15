@@ -19,6 +19,12 @@ constexpr const char* viewHints[] = {"Paint with the registered textures and dir
                                      "Inspect the exposed brass material mask.",
                                      "Inspect tonal contrast in the lit painterly image without hue."};
 constexpr const char* lightNames[] = {"Level sun", "Upper right", "Grazing left"};
+// By riot::paint::Detail.
+constexpr const char* detailNames[] = {"Quarter", "Half", "Full"};
+constexpr const char* detailHints[] = {
+    "Paint the rock and load room surfaces at a quarter of the screen's resolution: fastest, softest.",
+    "Paint the rock and load room surfaces at half the screen's resolution.",
+    "Paint the rock and load room surfaces as finely as the screen shows them: slowest, sharpest."};
 constexpr const char* lightHints[] = {
     "Light the rooms as the level's sun lights the rock (View, above). L cycles lights.",
     "Illuminate from above right to inspect the opposite faces. L cycles lights.",
@@ -642,6 +648,19 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                 dirtyCanvas = true;
             }
             tip("Show authored lines, mounts and protected spaces. Rejections remain visible. G");
+            section("DETAIL");
+            for (int i = int(riot::paint::Detail::Count) - 1; i >= 0; --i) {
+                const auto detail = riot::paint::Detail(i);
+                if (ImGui::RadioButton(detailNames[i], appearance.detail == detail) &&
+                    appearance.detail != detail) {
+                    appearance.detail = detail;
+                    dirtyCanvas = true;
+                }
+                tip(detailHints[i]);
+                if (i > 0) {
+                    ImGui::SameLine();
+                }
+            }
             ImGui::EndTabItem();
         }
         const bool surveyTab = ImGui::BeginTabItem("Survey");

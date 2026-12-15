@@ -6,12 +6,14 @@
 
 namespace riotRoots {
 std::string usage() {
-    return "usage: riot-roots [level.json] [--frames N] [--capture file.png] [--hidden] [--version] "
-           "[--help]\n"
+    return "usage: riot-roots [level.json] [--detail quarter|half|full] [--frames N] [--capture file.png] "
+           "[--hidden] [--version] [--help]\n"
            "\n"
            "  level.json    a level saved from Foundry (default: the staged example level)\n"
            "  --frames N    stop after N frames and print frame timings (vertical sync off)\n"
            "  --capture F   with --frames: save the last frame as a PNG picture\n"
+           "  --detail D    paint the rock and load room surfaces at a quarter, half (default) or the\n"
+           "                full resolution of the screen\n"
            "  --hidden      do not show the window\n"
            "\n"
            "  arrows / WASD move the camera, mouse wheel or Q / E zoom, F frames the level, Esc quits\n";
@@ -35,6 +37,19 @@ Options parseOptions(int argc, char** argv) {
             const auto parsed = std::from_chars(value.data(), value.data() + value.size(), options.frames);
             if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() || options.frames < 1) {
                 throw std::invalid_argument("--frames needs a positive whole number, got '" +
+                                            std::string(value) + "'");
+            }
+        } else if (argument == "--detail") {
+            const std::string_view value = i + 1 < argc ? argv[++i] : "";
+            bool known = false;
+            for (int d = 0; d < int(riot::paint::Detail::Count); ++d) {
+                if (value == riot::paint::detailName(riot::paint::Detail(d))) {
+                    options.detail = riot::paint::Detail(d);
+                    known = true;
+                }
+            }
+            if (!known) {
+                throw std::invalid_argument("--detail needs quarter, half or full, got '" +
                                             std::string(value) + "'");
             }
         } else if (argument == "--capture") {

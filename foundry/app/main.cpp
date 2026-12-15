@@ -263,6 +263,17 @@ int main(int argc, char** argv) {
             } else if (light != "left") {
                 return 2;
             }
+        } else if (option == "--detail" && i + 1 < argc) {
+            const std::string_view detail = argv[++i];
+            int d = 0;
+            while (d < int(riot::paint::Detail::Count) &&
+                   detail != riot::paint::detailName(riot::paint::Detail(d))) {
+                ++d;
+            }
+            if (d == int(riot::paint::Detail::Count)) {
+                return 2;
+            }
+            captureView.appearance.detail = riot::paint::Detail(d);
         } else if (option == "--view" && i + 1 < argc) {
             const std::string_view view = argv[++i];
             captureView.diagnostics = view == "diagnostic";
@@ -298,12 +309,12 @@ int main(int argc, char** argv) {
                 return 2;
             }
         } else {
-            std::fputs(
-                "Usage: foundry [--open level.json | --case A..I | --metric] [--focus x y widthM] "
-                "[--view clean|diagnostic|collision] "
-                "[--channel lit|silhouette|coverage|albedo|uv|normal|height|roughness] "
-                "[--light left|right|front] [--seed uint32] [--trace] [--capture image.png] [--hidden]\n",
-                stderr);
+            std::fputs("Usage: foundry [--open level.json | --case A..I | --metric] [--focus x y widthM] "
+                       "[--view clean|diagnostic|collision] "
+                       "[--channel lit|silhouette|coverage|albedo|uv|normal|height|roughness] "
+                       "[--light left|right|front] [--detail quarter|half|full] [--seed uint32] [--trace] "
+                       "[--capture image.png] [--hidden]\n",
+                       stderr);
             return 2;
         }
     }

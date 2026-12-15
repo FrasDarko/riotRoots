@@ -2,6 +2,7 @@
 /// @brief Window-thread SDL GPU renderer for immutable metric castings and building envelopes.
 #pragma once
 #include "riot/geometry/camera.hpp"
+#include "riot/render/detail.hpp"
 #include "riot/render/skinLibrary.hpp"
 #include <memory>
 struct SDL_GPUDevice;
@@ -36,7 +37,8 @@ struct Appearance {
     /// the left, 0.37 towards the viewer), so rooms and rock are lit alike.
     std::array<float, 3> light{-.393f, -.842f, .37f};
     float relief = 1;
-    Perspective perspective{}; ///< The level's view: how far the faces running back from rooms rise.
+    Perspective perspective{};    ///< The level's view: how far the faces running back from rooms rise.
+    Detail detail = Detail::Half; ///< Repeating surfaces load at up to 256 texels per metre at Full.
     bool operator==(const Appearance&) const = default;
 };
 /// @return The direction towards a level's sun as the terrain painter lights the rock with it.

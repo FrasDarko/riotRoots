@@ -6,9 +6,12 @@
 ///   riot-roots levels/quay.foundry.json     play a level saved from Foundry
 ///   riot-roots --frames 600 --hidden        run 600 frames without showing a window, print timings
 ///   riot-roots --frames 120 --capture a.png save the last frame as a picture (for automated checks)
+///   riot-roots --detail full                paint the rock and room surfaces as finely as the screen
 ///   riot-roots --version
 /// @endcode
 #pragma once
+#include "riot/render/detail.hpp"
+
 #include <filesystem>
 #include <string>
 
@@ -19,8 +22,9 @@ struct Options {
     int frames = 0;      ///< Stop after this many presented frames. Zero runs until the window closes.
     bool hidden = false; ///< Do not show the window (automated runs and benchmarks).
     std::filesystem::path capture; ///< Save the last presented frame here as PNG. Needs `frames`.
-    bool version = false;          ///< Print the version and exit.
-    bool help = false;             ///< Print usage() and exit.
+    riot::paint::Detail detail = riot::paint::Detail::Half; ///< How finely images are made.
+    bool version = false;                                   ///< Print the version and exit.
+    bool help = false;                                      ///< Print usage() and exit.
 };
 
 /// @brief Parse `argv`. Unknown options and missing values are errors.

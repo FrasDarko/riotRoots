@@ -132,6 +132,7 @@ struct TerrainLayer::Impl {
     std::vector<std::jthread> workers;
 
     // ---- render thread only
+    double detail = detailScale(Detail::Half); ///< Share of the screen's resolution tiles are painted at.
     int nextId = 1;
     int shownId = 0;        ///< The id of the last show(); 0 before the first.
     bool shownEmpty = true; ///< The last show() asked for nothing.
@@ -345,6 +346,10 @@ void TerrainLayer::show(std::shared_ptr<const terrain::scene::Scene> scene, Terr
     impl->wake.notify_all();
 }
 
+void TerrainLayer::setDetail(Detail detail) {
+    impl->detail = detailScale(detail);
+}
+
 TerrainLayerStats TerrainLayer::draw(const Camera& camera, const Viewport& viewport) {
     const auto start = Clock::now();
     Impl& m = *impl;
@@ -362,7 +367,7 @@ TerrainLayerStats TerrainLayer::draw(const Camera& camera, const Viewport& viewp
         const double upm = g->placement.unitsPerMetre;
         const double screen = camera.pixelsPerMeter(viewport) / upm; // pixels per unit on screen
         int level = finestLevel;
-        while (level > coarsestLevel && pixelsPerUnit(level - 1) >= screen * 0.7) {
+        while (level > coarsestLevel && pixelsPerUnit(level - 1) >= screen * 0.7 * m.detail) {
             level--;
         }
         stats.pixelsPerUnit = pixelsPerUnit(level);

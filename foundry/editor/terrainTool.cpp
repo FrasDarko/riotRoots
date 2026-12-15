@@ -466,12 +466,14 @@ void LevelEditor::drawTerrain(SDL_Renderer* renderer, const riot::Camera& camera
         return;
     }
     if (terrainLayer) {
+        terrainLayer->setDetail(appearance.detail);
         terrainLayer->draw(camera, view); // also without terrain, so that it reports itself complete
     }
 }
 
 void LevelEditor::drawEarthworks(const riot::Camera& camera, const riot::Viewport& view) {
     if (earthLayer && !(terrainDraft && previewTerrain)) {
+        earthLayer->setDetail(appearance.detail);
         earthLayer->draw(camera, view);
     }
 }

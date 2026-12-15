@@ -213,6 +213,11 @@ step. Characters walk the same distance behind the front of rock and of floors: 
 of a metre of their upper face in front of a character's feet. The preview light **Level sun** lights
 the rooms with the level's sun.
 
+**Detail**, at the bottom of the tab, sets how finely the rock is painted and room surfaces are
+loaded: **Full** about as finely as the screen shows them, **Half** (the default) at half that
+resolution, **Quarter** at a quarter. Coarser detail paints and loads faster and takes less memory;
+the picture stays until the new one is ready. The game takes the same choice as `--detail`.
+
 ## Keyboard
 
 | Key | Action | Key | Action |

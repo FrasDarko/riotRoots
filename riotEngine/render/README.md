@@ -9,6 +9,7 @@ and a camera, and a different game can feed it its own data.
 | `riot/render/painterlyMesh.hpp` | the CPU side of that renderer: meshes and material slots, without SDL |
 | `riot/render/skinLibrary.hpp` | `riot::paint::SkinLibrary`: editable surface treatments of the architecture, and their PNGs |
 | `riot/render/terrainLayer.hpp` | `riot::paint::TerrainLayer`: paints a terrain scene (`riot::terrainPaint`) in tiles on worker threads and draws them |
+| `riot/render/detail.hpp` | `riot::paint::Detail`: how many pixels terrain tiles and room surfaces are made with (Full, Half, Quarter) |
 
 Depends on: `riot::architecture`, `riot::terrainPaint`, `riot::platform`, SDL3. Target:
 `riot::render`. Every class belongs to the thread that owns the SDL renderer. Background work
@@ -114,9 +115,10 @@ The palettes `riot-roots-a` to `riot-roots-e` use the painted material pack in
 surfaces are painted 5.12 m wide, so a pattern repeats rarely, and stored at 200 texels per metre,
 the resolution they are drawn at. Only the definitions are read at startup. A role's maps are
 decoded on a worker when a visible room first uses them; until then the room shows the base
-material. They are loaded at no more than 256 texels per metre (finer maps are halved), and sets no
-visible room uses are released beyond 256 MiB. Three rooms of different schemes take about 250 MB of
-textures and 0.9 s to decode.
+material. They are loaded at no more than 256 texels per metre at `Detail::Full`, 128 at Half (the
+default) and 64 at Quarter (finer maps are halved), and sets no visible room uses are released beyond
+256 MiB. The terrain's tiles follow the same detail: about the screen's resolution at Full, half of it
+at Half. Three rooms of different schemes take about 217 MB of textures at Full and 76 MB at Half.
 
 ## Performance
 
