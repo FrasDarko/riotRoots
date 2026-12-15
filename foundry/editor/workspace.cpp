@@ -588,9 +588,11 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
                 const char* hint;
             };
             for (const Example item :
-                 {Example{
-                      "rock-gallery", "Rock gallery",
-                      "Shape a generated rock terrain: drag the points of its walk lines (Terrain tool)."},
+                 {Example{"showcase", "Foundry showcase",
+                          "Walk a long terrain of four levels past seventeen rooms: joined, stacked, dug in, "
+                          "raised on props, bridged, framed, in every shape and palette."},
+                  {"rock-gallery", "Rock gallery",
+                   "Shape a generated rock terrain: drag the points of its walk lines (Terrain tool)."},
                   {"rounded", "Rounded viaduct",
                    "Inspect and adjust a 3 m trim on a multi-corner gameplay surface."},
                   {"n623-switchhouse", "Cast quarry switchhouse",

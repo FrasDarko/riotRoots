@@ -10,6 +10,12 @@ build/release/bin/foundry                                         # an empty lev
 build/release/bin/foundry --open assets/levels/examples/rock-gallery.json
 ```
 
+To see what Foundry can do, open **File → Examples → Foundry showcase**: a 260 m terrain in four
+levels (a valley, two plateaus and a ridge, joined by ramps) with seventeen rooms in all five
+palettes. It has rooms joined and stacked, a cellar under the plateau's cap and two rooms dug into
+the ground with tunnels, rooms raised on props and on a pedestal, a bridge between two towers, a
+deck leaving a cliff, a framed workshop, and every room shape and frame style.
+
 ## A level in five minutes
 
 1. **File → Examples → Rock gallery** opens a finished terrain. Alternatively, start empty and press **T**.

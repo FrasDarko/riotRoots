@@ -1,0 +1,518 @@
+{
+  "version": 3,
+  "units": "m",
+  "generation": {
+    "structure": "4.2",
+    "space": "3.2",
+    "assets": "slikarski-c-1",
+    "architecture": "industrija-1.3",
+    "seed": 37
+  },
+  "paths": [
+    {
+      "id": "ridge-deck",
+      "surfaceGenerator": "industrial",
+      "points": [
+        {
+          "x": 106,
+          "y": 23
+        },
+        {
+          "x": 118,
+          "y": 23
+        }
+      ]
+    }
+  ],
+  "nextObjectId": 100,
+  "terrain": {
+    "seed": 37,
+    "area": {
+      "left": 0,
+      "right": 260,
+      "top": 0,
+      "bottom": 66
+    },
+    "groundY": 50,
+    "curves": [
+      {
+        "id": "valley",
+        "points": [
+          {
+            "x": 0,
+            "y": 46
+          },
+          {
+            "x": 18,
+            "y": 46.5
+          },
+          {
+            "x": 36,
+            "y": 45.5
+          },
+          {
+            "x": 54,
+            "y": 46.5
+          },
+          {
+            "x": 72,
+            "y": 46
+          },
+          {
+            "x": 92,
+            "y": 46.5
+          },
+          {
+            "x": 112,
+            "y": 45.75
+          },
+          {
+            "x": 132,
+            "y": 46
+          },
+          {
+            "x": 150,
+            "y": 46.5
+          },
+          {
+            "x": 168,
+            "y": 46
+          },
+          {
+            "x": 186,
+            "y": 45.5
+          },
+          {
+            "x": 204,
+            "y": 46
+          },
+          {
+            "x": 222,
+            "y": 46.5
+          },
+          {
+            "x": 240,
+            "y": 46
+          },
+          {
+            "x": 260,
+            "y": 46
+          }
+        ]
+      },
+      {
+        "id": "plateau-west",
+        "points": [
+          {
+            "x": 40,
+            "y": 46
+          },
+          {
+            "x": 48,
+            "y": 39
+          },
+          {
+            "x": 54,
+            "y": 35
+          },
+          {
+            "x": 62,
+            "y": 34
+          },
+          {
+            "x": 76,
+            "y": 34.5
+          },
+          {
+            "x": 96,
+            "y": 34
+          },
+          {
+            "x": 108,
+            "y": 35
+          },
+          {
+            "x": 114,
+            "y": 40
+          },
+          {
+            "x": 120,
+            "y": 45.75
+          }
+        ]
+      },
+      {
+        "id": "ridge",
+        "points": [
+          {
+            "x": 68,
+            "y": 34.25
+          },
+          {
+            "x": 74,
+            "y": 29
+          },
+          {
+            "x": 80,
+            "y": 24
+          },
+          {
+            "x": 88,
+            "y": 22
+          },
+          {
+            "x": 100,
+            "y": 22.5
+          },
+          {
+            "x": 106,
+            "y": 23
+          }
+        ]
+      },
+      {
+        "id": "plateau-east",
+        "points": [
+          {
+            "x": 164,
+            "y": 46
+          },
+          {
+            "x": 171,
+            "y": 41
+          },
+          {
+            "x": 179,
+            "y": 34.5
+          },
+          {
+            "x": 188,
+            "y": 31.5
+          },
+          {
+            "x": 198,
+            "y": 31
+          },
+          {
+            "x": 214,
+            "y": 31.5
+          },
+          {
+            "x": 222,
+            "y": 35
+          },
+          {
+            "x": 231,
+            "y": 40.5
+          },
+          {
+            "x": 239,
+            "y": 46
+          }
+        ]
+      }
+    ],
+    "parameters": {
+      "arches": 4
+    }
+  },
+  "environment": {
+    "areas": [
+      {
+        "id": "works-hall",
+        "purpose": "hall",
+        "snap": false,
+        "bounds": {
+          "left": 8,
+          "right": 17,
+          "top": 37,
+          "bottom": 46
+        },
+        "roomEnvelopeV1": {
+          "frame": {
+            "support": "arched"
+          }
+        }
+      },
+      {
+        "id": "works-shop",
+        "purpose": "workshop",
+        "snap": false,
+        "bounds": {
+          "left": 17,
+          "right": 27,
+          "top": 41,
+          "bottom": 46
+        },
+        "roomEnvelopeV1": {
+          "infill": {
+            "coverage": 0.7
+          }
+        }
+      },
+      {
+        "id": "works-loft",
+        "purpose": "storage",
+        "snap": false,
+        "bounds": {
+          "left": 19.5,
+          "right": 24.5,
+          "top": 38,
+          "bottom": 41
+        },
+        "roomEnvelopeV1": {}
+      },
+      {
+        "id": "framed-shed",
+        "purpose": "workshop",
+        "snap": false,
+        "bounds": {
+          "left": 29,
+          "right": 37,
+          "top": 41.5,
+          "bottom": 45.6
+        }
+      },
+      {
+        "id": "tower-shop",
+        "purpose": "workshop",
+        "snap": false,
+        "bounds": {
+          "left": 55,
+          "right": 65,
+          "top": 31,
+          "bottom": 34.6
+        },
+        "roomEnvelopeV1": {}
+      },
+      {
+        "id": "tower-gallery",
+        "purpose": "workshop",
+        "snap": false,
+        "bounds": {
+          "left": 55,
+          "right": 65,
+          "top": 28,
+          "bottom": 31
+        },
+        "roomEnvelopeV1": {
+          "boundaries": {
+            "floor": {
+              "opening": "shaft"
+            }
+          }
+        }
+      },
+      {
+        "id": "tower-loft",
+        "purpose": "storage",
+        "snap": false,
+        "bounds": {
+          "left": 56.5,
+          "right": 63.5,
+          "top": 25.5,
+          "bottom": 28
+        },
+        "roomEnvelopeV1": {
+          "shape": {
+            "preset": "trapezoid"
+          }
+        }
+      },
+      {
+        "id": "cellar",
+        "purpose": "workshop",
+        "snap": false,
+        "bounds": {
+          "left": 82,
+          "right": 92,
+          "top": 37.5,
+          "bottom": 42
+        },
+        "roomEnvelopeV1": {}
+      },
+      {
+        "id": "cistern",
+        "purpose": "hall",
+        "snap": false,
+        "bounds": {
+          "left": 186,
+          "right": 193.5,
+          "top": 53,
+          "bottom": 58.5
+        },
+        "roomEnvelopeV1": {
+          "shape": {
+            "preset": "vaulted"
+          }
+        }
+      },
+      {
+        "id": "pump-room",
+        "purpose": "workshop",
+        "snap": false,
+        "bounds": {
+          "left": 196.5,
+          "right": 202,
+          "top": 53.5,
+          "bottom": 58
+        },
+        "roomEnvelopeV1": {
+          "shape": {
+            "preset": "rectangular"
+          },
+          "frame": {
+            "support": "none"
+          }
+        }
+      },
+      {
+        "id": "lookout",
+        "purpose": "hall",
+        "snap": false,
+        "bounds": {
+          "left": 86,
+          "right": 99,
+          "top": 13,
+          "bottom": 22
+        },
+        "roomEnvelopeV1": {
+          "frame": {
+            "support": "arched",
+            "curvature": 0.8
+          },
+          "infill": {
+            "windowDensity": 0.6,
+            "openingSpread": 1
+          }
+        }
+      },
+      {
+        "id": "bridge-west",
+        "purpose": "tower",
+        "snap": false,
+        "bounds": {
+          "left": 128,
+          "right": 134,
+          "top": 34,
+          "bottom": 46
+        },
+        "roomEnvelopeV1": {}
+      },
+      {
+        "id": "bridge-east",
+        "purpose": "tower",
+        "snap": false,
+        "bounds": {
+          "left": 152,
+          "right": 158,
+          "top": 33,
+          "bottom": 46
+        },
+        "roomEnvelopeV1": {}
+      },
+      {
+        "id": "bridge-span",
+        "purpose": "hall",
+        "snap": false,
+        "bounds": {
+          "left": 134,
+          "right": 152,
+          "top": 37,
+          "bottom": 41
+        },
+        "roomEnvelopeV1": {
+          "frame": {
+            "support": "braced"
+          }
+        }
+      },
+      {
+        "id": "perch",
+        "purpose": "storage",
+        "snap": false,
+        "bounds": {
+          "left": 183,
+          "right": 190,
+          "top": 26.5,
+          "bottom": 29.75
+        },
+        "roomEnvelopeV1": {}
+      },
+      {
+        "id": "station",
+        "purpose": "workshop",
+        "snap": false,
+        "bounds": {
+          "left": 194,
+          "right": 207,
+          "top": 25,
+          "bottom": 31.1
+        },
+        "roomEnvelopeV1": {
+          "shape": {
+            "preset": "leaning"
+          },
+          "frame": {
+            "support": "post"
+          }
+        }
+      },
+      {
+        "id": "annex",
+        "purpose": "room",
+        "snap": false,
+        "bounds": {
+          "left": 207,
+          "right": 213,
+          "top": 27,
+          "bottom": 31.35
+        },
+        "roomEnvelopeV1": {
+          "shape": {
+            "preset": "irregular"
+          }
+        }
+      },
+      {
+        "id": "stilts",
+        "purpose": "workshop",
+        "snap": false,
+        "bounds": {
+          "left": 245,
+          "right": 252,
+          "top": 39.5,
+          "bottom": 43
+        },
+        "roomEnvelopeV1": {
+          "shape": {
+            "preset": "composite"
+          }
+        }
+      }
+    ]
+  },
+  "architecturalSkinsV1": {
+    "default": "riot-roots-a",
+    "rooms": {
+      "works-hall": "riot-roots-a",
+      "works-shop": "riot-roots-a",
+      "works-loft": "riot-roots-a",
+      "framed-shed": "riot-roots-a",
+      "tower-shop": "riot-roots-b",
+      "tower-gallery": "riot-roots-b",
+      "tower-loft": "riot-roots-b",
+      "cellar": "riot-roots-c",
+      "cistern": "riot-roots-c",
+      "pump-room": "riot-roots-c",
+      "lookout": "riot-roots-e",
+      "bridge-west": "riot-roots-d",
+      "bridge-east": "riot-roots-d",
+      "bridge-span": "riot-roots-d",
+      "perch": "riot-roots-c",
+      "station": "riot-roots-c",
+      "annex": "riot-roots-c",
+      "stilts": "riot-roots-e"
+    }
+  }
+}
