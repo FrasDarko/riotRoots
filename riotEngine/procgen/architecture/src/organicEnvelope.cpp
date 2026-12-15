@@ -263,7 +263,8 @@ void swellExterior(Room& room, const Site& site, std::span<const organic::Reserv
                 const double s = std::abs(normals[m].y) > .7 ? at.x : at.y;
                 const double t = total > 0. ? arc[j] / total : 0.;
                 const double facing = normals[m].y;
-                const double scale = facing < -.45  ? std::min(.5, .065 * total)
+                // A roof crowns gently: its cladding stays a thin sheet over the structure.
+                const double scale = facing < -.45  ? std::min(.24, .035 * total)
                                      : facing > .45 ? std::min(.3, .045 * total)
                                                     : std::min(.32, .05 * total);
                 // A crown off the middle: the sine of a power of t that puts its peak at crownAt.

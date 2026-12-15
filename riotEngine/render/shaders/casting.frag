@@ -144,8 +144,10 @@ void main() {
         vec2 room = clamp(vec2(capTransition.x, -3. - capTransition.y), 0., 1.);
         float exposed = smoothstep(.0, finishOptics.z, min(room.x, 1. - room.x)) *
                         smoothstep(.0, .875 * finishOptics.z, min(room.y, 1. - room.y));
-        color = displayColor((diffuse * mix(vec3(.48,.53,.55), vec3(1.05,1.10,1.08), exposed) + spec) *
-                             sizeReliefPlane.w);
+        vec3 lit = (diffuse * mix(vec3(.48,.53,.55), vec3(1.05,1.10,1.08), exposed) + spec) * sizeReliefPlane.w;
+        // Air between the gameplay plane and the rear wall: a little less colour, a little cooler.
+        lit = mix(lit, vec3(dot(lit, vec3(.2126, .7152, .0722))), .22) * vec3(.95, .98, 1.02);
+        color = displayColor(lit);
     }
 #endif
 #ifdef ROOM_MATERIAL

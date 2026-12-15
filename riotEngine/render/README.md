@@ -54,7 +54,11 @@ room meshes; `sunlight` gives the light the rock is painted with. Each exposed u
 `deck` inside a room and `roof` outside; these faces are drawn before every front face, from the
 lowest up. The rear wall and its window are raised to the room's depth and cut off under the roof
 profile, keeping their material in place; below its sill it is a wainscot, with a thin profile in
-the role `seam` along the line between the two. A prop's rear row (`RoomPiece::rearRowM`) is drawn
+the role `seam` along the line between the two. The rear plane is drawn a little less saturated
+and cooler than the gameplay plane, as if seen through air. The front of a slab is drawn in layers
+parted by a dark groove (`seam`): a floor's deck plate (`floor`) over its beam (`structural`), a
+roof's thin cladding (`roof`, as the face running back from it) over the beam that carries it
+(`ceiling`). A prop's rear row (`RoomPiece::rearRowM`) is drawn
 before anything else of its room, raised to its depth, cut off under the floor and between the
 walls, and shaded darker and flatter as a frame member behind the gameplay plane is. A room is
 drawn after the rooms it stands on (`appendArchitecture`), so what stands on a roof covers the

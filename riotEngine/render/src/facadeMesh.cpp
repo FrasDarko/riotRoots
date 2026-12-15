@@ -376,6 +376,43 @@ struct FacadePaint {
             mesh.vertices[i].capBlend = -10.f - back;
         }
     }
+    // The front of a slab in layers: a floor's deck plate over its beam, a roof's thin cladding over
+    // the beam that carries it, parted by a dark groove. The layers follow the slab's slope.
+    void slabFront(bool floor, const std::vector<Ring>& plates) {
+        const double plate = floor ? .27 : .075, groove = .035;
+        auto at = [](WorldPoint top, WorldPoint bottom, double depth) {
+            const double t = std::min(depth / std::max(bottom.y - top.y, 1e-9), 1.);
+            return WorldPoint{top.x + (bottom.x - top.x) * t, top.y + (bottom.y - top.y) * t};
+        };
+        auto band = [&](const Ring& q, double from, double to) -> Ring {
+            if (q.size() != 4) {
+                return from == 0 ? q : Ring{};
+            }
+            return {at(q[0], q[3], from), at(q[1], q[2], from), at(q[1], q[2], to), at(q[0], q[3], to)};
+        };
+        // A slab too thin for its layers stays one piece.
+        const auto layered = [&](const Ring& q) {
+            return q.size() == 4 && std::min(q[3].y - q[0].y, q[2].y - q[1].y) > 2.2 * (plate + groove);
+        };
+        const auto own = role;
+        role = floor ? SkinRole::Floor : SkinRole::Roof;
+        for (const auto& q : plates) {
+            polygon(Material::Steel, layered(q) ? band(q, 0, plate) : q, 0);
+        }
+        role = SkinRole::Seam;
+        for (const auto& q : plates) {
+            if (layered(q)) {
+                polygon(Material::Reveal, band(q, plate, plate + groove), 0);
+            }
+        }
+        role = floor ? SkinRole::Structural : SkinRole::Ceiling;
+        for (const auto& q : plates) {
+            if (layered(q)) {
+                polygon(Material::Steel, band(q, plate + groove, 1e9), 0);
+            }
+        }
+        role = own;
+    }
     void envelope(const architecture::RoomPiece& piece) {
         using Role = architecture::RoomRole;
         role = piece.role == Role::Back                                       ? SkinRole::Rear
@@ -454,6 +491,8 @@ struct FacadePaint {
                 v.weight =
                     building.excavation ? 1.f : float(std::clamp(.98 - .031 * building.wallDepth, .66, .93));
             }
+        } else if ((piece.role == Role::Floor || piece.role == Role::Roof) && material == Material::Steel) {
+            slabFront(piece.role == Role::Floor, plates);
         } else {
             for (const auto& quad : plates) {
                 polygon(material, quad, 0);

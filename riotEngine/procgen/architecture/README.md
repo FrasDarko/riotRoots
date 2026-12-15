@@ -133,8 +133,9 @@ A room is cast organically unless its design turns `organicContours` off (`roomE
 each load-bearing wall springs into its roof in a haunch that stays above the functional space,
 flares outward at its foot where it stands on the ground, rounds its free eave and the edges of its windows; slabs round their free ends. Then its
 free outer faces swell like a cast or grown shell (`swellExterior`): walls bow out, the underside of
-a raised floor bellies, a roof nothing stands on rises to a crown off its middle, and over that the
-surface undulates by smooth noise. It only ever adds material, up to about half a metre, and tapers
+a raised floor bellies, a roof nothing stands on rises to a gentle crown off its middle (a quarter
+of a metre at most, so the roof reads as cladding, not a mass), and over that the surface
+undulates by smooth noise. It only ever adds material, up to about half a metre, and tapers
 to nothing where a face meets another piece, another room, rock, a doorway or protected space; how
 much and where the crown stands vary from room to room. Nothing that bounds the walkable interior
 moves, a floor keeps its walking line, and a haunch, a foot or a swell gives way to anything it

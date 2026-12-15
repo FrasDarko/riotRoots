@@ -202,6 +202,15 @@ void depth(const std::filesystem::path& assets) {
         }
     }
     require(sloped, "The sloped roof has no face running back");
+    // Its front is a thin cladding over the beam that carries it, parted by a groove.
+    auto layer = [&](SkinRole role, Material material) {
+        return std::ranges::any_of(pitched.batches, [&](const Batch& batch) {
+            return batch.role == role && batch.material == material && batch.count > 0;
+        });
+    };
+    require(layer(SkinRole::Roof, Material::Steel) && layer(SkinRole::Seam, Material::Reveal) &&
+                layer(SkinRole::Ceiling, Material::Steel),
+            "A roof's front is not a cladding over its beam");
     const Perspective steep{.rise = .6};
     const auto seen = prepareFacade(b, catalog, false, steep);
     require(near(seen.bounds.top, walkFrontM - .6 * 2.5) && near(facadeBounds(b, steep).top, seen.bounds.top),
