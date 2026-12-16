@@ -71,6 +71,7 @@ public:
 
 private:
     bool inputCurves(const std::vector<Curve>& curvesIn); // 0
+    void tiers(std::span<const CurveParams> own);         // 0b
     Surface buildSurface(const std::vector<Point>& pts, int si);
     void surfaces(); // 1.-2.
     void beddingDatum();
@@ -95,10 +96,14 @@ private:
     void spatialIndices(); // 10
 
     // a separate RNG stream per phase -> changing one parameter does not move other features
-    void stream(int k) {
-        rnd = core::Mulberry32(seed * 7919 + 13 + k * 1013);
+    core::Mulberry32 streamOf(int k) const {
+        return core::Mulberry32(seed * 7919 + 13 + k * 1013);
     }
-    // the stream of feature k (0 coves, 1 arches, 2 legs) of a curve with values of its own (CurveParams)
+    void stream(int k) {
+        rnd = streamOf(k);
+    }
+    // the stream of feature k (0 coves, 1 arches, 2 legs) of a curve with values of its own (CurveParams);
+    // k 3: the tiers of every curve (TIERS)
     void ownStream(int si, int k) {
         stream(1000 + 4 * si + k);
     }
@@ -143,6 +148,12 @@ private:
     size_t sharedCount = 0;        ///< the shared coves that stay: the first voids
     std::vector<int> sharedArches; ///< per surface: the shared arches left out under it
     std::vector<int> rawIn;        ///< per raw curve: its index in the input curves
+    /// A riser of a staircase (TIERS): x of its face and how far the cove under its cap may reach behind
+    /// it (TIERS.cove x the bench above it; at the top edge the bench below it).
+    struct TierFace {
+        double x, coveReach;
+    };
+    std::vector<std::vector<TierFace>> tierFaces; ///< per raw curve
     Probe q;
 };
 
@@ -181,6 +192,7 @@ Layout Generator::run(const std::vector<Curve>& curvesIn, std::span<const CurveP
     if (!valid || !inputCurves(curvesIn)) {
         return std::move(L);
     }
+    tiers(own);
     surfaces();
     sharedArches.assign(L.surfs.size(), 0);
     for (Surface& S : L.surfs) {
@@ -289,6 +301,194 @@ bool Generator::inputCurves(const std::vector<Curve>& curvesIn) {
         L.curves.push_back(std::move(rounded));
     }
     return true;
+}
+
+// ---- 0b. TIERS: a wall higher than TIERS.minDrop becomes a staircase of cliffs and walkable benches.
+// The raw curve is redrawn there: from the top edge a riser 0.5 units wide, a flat bench, the next riser,
+// down to the level below (an inner wall) or to the last bench, from which the free end drops to the
+// ground. The steep parts are found as buildSurface finds its cliffs, which are then the risers.
+void Generator::tiers(std::span<const CurveParams> own) {
+    const TiersTable& T = TIERS;
+    struct Wall {
+        double xf, yTop; ///< the top edge: the face of the highest cliff
+        int dir;         ///< +1: the staircase goes down to the right, -1 to the left
+        double room;     ///< how far the benches may reach from the face
+        /// The foot of the wall: of the steep part of an inner wall (flattened to yFoot beyond the stairs),
+        /// the ground below a free end.
+        double xFoot, yFoot;
+        bool end; ///< a free end: the last bench ends the curve, the ground is the last tier
+    };
+    // whether a curve other than c covers a column of [xa, xb]
+    const auto covered = [&](size_t c, double xa, double xb) {
+        for (size_t o = 0; o < raw.size(); o++) {
+            if (o != c && raw[o].front().x <= xb && raw[o].back().x >= xa) {
+                return true;
+            }
+        }
+        return false;
+    };
+    tierFaces.assign(raw.size(), {});
+    const auto joined = [&](size_t c, int side) {
+        return std::ranges::any_of(
+            L.joins, [&](const Join& j) { return j.a == static_cast<int>(c) && j.dir == side; });
+    };
+    for (size_t c = 0; c < raw.size(); c++) {
+        const size_t in = at(rawIn[c]);
+        const double share = clamp(in < own.size() ? own[in].tiers.value_or(1) : 1, 0, 2);
+        std::vector<Point>& pts = raw[c];
+        if (!(share > 0)) {
+            continue;
+        }
+        const core::MonotoneSampler curve(pts);
+        const double x0 = pts.front().x, x1 = pts.back().x;
+        const int xi0 = iceil(x0), xi1 = ifloor(x1);
+        const auto topAt = [&](double x) { return std::min(G, curve(x)); };
+        std::vector<double> top(at(NX), G), slope(at(NX), 0.0);
+        for (int i = xi0; i <= xi1; i++) {
+            top[at(i)] = topAt(i);
+        }
+        for (int i = xi0; i <= xi1; i++) {
+            const int a = std::max(xi0, i - 2), b = std::min(xi1, i + 2);
+            slope[at(i)] = b > a ? (top[at(b)] - top[at(a)]) / (b - a) : 0;
+        }
+        // the steep parts, as buildSurface finds its cliffs
+        struct Run {
+            int a, b;
+        };
+        std::vector<Run> runs;
+        for (int i = xi0; i <= xi1;) {
+            if (std::abs(slope[at(i)]) <= 1.25) {
+                i++;
+                continue;
+            }
+            const double sg = jsm::sign(slope[at(i)]);
+            int a = i, b = i;
+            while (b + 1 <= xi1 && slope[at(b + 1)] * sg > 0.9) {
+                b++;
+            }
+            while (a - 1 >= xi0 && slope[at(a - 1)] * sg > 0.9) {
+                a--;
+            }
+            runs.push_back({a, b});
+            i = b + 1;
+        }
+        std::vector<Wall> walls;
+        for (size_t r = 0; r < runs.size(); r++) {
+            const auto [a, b] = runs[r];
+            const double drop = top[at(b)] - top[at(a)];
+            if (std::abs(drop) < T.minDrop) {
+                continue;
+            }
+            // the room: the steep part and TIERS.room of the level below, up to the next steep part (or
+            // the end of the curve, 1 unit short of its end point, which a join may hold)
+            const int dir = drop > 0 ? 1 : -1, face = dir > 0 ? a : b, foot = dir > 0 ? b : a;
+            const double below = dir > 0 ? (r + 1 < runs.size() ? runs[r + 1].a : x1 - 1) - b
+                                         : a - (r > 0 ? runs[r - 1].b : x0 + 1);
+            const double toEnd = dir > 0 ? x1 - 1 - a : b - (x0 + 1);
+            const double room = std::min((b - a) + T.room * std::max(0.0, below), toEnd);
+            if (!covered(c, std::min<double>(face, face + dir * room),
+                         std::max<double>(face, face + dir * room))) {
+                walls.push_back({double(face), top[at(face)], dir, room, double(foot), top[at(foot)], false});
+            }
+        }
+        // a free end high above the ground: the benches reach out over the free ground in front of it
+        for (const int dir : {-1, 1}) {
+            const double xe = dir > 0 ? x1 : x0, yE = top[at(dir > 0 ? xi1 : xi0)];
+            if (joined(c, dir > 0 ? -1 : 1) || G - yE < T.minDrop || covered(c, xe - 1, xe + 1)) {
+                continue;
+            }
+            double room = dir > 0 ? W - T.edge - xe : xe - T.edge;
+            for (size_t o = 0; o < raw.size(); o++) {
+                const double gap = dir > 0 ? raw[o].front().x - xe : xe - raw[o].back().x;
+                if (o != c && gap > 0) {
+                    room = std::min(room, T.room * gap);
+                }
+            }
+            walls.push_back({xe, yE, dir, room, xe, G, true});
+        }
+        if (walls.empty()) {
+            continue;
+        }
+        // the staircases, from a stream of the curve's own
+        core::Mulberry32 tr = streamOf(1000 + 4 * static_cast<int>(c) + 3);
+        std::vector<Point> stairs;
+        std::vector<std::pair<double, double>> spans; ///< the x ranges the staircases redraw
+        for (const Wall& w : walls) {
+            const double hT = lerp(T.h[0], T.h[1], tr());
+            const int want = std::max(2, iround((w.yFoot - w.yTop) / hT));
+            const int k = std::min(want - 1, ifloor(w.room / T.minDepth)); // benches
+            if (k < 1) {
+                continue;
+            }
+            std::vector<double> depth(at(k));
+            double sum = 0;
+            for (double& d : depth) {
+                d = std::max(T.minDepth, lerp(T.depth[0], T.depth[1], tr()) * share);
+                sum += d;
+            }
+            if (sum > w.room) { // narrower benches, none narrower than minDepth
+                const double f = (w.room - k * T.minDepth) / (sum - k * T.minDepth);
+                sum = 0;
+                for (double& d : depth) {
+                    d = T.minDepth + (d - T.minDepth) * f;
+                    sum += d;
+                }
+            }
+            // an inner wall drops to the level below where the stairs end (or at the foot of the steep
+            // part); a free end's last tier is the cliff from the last bench to the ground
+            const double xEnd = w.xf + w.dir * sum;
+            const bool past = w.end || (xEnd - w.xFoot) * w.dir >= 0;
+            const double yEnd = w.end || !past ? w.yFoot : topAt(xEnd + w.dir * 0.5);
+            std::vector<double> weight(at(k + 1));
+            double wsum = 0;
+            for (double& v : weight) {
+                v = 0.75 + 0.5 * tr();
+                wsum += v;
+            }
+            double x = w.xf, y = w.yTop;
+            stairs.push_back({x, y});
+            for (int j = 0; j <= k; j++) {
+                // the riser at x (a free end's last one is the end of the curve, dropping to the ground)
+                tierFaces[c].push_back({x, T.cove * depth[at(j > 0 ? j - 1 : 0)]});
+                if (j == k && w.end) {
+                    break;
+                }
+                y += (yEnd - w.yTop) * weight[at(j)] / wsum;
+                stairs.push_back({x + w.dir * 0.5, y});
+                if (j < k) {
+                    x += w.dir * depth[at(j)];
+                    stairs.push_back({x, y});
+                }
+            }
+            if (!past) {
+                stairs.push_back({w.xFoot, yEnd});
+            }
+            const double far = past ? x + w.dir * 0.5 : w.xFoot;
+            spans.emplace_back(std::min(w.xf, far), std::max(w.xf, far));
+        }
+        if (spans.empty()) {
+            continue;
+        }
+        // the curve's points outside the staircases (its end points always), then the staircases
+        std::vector<Point> out;
+        for (size_t i = 0; i < pts.size(); i++) {
+            const double px = pts[i].x;
+            const bool inside = std::ranges::any_of(
+                spans, [&](const auto& s) { return px > s.first - 0.5 && px < s.second + 0.5; });
+            if (!inside || i == 0 || i + 1 == pts.size()) {
+                out.push_back(pts[i]);
+            }
+        }
+        for (const Point& p : stairs) {
+            const bool taken =
+                std::ranges::any_of(out, [&](const Point& o) { return std::abs(o.x - p.x) < 0.5; });
+            if (!taken) {
+                out.push_back(p);
+            }
+        }
+        std::ranges::stable_sort(out, [](const Point& a, const Point& b) { return a.x < b.x; });
+        pts = std::move(out);
+    }
 }
 
 // ---- 1.-2. every surface: cliffs and cap slabs
@@ -1349,8 +1549,15 @@ void Generator::coves(const Surface& S, double amount, bool keep) {
             w++;
         }
         const double maxCarve = std::max(0.0, (w - std::max(COVE.minStem, COVE.stem * w)) / 2);
-        const double reach = std::min(maxCarve, (ext * lerp(COVE.reach[0], COVE.reach[1], rnd()) + COVE.add) *
-                                                    amount * (c.end ? COVE.end : 1));
+        double reach = std::min(maxCarve, (ext * lerp(COVE.reach[0], COVE.reach[1], rnd()) + COVE.add) *
+                                              amount * (c.end ? COVE.end : 1));
+        // a riser of a staircase (TIERS): the cove stays in front of the riser above, the wall widens
+        // towards its foot
+        for (const TierFace& f : tierFaces[at(S.si)]) {
+            if (std::abs(f.x - c.xm) <= 3) {
+                reach = std::min(reach, f.coveReach);
+            }
+        }
         if (reach < 8) {
             continue;
         }

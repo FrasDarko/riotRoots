@@ -151,16 +151,16 @@ bool TerrainBrief::setsCurveParameter(const Id& curve, std::string_view name) co
 }
 
 double TerrainBrief::curveParameter(const Id& curve, std::string_view name) const {
-    const TerrainControl& c = curveControl(name);
+    curveControl(name); // throws for a name that is not a curve control
     if (const auto own = curveParameters.find(curve); own != curveParameters.end()) {
         if (const auto value = own->second.find(std::string(name)); value != own->second.end()) {
             return value->second;
         }
     }
-    // a parameter only a curve has (holes): its maximum, the rock as the rest of the terrain has it
+    // a parameter only a curve has (holes, tiers): 1, the rock as the rest of the terrain has it
     const bool shared =
         std::ranges::find(terrainControls, name, &TerrainControl::name) != terrainControls.end();
-    return shared ? parameter(name) : c.maximum;
+    return shared ? parameter(name) : 1;
 }
 
 void TerrainBrief::setCurveParameter(const Id& curve, std::string_view name, double value) {
@@ -219,6 +219,18 @@ Bounds terrainExtent(const TerrainBrief& brief, const std::optional<Bounds>& con
     for (const Path& curve : brief.curves) {
         for (const WorldPoint p : curve.points) {
             left = std::min(left, p.x), right = std::max(right, p.x), top = std::min(top, p.y);
+        }
+        // room for the benches of an end high above the ground (terrain::layout::TIERS)
+        if (!curve.points.empty()) {
+            const double share = brief.curveParameter(curve.id, "tiers");
+            const auto reach = [&](WorldPoint end) {
+                const double drop = (brief.groundY - end.y) * terrainUnitsPerMetre;
+                const double units = terrain::layout::tierReach(drop, share);
+                return units > 0 ? (units + terrain::layout::TIERS.edge) / terrainUnitsPerMetre : 0.0;
+            };
+            const auto [first, last] = std::ranges::minmax(curve.points, {}, &WorldPoint::x);
+            left = std::min(left, first.x - reach(first));
+            right = std::max(right, last.x + reach(last));
         }
     }
     if (content) {

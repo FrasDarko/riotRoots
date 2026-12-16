@@ -70,12 +70,22 @@ the sides, the openings and swarms in between. A rock 120 m tall gets more of th
 features or a sponge of holes; a level far above another stands on rock with a cave along the lower
 one. `SCALE`, `HOLES` and the `maxH` of the tables in `layout.hpp` hold the limits.
 
+A wall higher than 12.5 m (`TIERS.minDrop`) is not one cliff but a staircase of cliffs 8-13 m high
+with walkable benches 2-4 m deep, as tall canyon walls weather back in ledges: a steep part of a curve
+takes its benches from the steep part and the level below it, a free end high above the ground from
+the ground in front of it (`layout::tierReach` says how far). The top edge stays where the curve has
+it, and no bench lies over or under another curve. Two tall walls of one curve facing each other make
+a canyon. Every tier has the cap, the cove and the talus of a cliff of the tuned size; its cove stays
+in front of the tier above, so the wall widens towards its foot.
+
 ## One curve, its own rock
 
-A curve may set its own arches, arch size, legs, cove depth and share of holes (`layout::CurveParams`,
-the third argument of `layout::generate`): one mesa is a solid block, the next one stands on arches.
-A curve that sets a value of its coves, arches or legs gets all of them from random streams of its
-own; its share of holes only scales how far from open space they may lie in its rock (`holeReach`). The shared ones are placed as
+A curve may set its own arches, arch size, legs, cove depth, share of holes and depth of the benches
+of its tall walls (`layout::CurveParams`, the third argument of `layout::generate`): one mesa is a
+solid block, the next one stands on arches. A curve that sets a value of its coves, arches or legs gets
+all of them from random streams of its own; its share of holes only scales how far from open space
+they may lie in its rock (`holeReach`); `tiers` 0 keeps its tall walls one cliff. Every curve draws its
+tiers from a stream of its own, so they do not move when another curve changes. The shared ones are placed as
 if no curve set anything, so a terrain where none does stays exactly as it was, and changing one
 curve leaves the coves, arches and legs of the others where they were. The terrain description
 carries the values in `source.curveParams`, only when a curve sets one.
@@ -97,6 +107,7 @@ thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times).
 | `engine.terrain.pipeline` | the whole generator for 21 further inputs: previews, options, rib styles, other world sizes |
 | `engine.terrain.scale` | rock 25 to 120 m tall keeps coves, arches, legs and galleries of the tuned size and tafoni near open space (SCALE in `layout.hpp`) |
 | `engine.terrain.curve-params` | a curve's own parameters shape only the rock under it; the other curves keep theirs exactly (CurveParams in `layout.hpp`) |
+| `engine.terrain.tiers` | a wall above `TIERS.minDrop` is a staircase with flat, walkable benches within its room, its top edge on the curve, never over another curve; a canyon keeps its floor (TIERS in `layout.hpp`) |
 
 A failing test means the terrain changed. If that was not the intent, find the cause (DETERMINISM.md,
 section 5); if it was, rewrite the fixtures with `cmake --build --preset release --target

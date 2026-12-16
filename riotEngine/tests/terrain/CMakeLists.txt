@@ -61,6 +61,8 @@ terrain_test(terrain_pipeline_tests pipelineTests.cpp engine.terrain.pipeline RE
 terrain_test(terrain_scale_tests scaleTests.cpp engine.terrain.scale)
 # A curve's own parameters shape the rock under it and leave the other curves' as they were.
 terrain_test(terrain_curve_params_tests curveParamsTests.cpp engine.terrain.curve-params)
+# A wall higher than TIERS.minDrop is a staircase of cliffs and walkable benches.
+terrain_test(terrain_tiers_tests tiersTests.cpp engine.terrain.tiers)
 
 # ---- terrain painter (riotEngine/procgen/terrainPaint) ------------------------------------------
 if(TARGET riot::terrainPaint)

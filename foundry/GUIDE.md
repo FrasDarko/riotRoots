@@ -79,7 +79,9 @@ canvas. Foundry stops you there, so the level is never lost.
 
 The rock is generated from **lines**. Each line is a level of terrain that the player walks on. A
 line always runs from left to right. The generator builds rock that carries the line: a cap, a body
-with arches and holes, and talus below. The ground line fills everything beneath it.
+with arches and holes, and talus below. A wall higher than 12.5 m steps back in tiers with walkable
+benches, and two such walls facing each other make a canyon. The ground line fills everything beneath
+it.
 
 | Do | To |
 | --- | --- |
@@ -104,7 +106,8 @@ The **Terrain** tab of the inspector holds the rest:
 
 - the list of lines;
 - **Selected line**: the arches, arch width, legs, coves and holes of the rock under the selected
-  line (holes 0: a solid block).
+  line (holes 0: a solid block), and how deep the benches of its tall walls are. A wall higher than
+  12.5 m is a staircase of cliffs with walkable benches between them; tiers 0 keeps it one cliff.
   A slider marked *(terrain)* shows the terrain's value. Moving it gives the line its own value,
   and **Terrain's values** takes it back. A line with its own arch, leg or cove value gets new coves,
   arches and legs of its own. Those of the other lines stay exactly as they were;

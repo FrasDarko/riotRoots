@@ -112,15 +112,16 @@ constexpr const TerrainControl& terrainControl(std::string_view name) {
 }
 /// @brief The parameters a single curve may set for the rock under it, in
 /// the order an editor shows them: its arches, legs and coves as in
-/// terrainControls, and the share of holes in it, which only a curve has
-/// (terrain::layout::CurveParams). Unset, `holes` is its maximum: the holes of
-/// the rest of the terrain.
-inline constexpr std::array<TerrainControl, 5> terrainCurveControls{{
+/// terrainControls, and the share of holes in it and the depth of the benches
+/// of its tall walls, which only a curve has (terrain::layout::CurveParams).
+/// Unset, `holes` and `tiers` are 1: the rock as the rest of the terrain has it.
+inline constexpr std::array<TerrainControl, 6> terrainCurveControls{{
     terrainControl("arches"),
     terrainControl("archSize"),
     terrainControl("legs"),
     terrainControl("undercut"),
     {"holes", "Holes (0 = solid rock)", 0, 1, 0.05},
+    {"tiers", "Benches of tall walls (0 = one cliff)", 0, 2, 0.1},
 }};
 
 /// @brief Authored terrain of a level. Plain data in metres, +X right and +Y
@@ -154,7 +155,7 @@ struct TerrainBrief {
     /// @return Whether a curve sets a parameter for itself.
     bool setsCurveParameter(const Id& curve, std::string_view name) const;
     /// @return A curve's own value of a parameter of terrainCurveControls, or
-    /// the terrain's (TerrainBrief::parameter; 1 for holes). An unset number
+    /// the terrain's (TerrainBrief::parameter; 1 for holes and tiers). An unset number
     /// of arches is shown so; the curve then has as many as the terrain puts
     /// under it.
     /// @throws std::invalid_argument for a name that is not a curve control.

@@ -70,6 +70,17 @@ double harmR(const Void& e, double c, double s) {
     return 1 + s2 * e.A2 + c2 * e.B2 + s3 * e.A3 + c3 * e.B3 + s4 * e.A4 + c4 * e.B4;
 }
 
+double tierReach(double drop, double share) {
+    const TiersTable& T = TIERS;
+    share = std::clamp(share, 0.0, 2.0);
+    if (!(drop >= T.minDrop) || !(share > 0)) {
+        return 0;
+    }
+    // as many benches as the lowest tiers give, each as deep as one can be (see Generator::tiers)
+    const double benches = std::max(2.0, jsm::round(drop / T.h[0])) - 1;
+    return benches * std::max(T.minDepth, T.depth[1] * share);
+}
+
 double holeReach(const Layout& L, double x, double y, double near) {
     const double swarm = core::perlin(x / HOLES.period, y / HOLES.period, L.seed + 131);
     const double reach = near + HOLES.swarm * core::smoothstep(HOLES.edge[0], HOLES.edge[1], swarm);

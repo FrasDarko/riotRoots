@@ -182,6 +182,28 @@ struct GalleryTable {
 };
 inline constexpr GalleryTable GALLERY{};
 
+/// @brief TIERS (step 0): a wall at least `minDrop` high - a steep part of a curve, or a free end that
+/// drops to the ground - is a staircase of cliffs about `h` high with walkable benches `depth` deep between
+/// them, as a tall canyon wall weathers back in ledges (see SCALE): each tier gets the cap, the cove and
+/// the talus of a wall of the size the generator was tuned on. The top edge stays where the curve has
+/// it. The benches take the steep part of the curve and at most `room` of the level below in front of
+/// it, or of the free ground in front of a free end up to the next curve (all of it up to the edge of
+/// the world, less `edge`), and never lie over or under another curve; less room gives fewer or narrower
+/// benches, none narrower than `minDepth`. The cove under the cap of a tier reaches at most `cove` x the
+/// depth of the bench above it behind its face (at the top edge: of the bench below it), so it stays in
+/// front of the tier above. `minDrop` lies above the highest wall of the fixtures and the example levels,
+/// so those stay as they are. CurveParams::tiers scales the depth of the benches.
+struct TiersTable {
+    double minDrop = 300;
+    std::array<double, 2> h{192, 312}, depth{48, 96};
+    double minDepth = 36, room = 0.45, edge = 24, cove = 0.5;
+};
+inline constexpr TiersTable TIERS{};
+/// @return The farthest the staircase of a free end `drop` units above the ground reaches out from it,
+/// with benches `share` x as deep as TIERS draws them (CurveParams::tiers); 0 for a wall that stays one
+/// cliff. A world needs this much room beyond such an end (and TIERS.edge more) for all its benches.
+double tierReach(double drop, double share = 1);
+
 /// @brief HOLES lie where the rock meets open space - the air around it, its coves, arches, legs and
 /// galleries (see SCALE): everywhere near it, farther in only in swarms, up to `swarm` farther where a
 /// smooth noise `period` units across lies above `edge` (fully above its upper value). Near means within
@@ -320,7 +342,7 @@ inline constexpr std::array<ParamField, 24> PARAM_FIELDS{{
 }};
 
 /// @brief The parameters one curve may set for the rock under it, overriding Params there: its arches,
-/// legs, coves and holes. Unset = the terrain's value.
+/// legs, coves, holes and tiers. Unset = the terrain's value.
 /// @details The rock under a curve is the mass it owns: the coves at its cliffs, the arches and legs
 /// in the columns where it is the lowest surface (they reach the ground under it). A curve that sets
 /// any of these gets all of its coves, arches and legs from streams of its own (seeded from the seed,
@@ -331,7 +353,9 @@ inline constexpr std::array<ParamField, 24> PARAM_FIELDS{{
 /// curve sets anything stays exactly as it was, and changing one curve's values does not re-roll the
 /// coves, arches and legs of the others (the tafoni and the talus, packed over the whole terrain from
 /// one stream each, may move). `holes` takes no random draws: it scales how far from open space the
-/// holes of the rock the curve owns may lie (holeReach), so it changes no cove, arch or leg.
+/// holes of the rock the curve owns may lie (holeReach), so it changes no cove, arch or leg. `tiers`
+/// scales the depth of the benches of its tall walls (TIERS); every curve draws its tiers from a stream
+/// of its own, set or not.
 /// @code
 ///   std::vector<layout::CurveParams> own(curves.size());
 ///   own[1].arches = 0;   // the second curve stands on solid rock ...
@@ -347,6 +371,9 @@ struct CurveParams {
     /// Share of the holes in the rock it owns, 0..1: how far from open space they may lie as a share of
     /// HOLES (0 = solid rock, 1 = as everywhere else).
     std::optional<double> holes{};
+    /// Depth of the benches of its walls higher than TIERS.minDrop, 0..2 x as TIERS draws them (0 = such
+    /// a wall stays one cliff).
+    std::optional<double> tiers{};
     bool operator==(const CurveParams&) const = default;
     /// @return Whether the curve sets a parameter of its coves, arches or legs (they become its own).
     bool openings() const {
@@ -354,22 +381,23 @@ struct CurveParams {
     }
     /// @return Whether the curve sets any parameter.
     bool any() const {
-        return openings() || holes;
+        return openings() || holes || tiers;
     }
 };
 /// @brief Name and member of one curve parameter.
 struct CurveParamField {
-    std::string_view name;                      ///< Its name (in Params and PARAM_FIELDS, but for holes).
+    std::string_view name; ///< Its name (in Params and PARAM_FIELDS, but for holes and tiers).
     std::optional<double> CurveParams::* field; ///< The member holding it.
 };
 /// @brief Every curve parameter by name, in the order of PARAM_FIELDS.
-/// `holes` is the only one Params does not have.
-inline constexpr std::array<CurveParamField, 5> CURVE_PARAM_FIELDS{{
+/// `holes` and `tiers` are the only ones Params does not have.
+inline constexpr std::array<CurveParamField, 6> CURVE_PARAM_FIELDS{{
     {"arches", &CurveParams::arches},
     {"archSize", &CurveParams::archSize},
     {"legs", &CurveParams::legs},
     {"undercut", &CurveParams::undercut},
     {"holes", &CurveParams::holes},
+    {"tiers", &CurveParams::tiers},
 }};
 
 /// @brief Region of a world point (`Rock.layout.REGION`, same numeric codes).
@@ -499,7 +527,7 @@ struct SlabEnd {
 /// @details All per-column arrays have Layout::NX elements (index = integer world x) unless noted.
 struct Surface {
     int si{};          ///< index in Layout::surfs
-    double x0{}, x1{}; ///< first / last x of the curve
+    double x0{}, x1{}; ///< first / last x of the curve (with the benches of a tiered free end)
     int xi0{}, xi1{};  ///< first / last integer column inside [x0, x1]
     double seed{};     ///< Layout::seed
     /// The cap slabs, left to right. The same slabs are in Layout::plates at plateBase + li (the
@@ -507,7 +535,7 @@ struct Surface {
     std::vector<Plate> plates;
     std::vector<std::int32_t> plateIdx; ///< per column: index of the slab covering it (Int32Array)
     int plateBase{};                    ///< index of the first slab in Layout::plates
-    std::vector<float> topC;            ///< per column: the curve, at most the ground (Float32Array)
+    std::vector<float> topC; ///< per column: the curve with its tiers, at most the ground (Float32Array)
     /// Per column: the "flattened" curve - steep parts lowered to their lower level (Float32Array).
     std::vector<float> topF;
     std::vector<Cliff> cliffs; ///< steep parts first (left to right), then the free ends
@@ -587,7 +615,8 @@ struct Layout {
     std::vector<Cliff> cliffs; ///< the cliffs of all surfaces (copies of Surface::cliffs)
     std::vector<Join> joins;   ///< curve ends that were snapped to another curve
     /// The curves after clamping, sorting and joining, rounded to 0.01: `source.curves` of the
-    /// terrain description. Curves that are too short are left out.
+    /// terrain description. Curves that are too short are left out. The surfaces follow them with the
+    /// staircases of their tall walls (TIERS), which are not in them.
     std::vector<Curve> curves;
     Stats stats;
     int NX{}; ///< number of columns of the per-column arrays: ceil(W) + 2

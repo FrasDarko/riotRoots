@@ -144,21 +144,21 @@
   {
    "case": "tall_mesas_s37",
    "hashes": {
-    "layout": "d9e8162d",
-    "terrain": "59d73e3e",
-    "collision": "ec392ba5",
-    "scene": "55dcd833"
+    "layout": "fd61eb95",
+    "terrain": "14bbea7a",
+    "collision": "072aab62",
+    "scene": "5d1bdc9f"
    },
    "counts": {
-    "slabs": 22,
-    "voids": 29,
-    "blocks": 14,
-    "plates": 81,
-    "holes": 25,
+    "slabs": 26,
+    "voids": 44,
+    "blocks": 15,
+    "plates": 91,
+    "holes": 38,
     "recessHoles": 0,
-    "collisionRings": 8,
-    "walkLines": 17,
-    "prisms": 82
+    "collisionRings": 9,
+    "walkLines": 21,
+    "prisms": 92
    }
   }
  ]

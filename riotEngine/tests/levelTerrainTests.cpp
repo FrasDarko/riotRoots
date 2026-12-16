@@ -73,6 +73,8 @@ void briefChecks() {
           "a parameter a curve may not set is rejected");
     check(brief.curveParameter(u"walk", "holes") == 1 && throws([&] { (void)brief.parameter("holes"); }),
           "holes, which only a curve has, reads 1 (the terrain's holes) while unset");
+    check(brief.curveParameter(u"walk", "tiers") == 1,
+          "so do tiers: benches as deep as the terrain draws them");
 
     const auto invalid = [](const std::function<void(riot::TerrainBrief&)>& change) {
         riot::TerrainBrief b = referenceBrief();
@@ -97,6 +99,14 @@ void briefChecks() {
     empty.groundY = 20;
     check(riot::terrainExtent(empty) == riot::Bounds{-10, 10, 10, 30},
           "without anything it lies around x = 0");
+    // an end 30 m above the ground gets room for the benches of its tiers: 3 x 4 m and 1 m to the edge
+    riot::TerrainBrief tall;
+    tall.groundY = 40;
+    tall.curves = {{u"mesa", {{10, 10}, {30, 9}, {50, 10}}}};
+    check(riot::terrainExtent(tall) == riot::Bounds{-10, 70, 0, 50},
+          "the extent holds the benches of a tall free end");
+    tall.setCurveParameter(u"mesa", "tiers", 0);
+    check(riot::terrainExtent(tall) == riot::Bounds{0, 60, 0, 50}, "but not with tiers 0, one cliff");
     check(invalid([](riot::TerrainBrief& b) { b.parameters["holeSize"] = 9; }),
           "a value outside its range is rejected");
     check(invalid([](riot::TerrainBrief& b) { b.parameters["nonsense"] = 1; }),
@@ -116,6 +126,9 @@ void briefChecks() {
     check(!invalid([](riot::TerrainBrief& b) { b.setCurveParameter(u"walk", "holes", 0); }) &&
               invalid([](riot::TerrainBrief& b) { b.setCurveParameter(u"walk", "holes", 1.5); }),
           "a curve's share of holes lies between 0 and 1");
+    check(!invalid([](riot::TerrainBrief& b) { b.setCurveParameter(u"walk", "tiers", 2); }) &&
+              invalid([](riot::TerrainBrief& b) { b.setCurveParameter(u"walk", "tiers", 2.5); }),
+          "a curve's tiers lie between 0 and 2");
     check(invalid([](riot::TerrainBrief& b) { b.curveParameters[u"walk"]["slabLen"] = 100; }),
           "a curve's parameter that only the terrain has is rejected");
 }

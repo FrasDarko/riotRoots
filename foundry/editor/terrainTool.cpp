@@ -719,8 +719,8 @@ void LevelEditor::inspectTerrain() {
     if (const auto index = activeIndex(shown)) {
         section("SELECTED LINE");
         const riot::Id& id = shown.curves[*index].id;
-        ImGui::TextWrapped("The rock under %s: values of its own change its coves, arches, legs and holes "
-                           "and leave those of the other lines as they are.",
+        ImGui::TextWrapped("The rock under %s: values of its own change its coves, arches, legs, holes and "
+                           "benches and leave those of the other lines as they are.",
                            riot::idText(id).c_str());
         for (const auto& control : riot::terrainCurveControls) {
             const bool own = shown.setsCurveParameter(id, control.name);
