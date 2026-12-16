@@ -1,36 +1,34 @@
 // Checks the plates layer of the terrain generator (plates::build, plates::body, plates::ground) against
-// fingerprints recorded from the JavaScript reference.
+// the fingerprints recorded in its fixture.
 //
-//     terrain_plates_tests riotEngine/tests/fixtures/terrain/plates-reference.json
+//     terrain_plates_tests [--record] riotEngine/tests/fixtures/terrain/plates-reference.json
 //
 // For every layout of the fixture (the seven golden cases and a few with other parameters) and every
-// run (a set of options) the three functions are called as the reference's terrain build calls them;
-// the plates are written as JSON.stringify writes them and the FNV-1a hash of the text must be the
-// reference's. The plates read the layout and the body's node mask: the fixture carries a fingerprint
-// of both, so that a difference upstream is reported as such. The outlines of the body's openings
-// (`voids`) come from the fixture. Regenerate it with tools/terrain-reference/platesReference.js, which
-// holds the same `open` function and the list of runs.
+// run (a set of options) the three functions are called as the terrain build calls them; the plates
+// are written as JSON text and the FNV-1a hash of the text must be the fixture's. The plates read the
+// layout and the body's node mask: the fixture carries a fingerprint of both, so that a difference
+// upstream is reported as such. The outlines of the body's openings (`voids`) are inputs stored in the
+// fixture. `--record` writes the fingerprints computed now into the fixture (fixture.hpp).
+#include "fixture.hpp"
+
 #include "riot/procgen/terrain/description.hpp"
 #include "riot/procgen/terrain/jsFormat.hpp"
 #include "riot/procgen/terrain/layout.hpp"
 #include "riot/procgen/terrain/plates.hpp"
 #include "riot/procgen/terrain/trace.hpp"
 
-#include <nlohmann/json.hpp>
-
 #include <algorithm>
 #include <cstdint>
-#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-using nlohmann::json;
 using namespace riot::terrain;
+using terrainTest::json;
 
 namespace {
-// `OPEN` of platesReference.js, with the same arithmetic in the same order.
+// The open space of the runs with `open`: the bands and the disc the fixture's `open` member names.
 bool openAt(double x, double y) {
     return (x > 300 && x < 420) || (x > 900 && x < 1010) || (x > 1500 && x < 1580) ||
            (x - 700) * (x - 700) + (y - 330) * (y - 330) < 8100;
@@ -73,8 +71,8 @@ std::vector<layout::Curve> readCurves(const json& curves) {
     return list;
 }
 
-// The layout summary of tools/terrain-reference/golden.js (slabs, cavities, blocks, galleries, openings
-// and a grid of region codes), as JSON text.
+// The layout summary of the golden tests (slabs, cavities, blocks, galleries, openings and a grid of
+// region codes), as JSON text.
 std::string layoutSummary(const layout::Layout& L) {
     JsonWriter out;
     out.beginObject();
@@ -126,7 +124,7 @@ std::string layoutSummary(const layout::Layout& L) {
     return out.text();
 }
 
-// The body's node mask as Rock.terrain.build makes it: front rock below the cap band, after a
+// The body's node mask as terrain::build makes it: front rock below the cap band, after a
 // morphological opening (a node stays only if it belongs to a solid 2 x 2 block).
 std::vector<std::uint8_t> bodyMask(const trace::Field& F) {
     const std::size_t nx = static_cast<std::size_t>(F.nx), ny = static_cast<std::size_t>(F.ny);
@@ -146,7 +144,7 @@ std::vector<std::uint8_t> bodyMask(const trace::Field& F) {
     return o;
 }
 
-// `JSON.stringify(plates)`: members in the order kind, z, depth, relief, ring, normal, topY, surf, sortZ?,
+// The plates as JSON text: members in the order kind, z, depth, relief, ring, normal, topY, surf, sortZ?,
 // shear?, holes?.
 std::string platesJson(const std::vector<Plate>& list) {
     JsonWriter out;
@@ -181,7 +179,7 @@ std::string platesJson(const std::vector<Plate>& list) {
     return out.text();
 }
 
-// Decoding of a run's options (see platesReference.js). A member this test does not know is an error:
+// Decoding of a run's options. A member this test does not know is an error:
 // the fixture and the test must not drift apart silently.
 [[noreturn]] void unknown(const std::string& where, const std::string& key) {
     throw std::runtime_error("option '" + where + "." + key + "' is not known to platesTests.cpp");
@@ -261,18 +259,25 @@ plates::GroundTable groundStyle(const json& run) {
     return s;
 }
 
-// Compare the plates of one call with the reference's fingerprint. When the fixture carries the text
-// (the first run), show where the two texts part.
-bool compare(const std::string& label, const std::vector<Plate>& list, const json& expected,
-             const json* text) {
+// Compare the plates of one call with the fixture's fingerprint. When the fixture carries the text
+// (the first run), show where the two texts part. Recording stores the fingerprint (and the text).
+bool compare(const std::string& label, const std::vector<Plate>& list, json& expected, json* text) {
     const std::string mine = platesJson(list), hash = fnv1aHex(mine);
+    if (terrainTest::recording) {
+        expected["hash"] = hash;
+        expected["count"] = list.size();
+        if (text) {
+            *text = mine;
+        }
+        return true;
+    }
     const std::string wantHash = expected.at("hash").get<std::string>();
     const std::size_t wantCount = expected.at("count").get<std::size_t>();
     if (hash == wantHash && list.size() == wantCount) {
         return true;
     }
-    std::cout << "  FAIL  " << label << ": " << list.size() << " plates " << hash << ", reference "
-              << wantCount << " plates " << wantHash << '\n';
+    std::cout << "  FAIL  " << label << ": " << list.size() << " plates " << hash << ", fixture " << wantCount
+              << " plates " << wantHash << '\n';
     if (text) {
         const std::string want = text->get<std::string>();
         std::size_t at = 0;
@@ -283,21 +288,21 @@ bool compare(const std::string& label, const std::vector<Plate>& list, const jso
         const auto plateNo = std::count(mine.begin(), mine.begin() + static_cast<std::ptrdiff_t>(at), '{');
         std::cout << "        first difference at character " << at << " (plate " << plateNo - 1 << ")\n"
                   << "        got       ..." << mine.substr(from, 120) << "\n"
-                  << "        reference ..." << want.substr(from, 120) << '\n';
+                  << "        fixture   ..." << want.substr(from, 120) << '\n';
     }
     return false;
 }
 } // namespace
 
 int main(int argc, char** argv) {
+    terrainTest::takeRecordFlag(argc, argv);
     if (argc != 2) {
-        std::cerr << "usage: terrain_plates_tests <plates-reference.json>\n";
+        std::cerr << "usage: terrain_plates_tests [--record] <plates-reference.json>\n";
         return 2;
     }
-    std::ifstream file(argv[1]);
-    const json ref = json::parse(file);
+    json ref = terrainTest::readFixture(argv[1]);
     int failures = 0, runs = 0, upstream = 0;
-    for (const json& lay : ref.at("layouts")) {
+    for (json& lay : ref.at("layouts")) {
         const std::string layoutName = lay.at("name").get<std::string>();
         const layout::Layout L = layout::generate(readCurves(lay.at("curves")), readParams(lay.at("params")));
         const trace::Field F = trace::sampleField(L, {.grid = 2, .coarse = 6, .capBand = layout::CAP_BAND});
@@ -306,19 +311,23 @@ int main(int argc, char** argv) {
         for (std::size_t k = 0; k < mask.size(); k++) {
             maskText[k] = mask[k] ? '1' : '0';
         }
+        if (terrainTest::recording) {
+            lay["layoutHash"] = fnv1aHex(layoutSummary(L));
+            lay["maskHash"] = fnv1aHex(maskText);
+        }
         const bool sameLayout = fnv1aHex(layoutSummary(L)) == lay.at("layoutHash").get<std::string>();
         const bool sameMask = fnv1aHex(maskText) == lay.at("maskHash").get<std::string>();
         if (!sameLayout || !sameMask) {
             upstream++;
             std::cout << layoutName << ": UPSTREAM the " << (sameLayout ? "body mask (trace)" : "layout")
-                      << " differs from the reference; the plates cannot match\n";
+                      << " differs from the fixture; the plates cannot match\n";
         }
         const Rings voids = lay.at("voids").get<Rings>();
 
-        for (const json& run : lay.at("runs")) {
+        for (json& run : lay.at("runs")) {
             const json& options = run.at("options");
             const std::string label = layoutName + " / " + options.at("name").get<std::string>();
-            const json* text = run.contains("json") ? &run.at("json") : nullptr;
+            json* text = run.contains("json") ? &run.at("json") : nullptr;
             runs++;
 
             std::vector<Plate> built = plates::build(L, buildOptions(options));
@@ -356,13 +365,18 @@ int main(int argc, char** argv) {
         }
     }
     if (failures || upstream) {
-        std::cerr << failures << " of " << runs << " run(s) differ from the reference";
+        std::cerr << failures << " of " << runs << " run(s) differ from the fixture";
         if (upstream) {
             std::cerr << "; " << upstream << " layout(s) differ upstream of the plates";
         }
         std::cerr << '\n';
         return 1;
     }
-    std::cout << "plates: " << runs << " runs identical to the reference\n";
+    if (terrainTest::recording) {
+        terrainTest::writeFixture(argv[1], ref);
+        std::cout << "plates: " << runs << " runs recorded\n";
+        return 0;
+    }
+    std::cout << "plates: " << runs << " runs identical to the fixture\n";
     return 0;
 }

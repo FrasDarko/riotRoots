@@ -1,13 +1,13 @@
 // Runs the whole terrain generator (layout -> description -> collider -> scene) for the inputs of
-// pipeline-reference.json and compares every fingerprint with the JavaScript reference.
+// pipeline-reference.json and compares every fingerprint with the fixture.
 //
-//     terrain_pipeline_tests riotEngine/tests/fixtures/terrain/pipeline-reference.json
+//     terrain_pipeline_tests [--record] riotEngine/tests/fixtures/terrain/pipeline-reference.json
 //
-// The fixture covers what the golden cases of the reference do not: preview builds, every build
-// option, the other rib styles, the older look without rib gaps, unusual parameters, a larger world
-// and a world without curves. It is written by tools/terrain-reference/pipelineReference.js.
-// Per run: `terrain` is the hash of the description as JSON, `collision` of the collider sampled
-// every 8 units, `scene` of the draw order; the counts tell where to look when a hash differs.
+// The fixture covers what the golden cases do not: preview builds, every build option, the other rib
+// styles, the older look without rib gaps, unusual parameters, a larger world and a world without
+// curves. Per run: `terrain` is the hash of the description as JSON, `collision` of the collider
+// sampled every 8 units, `scene` of the draw order; the counts tell where to look when a hash differs.
+// `--record` writes the fingerprints computed now into the fixture (fixture.hpp).
 //
 // At the end the first run is built on several threads at once and must give the same text: the
 // generator keeps no state between calls (Foundry and the game build terrain on worker threads).
@@ -17,14 +17,13 @@
 
 #include <chrono>
 #include <cstdio>
-#include <fstream>
 #include <iostream>
 #include <thread>
 
 using namespace terrainTest;
 
 namespace {
-/// Build options as the reference takes them (`opts` of Rock.terrain.build); an unknown name is an error.
+/// Build options by the names of BuildOptions' members; an unknown name is an error.
 BuildOptions readOptions(const json& options) {
     BuildOptions o;
     for (const auto& item : options.items()) {
@@ -126,31 +125,32 @@ Fingerprint fingerprint(const json& run) {
 } // namespace
 
 int main(int argc, char** argv) {
+    takeRecordFlag(argc, argv);
     if (argc != 2) {
-        std::cerr << "usage: terrain_pipeline_tests <pipeline-reference.json>\n";
+        std::cerr << "usage: terrain_pipeline_tests [--record] <pipeline-reference.json>\n";
         return 2;
     }
     int failed = 0;
     size_t identical = 0;
     try {
-        std::ifstream file(argv[1]);
-        if (!file) {
-            throw std::runtime_error(std::string("cannot open ") + argv[1]);
-        }
-        const json runs = json::parse(file).at("runs");
-        for (const json& run : runs) {
+        json fixture = readFixture(argv[1]);
+        json& runs = fixture.at("runs");
+        for (json& run : runs) {
             const std::string name = run.at("name").get<std::string>();
-            if (run.contains("error")) {
-                throw std::runtime_error("the reference failed for '" + name + "': record the fixture again");
-            }
             const Fingerprint f = fingerprint(run);
+            if (recording) {
+                run["terrain"] = f.terrain;
+                run["collision"] = f.collision;
+                run["scene"] = f.scene;
+                run["counts"] = f.counts;
+            }
             bool ok = true;
             std::string details;
             const auto compare = [&](const char* what, const std::string& got) {
                 const std::string want = run.at(what).get<std::string>();
                 if (got != want) {
                     ok = false;
-                    details += std::string("    ") + what + " " + got + ", reference " + want + '\n';
+                    details += std::string("    ") + what + " " + got + ", fixture " + want + '\n';
                 }
             };
             compare("terrain", f.terrain);
@@ -161,7 +161,7 @@ int main(int argc, char** argv) {
                     const auto got = f.counts.at(count.key()).get<long long>(),
                                want = count.value().get<long long>();
                     if (got != want) {
-                        details += "    " + count.key() + ": " + std::to_string(got) + ", reference " +
+                        details += "    " + count.key() + ": " + std::to_string(got) + ", fixture " +
                                    std::to_string(want) + '\n';
                     }
                 }
@@ -194,7 +194,12 @@ int main(int argc, char** argv) {
                   << first.at("name").get<std::string>() << "' at once give the same description\n";
         failed += same ? 0 : 1;
 
-        std::cout << identical << " of " << runs.size() << " runs identical to the reference\n";
+        if (recording) {
+            writeFixture(argv[1], fixture);
+            std::cout << runs.size() << " runs recorded\n";
+        } else {
+            std::cout << identical << " of " << runs.size() << " runs identical to the fixture\n";
+        }
     } catch (const std::exception& error) {
         std::cerr << "error: " << error.what() << '\n';
         return 2;

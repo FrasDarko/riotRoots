@@ -1,16 +1,18 @@
-// Checks the jsm:: math functions against fingerprints recorded from the reference JavaScript engine.
+// Checks the jsm:: math functions against fingerprints of their results.
 //
 //     terrain_math_tests riotEngine/tests/fixtures/terrain/math-reference.json
 //
-// Every result must have the same 64 bits as the reference (any NaN equals any NaN). The fixture
-// does not store the inputs: per function and input range it holds a recipe, and this program
-// generates the same inputs as tools/terrain-reference/mathReference.js did, from the same integer
-// generator. It then compares the count, an FNV-1a hash over all results, and the first results one
-// by one, so that a mismatch names an input. Regenerate the fixture with that script.
+// Every result must have the same 64 bits as the reference (any NaN equals any NaN). The fixture was
+// recorded once from the JavaScript engine the generator was first written for (SpiderMonkey 140 on
+// x86-64 Linux); jsm reproduces it with every compiler on every platform, which is what makes a terrain
+// the same everywhere. It is not recorded again (see riotEngine/procgen/terrain/DETERMINISM.md).
 //
-// The recipes below must stay the mirror image of RECIPES in the script: the same operations in
-// the same order. They are one product and one sum each; this program must not be built with
-// options that fuse them (the supported x86-64 builds do not).
+// The fixture does not store the inputs: per function and input range it holds a recipe, and this
+// program generates the inputs from an integer generator. It then compares the count, an FNV-1a hash
+// over all results, and the first results one by one, so that a mismatch names an input. The recipes
+// below are those the fixture was recorded with: the same operations in the same order. They are one
+// product and one sum each; this program must not be built with options that fuse them (the supported
+// x86-64 builds do not).
 #include "riot/procgen/terrain/jsMath.hpp"
 
 #include <nlohmann/json.hpp>

@@ -1,11 +1,11 @@
 {
- "generator": "tools/golden.html",
+ "generator": "terrain_golden_tests --record",
  "cases": [
   {
    "case": "gallery_ramp_s37",
    "hashes": {
     "layout": "ea616537",
-    "terrain": "d1205b20",
+    "terrain": "45ae5edf",
     "collision": "259c9855",
     "scene": "db34b4e2"
    },
@@ -25,7 +25,7 @@
    "case": "reference_s37",
    "hashes": {
     "layout": "7665a1f7",
-    "terrain": "cac4c847",
+    "terrain": "cd5faa07",
     "collision": "b554e2cc",
     "scene": "42ddf716"
    },
@@ -45,7 +45,7 @@
    "case": "reference_s5",
    "hashes": {
     "layout": "5f0021a6",
-    "terrain": "354b5723",
+    "terrain": "b2c896fc",
     "collision": "e04c9fb0",
     "scene": "069ad2e9"
    },
@@ -65,7 +65,7 @@
    "case": "three_levels_s37",
    "hashes": {
     "layout": "ce742453",
-    "terrain": "c60b0ce5",
+    "terrain": "ab24ad6a",
     "collision": "a6caa4f9",
     "scene": "a33f7aa5"
    },
@@ -85,7 +85,7 @@
    "case": "two_mesas_s37",
    "hashes": {
     "layout": "492ec0a3",
-    "terrain": "24dab7eb",
+    "terrain": "2f9ce9e7",
     "collision": "b7ebf183",
     "scene": "f4fe415e"
    },
@@ -105,7 +105,7 @@
    "case": "hill_s11",
    "hashes": {
     "layout": "376289cd",
-    "terrain": "a767189f",
+    "terrain": "c1dc51dc",
     "collision": "4e899d2e",
     "scene": "73b1fd37"
    },
@@ -125,7 +125,7 @@
    "case": "ridge_s37",
    "hashes": {
     "layout": "c86a161a",
-    "terrain": "e1b2fdfd",
+    "terrain": "d99d4a87",
     "collision": "e4aad96a",
     "scene": "8876a25a"
    },

@@ -1,9 +1,12 @@
-// Checks layer 0 of the terrain generator against values recorded from the JavaScript reference.
+// Checks layer 0 of the terrain generator (random numbers, hashes, noise, ring helpers, number
+// formatting) against fixed reference values.
 //
 //     terrain_core_tests riotEngine/tests/fixtures/terrain/core-reference.json
 //
-// Everything must match bit for bit, the transcendental functions included. Regenerate the fixture
-// with tools/terrain-reference/coreReference.js.
+// Everything must match bit for bit, the transcendental functions included. The values were recorded
+// once from the JavaScript prototype the generator was first written in; they define these functions
+// now and are not recorded again: a change of any of them changes every terrain (see
+// riotEngine/procgen/terrain/DETERMINISM.md).
 #include "riot/procgen/terrain/core.hpp"
 #include "riot/procgen/terrain/jsFormat.hpp"
 

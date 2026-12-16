@@ -1,30 +1,29 @@
-// Checks the contour tracer of the terrain generator against outlines recorded from the JavaScript
-// reference for analytic shapes.
+// Checks the contour tracer of the terrain generator against the outlines recorded for analytic shapes.
 //
-//     terrain_trace_tests riotEngine/tests/fixtures/terrain/trace-reference.json
+//     terrain_trace_tests [--record] riotEngine/tests/fixtures/terrain/trace-reference.json
 //
-// Every coordinate must match bit for bit, and so must the order of the rings. Regenerate the fixture
-// with tools/terrain-reference/traceReference.js, which holds the same table of shapes.
-// The tracing of a layout's region field (trace::sampleField) is covered by terrain_golden_tests.
-#include "riot/procgen/terrain/trace.hpp"
+// Every coordinate must match bit for bit, and so must the order of the rings. The fixture names the
+// shape and the grid of each case; the shapes are the table below. `--record` writes the outlines
+// traced now into the fixture (fixture.hpp). The tracing of a layout's region field
+// (trace::sampleField) is covered by terrain_golden_tests.
+#include "fixture.hpp"
 
-#include <nlohmann/json.hpp>
+#include "riot/procgen/terrain/trace.hpp"
 
 #include <cmath>
 #include <cstring>
-#include <fstream>
 #include <iostream>
 #include <map>
 #include <string>
 
-using nlohmann::json;
 using namespace riot::terrain;
+using terrainTest::json;
 
 namespace {
 double sq(double v) {
     return v * v;
 }
-// The shapes of traceReference.js, with the same arithmetic in the same order.
+// The shapes of the fixture's cases, by name.
 const std::map<std::string, trace::Inside> shapes{
     {"disc", [](double x, double y) { return sq(x - 50.3) + sq(y - 40.7) < sq(30.2); }},
     {"annulus",
@@ -52,14 +51,14 @@ bool same(double a, double b) {
 } // namespace
 
 int main(int argc, char** argv) {
+    terrainTest::takeRecordFlag(argc, argv);
     if (argc != 2) {
-        std::cerr << "usage: terrain_trace_tests <trace-reference.json>\n";
+        std::cerr << "usage: terrain_trace_tests [--record] <trace-reference.json>\n";
         return 2;
     }
-    std::ifstream file(argv[1]);
-    const json ref = json::parse(file);
+    json ref = terrainTest::readFixture(argv[1]);
     int failures = 0, traced = 0;
-    for (const json& c : ref.at("cases")) {
+    for (json& c : ref.at("cases")) {
         const std::string shape = c.at("shape").get<std::string>();
         const double x0 = c.at("x0").get<double>(), y0 = c.at("y0").get<double>();
         const double grid = c.at("grid").get<double>(), eps = c.at("eps").get<double>();
@@ -73,6 +72,11 @@ int main(int argc, char** argv) {
             }
         }
         const Rings rings = trace::gridContours(x0, y0, nx, ny, grid, mask, inside, steps, eps);
+        traced += static_cast<int>(rings.size());
+        if (terrainTest::recording) {
+            c["rings"] = rings;
+            continue;
+        }
         const auto want = c.at("rings").get<std::vector<std::vector<double>>>();
 
         const std::string label = shape + " (grid " + std::to_string(grid) + ")";
@@ -85,16 +89,20 @@ int main(int argc, char** argv) {
         }
         if (!equal) {
             failures++;
-            std::cerr << "FAIL " << label << ": " << rings.size() << " rings, reference " << want.size()
+            std::cerr << "FAIL " << label << ": " << rings.size() << " rings, fixture " << want.size()
                       << "; the outlines differ\n";
         }
-        traced += static_cast<int>(rings.size());
+    }
+    if (terrainTest::recording) {
+        terrainTest::writeFixture(argv[1], ref);
+        std::cout << "tracer: " << ref.at("cases").size() << " cases, " << traced << " rings recorded\n";
+        return 0;
     }
     if (failures) {
-        std::cerr << failures << " tracer case(s) differ from the reference\n";
+        std::cerr << failures << " tracer case(s) differ from the fixture\n";
         return 1;
     }
     std::cout << "tracer: " << ref.at("cases").size() << " cases, " << traced
-              << " rings identical to the reference\n";
+              << " rings identical to the fixture\n";
     return 0;
 }

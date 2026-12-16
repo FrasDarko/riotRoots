@@ -3,6 +3,7 @@
 #     ctest --preset release                         run everything
 #     ctest --preset release -R engine.snapshot      run one test
 #     cmake --build --preset release --target update-snapshots     accept new generator output
+#     cmake --build --preset release --target update-terrain-fixtures    the same for the terrain
 #
 # Test input comes from two places: small engine-only fixtures in tests/fixtures, and the shared
 # media folder (levels, material catalog) that the game and Foundry also use.

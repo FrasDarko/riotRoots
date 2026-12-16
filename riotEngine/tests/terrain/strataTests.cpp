@@ -1,24 +1,23 @@
-// Checks the strata layer of the terrain generator against fingerprints recorded from the JavaScript
-// reference for the golden cases.
+// Checks the strata layer of the terrain generator against the fingerprints recorded for the golden
+// cases.
 //
-//     terrain_strata_tests riotEngine/tests/fixtures/terrain/strata-reference.json
+//     terrain_strata_tests [--record] riotEngine/tests/fixtures/terrain/strata-reference.json
 //
 // Per run the bed model is sampled on a lattice and the hard beds are traced; both must hash to the
-// reference's values. Regenerate the fixture with tools/terrain-reference/strataReference.js.
+// fixture's values. `--record` writes the values computed now into the fixture (fixture.hpp).
+#include "fixture.hpp"
+
 #include "riot/procgen/terrain/jsFormat.hpp"
 #include "riot/procgen/terrain/strata.hpp"
 
-#include <nlohmann/json.hpp>
-
-#include <fstream>
 #include <iostream>
 #include <string>
 
-using nlohmann::json;
 using namespace riot::terrain;
+using terrainTest::json;
 
 namespace {
-/// The `key` of a bed in the reference: `'s' + set` or `'f' + set + ':' + bed`.
+/// The `key` of a bed in the fixture: `'s' + set` or `'f' + set + ':' + bed`.
 std::string key(strata::Kind kind, int set, double bed) {
     std::string text = kind == strata::Kind::Shelf ? "s" : "f";
     text += std::to_string(set);
@@ -34,12 +33,12 @@ double number(const json& object, const char* name, double fallback) {
 } // namespace
 
 int main(int argc, char** argv) {
+    terrainTest::takeRecordFlag(argc, argv);
     if (argc != 2) {
-        std::cerr << "usage: terrain_strata_tests <strata-reference.json>\n";
+        std::cerr << "usage: terrain_strata_tests [--record] <strata-reference.json>\n";
         return 2;
     }
-    std::ifstream file(argv[1]);
-    const json ref = json::parse(file);
+    json ref = terrainTest::readFixture(argv[1]);
 
     Rings holes;
     for (const json& e : ref.at("holes")) {
@@ -49,7 +48,7 @@ int main(int argc, char** argv) {
     }
 
     int failures = 0;
-    for (const json& run : ref.at("runs")) {
+    for (json& run : ref.at("runs")) {
         const std::string name = run.at("case").get<std::string>() +
                                  (run.at("variant").get<std::string>().empty() ? "" : " / ") +
                                  run.at("variant").get<std::string>();
@@ -123,6 +122,11 @@ int main(int argc, char** argv) {
         }
         out.endArray();
         const std::string bedsHash = fnv1aHex(out.text());
+        if (terrainTest::recording) {
+            run["samples"] = samples;
+            run["beds"] = bedsHash;
+            run["count"] = beds.size();
+        }
 
         const bool ok = samples == run.at("samples").get<std::string>() &&
                         bedsHash == run.at("beds").get<std::string>() &&
@@ -131,15 +135,20 @@ int main(int argc, char** argv) {
         std::cout << (ok ? "ok    " : "FAIL  ") << name << ": samples " << samples << ", beds " << bedsHash
                   << " (" << beds.size() << ")";
         if (!ok) {
-            std::cout << "; reference " << run.at("samples").get<std::string>() << ", "
+            std::cout << "; fixture " << run.at("samples").get<std::string>() << ", "
                       << run.at("beds").get<std::string>() << " (" << run.at("count").get<int>() << ")";
         }
         std::cout << '\n';
     }
+    if (terrainTest::recording) {
+        terrainTest::writeFixture(argv[1], ref);
+        std::cout << "strata: all runs recorded\n";
+        return 0;
+    }
     if (failures) {
-        std::cerr << failures << " strata run(s) differ from the reference\n";
+        std::cerr << failures << " strata run(s) differ from the fixture\n";
         return 1;
     }
-    std::cout << "strata: all runs identical to the reference\n";
+    std::cout << "strata: all runs identical to the fixture\n";
     return 0;
 }

@@ -1,50 +1,70 @@
-// Checks the ribs layer of the terrain generator (riot::terrain::ribs) against fingerprints recorded
-// from the JavaScript reference (Rock.ribs).
+// Checks the ribs layer of the terrain generator (riot::terrain::ribs) against the fingerprints recorded
+// in its fixture.
 //
-//     terrain_ribs_tests riotEngine/tests/fixtures/terrain/ribs-reference.json
+//     terrain_ribs_tests [--record] riotEngine/tests/fixtures/terrain/ribs-reference.json
 //
 // Every run of the fixture generates a layout (a golden case, optionally with other layout params),
-// rebuilds the node masks as Rock.terrain.build does and calls the ribs layer the way terrain.js
-// calls it: with rib gaps the frame of the body and of the recess, without them the layout's tafoni
-// (plan / throughPlan / funnel / rimSteps), forBody and forRecess. A result is identical when the
-// FNV-1a hash of its JSON text is; a frame also by a hash of its opening potential on a lattice.
-// `direct` compares plan, throughPlan, rimSteps and funnel for fixed inputs as JSON text.
-// Regenerate the fixture with tools/terrain-reference/ribsReference.js, which this file mirrors
-// statement by statement. The masks and the calls will move into the port of Rock.terrain.build.
+// rebuilds the node masks as terrain::build does and calls the ribs layer the way build.cpp calls it:
+// with rib gaps the frame of the body and of the recess, without them the layout's tafoni (plan /
+// throughPlan / funnel / rimSteps), forBody and forRecess. A result is identical when the FNV-1a hash
+// of its JSON text is; a frame also by a hash of its opening potential on a lattice. `direct` compares
+// plan, throughPlan, rimSteps and funnel for fixed inputs as JSON text. `--record` writes the
+// fingerprints computed now into the fixture (fixture.hpp).
+#include "fixture.hpp"
+
 #include "riot/procgen/terrain/jsFormat.hpp"
 #include "riot/procgen/terrain/ribs.hpp"
 #include "riot/procgen/terrain/trace.hpp"
 
-#include <nlohmann/json.hpp>
-
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <iostream>
 #include <limits>
 #include <string>
 #include <utility>
 
-using nlohmann::json;
 using namespace riot::terrain;
+using terrainTest::json;
+using terrainTest::recording;
 
 namespace {
 int failures = 0;
 
-/// Compare a fingerprint (a hash or a count) with the reference.
+/// Compare a fingerprint (a hash or a count) with the expected one.
 bool same(const std::string& what, const std::string& got, const std::string& want) {
     if (got == want) {
         return true;
     }
     failures++;
-    std::cout << "    FAIL  " << what << ": got " << got << ", reference " << want << '\n';
+    std::cout << "    FAIL  " << what << ": got " << got << ", fixture " << want << '\n';
     return false;
 }
 bool same(const std::string& what, long long got, long long want) {
     return same(what, std::to_string(got), std::to_string(want));
 }
-/// Compare JSON text with the reference text; on a mismatch print where the two part.
-bool sameText(const std::string& what, const std::string& got, const std::string& want) {
+/// Compare a fingerprint with a value of the fixture; recording stores it there.
+bool same(const std::string& what, const std::string& got, json& want) {
+    if (recording) {
+        want = got;
+        return true;
+    }
+    return same(what, got, want.get<std::string>());
+}
+bool same(const std::string& what, long long got, json& want) {
+    if (recording) {
+        want = got;
+        return true;
+    }
+    return same(what, got, want.get<long long>());
+}
+/// Compare JSON text with the fixture's text; on a mismatch print where the two part. Recording
+/// stores the text.
+bool sameText(const std::string& what, const std::string& got, json& fixture) {
+    if (recording) {
+        fixture = got;
+        return true;
+    }
+    const std::string want = fixture.get<std::string>();
     if (got == want) {
         return true;
     }
@@ -55,7 +75,7 @@ bool sameText(const std::string& what, const std::string& got, const std::string
     }
     const std::size_t from = at > 60 ? at - 60 : 0;
     std::cout << "    FAIL  " << what << ": differs at character " << at << "\n      got       ..."
-              << got.substr(from, 120) << "\n      reference ..." << want.substr(from, 120) << '\n';
+              << got.substr(from, 120) << "\n      fixture   ..." << want.substr(from, 120) << '\n';
     return false;
 }
 
@@ -100,7 +120,7 @@ std::vector<layout::Curve> readCurves(const json& curves) {
     return list;
 }
 
-// ---------------------------------------------------------------- JSON text as the reference writes it
+// ---------------------------------------------------------------- JSON text of the results
 /// A hole array: members `kind, through, depth, ring, rim?` (as the terrain description writes them).
 void writeHoles(JsonWriter& out, const std::vector<Hole>& holes) {
     out.beginArray();
@@ -142,7 +162,7 @@ void writeOuter(JsonWriter& out, const ribs::SweptEllipse& e) {
     out.endObject();
 }
 const double WOB_T[] = {0, 0.7, 2.1, 4.4};
-/// planView of the reference script.
+/// A plan as JSON: its widths, depths, shifts, the bound of its wobble and the wobble at WOB_T.
 void writePlan(JsonWriter& out, const ribs::Plan& P) {
     out.beginObject();
     out.key("widths").numbers(P.widths);
@@ -198,28 +218,31 @@ std::string airHash(const ribs::Frame& f) {
     }
     return fnv1aHex(s);
 }
-/// Compare a frame with `{ kind, holes, n, count, air }` of the fixture.
-void checkFrame(const std::string& what, const ribs::Frame& f, const json& want, const json* debugHoles) {
+/// Compare a frame with `{ kind, holes, n, count, air }` of the fixture (and the text of its holes, when
+/// the fixture carries it).
+void checkFrame(const std::string& what, const ribs::Frame& f, json& want, json* debugHoles) {
     const std::string text = holesJson(f.holes);
-    same(what + " openings", static_cast<long long>(f.holes.size()), want.at("n").get<long long>());
-    same(what + " count", f.count, want.at("count").get<long long>());
-    if (!same(what + " holes", fnv1aHex(text), want.at("holes").get<std::string>()) && debugHoles) {
-        sameText(what + " holes (text)", text, debugHoles->get<std::string>());
+    same(what + " openings", static_cast<long long>(f.holes.size()), want["n"]);
+    same(what + " count", f.count, want["count"]);
+    if (!same(what + " holes", fnv1aHex(text), want["holes"]) && debugHoles) {
+        sameText(what + " holes (text)", text, *debugHoles);
+    } else if (recording && debugHoles) {
+        *debugHoles = text;
     }
-    same(what + " air", airHash(f), want.at("air").get<std::string>());
+    same(what + " air", airHash(f), want["air"]);
 }
 /// Compare a list of cuts with `{ holes, n }` of the fixture.
-void checkCuts(const std::string& what, const std::vector<Hole>& cuts, const json& want) {
-    same(what + " cuts", static_cast<long long>(cuts.size()), want.at("n").get<long long>());
-    same(what + " holes", fnv1aHex(holesJson(cuts)), want.at("holes").get<std::string>());
+void checkCuts(const std::string& what, const std::vector<Hole>& cuts, json& want) {
+    same(what + " cuts", static_cast<long long>(cuts.size()), want["n"]);
+    same(what + " holes", fnv1aHex(holesJson(cuts)), want["holes"]);
 }
 
 // ---------------------------------------------------------------- one run
-// terrain.js
+// the part depths of build.cpp
 const double BODY_DEPTH = 60, RECESS_DEPTH = 30;
 const std::array<double, 2> SWEEP{-0.0, 0.4}; // [-PROJECTION.px, PROJECTION.py] with px = 0: a negative zero
 
-void run(const json& ref, const json& want) {
+void run(const json& ref, json& want) {
     const json& c = ref.at("cases").at(want.at("case").get<std::string>());
     layout::Params params;
     params.seed = c.at("seed").get<double>();
@@ -229,7 +252,7 @@ void run(const json& ref, const json& want) {
     applyParams(params, want.at("params"));
     const layout::Layout L = layout::generate(readCurves(c.at("curves")), params);
 
-    // ---- the masks of Rock.terrain.build
+    // ---- the masks of terrain::build
     const double band = layout::CAP_BAND;
     const trace::Field F = trace::sampleField(L, {2, 6, band});
     const std::vector<std::uint8_t>& val = F.val;
@@ -296,24 +319,26 @@ void run(const json& ref, const json& want) {
             regions += static_cast<char>('0' + static_cast<int>(layout::regionAt(L, x, y)));
         }
     }
-    const json& up = want.at("upstream");
+    json& up = want.at("upstream");
     const int before = failures;
-    same("grid nx", nx, up.at("nx").get<long long>());
-    same("grid ny", F.ny, up.at("ny").get<long long>());
+    same("grid nx", nx, up.at("nx"));
+    same("grid ny", F.ny, up.at("ny"));
+    if (recording) {
+        up["y0"] = F.y0;
+    }
     same("grid y0", jsNumber(F.y0), jsNumber(up.at("y0").get<double>()));
-    same("regions", fnv1aHex(regions), up.at("regions").get<std::string>());
-    same("voids", static_cast<long long>(L.voids.size()), up.at("voids").get<long long>());
-    same("body mask", bits(bodyMask), up.at("body").get<std::string>());
-    same("cap mask", bits(capMask), up.at("cap").get<std::string>());
-    same("recess mask", bits(recessMask), up.at("recess").get<std::string>());
+    same("regions", fnv1aHex(regions), up.at("regions"));
+    same("voids", static_cast<long long>(L.voids.size()), up.at("voids"));
+    same("body mask", bits(bodyMask), up.at("body"));
+    same("cap mask", bits(capMask), up.at("cap"));
+    same("recess mask", bits(recessMask), up.at("recess"));
     if (failures != before) {
-        std::cout
-            << "    (the layout or the region field of this run differs from the reference: upstream of "
-               "the ribs layer, which is not compared)\n";
+        std::cout << "    (the layout or the region field of this run differs from the fixture: upstream of "
+                     "the ribs layer, which is not compared)\n";
         return;
     }
 
-    // ---- the calls of Rock.terrain.build into Rock.ribs
+    // ---- the calls of terrain::build into the ribs layer
     const layout::Params& PL = L.P;
     const bool ribGaps = PL.ribGaps >= 0.5;
     const int ribStyle = ribGaps ? static_cast<int>(jsm::round(core::clamp(PL.ribStyle, 0, 2))) : 0;
@@ -332,8 +357,7 @@ void run(const json& ref, const json& want) {
         gapOpts.minInner = ribs::STRUTS.ribInner;
         gapOpts.minBand = ribs::STRUTS.ribBand;
     }
-    ribs::FrameOptions bodyOpts =
-        gapOpts; // Object.assign({ mask: bodyMask, cap: capMask, nx, ny, g, y0 }, gapOpts)
+    ribs::FrameOptions bodyOpts = gapOpts; // the rib gap options over the grid, with the body and cap masks
     bodyOpts.mask = bodyMask;
     bodyOpts.cap = capMask;
     const ribs::Frame ST = ribStyle == 1   ? ribs::ribFrame(L, bodyOpts)
@@ -343,10 +367,10 @@ void run(const json& ref, const json& want) {
          ribStyle == 1   ? "ribFrame"
          : ribStyle == 2 ? "voronoi"
                          : "struts",
-         want.at("body").at("kind").get<std::string>());
+         want.at("body")["kind"]);
     checkFrame("body", ST, want.at("body"), want.contains("bodyHoles") ? &want.at("bodyHoles") : nullptr);
 
-    // the options of struts that terrain.js does not use (kept in the reference for experiments)
+    // options of struts that terrain::build does not use (kept for experiments)
     if (want.contains("experiments")) {
         ribs::FrameOptions lattice = bodyOpts; // a jittered lattice, whole cells, long openings
         lattice.jitter = 0.35;
@@ -376,7 +400,7 @@ void run(const json& ref, const json& want) {
     std::vector<ribs::SweptEllipse> outers;
     core::Mulberry32 trnd(jsm::toUint32(L.seed * 2246822519.0) ^ 0x5eed1u);
     if (!ribGaps) {
-        // tafoni of the layout cut out of the body as stepped funnels (see terrain.js)
+        // tafoni of the layout cut out of the body as stepped funnels (see build.cpp)
         for (const layout::Void& e : L.voids) {
             if (e.kind != layout::VoidKind::Hole) {
                 continue;
@@ -427,7 +451,7 @@ void run(const json& ref, const json& want) {
             writeOuter(outersJson, e);
         }
         outersJson.endArray();
-        same("layout tafoni outers", fnv1aHex(outersJson.text()), want.at("outers").get<std::string>());
+        same("layout tafoni outers", fnv1aHex(outersJson.text()), want["outers"]);
         // (the windows of the lattice are sized against the traced body mask: the nearest node)
         const auto bodyAt = [&](double x, double y) {
             const double i = jsm::round(x / g), j = jsm::round((y - F.y0) / g);
@@ -456,7 +480,7 @@ void run(const json& ref, const json& want) {
         return;
     }
 
-    // the recess: its own frame of PILLARS (see terrain.js)
+    // the recess: its own frame of PILLARS (see build.cpp)
     const ribs::PillarsTable& PI_ = ribs::PILLARS;
     const double bOpen = PL.backOpen;
     const double ribDeg = std::max(-75.0, std::min(75.0, orElse(PL.flowAngle, 0) * ribs::STEEPEN));
@@ -464,6 +488,9 @@ void run(const json& ref, const json& want) {
                            (ribs::STRUTS.width[0] + ribs::STRUTS.width[1]) / 2;
     const double gapScale = orElse(gapOpts.scale.value_or(0), 1); // gapOpts.scale || 1
     if (bOpen < 0.04) {
+        if (recording) {
+            want["recess"] = nullptr;
+        }
         same("recess frame", "none", want.at("recess").is_null() ? "none" : "a frame");
         return;
     }
@@ -490,7 +517,7 @@ void run(const json& ref, const json& want) {
         o.waist = PI_.waist;
         RF = ribs::ribFrame(L, o);
     } else {
-        ribs::FrameOptions o = gapOpts; // Object.assign({}, gapOpts, { ... })
+        ribs::FrameOptions o = gapOpts; // the rib gap options, these members replaced
         o.mask = recessMask;
         o.salt = 0x3e91d;
         o.small = 0;
@@ -507,22 +534,24 @@ void run(const json& ref, const json& want) {
         RF = ribs::struts(L, o);
     }
     if (want.at("recess").is_null()) {
-        same("recess frame", "a frame", "none");
-        return;
+        if (!recording) {
+            same("recess frame", "a frame", "none");
+            return;
+        }
+        want["recess"] = json::object();
     }
-    same("recess frame kind", ribStyle >= 1 ? "ribFrame" : "struts",
-         want.at("recess").at("kind").get<std::string>());
+    same("recess frame kind", ribStyle >= 1 ? "ribFrame" : "struts", want.at("recess")["kind"]);
     checkFrame("recess", RF, want.at("recess"), nullptr);
 }
 
 // ---------------------------------------------------------------- plan, throughPlan, rimSteps, funnel
-void direct(const json& want) {
+void direct(json& want) {
     core::Mulberry32 rnd(12345);
     {
         struct Input {
             double r, depth;
             int steps;
-            double wide, deep; // undefined in the reference = the defaults here
+            double wide, deep; // as ribs::plan takes them (wide 0 selects 1)
         };
         const Input inputs[] = {{12, 60, 2, 1, 0},
                                 {5, 24, 1, 1.6, 0},
@@ -535,7 +564,7 @@ void direct(const json& want) {
             writePlan(out, ribs::plan(in.r, in.depth, in.steps, rnd, in.wide, in.deep));
         }
         out.endArray();
-        sameText("plan", out.text(), want.at("plans").get<std::string>());
+        sameText("plan", out.text(), want.at("plans"));
     }
     {
         JsonWriter out;
@@ -544,7 +573,7 @@ void direct(const json& want) {
             writePlan(out, ribs::throughPlan(r, 60, rnd));
         }
         out.endArray();
-        sameText("throughPlan", out.text(), want.at("throughPlans").get<std::string>());
+        sameText("throughPlan", out.text(), want.at("throughPlans"));
     }
     {
         JsonWriter out;
@@ -554,7 +583,7 @@ void direct(const json& want) {
             out.number(ribs::rimSteps(r, rnd));
         }
         out.endArray();
-        sameText("rimSteps", out.text(), want.at("rimSteps").get<std::string>());
+        sameText("rimSteps", out.text(), want.at("rimSteps"));
     }
     {
         struct Input {
@@ -579,18 +608,18 @@ void direct(const json& want) {
         bare.depths = {10, 20, 30};
         writeFunnel(out, ribs::funnel(300, 200, 12, 8, 0.3, bare, {0, 0.4}));
         out.endArray();
-        sameText("funnel", out.text(), want.at("funnels").get<std::string>());
+        sameText("funnel", out.text(), want.at("funnels"));
     }
 }
 } // namespace
 
 int main(int argc, char** argv) {
+    terrainTest::takeRecordFlag(argc, argv);
     if (argc != 2) {
-        std::cerr << "usage: terrain_ribs_tests <ribs-reference.json>\n";
+        std::cerr << "usage: terrain_ribs_tests [--record] <ribs-reference.json>\n";
         return 2;
     }
-    std::ifstream file(argv[1]);
-    const json ref = json::parse(file);
+    json ref = terrainTest::readFixture(argv[1]);
     int identical = 0;
     {
         const int before = failures;
@@ -598,7 +627,7 @@ int main(int argc, char** argv) {
         direct(ref.at("direct"));
         identical += failures == before;
     }
-    for (const json& want : ref.at("runs")) {
+    for (json& want : ref.at("runs")) {
         const int before = failures;
         std::cout << want.at("name").get<std::string>() << '\n';
         run(ref, want);
@@ -606,10 +635,15 @@ int main(int argc, char** argv) {
     }
     const std::size_t total = ref.at("runs").size() + 1;
     if (failures) {
-        std::cout << failures << " fingerprint(s) differ from the reference (" << identical << " of " << total
+        std::cout << failures << " fingerprint(s) differ from the fixture (" << identical << " of " << total
                   << " groups identical)\n";
         return 1;
     }
-    std::cout << "ribs: " << total << " groups identical to the reference\n";
+    if (recording) {
+        terrainTest::writeFixture(argv[1], ref);
+        std::cout << "ribs: " << total << " groups recorded\n";
+        return 0;
+    }
+    std::cout << "ribs: " << total << " groups identical to the fixture\n";
     return 0;
 }

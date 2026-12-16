@@ -1,12 +1,12 @@
 // Checks the terrain painter (riotEngine/procgen/terrainPaint).
 //
-//     terrain_paint_tests riotEngine/tests/fixtures/terrain assets/materials/terrain/gen
+//     terrain_paint_tests [--record] riotEngine/tests/fixtures/terrain assets/materials/terrain/gen
 //
-// Part 1, the material: the colour rule, the automatic colours and the baked textures against values
-// recorded from the JavaScript reference (paint-reference.json, written by
-// tools/terrain-reference/paintReference.js). Everything must match bit for bit. The inputs of the
-// samples are not stored: both sides draw them from the same trivial generator in the same order, so
-// this file mirrors paintReference.js block by block. Change them together.
+// Part 1, the material: the colour rule, the automatic colours and the baked textures against the
+// values recorded in paint-reference.json. Everything must match bit for bit. The inputs of the samples
+// are not stored: they are drawn from a trivial generator (Inputs) in a fixed order, so a change of
+// that generator or of the order changes every sample and needs the fixture recorded again. `--record`
+// writes the values computed now into the fixture (fixture.hpp); part 2 has no recorded values.
 //
 // Part 2, the painter (golden case reference_s37, the pack's material with baked textures): the same
 // request gives the same bytes (again, with a used context, from several threads at once), a picture
@@ -15,6 +15,8 @@
 // the see-through holes of the body), the three modes give plausible pictures, the tile's surface lit
 // again with the scene's shading constants gives its picture (as terrain.frag of riot/render lights it),
 // and one line of timings.
+#include "fixture.hpp"
+
 #include "riot/procgen/terrainPaint/material.hpp"
 #include "riot/procgen/terrainPaint/painter.hpp"
 
@@ -22,8 +24,6 @@
 #include "riot/procgen/terrain/scene.hpp"
 
 #include "riot/procgen/terrain/jsMath.hpp"
-
-#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
@@ -35,8 +35,9 @@
 #include <sstream>
 #include <thread>
 
-using nlohmann::json;
 using namespace riot::terrain;
+using terrainTest::json;
+using terrainTest::recording;
 using namespace riot::terrain::paint;
 
 namespace {
@@ -49,20 +50,32 @@ void fail(const std::string& what) {
 bool same(double a, double b) {
     return std::memcmp(&a, &b, sizeof a) == 0 || (a == 0 && b == 0); // JSON cannot carry -0
 }
-bool expect(double actual, const json& expected, const std::string& what) {
+/// Compare a value with the fixture's; recording stores it there.
+bool expect(double actual, json& expected, const std::string& what) {
+    if (recording) {
+        expected = actual;
+        return true;
+    }
     const double want = expected.get<double>();
     if (same(actual, want)) {
         return true;
     }
     std::ostringstream text;
     text.precision(17);
-    text << what << ": got " << actual << ", reference " << want;
+    text << what << ": got " << actual << ", fixture " << want;
     fail(text.str());
     return false;
 }
-template <class Values> void expectAll(const Values& actual, const json& expected, const std::string& what) {
+template <class Values> void expectAll(const Values& actual, json& expected, const std::string& what) {
+    if (recording) {
+        expected = json::array();
+        for (const double v : actual) {
+            expected.push_back(v);
+        }
+        return;
+    }
     if (actual.size() != expected.size()) {
-        fail(what + ": " + std::to_string(actual.size()) + " values, reference " +
+        fail(what + ": " + std::to_string(actual.size()) + " values, fixture " +
              std::to_string(expected.size()));
         return;
     }
@@ -99,7 +112,7 @@ template <class T> std::string fnv(const std::vector<T>& values) {
     return fnv(values.data(), values.size() * sizeof(T));
 }
 
-// The generator of the test inputs (the same as in paintReference.js).
+// The generator of the test inputs (a linear congruential generator: the fixture depends on it).
 struct Inputs {
     std::uint32_t state = 1;
     double next() {
@@ -173,10 +186,11 @@ std::vector<double> colourBatch(const Material& mat, std::uint32_t seed, int cou
     return res;
 }
 
-void checkMaterial(const json& ref, const std::string& materialDir) {
+// Recording stores the computed values in `ref`.
+void checkMaterial(json& ref, const std::string& materialDir) {
     // ---- baked textures
     std::vector<Texture> textures;
-    for (const auto& t : ref.at("textures")) {
+    for (auto& t : ref.at("textures")) {
         const int size = t.at("size").get<int>();
         const double seed = t.at("seed").get<double>();
         if (t.at("kind") == "detail") {
@@ -184,7 +198,9 @@ void checkMaterial(const json& ref, const std::string& materialDir) {
         } else {
             textures.push_back(bakeFacets(size, seed, t.at("cells").get<std::array<int, 2>>()));
         }
-        if (fnv(textures.back().rgba) != t.at("hash").get<std::string>()) {
+        if (recording) {
+            t["hash"] = fnv(textures.back().rgba);
+        } else if (fnv(textures.back().rgba) != t.at("hash").get<std::string>()) {
             fail("baked texture " + t.dump() + ": hash " + fnv(textures.back().rgba));
         }
     }
@@ -197,15 +213,17 @@ void checkMaterial(const json& ref, const std::string& materialDir) {
     lights.push_back(CAVITY_TINT);
     std::uint32_t index = 0;
     size_t colours = 0;
-    for (const auto& spec : ref.at("materials")) {
+    for (auto& spec : ref.at("materials")) {
         const std::string name = spec.at("name").get<std::string>();
         const Descriptor desc = parseDescriptor(
             spec.at("descriptor").is_null() ? genText : spec.at("descriptor").get<std::string>());
         const int detail = spec.at("detail").get<int>(), facets = spec.at("facets").get<int>();
         const Material mat = compile(desc, detail >= 0 ? &textures[static_cast<size_t>(detail)] : nullptr,
                                      facets >= 0 ? &textures[static_cast<size_t>(facets)] : nullptr);
-        const auto& c = spec.at("compiled");
-        if (fnv(mat.lut) != c.at("lut").get<std::string>()) {
+        auto& c = spec.at("compiled");
+        if (recording) {
+            c["lut"] = fnv(mat.lut);
+        } else if (fnv(mat.lut) != c.at("lut").get<std::string>()) {
             fail(name + ": ramp lookup table hash " + fnv(mat.lut));
         }
         expectAll(std::vector<double>(mat.lut.begin() + 300, mat.lut.begin() + 330), c.at("lutHead"),
@@ -221,9 +239,16 @@ void checkMaterial(const json& ref, const std::string& materialDir) {
             std::array<double, 5>{mat.dripAmount, mat.dripLen, mat.dripScale, mat.dripStretch, mat.dripCover},
             c.at("drips"), name + ": drips");
         expect(mat.streakAngle, c.at("streakAngle"), name + ": streakAngle");
-        const auto checkChain = [&](const std::vector<MipLevel>& chain, const json& want, const char* what) {
+        const auto checkChain = [&](const std::vector<MipLevel>& chain, json& want, const char* what) {
+            if (recording) {
+                want = json::array();
+                for (const MipLevel& level : chain) {
+                    want.push_back(json::array({level.w, level.h, fnv(level.px)}));
+                }
+                return;
+            }
             if (chain.size() != want.size()) {
-                fail(name + ": " + what + " has " + std::to_string(chain.size()) + " levels, reference " +
+                fail(name + ": " + what + " has " + std::to_string(chain.size()) + " levels, fixture " +
                      std::to_string(want.size()));
                 return;
             }
@@ -249,13 +274,20 @@ void checkMaterial(const json& ref, const std::string& materialDir) {
                 turned.insert(turned.end(), h.begin(), h.end());
             }
         }
-        std::vector<double> wantTurned;
-        for (const auto& h : spec.at("harmonize")) {
-            for (const auto& x : h) {
-                wantTurned.push_back(x.get<double>());
+        if (recording) { // one colour per light and reflection
+            json& harmonized = spec["harmonize"] = json::array();
+            for (size_t i = 0; i + 2 < turned.size(); i += 3) {
+                harmonized.push_back(json::array({turned[i], turned[i + 1], turned[i + 2]}));
             }
+        } else {
+            json wantTurned = json::array();
+            for (const auto& h : spec.at("harmonize")) {
+                for (const auto& x : h) {
+                    wantTurned.push_back(x);
+                }
+            }
+            expectAll(turned, wantTurned, name + ": harmonize");
         }
-        expectAll(turned, json(wantTurned), name + ": harmonize");
         // texture samples
         {
             Inputs in{1000 + index};
@@ -273,20 +305,23 @@ void checkMaterial(const json& ref, const std::string& materialDir) {
         }
         expectAll(facetBatch(mat, 2000 + index, 60, angles), spec.at("facetNormal"),
                   name + ": facetNormal (n, value)");
-        const json& wantColour = spec.at("colour");
-        expectAll(colourBatch(mat, 3000 + index, static_cast<int>(wantColour.size() / 4), angles), wantColour,
+        json& wantColour = spec.at("colour");
+        const int colourCount = static_cast<int>(wantColour.size() / 4);
+        expectAll(colourBatch(mat, 3000 + index, colourCount, angles), wantColour,
                   name + ": colour (r, g, b, v')");
-        colours += wantColour.size() / 4;
+        colours += static_cast<size_t>(colourCount);
         const std::vector<double> batch = colourBatch(mat, 4000 + index, 20000, angles);
-        if (fnv(batch) != spec.at("colourHash").get<std::string>()) {
-            fail(name + ": hash of 20000 colours " + fnv(batch) + ", reference " +
+        if (recording) {
+            spec["colourHash"] = fnv(batch);
+        } else if (fnv(batch) != spec.at("colourHash").get<std::string>()) {
+            fail(name + ": hash of 20000 colours " + fnv(batch) + ", fixture " +
                  spec.at("colourHash").get<std::string>());
         }
         colours += batch.size() / 4;
         index++;
     }
     std::cout << "material: " << index << " materials, " << textures.size() << " baked textures, " << colours
-              << " colours compared with the reference\n";
+              << " colours " << (recording ? "recorded" : "compared with the fixture") << '\n';
 
     // ---- descriptor errors name the field
     const auto rejects = [](const char* text, const char* mention) {
@@ -831,14 +866,20 @@ void checkPainter(const std::string& fixtures, const std::string& materialDir) {
 } // namespace
 
 int main(int argc, char** argv) {
+    terrainTest::takeRecordFlag(argc, argv);
     if (argc != 3) {
-        std::cerr << "usage: terrain_paint_tests <fixtures/terrain directory> <material directory>\n";
+        std::cerr
+            << "usage: terrain_paint_tests [--record] <fixtures/terrain directory> <material directory>\n";
         return 2;
     }
     const std::string fixtures = argv[1], materialDir = argv[2];
     try {
-        const json ref = json::parse(readText(fixtures + "/paint-reference.json"));
+        json ref = json::parse(readText(fixtures + "/paint-reference.json"));
         checkMaterial(ref, materialDir);
+        if (recording) {
+            ref["generator"] = "terrain_paint_tests --record";
+            terrainTest::writeFixture(fixtures + "/paint-reference.json", ref);
+        }
         checkPainter(fixtures, materialDir);
     } catch (const std::exception& error) {
         std::cerr << "FAIL " << error.what() << '\n';

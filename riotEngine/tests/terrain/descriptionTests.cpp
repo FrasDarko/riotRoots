@@ -1,23 +1,22 @@
 // Checks the terrain description, its JSON form, the collider and the scene against the golden files
-// recorded from the JavaScript reference.
+// (written by terrain_golden_tests --record).
 //
 //     terrain_description_tests riotEngine/tests/fixtures/terrain/golden
 //
 // For every case of index.json:
 //   a. tooling   the golden `terrain`, written by a generic writer through JsonWriter, has the golden hash
-//                (member order kept, numbers formatted as JSON.stringify does);
-//   b. roundtrip toJson(fromJson(that text)) is that text without the legacy `layers` and `sprites`;
-//   c. collision Collider::solid on the grid of tools/golden.html has the golden rows and hash;
+//                (member order kept, numbers formatted as toJson formats them);
+//   b. roundtrip toJson(fromJson(that text)) is that text;
+//   c. collision Collider::solid on the grid of collisionRows has the golden rows and hash;
 //   d. scene     the draw order of scene::build has the golden entries and hash.
 // A mismatch names the first value that differs. Once, on the first case: the reader's handling of
 // comments, unknown members and malformed input.
 //
-// To compare a complete scene with the reference (the golden files hold four values per prism):
+// To see a complete scene (the golden files hold four values per prism):
 //
-//     terrain_description_tests <golden dir> --scene <case> [lightAngle=60 tone=0.5 sky=null ...] > cpp.json
+//     terrain_description_tests <golden dir> --scene <case> [lightAngle=60 tone=0.5 sky=null ...] > out.json
 //
-// prints what `JSON.stringify(Rock.scene.build(T, options))` prints in the reference for the golden
-// terrain T of that case (see PORTING.md, section 4, for running a snippet of the reference).
+// prints scene::build(T, options) as JSON for the golden terrain T of that case.
 #include "pipelineSupport.hpp"
 
 #include <cstdlib>
@@ -29,9 +28,10 @@
 #include <stdexcept>
 #include <string>
 
-using Json = nlohmann::ordered_json; // keeps the order of the members, as JSON.stringify does
+using Json = terrainTest::json; // keeps the order of the members, as toJson writes them
 using namespace riot::terrain;
 using terrainTest::sceneSummary; // the draw order as the golden files summarise it
+using terrainTest::stringify;    // any parsed value as the text JsonWriter gives for it
 
 namespace {
 int failures = 0;
@@ -51,38 +51,6 @@ std::string readFile(const std::string& path) {
     return text.str();
 }
 
-// ---------------------------------------------------------------- generic writer
-// Any parsed JSON value through JsonWriter: the text JSON.stringify gives for it.
-void write(JsonWriter& json, const Json& value) {
-    if (value.is_object()) {
-        json.beginObject();
-        for (const auto& [key, member] : value.items()) {
-            json.key(key);
-            write(json, member);
-        }
-        json.endObject();
-    } else if (value.is_array()) {
-        json.beginArray();
-        for (const Json& element : value) {
-            write(json, element);
-        }
-        json.endArray();
-    } else if (value.is_number()) {
-        json.number(value.get<double>());
-    } else if (value.is_string()) {
-        json.string(value.get_ref<const std::string&>());
-    } else if (value.is_boolean()) {
-        json.boolean(value.get<bool>());
-    } else {
-        json.null();
-    }
-}
-std::string stringify(const Json& value) {
-    JsonWriter json;
-    write(json, value);
-    return json.text();
-}
-
 // ---------------------------------------------------------------- where two documents differ
 std::string brief(const Json& value) {
     std::string text = value.dump();
@@ -91,14 +59,14 @@ std::string brief(const Json& value) {
     }
     return text;
 }
-// The first place where `got` differs from `want`, as "path: got ..., reference ...".
+// The first place where `got` differs from `want`, as "path: got ..., golden ...".
 std::optional<std::string> firstDifference(const Json& got, const Json& want, const std::string& path) {
     if (got.is_object() && want.is_object()) {
         auto g = got.begin();
         auto w = want.begin();
         for (size_t i = 0; g != got.end() && w != want.end(); ++g, ++w, ++i) {
             if (g.key() != w.key()) {
-                return path + ": member " + std::to_string(i) + " is \"" + g.key() + "\", reference \"" +
+                return path + ": member " + std::to_string(i) + " is \"" + g.key() + "\", golden \"" +
                        w.key() + "\"";
             }
             if (auto inner = firstDifference(g.value(), w.value(), path + "." + g.key())) {
@@ -106,7 +74,7 @@ std::optional<std::string> firstDifference(const Json& got, const Json& want, co
             }
         }
         if (got.size() != want.size()) {
-            return path + ": " + std::to_string(got.size()) + " members, reference " +
+            return path + ": " + std::to_string(got.size()) + " members, golden " +
                    std::to_string(want.size());
         }
         return std::nullopt;
@@ -118,7 +86,7 @@ std::optional<std::string> firstDifference(const Json& got, const Json& want, co
             }
         }
         if (got.size() != want.size()) {
-            return path + ": " + std::to_string(got.size()) + " elements, reference " +
+            return path + ": " + std::to_string(got.size()) + " elements, golden " +
                    std::to_string(want.size());
         }
         return std::nullopt;
@@ -126,10 +94,10 @@ std::optional<std::string> firstDifference(const Json& got, const Json& want, co
     if (got.is_number() && want.is_number()) {
         const double a = got.get<double>(), b = want.get<double>();
         return a == b ? std::nullopt
-                      : std::optional(path + ": got " + jsNumber(a) + ", reference " + jsNumber(b));
+                      : std::optional(path + ": got " + jsNumber(a) + ", golden " + jsNumber(b));
     }
     return got == want ? std::nullopt
-                       : std::optional(path + ": got " + brief(got) + ", reference " + brief(want));
+                       : std::optional(path + ": got " + brief(got) + ", golden " + brief(want));
 }
 // Two texts that should be equal: the first differing value, or the first differing character when the
 // values are equal and only their spelling differs.
@@ -147,9 +115,9 @@ std::string textDifference(const std::string& got, const std::string& want) {
     }
     const size_t from = at < 30 ? 0 : at - 30;
     return "same values, text differs at character " + std::to_string(at) + ": got ..." +
-           got.substr(from, 60) + "..., reference ..." + want.substr(from, 60) + "...";
+           got.substr(from, 60) + "..., golden ..." + want.substr(from, 60) + "...";
 }
-// The golden file holds every number as JSON.stringify printed it: the first one that jsNumber prints
+// The golden file holds every number as JsonWriter prints it: the first one that jsNumber prints
 // differently (numbers inside the "terrain" section and elsewhere alike).
 std::string firstNumberFormattedDifferently(const std::string& fileText) {
     bool inString = false;
@@ -196,7 +164,7 @@ void writeRings(JsonWriter& json, const Rings& rings) {
     }
     json.endArray();
 }
-// The complete scene with the members in the order of the reference object: JSON.stringify(scene).
+// The complete scene as JSON, the members in the order of scene::Scene and scene::Prism.
 std::string sceneJson(const scene::Scene& S) {
     JsonWriter json;
     json.beginObject();
@@ -468,25 +436,21 @@ void checkCase(const std::string& directory, const std::string& name) {
     const Json& goldenTerrain = golden.at("terrain");
     const int before = failures;
 
-    // a. the generic writer reproduces the reference text of the terrain
-    const std::string referenceText = stringify(goldenTerrain);
-    if (fnv1aHex(referenceText) != hashes.at("terrain").get<std::string>()) {
-        fail(name + ", terrain (tooling): hash " + fnv1aHex(referenceText) + ", reference " +
+    // a. the generic writer reproduces the golden text of the terrain
+    const std::string goldenText = stringify(goldenTerrain);
+    if (fnv1aHex(goldenText) != hashes.at("terrain").get<std::string>()) {
+        fail(name + ", terrain (tooling): hash " + fnv1aHex(goldenText) + ", golden " +
              hashes.at("terrain").get<std::string>() + "; " + firstNumberFormattedDifferently(fileText));
     }
 
-    // b. reading and writing gives the same text without the legacy sections
-    Json modern = goldenTerrain;
-    modern.erase("layers");
-    modern.erase("sprites");
-    const std::string expected = stringify(modern);
-    const Description terrain = fromJson(referenceText);
+    // b. reading and writing gives the same text
+    const Description terrain = fromJson(goldenText);
     const std::string written = toJson(terrain);
-    if (written != expected) {
-        fail(name + ", terrain (round trip): " + textDifference(written, expected));
+    if (written != goldenText) {
+        fail(name + ", terrain (round trip): " + textDifference(written, goldenText));
     }
 
-    // c. the collider on the grid of tools/golden.html (the golden world is 1800 x 600)
+    // c. the collider on the grid of collisionRows (the golden world is 1800 x 600)
     const Collider collider(terrain);
     const Json& goldenRows = golden.at("collision").at("rows");
     std::string cells;
@@ -506,17 +470,17 @@ void checkCase(const std::string& directory, const std::string& name) {
             }
             fail(name + ", collision: row " + std::to_string(row) + ", column " + std::to_string(column) +
                  " (x " + std::to_string(4 + 8 * column) + ", y " + std::to_string(y) + "): got " +
-                 (column < line.size() ? line.substr(column, 1) : "nothing") + ", reference " +
+                 (column < line.size() ? line.substr(column, 1) : "nothing") + ", golden " +
                  (column < want.size() ? want.substr(column, 1) : "nothing"));
         }
         cells += line;
     }
     if (row != goldenRows.size() && !reported) {
-        fail(name + ", collision: " + std::to_string(row) + " rows, reference " +
+        fail(name + ", collision: " + std::to_string(row) + " rows, golden " +
              std::to_string(goldenRows.size()));
     }
     if (fnv1aHex(cells) != hashes.at("collision").get<std::string>()) {
-        fail(name + ", collision: hash " + fnv1aHex(cells) + ", reference " +
+        fail(name + ", collision: hash " + fnv1aHex(cells) + ", golden " +
              hashes.at("collision").get<std::string>());
     }
 
@@ -525,12 +489,12 @@ void checkCase(const std::string& directory, const std::string& name) {
     const std::string summary = sceneSummary(S);
     if (fnv1aHex(summary) != hashes.at("scene").get<std::string>()) {
         const auto difference = firstDifference(Json::parse(summary), golden.at("scene"), "scene");
-        fail(name + ", scene: hash " + fnv1aHex(summary) + ", reference " +
+        fail(name + ", scene: hash " + fnv1aHex(summary) + ", golden " +
              hashes.at("scene").get<std::string>() + "; " +
              difference.value_or("same values: the number formatting differs"));
     }
 
-    std::cout << (failures == before ? "ok    " : "FAIL  ") << name << ": terrain " << fnv1aHex(referenceText)
+    std::cout << (failures == before ? "ok    " : "FAIL  ") << name << ": terrain " << fnv1aHex(goldenText)
               << ", round trip " << fnv1aHex(written) << " (" << written.size() << " characters), collision "
               << fnv1aHex(cells) << ", scene " << fnv1aHex(summary) << " (" << S.prisms.size()
               << " prisms)\n";
@@ -555,9 +519,7 @@ void expectError(const std::string& what, const std::string& text, const std::st
     }
 }
 void checkReader(const std::string& directory, const std::string& name) {
-    Json terrain = Json::parse(readFile(directory + "/" + name + ".json")).at("terrain");
-    terrain.erase("layers");
-    terrain.erase("sprites");
+    const Json terrain = Json::parse(readFile(directory + "/" + name + ".json")).at("terrain");
     const std::string text = stringify(terrain);
     const int before = failures;
 
@@ -586,7 +548,7 @@ void checkReader(const std::string& directory, const std::string& name) {
         fail(std::string("reader, unknown members: ") + error.what());
     }
 
-    // names are quoted as JSON.stringify quotes them (a parameter may have any name)
+    // names are quoted as JSON requires (a parameter may have any name)
     Json renamed = terrain;
     renamed["source"]["params"]["odd \"name\"\n\x01\\"] = 0.5;
     const std::string quoted = R"("odd \"name\"\n\u0001\\":0.5)";

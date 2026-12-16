@@ -1,13 +1,14 @@
-// Runs the terrain generator for the golden cases of the JavaScript reference and compares the
-// FNV-1a hash of every section with the reference, hash for hash.
+// Runs the terrain generator for the golden cases and compares the FNV-1a hash of every section with
+// the golden file, hash for hash.
 //
-//     terrain_golden_tests riotEngine/tests/fixtures/terrain/golden
+//     terrain_golden_tests [--record] riotEngine/tests/fixtures/terrain/golden
 //
-// The golden files come from terrainGen (tests/golden, written by tools/golden.html; their format is
-// described in its README.md). A section whose hash differs is compared with the copy stored in the
-// golden file and the first differing values are printed. One function per section: `layout`,
-// `terrain`, `collision` and `scene`, each building on the one before.
-// See riotEngine/procgen/terrain/PORTING.md for how to find the cause of a mismatch.
+// index.json lists the cases with their hashes and counts; CASE.json holds the input (curves and
+// layout parameters), the hashes and counts again, and every section in full, so that a section whose
+// hash differs is compared with its stored copy and the first differing values are printed. One
+// function per section: `layout`, `terrain`, `collision` and `scene`, each building on the one before.
+// `--record` writes the sections, hashes and counts computed now into the golden files (fixture.hpp).
+// riotEngine/procgen/terrain/DETERMINISM.md tells how to find the cause of a difference.
 #include "pipelineSupport.hpp"
 
 #include "riot/procgen/terrain/build.hpp"
@@ -17,7 +18,6 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -30,10 +30,10 @@ enum class Outcome { Match, Mismatch };
 /// Everything one golden case produces; later sections build on the earlier ones.
 struct CaseRun {
     std::string name;
-    json golden;               ///< the whole CASE.json
-    std::string goldenTerrain; ///< its `terrain` section with the members in the order of the file
+    json golden; ///< the whole CASE.json
     layout::Layout layout;
     Description terrain;
+    std::size_t prisms = 0;
     double layoutMs = 0, buildMs = 0, sceneMs = 0;
 };
 
@@ -41,15 +41,7 @@ double millisecondsSince(std::chrono::steady_clock::time_point start) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
-std::string readText(const std::string& path) {
-    std::ifstream file(path);
-    if (!file) {
-        throw std::runtime_error("cannot open " + path);
-    }
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-}
-
-/// `Math.round(v * 1000) / 1000` of the golden page.
+/// Rounded to 0.001, as the layout summary stores coordinates.
 double r3(double v) {
     return jsm::round(v * 1000) / 1000;
 }
@@ -61,7 +53,7 @@ void printDifferences(const json& actual, const json& expected, const std::strin
     }
     if (actual.is_array() && expected.is_array()) {
         if (actual.size() != expected.size()) {
-            std::cout << "    " << path << ": " << actual.size() << " entries, reference " << expected.size()
+            std::cout << "    " << path << ": " << actual.size() << " entries, golden " << expected.size()
                       << '\n';
             budget--;
         }
@@ -87,33 +79,39 @@ void printDifferences(const json& actual, const json& expected, const std::strin
         while (at < a.size() && at < e.size() && a[at] == e[at]) {
             at++;
         }
-        std::cout << "    " << path << " column " << at << ": got '" << a.substr(at, 12) << "', reference '"
+        std::cout << "    " << path << " column " << at << ": got '" << a.substr(at, 12) << "', golden '"
                   << e.substr(at, 12) << "'\n";
         budget--;
         return;
     }
-    std::cout << "    " << path << ": got " << actual.dump() << ", reference " << expected.dump() << '\n';
+    std::cout << "    " << path << ": got " << actual.dump() << ", golden " << expected.dump() << '\n';
     budget--;
 }
 
-/// Compare the text of one section with the reference hash; on a mismatch print the first differences
-/// against the section stored in the golden file.
-Outcome compareSection(const CaseRun& run, const char* section, const std::string& text) {
-    const std::string hash = fnv1aHex(text),
-                      expected = run.golden.at("hashes").at(section).get<std::string>();
+/// Compare the text of one section with the golden hash; on a mismatch print the first differences
+/// against the section stored in the golden file. Recording stores the section and its hash.
+Outcome compareSection(CaseRun& run, const char* section, const std::string& text) {
+    const std::string hash = fnv1aHex(text);
+    if (recording) {
+        run.golden[section] = json::parse(text);
+        run.golden["hashes"][section] = hash;
+        std::cout << "  rec   " << section << " " << hash << '\n';
+        return Outcome::Match;
+    }
+    const std::string expected = run.golden.at("hashes").at(section).get<std::string>();
     if (hash == expected) {
         std::cout << "  ok    " << section << " " << hash << '\n';
         return Outcome::Match;
     }
-    std::cout << "  FAIL  " << section << " " << hash << ", reference " << expected << '\n';
+    std::cout << "  FAIL  " << section << " " << hash << ", golden " << expected << '\n';
     int budget = 12;
     printDifferences(json::parse(text), run.golden.at(section), section, budget);
     return Outcome::Mismatch;
 }
 
 // ---------------------------------------------------------------- sections
-/// `layout`: generate, then the summary of tools/golden.html (slabs, cavities, blocks, galleries,
-/// openings and a grid of region codes: x every 13, y every 7 units).
+/// `layout`: generate, then its summary (slabs, cavities, blocks, galleries, openings and a grid of
+/// region codes: x every 13, y every 7 units).
 Outcome layoutSection(CaseRun& run) {
     const json& input = run.golden.at("input");
     const std::vector<layout::Curve> curves = readCurves(input.at("curves"));
@@ -172,36 +170,31 @@ Outcome layoutSection(CaseRun& run) {
     out.endObject();
     return compareSection(run, "layout", out.text());
 }
-/// `terrain`: the terrain description built from the layout (trace, plates, ribs, strata, build).
-/// The golden hash covers the legacy sections `layers` and `sprites` too, which the port leaves out,
-/// so the text is compared with the golden description read and written back (descriptionTests.cpp
-/// proves that this round trip is the reference text without those two sections).
+/// `terrain`: the terrain description built from the layout (trace, plates, ribs, strata, build), as
+/// toJson writes it.
 Outcome terrainSection(CaseRun& run) {
     const auto start = std::chrono::steady_clock::now();
     run.terrain = build(run.layout);
     run.buildMs = millisecondsSince(start);
-    const std::string text = toJson(run.terrain), expected = toJson(fromJson(run.goldenTerrain));
-    if (text == expected) {
-        std::cout << "  ok    terrain " << fnv1aHex(text) << " (without layers and sprites)\n";
-        return Outcome::Match;
-    }
-    std::cout << "  FAIL  terrain " << fnv1aHex(text) << ", reference " << fnv1aHex(expected)
-              << " (without layers and sprites)\n";
-    int budget = 12;
-    printDifferences(json::parse(text), json::parse(expected), "terrain", budget);
-    return Outcome::Mismatch;
+    return compareSection(run, "terrain", toJson(run.terrain));
 }
 /// `collision`: the collider of the terrain description sampled on a grid (the golden world is
 /// 1800 x 600: 75 rows of 225 cells).
 Outcome collisionSection(CaseRun& run) {
     const std::vector<std::string> rows = collisionRows(Collider(run.terrain), 1800, 600);
-    const std::string hash = fnv1aHex(joined(rows)),
-                      expected = run.golden.at("hashes").at("collision").get<std::string>();
+    const std::string hash = fnv1aHex(joined(rows));
+    if (recording) {
+        run.golden["collision"]["rows"] = rows;
+        run.golden["hashes"]["collision"] = hash;
+        std::cout << "  rec   collision " << hash << '\n';
+        return Outcome::Match;
+    }
+    const std::string expected = run.golden.at("hashes").at("collision").get<std::string>();
     if (hash == expected) {
         std::cout << "  ok    collision " << hash << '\n';
         return Outcome::Match;
     }
-    std::cout << "  FAIL  collision " << hash << ", reference " << expected << '\n';
+    std::cout << "  FAIL  collision " << hash << ", golden " << expected << '\n';
     int budget = 6;
     printDifferences(json(rows), run.golden.at("collision").at("rows"), "collision.rows", budget);
     return Outcome::Mismatch;
@@ -211,26 +204,49 @@ Outcome sceneSection(CaseRun& run) {
     const auto start = std::chrono::steady_clock::now();
     const scene::Scene S = scene::build(run.terrain);
     run.sceneMs = millisecondsSince(start);
+    run.prisms = S.prisms.size();
     return compareSection(run, "scene", sceneSummary(S));
+}
+/// What a case consists of: the numbers to look at first when a hash differs.
+json counts(const CaseRun& run) {
+    const layout::Layout& L = run.layout;
+    const Description& T = run.terrain;
+    json c = json::object();
+    c["slabs"] = L.plates.size();
+    c["voids"] = L.voids.size();
+    c["blocks"] = L.blocks.size();
+    c["plates"] = T.parts.plates.size();
+    c["holes"] = T.parts.body.holes.size();
+    c["recessHoles"] = T.parts.recess.holes.size();
+    c["collisionRings"] = T.collision.rings.size();
+    c["walkLines"] = T.walkable.lines.size();
+    c["prisms"] = run.prisms;
+    return c;
+}
+/// Write a recorded golden file or index: compact for a case, indented by one space for the index.
+void writeGolden(const std::string& path, const json& value, bool indented) {
+    std::ofstream file(path, std::ios::binary);
+    if (!file || !(file << (indented ? value.dump(1) : stringify(value)) << '\n')) {
+        throw std::runtime_error("cannot write " + path);
+    }
 }
 } // namespace
 
 int main(int argc, char** argv) {
+    takeRecordFlag(argc, argv);
     if (argc != 2) {
-        std::cerr << "usage: terrain_golden_tests <golden dir>\n";
+        std::cerr << "usage: terrain_golden_tests [--record] <golden dir>\n";
         return 2;
     }
     const std::string dir = argv[1];
     int matched = 0, mismatched = 0;
     try {
-        const json index = json::parse(readText(dir + "/index.json"));
-        for (const json& entry : index.at("cases")) {
+        json index = readFixture(dir + "/index.json");
+        for (json& entry : index.at("cases")) {
             CaseRun run;
             run.name = entry.at("case").get<std::string>();
-            const std::string text = readText(dir + "/" + run.name + ".json");
-            run.golden = json::parse(text);
-            // (the order of the members matters for `source.params`, which is written as it was read)
-            run.goldenTerrain = nlohmann::ordered_json::parse(text).at("terrain").dump();
+            const std::string path = dir + "/" + run.name + ".json";
+            run.golden = readFixture(path);
             std::cout << run.name << '\n';
             for (const Outcome outcome :
                  {layoutSection(run), terrainSection(run), collisionSection(run), sceneSection(run)}) {
@@ -239,6 +255,18 @@ int main(int argc, char** argv) {
             }
             std::printf("  layout %.1f ms, description %.1f ms, scene %.2f ms\n", run.layoutMs, run.buildMs,
                         run.sceneMs);
+            if (recording) {
+                run.golden["counts"] = counts(run);
+                entry["hashes"] = run.golden.at("hashes");
+                entry["counts"] = run.golden.at("counts");
+                writeGolden(path, run.golden, false);
+            }
+        }
+        if (recording) {
+            index["generator"] = "terrain_golden_tests --record";
+            writeGolden(dir + "/index.json", index, true);
+            std::cout << index.at("cases").size() << " golden cases recorded\n";
+            return 0;
         }
     } catch (const std::exception& error) {
         std::cerr << "error: " << error.what() << '\n';
