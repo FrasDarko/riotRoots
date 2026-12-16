@@ -438,9 +438,11 @@ Surface Generator::buildSurface(const std::vector<Point>& pts, int si) {
             off = topF[iclamp(iround(xa), xi0, xi1)];
         }
         double half = 0;
-        { // centre the slab on the curve: raise it by half its deviation
+        { // centre the slab on the curve: raise it by half its deviation. Not counting the face of a cliff
+          // it starts at: the face column keeps the upper level, which raised the slab at the foot of the
+          // cliff by half its height (hidden only where a cove cut all rock between the face and the foot)
             double hi = Infinity;
-            for (int k = iceil(xa), kb = iceil(xb) - 1; k <= kb; k++) {
+            for (int k = iceil(xa) + (prevCliff ? 1 : 0), kb = iceil(xb) - 1; k <= kb; k++) {
                 hi = std::min(hi, topF[iclamp(k, xi0, xi1)] - tilt * (k - xa));
             }
             if (hi < off) {

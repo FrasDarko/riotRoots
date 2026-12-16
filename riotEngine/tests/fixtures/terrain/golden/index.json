@@ -24,41 +24,41 @@
   {
    "case": "reference_s37",
    "hashes": {
-    "layout": "7665a1f7",
-    "terrain": "cd5faa07",
-    "collision": "b554e2cc",
-    "scene": "42ddf716"
+    "layout": "1e734d1c",
+    "terrain": "dc1716d1",
+    "collision": "fddab4da",
+    "scene": "14aa4378"
    },
    "counts": {
     "slabs": 24,
-    "voids": 25,
+    "voids": 27,
     "blocks": 16,
-    "plates": 83,
+    "plates": 80,
     "holes": 16,
     "recessHoles": 0,
     "collisionRings": 9,
-    "walkLines": 13,
-    "prisms": 84
+    "walkLines": 14,
+    "prisms": 81
    }
   },
   {
    "case": "reference_s5",
    "hashes": {
-    "layout": "5f0021a6",
-    "terrain": "b2c896fc",
-    "collision": "e04c9fb0",
-    "scene": "069ad2e9"
+    "layout": "eff913a9",
+    "terrain": "d2cb6505",
+    "collision": "a4a1218e",
+    "scene": "0aa06c8f"
    },
    "counts": {
     "slabs": 21,
-    "voids": 27,
-    "blocks": 19,
-    "plates": 86,
-    "holes": 14,
+    "voids": 26,
+    "blocks": 18,
+    "plates": 84,
+    "holes": 17,
     "recessHoles": 0,
     "collisionRings": 9,
-    "walkLines": 15,
-    "prisms": 87
+    "walkLines": 17,
+    "prisms": 85
    }
   },
   {
@@ -84,21 +84,21 @@
   {
    "case": "two_mesas_s37",
    "hashes": {
-    "layout": "492ec0a3",
-    "terrain": "2f9ce9e7",
-    "collision": "b7ebf183",
-    "scene": "f4fe415e"
+    "layout": "e3df329f",
+    "terrain": "cb44f75e",
+    "collision": "7500676a",
+    "scene": "97ac95a8"
    },
    "counts": {
     "slabs": 22,
     "voids": 16,
     "blocks": 9,
-    "plates": 63,
-    "holes": 8,
+    "plates": 61,
+    "holes": 9,
     "recessHoles": 0,
     "collisionRings": 7,
-    "walkLines": 9,
-    "prisms": 64
+    "walkLines": 8,
+    "prisms": 62
    }
   },
   {
@@ -144,21 +144,21 @@
   {
    "case": "tall_mesas_s37",
    "hashes": {
-    "layout": "5f21fce4",
-    "terrain": "7cc20854",
-    "collision": "61080aa0",
-    "scene": "24e84a5f"
+    "layout": "d9e8162d",
+    "terrain": "59d73e3e",
+    "collision": "ec392ba5",
+    "scene": "55dcd833"
    },
    "counts": {
     "slabs": 22,
-    "voids": 37,
-    "blocks": 16,
-    "plates": 85,
-    "holes": 23,
+    "voids": 29,
+    "blocks": 14,
+    "plates": 81,
+    "holes": 25,
     "recessHoles": 0,
-    "collisionRings": 9,
-    "walkLines": 14,
-    "prisms": 86
+    "collisionRings": 8,
+    "walkLines": 17,
+    "prisms": 82
    }
   }
  ]
