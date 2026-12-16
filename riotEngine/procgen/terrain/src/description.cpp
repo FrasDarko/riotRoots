@@ -134,6 +134,17 @@ std::string toJson(const Description& terrain) {
         json.key(p.name).number(p.value);
     }
     json.endObject();
+    if (!terrain.source.curveParams.empty()) {
+        json.key("curveParams").beginArray();
+        for (const std::vector<Param>& own : terrain.source.curveParams) {
+            json.beginObject();
+            for (const Param& p : own) {
+                json.key(p.name).number(p.value);
+            }
+            json.endObject();
+        }
+        json.endArray();
+    }
     json.endObject();
 
     json.key("projection").beginObject();
@@ -440,6 +451,21 @@ Source readSource(const Json& j, const Where& at) {
     source.params.reserve(params.size());
     for (const auto& [key, value] : params.items()) {
         source.params.push_back({key, number(value, Where{&paramsAt, key})});
+    }
+
+    if (j.contains("curveParams")) {
+        const Where ownAt{&at, "curveParams"};
+        const Json& own = needArray(j.at("curveParams"), ownAt);
+        for (const Json& o : own) {
+            const Where curveAt{&ownAt, {}, source.curveParams.size()};
+            if (!o.is_object()) {
+                fail(curveAt, "expected an object");
+            }
+            std::vector<Param>& list = source.curveParams.emplace_back();
+            for (const auto& [key, value] : o.items()) {
+                list.push_back({key, number(value, Where{&curveAt, key})});
+            }
+        }
     }
     return source;
 }

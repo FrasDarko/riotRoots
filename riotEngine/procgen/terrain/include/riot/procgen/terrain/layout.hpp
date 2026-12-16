@@ -309,6 +309,49 @@ inline constexpr std::array<ParamField, 24> PARAM_FIELDS{{
     {"backOpen", &Params::backOpen},
 }};
 
+/// @brief The parameters one curve may set for the rock under it, overriding Params there: its arches,
+/// legs and coves. Unset = the terrain's value.
+/// @details The rock under a curve is the mass it owns: the coves at its cliffs, the arches and legs
+/// in the columns where it is the lowest surface (they reach the ground under it). A curve that sets
+/// any of these gets all of its coves, arches and legs from streams of its own (seeded from the seed,
+/// its index and the feature), with the terrain's value for what it does not set - for the number of
+/// arches, as many as the terrain put under it. The shared passes run exactly as if no curve set
+/// anything (on a cavity grid with the shared coves) and only leave out what they put under such a
+/// curve; its own features follow on the grid with the coves the layout keeps. So a terrain where no
+/// curve sets anything stays exactly as it was, and changing one curve's values does not re-roll the
+/// coves, arches and legs of the others (the tafoni and the talus, packed over the whole terrain from
+/// one stream each, may move).
+/// @code
+///   std::vector<layout::CurveParams> own(curves.size());
+///   own[1].arches = 0;   // the second curve stands on solid rock ...
+///   own[1].legs = 0;
+///   own[2].arches = 2;   // ... the third has two arches of its own
+///   const layout::Layout L = layout::generate(curves, params, own);
+/// @endcode
+struct CurveParams {
+    std::optional<double> arches{};   ///< number of large arches under the curve
+    std::optional<double> archSize{}; ///< relative width of its arches
+    std::optional<double> legs{};     ///< density of its legs (0 = none)
+    std::optional<double> undercut{}; ///< strength of the coves at its cliffs (0 = none)
+    bool operator==(const CurveParams&) const = default;
+    /// @return Whether the curve sets any parameter.
+    bool any() const {
+        return arches || archSize || legs || undercut;
+    }
+};
+/// @brief Name and member of one curve parameter.
+struct CurveParamField {
+    std::string_view name;                      ///< Its name in Params and PARAM_FIELDS.
+    std::optional<double> CurveParams::* field; ///< The member holding it.
+};
+/// @brief Every curve parameter by name, in the order of PARAM_FIELDS.
+inline constexpr std::array<CurveParamField, 4> CURVE_PARAM_FIELDS{{
+    {"arches", &CurveParams::arches},
+    {"archSize", &CurveParams::archSize},
+    {"legs", &CurveParams::legs},
+    {"undercut", &CurveParams::undercut},
+}};
+
 /// @brief Region of a world point (`Rock.layout.REGION`, same numeric codes).
 enum class Region : std::uint8_t {
     Air = 0,   ///< air: background, openings, undercuts and the opening of an arch
@@ -467,6 +510,7 @@ struct Surface {
     std::vector<float> bedOff;
     /// Ends of this level's slab above galleries. Stays empty when the layout has one surface.
     std::vector<SlabEnd> ends;
+    CurveParams own; ///< the parameters its curve sets for the rock under it
 };
 
 /// @brief A window of 1-unit samples around a group of eroded cells (crumbs and fills of the erosion).
@@ -551,7 +595,10 @@ struct Layout {
 /// @param curves The walkable surfaces. Points need not be sorted; non-finite points are dropped,
 /// curves shorter than 8 units or with fewer than two points are ignored.
 /// @param params Generator parameters; `params.seed` selects the terrain.
-Layout generate(const std::vector<Curve>& curves, const Params& params = {});
+/// @param own Per curve, in the order of `curves`: the parameters it sets for the rock under it
+/// (CurveParams). May be shorter than `curves` (the rest set nothing).
+Layout generate(const std::vector<Curve>& curves, const Params& params = {},
+                std::span<const CurveParams> own = {});
 
 /// @return The region of the world point (x, y).
 Region regionAt(const Layout& L, double x, double y);

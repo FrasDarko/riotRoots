@@ -70,6 +70,15 @@ sides, the openings and swarms in between. A rock 120 m tall gets more of the sa
 features or a sponge of holes. `SCALE`, `HOLES` and the `maxH` of the tables in `layout.hpp` hold
 the limits.
 
+## One curve, its own rock
+
+A curve may set its own arches, arch size, legs and cove depth (`layout::CurveParams`, the third
+argument of `layout::generate`): one mesa stands on solid rock, the next one on arches. Such a curve
+gets all of its coves, arches and legs from random streams of its own. The shared ones are placed as
+if no curve set anything, so a terrain where none does stays exactly as it was, and changing one
+curve leaves the coves, arches and legs of the others where they were. The terrain description
+carries the values in `source.curveParams`, only when a curve sets one.
+
 All functions are pure and keep no state: build different terrains, or the same one, on several
 threads at once. Nothing here is fast enough to run per frame — generate after an edit, on a worker
 thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times).
@@ -86,6 +95,7 @@ thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times).
 | `engine.terrain.golden` | the whole generator for eight golden cases (one 25 m tall), section by section |
 | `engine.terrain.pipeline` | the whole generator for 21 further inputs: previews, options, rib styles, other world sizes |
 | `engine.terrain.scale` | rock 25 to 120 m tall keeps coves, arches and legs of the tuned size and tafoni near open space (SCALE in `layout.hpp`) |
+| `engine.terrain.curve-params` | a curve's own parameters shape only the rock under it; the other curves keep theirs exactly (CurveParams in `layout.hpp`) |
 
 A failing test means the terrain changed. If that was not the intent, find the cause (DETERMINISM.md,
 section 5); if it was, rewrite the fixtures with `cmake --build --preset release --target

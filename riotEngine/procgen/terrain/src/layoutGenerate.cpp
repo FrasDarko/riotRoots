@@ -67,7 +67,7 @@ std::vector<std::vector<Point>> normCurves(const std::vector<Curve>& inp) {
 class Generator {
 public:
     explicit Generator(const Params& params);
-    Layout run(const std::vector<Curve>& curvesIn);
+    Layout run(const std::vector<Curve>& curvesIn, std::span<const CurveParams> own);
 
 private:
     bool inputCurves(const std::vector<Curve>& curvesIn); // 0
@@ -77,13 +77,19 @@ private:
     void envelope();
     void flowDirection();
     void neighbours();
-    void galleries();      // 3
-    void backWalls();      // 3b
-    void surfaceEnds();    // 4
-    void undercuts();      // 5
-    void cavityGrid();     // 6
-    void arches();         // 7
-    void legs();           // 7b
+    void galleries();   // 3
+    void backWalls();   // 3b
+    void surfaceEnds(); // 4
+    void undercuts();   // 5
+    void coves(const Surface& S, double amount, bool keep);
+    void cavityGrid(std::span<const Void> coves); // 6
+    void arches();                                // 7
+    bool arch(double size, double xa, double xb, int si);
+    void legs(); // 7b
+    bool legOK(const Void& e, double capD);
+    void legPass(double want, double xa, double xb, int si);
+    void ownOpenings(); // 7c
+    void addOpening(const Void& e, double margin);
     void tafoni();         // 8
     void talus();          // 9
     void spatialIndices(); // 10
@@ -91,6 +97,13 @@ private:
     // a separate RNG stream per phase -> changing one parameter does not move other features
     void stream(int k) {
         rnd = core::Mulberry32(seed * 7919 + 13 + k * 1013);
+    }
+    // the stream of feature k (0 coves, 1 arches, 2 legs) of a curve with values of its own (CurveParams)
+    void ownStream(int si, int k) {
+        stream(1000 + 4 * si + k);
+    }
+    bool hasOwn(int si) const {
+        return si >= 0 && L.surfs[at(si)].own.any();
     }
     static bool covers(const Surface& S, int i) {
         return i >= S.xi0 && i <= S.xi1;
@@ -122,7 +135,13 @@ private:
     int GW = 0, GY0 = 0, GH = 0;
     std::vector<std::uint8_t> gSolid, gOcc;
     std::vector<float> gDepth, gDist, gDist2;
-    std::vector<int> archList; ///< arches and legs: indices into L.voids
+    std::vector<int> archList;      ///< arches and legs: indices into L.voids
+    std::vector<double> archMargin; ///< per archList entry: its margin in the occupancy grid
+    /// The shared coves left out under curves with values of their own (see ownOpenings).
+    std::vector<Void> sharedCoves;
+    size_t sharedCount = 0;        ///< the shared coves that stay: the first voids
+    std::vector<int> sharedArches; ///< per surface: the shared arches left out under it
+    std::vector<int> rawIn;        ///< per raw curve: its index in the input curves
     Probe q;
 };
 
@@ -157,11 +176,17 @@ Generator::Generator(const Params& params)
     L.blockMinY = Infinity;
 }
 
-Layout Generator::run(const std::vector<Curve>& curvesIn) {
+Layout Generator::run(const std::vector<Curve>& curvesIn, std::span<const CurveParams> own) {
     if (!valid || !inputCurves(curvesIn)) {
         return std::move(L);
     }
     surfaces();
+    sharedArches.assign(L.surfs.size(), 0);
+    for (Surface& S : L.surfs) {
+        if (const int in = rawIn[at(S.si)]; at(in) < own.size()) {
+            S.own = own[at(in)];
+        }
+    }
     beddingDatum();
     envelope();
     flowDirection();
@@ -170,9 +195,13 @@ Layout Generator::run(const std::vector<Curve>& curvesIn) {
     backWalls();
     surfaceEnds();
     undercuts();
-    cavityGrid();
+    // the shared arches and legs are placed as if no curve had values of its own (see ownOpenings)
+    std::vector<Void> shared(L.voids.begin(), L.voids.begin() + std::ptrdiff_t(sharedCount));
+    shared.insert(shared.end(), sharedCoves.begin(), sharedCoves.end());
+    cavityGrid(shared);
     arches();
     legs();
+    ownOpenings();
     tafoni();
     talus();
     spatialIndices();
@@ -189,7 +218,9 @@ Layout Generator::run(const std::vector<Curve>& curvesIn) {
 
 // ---- 0. input curves
 bool Generator::inputCurves(const std::vector<Curve>& curvesIn) {
+    int in = -1;
     for (std::vector<Point>& pts : normCurves(curvesIn)) {
+        in++;
         for (Point& p : pts) {
             p.x = clamp(p.x, 0, W);
             p.y = clamp(p.y, 0, G);
@@ -207,6 +238,7 @@ bool Generator::inputCurves(const std::vector<Curve>& curvesIn) {
         }
         if (pts.size() >= 2 && pts.back().x - pts.front().x >= 8) {
             raw.push_back(std::move(pts));
+            rawIn.push_back(in);
         }
     }
     if (raw.empty()) {
@@ -1251,80 +1283,98 @@ void Generator::undercuts() {
     stream(3);
     if (P.undercut > 0.01) {
         for (const Surface& S : L.surfs) {
-            const CF32 topF(S.topF);
-            const int xi0 = S.xi0, xi1 = S.xi1;
-            for (const Cliff& c : S.cliffs) {
-                const double capD = P.capThick * (0.85 + 0.35 * rnd());
-                if (c.galEnd) {
-                    continue;
-                }
-                if (!c.end && S.hasGal) { // a step in a gallery floor stays vertical
-                    const int ci = iclamp(iround(c.xm), 0, NX - 1);
-                    if (!std::isnan(S.ceil[at(ci)])) {
-                        continue;
-                    }
-                }
-                const double yTop = c.yHigh + capD;
-                const double yBot = std::min(c.yBot, yTop + COVE.maxH); // under a tall cliff: a notch
-                const double ext = yBot - yTop;
-                if (ext < 16) {
-                    continue;
-                }
-                // the cavity is a COVE under the cap (see inCove): the cap juts out as a cantilever over a
-                // stem that is narrowest just below it and flares out to its foot. It reaches COVE.reach x
-                // its height behind the face (shorter at a free end of a surface), but the stem keeps
-                // COVE.stem of the formation's width behind the face (a cove on its other side takes as much)
-                const int dir = c.highLeft ? -1 : 1; // towards the higher side
-                int w = 0;
-                const double yLevel = yTop + ext * 0.3;
-                for (int k = iround(c.xm); k >= xi0 && k <= xi1; k += dir) {
-                    if (topF[k] > yLevel) {
-                        break;
-                    }
-                    w++;
-                }
-                const double maxCarve = std::max(0.0, (w - std::max(COVE.minStem, COVE.stem * w)) / 2);
-                const double reach =
-                    std::min(maxCarve, (ext * lerp(COVE.reach[0], COVE.reach[1], rnd()) + COVE.add) *
-                                           P.undercut * (c.end ? COVE.end : 1));
-                if (reach < 8) {
-                    continue;
-                }
-                const double foot = std::abs(c.xFoot - c.xm);
-                Void u = makeVoid(VoidKind::Under, c.xm + dir * (reach - foot - UNDER_SIDE) / 2,
-                                  (yTop + yBot) / 2, (reach + foot + UNDER_SIDE) / 2, ext / 2, 0, 0, rnd);
-                u.R += 4;
-                u.xm = c.xm;
-                u.yBot = yBot;
-                u.ext = ext;
-                u.reach = reach;
-                u.tw = lerp(COVE.waist[0], COVE.waist[1], rnd());
-                u.U0 = reach * lerp(COVE.base[0], COVE.base[1], rnd());
-                u.flare = lerp(COVE.flare[0], COVE.flare[1], rnd());
-                u.yClip = yBot;
-                // and clipped at the foot of the cliff: in front of it the cove would lie in the open space
-                // below the drop, where another level (or this surface after its next rise) can stand - it
-                // was cut away there, its walk line included. Behind the face it never cuts into the cap
-                // (capD below the top of the surface that owns the rock): where the walk line descends away
-                // from the cliff it would reach it. Between the face and the foot it cuts all rock of this
-                // surface (a cap clip there left a sloped sliver along the steep part)
-                u.xClip = c.xm;
-                u.xDir = dir;
-                u.foot = foot;
-                u.cap = capD;
-                u.si = S.si;
-                L.voids.push_back(u);
-                L.stats.undercuts++;
-            }
+            // a curve with values of its own takes the same draws here and gets its coves below
+            coves(S, P.undercut, !hasOwn(S.si));
+        }
+    }
+    sharedCount = L.voids.size();
+    // the coves of the curves with values of their own (CurveParams), each from a stream of its own
+    for (const Surface& S : L.surfs) {
+        if (const double amount = S.own.undercut.value_or(P.undercut); hasOwn(S.si) && amount > 0.01) {
+            ownStream(S.si, 0);
+            coves(S, amount, true);
         }
     }
     underCount = L.voids.size();
+}
+// The coves at the cliffs of S, `amount` x their reach (Params::undercut). keep = one of the layout's;
+// otherwise a shared cove under a curve with values of its own, kept aside for the grid of the shared
+// arches and legs (sharedCoves).
+void Generator::coves(const Surface& S, double amount, bool keep) {
+    const CF32 topF(S.topF);
+    const int xi0 = S.xi0, xi1 = S.xi1;
+    for (const Cliff& c : S.cliffs) {
+        const double capD = P.capThick * (0.85 + 0.35 * rnd());
+        if (c.galEnd) {
+            continue;
+        }
+        if (!c.end && S.hasGal) { // a step in a gallery floor stays vertical
+            const int ci = iclamp(iround(c.xm), 0, NX - 1);
+            if (!std::isnan(S.ceil[at(ci)])) {
+                continue;
+            }
+        }
+        const double yTop = c.yHigh + capD;
+        const double yBot = std::min(c.yBot, yTop + COVE.maxH); // under a tall cliff: a notch
+        const double ext = yBot - yTop;
+        if (ext < 16) {
+            continue;
+        }
+        // the cavity is a COVE under the cap (see inCove): the cap juts out as a cantilever over a
+        // stem that is narrowest just below it and flares out to its foot. It reaches COVE.reach x
+        // its height behind the face (shorter at a free end of a surface), but the stem keeps
+        // COVE.stem of the formation's width behind the face (a cove on its other side takes as much)
+        const int dir = c.highLeft ? -1 : 1; // towards the higher side
+        int w = 0;
+        const double yLevel = yTop + ext * 0.3;
+        for (int k = iround(c.xm); k >= xi0 && k <= xi1; k += dir) {
+            if (topF[k] > yLevel) {
+                break;
+            }
+            w++;
+        }
+        const double maxCarve = std::max(0.0, (w - std::max(COVE.minStem, COVE.stem * w)) / 2);
+        const double reach = std::min(maxCarve, (ext * lerp(COVE.reach[0], COVE.reach[1], rnd()) + COVE.add) *
+                                                    amount * (c.end ? COVE.end : 1));
+        if (reach < 8) {
+            continue;
+        }
+        const double foot = std::abs(c.xFoot - c.xm);
+        Void u = makeVoid(VoidKind::Under, c.xm + dir * (reach - foot - UNDER_SIDE) / 2, (yTop + yBot) / 2,
+                          (reach + foot + UNDER_SIDE) / 2, ext / 2, 0, 0, rnd);
+        u.R += 4;
+        u.xm = c.xm;
+        u.yBot = yBot;
+        u.ext = ext;
+        u.reach = reach;
+        u.tw = lerp(COVE.waist[0], COVE.waist[1], rnd());
+        u.U0 = reach * lerp(COVE.base[0], COVE.base[1], rnd());
+        u.flare = lerp(COVE.flare[0], COVE.flare[1], rnd());
+        u.yClip = yBot;
+        // and clipped at the foot of the cliff: in front of it the cove would lie in the open space
+        // below the drop, where another level (or this surface after its next rise) can stand - it
+        // was cut away there, its walk line included. Behind the face it never cuts into the cap
+        // (capD below the top of the surface that owns the rock): where the walk line descends away
+        // from the cliff it would reach it. Between the face and the foot it cuts all rock of this
+        // surface (a cap clip there left a sloped sliver along the steep part)
+        u.xClip = c.xm;
+        u.xDir = dir;
+        u.foot = foot;
+        u.cap = capD;
+        u.si = S.si;
+        if (keep) {
+            L.voids.push_back(u);
+            L.stats.undercuts++;
+        } else {
+            sharedCoves.push_back(u);
+        }
+    }
 }
 
 // ---- 6. grid for placing cavities
 // the grid only covers the band where rock can exist (rows from just above the highest plate down
 // to the bottom of the world) -> memory does not grow with empty sky in tall worlds
-void Generator::cavityGrid() {
+void Generator::cavityGrid(std::span<const Void> coves) {
     GW = iceil(W / gs) + 1;
     GY0 = std::max(0, ifloor((L.minTop - 12) / gs));
     GH = std::max(1, iceil(H / gs) + 1 - GY0);
@@ -1349,8 +1399,7 @@ void Generator::cavityGrid() {
             }
             bool inU = false;
             const double dep = y - q.stkT[r];
-            for (size_t n = 0; n < underCount; n++) {
-                const Void& e = L.voids[n];
+            for (const Void& e : coves) {
                 if (std::abs(x - e.cx) < e.R && std::abs(y - e.cy) < e.R &&
                     !underClipped(e, x, y, dep, q.stkS[r]) && inCove(e, x, y)) {
                     inU = true;
@@ -1397,6 +1446,8 @@ bool Generator::occScan(const Void& e, double m, bool mark) {
 }
 
 // ---- 7. large arches (in the lowest mass, reaching the ground)
+// an arch keeps this much rock from the other cavities (the occupancy grid)
+constexpr double ARCH_MARGIN = 14;
 bool Generator::archOK(const Void& e, double capD) {
     for (int k = 0; k < 44; k++) {
         const Point p = ellPoint(e, k / 44.0 * jsm::PI * 2);
@@ -1414,49 +1465,73 @@ bool Generator::archOK(const Void& e, double capD) {
             return false;
         }
     }
-    return occScan(e, 14, false);
+    return occScan(e, ARCH_MARGIN, false);
 }
 void Generator::arches() {
     stream(5);
     for (int a = 0; a < P.arches; a++) {
-        std::optional<Void> best;
-        double bestScore = 0;
-        for (int t = 0; t < 70; t++) {
-            const double x = lerp(L.x0, L.x1, 0.06 + 0.88 * rnd());
-            if (!stackAt(q, L, x)) {
-                continue;
-            }
-            const double T = G - q.stkT[q.stkN - 1];
-            const double capD = std::max(P.capThick * 1.1, T * 0.2);
-            double h = std::min(ARCH.maxH, (T - capD) * (0.75 + 0.22 * rnd()));
-            const double aspect =
-                (1.15 + 0.5 * rnd()) * P.archSize; // wide, flat arches (reference: width / height ~ 2.3)
-            const double rot = flow * 0.1 + (rnd() - 0.5) * 0.1;
-            for (int k = 0; k < 7 && h >= 40; k++, h *= 0.86) {
-                const double ry = h * 0.62, rx = h * aspect * 0.8;
-                const Void e = makeVoid(VoidKind::Arch, x, G - h + ry, rx, ry, rot, 0.035, rnd);
-                if (!archOK(e, capD)) {
-                    continue;
-                }
-                const double score = rx * h * (0.8 + 0.4 * rnd());
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = e;
-                }
-                break;
-            }
-        }
-        if (!best) {
+        if (!arch(P.archSize, L.x0, L.x1, -1)) {
             break;
         }
-        best->through = true;
-        best->s = 0.9;
-        setBackOffset(*best, (rnd() - 0.5) * 0.06, 0.05);
-        archList.push_back(static_cast<int>(L.voids.size()));
-        L.voids.push_back(*best);
-        occScan(*best, 14, true);
+    }
+}
+// One large arch at x in xa..xb, `size` x the usual width (Params::archSize): the best of 70 tries.
+// si >= 0: one of that curve's own, where it owns the rock (CurveParams); -1: a shared one, left out
+// under a curve with arches of its own after all its draws (so the later ones stay as they were).
+// @return false when no try fits.
+bool Generator::arch(double size, double xa, double xb, int si) {
+    std::optional<Void> best;
+    double bestScore = 0;
+    int bestOwner = -1;
+    for (int t = 0; t < 70; t++) {
+        const double x = lerp(xa, xb, 0.06 + 0.88 * rnd());
+        if (!stackAt(q, L, x)) {
+            continue;
+        }
+        const int owner = q.stkS[q.stkN - 1];
+        if (si >= 0 && owner != si) {
+            continue;
+        }
+        const double T = G - q.stkT[q.stkN - 1];
+        const double capD = std::max(P.capThick * 1.1, T * 0.2);
+        double h = std::min(ARCH.maxH, (T - capD) * (0.75 + 0.22 * rnd()));
+        const double aspect =
+            (1.15 + 0.5 * rnd()) * size; // wide, flat arches (reference: width / height ~ 2.3)
+        const double rot = flow * 0.1 + (rnd() - 0.5) * 0.1;
+        for (int k = 0; k < 7 && h >= 40; k++, h *= 0.86) {
+            const double ry = h * 0.62, rx = h * aspect * 0.8;
+            const Void e = makeVoid(VoidKind::Arch, x, G - h + ry, rx, ry, rot, 0.035, rnd);
+            if (!archOK(e, capD)) {
+                continue;
+            }
+            const double score = rx * h * (0.8 + 0.4 * rnd());
+            if (score > bestScore) {
+                bestScore = score;
+                best = e;
+                bestOwner = owner;
+            }
+            break;
+        }
+    }
+    if (!best) {
+        return false;
+    }
+    best->through = true;
+    best->s = 0.9;
+    setBackOffset(*best, (rnd() - 0.5) * 0.06, 0.05);
+    occScan(*best, ARCH_MARGIN, true);
+    if (si < 0 && hasOwn(bestOwner)) {
+        sharedArches[at(bestOwner)]++;
+    } else {
+        addOpening(*best, ARCH_MARGIN);
         L.stats.arches++;
     }
+    return true;
+}
+void Generator::addOpening(const Void& e, double margin) {
+    archList.push_back(static_cast<int>(L.voids.size()));
+    archMargin.push_back(margin);
+    L.voids.push_back(e);
 }
 
 // ---- 7b. LEGS: smaller openings reaching the ground under the formations. The references stand on legs:
@@ -1474,57 +1549,113 @@ void Generator::legs() {
                 span++;
             }
         }
-        const double want = jsm::round(P.legs * span / LEGS.every), half = LEGS.leg / 2;
-        const auto legOK = [&](const Void& e, double capD) {
-            for (int k = 0; k < 44; k++) {
-                const Point p = ellPoint(e, k / 44.0 * jsm::PI * 2);
-                if (p.y > G - 4) {
-                    continue;
-                }
-                const int i = gAt(p.x, p.y);
-                if (i < 0 || gSolid[at(i)] != 1 || static_cast<double>(gDist[at(i)]) < LEGS.side) {
-                    return false;
-                }
-                if (G - lowTop[iclamp(iround(p.x), 0, NX - 1)] < LEGS.minT) {
-                    return false;
-                }
-                if (p.y < e.cy && static_cast<double>(gDepth[at(i)]) < capD) {
-                    return false;
-                }
-            }
-            return occScan(e, half, false);
-        };
-        int n = 0;
-        for (int t = 0; t < want * 40 && n < want; t++) {
-            const double x = lerp(L.x0, L.x1, 0.03 + 0.94 * rnd());
-            if (!stackAt(q, L, x)) {
+        legPass(jsm::round(P.legs * span / LEGS.every), L.x0, L.x1, -1);
+    }
+}
+bool Generator::legOK(const Void& e, double capD) {
+    const CF32 lowTop(L.lowTop);
+    for (int k = 0; k < 44; k++) {
+        const Point p = ellPoint(e, k / 44.0 * jsm::PI * 2);
+        if (p.y > G - 4) {
+            continue;
+        }
+        const int i = gAt(p.x, p.y);
+        if (i < 0 || gSolid[at(i)] != 1 || static_cast<double>(gDist[at(i)]) < LEGS.side) {
+            return false;
+        }
+        if (G - lowTop[iclamp(iround(p.x), 0, NX - 1)] < LEGS.minT) {
+            return false;
+        }
+        if (p.y < e.cy && static_cast<double>(gDepth[at(i)]) < capD) {
+            return false;
+        }
+    }
+    return occScan(e, LEGS.leg / 2, false);
+}
+// `want` legs at x in xa..xb. si >= 0: legs of that curve's own, where it owns the rock (CurveParams);
+// -1: shared ones, left out under a curve with legs of its own after all their draws.
+void Generator::legPass(double want, double xa, double xb, int si) {
+    const double half = LEGS.leg / 2;
+    int n = 0;
+    for (int t = 0; t < want * 40 && n < want; t++) {
+        const double x = lerp(xa, xb, 0.03 + 0.94 * rnd());
+        if (!stackAt(q, L, x)) {
+            continue;
+        }
+        const int owner = q.stkS[q.stkN - 1];
+        if (si >= 0 && owner != si) {
+            continue;
+        }
+        const double T = G - q.stkT[q.stkN - 1];
+        if (T < LEGS.minT) {
+            continue;
+        }
+        const double capD = std::max(P.capThick * 1.2, T * 0.25);
+        const double round = lerp(LEGS.round[0], LEGS.round[1], rnd());
+        const double rot = flow * 0.15 + (rnd() - 0.5) * 0.16;
+        for (double h = std::min(LEGS.maxH, (T - capD) * lerp(LEGS.h[0], LEGS.h[1], rnd())); h >= LEGS.minH;
+             h *= 0.86) {
+            const double ry = h * 0.62;
+            Void e = makeVoid(VoidKind::Arch, x, G - h + ry, ry * round, ry, rot, 0.05, rnd);
+            if (!legOK(e, capD)) {
                 continue;
             }
-            const double T = G - q.stkT[q.stkN - 1];
-            if (T < LEGS.minT) {
-                continue;
-            }
-            const double capD = std::max(P.capThick * 1.2, T * 0.25);
-            const double round = lerp(LEGS.round[0], LEGS.round[1], rnd());
-            const double rot = flow * 0.15 + (rnd() - 0.5) * 0.16;
-            for (double h = std::min(LEGS.maxH, (T - capD) * lerp(LEGS.h[0], LEGS.h[1], rnd()));
-                 h >= LEGS.minH; h *= 0.86) {
-                const double ry = h * 0.62;
-                Void e = makeVoid(VoidKind::Arch, x, G - h + ry, ry * round, ry, rot, 0.05, rnd);
-                if (!legOK(e, capD)) {
-                    continue;
-                }
-                e.through = true;
-                e.s = 0.9;
-                setBackOffset(e, (rnd() - 0.5) * 0.06, 0.05);
-                archList.push_back(static_cast<int>(L.voids.size()));
-                L.voids.push_back(e);
-                occScan(e, half, true);
+            e.through = true;
+            e.s = 0.9;
+            setBackOffset(e, (rnd() - 0.5) * 0.06, 0.05);
+            occScan(e, half, true);
+            if (si < 0 && hasOwn(owner)) {
+                // left out
+            } else {
+                addOpening(e, half);
                 L.stats.legs++;
-                n++;
+            }
+            n++;
+            break;
+        }
+    }
+}
+
+// ---- 7c. the arches and legs of the curves with values of their own (CurveParams). The shared ones
+// above were placed as if there were no such curves: on the grid of the shared coves, keeping clear of
+// the openings they left out under them. Now the grid gets the layout's coves and marks only the
+// openings that stay; then every such curve gets its own, arches before legs as above, each from a
+// stream of its own.
+void Generator::ownOpenings() {
+    if (std::ranges::none_of(L.surfs, [](const Surface& S) { return S.own.any(); })) {
+        return;
+    }
+    cavityGrid({L.voids.data(), underCount});
+    for (size_t k = 0; k < archList.size(); k++) {
+        occScan(L.voids[at(archList[k])], archMargin[k], true);
+    }
+    for (const Surface& S : L.surfs) {
+        if (!hasOwn(S.si)) {
+            continue;
+        }
+        ownStream(S.si, 1);
+        const double count = S.own.arches.value_or(sharedArches[at(S.si)]),
+                     size = S.own.archSize.value_or(P.archSize);
+        for (int a = 0; a < count; a++) {
+            if (!arch(size, S.x0, S.x1, S.si)) {
                 break;
             }
         }
+    }
+    const CF32 lowTop(L.lowTop);
+    for (const Surface& S : L.surfs) {
+        const double amount = S.own.legs.value_or(P.legs);
+        if (!hasOwn(S.si) || !(amount > 0.01)) {
+            continue;
+        }
+        ownStream(S.si, 2);
+        int span = 0;
+        for (int k = std::max(ux0, S.xi0); k <= std::min(ux1, S.xi1); k++) {
+            if (G - lowTop[k] >= LEGS.minT && stackAt(q, L, k) && q.stkS[q.stkN - 1] == S.si) {
+                span++;
+            }
+        }
+        legPass(jsm::round(amount * span / LEGS.every), S.x0, S.x1, S.si);
     }
 }
 
@@ -1908,7 +2039,7 @@ void Generator::spatialIndices() {
 }
 } // namespace
 
-Layout generate(const std::vector<Curve>& curves, const Params& params) {
-    return Generator(params).run(curves);
+Layout generate(const std::vector<Curve>& curves, const Params& params, std::span<const CurveParams> own) {
+    return Generator(params).run(curves, own);
 }
 } // namespace riot::terrain::layout

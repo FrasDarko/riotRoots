@@ -100,6 +100,10 @@ struct Source {
     /// Kept as name / number pairs so that the description does not depend on the layout's parameter
     /// type and any set of parameters survives reading and writing unchanged.
     std::vector<Param> params;
+    /// The parameters each curve sets for the rock under it (layout::CurveParams), one list per curve of
+    /// `curves`, in the order of layout::CURVE_PARAM_FIELDS. Empty when no curve sets any: the JSON
+    /// member `curveParams` is then left out.
+    std::vector<std::vector<Param>> curveParams;
 
     /// @return The value of the parameter `name`, or nothing when the description does not carry it.
     std::optional<double> param(std::string_view name) const;

@@ -614,6 +614,16 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
             terrain.source.params.push_back({std::string(p.name), L.P.*p.field});
         }
     }
+    if (std::ranges::any_of(L.surfs, [](const layout::Surface& S) { return S.own.any(); })) {
+        for (const layout::Surface& S : L.surfs) {
+            std::vector<Param>& own = terrain.source.curveParams.emplace_back();
+            for (const layout::CurveParamField& p : layout::CURVE_PARAM_FIELDS) {
+                if (const std::optional<double> value = S.own.*p.field) {
+                    own.push_back({std::string(p.name), *value});
+                }
+            }
+        }
+    }
     terrain.parts.body.ribAngle = core::r2(ribDeg);
     terrain.parts.body.rings = std::move(bodyRings);
     terrain.parts.body.holes = std::move(holes);

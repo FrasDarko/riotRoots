@@ -10,7 +10,8 @@
 #   golden/*.json            complete generator output for eight cases, with a hash per section
 #   pipeline-reference.json  fingerprints of the whole generator for further inputs and options
 #   paint-reference.json     material tables, baked textures and colours of the painter
-# (engine.terrain.scale needs none: it checks a rule, the size limits of SCALE in layout.hpp.)
+# (engine.terrain.scale and engine.terrain.curve-params need none: they check rules, the size limits of
+# SCALE and the reach of the parameters a curve sets, CurveParams, in layout.hpp.)
 # The first two are fixed: they define the arithmetic every terrain is made of. The others record
 # the generator as it is; when a change of output is intended, rewrite them with
 #     cmake --build --preset release --target update-terrain-fixtures
@@ -58,6 +59,8 @@ terrain_test(terrain_pipeline_tests pipelineTests.cpp engine.terrain.pipeline RE
     "${terrain_fixtures}/pipeline-reference.json")
 # Rock 25 to 120 m tall keeps coves, arches and legs of the size the generator was tuned on.
 terrain_test(terrain_scale_tests scaleTests.cpp engine.terrain.scale)
+# A curve's own parameters shape the rock under it and leave the other curves' as they were.
+terrain_test(terrain_curve_params_tests curveParamsTests.cpp engine.terrain.curve-params)
 
 # ---- terrain painter (riotEngine/procgen/terrainPaint) ------------------------------------------
 if(TARGET riot::terrainPaint)
