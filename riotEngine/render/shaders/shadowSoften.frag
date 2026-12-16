@@ -1,23 +1,19 @@
 #version 450
-// A shadow on the lattice, softened: the mean of the 3 x 3 texels around each texel, as the terrain painter
-// softens its shadow edges. The sun's has one channel, the lamps' one for each lamp.
+// A shadow on the lattice, softened along one axis: the mean of the texels within `size.z` texels of each
+// texel in a row (`size.w` 0) or a column (1). The two one after the other take the mean of a square, as the
+// terrain painter softens its shadow edges. The sun's has one channel, the lamps' one for each lamp.
 layout(location = 0) out vec4 soft;
 layout(set = 2, binding = 0) uniform sampler2D shadow;
 layout(set = 3, binding = 0, std140) uniform Size {
-    vec4 size; // xy: the lattice's texels in use.
+    vec4 size; // xy: the lattice's texels in use; z: the reach of the mean in texels; w: 0 a row, 1 a column.
 };
 void main() {
-    ivec2 here = ivec2(gl_FragCoord.xy), used = ivec2(size.xy);
+    ivec2 here = ivec2(gl_FragCoord.xy), axis = size.w == 0. ? ivec2(1, 0) : ivec2(0, 1);
+    int r = int(size.z), at = size.w == 0. ? here.x : here.y, used = int(size.w == 0. ? size.x : size.y);
+    int lo = max(at - r, 0), hi = min(at + r, used - 1);
     vec4 sum = vec4(0);
-    float count = 0.;
-    for (int y = -1; y <= 1; y++) {
-        for (int x = -1; x <= 1; x++) {
-            ivec2 p = here + ivec2(x, y);
-            if (all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p, used))) {
-                sum += texelFetch(shadow, p, 0);
-                count += 1.;
-            }
-        }
+    for (int k = lo - at; k <= hi - at; k++) {
+        sum += texelFetch(shadow, here + k * axis, 0);
     }
-    soft = sum / count;
+    soft = sum / float(hi - lo + 1);
 }

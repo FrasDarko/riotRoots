@@ -55,16 +55,18 @@ rooms and those of `Backdrop::front` (rock the rooms are dug into) after them an
 
 One light, the level's, lights the rock, the rooms and the castings, and the sun's shadows are cast every frame
 (`Appearance::shadows`) for all of them together, as the painter casts the rock's (its step 4) but on a
-lattice at half the screen's resolution (at most two texels per unit), fixed in the level and reaching as
+lattice at the screen's resolution (at most eight texels per unit), fixed in the level and reaching as
 far beyond the view as the rock painted for it. `shaders/rockDepth.frag` draws the rock's depth and
 `castingDepth.frag` that of the rooms and castings within their parity mask (those up to 8 m beyond the
 view on the side of the sun too), the nearest staying; `shadowMin.frag` keeps the nearest depth of its
 4 x 4 and 16 x 16 blocks (`fullscreen.vert`), so that `shadowMarch.frag` skips what cannot shadow a ray,
-and `shadowSoften.frag` softens the edges; `terrain.frag` and `casting.frag` sample them depth-aware
+and `shadowSoften.frag` softens the edges, along the rows and then the columns, as softly on the screen
+as the painter at half its resolution; `terrain.frag` and `casting.frag` sample them depth-aware
 (`shadow.glsl`), as the painter does. Without rock the sun's ray is the one the painter would cast with
-(`riot::terrain::paint::shadowRay`). In a 1920 x 1080 view the shadows cost
-about 0.13 ms on a mid-range laptop GPU; the test above checks that they fall where the painter's do and
-that a room and the rock shadow each other.
+(`riot::terrain::paint::shadowRay`). In a 1920 x 1080 view the shadows cost about 0.6 ms on the
+development machine's integrated GPU with the level seen from afar (16 pixels per metre) and 0.8 ms as a
+player sees it (64); the test above prints both, and checks that they fall where the painter's do and that
+a room and the rock shadow each other.
 
 Lamps (`Appearance::lamps`, at most `maxLamps` a frame: the first that are on and reach the view) are
 point lights hanging where they are drawn in the plane characters move in, as if one of them carried
@@ -75,7 +77,7 @@ light's colour towards its own, and a room's material answers it as it answers t
 shadows on the same lattice: `lampMarch.frag` sends a ray from each texel within a lamp's reach to the
 lamp (its depth changing in a straight line on the way), with the sun's skipping and bias, a lamp to a
 channel, and `shadowSoften.frag` softens them. A shadow takes as much of a lamp's light as of the sun's.
-Four lamps add about 0.1 ms to a 1920 x 1080 view; the test above checks that a room's roof shadows its
+Four lamps add about 0.25 ms to a 1920 x 1080 view; the test above checks that a room's roof shadows its
 rear wall from a lamp above it. A tile painted for `draw` shows its
 picture until its replacement is ready.
 

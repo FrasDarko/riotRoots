@@ -220,6 +220,12 @@ struct PainterlyRenderer::Impl {
         bool lampsCast{};                   ///< The lamps' shadows too.
         /// The depths the depth pass tells apart: from somewhat nearer than the nearest, so many units.
         static constexpr double span = 8192;
+        /// At most so many texels per unit of the terrain: one per pixel up to 192 pixels per metre, past the
+        /// game's closest view of a 1920 pixel window.
+        static constexpr double finest = 8;
+        /// The softening (shadowSoften.frag) reaches so many texels on every side: an edge about as soft on
+        /// the screen as the painter's at half the screen's resolution.
+        static constexpr int soften = 3;
         double zLo() const {
             return nearest - 64;
         }
@@ -428,9 +434,9 @@ struct PainterlyRenderer::Impl {
     }
     /// Plan this frame's sun shadows (Appearance::shadows): how the sun casts them, as the terrain painter
     /// does (its step 4: TerrainShading, or without rock riot::terrain::paint::shadowRay in the level's
-    /// view), and where their lattice lies: at half the screen's resolution (at most the painter's two
-    /// texels per unit), fixed in the level, reaching as far beyond the view as the longest shadow on the
-    /// side of the light (TerrainLayer::prepare paints the rock there).
+    /// view), and where their lattice lies: at the screen's resolution (at most Lattice::finest texels per
+    /// unit), fixed in the level, reaching as far beyond the view as the longest shadow on the side of the
+    /// light (TerrainLayer::prepare paints the rock there).
     /// @return The part of the level whose rock, rooms and castings cast shadows into the view.
     organic::Bounds planShadows(const Backdrop& backdrop, const Camera& camera, const Viewport& viewport,
                                 const Appearance& look, const organic::Bounds& view) {
@@ -462,7 +468,7 @@ struct PainterlyRenderer::Impl {
         // Nothing in the rooms lies in front of their fronts.
         l.nearest = std::min(nearest, l.frontZ);
         const double ppm = camera.pixelsPerMeter(viewport);
-        l.perMetre = std::min(ppm / 2, 2 * l.unitsPerMetre);
+        l.perMetre = std::min(ppm, Lattice::finest * l.unitsPerMetre);
         const double reach = l.reach / l.unitsPerMetre;
         const auto a = camera.unproject({0, 0}, viewport);
         const auto b =
@@ -575,6 +581,16 @@ struct PainterlyRenderer::Impl {
             SDL_EndGPURenderPass(p);
             ++stats.draws;
         };
+        // a shadow softened into `soft`, along the rows into it and then along the columns back into `hits`,
+        // which then trade places
+        const auto soften = [&](const Pipeline& pipeline, Texture& hits, Texture& soft) {
+            for (const float axis : {0.f, 1.f}) {
+                pass1(pipeline, (axis == 0 ? soft : hits).get(), l.w, l.h, 0,
+                      {(axis == 0 ? hits : soft).get()},
+                      std::array<float, 4>{float(l.w), float(l.h), float(Lattice::soften), axis}, &view);
+            }
+            std::swap(hits, soft);
+        };
         const int w4 = (l.w + 3) / 4, h4 = (l.h + 3) / 4;
         pass1(shadowMin, l.min4.get(), w4, h4, 1e30f, {l.depth.get()},
               std::array<float, 4>{float(l.w), float(l.h), 0, 0}, nullptr);
@@ -587,8 +603,7 @@ struct PainterlyRenderer::Impl {
                                          float(l.w), float(l.h)};
         pass1(shadowMarch, l.hits.get(), l.w, l.h, 0, {l.depth.get(), l.min4.get(), l.min16.get()}, march,
               &view);
-        pass1(shadowSoften, l.soft.get(), l.w, l.h, 0, {l.hits.get()},
-              std::array<float, 4>{float(l.w), float(l.h), 0, 0}, &view);
+        soften(shadowSoften, l.hits, l.soft);
         l.cast = true;
         // the lamps': a ray from each texel to each lamp within its reach, a channel each
         if (!lamps.empty()) {
@@ -603,8 +618,7 @@ struct PainterlyRenderer::Impl {
             }
             pass1(lampMarch, l.lampHits.get(), l.w, l.h, 0, {l.depth.get(), l.min4.get(), l.min16.get()},
                   towards, &view);
-            pass1(lampSoften, l.lampSoft.get(), l.w, l.h, 0, {l.lampHits.get()},
-                  std::array<float, 4>{float(l.w), float(l.h), 0, 0}, &view);
+            soften(lampSoften, l.lampHits, l.lampSoft);
             l.lampsCast = true;
         }
         stats.targetBytes += l.bytes(stencilBytes());

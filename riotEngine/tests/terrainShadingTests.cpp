@@ -4,8 +4,8 @@
 // cast shadows into it, the shadows the renderer casts lie where the painter's do. A room standing in front
 // of the rock shadows it, down and away from the sun, and its roof shadows its rear wall, as deeply as the
 // rock's shadows and keeping the paint's colour, from the sun and from a lamp above it. The lamp brightens
-// the rock near it and leaves the rest as it was. Prints what the shadows cost in a 1920 x 1080 view, also
-// with four lamps.
+// the rock near it and leaves the rest as it was. Prints what the shadows cost in a 1920 x 1080 view, from
+// afar and close up, also with four lamps.
 //
 //     terrain_shading_tests <terrain fixtures> <terrain material folder> <staged assets>
 //
@@ -508,27 +508,29 @@ int main(int argc, char** argv) {
                 }
             }
             const Viewport hd{1920, 1080, 1920, 1080};
-            const Camera camera{{60, 33.75}, 16 / 108.0}; // 16 pixels per metre
-            const auto cost = [&](const Appearance& look) {
-                std::vector<double> ms;
-                for (int frame = 0; frame < 12; frame++) {
-                    ms.push_back(painter.draw({}, camera, hd, look, true, Backdrop{view, {}}).fenceMs);
-                    SDL_RenderPresent(renderer);
+            for (const double ppm : {16., 64.}) { // the level from afar, and as a player sees it
+                const Camera camera{{60, 33.75}, ppm / 108};
+                const auto cost = [&](const Appearance& look) {
+                    std::vector<double> ms;
+                    for (int frame = 0; frame < 12; frame++) {
+                        ms.push_back(painter.draw({}, camera, hd, look, true, Backdrop{view, {}}).fenceMs);
+                        SDL_RenderPresent(renderer);
+                    }
+                    std::ranges::sort(ms);
+                    return ms[ms.size() / 2];
+                };
+                Appearance lamps; // four lamps of 4 m spread across the view
+                for (int i = 0; i < 4; i++) {
+                    Lamp in;
+                    in.position = {57.5 + (i - 1.5) * 25 * 16 / ppm, 32.5 + (i - 1.5) * 5 * 16 / ppm};
+                    in.strength = 1;
+                    lamps.lamps.push_back(in);
                 }
-                std::ranges::sort(ms);
-                return ms[ms.size() / 2];
-            };
-            Appearance lamps; // four lamps of 4 m across the view
-            for (int i = 0; i < 4; i++) {
-                Lamp in;
-                in.position = {20. + 25 * i, 25. + 5 * i};
-                in.strength = 1;
-                lamps.lamps.push_back(in);
+                const double withShadows = cost({}), without = cost(unshadowed), withLamps = cost(lamps);
+                std::cout << "1920 x 1080 at " << ppm << " px per metre: " << withShadows
+                          << " ms with the shadows, " << without << " ms without, " << withLamps
+                          << " ms with four lamps' too (GPU, median)\n";
             }
-            const double withShadows = cost({}), without = cost(unshadowed), withLamps = cost(lamps);
-            std::cout << "1920 x 1080 at 16 px per metre: " << withShadows << " ms with the shadows, "
-                      << without << " ms without, " << withLamps
-                      << " ms with four lamps' too (GPU, median)\n";
             SDL_SetRenderTarget(renderer, target);
             SDL_DestroyTexture(wide);
         }
