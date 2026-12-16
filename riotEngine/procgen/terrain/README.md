@@ -68,7 +68,9 @@ The features have the size of one stone. Coves, arches, legs and galleries grow 
 to the size they have on the 10-15 m rock the generator was tuned on, and holes stay near open space:
 the sides, the openings and swarms in between. A rock 120 m tall gets more of the same rock, not larger
 features or a sponge of holes; a level far above another stands on rock with a cave along the lower
-one. `SCALE`, `HOLES` and the `maxH` of the tables in `layout.hpp` hold the limits.
+one. At a drop between two cave floors under one level the lower passage rises at 45 degrees to the
+upper one, a shaft to fall down, not a wall that closes the upper passage. `SCALE`, `HOLES` and the
+`maxH` of the tables in `layout.hpp` hold the limits.
 
 A wall higher than 12.5 m (`TIERS.minDrop`) is not one cliff but a staircase of cliffs 8-13 m high
 with walkable benches 2-4 m deep, as tall canyon walls weather back in ledges: a steep part of a curve
@@ -107,6 +109,7 @@ thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times).
 | `engine.terrain.pipeline` | the whole generator for 21 further inputs: previews, options, rib styles, other world sizes |
 | `engine.terrain.scale` | rock 25 to 120 m tall keeps coves, arches, legs and galleries of the tuned size and tafoni near open space (SCALE in `layout.hpp`) |
 | `engine.terrain.curve-params` | a curve's own parameters shape only the rock under it; the other curves keep theirs exactly (CurveParams in `layout.hpp`) |
+| `engine.terrain.caves` | a drop between two cave floors opens a shaft from the upper passage into the lower one |
 | `engine.terrain.tiers` | a wall above `TIERS.minDrop` is a staircase with flat, walkable benches within its room, its top edge on the curve, never over another curve; a canyon keeps its floor (TIERS in `layout.hpp`) |
 
 A failing test means the terrain changed. If that was not the intent, find the cause (DETERMINISM.md,

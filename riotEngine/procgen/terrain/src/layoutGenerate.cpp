@@ -1175,7 +1175,28 @@ void Generator::galleries() {
                 prev = cur;
             }
         }
-        // SCALE: a passage at most GALLERY.maxH high, the mass of the upper level hanging down to it
+        // SCALE: a passage at most GALLERY.maxH high, the mass of the upper level hanging down to it. High
+        // above the highest floor under the same upper level nearby, falling off at 45 degrees from it: at a
+        // drop between two floors the lower passage rises to the upper one as a shaft (from its own floor
+        // a wall closed the upper passage over the drop).
+        std::vector<std::vector<float>> highest(surfs.size()); // per upper level, per column
+        for (const Surface& S : surfs) {
+            for (int i = S.xi0; i <= S.xi1 && !S.ceil.empty(); i++) {
+                if (const int id = S.aboveId[at(i)]; id >= 0 && !std::isnan(S.ceil[at(i)])) {
+                    std::vector<float>& h = highest[at(id)];
+                    h.resize(at(NX), std::numeric_limits<float>::infinity());
+                    h[at(i)] = std::min(h[at(i)], S.topF[at(i)]);
+                }
+            }
+        }
+        for (std::vector<float>& h : highest) {
+            for (size_t i = 1; i < h.size(); i++) {
+                h[i] = std::min(h[i], h[i - 1] + 1.0f);
+            }
+            for (size_t i = h.size(); i-- > 1;) {
+                h[i - 1] = std::min(h[i - 1], h[i] + 1.0f);
+            }
+        }
         for (Surface& S : surfs) {
             if (S.ceil.empty()) {
                 continue;
@@ -1183,7 +1204,11 @@ void Generator::galleries() {
             const CF32 topF(S.topF);
             for (int i = S.xi0; i <= S.xi1; i++) {
                 if (!std::isnan(S.ceil[at(i)])) {
-                    S.ceil[at(i)] = std::max(S.ceil[at(i)], static_cast<float>(topF[i] - GALLERY.maxH));
+                    const int id = S.aboveId[at(i)];
+                    const double floor = id >= 0 && !highest[at(id)].empty()
+                                             ? std::min(topF[i], static_cast<double>(highest[at(id)][at(i)]))
+                                             : topF[i];
+                    S.ceil[at(i)] = std::max(S.ceil[at(i)], static_cast<float>(floor - GALLERY.maxH));
                 }
             }
         }
