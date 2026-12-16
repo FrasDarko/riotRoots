@@ -310,7 +310,7 @@ inline constexpr std::array<ParamField, 24> PARAM_FIELDS{{
 }};
 
 /// @brief The parameters one curve may set for the rock under it, overriding Params there: its arches,
-/// legs and coves. Unset = the terrain's value.
+/// legs, coves and holes. Unset = the terrain's value.
 /// @details The rock under a curve is the mass it owns: the coves at its cliffs, the arches and legs
 /// in the columns where it is the lowest surface (they reach the ground under it). A curve that sets
 /// any of these gets all of its coves, arches and legs from streams of its own (seeded from the seed,
@@ -320,7 +320,8 @@ inline constexpr std::array<ParamField, 24> PARAM_FIELDS{{
 /// curve; its own features follow on the grid with the coves the layout keeps. So a terrain where no
 /// curve sets anything stays exactly as it was, and changing one curve's values does not re-roll the
 /// coves, arches and legs of the others (the tafoni and the talus, packed over the whole terrain from
-/// one stream each, may move).
+/// one stream each, may move). `holes` takes no random draws: it scales how far from open space the
+/// holes of the rock the curve owns may lie (holeReach), so it changes no cove, arch or leg.
 /// @code
 ///   std::vector<layout::CurveParams> own(curves.size());
 ///   own[1].arches = 0;   // the second curve stands on solid rock ...
@@ -333,23 +334,32 @@ struct CurveParams {
     std::optional<double> archSize{}; ///< relative width of its arches
     std::optional<double> legs{};     ///< density of its legs (0 = none)
     std::optional<double> undercut{}; ///< strength of the coves at its cliffs (0 = none)
+    /// Share of the holes in the rock it owns, 0..1: how far from open space they may lie as a share of
+    /// HOLES (0 = solid rock, 1 = as everywhere else).
+    std::optional<double> holes{};
     bool operator==(const CurveParams&) const = default;
+    /// @return Whether the curve sets a parameter of its coves, arches or legs (they become its own).
+    bool openings() const {
+        return arches || archSize || legs || undercut;
+    }
     /// @return Whether the curve sets any parameter.
     bool any() const {
-        return arches || archSize || legs || undercut;
+        return openings() || holes;
     }
 };
 /// @brief Name and member of one curve parameter.
 struct CurveParamField {
-    std::string_view name;                      ///< Its name in Params and PARAM_FIELDS.
+    std::string_view name;                      ///< Its name (in Params and PARAM_FIELDS, but for holes).
     std::optional<double> CurveParams::* field; ///< The member holding it.
 };
 /// @brief Every curve parameter by name, in the order of PARAM_FIELDS.
-inline constexpr std::array<CurveParamField, 4> CURVE_PARAM_FIELDS{{
+/// `holes` is the only one Params does not have.
+inline constexpr std::array<CurveParamField, 5> CURVE_PARAM_FIELDS{{
     {"arches", &CurveParams::arches},
     {"archSize", &CurveParams::archSize},
     {"legs", &CurveParams::legs},
     {"undercut", &CurveParams::undercut},
+    {"holes", &CurveParams::holes},
 }};
 
 /// @brief Region of a world point (`Rock.layout.REGION`, same numeric codes).
@@ -622,6 +632,11 @@ std::optional<BedSet> setAt(const Layout& L, double x, double depth);
 /// @brief Radius of an ellipse with harmonic distortion, relative to the plain ellipse.
 /// @param c,s cos / sin of the angle in the cavity's local normalised coordinates.
 double harmR(const Void& e, double c, double s);
-/// @return How far from open space a hole at (x, y) may lie (HOLES): `near`, or more in a swarm.
+/// @return How far from open space a hole at (x, y) may lie (HOLES): `near`, or more in a swarm; times
+/// the share of holes of the curve that owns the rock there (CurveParams::holes), negative at 0.
 double holeReach(const Layout& L, double x, double y, double near);
+/// @return The surface whose rock (x, y) is: the one above it whose mass reaches down there, for a point
+/// in a gallery the level above it, for a point above every level the highest one; -1 where no surface
+/// covers x.
+int ownerAt(const Layout& L, double x, double y);
 } // namespace riot::terrain::layout

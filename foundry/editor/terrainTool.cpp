@@ -719,14 +719,10 @@ void LevelEditor::inspectTerrain() {
     if (const auto index = activeIndex(shown)) {
         section("SELECTED LINE");
         const riot::Id& id = shown.curves[*index].id;
-        ImGui::TextWrapped("The rock under %s: values of its own change its coves, arches and legs and "
-                           "leave those of the other lines as they are.",
+        ImGui::TextWrapped("The rock under %s: values of its own change its coves, arches, legs and holes "
+                           "and leave those of the other lines as they are.",
                            riot::idText(id).c_str());
-        for (const auto& control : riot::terrainControls) {
-            if (std::ranges::find(riot::terrainCurveControls, control.name) ==
-                riot::terrainCurveControls.end()) {
-                continue;
-            }
+        for (const auto& control : riot::terrainCurveControls) {
             const bool own = shown.setsCurveParameter(id, control.name);
             if (const auto value = slider(control, shown.curveParameter(id, control.name),
                                           "line " + std::string(control.name), own ? "" : "  (terrain)")) {

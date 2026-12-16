@@ -71,6 +71,8 @@ void briefChecks() {
           "a curve's own value stays its own, even when it equals the terrain's");
     check(throws([&] { brief.setCurveParameter(u"walk", "capThick", 20); }),
           "a parameter a curve may not set is rejected");
+    check(brief.curveParameter(u"walk", "holes") == 1 && throws([&] { (void)brief.parameter("holes"); }),
+          "holes, which only a curve has, reads 1 (the terrain's holes) while unset");
 
     const auto invalid = [](const std::function<void(riot::TerrainBrief&)>& change) {
         riot::TerrainBrief b = referenceBrief();
@@ -111,6 +113,9 @@ void briefChecks() {
           "parameters of a curve that does not exist are rejected");
     check(invalid([](riot::TerrainBrief& b) { b.setCurveParameter(u"walk", "legs", 3); }),
           "a curve's value outside its range is rejected");
+    check(!invalid([](riot::TerrainBrief& b) { b.setCurveParameter(u"walk", "holes", 0); }) &&
+              invalid([](riot::TerrainBrief& b) { b.setCurveParameter(u"walk", "holes", 1.5); }),
+          "a curve's share of holes lies between 0 and 1");
     check(invalid([](riot::TerrainBrief& b) { b.curveParameters[u"walk"]["slabLen"] = 100; }),
           "a curve's parameter that only the terrain has is rejected");
 }

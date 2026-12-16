@@ -72,9 +72,10 @@ the limits.
 
 ## One curve, its own rock
 
-A curve may set its own arches, arch size, legs and cove depth (`layout::CurveParams`, the third
-argument of `layout::generate`): one mesa stands on solid rock, the next one on arches. Such a curve
-gets all of its coves, arches and legs from random streams of its own. The shared ones are placed as
+A curve may set its own arches, arch size, legs, cove depth and share of holes (`layout::CurveParams`,
+the third argument of `layout::generate`): one mesa is a solid block, the next one stands on arches.
+A curve that sets a value of its coves, arches or legs gets all of them from random streams of its
+own; its share of holes only scales how far from open space they may lie in its rock (`holeReach`). The shared ones are placed as
 if no curve set anything, so a terrain where none does stays exactly as it was, and changing one
 curve leaves the coves, arches and legs of the others where they were. The terrain description
 carries the values in `source.curveParams`, only when a curve sets one.

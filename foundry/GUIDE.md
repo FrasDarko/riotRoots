@@ -103,10 +103,11 @@ with arches and holes, and talus below. The ground line fills everything beneath
 The **Terrain** tab of the inspector holds the rest:
 
 - the list of lines;
-- **Selected line**: the arches, arch width, legs and coves of the rock under the selected line.
+- **Selected line**: the arches, arch width, legs, coves and holes of the rock under the selected
+  line (holes 0: a solid block).
   A slider marked *(terrain)* shows the terrain's value. Moving it gives the line its own value,
-  and **Terrain's values** takes it back. A line with values of its own gets new coves, arches and
-  legs of its own. Those of the other lines stay exactly as they were;
+  and **Terrain's values** takes it back. A line with its own arch, leg or cove value gets new coves,
+  arches and legs of its own. Those of the other lines stay exactly as they were;
 - the **seed**: the same seed always gives the same rock;
 - the **shape** sliders, with **Default shape** to reset them;
 - the **ground line**, in metres;

@@ -102,8 +102,9 @@ private:
     void ownStream(int si, int k) {
         stream(1000 + 4 * si + k);
     }
+    // the curve sets a value of its coves, arches or legs: they are its own (CurveParams)
     bool hasOwn(int si) const {
-        return si >= 0 && L.surfs[at(si)].own.any();
+        return si >= 0 && L.surfs[at(si)].own.openings();
     }
     static bool covers(const Surface& S, int i) {
         return i >= S.xi0 && i <= S.xi1;
@@ -1622,7 +1623,7 @@ void Generator::legPass(double want, double xa, double xb, int si) {
 // openings that stay; then every such curve gets its own, arches before legs as above, each from a
 // stream of its own.
 void Generator::ownOpenings() {
-    if (std::ranges::none_of(L.surfs, [](const Surface& S) { return S.own.any(); })) {
+    if (std::ranges::none_of(L.surfs, [](const Surface& S) { return S.own.openings(); })) {
         return;
     }
     cavityGrid({L.voids.data(), underCount});

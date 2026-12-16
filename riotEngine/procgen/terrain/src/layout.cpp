@@ -72,7 +72,25 @@ double harmR(const Void& e, double c, double s) {
 
 double holeReach(const Layout& L, double x, double y, double near) {
     const double swarm = core::perlin(x / HOLES.period, y / HOLES.period, L.seed + 131);
-    return near + HOLES.swarm * core::smoothstep(HOLES.edge[0], HOLES.edge[1], swarm);
+    const double reach = near + HOLES.swarm * core::smoothstep(HOLES.edge[0], HOLES.edge[1], swarm);
+    if (std::ranges::none_of(L.surfs, [](const Surface& S) { return S.own.holes.has_value(); })) {
+        return reach;
+    }
+    const int si = ownerAt(L, x, y);
+    if (si < 0 || !L.surfs[static_cast<size_t>(si)].own.holes) {
+        return reach;
+    }
+    const double share = *L.surfs[static_cast<size_t>(si)].own.holes;
+    return share > 0 ? reach * share : -1;
+}
+
+int ownerAt(const Layout& L, double x, double y) {
+    detail::Probe q;
+    if (!detail::stackAt(q, L, x)) {
+        return -1;
+    }
+    const int r = detail::resolveY(q, y);
+    return r >= 0 ? q.stkS[r] : r == -2 ? q.stkS[q.rFloor - 1] : q.stkS[0];
 }
 
 namespace detail {

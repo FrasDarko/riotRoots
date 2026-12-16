@@ -13,7 +13,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   rock terrain is gone.
 - Foundry edits that terrain the way the prototype does: draw a walkable line with Shift+drag,
   drag, add and delete its points, tune seed and shape in the Terrain tab, and give a single line
-  its own arches, legs and coves without changing the other lines' rock. Edits show a preview
+  its own arches, legs, coves and holes without changing the other lines' rock. Edits show a preview
   at once and are generated in the background; each is one undo step. The terrain has no authored
   size: it reaches around its lines and under the rest of the level (`riot::terrainExtent`), and a
   line may rise up to 120 m above the ground line.

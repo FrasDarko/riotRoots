@@ -70,10 +70,26 @@ bool isLeg(const layout::Void& v) {
 bool isCove(const layout::Void& v) {
     return v.kind == layout::VoidKind::Under;
 }
+/// The tafoni in the rock of curve `si`.
+int tafoni(const layout::Layout& L, int si) {
+    int n = 0;
+    for (const layout::Void& v : L.voids) {
+        n += v.kind == layout::VoidKind::Hole && layout::ownerAt(L, v.cx, v.cy) == si ? 1 : 0;
+    }
+    return n;
+}
+/// The holes of the body (tafoni and the gaps between its ribs) left or right of the split.
+int bodyHoles(const Description& d, bool left) {
+    int n = 0;
+    for (const Hole& h : d.parts.body.holes) {
+        n += !h.ring.empty() && (h.ring[0] < split) == left ? 1 : 0;
+    }
+    return n;
+}
 } // namespace
 
 int main() {
-    int arches0 = 0, ownArches = 0, legs0 = 0, ownLegs = 0;
+    int arches0 = 0, ownArches = 0, legs0 = 0, ownLegs = 0, tafoni0 = 0, halfTafoni = 0;
     double reach0 = 0, ownReach = 0;
     for (const std::uint32_t seed : {5u, 11u, 37u, 101u}) {
         layout::Params params;
@@ -116,6 +132,16 @@ int main() {
         legs0 += count(left, isLeg);
         ownLegs += count(openings(legged, 0), isLeg);
 
+        // no holes in the left mesa, half as far from open space in the right one: neither changes a
+        // cove, arch or leg
+        const layout::Layout holed = with({{.holes = 0}, {.holes = 0.5}});
+        check(tafoni(holed, 0) == 0, run + "a mesa with holes 0 has no tafoni");
+        check(tafoni(holed, 1) <= tafoni(base, 1), run + "a mesa with holes 0.5 has no more tafoni");
+        check(same(openings(holed, 0), left) && same(openings(holed, 1), right),
+              run + "the share of holes changes no cove, arch or leg");
+        tafoni0 += tafoni(base, 0);
+        halfTafoni += tafoni(holed, 1) - tafoni(base, 1);
+
         // deeper coves on the left
         const layout::Layout deep = with({{.undercut = 1.8}});
         check(same(openings(deep, 1), right), run + "the other mesa keeps its own (coves)");
@@ -127,6 +153,15 @@ int main() {
         }
 
         if (seed == 5) {
+            // the frames of the body: no gaps between the ribs of a mesa with holes 0 either
+            const Description open = build(base, previewOptions()), closed = build(holed, previewOptions());
+            check(bodyHoles(open, true) > 0 && bodyHoles(closed, true) == 0,
+                  run + "the body of a mesa with holes 0 has no holes (" +
+                      std::to_string(bodyHoles(open, true)) + " -> " +
+                      std::to_string(bodyHoles(closed, true)) + ")");
+            check(bodyHoles(closed, false) <= bodyHoles(open, false),
+                  run + "a mesa with holes 0.5 has no more holes in its body");
+
             // the terrain description carries the values, and only when a curve sets one
             const Description plain = build(base, previewOptions());
             check(plain.source.curveParams.empty() && toJson(plain).find("curveParams") == std::string::npos,
@@ -142,8 +177,9 @@ int main() {
             }
         }
     }
-    std::printf("arches %d -> %d, legs %d -> %d, cove reach %.0f -> %.0f\n", arches0, ownArches, legs0,
-                ownLegs, reach0, ownReach);
+    std::printf("arches %d -> %d, legs %d -> %d, cove reach %.0f -> %.0f, tafoni %d -> 0, at 0.5 %+d\n",
+                arches0, ownArches, legs0, ownLegs, reach0, ownReach, tafoni0, halfTafoni);
+    check(tafoni0 > 0, "the mesas have tafoni of their own to take away");
     check(ownArches > arches0, "three arches of its own give a mesa more arches than its share");
     check(ownLegs > 0 && ownLegs * 2 < legs0, "legs 0.4 give a mesa fewer legs than the terrain's 1");
     check(ownReach > reach0 * 1.3, "undercut 1.8 gives a mesa deeper coves");

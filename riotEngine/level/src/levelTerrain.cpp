@@ -29,10 +29,12 @@ const TerrainControl& control(std::string_view name) {
 }
 /// The control of a parameter a curve may set.
 const TerrainControl& curveControl(std::string_view name) {
-    if (std::ranges::find(terrainCurveControls, name) == terrainCurveControls.end()) {
-        throw std::invalid_argument("'" + std::string(name) + "' is not a terrain parameter a curve may set");
+    for (const TerrainControl& c : terrainCurveControls) {
+        if (c.name == name) {
+            return c;
+        }
     }
-    return control(name);
+    throw std::invalid_argument("'" + std::string(name) + "' is not a terrain parameter a curve may set");
 }
 /// The member of the generator's parameter block behind a name.
 double terrain::layout::Params::* field(std::string_view name) {
@@ -149,13 +151,16 @@ bool TerrainBrief::setsCurveParameter(const Id& curve, std::string_view name) co
 }
 
 double TerrainBrief::curveParameter(const Id& curve, std::string_view name) const {
-    curveControl(name);
+    const TerrainControl& c = curveControl(name);
     if (const auto own = curveParameters.find(curve); own != curveParameters.end()) {
         if (const auto value = own->second.find(std::string(name)); value != own->second.end()) {
             return value->second;
         }
     }
-    return parameter(name);
+    // a parameter only a curve has (holes): its maximum, the rock as the rest of the terrain has it
+    const bool shared =
+        std::ranges::find(terrainControls, name, &TerrainControl::name) != terrainControls.end();
+    return shared ? parameter(name) : c.maximum;
 }
 
 void TerrainBrief::setCurveParameter(const Id& curve, std::string_view name, double value) {
