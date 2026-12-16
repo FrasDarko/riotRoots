@@ -383,7 +383,7 @@ private:
             terrain::Plate plate;
             plate.kind = surfaced ? terrain::PlateKind::CapLow : terrain::PlateKind::BodyPlate;
             plate.ring = toUnits(ring, plate.topY);
-            plate.z = -36 - 3 * grain.random(5, index);
+            plate.z = rock.frontZ - 4 - 3 * grain.random(5, index);
             plate.depth = std::round((3.5 + 1.5 * grain.random(6, index)) / py * 100) / 100;
             plate.relief = std::round((2 + 1.5 * grain.random(7, index)) * 100) / 100;
             plate.normal = tilt(.16 * (grain.random(8, index) - .5), .16 * (grain.random(9, index) - .5));
@@ -490,7 +490,7 @@ private:
         if (!clear(fillet)) {
             return;
         }
-        addPlate(fillet, -58 - r(3), 2.5, 2.5, tilt(side * .3, -.3));
+        addPlate(fillet, rock.frontZ - 26 - r(3), 2.5, 2.5, tilt(side * .3, -.3));
         // a stone or two on its slope
         const int stones = 1 + (r(4) < .55 ? 1 : 0);
         for (int i = 0; i < stones; ++i) {
@@ -505,7 +505,8 @@ private:
             const double slope = height * std::pow(std::max(0., 1 - t), bend);
             const Ring ring = stone(grain, key * 4 + i, x, width, *base - slope + .04, tall);
             if (clear(ring)) {
-                addPlate(ring, -62 - 2. * i, 2., std::clamp(.3 * tall * terrainUnitsPerMetre, 1.5, 3.5),
+                addPlate(ring, rock.frontZ - 30 - 2. * i, 2.,
+                         std::clamp(.3 * tall * terrainUnitsPerMetre, 1.5, 3.5),
                          tilt(side * .15 * r(11 + i), -.2));
             }
         }

@@ -48,8 +48,9 @@ paint::paintTile(prepared, {.worldX = 512, .worldY = 0, .worldWidth = 512, .worl
   bits), the depth, the value factor (shingles, contact line, the material's value and detail), the
   occlusion, the shadow of the surface's own detail (shingles, tunnel walls), the sky seen through a hole,
   the coverage, and the colour rule's terms (`ColourTerms`: warmth, stain, saturation, tone). `shading`
-  gives the scene's constants, among them those of step 4: the renderer casts the shadows itself, the
-  surface has none. Lit with them the surface gives the picture painted with `TileRequest::shadows` off
+  gives the scene's constants, among them those of step 4 (`Shading::shadows`): the renderer casts the
+  shadows itself, the surface has none. `shadowRay` gives step 4's ray for any light and projection, for
+  a renderer that casts shadows where there is no rock. Lit with them the surface gives the picture painted with `TileRequest::shadows` off
   to within the rounding of its terms (`terrain_paint_tests` lights it again on the CPU,
   `engine.render.terrain-shading` on the GPU). The colour rule is split for it: `colour` =
   `finishColour(colourTerms(...), v)`, bit for bit.
@@ -150,7 +151,7 @@ keep their resolution in world units and the margins stay 200 units wide.
 | File | Content |
 | --- | --- |
 | `include/.../material.hpp` | descriptor, compiled material, colour rule, baked textures |
-| `include/.../painter.hpp` | `prepare`, `PaintContext`, `paintTile`, `paintSurface`, `shading` |
+| `include/.../painter.hpp` | `prepare`, `PaintContext`, `paintTile`, `paintSurface`, `shading`, `shadowRay` |
 | `src/material.cpp`, `src/materialBake.cpp` | the ports of `material.js` and `materialbake.js` |
 | `src/raster.hpp` | polygon and convex scanners, the coverage plane |
 | `src/painterScene.hpp`, `src/painterPrepare.cpp` | the prepared scene |

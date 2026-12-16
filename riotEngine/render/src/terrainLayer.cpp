@@ -340,7 +340,8 @@ struct TerrainLayer::Impl {
                                tile.shading.get(),
                                a,
                                b,
-                               g.placement.unitsPerMetre};
+                               g.placement.unitsPerMetre,
+                               g.placement.frontZ};
         }
         auto* picture = tile.texture ? static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(
                                            SDL_GetTextureProperties(tile.texture.get()),
@@ -349,7 +350,8 @@ struct TerrainLayer::Impl {
         if (!picture) {
             return std::nullopt;
         }
-        return TerrainQuad{picture, nullptr, nullptr, nullptr, nullptr, a, b, g.placement.unitsPerMetre};
+        return TerrainQuad{
+            picture, nullptr, nullptr, nullptr, nullptr, a, b, g.placement.unitsPerMetre, g.placement.frontZ};
     }
     void drawTile(const TileKey& key, const Generation& g, const Camera& camera, const Viewport& viewport) {
         const Tile& tile = tiles.at(key);
@@ -400,8 +402,8 @@ TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared) {
         std::copy_n(m->lut.begin(), std::min<size_t>(m->lut.size(), 256 * 3),
                     shading.block.begin() + TerrainShading::rows * 4);
     }
-    put(14, k.shadowRay[0], k.shadowRay[1], k.shadowRay[2], k.shadowBias);
-    put(15, k.nearest, k.zMin, k.shadowReach, 0);
+    put(14, k.shadows.step[0], k.shadows.step[1], k.shadows.step[2], k.shadows.bias);
+    put(15, k.nearest, k.zMin, k.shadows.reach, 0);
     return shading;
 }
 

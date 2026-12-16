@@ -1,8 +1,10 @@
 // Checks the rock's lighting on the GPU against the terrain painter. A tile painted as its surface and lit
 // by the renderer (PainterlyRenderer::draw with a Backdrop) gives the picture paintTile() paints without cast
 // shadows, to within the rounding of the surface, with the material and in Clay. With the neighbours that
-// cast shadows into it, the shadows the renderer casts lie where the painter's do. The lamp brightens the
-// rock near it and leaves the rest as it was. Prints what the shadows cost in a 1920 x 1080 view.
+// cast shadows into it, the shadows the renderer casts lie where the painter's do. A room standing in front
+// of the rock shadows it, down and away from the sun, and its roof shadows its rear wall. The lamp
+// brightens the rock near it and leaves the rest as it was. Prints what the shadows cost in a 1920 x 1080
+// view.
 //
 //     terrain_shading_tests <terrain fixtures> <terrain material folder> <staged assets>
 //
@@ -51,7 +53,8 @@ struct Uploaded {
     Texture geometry, light, material;
     TerrainShading shading;
     /// The tile `column` and `row` tiles from the one draw() shows: 16 m square, one texel per pixel there.
-    TerrainQuad quad(double column = 0, double row = 0) const {
+    /// Rooms stand at `frontZ`.
+    TerrainQuad quad(double column = 0, double row = 0, double frontZ = 0) const {
         return {nullptr,
                 geometry.get(),
                 light.get(),
@@ -59,7 +62,8 @@ struct Uploaded {
                 &shading,
                 {16 * column, 16 * row},
                 {16 * column + 16, 16 * row + 16},
-                SIZE / 16.0};
+                SIZE / 16.0,
+                frontZ};
     }
 };
 Uploaded upload(SDL_GPUDevice* device, const tp::Surface& surface, const tp::PreparedScene& prepared) {
@@ -76,14 +80,15 @@ Uploaded upload(SDL_GPUDevice* device, const tp::Surface& surface, const tp::Pre
     return tile;
 }
 
-/// The renderer drawing the tile at (0, 0) of `tiles` over transparent black, read back: RGBA8,
+/// The renderer drawing the tile at (0, 0) of `tiles` and `scene` over transparent black, read back: RGBA8,
 /// premultiplied.
 std::vector<std::uint8_t> draw(PainterlyRenderer& painter, SDL_Renderer* renderer,
-                               std::span<const TerrainQuad> tiles, const Appearance& look) {
+                               std::span<const TerrainQuad> tiles, const Appearance& look,
+                               std::span<const Instance> scene = {}) {
     const Viewport viewport{SIZE, SIZE, SIZE, SIZE};
     const Camera camera{{8, 8}, 1}; // 16 pixels per metre
     requireGpu(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) && SDL_RenderClear(renderer), "Clear the target");
-    painter.draw({}, camera, viewport, look, true, Backdrop{tiles, {}});
+    painter.draw(scene, camera, viewport, look, true, Backdrop{tiles, {}});
     SDL_Surface* read = SDL_RenderReadPixels(renderer, nullptr);
     requireGpu(read != nullptr, "Read the target back");
     SDL_Surface* rgba = SDL_ConvertSurface(read, SDL_PIXELFORMAT_RGBA32);
@@ -190,6 +195,105 @@ void checkLamp(const std::vector<std::uint8_t>& dark, const std::vector<std::uin
         fail("the lamp changes " + std::to_string(changedFar) + " pixels beyond its reach");
     }
 }
+/// A room 6 m wide, 5 m high and 2.5 m deep with its top-left corner at `corner` (level metres): a roof
+/// and a floor, each with the face running back from its upper edge, and the rear wall between them.
+std::vector<Instance> room(WorldPoint corner) {
+    using architecture::RoomPiece;
+    using architecture::RoomRole;
+    const double x = corner.x, y = corner.y, r = x + 6;
+    auto b = std::make_shared<architecture::Building>();
+    b->owner = u"room";
+    b->bounds = {x, r, y, y + 5};
+    b->wallDepth = 2.5;
+    b->meshIdentity = std::make_shared<int>(1);
+    b->rearIdentity = std::make_shared<int>(2);
+    b->profiles["roof"] = {{x, y + .4}, {r, y + .4}};
+    b->profiles["floor"] = {{x, y + 4.6}, {r, y + 4.6}};
+    RoomPiece rear{u"rear",
+                   {},
+                   "rear",
+                   RoomRole::Back,
+                   {true, false, false, true, true},
+                   {{x, y + .4}, {r, y + .4}, {r, y + 4.6}, {x, y + 4.6}},
+                   {},
+                   {}};
+    RoomPiece roof{u"roof",
+                   {},
+                   "roof",
+                   RoomRole::Roof,
+                   {true, true, false, true, true},
+                   {{x, y}, {r, y}, {r, y + .4}, {x, y + .4}},
+                   {},
+                   {}};
+    RoomPiece floor{u"floor",
+                    {},
+                    "floor",
+                    RoomRole::Floor,
+                    {true, true, true, true, true},
+                    {{x, y + 4.6}, {r, y + 4.6}, {r, y + 5}, {x, y + 5}},
+                    {},
+                    {}};
+    for (RoomPiece* piece : {&rear, &roof, &floor}) {
+        piece->depthM = 2.5;
+    }
+    roof.tops.push_back({{{x, y}, {r, y}}, 2.5, false});
+    floor.tops.push_back({{{x, y + 4.6}, {r, y + 4.6}}, 2.5, true});
+    b->shell = {rear, roof, floor};
+    std::vector<Instance> scene(2);
+    for (Instance& instance : scene) {
+        instance.rear = true;
+        instance.facade = b;
+    }
+    scene[0].rearEnvelope = true;
+    return scene;
+}
+
+/// A room drawn with the rock: `shadowed` and `lit` with it, with and without the sun's shadows; `rock` and
+/// `plain` the rock alone. Where the room is drawn, its roof shadows its rear wall; around it, it shadows
+/// the rock behind it down and away from the sun (to the right and below: the sun stands up on the left).
+void checkRoom(const std::vector<std::uint8_t>& shadowed, const std::vector<std::uint8_t>& lit,
+               const std::vector<std::uint8_t>& rock, const std::vector<std::uint8_t>& plain) {
+    size_t drawn = 0, darker = 0, bare = 0, cast = 0;
+    double drawnX = 0, drawnY = 0, castX = 0, castY = 0;
+    for (int y = 0; y < SIZE; y++) {
+        for (int x = 0; x < SIZE; x++) {
+            const size_t i = (static_cast<size_t>(y) * SIZE + static_cast<size_t>(x)) * 4;
+            bool room = false;
+            for (size_t c = 0; c < 4; c++) {
+                room = room || std::abs(int(lit[i + c]) - int(plain[i + c])) > 2;
+            }
+            if (room) {
+                drawn++;
+                drawnX += x;
+                drawnY += y;
+                darker += luma(&lit[i]) - luma(&shadowed[i]) > 4;
+            } else if (plain[i + 3] == 255) {
+                bare++;
+                if (luma(&rock[i]) - luma(&shadowed[i]) > 12) {
+                    cast++;
+                    castX += x;
+                    castY += y;
+                }
+            }
+        }
+    }
+    const double share = double(darker) / double(std::max<size_t>(1, drawn)),
+                 onRock = double(cast) / double(std::max<size_t>(1, bare));
+    std::cout << "room: " << 100 * share << "% of it in shadow, its shadow on " << 100 * onRock
+              << "% of the rock around it\n";
+    if (drawn < size_t(SIZE) * SIZE / 10) {
+        fail("the room is not drawn");
+    }
+    if (share < .3) {
+        fail("the room's roof does not shadow its rear wall");
+    }
+    if (onRock < .01) {
+        fail("the room casts no shadow on the rock");
+    } else if (castX / double(cast) <= drawnX / double(drawn) ||
+               castY / double(cast) <= drawnY / double(drawn)) {
+        fail("the room's shadow does not fall away from the sun");
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -268,7 +372,17 @@ int main(int argc, char** argv) {
                 quads.push_back(block[i].quad(double(i % 3) - 1, double(i / 3) - 1));
             }
             const auto lit = draw(painter, renderer, quads, unshadowed);
-            compareShadows(plain, picture, lit, draw(painter, renderer, quads, {}));
+            const auto shadowed = draw(painter, renderer, quads, {});
+            compareShadows(plain, picture, lit, shadowed);
+
+            // -- a room standing in front of that rock: 2.5 m deep, its rear wall as near as the nearest rock
+            std::vector<TerrainQuad> standing = quads;
+            for (TerrainQuad& quad : standing) {
+                quad.frontZ = sceneData.zMin - 2.5 * quad.unitsPerMetre;
+            }
+            const auto building = room({2, 1});
+            checkRoom(draw(painter, renderer, standing, {}, building),
+                      draw(painter, renderer, standing, unshadowed, building), shadowed, lit);
 
             // -- the lamp, on that tile, over the rock nearest its centre
             Lamp lamp;

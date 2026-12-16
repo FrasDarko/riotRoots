@@ -305,6 +305,14 @@ void castShadows(const Data& d, Buffers& b, const Lattice& LL, int x0l, int y0l,
 PaintContext::PaintContext() : owned(std::make_unique<Buffers>()) {}
 PaintContext::~PaintContext() = default;
 
+ShadowRay shadowRay(const std::array<double, 3>& light, const Projection& projection) {
+    // as step 4: the screen motion per unit along the light, the ray depth decreasing by lz per unit
+    const double lx = light[0], ly = light[1], lz = light[2];
+    const double sdx = lx - projection.px * lz, sdy = ly + projection.py * lz;
+    const double sl0 = std::sqrt(sdx * sdx + sdy * sdy), sl = sl0 != 0 ? sl0 : 1;
+    return {{sdx / sl, sdy / sl, lz / sl}, BIAS, REACH};
+}
+
 Shading shading(const PreparedScene& prepared) {
     Shading s;
     const Data* data = prepared.data();
@@ -334,13 +342,7 @@ Shading shading(const PreparedScene& prepared) {
     s.toonSteps = d.toonSteps;
     s.toonSoft = d.toonSoft;
     s.material = d.material;
-    // as step 4: the screen motion per unit along the light, the ray depth decreasing by lz per unit
-    const double lx = d.light[0], ly = d.light[1], lz = d.light[2];
-    const double sdx = lx - d.proj.px * lz, sdy = ly + d.proj.py * lz;
-    const double sl0 = std::sqrt(sdx * sdx + sdy * sdy), sl = sl0 != 0 ? sl0 : 1;
-    s.shadowRay = {sdx / sl, sdy / sl, lz / sl};
-    s.shadowBias = BIAS;
-    s.shadowReach = REACH;
+    s.shadows = shadowRay(d.light, d.proj);
     s.nearest = d.zMin - d.reliefMax;
     s.zMin = d.zMin;
     return s;

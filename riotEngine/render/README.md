@@ -5,7 +5,7 @@ and a camera, and a different game can feed it its own data.
 
 | Header | Gives you |
 | --- | --- |
-| `riot/render/painterlyRenderer.hpp` | `riot::paint::PainterlyRenderer`: draws castings and building envelopes with the registered materials on the SDL GPU device. `Instance` is one thing to draw and `Appearance` sets the light, a movable `Lamp`, the detail, the weathering and the inspection channel. |
+| `riot/render/painterlyRenderer.hpp` | `riot::paint::PainterlyRenderer`: draws castings and building envelopes with the registered materials on the SDL GPU device. `Instance` is one thing to draw and `Appearance` sets the level's view and sun, the sun's shadows, a movable `Lamp`, the detail, the weathering and the inspection channel. |
 | `riot/render/painterlyMesh.hpp` | the CPU side of that renderer: meshes and material slots, without SDL |
 | `riot/render/skinLibrary.hpp` | `riot::paint::SkinLibrary`: editable surface treatments of the architecture, and their PNGs |
 | `riot/render/layerPack.hpp` | `riot::paint::LayerPack`: clean bases skins paint, and the substrates, rust and growth fields that weather them |
@@ -54,13 +54,19 @@ rooms and those of `Backdrop::front` (rock the rooms are dug into) after them an
 `shaders/terrain.frag`: the painter's shading and colour rule, so the tile looks as painted
 (`engine.render.terrain-shading` compares the two: 99.9 % of the pixels within 3 of 255).
 
-The sun's shadows on the rock are cast every frame (`Appearance::shadows`), as the painter casts them
-(its step 4) but on a lattice at half the screen's resolution (at most two texels per unit), fixed in the
-level and reaching as far beyond the view as the rock painted for it: `shaders/rockDepth.frag` draws the
-rock's depth, `shadowMin.frag` the nearest depth of its 4 x 4 and 16 x 16 blocks (`fullscreen.vert`), so
-that `shadowMarch.frag` skips what cannot shadow a ray, and `shadowSoften.frag` softens the edges;
-`terrain.frag` samples them depth-aware, as the painter does. In a 1920 x 1080 view they cost about
-0.13 ms on a mid-range laptop GPU; the test above checks that they fall where the painter's do. The lamp
+One sun, the level's, lights the rock, the rooms and the castings, and its shadows are cast every frame
+(`Appearance::shadows`) for all of them together, as the painter casts the rock's (its step 4) but on a
+lattice at half the screen's resolution (at most two texels per unit), fixed in the level and reaching as
+far beyond the view as the rock painted for it. `shaders/rockDepth.frag` draws the rock's depth and
+`castingDepth.frag` that of the rooms and castings within their parity mask (those up to 8 m beyond the
+view on the side of the sun too), the nearest staying; `shadowMin.frag` keeps the nearest depth of its
+4 x 4 and 16 x 16 blocks (`fullscreen.vert`), so that `shadowMarch.frag` skips what cannot shadow a ray,
+and `shadowSoften.frag` softens the edges; `terrain.frag` and `casting.frag` sample them depth-aware
+(`shadow.glsl`), as the painter does. The shadow takes the sun's light and leaves the ambient, so a room,
+lit by more ambient light than the rock, is shadowed less deeply. Without rock the sun's ray is the one
+the painter would cast with (`riot::terrain::paint::shadowRay`). In a 1920 x 1080 view the shadows cost
+about 0.13 ms on a mid-range laptop GPU; the test above checks that they fall where the painter's do and
+that a room and the rock shadow each other. The lamp
 (`shaders/lamp.glsl`, shared with the rooms) adds to the shading value, so the rock answers it along the
 material's ramp, and turns the light's colour towards its own. A tile painted for `draw` shows its
 picture until its replacement is ready.
@@ -69,8 +75,11 @@ Rooms are drawn in the level's oblique projection (`riot::Perspective`, `Appeara
 a point `d` metres further back is drawn `rise × d` higher (tan 10°, about 0.18, by default), as the rock is. A
 room's front lies `walkFrontM` (a third of a metre on screen) in front of the gameplay plane, as the
 front of the rock's walkable plates does, so a room is drawn that much lower than its gameplay
-outline and a character stands as deep on a floor as on the rock. Another perspective rebuilds the
-room meshes; `sunlight` gives the light the rock is painted with. Each exposed upper edge of a room
+outline and a character stands as deep on a floor as on the rock. Each vertex carries how far behind
+the room's front it lies (`Vertex::depth`, metres), and the front stands as deep as the rock's walkable
+plates (`TerrainPlacement::frontZ`, `riot::LevelTerrain::frontZ`), so that rooms and rock meet in one
+depth for the sun's shadows. Another perspective rebuilds the room meshes; rooms are lit by the sun
+the rock is painted with (`sunlight`). Each exposed upper edge of a room
 (`RoomPiece::tops`) becomes a face running back, lit as a horizontal surface, with the skin role
 `deck` inside a room and `roof` outside; these faces are drawn before every front face, from the
 lowest up. The rear wall and its window are raised to the room's depth and cut off under the roof
@@ -86,9 +95,10 @@ rib, a tall one (`joint-splice-tall`) along a slender rib, which stands in a sho
 sill. Each plate differs a little in size and place from the next. A wall's edges, and a frame
 member's, are turned in one continuous band, mitred at corners and following its
 haunches. A fillet between two rooms is finished as the slab it grows from, as a roof where it is
-open to the sky. Plates and frame members cast soft contact shadows on what lies behind them (vertices
-marked with a blend below -19.5 are drawn as shadow only; below -29.5 as a light rim, whose tangent
-carries the edge's outward normal so that only edges facing the level's sun catch it). The solid
+open to the sky. Plates cast soft contact shadows on what lies behind them, too thin for the sun's
+shadows to see (vertices marked with a blend below -19.5 are drawn as shadow only; below -29.5 as a
+light rim, whose tangent carries the edge's outward normal so that only edges facing the level's sun
+catch it); both fade where the sun's shadow falls. The solid
 structure has such a rim along its outline, and a rib is lightened by round holes
 through which the rear wall shows. A recessed opening shows the wall's thickness in its shaded
 jamb (`recess`); window glass carries diagonal reflections and grime towards its sill. A prop's rear row (`RoomPiece::rearRowM`) is drawn

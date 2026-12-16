@@ -35,7 +35,8 @@ Vertex blend(const Vertex& a, const Vertex& b, float t) {
             mix(a.slope, b.slope),
             mix(a.weight, b.weight),
             mix(a.capShift, b.capShift),
-            mix(a.capBlend, b.capBlend)};
+            mix(a.capBlend, b.capBlend),
+            mix(a.depth, b.depth)};
 }
 // The part of a convex polygon where `side` is not negative; attributes are interpolated on the cut.
 template <class Side> Polygon keep(const Polygon& in, Side side) {
@@ -95,7 +96,7 @@ struct FacadePaint {
                 // Material coordinates are world metres: rooms meet their neighbours in one pattern,
                 // whatever physical size the image a skin gives them was painted at.
                 mesh.vertices.push_back({float(q.x - mesh.origin.x), float(q.y - mesh.origin.y), float(p.x),
-                                         float(p.y), 1, 0, 0, 1});
+                                         float(p.y), 1, 0, 0, 1, 0, 0, float(depth)});
             }
         }
         record(slot, first);
@@ -145,7 +146,10 @@ struct FacadePaint {
                           tx,
                           ty,
                           topSlope,
-                          1};
+                          1,
+                          0,
+                          0,
+                          float(depth * back)};
         };
         const Vertex quad[] = {corner(a, 0), corner(b, 0), corner(b, 1), corner(a, 1)};
         for (const size_t i : {0, 1, 2, 0, 2, 3}) {
@@ -153,11 +157,13 @@ struct FacadePaint {
         }
         record(slot, first);
     }
-    // Move what was drawn from `firstVertex` on up by `lift`, keeping its material where it was, and
-    // cut away what rose above `ceiling`: the slab in front of it hides that part, or the rock does. The
-    // ceiling's end stretches reach outward, unless `within`: then what lies beyond its ends goes too.
-    void raise(std::uint32_t firstVertex, size_t firstBatch, double lift, const Ring& ceiling,
+    // Move what was drawn from `firstVertex` on `depth` metres back, so up by rise x depth, keeping its
+    // material where it was, and cut away what rose above `ceiling`: the slab in front of it hides that
+    // part, or the rock does. The ceiling's end stretches reach outward, unless `within`: then what lies
+    // beyond its ends goes too.
+    void raise(std::uint32_t firstVertex, size_t firstBatch, double depth, const Ring& ceiling,
                bool within = false) {
+        const double lift = rise * depth;
         std::vector<Vertex> raised;
         const auto originX = mesh.origin.x, originY = mesh.origin.y;
         std::vector<std::pair<WorldPoint, WorldPoint>> stretches;
@@ -173,6 +179,7 @@ struct FacadePaint {
                 Polygon triangle(mesh.vertices.begin() + i, mesh.vertices.begin() + i + 3);
                 for (auto& v : triangle) {
                     v.y -= float(lift);
+                    v.depth += float(depth);
                 }
                 std::vector<Polygon> parts;
                 if (stretches.empty()) {
@@ -206,10 +213,10 @@ struct FacadePaint {
         mesh.vertices.insert(mesh.vertices.end(), raised.begin(), raised.end());
         std::erase_if(mesh.batches, [](const Batch& batch) { return batch.count == 0; });
     }
-    // Stand a frame member in the visible part of the rear wall: its foot raised by `lift`, onto the
-    // back edge of the floor's top face, and its head left under the ceiling, as a rib running from the
+    // Stand a frame member in the visible part of the rear wall: its foot `depth` metres back, raised onto
+    // the back edge of the floor's top face, and its head left under the ceiling, as a rib running from the
     // rear wall's foot up and forward under the ceiling is seen from above.
-    void stand(std::uint32_t firstVertex, double lift, const std::map<std::string, Ring>& profiles) {
+    void stand(std::uint32_t firstVertex, double depth, const std::map<std::string, Ring>& profiles) {
         const auto floor = profiles.find("floor"), roof = profiles.find("roof");
         if (floor == profiles.end() || roof == profiles.end()) {
             return;
@@ -221,7 +228,9 @@ struct FacadePaint {
             auto& v = mesh.vertices[i];
             const double x = v.x + mesh.origin.x, y = v.y + mesh.origin.y;
             const double top = at(roof->second, x), bottom = at(floor->second, x);
-            v.y -= float(lift * std::clamp((y - top) / std::max(bottom - top, .1), 0., 1.));
+            const double back = depth * std::clamp((y - top) / std::max(bottom - top, .1), 0., 1.);
+            v.y -= float(rise * back);
+            v.depth += float(back);
         }
     }
     // The doorway through a wall's depth: the wall going on behind the doorway and the floor of the
@@ -243,6 +252,7 @@ struct FacadePaint {
             v.capShift = float((x - box.left) / (box.right - box.left));
             v.capBlend = -3.f - float((y - box.top) / (box.bottom - floorBand - box.top));
             v.v += float(floorBand);
+            v.depth = float(opening.depthM);
         }
         role = SkinRole::Deck;
         top(Material::Steel, {box.left, box.bottom}, {box.right, box.bottom}, opening.depthM);
@@ -338,7 +348,9 @@ struct FacadePaint {
             mesh.vertices[first + i].v = float(corners[i].y * size.y);
         }
     }
-    // A soft shadow of opacity `strength` on what lies behind a rectangle, fading out over `blur`.
+    // A soft shadow of opacity `strength` on what lies behind a rectangle, fading out over `blur`: the
+    // contact shadow of a plate bolted on, too thin for the sun's cast shadows to see (casting.frag drops
+    // it where they fall).
     void shadow(Bounds box, double blur, float strength) {
         const auto own = role;
         role = SkinRole::Seam;
@@ -516,24 +528,6 @@ struct FacadePaint {
     // flattens its relief (casting.frag).
     void frameMember(const architecture::RoomPiece& piece, const std::vector<Ring>& plates, Bounds extent) {
         const auto own = role;
-        // Its shadow falls on the rear wall behind it, down and away from the light.
-        if (const double gap = building.wallDepth - piece.depthM; gap > .05) {
-            const auto start = mesh.vertices.size();
-            const double dx = std::min(.25, .22 * gap + .04), dy = .6 * dx;
-            role = SkinRole::Seam;
-            for (const auto& quad : plates) {
-                Ring moved;
-                for (auto p : quad) {
-                    moved.push_back({p.x + dx, p.y + dy});
-                }
-                polygon(Material::Reveal, moved, 0);
-            }
-            for (size_t i = start; i < mesh.vertices.size(); ++i) {
-                mesh.vertices[i].capBlend = -20;
-                mesh.vertices[i].weight = .2f;
-            }
-            role = own;
-        }
         const auto first = mesh.vertices.size();
         for (const auto& quad : plates) {
             polygon(Material::Steel, quad, 0);
@@ -1067,7 +1061,7 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool
                     const auto vertex = static_cast<std::uint32_t>(mesh.vertices.size());
                     const auto batch = mesh.batches.size();
                     paint.envelope(piece);
-                    paint.raise(vertex, batch, view.rise * piece.rearRowM, floor->second, true);
+                    paint.raise(vertex, batch, piece.rearRowM, floor->second, true);
                     const float back = float(std::clamp(piece.rearRowM / std::max(b.wallDepth, .1), 0., 1.));
                     for (auto i = size_t(vertex); i < mesh.vertices.size(); ++i) {
                         mesh.vertices[i].capBlend = -10.f - back;
@@ -1117,9 +1111,9 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool
                 // The rear wall and its window stand at the room's depth, raised as the terrain's
                 // back is; the floor's top face covers the strip they leave at the bottom.
                 if (piece.role == architecture::RoomRole::Frame) {
-                    paint.stand(vertex, view.rise * b.wallDepth, b.profiles);
+                    paint.stand(vertex, b.wallDepth, b.profiles);
                 } else if (piece.role == architecture::RoomRole::Back || piece.boundary == "rear-glass") {
-                    paint.raise(vertex, batch, view.rise * piece.depthM,
+                    paint.raise(vertex, batch, piece.depthM,
                                 ceiling == b.profiles.end() ? Ring{} : ceiling->second);
                 }
             }

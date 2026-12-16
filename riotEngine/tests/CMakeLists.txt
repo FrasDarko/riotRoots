@@ -57,7 +57,7 @@ add_test(NAME engine.level.survey-examples COMMAND spatial_probe --check ${surve
 add_test(NAME engine.render.paint-meshes COMMAND painter_tests
     "${assets}/materials" "${CMAKE_CURRENT_BINARY_DIR}/painter-roundtrip.foundry.json")
 
-# The terrain's GPU shading against the painter's picture. Needs an SDL GPU device (no window); skipped
+# The terrain's GPU shading against the painter's picture, and the sun's shadows of rock and rooms. Needs an SDL GPU device (no window); skipped
 # (exit code 77) without one.
 riot_engine_test_program(terrain_shading_tests terrainShadingTests.cpp INTERNAL
     LIBS riot::render nlohmann_json::nlohmann_json)

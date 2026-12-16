@@ -254,15 +254,6 @@ int main(int argc, char** argv) {
                 return 2;
             }
             captureView.appearance.view = static_cast<riot::paint::View>(it - names.begin());
-        } else if (option == "--light" && i + 1 < argc) {
-            const std::string_view light = argv[++i];
-            if (light == "right") {
-                captureView.appearance.light = {.69f, .54f, .48f};
-            } else if (light == "front") {
-                captureView.appearance.light = {0, 0, 1};
-            } else if (light != "left") {
-                return 2;
-            }
         } else if (option == "--detail" && i + 1 < argc) {
             const std::string_view detail = argv[++i];
             int d = 0;
@@ -332,7 +323,7 @@ int main(int argc, char** argv) {
             std::fputs("Usage: foundry [--open level.json | --case A..I | --metric] [--focus x y widthM] "
                        "[--view clean|diagnostic|collision] "
                        "[--channel lit|silhouette|coverage|albedo|uv|normal|height|roughness] "
-                       "[--light left|right|front] [--lamp x y] [--detail quarter|half|full] [--weathering "
+                       "[--lamp x y] [--detail quarter|half|full] [--weathering "
                        "stains damage corrosion] [--seed uint32] "
                        "[--trace] "
                        "[--capture image.png] [--hidden]\n",

@@ -341,7 +341,8 @@ void main(){pixel=texture(canvas,uv);})");
                     const auto& d = catalog[slot];
                     const std::array shape{float(d.sizeM.x), float(d.sizeM.y), float(d.reliefM),
                                            rear ? .72f : 1.f};
-                    const std::array light{look.light[0], look.light[1], look.light[2], float(look.view)};
+                    const auto sun = sunlight(look.perspective);
+                    const std::array light{sun[0], sun[1], sun[2], float(look.view)};
                     const std::array surface{float(slot), look.relief, 0.f, 0.f};
                     if (!flat) {
                         gl.uniform4fv(parameters[0], 1, shape.data());

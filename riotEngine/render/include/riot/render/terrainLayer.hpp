@@ -17,7 +17,8 @@
 ///
 /// @code
 ///   riot::paint::TerrainLayer terrain(graphics.renderer(), riot::platform::assetRoot());
-///   terrain.show(levelTerrain->scene, {.origin = {0, 0}, .unitsPerMetre = 24}); // after generation
+///   terrain.show(levelTerrain->scene,                                   // after generation
+///                {.origin = {0, 0}, .unitsPerMetre = 24, .frontZ = levelTerrain->frontZ});
 ///
 ///   // every frame, before the structures:
 ///   SDL_RenderClear(renderer);
@@ -55,6 +56,9 @@ namespace riot::paint {
 struct TerrainPlacement {
     WorldPoint origin{};       ///< Level position of the generator's point (0, 0), metres.
     double unitsPerMetre = 24; ///< Generator units per metre.
+    /// The depth, in generator units, at which the fronts of the rooms stand (riot::LevelTerrain::frontZ),
+    /// so that the renderer casts the shadows of rooms and rock on each other where they lie.
+    double frontZ = 0;
 };
 
 /// @brief What the last draw did.
@@ -75,13 +79,17 @@ struct TerrainLayerStats {
 struct TerrainShading {
     static constexpr size_t rows = 16;
     std::array<float, 4 * rows + 256 * 3> block{};
-    /// The shadows the terrain casts (Shading::shadowRay): the ray's screen direction and how much nearer
+    /// The shadows the terrain casts (Shading::shadows): the ray's screen direction and how much nearer
     /// it comes per unit, the bias; then the nearest depth, the depth of a Surface's zero and the reach.
     std::array<float, 4> shadowRay() const {
         return {block[56], block[57], block[58], block[59]};
     }
     std::array<float, 4> shadowLimits() const {
         return {block[60], block[61], block[62], block[63]};
+    }
+    /// How much of the sun's light a shadow takes (Shading::shadow).
+    float shadowStrength() const {
+        return block[6];
     }
 };
 /// @return The shading constants of a prepared terrain (riot::terrain::paint::shading), as terrain.frag
@@ -98,6 +106,7 @@ struct TerrainQuad {
     const TerrainShading* shading{};
     WorldPoint topLeft{}, bottomRight{}; ///< Where it lies in the level, metres.
     double unitsPerMetre{24};            ///< The terrain's generator units per metre (TerrainPlacement).
+    double frontZ{};                     ///< The depth of the rooms' fronts (TerrainPlacement).
 };
 /// @brief Paints a terrain scene in tiles on worker threads and draws them with
 /// the 2D compositor.

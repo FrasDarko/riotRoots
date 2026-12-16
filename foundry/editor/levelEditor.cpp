@@ -377,24 +377,17 @@ void LevelEditor::accept(riot::Camera& camera, Graphics& graphics) {
 }
 void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try {
     settleTerrain(); // a terrain edit still generating applies before any command
-    if (!materialAvailable && (key == SDLK_M || key == SDLK_H || key == SDLK_L || key == SDLK_K)) {
+    if (!materialAvailable && (key == SDLK_M || key == SDLK_H || key == SDLK_K)) {
         message = "Material inspection requires GPU paint and a supported material set.";
         return;
     }
     editStart = SDL_GetTicksNS();
-    // Inspection is transient: changing a light or a diagnostic during a gesture preserves its draft.
+    // Inspection is transient: changing the lamp or a diagnostic during a gesture preserves its draft.
     if (key == SDLK_M) {
         appearance.view =
             static_cast<riot::paint::View>((int(appearance.view) + 1) % int(riot::paint::View::Count));
         dirtyCanvas = true;
         message = riot::paint::viewName(appearance.view);
-        return;
-    }
-    if (key == SDLK_L) {
-        lightIndex = (lightIndex + 1) % lightDirections.size();
-        appearance.light = lightDirections[lightIndex];
-        dirtyCanvas |=
-            appearance.view == riot::paint::View::Lit || appearance.view == riot::paint::View::Grayscale;
         return;
     }
     if (key == SDLK_K) {
@@ -731,11 +724,8 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             paintedRevision.reset();
             sceneRevision = session.currentRevision();
         }
-        // Rooms follow the level's view; the first preview light is the level's sun.
+        // Rooms follow the level's view, and are lit by its sun as the rock is.
         appearance.perspective = visibleView();
-        if (lightIndex == 0) {
-            appearance.light = riot::paint::sunlight(appearance.perspective);
-        }
         const bool reuse = paintedRevision == sceneRevision && paintedAppearance == appearance &&
                            lastCamera.center == camera.center && lastCamera.zoom == camera.zoom &&
                            paintedWidth == view.pixelWidth && paintedHeight == view.pixelHeight &&

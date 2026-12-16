@@ -67,6 +67,9 @@ struct Vertex {
     float tx, ty;                 ///< World unit tangent for increasing longitudinal U, with +Y down.
     float slope, weight;          ///< Surface slope and opacity.
     float capShift{}, capBlend{}; ///< Fixed end-cap offset and blend.
+    /// How far behind the room's front it lies, metres: a face running back from an upper edge goes from
+    /// zero to the room's depth, the rear wall stands at it. It casts and receives the sun's shadows there.
+    float depth{};
 };
 /// @brief Independent visual responsibilities. Each draw uses one role and one registered map set.
 enum class SkinRole {

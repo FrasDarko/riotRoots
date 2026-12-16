@@ -8,8 +8,9 @@ riot_engine_module(render
 #   Create a build target that compiles the engine's GLSL into SPIR-V files in the given folder.
 #   The renderer loads them from <asset root>/shaders at start-up, so pass <staged assets>/shaders.
 #   One fragment source is compiled twice: plain castings and rooms (transmission and skins). Every
-#   source may include the shared lamp.glsl. The rock's shadows take five small passes (fullscreen.vert,
-#   rockDepth, shadowMin, shadowMarch and shadowSoften).
+#   source may include the shared lamp.glsl and shadow.glsl. The sun's shadows take a few small passes:
+#   the depth of rock and rooms (rockDepth, castingDepth), then fullscreen.vert with shadowMin,
+#   shadowMarch and shadowSoften.
 #
 #   Example:
 #       riot_compile_shaders(game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")
@@ -28,6 +29,7 @@ function(riot_compile_shaders target output_dir)
         "terrain.frag|terrain.frag|"
         "fullscreen.vert|fullscreen.vert|"
         "rockDepth.frag|rockDepth.frag|"
+        "castingDepth.frag|castingDepth.frag|"
         "shadowMin.frag|shadowMin.frag|"
         "shadowMarch.frag|shadowMarch.frag|"
         "shadowSoften.frag|shadowSoften.frag|")
@@ -40,7 +42,7 @@ function(riot_compile_shaders target output_dir)
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}"
             COMMAND "${GLSLANG_VALIDATOR}" --quiet -V ${define} "${source_dir}/${source}"
                 -o "${output_dir}/${name}.spv"
-            DEPENDS "${source_dir}/${source}" "${source_dir}/lamp.glsl" VERBATIM)
+            DEPENDS "${source_dir}/${source}" "${source_dir}/lamp.glsl" "${source_dir}/shadow.glsl" VERBATIM)
         list(APPEND outputs "${output_dir}/${name}.spv")
     endforeach()
     add_custom_target(${target} ALL DEPENDS ${outputs})

@@ -210,15 +210,16 @@ rooms alike, and is saved with the level:
 
 Rooms follow a slider at once; the rock is built for the new view when it is released, as one undo
 step. Characters walk the same distance behind the front of rock and of floors: both show a third
-of a metre of their upper face in front of a character's feet. The preview light **Level sun** lights
-the rooms with the level's sun.
+of a metre of their upper face in front of a character's feet. One sun, the level's, lights rock and
+rooms alike, and they cast their shadows on each other: a room's roof shades its rear wall, a room
+shades the rock beside it and the rock the rooms below it.
 
 The **Lamp** (K) is a small light that follows the pointer over the canvas, to see how the rooms'
 relief, normal maps and gloss answer to light. Its sliders set how far it hangs in front of the
 surfaces (low lights graze the relief), how far it reaches and how strong it is. It lights rooms,
-castings and the rock; on the rock it brightens along the stone's own colours. The rock's shadows
-are cast anew in every frame; the rock up to about 8 m beyond the canvas on the side of the sun is
-painted as well, because its shadows fall into view.
+castings and the rock; on the rock it brightens along the stone's own colours. The sun's shadows
+are cast anew in every frame; the rock and rooms up to about 8 m beyond the canvas on the side of the
+sun are drawn into them as well, because their shadows fall into view.
 
 **Weathering** shows the rooms' surfaces cleaner or more worn: **Stains** (colour stains and grime in
 joints), **Damage** (chips and scratches through paint and glaze to the primer, cement, brick, wood
@@ -240,7 +241,7 @@ the picture stays until the new one is ready. The game takes the same choice as 
 | Ctrl+S, Shift+F2 | save, save as | Ctrl+O, N | open, new level |
 | F, Home | fit the level | + - | zoom |
 | W | Why? (show the generator's reasons) | G | structural guides |
-| M | material channel | L, H | preview light, texture relief |
+| M | material channel | H | texture relief |
 | S | level seed | Esc | cancel a gesture or dialog |
 | F1 | help | K | lamp at the pointer |
 
@@ -261,7 +262,7 @@ Saving keeps their original records.
 | `--capture image.png` | save the first finished frame and exit (waits for materials and terrain tiles) |
 | `--hidden` | do not show the window; use with `--capture` |
 | `--focus x y width` | capture a clean canvas centred at (x, y), `width` metres wide |
-| `--view clean\|diagnostic\|collision`, `--channel …`, `--light left\|right\|front` | what a capture shows |
+| `--view clean\|diagnostic\|collision`, `--channel …` | what a capture shows |
 | `--trace` | log timings of edits, frames and material uploads |
 | `--case A..I [--seed 7\|37\|144]`, `--metric` | the generator labs instead of the editor |
 | `--version` | print the version and exit |

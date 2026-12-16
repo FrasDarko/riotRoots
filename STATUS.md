@@ -34,8 +34,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   rock's walkable plates are.
 - A lamp that follows the pointer in Foundry (Display tab, K) lights rooms, castings and the rock, to see
   their relief, normal maps and gloss answer to light. The rock and the rooms are drawn in one GPU pass;
-  the rock is lit there from its painted surface with the painter's own shading, and its sun shadows are
-  cast on the GPU every frame.
+  the rock is lit there from its painted surface with the painter's own shading. One sun lights it all,
+  and its shadows are cast on the GPU every frame: rock, rooms and castings shadow each other (the rooms
+  stand as deep as the rock's walkable plates).
 - One level of detail for the rock's tiles and the rooms' surfaces (`riot/render/detail.hpp`, Foundry's
   Display tab, the game's `--detail`): Full, Half (the default for now) or Quarter of the screen's
   resolution.
@@ -79,6 +80,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
 
 - Gameplay: Riot Roots opens a level and flies a camera through it; there is no player yet.
 - Nothing has been measured on the target hardware (`docs/PERFORMANCE.md`).
+- Lamps cast no shadows yet, and the rock's tiles still bake the shadow of their own detail.
 - The terrain painter has visible artefacts: thin olive lines on some plate joints and a bright
   sliver on the rim of a hole. There is no pixel-exact reference for the painter yet, only
   structural checks, so these are not caught by a test.

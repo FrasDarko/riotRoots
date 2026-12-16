@@ -117,7 +117,7 @@ void run(const std::filesystem::path& file, int frames, const char* level, const
         SDL_SetRenderDrawColor(renderer, 18, 27, 33, 255);
         SDL_RenderClear(renderer);
         Appearance look;
-        look.light[0] = float(.72 * std::sin(phase));
+        look.perspective.sunDeg = 45 * std::sin(phase); // the sun swings: every frame is lit anew
         auto drawStart = SDL_GetTicksNS();
         auto stats = painter.draw(objects, camera, view, look, i % 60 == 30);
         auto drawMs = since(drawStart);

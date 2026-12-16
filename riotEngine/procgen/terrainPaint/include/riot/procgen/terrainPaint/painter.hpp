@@ -68,7 +68,7 @@ struct TileRequest {
     /// Calibration: grey = the modulated value v' of the material instead of its colour.
     bool materialValue{};
     /// Cast the scene's shadows (step 4). Off: the picture as if nothing cast a shadow, faster. A Surface
-    /// never has them: the renderer that lights it casts them itself (Shading::shadowRay).
+    /// never has them: the renderer that lights it casts them itself (Shading::shadows).
     bool shadows{true};
 };
 
@@ -105,6 +105,18 @@ struct Surface {
     std::vector<std::uint8_t> material;
 };
 
+/// @brief How the shadows of a light are cast (step 4), for a renderer that casts them itself: a ray towards
+/// the light moves on the screen along x, y of `step` (unit length, world units) and comes z nearer per unit.
+/// A point is in shadow where something lies more than `bias` nearer than the ray; a ray ends after `reach`
+/// units, or when it is nearer than anything there is.
+struct ShadowRay {
+    std::array<double, 3> step{};
+    double bias{}, reach{};
+};
+/// @return The shadow rays of a light (towards it, +z towards the viewer) in a projection: those of a scene
+/// lit by it, without the scene (Shading::shadows has those of a prepared one).
+ShadowRay shadowRay(const std::array<double, 3>& light, const Projection& projection);
+
 /// @brief The constants of a prepared scene's shading: what lights a Surface as paintTile() lights its
 /// picture.
 struct Shading {
@@ -121,12 +133,10 @@ struct Shading {
     Colour holeColour{1, 1, 1};
     double toonSteps{}, toonSoft{1}; ///< Levels of the direct light (0 = smooth) and their soft share.
     const Material* material{};      ///< The colour rule; null = Clay. Lives as long as the scene.
-    /// The shadows the scene casts (step 4), for a renderer that casts them itself: a ray towards the light
-    /// moves on the screen along x, y (unit length, world units) and comes z nearer per unit. A point is in
-    /// shadow where something lies more than shadowBias nearer than the ray; a ray ends after shadowReach
-    /// units or when it is nearer than `nearest` (the scene's nearest depth, less the relief).
-    std::array<double, 3> shadowRay{};
-    double shadowBias{}, shadowReach{}, nearest{};
+    /// The shadows the scene casts (step 4), for a renderer that casts them itself; its rays end when they
+    /// are nearer than `nearest` (the scene's nearest depth, less the relief).
+    ShadowRay shadows{};
+    double nearest{};
     double zMin{}; ///< The depth of a Surface's zero.
 };
 /// @brief Time spent in the steps of the last tile, in milliseconds.

@@ -130,8 +130,13 @@ void depth(const std::filesystem::path& assets) {
             "The floor's face is not drawn first");
     float highest = INFINITY;
     for (auto i = deck->first; i < deck->first + deck->count; ++i) {
-        highest = std::min(highest, front.vertices[i].y + float(front.origin.y));
-        require(front.vertices[i].slope > 1, "The floor's face is not lit as a horizontal face");
+        const auto& v = front.vertices[i];
+        highest = std::min(highest, v.y + float(front.origin.y));
+        require(v.slope > 1, "The floor's face is not lit as a horizontal face");
+        // Each vertex lies as far behind the room's front as it is drawn higher than it: it casts and
+        // receives the sun's shadows there.
+        require(near(v.depth, (3 + walkFrontM - v.y - front.origin.y) / Perspective{}.rise),
+                "The floor's face does not run back in depth");
     }
     require(near(highest, 3 - lift), "The floor's face does not run back by the room's depth");
     // A face running back from a sloped roof is registered along its edge, not stretched over it.
@@ -182,6 +187,7 @@ void depth(const std::filesystem::path& assets) {
             require(y >= ceiling - 1e-4, "The raised rear wall shows above the roof");
             if (batch.material == Material::Wall) {
                 raised |= near(v.v - v.y, back.origin.y + lift);
+                require(near(v.depth, 2.5), "The rear wall does not stand at the room's depth");
             }
         }
     }
@@ -219,6 +225,7 @@ void depth(const std::filesystem::path& assets) {
             row = true;
             const double x = v.x + propped.origin.x, y = v.y + propped.origin.y;
             require(y >= 3 + walkFrontM - 1e-4 && x >= -1e-4, "A prop's rear row shows above the floor");
+            require(near(v.depth, 1.5), "A prop's rear row does not stand at its depth");
         }
     }
     require(row, "A prop's rear row is not drawn behind the gameplay plane");
@@ -242,6 +249,7 @@ void depth(const std::filesystem::path& assets) {
                 v.slope == 0) {
                 require(near(v.u, v.x + propped.origin.x),
                         "A wall's material is not registered in the world");
+                require(v.depth == 0, "A face in the gameplay plane does not lie at the room's front");
                 registered = true;
             }
         }

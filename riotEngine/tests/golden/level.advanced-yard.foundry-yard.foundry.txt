@@ -5,5 +5,5 @@ architecture-buildings count=3 hash=e0b72b117fd521f1
 architecture-pieces count=0 hash=90bacef5506089bd
 architecture-decisions count=0 hash=5a0dfda69135f92b
 survey-spaces count=8 hash=42469564b36a432a
-paint-instances count=8 hash=ceeed3a1d11df803
-paint-vertices count=152154 hash=ceeed3a1d11df803
+paint-instances count=8 hash=97b52e8b08a6ce73
+paint-vertices count=152154 hash=97b52e8b08a6ce73

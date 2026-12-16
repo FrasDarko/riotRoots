@@ -345,15 +345,29 @@ void LevelEditor::shortcuts(riot::Camera& camera, bool hovered) {
         action(SDLK_Y, camera);
         return;
     }
-    const std::pair<ImGuiKey, SDL_Keycode> keys[] = {
-        {ImGuiKey_V, SDLK_V},       {ImGuiKey_P, SDLK_P},           {ImGuiKey_A, SDLK_A},
-        {ImGuiKey_B, SDLK_B},       {ImGuiKey_R, SDLK_R},           {ImGuiKey_W, SDLK_W},
-        {ImGuiKey_F1, SDLK_F1},     {ImGuiKey_N, SDLK_N},           {ImGuiKey_O, SDLK_O},
-        {ImGuiKey_F2, SDLK_F2},     {ImGuiKey_S, SDLK_S},           {ImGuiKey_Z, SDLK_Z},
-        {ImGuiKey_Y, SDLK_Y},       {ImGuiKey_M, SDLK_M},           {ImGuiKey_L, SDLK_L},
-        {ImGuiKey_G, SDLK_G},       {ImGuiKey_H, SDLK_H},           {ImGuiKey_K, SDLK_K},
-        {ImGuiKey_Home, SDLK_HOME}, {ImGuiKey_Delete, SDLK_DELETE}, {ImGuiKey_Escape, SDLK_ESCAPE},
-        {ImGuiKey_T, SDLK_T},       {ImGuiKey_F, SDLK_F},           {ImGuiKey_D, SDLK_D}};
+    const std::pair<ImGuiKey, SDL_Keycode> keys[] = {{ImGuiKey_V, SDLK_V},
+                                                     {ImGuiKey_P, SDLK_P},
+                                                     {ImGuiKey_A, SDLK_A},
+                                                     {ImGuiKey_B, SDLK_B},
+                                                     {ImGuiKey_R, SDLK_R},
+                                                     {ImGuiKey_W, SDLK_W},
+                                                     {ImGuiKey_F1, SDLK_F1},
+                                                     {ImGuiKey_N, SDLK_N},
+                                                     {ImGuiKey_O, SDLK_O},
+                                                     {ImGuiKey_F2, SDLK_F2},
+                                                     {ImGuiKey_S, SDLK_S},
+                                                     {ImGuiKey_Z, SDLK_Z},
+                                                     {ImGuiKey_Y, SDLK_Y},
+                                                     {ImGuiKey_M, SDLK_M},
+                                                     {ImGuiKey_G, SDLK_G},
+                                                     {ImGuiKey_H, SDLK_H},
+                                                     {ImGuiKey_K, SDLK_K},
+                                                     {ImGuiKey_Home, SDLK_HOME},
+                                                     {ImGuiKey_Delete, SDLK_DELETE},
+                                                     {ImGuiKey_Escape, SDLK_ESCAPE},
+                                                     {ImGuiKey_T, SDLK_T},
+                                                     {ImGuiKey_F, SDLK_F},
+                                                     {ImGuiKey_D, SDLK_D}};
     for (const auto& [key, command] : keys) {
         if (ImGui::IsKeyPressed(key, false)) {
             ImGui::SetNavCursorVisible(false);

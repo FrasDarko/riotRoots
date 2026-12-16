@@ -1,6 +1,7 @@
 #include "riot/level/levelTerrain.hpp"
 
 #include "riot/procgen/terrain/build.hpp"
+#include "riot/procgen/terrain/plates.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -232,6 +233,19 @@ std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief, T
     terrain::scene::Options lighting;
     lighting.lightAngle = view.sunDeg;
     T.scene = terrain::scene::build(T.description, lighting);
+    // The walkable plates' fronts differ by a unit or two: the middle one. Without any, where the rock's
+    // own convention puts them, just in front of the body.
+    std::vector<double> fronts;
+    for (const terrain::Plate& plate : T.description.parts.plates) {
+        if (plate.kind == terrain::PlateKind::Cap) {
+            fronts.push_back(plate.z);
+        }
+    }
+    T.frontZ = terrain::BODY.z - *terrain::plates::BEDS.lip;
+    if (!fronts.empty()) {
+        std::ranges::nth_element(fronts, fronts.begin() + std::ptrdiff_t(fronts.size() / 2));
+        T.frontZ = fronts[fronts.size() / 2];
+    }
     T.collider = terrain::Collider(T.description);
     T.buildMs = millisecondsSince(start);
 

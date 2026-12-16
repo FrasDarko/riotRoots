@@ -32,7 +32,8 @@ Game::Game(const Options& requested)
         // the layer keeps the terrain alive through an aliasing pointer to its scene
         const riot::paint::TerrainPlacement placement{
             .origin = {terrain->brief.area.left, terrain->brief.area.top},
-            .unitsPerMetre = riot::terrainUnitsPerMetre};
+            .unitsPerMetre = riot::terrainUnitsPerMetre,
+            .frontZ = terrain->frontZ};
         terrainLayer.show({terrain, &terrain->scene}, placement);
         const auto& works = world.earthworks();
         earthLayer.show({works, &works->scene}, placement);
@@ -139,7 +140,6 @@ bool Game::draw(double alpha) {
     riot::paint::Appearance look;
     look.detail = options.detail;
     look.perspective = world.perspective();
-    look.light = riot::paint::sunlight(look.perspective);
     const auto stats =
         painter.draw(world.scene(), view, viewport, look, false, {terrainLayer.quads(), earthLayer.quads()});
     const bool finished =

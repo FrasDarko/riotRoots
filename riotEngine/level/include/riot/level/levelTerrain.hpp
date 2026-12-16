@@ -130,6 +130,11 @@ public:
     TerrainDetail detail{};           ///< A Preview has an approximate collision and an empty ground.
     terrain::Description description; ///< The rock in generator units (see description.hpp).
     terrain::scene::Scene scene;      ///< Depth-sorted prisms for riot::terrainPaint.
+    /// The depth of the front of the walkable plates, in generator units (the scene's z, +z away from the
+    /// viewer): characters walk halfway back over them, and the front of every room and of the rock laid
+    /// over it (Earthworks) stands here, so that rooms and rock cast their shadows on each other where
+    /// they lie.
+    double frontZ{};
     /// Collision outlines as solid regions and the walkable lines as paths, in
     /// metres. Empty in a Preview.
     GroundSurvey ground;

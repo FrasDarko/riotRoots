@@ -18,17 +18,12 @@ constexpr const char* viewHints[] = {"Paint with the registered textures and dir
                                      "Inspect the roughness driving specular highlights.",
                                      "Inspect the exposed brass material mask.",
                                      "Inspect tonal contrast in the lit painterly image without hue."};
-constexpr const char* lightNames[] = {"Level sun", "Upper right", "Grazing left"};
 // By riot::paint::Detail.
 constexpr const char* detailNames[] = {"Quarter", "Half", "Full"};
 constexpr const char* detailHints[] = {
     "Paint the rock and load room surfaces at a quarter of the screen's resolution: fastest, softest.",
     "Paint the rock and load room surfaces at half the screen's resolution.",
     "Paint the rock and load room surfaces as finely as the screen shows them: slowest, sharpest."};
-constexpr const char* lightHints[] = {
-    "Light the rooms as the level's sun lights the rock (View, above). L cycles lights.",
-    "Illuminate from above right to inspect the opposite faces. L cycles lights.",
-    "Light relief and profile steps at a shallow angle in the Lit view. L cycles lights."};
 } // namespace
 void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* painter) {
     ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .49f);
@@ -599,16 +594,6 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
             } else {
                 tip(materialAvailable ? "Choose a material inspection channel. M cycles channels."
                                       : "Material channels require a supported GPU and material version.");
-            }
-            section("PREVIEW LIGHT");
-            for (size_t i = 0; i < std::size(lightNames); ++i) {
-                if (ImGui::RadioButton(lightNames[i], lightIndex == i) && lightIndex != i) {
-                    lightIndex = i;
-                    appearance.light = lightDirections[i];
-                    dirtyCanvas = true;
-                }
-                tip(materialAvailable ? lightHints[i]
-                                      : "Preview lighting requires a supported GPU and material version.");
             }
             section("LAMP");
             bool lamp = lampOn;

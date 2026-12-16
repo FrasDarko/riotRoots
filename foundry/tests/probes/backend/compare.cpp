@@ -219,7 +219,7 @@ template <class Draw> void zoomStep(Scene& scene, Record& record, int i, Draw dr
     record.frame(scene, "pan", i, draw);
     scene.camera.zoom *= 1.006;
     record.frame(scene, "zoom", i, draw);
-    scene.look.light[0] = i % 2 ? .65f : -.65f;
+    scene.look.perspective.sunDeg = i % 2 ? -40 : 40;
     record.frame(scene, "light", i, draw);
 }
 void replayLegacy(const std::filesystem::path& folder, int samples, const std::filesystem::path& assets) {
@@ -354,7 +354,7 @@ void run(const std::string& api, const std::filesystem::path& folder, int sample
                 scene.camera.zoom = 6;
                 draw();
                 capture(std::string(spec.name) + "Foot");
-                scene.look.light[0] *= -1;
+                scene.look.perspective.sunDeg *= -1;
                 draw();
                 capture(std::string(spec.name) + "Right");
                 scene.look = {};

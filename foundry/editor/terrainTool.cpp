@@ -260,6 +260,7 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
             picture = {terrain, &terrain->scene}; // shares the terrain's lifetime
             placement.origin = {terrain->brief.area.left, terrain->brief.area.top};
             placement.unitsPerMetre = riot::terrainUnitsPerMetre;
+            placement.frontZ = terrain->frontZ;
         }
         terrainLayer->show(std::move(picture), placement);
         dirtyCanvas = true;
@@ -285,6 +286,7 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
             if (terrain) {
                 placement.origin = {terrain->brief.area.left, terrain->brief.area.top};
                 placement.unitsPerMetre = riot::terrainUnitsPerMetre;
+                placement.frontZ = terrain->frontZ;
             }
             earthworks = std::move(works);
             earthLayer->show(earthworks ? std::shared_ptr<const riot::terrain::scene::Scene>(

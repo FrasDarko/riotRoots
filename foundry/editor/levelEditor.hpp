@@ -101,9 +101,6 @@ private:
     std::string message = "Ready", input, confirmation;
     const char* editName = nullptr;
     Uint64 editStart{};
-    static constexpr std::array<std::array<float, 3>, 3> lightDirections{
-        {{-.393f, -.842f, .37f}, {.393f, -.842f, .37f}, {-.93f, .17f, .32f}}};
-    size_t lightIndex{};
     bool lampOn{};                         ///< The lamp follows the pointer over the canvas (K).
     float lampStrength = 1.5f;             ///< Kept while the lamp is off.
     bool drawRoomEnvelope = true;          ///< Default to the physical room grammar when drawing a region.

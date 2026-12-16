@@ -282,7 +282,8 @@ public:
         add(m.maskCount);
         add(m.vertices.size());
         for (const auto& v : m.vertices) {
-            for (float f : {v.x, v.y, v.u, v.v, v.tx, v.ty, v.slope, v.weight, v.capShift, v.capBlend}) {
+            for (float f :
+                 {v.x, v.y, v.u, v.v, v.tx, v.ty, v.slope, v.weight, v.capShift, v.capBlend, v.depth}) {
                 add(f);
             }
         }

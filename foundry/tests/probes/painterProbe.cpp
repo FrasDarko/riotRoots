@@ -128,7 +128,7 @@ void gallery(foundry::Graphics& graphics, PainterlyRenderer& renderer, const std
             for (bool right : {false, true}) {
                 Appearance look;
                 if (right) {
-                    look.light[0] *= -1;
+                    look.perspective.sunDeg *= -1;
                 }
                 const auto name = std::string(1, exampleId) + (close ? "-detail" : "-play") +
                                   (right ? "-right.png" : "-left.png");
@@ -176,7 +176,7 @@ void benchmark(foundry::Graphics& graphics, const std::filesystem::path& folder)
                         camera.zoom *= 1.006;
                         sample("zoom", {});
                         Appearance look;
-                        look.light[0] = (i % 2 ? .65f : -.65f);
+                        look.perspective.sunDeg = i % 2 ? -40 : 40;
                         sample("light", look);
                     }
                 }
@@ -324,7 +324,9 @@ void seamInspection(foundry::Graphics& graphics, PainterlyRenderer& renderer,
             camera.zoom = 1250 / camera.pixelsPerMeter(view);
             capture(graphics.drawTarget(), renderer, scene, camera, view, {View::Normal},
                     folder / "wrap-normal.png");
-            capture(graphics.drawTarget(), renderer, scene, camera, view, {View::Lit, {-.93f, .17f, .32f}},
+            Appearance grazing;
+            grazing.perspective.sunDeg = Perspective::maximumSunDeg;
+            capture(graphics.drawTarget(), renderer, scene, camera, view, grazing,
                     folder / "wrap-grazing.png");
             return;
         }
