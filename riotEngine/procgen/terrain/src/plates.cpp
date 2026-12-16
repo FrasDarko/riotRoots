@@ -1,5 +1,5 @@
 // Port of src/plates.js (Rock.plates). Keep the order of floating-point operations and of the random
-// draws: see PORTING.md. The closures of the reference's `build` are the member functions of Builder.
+// draws: see DETERMINISM.md. The closures of the reference's `build` are the member functions of Builder.
 // (`pieces` of the reference is not ported: nothing calls it.)
 #include "riot/procgen/terrain/plates.hpp"
 

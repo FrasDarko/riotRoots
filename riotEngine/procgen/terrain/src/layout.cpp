@@ -1,7 +1,7 @@
 // Port of src/layout.js (Rock.layout), part 1: cavities, the surface stack of a column, the bedding,
 // the erosion test and the classification of a world point into a region. The generator proper
 // (generate) is in layoutGenerate.cpp and layoutErosion.cpp.
-// Keep the order of floating-point operations: see PORTING.md.
+// Keep the order of floating-point operations: see DETERMINISM.md.
 #include "layoutInternal.hpp"
 
 #include <algorithm>

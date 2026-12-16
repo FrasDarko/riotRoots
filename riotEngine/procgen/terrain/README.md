@@ -4,9 +4,10 @@ Generates rock terrain — mesas, arches, galleries, cap plates, ribs and talus 
 curves and a seed. Namespace `riot::terrain`. The designer draws where the player walks; the
 generator builds the rock underneath and around it.
 
-The module is a faithful C++ port of the **terrainGen** JavaScript prototype and produces the same
-terrain bit for bit on every machine. [PORTING.md](PORTING.md) explains how that is kept true and
-must be read before changing anything in `src/`.
+The same input gives the same terrain bit for bit on every machine. [DETERMINISM.md](DETERMINISM.md)
+explains how that is kept true and must be read before changing anything in `src/`. The module began
+as a port of the **terrainGen** JavaScript prototype; comments that mention "the reference" mean that
+prototype, which is no longer used (DETERMINISM.md, section 1).
 
 | Header | Gives you |
 | --- | --- |
@@ -15,7 +16,7 @@ must be read before changing anything in `src/`.
 | `riot/procgen/terrain/description.hpp` | `Description` (the result: parts, collision rings, walkable lines), `toJson` / `fromJson`, `Collider` |
 | `riot/procgen/terrain/scene.hpp` | `scene::build(description)` → depth-sorted prisms for a renderer |
 | `riot/procgen/terrain/trace.hpp`, `plates.hpp`, `ribs.hpp`, `strata.hpp` | the layers `build` is made of; needed only to work on the generator |
-| `riot/procgen/terrain/core.hpp`, `jsMath.hpp`, `jsFormat.hpp` | seeded random numbers, noise, ring helpers; the arithmetic and number formatting of the reference |
+| `riot/procgen/terrain/core.hpp`, `jsMath.hpp`, `jsFormat.hpp` | seeded random numbers, noise, ring helpers; the portable arithmetic and number formatting |
 
 Depends on: nothing but the C++ standard library. Target: `riot::terrain`. Deterministic.
 
@@ -58,7 +59,7 @@ const Collider collider(terrain);
 bool blocked = collider.solid(640, 300);                       // exact test against the collision
 for (const Polyline& line : terrain.walkable.lines) { /* [x0, y0, x1, y1, ...]: where to stand */ }
 const scene::Scene picture = scene::build(terrain);            // for riot::terrainPaint or any renderer
-std::string saved = toJson(terrain);                           // the reference's file format
+std::string saved = toJson(terrain);                           // the terrain description as JSON
 ```
 
 All functions are pure and keep no state: build different terrains, or the same one, on several
@@ -67,16 +68,16 @@ thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times).
 
 ## Tests
 
-`ctest -R engine.terrain` runs every layer against fingerprints recorded from the prototype
-(`riotEngine/tests/fixtures/terrain`, written by the scripts in `tools/terrain-reference`):
+`ctest -R engine.terrain` runs every layer against fixtures in `riotEngine/tests/fixtures/terrain`:
 
 | Test | Proves |
 | --- | --- |
-| `engine.terrain.core`, `.math` | random numbers, noise and every math function match the reference engine bit for bit |
+| `engine.terrain.core`, `.math` | random numbers, noise and every math function give their fixed values bit for bit |
 | `engine.terrain.trace`, `.plates`, `.ribs`, `.strata` | each layer alone, on the golden layouts and on edge cases |
 | `engine.terrain.description` | the JSON form round-trips; the collider and the scene order match |
-| `engine.terrain.golden` | the whole generator for the prototype's seven golden cases, section by section |
+| `engine.terrain.golden` | the whole generator for seven golden cases, section by section |
 | `engine.terrain.pipeline` | the whole generator for 21 further inputs: previews, options, rib styles, other world sizes |
 
-A failing fingerprint means the port no longer matches the prototype. Do not re-record a fixture to
-make a test pass; find the difference (PORTING.md, section 4).
+A failing test means the terrain changed. If that was not the intent, find the cause (DETERMINISM.md,
+section 5); if it was, rewrite the fixtures with `cmake --build --preset release --target
+update-terrain-fixtures` and review the diff (section 4).

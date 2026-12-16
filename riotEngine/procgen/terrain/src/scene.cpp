@@ -1,4 +1,4 @@
-// Port of src/scene.js (Rock.scene). Keep the order of floating-point operations: see PORTING.md.
+// Port of src/scene.js (Rock.scene). Keep the order of floating-point operations: see DETERMINISM.md.
 #include "riot/procgen/terrain/scene.hpp"
 
 #include <algorithm>

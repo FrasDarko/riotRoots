@@ -63,7 +63,7 @@ the table below on every test run.
 | core | `core/` | identifiers, deterministic seeds, build information | — | no |
 | geometry | `geometry/` | metric points, curves, polygons, camera maths | core | no |
 | structure | `procgen/structure/` | organic load-bearing castings | core, geometry | no |
-| terrain | `procgen/terrain/` | rock terrain from walkable curves: geometry, collision, walk lines | — (standard library only: a line-by-line port) | no |
+| terrain | `procgen/terrain/` | rock terrain from walkable curves: geometry, collision, walk lines | — (standard library only) | no |
 | terrainPaint | `procgen/terrainPaint/` | turns a terrain into painted image tiles on the CPU | terrain | no |
 | architecture | `procgen/architecture/` | buildings: rooms, walls, roofs, openings | core, geometry, structure | no |
 | level | `level/` | the level document (load, save, validate) and what is generated from it | all of the above except terrainPaint | no |
@@ -95,8 +95,8 @@ Reading the table from the top gives the build order. Three rules explain its sh
 Layers marked `DETERMINISTIC` in their `CMakeLists.txt` are compiled without floating-point
 contraction and avoid everything whose result depends on the platform (the C library's
 trigonometric functions, unordered containers, uninitialised memory, thread timing). The terrain
-layer goes further and reproduces the output of its JavaScript reference bit for bit; its
-`PORTING.md` explains how.
+layer goes further: its output is the same bit for bit on every platform, pinned by fixtures; its
+`DETERMINISM.md` explains how.
 
 ### Threads
 

@@ -7,9 +7,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - The workspace builds as three products — Riot Engine, Foundry, Riot Roots — on Linux and
   cross-compiles for Windows x64.
 - `cmake --workflow --preset check` configures, builds and runs every test.
-- Rock terrain comes from the generator ported from the `terrainGen` prototype
-  (`riotEngine/procgen/terrain`, painted by `riotEngine/procgen/terrainPaint`). Reference tests
-  compare it with the prototype's own output; the previous rock terrain is gone.
+- Rock terrain comes from the generator in `riotEngine/procgen/terrain`, painted by
+  `riotEngine/procgen/terrainPaint`. It began as a port of the `terrainGen` JavaScript prototype and
+  is developed in C++ only; fixture tests pin its output bit for bit on every platform. The previous
+  rock terrain is gone.
 - Foundry edits that terrain the way the prototype does: draw a walkable line with Shift+drag,
   drag, add and delete its points, tune seed and shape in the Terrain tab. Edits show a preview
   at once and are generated in the background; each is one undo step.

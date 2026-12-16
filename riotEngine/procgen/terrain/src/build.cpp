@@ -1,5 +1,5 @@
 // Port of Rock.terrain.build and walkLines (src/terrain.js). Keep the order of floating-point
-// operations and of the random draws: see PORTING.md.
+// operations and of the random draws: see DETERMINISM.md.
 //
 // Left out on purpose: the legacy sections `layers` and `sprites` of the reference (back / front
 // outlines with their contact strings, sprite instances). They draw from no random stream and feed

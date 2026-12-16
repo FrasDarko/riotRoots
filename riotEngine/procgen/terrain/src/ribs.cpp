@@ -1,7 +1,7 @@
 // Port of the packing of src/ribs.js (Rock.ribs): the stepped funnels (plan, throughPlan, funnel,
 // rimSteps) and the general packing of windows, tafoni and grooves (build, forBody, forRecess). The
 // rib gap frames are in ribsFrames.cpp. Keep the order of floating-point operations and of the draws
-// from the random streams: see PORTING.md.
+// from the random streams: see DETERMINISM.md.
 //
 // In the reference the mass between the cap and the ground is not a flat wall: it is a lattice of
 // rounded ribs running along the "flow" (diagonal streaks), separated by holes and by narrow slits.

@@ -1,5 +1,5 @@
 // Port of src/trace.js (Rock.trace). Keep the order of floating-point operations and the order in
-// which cells are visited (it is the order of the returned rings): see PORTING.md.
+// which cells are visited (it is the order of the returned rings): see DETERMINISM.md.
 #include "riot/procgen/terrain/trace.hpp"
 
 #include <algorithm>

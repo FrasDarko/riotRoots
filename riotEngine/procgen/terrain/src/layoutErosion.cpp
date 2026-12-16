@@ -1,5 +1,5 @@
 // Port of src/layout.js (Rock.layout), part 3: step 11 of generate(), the differential erosion, and
-// closedPockets. Keep the order of floating-point operations: see PORTING.md.
+// closedPockets. Keep the order of floating-point operations: see DETERMINISM.md.
 #include "layoutInternal.hpp"
 
 #include <algorithm>

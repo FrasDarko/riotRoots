@@ -1,10 +1,11 @@
 /// @file
 /// @brief JavaScript number semantics, reproduced exactly.
-/// @details The terrain generator is a port of a JavaScript reference and must make the same
-/// decisions from the same seed. Three things differ between JavaScript and plain C++ arithmetic
-/// and are wrapped here: rounding (`Math.round` rounds halves towards +infinity), 32-bit integer
-/// conversion (`x | 0`, `x >>> 0`, `Math.imul`), and the transcendental functions, which go through
-/// one place so that every platform can share one implementation.
+/// @details The terrain generator was first written in JavaScript, and its fixtures pin the results
+/// of JavaScript arithmetic, so that the same seed makes the same decisions on every platform. Three
+/// things differ between JavaScript and plain C++ arithmetic and are wrapped here: rounding
+/// (`Math.round` rounds halves towards +infinity), 32-bit integer conversion (`x | 0`, `x >>> 0`,
+/// `Math.imul`), and the transcendental functions, which go through one place so that every platform
+/// can share one implementation (see DETERMINISM.md in this module).
 ///
 /// @code
 ///   using namespace riot::terrain;

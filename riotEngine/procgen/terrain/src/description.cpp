@@ -1,5 +1,5 @@
 // Port of the data side of src/terrain.js (Rock.terrain): the JSON form of the terrain description and
-// the collider. Keep the order of floating-point operations: see PORTING.md.
+// the collider. Keep the order of floating-point operations: see DETERMINISM.md.
 #include "riot/procgen/terrain/description.hpp"
 
 #include "riot/procgen/terrain/jsFormat.hpp"

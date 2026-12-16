@@ -1,4 +1,4 @@
-// Port of src/strata.js (Rock.strata). Keep the order of floating-point operations: see PORTING.md.
+// Port of src/strata.js (Rock.strata). Keep the order of floating-point operations: see DETERMINISM.md.
 #include "riot/procgen/terrain/strata.hpp"
 
 #include "riot/procgen/terrain/trace.hpp"

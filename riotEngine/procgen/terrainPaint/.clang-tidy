@@ -1,4 +1,4 @@
-# The painter keeps the identifiers of its JavaScript reference (gbuffer.js, material.js) so that the
-# two can be compared line by line; the naming check is therefore off here, as in procgen/terrain.
+# The painter keeps the identifiers it was ported with from the JavaScript prototype (gbuffer.js,
+# material.js); the naming check is therefore off here, as in procgen/terrain.
 InheritParentConfig: true
 Checks: '-readability-identifier-naming'

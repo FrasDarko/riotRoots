@@ -65,8 +65,9 @@ Names say what a thing *is*, with its unit when it has one: `widthMetres`, `rota
 inside a formula that makes their meaning obvious.
 
 One deliberate exception: `riotEngine/procgen/terrain` and `terrainPaint` keep the identifiers of
-the JavaScript reference they are ported from (`L`, `NX`, `CAP_BAND`, …), so that the two can be
-compared line by line. The reason and the rules are in that module's `PORTING.md`.
+the JavaScript prototype they were ported from (`L`, `NX`, `CAP_BAND`, …). New code there follows
+this document except where it extends a struct or table that uses those names; see that module's
+`DETERMINISM.md`, section 1.
 
 ## 3. Layout
 

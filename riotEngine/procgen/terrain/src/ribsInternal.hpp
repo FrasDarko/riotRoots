@@ -1,5 +1,5 @@
 // Helpers shared by the source files of the ribs layer (ribs.cpp, ribsFrames.cpp): the JavaScript
-// semantics that the option objects of Rock.ribs rely on. See PORTING.md, rule 9.
+// semantics that the option objects of Rock.ribs rely on. See DETERMINISM.md, rule 9.
 #pragma once
 #include <cmath>
 #include <cstdint>

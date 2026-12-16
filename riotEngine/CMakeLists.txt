@@ -11,7 +11,7 @@
 #     core           identity, deterministic seeds, build info      -> (nothing)
 #     geometry       metric shapes, curves, camera projection       -> core
 #     structure      procedural cast structures                     -> geometry
-#     terrain        procedural rock terrain (port of terrainGen)   -> (nothing)
+#     terrain        procedural rock terrain from walk curves       -> (nothing)
 #     terrainPaint   paints terrain scenes into pictures on the CPU -> terrain
 #     architecture   procedural rooms and buildings                 -> structure
 #     level          level document, terrain, generation cache      -> architecture, terrain

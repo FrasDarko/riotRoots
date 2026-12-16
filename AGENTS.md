@@ -49,12 +49,14 @@ A change is done when the first two are green, and the third when it could affec
   to match new code; do not delete them.
 - `assets/history/archives/` and `assets/reference/` are large local files that are intentionally
   not tracked. Never add them to a commit.
-- The terrain prototype lives in a separate repository (`terrainGen`). It is read-only from here:
-  pull it, read it, run it with `tools/terrain-reference/jsrun.sh` — never edit, commit or switch
-  branches in it. Its `proceduralAnimation` branch (player animation work) is not ours to touch.
-- `riotEngine/procgen/terrain` and `terrainPaint` mirror that prototype line by line. Change their
-  behaviour only by following a change in the prototype (see the module's `PORTING.md`); anything
-  else breaks the reference tests on purpose.
+- The terrain began as a JavaScript prototype in a separate repository (`terrainGen`). This
+  workspace no longer uses it: the C++ in `riotEngine/procgen/terrain` and `terrainPaint` is the only
+  implementation. Never edit, commit or switch branches in that repository; its
+  `proceduralAnimation` branch (player animation work) is not ours to touch.
+- `riotEngine/tests/fixtures/terrain` pins the terrain bit for bit on every platform. Rewrite it only
+  with `update-terrain-fixtures`, after a change that is meant to alter the terrain, and review the
+  diff (see `riotEngine/procgen/terrain/DETERMINISM.md`). `core-reference.json` and
+  `math-reference.json` are never rewritten.
 
 ## Conventions
 

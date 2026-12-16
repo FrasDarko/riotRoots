@@ -4,7 +4,7 @@
 // The reference's generate() is one function with nested closures. Here it is the class Generator: the
 // variables the closures share are its members and every numbered step is one member function, in the
 // reference's order. Inside a step the statements, and above all the calls of rnd(), keep their order.
-// Keep the order of floating-point operations: see PORTING.md.
+// Keep the order of floating-point operations: see DETERMINISM.md.
 #include "layoutInternal.hpp"
 
 #include <algorithm>

@@ -1,5 +1,5 @@
 // Port of src/material.js (Rock.material). Keep the order of floating-point operations: the colour rule
-// is checked bit for bit against the reference (see riotEngine/procgen/terrain/PORTING.md).
+// is checked bit for bit against a fixture (see riotEngine/procgen/terrain/DETERMINISM.md).
 #include "riot/procgen/terrainPaint/material.hpp"
 
 #include "riot/procgen/terrain/core.hpp"

@@ -4,7 +4,7 @@
 /// deterministic. The random number generator and the hash use 32-bit integer arithmetic and are
 /// bit-exact with the reference: the same seed gives the same terrain on every platform.
 ///
-/// Conventions (see also PORTING.md in this module):
+/// Conventions (see also DETERMINISM.md in this module):
 /// - world units, x to the right, **y downwards**;
 /// - a Ring is a closed polygon stored flat, `[x0, y0, x1, y1, ...]`, last point not repeated,
 ///   oriented with the solid to the right of the walking direction (positive ringArea = outer ring);

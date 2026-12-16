@@ -1,6 +1,6 @@
 // Port of src/materialbake.js (Rock.materialbake): the procedurally baked default DETAIL and FACET
-// textures of the rock material. Pure; the bytes are checked against the reference by their hash.
-// Keep the order of floating-point operations (see riotEngine/procgen/terrain/PORTING.md).
+// textures of the rock material. Pure; the bytes are checked against a fixture by their hash.
+// Keep the order of floating-point operations (see riotEngine/procgen/terrain/DETERMINISM.md).
 #include "riot/procgen/terrainPaint/material.hpp"
 
 #include "riot/procgen/terrain/core.hpp"

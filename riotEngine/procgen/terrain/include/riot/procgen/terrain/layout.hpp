@@ -4,7 +4,7 @@
 /// surfaces) and parameters it computes a Layout: per-surface slabs (cap), cliffs, galleries between
 /// levels, undercuts, arches, tafoni, talus blocks, and a region classification of every world point.
 /// Pure and deterministic: the same curves and parameters give the same layout on every platform.
-/// Depends on core.hpp only. See PORTING.md in this module for the rules that keep it identical.
+/// Depends on core.hpp only. See DETERMINISM.md in this module for the rules that keep it so.
 ///
 /// Morphological elements (after the reference image):
 ///  1. Cap of hard horizontal slabs (bedding) on top of every walkable surface.
@@ -41,7 +41,7 @@
 /// exist. Units are world units, x to the right, **y downwards**.
 ///
 /// Where the reference keeps a `Float32Array`, the field here is a `std::vector<float>`: the value was
-/// rounded to float when it was stored. Convert to `double` before combining two of them (PORTING.md,
+/// rounded to float when it was stored. Convert to `double` before combining two of them (DETERMINISM.md,
 /// rule 2). `Int16Array` -> `std::vector<std::int16_t>`, `Uint8Array` -> `std::vector<std::uint8_t>`.
 ///
 /// The query functions (regionAt, regionColumn, depthAt, setAt) only read the layout and keep no

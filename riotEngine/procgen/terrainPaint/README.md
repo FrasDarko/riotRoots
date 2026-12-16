@@ -5,13 +5,14 @@ Turns a terrain **scene** (`riot::terrain::scene::Scene`, module `procgen/terrai
 straight alpha, transparent where there is no rock. The engine never paints terrain per frame; tiles are
 painted on worker threads once per edit or level load and then drawn as textured quads.
 
-Namespace `riot::terrain::paint`. No SDL, no window, no global state. It is the C++ counterpart of three
-files of the terrainGen prototype:
+Namespace `riot::terrain::paint`. No SDL, no window, no global state. It began as the C++ counterpart of
+three files of the terrainGen JavaScript prototype, which is no longer used; comments that mention "the
+reference" mean that prototype (`procgen/terrain/DETERMINISM.md`, section 1):
 
 | Prototype | Here | Relation |
 | --- | --- | --- |
-| `src/material.js` | `material.hpp`, `src/material.cpp` | exact port, bit for bit |
-| `src/materialbake.js` | `material.hpp`, `src/materialBake.cpp` | exact port, bit for bit |
+| `src/material.js` | `material.hpp`, `src/material.cpp` | ported exactly, bit for bit |
+| `src/materialbake.js` | `material.hpp`, `src/materialBake.cpp` | ported exactly, bit for bit |
 | `src/render/gbuffer.js` | `painter.hpp`, `src/painter*.cpp`, `src/raster.hpp` | same steps, own rasteriser |
 
 ## Usage
@@ -65,14 +66,12 @@ colours (`stoneOf`, `harmonize`). `facetNormal` and `colour` are the rule per pi
 keeps in the mutable material between the two calls lives in a `MaterialState` per thread. `bakeDetail` and
 `bakeFacets` produce the procedural textures.
 
-All of it matches the prototype bit for bit: `tools/terrain-reference/paintReference.js` records values from
-the JavaScript code into `tests/fixtures/terrain/paint-reference.json`, and `terrain_paint_tests` compares
-the baked textures, the compiled tables and 161 920 colours exactly. Regenerate the fixture from the
-repository root with
+All of it is deterministic: `terrain_paint_tests` compares the baked textures, the compiled tables and
+161 920 colours exactly with `riotEngine/tests/fixtures/terrain/paint-reference.json`. When a change of
+them is intended, rewrite the fixture with the other terrain fixtures:
 
 ```sh
-tools/terrain-reference/jsrun.sh tools/terrain-reference/paintReference.js \
-    > riotEngine/tests/fixtures/terrain/paint-reference.json
+cmake --build --preset release --target update-terrain-fixtures
 ```
 
 Not ported: `toJSONC` and the comment table of `material.js` (writing a material pack is an editor task).
@@ -160,5 +159,5 @@ keep their resolution in world units and the margins stay 200 units wide.
 | `src/painter.cpp` | `paintTile`: relief, shingles, shadows, occlusion, shading |
 
 Tests and tools (in `riotEngine/tests/terrain`): `terrain_paint_tests` (test `engine.terrain.paint`) checks
-the material against the prototype and the painter for determinism, thread safety, tile independence and
+the material against its fixture and the painter for determinism, thread safety, tile independence and
 alpha; `terrain_paint_probe` paints a description or a golden case to a PNG (`--help` lists the options).

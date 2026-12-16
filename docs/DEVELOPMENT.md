@@ -27,7 +27,6 @@ Linux is the development platform. You need:
 | nlohmann_json ≥ 3.10 | file formats | downloaded when the system has none |
 | clang-format, clang-tidy | formatting and naming checks | optional; targets appear when found |
 | MinGW-w64 (`x86_64-w64-mingw32-g++`) | Windows build | optional |
-| `gjs` | re-running the terrain reference | optional, only for [terrain reference work](#terrain-reference) |
 
 Dear ImGui (used by Foundry only) is downloaded on first configure and verified by hash. To build
 offline, unpack v1.91.9b into `.local/imgui-1.91.9b` or pass `-DRIOT_IMGUI_DIR=<path>`.
@@ -81,9 +80,9 @@ Three kinds of test carry most of the weight:
   run. A refactoring must leave them untouched. When a change of output is *intended*, run
   `cmake --build --preset release --target update-snapshots`, look at the diff, and commit the new
   goldens together with the code that caused them.
-- **Reference identity** (`engine.terrain.*`). The terrain generator is a port of a JavaScript
-  prototype and must produce the same bytes. The tests compare hashes of its output with hashes
-  recorded from the reference. See [terrain reference](#terrain-reference).
+- **Terrain fixtures** (`engine.terrain.*`). The terrain generator must produce the same bytes on
+  every platform. The tests compare its output, layer by layer, with fixtures in
+  `riotEngine/tests/fixtures/terrain`. See [terrain determinism](#terrain-determinism).
 - **Repository rules** (`workspace.layers`, `workspace.links`). `tools/checkLayers.py` fails when an
   `#include` breaks the module layering; `tools/checkLinks.py` fails when a Markdown link points at
   a file that does not exist (the frozen `docs/history` and `assets/history` records are exempt).
@@ -166,25 +165,25 @@ riot_compile_shaders(my_game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")
 `riotRoots/` is the worked example: about 600 lines that open a window, load a level, and run a
 fixed-step loop.
 
-## Terrain reference
+## Terrain determinism
 
-The rock terrain generator in `riotEngine/procgen/terrain/` is a line-by-line port of the JavaScript
-prototype kept in a separate repository (`terrainGen`). The prototype stays the place where the look
-of the terrain is developed; this workspace follows it.
+The rock terrain generator in `riotEngine/procgen/terrain/` began as a port of a JavaScript
+prototype (`terrainGen`, a separate repository). The prototype is no longer used: the terrain is
+developed here, in C++, and must give the same bytes on every platform.
 
-- `riotEngine/procgen/terrain/PORTING.md` lists which JavaScript file became which C++ file and the
-  rules that keep results bit-identical (number formatting, rounding, the order of random draws, the
-  math library).
-- `tools/terrain-reference/jsrun.sh` runs the prototype head-less under `gjs`, so that intermediate
-  values can be compared when a hash differs:
+- `riotEngine/procgen/terrain/DETERMINISM.md` has the rules that keep results bit-identical (number
+  types, rounding, the order of random draws, the math library, sorting) and explains how to find
+  the cause of a difference.
+- The terrain fixtures pin what the generator produces today. When a change is meant to alter the
+  terrain, run the tests to see that only the expected sections differ, then rewrite the fixtures
+  and review the diff before committing it together with the change:
 
   ```sh
-  TERRAINGEN=/path/to/terrainGen tools/terrain-reference/jsrun.sh tools/terrain-reference/golden.js
+  cmake --build --preset release --target update-terrain-fixtures
   ```
 
-- To follow a new version of the prototype: update the checkout, re-run `golden.js`, copy its
-  `tests/golden/*.json` into `riotEngine/tests/fixtures/terrain/golden/`, port the diff of each
-  changed file, and make `ctest -R engine.terrain` green again.
+  `core-reference.json` and `math-reference.json` are the exception: they define the arithmetic and
+  are never rewritten.
 
 Never edit the prototype repository from here; it has its own history and other work in progress.
 

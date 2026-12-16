@@ -52,7 +52,7 @@ struct BuildOptions {
     bool groundStrip = true;                          ///< false = no ground strip (plates::ground).
     plates::GroundTable groundStyle = plates::GROUND; ///< Its style.
     /// The oblique projection the parts are built for: the reference's fixed `PROJECTION`, here an
-    /// option so that a level can choose how steeply its world is seen (PORTING.md, section 6).
+    /// option so that a level can choose how steeply its world is seen (DETERMINISM.md, section 6).
     Projection projection = PROJECTION;
 };
 

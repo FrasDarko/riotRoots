@@ -9,7 +9,7 @@ A 2D action platformer, the engine it runs on, and the editor its levels are mad
 | [riotRoots/](riotRoots/) | **Riot Roots** — the game, built on the engine, playing levels saved by Foundry. |
 | [assets/](assets/) | All media: levels, materials, sprites, licences. |
 | [docs/](docs/) | Architecture, workflow, standards, performance. |
-| [tools/](tools/) | Developer scripts: layering and link checks, the terrain reference runner. |
+| [tools/](tools/) | Developer scripts: layering and link checks. |
 
 ## Build and run
 

@@ -1,4 +1,4 @@
-// Port of src/core.js (Rock.core). Keep the order of floating-point operations: see PORTING.md.
+// Port of src/core.js (Rock.core). Keep the order of floating-point operations: see DETERMINISM.md.
 #include "riot/procgen/terrain/core.hpp"
 
 #include <algorithm>
