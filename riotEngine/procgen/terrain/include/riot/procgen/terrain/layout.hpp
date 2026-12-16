@@ -14,7 +14,8 @@
 ///     rounder LEGS openings (struts of rock between them), so a formation stands on legs. A talus block
 ///     centred inside an opening that reaches the ground stays below 0.3 x its height there, so it does
 ///     not fill the opening.
-///  4. Tafoni / alveolar erosion - clusters of elliptical holes elongated along the "flow".
+///  4. Tafoni / alveolar erosion - clusters of elliptical holes elongated along the "flow", near open
+///     space or in swarms (HOLES).
 ///  5. Talus along the ground line: heaps of tilted, overlapping slabs where the rock stands on the
 ///     ground (the sides of the openings at the ground, the ends of formations), long low slabs between
 ///     them; see TALUS.
@@ -157,10 +158,12 @@ struct CoveTable {
 inline constexpr CoveTable COVE{};
 
 // SCALE, the size of the stone: coves, arches and legs grow with the height of the rock, but only up to
-// the size they have on the rock the generator was tuned on (10-15 m, 240-370 units). COVE.maxH,
-// ARCH.maxH and LEGS.maxH lie just above the largest the fixtures produce, so those stay as they are. A
-// taller rock gets more rock around features of the same size, not larger features: its plates, beds
-// and holes keep their size, and openings 50 m high in a 100 m cliff would read as a coarser stone.
+// the size they have on the rock the generator was tuned on (10-15 m, 240-370 units), and the holes
+// stay as close to open space as they are there (HOLES). COVE.maxH, ARCH.maxH, LEGS.maxH, HOLES.frames
+// and HOLES.tafoni lie just above the largest the fixtures produce, so those stay as they are. A taller rock
+// gets more rock around features of the same size, not larger features: its plates, beds and holes keep
+// their size, openings 50 m high in a 100 m cliff would read as a coarser stone, and holes all over it
+// as a sponge.
 
 /// @brief Large ARCHES (step 7): (0.75..0.97) x the rock height under the cap high, but at most `maxH`
 /// (see SCALE).
@@ -168,6 +171,19 @@ struct ArchTable {
     double maxH = 288;
 };
 inline constexpr ArchTable ARCH{};
+
+/// @brief HOLES lie where the rock meets open space - the air around it, its coves, arches, legs and
+/// galleries (see SCALE): everywhere near it, farther in only in swarms, up to `swarm` farther where a
+/// smooth noise `period` units across lies above `edge` (fully above its upper value). Near means within
+/// `frames` for an opening of a rib gap frame (ribs.hpp, measured from the open air beyond the body and
+/// the cap) and within `tafoni` for a tafone of step 8 (measured on the layout's grid). On the rock the
+/// generator was tuned on the whole body is near; on a taller one the middle of a large face stays
+/// whole but for the swarms. See holeReach.
+struct HolesTable {
+    double frames = 144, tafoni = 240, swarm = 700, period = 420;
+    std::array<double, 2> edge{0.05, 0.45};
+};
+inline constexpr HolesTable HOLES{};
 
 /// @brief TALUS at the base (step 9): HEAPS of fallen slabs where the rock stands on the ground, long
 /// low slabs between them, not a row of similar bricks (user: the ground strip read as a row of bricks
@@ -559,4 +575,6 @@ std::optional<BedSet> setAt(const Layout& L, double x, double depth);
 /// @brief Radius of an ellipse with harmonic distortion, relative to the plain ellipse.
 /// @param c,s cos / sin of the angle in the cavity's local normalised coordinates.
 double harmR(const Void& e, double c, double s);
+/// @return How far from open space a hole at (x, y) may lie (HOLES): `near`, or more in a swarm.
+double holeReach(const Layout& L, double x, double y, double near);
 } // namespace riot::terrain::layout

@@ -1611,7 +1611,10 @@ void Generator::tafoni() {
                     ok = false;
                 }
             }
-            if (!ok || !occScan(e, wall * 0.5, false)) {
+            // (HOLES is tested here, after the draws a rejected hole always made: the holes of rock no
+            // taller than the tuned one, which all lie close enough, stay as they were)
+            if (!ok || static_cast<double>(dist2[at(ic0)]) > holeReach(L, x, y, HOLES.tafoni) ||
+                !occScan(e, wall * 0.5, false)) {
                 continue;
             }
             const bool thr = rnd() < clamp(P.throughRatio * (0.45 + 0.75 * lv), 0, 1);

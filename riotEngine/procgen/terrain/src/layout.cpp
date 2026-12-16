@@ -70,6 +70,11 @@ double harmR(const Void& e, double c, double s) {
     return 1 + s2 * e.A2 + c2 * e.B2 + s3 * e.A3 + c3 * e.B3 + s4 * e.A4 + c4 * e.B4;
 }
 
+double holeReach(const Layout& L, double x, double y, double near) {
+    const double swarm = core::perlin(x / HOLES.period, y / HOLES.period, L.seed + 131);
+    return near + HOLES.swarm * core::smoothstep(HOLES.edge[0], HOLES.edge[1], swarm);
+}
+
 namespace detail {
 double ellFront(Probe& q, const Void& e, double x, double y) { // < 1 inside
     const double dx = x - e.cx, dy = y - e.cy;

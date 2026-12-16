@@ -1,6 +1,6 @@
 // Checks the SCALE rule of the terrain generator (layout.hpp): coves, arches and legs grow with the
-// height of the rock only up to COVE.maxH, ARCH.maxH and LEGS.maxH, and a rock far taller than the
-// one the generator was tuned on still has all three.
+// height of the rock only up to COVE.maxH, ARCH.maxH and LEGS.maxH, tafoni stay near open space
+// (HOLES), and a rock far taller than the one the generator was tuned on still has all of them.
 //
 //     terrain_scale_tests
 //
@@ -10,8 +10,10 @@
 #include "riot/procgen/terrain/layout.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -43,7 +45,7 @@ int main() {
     };
     constexpr double tallest = 472 - 205; // the hill's height above the ground: 11 m
     for (const double metres : {25.0, 60.0, 120.0}) {
-        int coves = 0;
+        int coves = 0, tafoni = 0;
         for (const Shape& shape : shapes) {
             // the shape stretched upwards to `metres`, in a world with room above and below it
             const double scale = metres * 24 / tallest;
@@ -79,9 +81,34 @@ int main() {
                 }
             }
             check(L.stats.arches >= 1 && L.stats.legs >= 1, run + "the rock still has an arch and legs");
+
+            // HOLES: a tafone lies within holeReach of open space - some point of a circle that wide
+            // around it lies in the air, an opening or a gallery above the ground (sampled; the layout
+            // measures on a 3-unit grid with a chamfer distance, a few percent off)
+            for (size_t i = end; i < voids.size(); i++) {
+                const layout::Void& v = voids[i];
+                if (v.kind != layout::VoidKind::Hole) {
+                    continue;
+                }
+                const double reach = 1.08 * layout::holeReach(L, v.cx, v.cy, layout::HOLES.tafoni) + 6;
+                bool near = false;
+                for (double r = 6; r <= reach && !near; r += 12) {
+                    for (int a = 0; a < 64 && !near; a++) {
+                        const double x = v.cx + r * std::cos(a * std::numbers::pi / 32),
+                                     y = v.cy + r * std::sin(a * std::numbers::pi / 32);
+                        const layout::Region region = layout::regionAt(L, x, y);
+                        near = y <= params.ground && region != layout::Region::Front &&
+                               region != layout::Region::Block;
+                    }
+                }
+                check(near, run + "a tafone lies near open space (" + std::to_string(v.cx) + ", " +
+                                std::to_string(v.cy) + ")");
+                tafoni++;
+            }
             coves += L.stats.undercuts;
         }
-        check(coves > 0, std::to_string(int(metres)) + " m: the cliffs still have coves");
+        check(coves > 0 && tafoni > 0,
+              std::to_string(int(metres)) + " m: the rock still has coves and tafoni");
     }
     if (failures > 0) {
         std::fprintf(stderr, "%d failures\n", failures);

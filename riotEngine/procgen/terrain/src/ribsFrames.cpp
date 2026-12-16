@@ -35,6 +35,11 @@ struct Distances {
     std::vector<float> capD; ///< with a cap: distance to the cap
     bool hasCap{};           ///< `Dcap != null`
 
+    /// Distance from node `k` to the open air (Dair at a node).
+    double airAt(std::size_t k) const {
+        return static_cast<double>((hasCap ? airD : D)[k]);
+    }
+
     /// bil(A)(x, y): bilinear interpolation of a node array.
     double bil(const std::vector<float>& A, double x, double y) const {
         const double fx = clamp(x / g, 0, nx - 1.001), fy = clamp((y - y0) / g, 0, ny - 1.001);
@@ -544,7 +549,14 @@ Frame struts(const layout::Layout& L, const FrameOptions& o) {
         // (minInner: an opening must be at least that far from its edge somewhere - in a thin band of rock
         // the cells shrink to narrow slots with round ends, a chain of ovals cut out of a beam) minBand: or
         // at least that far from the body outline somewhere (a thin band: the slots lie all near it)
-        double inner = INF, band = INF;
+        // HOLES (layout.hpp): an opening nowhere near enough to the open air stays closed
+        double inner = INF, band = INF, open = INF;
+        for (const int k : comp) {
+            open = jsMin(open, F.airAt(bodyNode(k % mx, k / mx)));
+        }
+        const int middle = comp[comp.size() >> 1];
+        const bool farIn =
+            open > layout::holeReach(L, (middle % mx) * q, y0 + (middle / mx) * q, layout::HOLES.frames);
         if (truthy(o.minInner)) {
             inner = 0;
             for (const int k : comp) {
@@ -627,7 +639,7 @@ Frame struts(const layout::Layout& L, const FrameOptions& o) {
         }
         // (a comparison with an option that is not given is false, as with `undefined` in the reference)
         if (static_cast<double>(comp.size()) * q * q < C.minArea || (o.minInner && inner < *o.minInner) ||
-            (o.minBand && band < *o.minBand) || (o.minThick && thick < *o.minThick) || cut) {
+            (o.minBand && band < *o.minBand) || (o.minThick && thick < *o.minThick) || cut || farIn) {
             for (const int k : comp) {
                 m[static_cast<std::size_t>(k)] = 0;
             }
@@ -1041,13 +1053,15 @@ Frame ribFrame(const layout::Layout& L, const FrameOptions& o) {
         std::vector<int> comp;
         st.push_back(k0);
         seen[static_cast<std::size_t>(k0)] = 1;
-        double deep = 0, cu0 = INF, cu1 = -INF, cv0 = INF, cv1 = -INF;
+        double deep = 0, open = INF, cu0 = INF, cu1 = -INF, cv0 = INF, cv1 = -INF;
         while (!st.empty()) {
             const int k = st.back();
             st.pop_back();
             comp.push_back(k);
             deep = jsMax(deep, av[static_cast<std::size_t>(k)]);
             const int i = k % mx, j = k / mx;
+            open = jsMin(open, F.airAt(static_cast<std::size_t>(std::min(ny - 1, 2 * j)) * nx +
+                                       std::min(nx - 1, 2 * i)));
             const double x = i * q, y = y0 + j * q, cu = x * dx + y * dy, cv = -x * dy + y * dx;
             if (cu < cu0) {
                 cu0 = cu;
@@ -1075,10 +1089,13 @@ Frame ribFrame(const layout::Layout& L, const FrameOptions& o) {
             }
         }
         // a gap opening is long along its ribs: a short one (the frame too thin there) would read as a
-        // cut-out oval
+        // cut-out oval; one nowhere near enough to the open air stays closed (HOLES in layout.hpp)
+        const int middle = comp[comp.size() >> 1];
+        const bool farIn =
+            open > layout::holeReach(L, (middle % mx) * q, y0 + (middle / mx) * q, layout::HOLES.frames);
         const bool isShort = cu1 - cu0 < o.minLen.value_or(C.minLen) * (cv1 - cv0 + q);
         if (static_cast<double>(comp.size()) * q * q < S0.minArea || deep < o.minInner.value_or(C.minInner) ||
-            isShort) {
+            isShort || farIn) {
             for (const int k : comp) {
                 m[static_cast<std::size_t>(k)] = 0;
             }

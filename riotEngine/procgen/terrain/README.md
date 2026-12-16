@@ -62,6 +62,14 @@ const scene::Scene picture = scene::build(terrain);            // for riot::terr
 std::string saved = toJson(terrain);                           // the terrain description as JSON
 ```
 
+## Size
+
+The features have the size of one stone. Coves, arches and legs grow with the rock only up to the
+size they have on the 10-15 m rock the generator was tuned on, and holes stay near open space: the
+sides, the openings and swarms in between. A rock 120 m tall gets more of the same rock, not larger
+features or a sponge of holes. `SCALE`, `HOLES` and the `maxH` of the tables in `layout.hpp` hold
+the limits.
+
 All functions are pure and keep no state: build different terrains, or the same one, on several
 threads at once. Nothing here is fast enough to run per frame — generate after an edit, on a worker
 thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times).
@@ -77,7 +85,7 @@ thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times).
 | `engine.terrain.description` | the JSON form round-trips; the collider and the scene order match |
 | `engine.terrain.golden` | the whole generator for eight golden cases (one 25 m tall), section by section |
 | `engine.terrain.pipeline` | the whole generator for 21 further inputs: previews, options, rib styles, other world sizes |
-| `engine.terrain.scale` | rock 25 to 120 m tall keeps coves, arches and legs of the tuned size (SCALE in `layout.hpp`) |
+| `engine.terrain.scale` | rock 25 to 120 m tall keeps coves, arches and legs of the tuned size and tafoni near open space (SCALE in `layout.hpp`) |
 
 A failing test means the terrain changed. If that was not the intent, find the cause (DETERMINISM.md,
 section 5); if it was, rewrite the fixtures with `cmake --build --preset release --target

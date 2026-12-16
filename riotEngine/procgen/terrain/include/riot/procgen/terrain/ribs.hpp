@@ -10,7 +10,9 @@
 ///   is the gap between two ribs of a frame. Three frames exist, chosen by the layout param
 ///   `ribStyle`: voronoi (2, ribs along the edges of a stretched Voronoi diagram), ribFrame (1,
 ///   parallel straight ribs; also the pillars of the gallery back walls) and struts (0, a warped
-///   Voronoi net). Each returns a Frame: the openings as holes and the opening potential `air`;
+///   Voronoi net). Each returns a Frame: the openings as holes and the opening potential `air`. An
+///   opening lies near the open air or in a swarm (layout::HOLES): on a tall rock the middle of a
+///   large face stays whole;
 /// - the older look (`ribGaps` = 0): round tafoni cut as STEPPED FUNNELS (plan, throughPlan, funnel,
 ///   rimSteps) and a packing of windows, tafoni and grooves around them (build, forBody, forRecess).
 ///
