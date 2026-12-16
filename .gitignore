@@ -2,3 +2,5 @@
 /CMakeUserPresets.json
 /.local/
 __pycache__/
+/assets/reference/
+/assets/history/archives/
