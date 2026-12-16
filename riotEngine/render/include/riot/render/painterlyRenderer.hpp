@@ -41,8 +41,9 @@ struct Lamp {
     std::array<float, 3> colour{1, .78f, .52f}; ///< Linear, warm by default.
     bool operator==(const Lamp&) const = default;
 };
-/// @brief How a view is drawn. Rooms, castings and rock are lit by one sun, the level's (Perspective::sunDeg,
-/// as the terrain painter lights the rock: sunlight()), and shadow each other in it.
+/// @brief How a view is drawn. Rooms, castings and rock are lit by one light, the level's: its sun
+/// (Perspective::sunDeg, as the terrain painter lights the rock: sunlight()) and its ambient light (the
+/// rock's, TerrainShading::light), and shadow each other in it.
 struct Appearance {
     View view = View::Lit;
     float relief = 1;

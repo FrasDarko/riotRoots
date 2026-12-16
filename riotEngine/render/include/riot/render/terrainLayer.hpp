@@ -87,9 +87,10 @@ struct TerrainShading {
     std::array<float, 4> shadowLimits() const {
         return {block[60], block[61], block[62], block[63]};
     }
-    /// How much of the sun's light a shadow takes (Shading::shadow).
-    float shadowStrength() const {
-        return block[6];
+    /// The level's light as the rock takes it (Shading::ambient, diffuse and shadow): the ambient light, the
+    /// sun's, and how much of the sun's a shadow takes. Rooms and castings are lit by it as well.
+    std::array<float, 3> light() const {
+        return {block[4], block[5], block[6]};
     }
 };
 /// @return The shading constants of a prepared terrain (riot::terrain::paint::shading), as terrain.frag

@@ -54,7 +54,7 @@ rooms and those of `Backdrop::front` (rock the rooms are dug into) after them an
 `shaders/terrain.frag`: the painter's shading and colour rule, so the tile looks as painted
 (`engine.render.terrain-shading` compares the two: 99.9 % of the pixels within 3 of 255).
 
-One sun, the level's, lights the rock, the rooms and the castings, and its shadows are cast every frame
+One light, the level's, lights the rock, the rooms and the castings, and the sun's shadows are cast every frame
 (`Appearance::shadows`) for all of them together, as the painter casts the rock's (its step 4) but on a
 lattice at half the screen's resolution (at most two texels per unit), fixed in the level and reaching as
 far beyond the view as the rock painted for it. `shaders/rockDepth.frag` draws the rock's depth and
@@ -62,9 +62,8 @@ far beyond the view as the rock painted for it. `shaders/rockDepth.frag` draws t
 view on the side of the sun too), the nearest staying; `shadowMin.frag` keeps the nearest depth of its
 4 x 4 and 16 x 16 blocks (`fullscreen.vert`), so that `shadowMarch.frag` skips what cannot shadow a ray,
 and `shadowSoften.frag` softens the edges; `terrain.frag` and `casting.frag` sample them depth-aware
-(`shadow.glsl`), as the painter does. The shadow takes the sun's light and leaves the ambient, so a room,
-lit by more ambient light than the rock, is shadowed less deeply. Without rock the sun's ray is the one
-the painter would cast with (`riot::terrain::paint::shadowRay`). In a 1920 x 1080 view the shadows cost
+(`shadow.glsl`), as the painter does. Without rock the sun's ray is the one the painter would cast with
+(`riot::terrain::paint::shadowRay`). In a 1920 x 1080 view the shadows cost
 about 0.13 ms on a mid-range laptop GPU; the test above checks that they fall where the painter's do and
 that a room and the rock shadow each other. The lamp
 (`shaders/lamp.glsl`, shared with the rooms) adds to the shading value, so the rock answers it along the
@@ -78,8 +77,13 @@ front of the rock's walkable plates does, so a room is drawn that much lower tha
 outline and a character stands as deep on a floor as on the rock. Each vertex carries how far behind
 the room's front it lies (`Vertex::depth`, metres), and the front stands as deep as the rock's walkable
 plates (`TerrainPlacement::frontZ`, `riot::LevelTerrain::frontZ`), so that rooms and rock meet in one
-depth for the sun's shadows. Another perspective rebuilds the room meshes; rooms are lit by the sun
-the rock is painted with (`sunlight`). Each exposed upper edge of a room
+depth for the sun's shadows. Another perspective rebuilds the room meshes. Rooms are lit by the light
+the rock is painted with: its sun (`sunlight`), its ambient light, the sun's and how much of it a shadow
+takes (`TerrainShading::light`; without rock the terrain's defaults). A room takes the rock's shading
+value in linear light, so that a face turned to the viewer in full sun shows its material's own colour,
+and its material answers it as the rock's ramp answers the rock's: the same light, and the same shadow,
+look alike on both (`engine.render.terrain-shading` checks that a shadow is as deep on a room as on the
+rock). Each exposed upper edge of a room
 (`RoomPiece::tops`) becomes a face running back, lit as a horizontal surface, with the skin role
 `deck` inside a room and `roof` outside; these faces are drawn before every front face, from the
 lowest up. The rear wall and its window are raised to the room's depth and cut off under the roof

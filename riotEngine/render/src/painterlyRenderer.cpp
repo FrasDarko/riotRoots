@@ -208,10 +208,10 @@ struct PainterlyRenderer::Impl {
         Texture depth, min4, min16, hits, soft, depthStencil;
         int capacityW{}, capacityH{}, w{}, h{};
         double x0{}, y0{}, perMetre{}; ///< Its corner in level metres; texels per metre.
-        /// How the sun casts the shadows (TerrainShading::shadowRay): the ray, its bias; how much of the
-        /// sun a shadow takes; the nearest depth there is and the longest shadow, in the terrain's units.
+        /// How the sun casts the shadows (TerrainShading::shadowRay): the ray, its bias; the nearest depth
+        /// there is and the longest shadow, in the terrain's units.
         std::array<float, 4> ray{};
-        double strength{}, nearest{}, reach{};
+        double nearest{}, reach{};
         double unitsPerMetre{24}, frontZ{}; ///< The terrain's units, and the depth of the rooms' fronts.
         bool planned{};                     ///< planShadows() chose to cast them in this frame.
         bool cast{};                        ///< Cast in this frame.
@@ -324,6 +324,18 @@ struct PainterlyRenderer::Impl {
     static bool hasSurface(const TerrainQuad& tile) {
         return tile.geometry && tile.light && tile.material && tile.shading;
     }
+    /// The level's light (TerrainShading::light): the rock's, or without rock the terrain's own default.
+    static std::array<float, 3> levelLight(const Backdrop& rock) {
+        for (const auto tiles : {rock.behind, rock.front}) {
+            for (const auto& tile : tiles) {
+                if (tile.shading) {
+                    return tile.shading->light();
+                }
+            }
+        }
+        const terrain::scene::Options terrain;
+        return {float(terrain.ambient), float(terrain.diffuse), float(terrain.shadow)};
+    }
     /// Make room for a lattice of w x h texels.
     void reserveLattice(int w, int h) {
         auto& l = lattice;
@@ -383,7 +395,6 @@ struct PainterlyRenderer::Impl {
         if (lead) {
             l.ray = lead->shading->shadowRay();
             l.reach = lead->shading->shadowLimits()[2];
-            l.strength = lead->shading->shadowStrength();
             l.unitsPerMetre = lead->unitsPerMetre;
             l.frontZ = lead->frontZ;
         } else {
@@ -391,7 +402,6 @@ struct PainterlyRenderer::Impl {
             const auto rays = terrain::paint::shadowRay({sun[0], sun[1], sun[2]}, {0, look.perspective.rise});
             l.ray = {float(rays.step[0]), float(rays.step[1]), float(rays.step[2]), float(rays.bias)};
             l.reach = rays.reach;
-            l.strength = terrain::scene::Options{}.shadow;
             l.unitsPerMetre = TerrainQuad{}.unitsPerMetre;
             l.frontZ = 0;
         }
@@ -1026,17 +1036,17 @@ struct PainterlyRenderer::Impl {
         depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
         return SDL_BeginGPURenderPass(cmd, &target, 1, &depth);
     }
-    /// Record one already visible assembly into the active shared colour target, lit by the level's sun in
-    /// the shadows castShadows cast (`shadows`: the lattice's corner in the placement's metres, its texels
-    /// per metre there, 1 when cast; its texels in use, how much of the sun a shadow takes).
+    /// Record one already visible assembly into the active shared colour target, lit by the level's light
+    /// in the sun's shadows castShadows cast (`sun`: the lattice's corner in the placement's metres, its
+    /// texels per metre there, 1 when cast; its texels in use; the level's light, levelLight()).
     void paintPart(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Geometry& g, bool rear,
                    const Camera& camera, const Viewport& viewport, const Appearance& look,
-                   const Instance& source, std::array<float, 8> shadows, RenderStats& stats) {
+                   const Instance& source, std::array<float, 12> sun, RenderStats& stats) {
         const double ppm = camera.pixelsPerMeter(viewport);
         const auto projection = placement(g, {}, 1, camera.center, ppm, width, height);
         SDL_PushGPUVertexUniformData(cmd, 0, projection.data(), sizeof(projection));
-        shadows[0] -= float(g.mesh.origin.x);
-        shadows[1] -= float(g.mesh.origin.y);
+        sun[0] -= float(g.mesh.origin.x);
+        sun[1] -= float(g.mesh.origin.y);
         SDL_GPUBufferBinding vb{g.buffer.get(), 0};
         SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
         SDL_BindGPUGraphicsPipeline(pass, mask.get());
@@ -1092,8 +1102,8 @@ struct PainterlyRenderer::Impl {
         };
         const SDL_GPUTextureSamplerBinding cast[] = {shadow(lattice.soft), shadow(lattice.depth)};
         SDL_BindGPUFragmentSamplers(pass, styled ? 6 : 3, cast, 2);
-        SDL_PushGPUFragmentUniformData(cmd, 1, shadows.data(), sizeof(shadows));
-        const auto sun = sunlight(look.perspective);
+        SDL_PushGPUFragmentUniformData(cmd, 1, sun.data(), sizeof(sun));
+        const auto towards = sunlight(look.perspective);
         // The lamp in the mesh's own frame (the caller placed it in the placement's), its reach zero when
         // off.
         const auto& l = look.lamp;
@@ -1132,9 +1142,9 @@ struct PainterlyRenderer::Impl {
                                              float(d.sizeM.y),
                                              float(d.reliefM),
                                              rear ? .72f : 1.f,
-                                             sun[0],
-                                             sun[1],
-                                             sun[2],
+                                             towards[0],
+                                             towards[1],
+                                             towards[2],
                                              float(look.view),
                                              float(i),
                                              look.relief,
@@ -1248,6 +1258,7 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
         first = false;
     }
     const auto& l = impl->lattice;
+    const auto light = Impl::levelLight(rock);
     for (bool rear : {true, false}) {
         for (const auto& placement : impl->placements) {
             if (placement.rear == rear && placement.shown) {
@@ -1262,18 +1273,22 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
                                        (look.lamp.position.y - placement.offset.y) / placement.scale};
                 local.lamp.heightM /= float(placement.scale);
                 local.lamp.reachM /= float(placement.scale);
-                const std::array<float, 8> shadows{float((l.x0 - placement.offset.x) / placement.scale),
-                                                   float((l.y0 - placement.offset.y) / placement.scale),
-                                                   float(l.perMetre * placement.scale),
-                                                   l.cast ? 1.f : 0.f,
-                                                   float(l.w),
-                                                   float(l.h),
-                                                   float(l.strength),
-                                                   0};
+                const std::array<float, 12> sun{float((l.x0 - placement.offset.x) / placement.scale),
+                                                float((l.y0 - placement.offset.y) / placement.scale),
+                                                float(l.perMetre * placement.scale),
+                                                l.cast ? 1.f : 0.f,
+                                                float(l.w),
+                                                float(l.h),
+                                                0,
+                                                0,
+                                                light[0],
+                                                light[1],
+                                                light[2],
+                                                0};
                 // Each casting requires an independent parity stencil clear.
                 auto* pass = impl->beginPass(cmd, first);
                 impl->paintPart(cmd, pass, *placement.geometry, rear, localCamera, viewport, local,
-                                *placement.source, shadows, stats);
+                                *placement.source, sun, stats);
                 SDL_EndGPURenderPass(pass);
                 first = false;
             }

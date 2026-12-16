@@ -210,9 +210,10 @@ rooms alike, and is saved with the level:
 
 Rooms follow a slider at once; the rock is built for the new view when it is released, as one undo
 step. Characters walk the same distance behind the front of rock and of floors: both show a third
-of a metre of their upper face in front of a character's feet. One sun, the level's, lights rock and
-rooms alike, and they cast their shadows on each other: a room's roof shades its rear wall, a room
-shades the rock beside it and the rock the rooms below it.
+of a metre of their upper face in front of a character's feet. One light, the level's sun and ambient
+light, lights rock and rooms alike, each answering by its material, and they cast their shadows on each
+other, equally deep: a room's roof shades its rear wall, a room shades the rock beside it and the rock
+the rooms below it.
 
 The **Lamp** (K) is a small light that follows the pointer over the canvas, to see how the rooms'
 relief, normal maps and gloss answer to light. Its sliders set how far it hangs in front of the

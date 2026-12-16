@@ -37,9 +37,12 @@ layout(set = 3, binding = 0, std140) uniform Material {
     vec4 layerSlots;   // Outer and inner substrate, surface rust and scale: array layers, -1 for none.
 #endif
 };
-layout(set = 3, binding = 1, std140) uniform Shadows {
-    vec4 lattice;    // The sun's shadow lattice: its corner in the mesh's metres, texels per metre, 1 when cast.
-    vec4 shadowSize; // Its texels in use, and how much of the sun a shadow takes (the rock's).
+layout(set = 3, binding = 1, std140) uniform Sun {
+    // The sun's shadow lattice: its corner in the mesh's metres, texels per metre, 1 when cast.
+    vec4 lattice;
+    vec4 latticeSize; // Its texels in use.
+    // The level's light, as the rock takes it: the ambient light, the sun's, how much of it a shadow takes.
+    vec4 light;
 };
 #include "lamp.glsl"
 #include "shadow.glsl"
@@ -171,9 +174,18 @@ vec2 weather(vec2 uv, vec2 dx, vec2 dy, inout vec3 colour, inout vec4 detail, in
     return abs(determinant(jacobian)) > 1e-14 ? inverse(jacobian) * screen : vec2(0);
 }
 #endif
+// The level's light on a surface facing the sun by `facing` (n.l), reached by `visibility` of the ambient
+// light and `sunLit` of the sun's: the rock's shading value, in linear light (the rock is shaded in the
+// display's values, a room in linear light), so that a face turned to the viewer in full sun shows its
+// material's own colour. The material answers it as the rock's ramp answers the rock's, so that the light,
+// and a shadow, look alike on both.
+float levelLight(float facing, float visibility, float sunLit) {
+    float front = light.x + light.y * max(normalize(lightMode.xyz).z, 0.);
+    return pow((light.x * visibility + light.y * facing * sunLit) / max(front, 1e-4), 2.2);
+}
 void main() {
     // How much of the sun reaches the surface: what the shadows rock and rooms cast leave of it.
-    float sunLit = 1. - shadowSize.z * sunShadow(castShadow, latticeDepth, lattice, shadowSize.xy, positionM, z);
+    float sunLit = 1. - light.z * sunShadow(castShadow, latticeDepth, lattice, latticeSize.xy, positionM, z);
 #ifdef ROOM_MATERIAL
     // A contact shadow on what lies behind, or below -29.5 the rim of an edge catching the light: no
     // material, only darkness or light fading out across its border. Both are the sun's, so a cast shadow
@@ -250,7 +262,8 @@ void main() {
     vec3 l = normalize(lightMode.xyz), halfway = normalize(l + vec3(0, 0, 1));
     float rough = clamp(response.x, .05, 1.), metal = response.y;
     float visibility = mix(1., .94 + .06 * detail.a, slotScale.y);
-    vec3 diffuse = albedo.rgb * (.60 * visibility + .85 * max(dot(n, l), 0.) * sunLit);
+    float facing = max(dot(n, l), 0.);
+    vec3 diffuse = albedo.rgb * levelLight(facing, visibility, sunLit);
     // Brass masks reflect warm; the bare steel of a layered base reflects its own colour.
     vec3 metalColour = mix(vec3(.58, .34, .13), albedo.rgb, .4);
 #ifdef ROOM_MATERIAL
@@ -298,7 +311,7 @@ void main() {
         // A frame member behind the gameplay plane: the further back, the darker and flatter it is.
         float back = clamp(-10. - capTransition.y, 0., 1.);
         vec3 level = normalize(mix(n, vec3(0, 0, 1), .4 * back));
-        vec3 shade = albedo.rgb * (.60 * visibility + .85 * max(dot(level, l), 0.) * sunLit) + lampLit;
+        vec3 shade = albedo.rgb * levelLight(max(dot(level, l), 0.), visibility, sunLit) + lampLit;
         color = displayColor((shade * mix(.97, .64, back) * vec3(.90, .99, 1.02) + spec * (1. - .6 * back)) *
                              sizeReliefPlane.w);
     } else if (capTransition.y < -2.5) {
