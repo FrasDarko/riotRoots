@@ -6,6 +6,7 @@
 /// @code
 ///   riotRoots::FreeCamera camera;
 ///   camera.frame(world.bounds());                      // show the whole level
+///   camera.focus({20, 42}, 16);                         // or 16 m across around a point
 ///   camera.step(1.0 / 120, {.moveX = 1});              // one simulation step, moving right
 ///   riot::Camera view = camera.interpolated(0.5);      // halfway to the next step
 /// @endcode
@@ -33,6 +34,12 @@ public:
         const double width = std::max(1.0, bounds.right - bounds.left) * 1.1;
         const double height = std::max(1.0, bounds.bottom - bounds.top) * 1.1;
         target.zoom = std::clamp(std::min(16 / width, 10 / height), minimumZoom, maximumZoom);
+        previous = current = target;
+    }
+    /// @brief Centre on `centre` and show `widthM` metres across.
+    void focus(riot::WorldPoint centre, double widthM) {
+        target.center = centre;
+        target.zoom = std::clamp(16 / std::max(widthM, .1), minimumZoom, maximumZoom);
         previous = current = target;
     }
     /// @brief Advance by `seconds` of simulated time.

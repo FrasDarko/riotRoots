@@ -7,12 +7,16 @@
 ///   riot-roots --frames 600 --hidden        run 600 frames without showing a window, print timings
 ///   riot-roots --frames 120 --capture a.png save the last frame as a picture (for automated checks)
 ///   riot-roots --detail full                paint the rock and room surfaces as finely as the screen
+///   riot-roots --focus 22 42 12             start centred on (22, 42) m, 12 m across (play is 16 m)
 ///   riot-roots --version
 /// @endcode
 #pragma once
 #include "riot/render/detail.hpp"
 
+#include "riot/geometry/shapes.hpp"
+
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace riotRoots {
@@ -23,8 +27,11 @@ struct Options {
     bool hidden = false; ///< Do not show the window (automated runs and benchmarks).
     std::filesystem::path capture; ///< Save the last presented frame here as PNG. Needs `frames`.
     riot::paint::Detail detail = riot::paint::Detail::Half; ///< How finely images are made.
-    bool version = false;                                   ///< Print the version and exit.
-    bool help = false;                                      ///< Print usage() and exit.
+    /// Start centred on this point, level metres, `focusWidthM` across; empty frames the whole level.
+    std::optional<riot::WorldPoint> focus;
+    double focusWidthM = 16;
+    bool version = false; ///< Print the version and exit.
+    bool help = false;    ///< Print usage() and exit.
 };
 
 /// @brief Parse `argv`. Unknown options and missing values are errors.

@@ -42,6 +42,14 @@ build/release/bin/riot-roots [level.json] --frames 600
 `median_ms`, `p95_ms` and `max_ms` describe the frames after it. Report all four, with the machine
 and the level, never an average FPS alone: a smooth median with a bad maximum is a stutter.
 
+The game opens framing the whole level. To measure at the zoom a player sees, point the camera with
+`--focus X Y WIDTH` (a world point and the width in metres the window shows: 16 m is the game's
+default zoom, 80 pixels per metre in a 1280 pixel window):
+
+```sh
+build/release/bin/riot-roots assets/levels/examples/showcase.json --focus 22 42 16 --frames 600 --hidden
+```
+
 Generation and painting cost, head-less:
 
 ```sh

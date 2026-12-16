@@ -28,6 +28,9 @@ Game::Game(const Options& requested)
       terrainLayer(requireGpu(graphics), riot::platform::assetRoot()),
       earthLayer(requireGpu(graphics), riot::platform::assetRoot(), 2), world(levelToLoad(requested)) {
     camera.frame(world.bounds());
+    if (options.focus) {
+        camera.focus(*options.focus, options.focusWidthM);
+    }
     if (const auto& terrain = world.terrain()) {
         // the layer keeps the terrain alive through an aliasing pointer to its scene
         const riot::paint::TerrainPlacement placement{
