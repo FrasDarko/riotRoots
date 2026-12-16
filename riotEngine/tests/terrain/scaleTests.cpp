@@ -1,6 +1,7 @@
 // Checks the SCALE rule of the terrain generator (layout.hpp): coves, arches and legs grow with the
 // height of the rock only up to COVE.maxH, ARCH.maxH and LEGS.maxH, tafoni stay near open space
-// (HOLES), and a rock far taller than the one the generator was tuned on still has all of them.
+// (HOLES), a rock far taller than the one the generator was tuned on still has all of them, and the
+// gallery under a level far above another is at most GALLERY.maxH high.
 //
 //     terrain_scale_tests
 //
@@ -109,6 +110,31 @@ int main() {
         }
         check(coves > 0 && tafoni > 0,
               std::to_string(int(metres)) + " m: the rock still has coves and tafoni");
+
+        // a level `metres` above the ground over one 3 m above it: a cave along the lower one, at most
+        // GALLERY.maxH high but where the upper slab ends (its overhang rises from there, at most 80 + a
+        // nose units in)
+        layout::Params params;
+        params.width = 1800;
+        params.height = metres * 24 + 400;
+        params.ground = params.height - 128;
+        const double G = params.ground, top = G - metres * 24;
+        const std::vector<layout::Curve> levels{{{100, G - 72}, {900, G - 80}, {1700, G - 72}},
+                                                {{500, top}, {900, top - 20}, {1300, top}}};
+        const layout::Layout L = layout::generate(levels, params);
+        const std::string run = "gallery, " + std::to_string(int(metres)) + " m: ";
+        check(!L.galleries.empty(), run + "the lower level runs through a gallery");
+        for (const layout::Gallery& g : L.galleries) {
+            const layout::Surface& S = L.surfs[size_t(g.si)];
+            double highest = 0;
+            for (int i = g.ga + 100; i <= g.gb - 100; i++) {
+                highest = std::max(highest, double(S.topF[size_t(i)]) - double(S.ceil[size_t(i)]));
+            }
+            check(highest <= layout::GALLERY.maxH + 0.5,
+                  run + "the passage is at most GALLERY.maxH high (" + std::to_string(highest) + ")");
+            check(highest >= layout::GALLERY.maxH - 0.5,
+                  run + "and as high as that under a level so far above");
+        }
     }
     if (failures > 0) {
         std::fprintf(stderr, "%d failures\n", failures);

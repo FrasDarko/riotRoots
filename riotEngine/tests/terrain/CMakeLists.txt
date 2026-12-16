@@ -57,7 +57,7 @@ terrain_test(terrain_golden_tests goldenTests.cpp engine.terrain.golden RECORD "
 # The same for inputs the golden cases do not cover: previews, build options, rib styles, world sizes.
 terrain_test(terrain_pipeline_tests pipelineTests.cpp engine.terrain.pipeline RECORD
     "${terrain_fixtures}/pipeline-reference.json")
-# Rock 25 to 120 m tall keeps coves, arches and legs of the size the generator was tuned on.
+# Rock 25 to 120 m tall keeps coves, arches, legs and galleries of the size the generator was tuned on.
 terrain_test(terrain_scale_tests scaleTests.cpp engine.terrain.scale)
 # A curve's own parameters shape the rock under it and leave the other curves' as they were.
 terrain_test(terrain_curve_params_tests curveParamsTests.cpp engine.terrain.curve-params)

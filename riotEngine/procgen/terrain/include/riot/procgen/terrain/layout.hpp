@@ -157,10 +157,11 @@ struct CoveTable {
 };
 inline constexpr CoveTable COVE{};
 
-// SCALE, the size of the stone: coves, arches and legs grow with the height of the rock, but only up to
-// the size they have on the rock the generator was tuned on (10-15 m, 240-370 units), and the holes
-// stay as close to open space as they are there (HOLES). COVE.maxH, ARCH.maxH, LEGS.maxH, HOLES.frames
-// and HOLES.tafoni lie just above the largest the fixtures produce, so those stay as they are. A taller rock
+// SCALE, the size of the stone: coves, arches, legs and galleries grow with the height of the rock, but
+// only up to the size they have on the rock the generator was tuned on (10-15 m, 240-370 units), and the
+// holes stay as close to open space as they are there (HOLES). COVE.maxH, ARCH.maxH, LEGS.maxH,
+// GALLERY.maxH, HOLES.frames and HOLES.tafoni lie just above the largest the fixtures and the example
+// levels produce, so those stay as they are. A taller rock
 // gets more rock around features of the same size, not larger features: its plates, beds and holes keep
 // their size, openings 50 m high in a 100 m cliff would read as a coarser stone, and holes all over it
 // as a sponge.
@@ -171,6 +172,15 @@ struct ArchTable {
     double maxH = 288;
 };
 inline constexpr ArchTable ARCH{};
+
+/// @brief GALLERIES (step 3): the passage between a level and the one above it is at most `maxH` high
+/// (see SCALE). Above it the mass of the upper level hangs down, so a level far above another stands on
+/// rock with a cave along the lower one, not on a thin slab over a hall with the pillars of its back wall
+/// (at a free end of the upper slab the ceiling still rises to its overhang).
+struct GalleryTable {
+    double maxH = 288;
+};
+inline constexpr GalleryTable GALLERY{};
 
 /// @brief HOLES lie where the rock meets open space - the air around it, its coves, arches, legs and
 /// galleries (see SCALE): everywhere near it, farther in only in swarms, up to `swarm` farther where a

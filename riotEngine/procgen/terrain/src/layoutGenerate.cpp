@@ -973,6 +973,18 @@ void Generator::galleries() {
                 prev = cur;
             }
         }
+        // SCALE: a passage at most GALLERY.maxH high, the mass of the upper level hanging down to it
+        for (Surface& S : surfs) {
+            if (S.ceil.empty()) {
+                continue;
+            }
+            const CF32 topF(S.topF);
+            for (int i = S.xi0; i <= S.xi1; i++) {
+                if (!std::isnan(S.ceil[at(i)])) {
+                    S.ceil[at(i)] = std::max(S.ceil[at(i)], static_cast<float>(topF[i] - GALLERY.maxH));
+                }
+            }
+        }
         // overhangs: where a slab of an upper level ends above a gallery (real end or a cliff down to the
         // floor), the ceiling rises towards the cap and ends with a rounded nose. Works across all
         // galleries below the same slab, after the seams are smoothed, so nothing undoes it.

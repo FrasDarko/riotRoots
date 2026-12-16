@@ -64,11 +64,11 @@ std::string saved = toJson(terrain);                           // the terrain de
 
 ## Size
 
-The features have the size of one stone. Coves, arches and legs grow with the rock only up to the
-size they have on the 10-15 m rock the generator was tuned on, and holes stay near open space: the
-sides, the openings and swarms in between. A rock 120 m tall gets more of the same rock, not larger
-features or a sponge of holes. `SCALE`, `HOLES` and the `maxH` of the tables in `layout.hpp` hold
-the limits.
+The features have the size of one stone. Coves, arches, legs and galleries grow with the rock only up
+to the size they have on the 10-15 m rock the generator was tuned on, and holes stay near open space:
+the sides, the openings and swarms in between. A rock 120 m tall gets more of the same rock, not larger
+features or a sponge of holes; a level far above another stands on rock with a cave along the lower
+one. `SCALE`, `HOLES` and the `maxH` of the tables in `layout.hpp` hold the limits.
 
 ## One curve, its own rock
 
@@ -95,7 +95,7 @@ thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times).
 | `engine.terrain.description` | the JSON form round-trips; the collider and the scene order match |
 | `engine.terrain.golden` | the whole generator for eight golden cases (one 25 m tall), section by section |
 | `engine.terrain.pipeline` | the whole generator for 21 further inputs: previews, options, rib styles, other world sizes |
-| `engine.terrain.scale` | rock 25 to 120 m tall keeps coves, arches and legs of the tuned size and tafoni near open space (SCALE in `layout.hpp`) |
+| `engine.terrain.scale` | rock 25 to 120 m tall keeps coves, arches, legs and galleries of the tuned size and tafoni near open space (SCALE in `layout.hpp`) |
 | `engine.terrain.curve-params` | a curve's own parameters shape only the rock under it; the other curves keep theirs exactly (CurveParams in `layout.hpp`) |
 
 A failing test means the terrain changed. If that was not the intent, find the cause (DETERMINISM.md,
