@@ -630,8 +630,9 @@ void assemble(const Volume& v, const std::vector<Room>& rooms, const Site& site,
             continue;
         }
         h.eye = {(l + r) / 2, high - .6};
+        // As deep as a room; a building nested in another's region stands behind it, a layer further back.
         h.frameDepth = 1.25 + owner.depth * 5;
-        h.wallDepth = 4 + owner.depth * 5;
+        h.wallDepth = roomDepthM + owner.depth * 5;
         auto fillStart = Clock::now();
         populate(h, v, rooms, site, plan.decisions);
         times.infillMs += elapsed(fillStart);

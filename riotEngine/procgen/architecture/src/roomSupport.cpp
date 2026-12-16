@@ -193,16 +193,8 @@ Room prepare(const Region& region, const Site& site, const std::set<Id>& unbuilt
     if (const auto dug = site.excavations.find(region.id); dug != site.excavations.end()) {
         b.excavation = dug->second;
     }
-    // How far the room reaches back from the gameplay plane: deeper for wider rooms and for halls
-    // and workshops, shallow for passages. A designer's depthM wins (enclosure.cpp).
-    const double base = region.purpose == "hall"       ? 1.2
-                        : region.purpose == "workshop" ? .9
-                        : region.purpose == "passage"  ? .5
-                                                       : .7;
-    // A tunnel's depth is its own cross-section, whatever its length.
-    b.wallDepth = region.envelope->tunnel
-                      ? tunnelDepthM
-                      : std::clamp(.18 * (region.bounds.right - region.bounds.left) + base, 1.6, 4.);
+    // Every room is as deep as every other; a tunnel's depth is its own cross-section, whatever its length.
+    b.wallDepth = region.envelope->tunnel ? tunnelDepthM : roomDepthM;
     b.seamPitchM = region.envelope->infill.panelSpacingM;
     b.embeddingM = region.envelope->frame.embeddingM;
     // The shell's outline around the rectangle, as far as the neighbours and the ground allow: a shape

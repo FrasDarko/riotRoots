@@ -406,7 +406,6 @@ void LevelDocument::validate() const {
             const auto& design = *region.envelope;
             ensure(design.organicStrength >= 0 && design.organicStrength <= 1,
                    "Organic strength must be between zero and one");
-            ensure(design.depthM >= 0 && design.depthM <= 16, "Room depth must be between zero and 16 m");
             std::set<std::pair<Id, std::string>> joints;
             for (const auto& joint : design.passages) {
                 ensure(!joint.peer.empty() && joint.peer != region.id &&
@@ -716,7 +715,6 @@ LevelDocument LevelDocument::parse(std::string_view json) {
                 const auto& data = item.at("roomEnvelopeV1");
                 ensure(data.is_object(), "Expected room envelope object");
                 auto& design = region.envelope.emplace();
-                design.depthM = data.value("depthM", 0.);
                 design.organicStrength = data.value("organicStrength", 1.);
                 design.organicContours = data.value("organicContours", true);
                 auto& shape = design.shape;
@@ -1107,7 +1105,7 @@ std::string LevelDocument::serialize() const {
                     if (r.envelope->organicStrength != 1. || envelope.contains("organicStrength")) {
                         envelope["organicStrength"] = r.envelope->organicStrength;
                     }
-                    envelope["depthM"] = r.envelope->depthM;
+                    envelope.erase("depthM"); // every room is as deep (roomDepthM)
                     const auto& shape = r.envelope->shape;
                     if (shape != architecture::RoomShape{}) {
                         auto& record = envelope["shape"];

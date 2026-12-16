@@ -100,7 +100,7 @@ void run(const std::filesystem::path& file, int frames, const char* level, const
         if (i % 90 == 45) {
             if (editRoom) {
                 auto region = session.document().regions.front();
-                region.envelope->depthM = (i / 90) % 2 == 0 ? 3.2 : 2.4;
+                region.envelope->organicStrength = (i / 90) % 2 == 0 ? 1. : .5;
                 session.updateRegion(std::move(region));
             } else {
                 auto points = initial.points;

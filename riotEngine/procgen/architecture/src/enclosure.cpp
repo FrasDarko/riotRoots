@@ -206,11 +206,6 @@ void planEnclosures(const Site& site, std::span<const Region> marks, Plan& plan)
         }
         for (auto j : cluster) {
             rooms[j].clusterBounds = extent;
-            // Each room keeps its own depth; a wall shared by two rooms is drawn to the deeper one.
-            const auto local = rooms[j].mark->envelope->depthM;
-            if (local > 0) {
-                rooms[j].building.wallDepth = local;
-            }
         }
     }
     chooseEntrances(rooms, site);

@@ -7,6 +7,10 @@
 #include <set>
 
 namespace riot::architecture {
+/// How far every room reaches back from its front to its rear wall, metres: as deep as the rock's walkable
+/// plates are in the default view (twice Perspective::gameplayDepthM), so that characters walk through the
+/// middle of a room's floor as they do on the rock. A tunnel keeps its own cross-section.
+inline constexpr double roomDepthM = 3.8;
 using organic::Bounds;
 using organic::Id;
 using organic::Ring;
@@ -81,7 +85,10 @@ struct Building {
     std::vector<Panel> panels;
     std::vector<Divider> dividers;
     std::vector<Entrance> entrances;
-    double frameDepth{}, wallDepth{};
+    double frameDepth{}; ///< How far back the frame stands, metres.
+    /// How far back the rear wall stands, metres: roomDepthM, or a tunnel's own; a building of the column
+    /// grammar nested in another's region stands behind it, 5 m further back for each region around it.
+    double wallDepth{};
     double seamPitchM = 3.6; ///< The pitch of the rear wall's panel joints (InfillDesign::panelSpacingM).
     double embeddingM = .35; ///< How far rock laps over the building's pieces (FrameDesign::embeddingM).
     WorldPoint eye{};

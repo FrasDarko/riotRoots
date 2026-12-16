@@ -452,7 +452,8 @@ void depthFaces() {
 
     auto narrow = roomsAt({{u"room", {-1.5, 1.5, -3, 3}}});
     islands.update(narrow, bank());
-    require(roomBuilding(islands).wallDepth < hall, "A narrow room is as deep as a hall");
+    require(roomBuilding(islands).wallDepth == hall && hall == architecture::roomDepthM,
+            "A narrow room is not as deep as a hall");
 }
 // A room raised a little above the ground keeps its whole floor: the ground under it is no step a
 // runner could take, so it does not replace the slab.

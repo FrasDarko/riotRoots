@@ -54,7 +54,6 @@ struct InfillDesign {
 };
 /// @brief Version-one editable room envelope. The default planner chooses all geometry and material roles.
 struct RoomDesign {
-    double depthM{}; ///< Positive override of the room's depth; zero lets its purpose and width choose it.
     std::map<std::string, BoundaryEdit> boundaries; ///< Keys are left, right, floor, roof and rear.
     RoomShape shape{};           ///< The shell's outline around the drawn rectangle, its functional space.
     bool organicContours = true; ///< Cast free faces organically: haunches, flared feet, rounded ends.

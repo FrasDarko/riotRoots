@@ -123,12 +123,15 @@ void layoutsFromGestures(const std::filesystem::path& assets) {
     auto frontIdentity = built(session, owner).meshIdentity;
     auto rearIdentity = built(session, owner).rearIdentity;
     auto adjusted = session.document().regions.front();
-    adjusted.envelope->depthM = 3.8;
-    session.updateRegion(adjusted);
-    // The faces running back from the front pieces follow the depth, so both planes are redrawn.
+    auto taller = adjusted;
+    taller.bounds.top -= .3;
+    session.updateRegion(taller);
+    // A taller room's front pieces and rear wall are both drawn anew.
     require(built(session, owner).meshIdentity != frontIdentity &&
-                built(session, owner).rearIdentity != rearIdentity,
-            "Depth edit left a stale render plane");
+                built(session, owner).rearIdentity != rearIdentity &&
+                built(session, owner).wallDepth == architecture::roomDepthM,
+            "Resize left a stale render plane, or a room is not as deep as every other");
+    session.updateRegion(adjusted);
     frontIdentity = built(session, owner).meshIdentity;
     rearIdentity = built(session, owner).rearIdentity;
     adjusted.envelope->boundaries["rear"].opening = "open-window";
@@ -684,11 +687,11 @@ void measure(const std::filesystem::path& assets) {
             session.replace(doc);
             auto generation = elapsed(start);
             auto region = doc.regions.front();
-            region.envelope->depthM = 2.7;
+            region.envelope->organicStrength = .5;
             start = Clock::now();
             session.updateRegion(region);
             const double edit = elapsed(start);
-            const auto depthStats = session.stats().architecture;
+            const auto editStats = session.stats().architecture;
             // Lower the ceiling by 12 cm. This changes a physical envelope in every scene. Owner
             // verification and output stay outside the timer.
             region.bounds.top += .12;
@@ -697,7 +700,7 @@ void measure(const std::filesystem::path& assets) {
             const double reshape = elapsed(start);
             require(building(session, region.id), "Benchmark resize lost its building");
             std::cout << name << ',' << sample << ',' << generation << ',' << edit << ','
-                      << depthStats.generated << ',' << depthStats.reused << ',' << reshape << ','
+                      << editStats.generated << ',' << editStats.reused << ',' << reshape << ','
                       << session.stats().architecture.generated << '\n';
         }
     }

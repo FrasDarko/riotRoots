@@ -101,6 +101,17 @@ struct FacadePaint {
         }
         record(slot, first);
     }
+    // A face whose corners, already drawn where they stand, lie at different depths: between a wall and
+    // a frame standing back from it, or a rim and the seat of its recess. Each corner keeps its own depth.
+    void polygonAt(Material slot, const Ring& points, std::span<const double> depths) {
+        const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
+        polygon(slot, points, 0);
+        for (size_t i = 2, v = first; i < points.size(); ++i) {
+            for (const size_t k : {size_t(0), i - 1, i}) {
+                mesh.vertices[v++].depth = float(depths[k]);
+            }
+        }
+    }
     // Close the triangles from `first` on into the current batch, or start one for a new finish.
     void record(Material slot, std::uint32_t first) {
         auto finish = role;
@@ -267,6 +278,18 @@ struct FacadePaint {
             slot,
             {{a.x + n.x, a.y + n.y}, {b.x + n.x, b.y + n.y}, {b.x - n.x, b.y - n.y}, {a.x - n.x, a.y - n.y}},
             depth);
+    }
+    // A strip from `a`, `depthA` metres back, to `b`, `depthB` back, both already drawn where they stand.
+    void strip(Material slot, WorldPoint a, WorldPoint b, double width, double depthA, double depthB) {
+        auto length = std::hypot(b.x - a.x, b.y - a.y);
+        if (length < .0001) {
+            return;
+        }
+        const WorldPoint n{(b.y - a.y) * width / (2 * length), (a.x - b.x) * width / (2 * length)};
+        polygonAt(
+            slot,
+            {{a.x + n.x, a.y + n.y}, {b.x + n.x, b.y + n.y}, {b.x - n.x, b.y - n.y}, {a.x - n.x, a.y - n.y}},
+            std::array{depthA, depthB, depthB, depthA});
     }
     void perimeter(const Ring& ring, double depth, double width, bool reveal = false) {
         if (ring.empty()) {
@@ -870,12 +893,12 @@ struct FacadePaint {
             const double back = depth + p.recess;
             for (size_t i = 0; i < p.rim.size(); ++i) {
                 auto j = (i + 1) % p.rim.size();
-                polygon(Material::Reveal,
-                        {architecture::projectBehind(p.rim[i], building.eye, depth),
-                         architecture::projectBehind(p.rim[j], building.eye, depth),
-                         architecture::projectBehind(p.seat[j], building.eye, back),
-                         architecture::projectBehind(p.seat[i], building.eye, back)},
-                        0);
+                polygonAt(Material::Reveal,
+                          {architecture::projectBehind(p.rim[i], building.eye, depth),
+                           architecture::projectBehind(p.rim[j], building.eye, depth),
+                           architecture::projectBehind(p.seat[j], building.eye, back),
+                           architecture::projectBehind(p.seat[i], building.eye, back)},
+                          std::array{depth, depth, back, back});
             }
             if (p.role == "glass" || p.role == "niche") {
                 slabs(p.seat, {}, [&](const Ring& quad) {
@@ -1095,30 +1118,30 @@ Mesh prepareFacade(const architecture::Building& b, const Catalog& catalog, bool
     }
     for (size_t i = 1; i < b.roof.size(); ++i) {
         auto a = b.roof[i - 1], z = b.roof[i];
-        paint.polygon(Material::Steel,
-                      {architecture::projectBehind(a, b.eye, b.wallDepth),
-                       architecture::projectBehind(z, b.eye, b.wallDepth),
-                       architecture::projectBehind(z, b.eye, b.frameDepth),
-                       architecture::projectBehind(a, b.eye, b.frameDepth)},
-                      0);
+        paint.polygonAt(Material::Steel,
+                        {architecture::projectBehind(a, b.eye, b.wallDepth),
+                         architecture::projectBehind(z, b.eye, b.wallDepth),
+                         architecture::projectBehind(z, b.eye, b.frameDepth),
+                         architecture::projectBehind(a, b.eye, b.frameDepth)},
+                        std::array{b.wallDepth, b.wallDepth, b.frameDepth, b.frameDepth});
     }
     for (const auto& root : b.roots) {
         auto q =
             WorldPoint{root.position.x, sampleSurface(b.roof, root.position.x).value_or(b.roof.front().y)};
         paint.strip(Material::Steel, architecture::projectBehind(q, b.eye, b.frameDepth),
-                    architecture::projectBehind(q, b.eye, b.wallDepth), .14, 0);
+                    architecture::projectBehind(q, b.eye, b.wallDepth), .14, b.frameDepth, b.wallDepth);
     }
     for (const auto& p : b.panels) {
         paint.field(p);
     }
     for (const auto& d : b.dividers) {
         if (d.a.x == d.b.x) {
-            paint.polygon(Material::Reveal,
-                          {architecture::projectBehind(d.a, b.eye, b.wallDepth),
-                           architecture::projectBehind(d.b, b.eye, b.wallDepth),
-                           architecture::projectBehind(d.b, b.eye, b.frameDepth + .65),
-                           architecture::projectBehind(d.a, b.eye, b.frameDepth + .65)},
-                          0);
+            paint.polygonAt(Material::Reveal,
+                            {architecture::projectBehind(d.a, b.eye, b.wallDepth),
+                             architecture::projectBehind(d.b, b.eye, b.wallDepth),
+                             architecture::projectBehind(d.b, b.eye, b.frameDepth + .65),
+                             architecture::projectBehind(d.a, b.eye, b.frameDepth + .65)},
+                            std::array{b.wallDepth, b.wallDepth, b.frameDepth + .65, b.frameDepth + .65});
         }
         paint.strip(Material::Steel, d.a, d.b, .18, b.frameDepth + .65);
     }
