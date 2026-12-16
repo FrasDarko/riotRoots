@@ -45,15 +45,25 @@ the tiles with the SDL renderer instead.
 
 For the rock, `prepare` paints every tile as its surface instead of its picture
 (`riot::terrain::paint::Surface`: normal, depth and value factor in an RGBA16 texture; occlusion,
-shadow, hole sky and coverage; the colour rule's terms) and uploads the three textures to the GPU device
-at once, with the terrain's shading constants (`TerrainShading`: the light, the sky, the holes, the
-material's ramp and tints, one uniform block under SDL's 4 KiB). `PainterlyRenderer::draw` draws the
-tiles of `Backdrop::behind` before the rooms and those of `Backdrop::front` (rock the rooms are dug into)
-after them and lights them in `shaders/terrain.frag`: the painter's shading and colour rule, so the tile
-looks as painted (`engine.render.terrain-shading` compares the two: 99.9 % of the pixels within 3 of 255).
-The lamp (`shaders/lamp.glsl`, shared with the rooms) adds to the shading value, so the rock answers it
-along the material's ramp, and turns the light's colour towards its own. The shadow of the sun is still
-the one the painter casts. A tile painted for `draw` shows its picture until its replacement is ready.
+the shadow of its own detail, hole sky and coverage; the colour rule's terms) and uploads the three
+textures to the GPU device at once, with the terrain's shading constants (`TerrainShading`: the light,
+the sky, the holes, the shadow rays, the material's ramp and tints, one uniform block under SDL's 4 KiB).
+It also paints the rock up to 200 units (about 8 m) beyond the view on the side of the light, whose
+shadows fall into the view. `PainterlyRenderer::draw` draws the tiles of `Backdrop::behind` before the
+rooms and those of `Backdrop::front` (rock the rooms are dug into) after them and lights them in
+`shaders/terrain.frag`: the painter's shading and colour rule, so the tile looks as painted
+(`engine.render.terrain-shading` compares the two: 99.9 % of the pixels within 3 of 255).
+
+The sun's shadows on the rock are cast every frame (`Appearance::shadows`), as the painter casts them
+(its step 4) but on a lattice at half the screen's resolution (at most two texels per unit), fixed in the
+level and reaching as far beyond the view as the rock painted for it: `shaders/rockDepth.frag` draws the
+rock's depth, `shadowMin.frag` the nearest depth of its 4 x 4 and 16 x 16 blocks (`fullscreen.vert`), so
+that `shadowMarch.frag` skips what cannot shadow a ray, and `shadowSoften.frag` softens the edges;
+`terrain.frag` samples them depth-aware, as the painter does. In a 1920 x 1080 view they cost about
+0.13 ms on a mid-range laptop GPU; the test above checks that they fall where the painter's do. The lamp
+(`shaders/lamp.glsl`, shared with the rooms) adds to the shading value, so the rock answers it along the
+material's ramp, and turns the light's colour towards its own. A tile painted for `draw` shows its
+picture until its replacement is ready.
 
 Rooms are drawn in the level's oblique projection (`riot::Perspective`, `Appearance::perspective`):
 a point `d` metres further back is drawn `rise × d` higher (tan 10°, about 0.18, by default), as the rock is. A

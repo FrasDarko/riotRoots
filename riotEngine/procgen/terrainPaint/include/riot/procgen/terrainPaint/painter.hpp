@@ -67,6 +67,9 @@ struct TileRequest {
     std::optional<Colour> hazeOver{};
     /// Calibration: grey = the modulated value v' of the material instead of its colour.
     bool materialValue{};
+    /// Cast the scene's shadows (step 4). Off: the picture as if nothing cast a shadow, faster. A Surface
+    /// never has them: the renderer that lights it casts them itself (Shading::shadowRay).
+    bool shadows{true};
 };
 
 /// @brief An RGBA8 picture with STRAIGHT (not premultiplied) alpha, rows top to bottom.
@@ -81,6 +84,7 @@ struct Image {
 /// not mix in empty pixels. The haze of the tunnels goes transparent (TileRequest::hazeOver is ignored).
 /// @details With the constants of shading(), the picture is, per pixel (Clay: v * (238, 230, 218)):
 /// @verbatim
+///   s      = max(the surface's own shadow, the shadow the scene casts: a ray towards the light, as step 4)
 ///   v0     = ambient * ao + diffuse * toon(max(0, n.l)) * (1 - shadow * s) * (0.6 + 0.4 * ao)
 ///            + bounce + rim + hole sky                  (as paintTile(); the light's colour by their shares)
 ///   colour = finishColour(terms, v0 * factor, light colour, holeGrey * hole), then + luma * tone
@@ -92,8 +96,9 @@ struct Surface {
     /// `z - zMin` of the scene in sixteenths of a unit, and the value factor (16384 = 1, up to 4): shingles,
     /// contact line and the material's value and detail (ColourTerms::value * detail; Clay: 1 + tone).
     std::vector<std::uint16_t> geometry;
-    /// RGBA8: the ambient occlusion (0 = closed .. 255 = open), the shadow of the scene's light (255 =
-    /// full), the sky seen through a hole (255 = all of it) and the coverage (the picture's alpha).
+    /// RGBA8: the ambient occlusion (0 = closed .. 255 = open), the shadow the surface's own detail makes
+    /// (shingles, the walls of a tunnel; 255 = full; not the shadows the scene casts), the sky seen through a
+    /// hole (255 = all of it) and the coverage (the picture's alpha).
     std::vector<std::uint8_t> light;
     /// RGBA8, the colour rule's terms (ColourTerms; zero for Clay): warmth (255 = 1), stain (255 = 1),
     /// saturation (128 = 1) and the plate's tone (128 + 254 * tone).
@@ -116,6 +121,13 @@ struct Shading {
     Colour holeColour{1, 1, 1};
     double toonSteps{}, toonSoft{1}; ///< Levels of the direct light (0 = smooth) and their soft share.
     const Material* material{};      ///< The colour rule; null = Clay. Lives as long as the scene.
+    /// The shadows the scene casts (step 4), for a renderer that casts them itself: a ray towards the light
+    /// moves on the screen along x, y (unit length, world units) and comes z nearer per unit. A point is in
+    /// shadow where something lies more than shadowBias nearer than the ray; a ray ends after shadowReach
+    /// units or when it is nearer than `nearest` (the scene's nearest depth, less the relief).
+    std::array<double, 3> shadowRay{};
+    double shadowBias{}, shadowReach{}, nearest{};
+    double zMin{}; ///< The depth of a Surface's zero.
 };
 /// @brief Time spent in the steps of the last tile, in milliseconds.
 struct PaintStats {

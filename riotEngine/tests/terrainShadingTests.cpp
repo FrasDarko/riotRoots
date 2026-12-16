@@ -1,7 +1,8 @@
-// Checks terrain.frag against the terrain painter: a tile painted as its surface and lit on the GPU by the
-// renderer (PainterlyRenderer::draw with a Backdrop) gives the picture paintTile() paints, to within the
-// rounding of the surface, with the material and in Clay; the lamp brightens the rock near it and leaves
-// the rest as it was.
+// Checks the rock's lighting on the GPU against the terrain painter. A tile painted as its surface and lit
+// by the renderer (PainterlyRenderer::draw with a Backdrop) gives the picture paintTile() paints without cast
+// shadows, to within the rounding of the surface, with the material and in Clay. With the neighbours that
+// cast shadows into it, the shadows the renderer casts lie where the painter's do. The lamp brightens the
+// rock near it and leaves the rest as it was. Prints what the shadows cost in a 1920 x 1080 view.
 //
 //     terrain_shading_tests <terrain fixtures> <terrain material folder> <staged assets>
 //
@@ -16,6 +17,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -48,9 +50,16 @@ constexpr int SIZE = 256; ///< The tile and the view, in pixels.
 struct Uploaded {
     Texture geometry, light, material;
     TerrainShading shading;
-    TerrainQuad quad() const {
-        // 16 m square: with the camera of draw() one texel per pixel, texel centres on pixel centres
-        return {nullptr, geometry.get(), light.get(), material.get(), &shading, {0, 0}, {16, 16}};
+    /// The tile `column` and `row` tiles from the one draw() shows: 16 m square, one texel per pixel there.
+    TerrainQuad quad(double column = 0, double row = 0) const {
+        return {nullptr,
+                geometry.get(),
+                light.get(),
+                material.get(),
+                &shading,
+                {16 * column, 16 * row},
+                {16 * column + 16, 16 * row + 16},
+                SIZE / 16.0};
     }
 };
 Uploaded upload(SDL_GPUDevice* device, const tp::Surface& surface, const tp::PreparedScene& prepared) {
@@ -67,15 +76,14 @@ Uploaded upload(SDL_GPUDevice* device, const tp::Surface& surface, const tp::Pre
     return tile;
 }
 
-/// The renderer drawing one tile over transparent black, read back: RGBA8, premultiplied.
-std::vector<std::uint8_t> draw(PainterlyRenderer& painter, SDL_Renderer* renderer, const TerrainQuad& quad,
-                               const Lamp& lamp) {
+/// The renderer drawing the tile at (0, 0) of `tiles` over transparent black, read back: RGBA8,
+/// premultiplied.
+std::vector<std::uint8_t> draw(PainterlyRenderer& painter, SDL_Renderer* renderer,
+                               std::span<const TerrainQuad> tiles, const Appearance& look) {
     const Viewport viewport{SIZE, SIZE, SIZE, SIZE};
     const Camera camera{{8, 8}, 1}; // 16 pixels per metre
     requireGpu(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) && SDL_RenderClear(renderer), "Clear the target");
-    Appearance look;
-    look.lamp = lamp;
-    painter.draw({}, camera, viewport, look, true, Backdrop{std::span(&quad, 1), {}});
+    painter.draw({}, camera, viewport, look, true, Backdrop{tiles, {}});
     SDL_Surface* read = SDL_RenderReadPixels(renderer, nullptr);
     requireGpu(read != nullptr, "Read the target back");
     SDL_Surface* rgba = SDL_ConvertSurface(read, SDL_PIXELFORMAT_RGBA32);
@@ -119,6 +127,39 @@ void compare(const std::string& what, const tp::Image& picture, const std::vecto
     }
 }
 
+double luma(const std::uint8_t* p) {
+    return .299 * p[0] + .587 * p[1] + .114 * p[2];
+}
+/// Where the shadows the renderer casts (`shadowed` against `lit`, drawn without them) lie against those of
+/// the painter (`picture` against `plain`): on the pixels the rock covers fully, the shared part of the two
+/// shadows (intersection over union).
+void compareShadows(const tp::Image& plain, const tp::Image& picture, const std::vector<std::uint8_t>& lit,
+                    const std::vector<std::uint8_t>& shadowed) {
+    size_t covered = 0, painted = 0, cast = 0, both = 0;
+    for (size_t i = 0; i < lit.size(); i += 4) {
+        if (picture.rgba[i + 3] < 255) {
+            continue;
+        }
+        covered++;
+        const bool p = luma(&plain.rgba[i]) - luma(&picture.rgba[i]) > 12,
+                   c = luma(&lit[i]) - luma(&shadowed[i]) > 12;
+        painted += p;
+        cast += c;
+        both += p && c;
+    }
+    const double shared = double(both) / double(std::max<size_t>(1, painted + cast - both));
+    std::cout << "shadows: the painter's on " << 100.0 * double(painted) / double(covered)
+              << "% of the rock, "
+              << "the renderer's on " << 100.0 * double(cast) / double(covered) << "%, shared "
+              << 100 * shared << "%\n";
+    if (painted < covered / 50) {
+        fail("the tile has too little shadow to compare");
+    }
+    if (shared < .8) {
+        fail("the shadows the renderer casts are not where the painter's are");
+    }
+}
+
 /// With the lamp over the rock, the rock near it is brighter, and beyond its reach unchanged.
 void checkLamp(const std::vector<std::uint8_t>& dark, const std::vector<std::uint8_t>& lit,
                const tp::Image& picture, const Lamp& lamp) {
@@ -132,12 +173,9 @@ void checkLamp(const std::vector<std::uint8_t>& dark, const std::vector<std::uin
             }
             const double metres =
                 std::hypot((x + .5) / 16 - lamp.position.x, (y + .5) / 16 - lamp.position.y);
-            const auto luma = [i](const std::vector<std::uint8_t>& p) {
-                return .299 * p[i] + .587 * p[i + 1] + .114 * p[i + 2];
-            };
             if (metres < 1) {
-                near += luma(dark);
-                nearLit += luma(lit);
+                near += luma(&dark[i]);
+                nearLit += luma(&lit[i]);
             } else if (metres > lamp.reachM) {
                 changedFar +=
                     !std::equal(dark.begin() + long(i), dark.begin() + long(i) + 4, lit.begin() + long(i));
@@ -191,30 +229,90 @@ int main(int argc, char** argv) {
         {
             PainterlyRenderer painter(device, renderer, argv[3]);
             tp::PaintContext context;
+            Appearance unshadowed;
+            unshadowed.shadows = false;
+            // -- the painter's shading, without cast shadows on either side
             const auto check = [&](const std::string& what, const tp::PreparedScene& prepared, tp::Mode mode,
                                    double x, double y, double scale) {
                 tp::TileRequest request{x, y, SIZE / scale, SIZE / scale, scale, mode};
+                request.shadows = false;
                 tp::Image picture;
                 tp::Surface surface;
                 tp::paintTile(prepared, request, context, picture);
                 tp::paintSurface(prepared, request, context, surface);
                 const Uploaded tile = upload(device, surface, prepared);
-                const auto lit = draw(painter, renderer, tile.quad(), {});
-                compare(what, picture, lit);
-                return std::pair{picture, lit};
+                const TerrainQuad quad = tile.quad();
+                compare(what, picture, draw(painter, renderer, std::span(&quad, 1), unshadowed));
             };
-            const auto [picture, lit] = check("material", withMaterial, tp::Mode::Material, 384, 64, 1);
+            check("material", withMaterial, tp::Mode::Material, 384, 64, 1);
             check("clay", clay, tp::Mode::Clay, 256, 128, .5);
 
-            // the lamp, on the material's tile again
-            tp::TileRequest request{384, 64, SIZE, SIZE, 1};
-            tp::Surface surface;
-            tp::paintSurface(withMaterial, request, context, surface);
-            const Uploaded tile = upload(device, surface, withMaterial);
+            // -- the shadows, with the neighbours that cast them (the light comes from above on the left)
+            const double x = 896, y = 256;
+            tp::TileRequest request{x, y, SIZE, SIZE, 1};
+            tp::Image picture, plain;
+            tp::paintTile(withMaterial, request, context, picture);
+            request.shadows = false;
+            tp::paintTile(withMaterial, request, context, plain);
+            std::vector<Uploaded> block;
+            std::vector<TerrainQuad> quads;
+            for (int row = -1; row <= 1; row++) {
+                for (int column = -1; column <= 1; column++) {
+                    tp::Surface surface;
+                    tp::paintSurface(withMaterial, {x + SIZE * column, y + SIZE * row, SIZE, SIZE, 1},
+                                     context, surface);
+                    block.push_back(upload(device, surface, withMaterial));
+                }
+            }
+            for (size_t i = 0; i < block.size(); i++) {
+                quads.push_back(block[i].quad(double(i % 3) - 1, double(i / 3) - 1));
+            }
+            const auto lit = draw(painter, renderer, quads, unshadowed);
+            compareShadows(plain, picture, lit, draw(painter, renderer, quads, {}));
+
+            // -- the lamp, on that tile, over the rock nearest its centre
             Lamp lamp;
-            lamp.position = {8, 10.5}; // over the rock
             lamp.strength = 1;
-            checkLamp(lit, draw(painter, renderer, tile.quad(), lamp), picture, lamp);
+            double nearest = 1e9;
+            for (int py = 0; py < SIZE; py++) {
+                for (int px = 0; px < SIZE; px++) {
+                    const double d = std::hypot(px - SIZE / 2, py - SIZE / 2);
+                    if (plain.rgba[(size_t(py) * SIZE + size_t(px)) * 4 + 3] == 255 && d < nearest) {
+                        nearest = d;
+                        lamp.position = {(px + .5) / 16, (py + .5) / 16};
+                    }
+                }
+            }
+            Appearance lamped = unshadowed;
+            lamped.lamp = lamp;
+            checkLamp(lit, draw(painter, renderer, quads, lamped), plain, lamp);
+
+            // -- what the shadows cost: a 1920 x 1080 view of that rock, again and again
+            SDL_Texture* wide =
+                SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, 1920, 1080);
+            requireGpu(wide != nullptr && SDL_SetRenderTarget(renderer, wide), "Create the wide target");
+            std::vector<TerrainQuad> view;
+            for (int row = -3; row <= 6; row++) {
+                for (int column = -4; column <= 12; column++) {
+                    view.push_back(block[size_t((row + 3) % 3 * 3 + (column + 4) % 3)].quad(column, row));
+                }
+            }
+            const Viewport hd{1920, 1080, 1920, 1080};
+            const Camera camera{{60, 33.75}, 16 / 108.0}; // 16 pixels per metre
+            const auto cost = [&](const Appearance& look) {
+                std::vector<double> ms;
+                for (int frame = 0; frame < 12; frame++) {
+                    ms.push_back(painter.draw({}, camera, hd, look, true, Backdrop{view, {}}).fenceMs);
+                    SDL_RenderPresent(renderer);
+                }
+                std::ranges::sort(ms);
+                return ms[ms.size() / 2];
+            };
+            const double withShadows = cost({}), without = cost(unshadowed);
+            std::cout << "1920 x 1080 at 16 px per metre: " << withShadows << " ms with the shadows, "
+                      << without << " ms without (GPU, median)\n";
+            SDL_SetRenderTarget(renderer, target);
+            SDL_DestroyTexture(wide);
         }
         SDL_DestroyTexture(target);
         SDL_DestroyRenderer(renderer);

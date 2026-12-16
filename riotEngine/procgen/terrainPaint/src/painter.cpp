@@ -19,6 +19,7 @@ using Buffers = PaintContext::Buffers;
 
 constexpr double ZFAR = 160;
 constexpr double BIAS = 1.6;         // shadow bias (world units)
+constexpr double REACH = 200;        // the longest shadow (world units along the screen)
 constexpr double RELIEF_HEIGHT = 12; // largest bulge of a relief (world units)
 constexpr float NO_DISTANCE = 1e30f;
 
@@ -194,167 +195,15 @@ inline Tap tapOf(const Lattice& L, double wx, double wy) {
 template <class T> inline double tapValue(const std::vector<T>& a, const Tap& t, size_t stride) {
     return a[t.i] * t.w00 + a[t.i + 1] * t.w10 + a[t.i + stride] * t.w01 + a[t.i + stride + 1] * t.w11;
 }
-} // namespace
-
-PaintContext::PaintContext() : owned(std::make_unique<Buffers>()) {}
-PaintContext::~PaintContext() = default;
-
-Shading shading(const PreparedScene& prepared) {
-    Shading s;
-    const Data* data = prepared.data();
-    if (!data) {
-        return s;
-    }
-    const Data& d = *data;
-    s.light = d.light;
-    s.ambient = d.ambient;
-    s.diffuse = d.diffuse;
-    s.shadow = d.shadow;
-    s.bounce = d.bounceAmount;
-    s.bounceColour = d.bounceColour;
-    s.sky = d.skyAmount;
-    s.skyRim = d.skyRim;
-    s.skyRimPower = d.skyRimPower;
-    s.skyColour = d.skyColour;
-    if (d.style.holeDepth && !d.holes.empty()) { // as the painter: hole light only where there are holes
-        const scene::HoleDepth& h = *d.style.holeDepth;
-        s.holeSky = h.sky;
-        s.holeUp = h.up;
-        s.holeAmbient = h.ambient;
-        s.holeCool = h.cool;
-        s.holeGrey = h.grey;
-    }
-    s.holeColour = d.holeColour;
-    s.toonSteps = d.toonSteps;
-    s.toonSoft = d.toonSoft;
-    s.material = d.material;
-    return s;
-}
-
-namespace {
-// paintTile() and paintSurface(): exactly one of `picture` and `surface` is given.
-void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext& context, Image* picture,
-           Surface* surface) {
-    const Data* data = prepared.data();
-    if (!data) {
-        throw std::invalid_argument("paintTile: the scene is not prepared");
-    }
-    const Data& d = *data;
-    const double S = view.pixelsPerUnit, ox = view.worldX, oy = view.worldY;
-    if (!(S > 0) || !std::isfinite(S) || !(view.worldWidth > 0) || !(view.worldHeight > 0) ||
-        !std::isfinite(ox) || !std::isfinite(oy) || !(view.worldWidth * S < 32768) ||
-        !(view.worldHeight * S < 32768)) {
-        throw std::invalid_argument(
-            "paintTile: the scale and the size of a tile must be positive and finite");
-    }
-    Buffers& b = context.buffers();
-    const Material* MAT = view.mode == Mode::Material ? d.material : nullptr;
-    const int cw = std::max(1, static_cast<int>(jsm::round(view.worldWidth * S)));
-    const int ch = std::max(1, static_cast<int>(jsm::round(view.worldHeight * S)));
-    const size_t outSize = static_cast<size_t>(cw) * static_cast<size_t>(ch) * 4;
-    if (picture) {
-        picture->width = cw;
-        picture->height = ch;
-        picture->rgba.assign(outSize, 0);
-    } else {
-        surface->width = cw;
-        surface->height = ch;
-        surface->geometry.assign(outSize, 0);
-        surface->light.assign(outSize, 0);
-        surface->material.assign(outSize, 0);
-        b.written.assign(outSize / 4, 0);
-    }
-    auto clock = std::chrono::steady_clock::now();
-    const auto start = clock;
-    const auto lap = [&clock](double& slot) {
-        const auto now = std::chrono::steady_clock::now();
-        slot = milliseconds(clock, now);
-        clock = now;
-    };
-
-    // ---- step 1: full resolution G-buffer with a margin (neighbours for the contact lines)
-    const double Rmax = d.reliefMax;
-    // (the margin: the reach of the contact line, plus the one pixel an edge pixel may borrow its face from)
-    const int inkR = static_cast<int>(std::max(1.0, std::min(4.0, jsm::round(0.9 * S)))); // ~0.9 world units
-    const int mr = inkR + 1;
-    const int fw = cw + 2 * mr, fh = ch + 2 * mr;
-    const double fox = ox - mr / S, foy = oy - mr / S;
-    const size_t NF = static_cast<size_t>(fw) * static_cast<size_t>(fh), sfw = static_cast<size_t>(fw);
-    b.gb.assign(NF, Pixel{0, 0});
-    b.ax.resize(NF);
-    b.ay.resize(NF);
-    b.cover.reset(cw, ch);
-    rasterise(d, b, Target{b.gb.data(), fw, fh, b.ax.data(), b.ay.data()}, S, fox, foy, &b.cover, mr, mr);
-
-    // shadow rays: screen motion per unit along the light; the ray depth decreases by lz per unit
-    const double lx = d.light[0], ly = d.light[1], lz = d.light[2], ppx = d.proj.px, ppy = d.proj.py;
-    double sdx = lx - ppx * lz, sdy = ly + ppy * lz;
-    const double sl0 = std::sqrt(sdx * sdx + sdy * sdy), sl = sl0 != 0 ? sl0 : 1;
-    sdx /= sl;
-    sdy /= sl;
-
-    // ---- step 3: low resolution depth for shadows and AO, with a wide margin on the side of the light
-    // (occluders that cast shadows into the view) and a small one elsewhere (AO radius, relief); up to 2 px
-    // per world unit: when zoomed in the tile covers less world, so the cost stays similar (and above the
-    // view at least the longest drip of the material: drips start at top edges above the view)
-    // DEVIATION: the small margin is at least 34 units (the reference: 12), the radius of the large AO, and
-    // the target lies on a lattice fixed in the world: the reference's AO boxes are cut off by the target's
-    // border, differently in every tile.
-    const double Ss = std::min(S, 2.0), M = 200, m = std::max({12.0, std::ceil(Rmax) + 4, 34.0});
-    const double mDrip = MAT && MAT->dripAmount != 0 ? std::ceil(1.7 * MAT->dripLen) + 2 : 0;
-    const double mx0 = sdx < -0.05 ? M : m, mx1 = sdx > 0.05 ? M : m,
-                 my0 = std::max(sdy < -0.05 ? M : m, mDrip), my1 = sdy > 0.05 ? M : m;
-    Lattice LL;
-    LL.cover(Ss, ox - mx0, oy - my0, ox + cw / S + mx1, oy + ch / S + my1);
+// Step 4, the shadows the scene casts: a ray from every low resolution texel of [x0l, x1l) x [y0l, y1l)
+// towards the light, softened (b.sh, b.shs).
+void castShadows(const Data& d, Buffers& b, const Lattice& LL, int x0l, int y0l, int x1l, int y1l, double sdx,
+                 double sdy, double dzStep, double reach, double Rmax) {
     const int lw = LL.w, lh = LL.h;
-    const double lox = LL.x0, loy = LL.y0;
     const size_t NL = LL.size(), slw = static_cast<size_t>(lw);
-    b.lo.assign(NL, Pixel{0, 0});
-    rasterise(d, b, Target{b.lo.data(), lw, lh, nullptr, nullptr}, Ss, lox, loy, nullptr, 0, 0);
-    const float NaN = std::numeric_limits<float>::quiet_NaN();
-    b.zf.resize(NL);
-    for (size_t i = 0; i < NL; i++) {
-        b.zf[i] = b.lo[i].face ? b.lo[i].z : NaN;
-    }
     const std::vector<float>& zf = b.zf;
-    lap(context.stats.raster);
-
-    // ---- step 2: relief. The distance of every front-face pixel to the edges of its own face (and the
-    // direction away from them), only where the face owns the pixel: a part in front does not round the face
-    // behind it. Shadows and AO use the flat faces; the relief only shapes the shading.
-    b.dist.assign(NF, NO_DISTANCE);
-    if (Rmax > 0) {
-        const double vx1 = fox + fw / S, vy1 = foy + fh / S;
-        for (const PreparedPrism& p : d.prisms) {
-            if (p.bbox[2] < fox || p.bbox[0] > vx1 || p.bbox[3] < foy || p.bbox[1] > vy1) {
-                continue;
-            }
-            for (std::uint32_t r = p.reliefBegin; r < p.reliefEnd; r++) {
-                const DistanceShape& shape = d.relief[r];
-                const std::uint32_t face = shape.face;
-                scatterDistance(d, shape, S, fox, foy, fw, fh,
-                                [&](size_t i, double dist, double dirX, double dirY) {
-                                    if (b.gb[i].face == face && dist < b.dist[i]) {
-                                        b.dist[i] = static_cast<float>(dist);
-                                        b.ax[i] = static_cast<float>(dirX);
-                                        b.ay[i] = static_cast<float>(dirY);
-                                    }
-                                });
-            }
-        }
-    }
-    lap(context.stats.relief);
-    volumeField(d, b, S, ox, oy, cw, ch);
-    holeField(d, b, S, ox, oy, cw, ch);
-    lap(context.stats.fields);
-
-    // ---- step 4: shadows. Only the part under the output (+ the blur border) needs shadow and AO values
-    const int x0l = std::max(0, static_cast<int>(std::floor((ox - lox) * Ss)) - 3);
-    const int y0l = std::max(0, static_cast<int>(std::floor((oy - loy) * Ss)) - 3);
-    const int x1l = std::min(lw, static_cast<int>(std::ceil((ox + cw / S - lox) * Ss)) + 3);
-    const int y1l = std::min(lh, static_cast<int>(std::ceil((oy + ch / S - loy) * Ss)) + 3);
-    const double dzStep = (lz / sl) / Ss, zMin = d.zMin - Rmax;
-    const int maxSteps = static_cast<int>(std::ceil(M * Ss));
+    const double zMin = d.zMin - Rmax;
+    const int maxSteps = static_cast<int>(std::ceil(reach));
     // hierarchical minimum depth (blocks of 16 and 4 pixels): a block whose nearest part is not in front of
     // the ray cannot shadow it now or later (the ray only moves towards the viewer), so the ray jumps to the
     // last sample inside that block. Gives the same result as testing every step.
@@ -449,6 +298,182 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             }
             b.shs[static_cast<size_t>(y) * slw + static_cast<size_t>(x)] = s / static_cast<float>(n);
         }
+    }
+}
+} // namespace
+
+PaintContext::PaintContext() : owned(std::make_unique<Buffers>()) {}
+PaintContext::~PaintContext() = default;
+
+Shading shading(const PreparedScene& prepared) {
+    Shading s;
+    const Data* data = prepared.data();
+    if (!data) {
+        return s;
+    }
+    const Data& d = *data;
+    s.light = d.light;
+    s.ambient = d.ambient;
+    s.diffuse = d.diffuse;
+    s.shadow = d.shadow;
+    s.bounce = d.bounceAmount;
+    s.bounceColour = d.bounceColour;
+    s.sky = d.skyAmount;
+    s.skyRim = d.skyRim;
+    s.skyRimPower = d.skyRimPower;
+    s.skyColour = d.skyColour;
+    if (d.style.holeDepth && !d.holes.empty()) { // as the painter: hole light only where there are holes
+        const scene::HoleDepth& h = *d.style.holeDepth;
+        s.holeSky = h.sky;
+        s.holeUp = h.up;
+        s.holeAmbient = h.ambient;
+        s.holeCool = h.cool;
+        s.holeGrey = h.grey;
+    }
+    s.holeColour = d.holeColour;
+    s.toonSteps = d.toonSteps;
+    s.toonSoft = d.toonSoft;
+    s.material = d.material;
+    // as step 4: the screen motion per unit along the light, the ray depth decreasing by lz per unit
+    const double lx = d.light[0], ly = d.light[1], lz = d.light[2];
+    const double sdx = lx - d.proj.px * lz, sdy = ly + d.proj.py * lz;
+    const double sl0 = std::sqrt(sdx * sdx + sdy * sdy), sl = sl0 != 0 ? sl0 : 1;
+    s.shadowRay = {sdx / sl, sdy / sl, lz / sl};
+    s.shadowBias = BIAS;
+    s.shadowReach = REACH;
+    s.nearest = d.zMin - d.reliefMax;
+    s.zMin = d.zMin;
+    return s;
+}
+
+namespace {
+// paintTile() and paintSurface(): exactly one of `picture` and `surface` is given.
+void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext& context, Image* picture,
+           Surface* surface) {
+    const Data* data = prepared.data();
+    if (!data) {
+        throw std::invalid_argument("paintTile: the scene is not prepared");
+    }
+    const Data& d = *data;
+    const double S = view.pixelsPerUnit, ox = view.worldX, oy = view.worldY;
+    if (!(S > 0) || !std::isfinite(S) || !(view.worldWidth > 0) || !(view.worldHeight > 0) ||
+        !std::isfinite(ox) || !std::isfinite(oy) || !(view.worldWidth * S < 32768) ||
+        !(view.worldHeight * S < 32768)) {
+        throw std::invalid_argument(
+            "paintTile: the scale and the size of a tile must be positive and finite");
+    }
+    Buffers& b = context.buffers();
+    const Material* MAT = view.mode == Mode::Material ? d.material : nullptr;
+    const int cw = std::max(1, static_cast<int>(jsm::round(view.worldWidth * S)));
+    const int ch = std::max(1, static_cast<int>(jsm::round(view.worldHeight * S)));
+    const size_t outSize = static_cast<size_t>(cw) * static_cast<size_t>(ch) * 4;
+    if (picture) {
+        picture->width = cw;
+        picture->height = ch;
+        picture->rgba.assign(outSize, 0);
+    } else {
+        surface->width = cw;
+        surface->height = ch;
+        surface->geometry.assign(outSize, 0);
+        surface->light.assign(outSize, 0);
+        surface->material.assign(outSize, 0);
+        b.written.assign(outSize / 4, 0);
+    }
+    auto clock = std::chrono::steady_clock::now();
+    const auto start = clock;
+    const auto lap = [&clock](double& slot) {
+        const auto now = std::chrono::steady_clock::now();
+        slot = milliseconds(clock, now);
+        clock = now;
+    };
+
+    // ---- step 1: full resolution G-buffer with a margin (neighbours for the contact lines)
+    const double Rmax = d.reliefMax;
+    // (the margin: the reach of the contact line, plus the one pixel an edge pixel may borrow its face from)
+    const int inkR = static_cast<int>(std::max(1.0, std::min(4.0, jsm::round(0.9 * S)))); // ~0.9 world units
+    const int mr = inkR + 1;
+    const int fw = cw + 2 * mr, fh = ch + 2 * mr;
+    const double fox = ox - mr / S, foy = oy - mr / S;
+    const size_t NF = static_cast<size_t>(fw) * static_cast<size_t>(fh), sfw = static_cast<size_t>(fw);
+    b.gb.assign(NF, Pixel{0, 0});
+    b.ax.resize(NF);
+    b.ay.resize(NF);
+    b.cover.reset(cw, ch);
+    rasterise(d, b, Target{b.gb.data(), fw, fh, b.ax.data(), b.ay.data()}, S, fox, foy, &b.cover, mr, mr);
+
+    // shadow rays: screen motion per unit along the light; the ray depth decreases by lz per unit
+    const double lx = d.light[0], ly = d.light[1], lz = d.light[2], ppx = d.proj.px, ppy = d.proj.py;
+    double sdx = lx - ppx * lz, sdy = ly + ppy * lz;
+    const double sl0 = std::sqrt(sdx * sdx + sdy * sdy), sl = sl0 != 0 ? sl0 : 1;
+    sdx /= sl;
+    sdy /= sl;
+
+    // ---- step 3: low resolution depth for shadows and AO, with a wide margin on the side of the light
+    // (occluders that cast shadows into the view) and a small one elsewhere (AO radius, relief); up to 2 px
+    // per world unit: when zoomed in the tile covers less world, so the cost stays similar (and above the
+    // view at least the longest drip of the material: drips start at top edges above the view)
+    // DEVIATION: the small margin is at least 34 units (the reference: 12), the radius of the large AO, and
+    // the target lies on a lattice fixed in the world: the reference's AO boxes are cut off by the target's
+    // border, differently in every tile.
+    // (without cast shadows the light's side needs no more margin than the others)
+    const bool cast = picture && view.shadows;
+    const double Ss = std::min(S, 2.0), M = cast ? REACH : 0, m = std::max({12.0, std::ceil(Rmax) + 4, 34.0});
+    const double mDrip = MAT && MAT->dripAmount != 0 ? std::ceil(1.7 * MAT->dripLen) + 2 : 0;
+    const double mx0 = std::max(sdx < -0.05 ? M : m, m), mx1 = std::max(sdx > 0.05 ? M : m, m),
+                 my0 = std::max({sdy < -0.05 ? M : m, m, mDrip}), my1 = std::max(sdy > 0.05 ? M : m, m);
+    Lattice LL;
+    LL.cover(Ss, ox - mx0, oy - my0, ox + cw / S + mx1, oy + ch / S + my1);
+    const int lw = LL.w, lh = LL.h;
+    const double lox = LL.x0, loy = LL.y0;
+    const size_t NL = LL.size(), slw = static_cast<size_t>(lw);
+    b.lo.assign(NL, Pixel{0, 0});
+    rasterise(d, b, Target{b.lo.data(), lw, lh, nullptr, nullptr}, Ss, lox, loy, nullptr, 0, 0);
+    const float NaN = std::numeric_limits<float>::quiet_NaN();
+    b.zf.resize(NL);
+    for (size_t i = 0; i < NL; i++) {
+        b.zf[i] = b.lo[i].face ? b.lo[i].z : NaN;
+    }
+    const std::vector<float>& zf = b.zf;
+    lap(context.stats.raster);
+
+    // ---- step 2: relief. The distance of every front-face pixel to the edges of its own face (and the
+    // direction away from them), only where the face owns the pixel: a part in front does not round the face
+    // behind it. Shadows and AO use the flat faces; the relief only shapes the shading.
+    b.dist.assign(NF, NO_DISTANCE);
+    if (Rmax > 0) {
+        const double vx1 = fox + fw / S, vy1 = foy + fh / S;
+        for (const PreparedPrism& p : d.prisms) {
+            if (p.bbox[2] < fox || p.bbox[0] > vx1 || p.bbox[3] < foy || p.bbox[1] > vy1) {
+                continue;
+            }
+            for (std::uint32_t r = p.reliefBegin; r < p.reliefEnd; r++) {
+                const DistanceShape& shape = d.relief[r];
+                const std::uint32_t face = shape.face;
+                scatterDistance(d, shape, S, fox, foy, fw, fh,
+                                [&](size_t i, double dist, double dirX, double dirY) {
+                                    if (b.gb[i].face == face && dist < b.dist[i]) {
+                                        b.dist[i] = static_cast<float>(dist);
+                                        b.ax[i] = static_cast<float>(dirX);
+                                        b.ay[i] = static_cast<float>(dirY);
+                                    }
+                                });
+            }
+        }
+    }
+    lap(context.stats.relief);
+    volumeField(d, b, S, ox, oy, cw, ch);
+    holeField(d, b, S, ox, oy, cw, ch);
+    lap(context.stats.fields);
+
+    // ---- step 4: shadows. Only the part under the output (+ the blur border) needs shadow and AO values
+    const int x0l = std::max(0, static_cast<int>(std::floor((ox - lox) * Ss)) - 3);
+    const int y0l = std::max(0, static_cast<int>(std::floor((oy - loy) * Ss)) - 3);
+    const int x1l = std::min(lw, static_cast<int>(std::ceil((ox + cw / S - lox) * Ss)) + 3);
+    const int y1l = std::min(lh, static_cast<int>(std::ceil((oy + ch / S - loy) * Ss)) + 3);
+    if (!cast) {
+        b.shs.assign(NL, 0.0f);
+    } else {
+        castShadows(d, b, LL, x0l, y0l, x1l, y1l, sdx, sdy, (lz / sl) / Ss, M * Ss, Rmax);
     }
     lap(context.stats.shadow);
 

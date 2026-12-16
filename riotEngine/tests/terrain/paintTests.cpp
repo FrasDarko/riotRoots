@@ -534,10 +534,26 @@ void checkPainter(const std::string& fixtures, const std::string& materialDir) {
         if (!sameImage(first, paintTile(sceneData, material, request))) {
             fail("paintTile(scene, material, request) differs from the prepared scene");
         }
-        // -- the surface, lit again with the scene's shading constants, gives the picture (quantized)
+        // -- without cast shadows the picture loses its shadows and nothing else
+        TileRequest unshadowed = request;
+        unshadowed.shadows = false;
+        Image plain;
+        paintTile(scene, unshadowed, context, plain);
+        size_t lighter = 0, alphaOff = 0;
+        for (size_t i = 0; i < plain.rgba.size(); i += 4) {
+            const auto luma = [i](const Image& p) {
+                return 0.299 * p.rgba[i] + 0.587 * p.rgba[i + 1] + 0.114 * p.rgba[i + 2];
+            };
+            lighter += luma(plain) > luma(first) + 8;
+            alphaOff += plain.rgba[i + 3] != first.rgba[i + 3];
+        }
+        if (alphaOff != 0 || lighter < plain.rgba.size() / 4 / 100) {
+            fail("a picture without cast shadows is not the picture lit where the shadows were");
+        }
+        // -- the surface (no cast shadows), lit again with the scene's shading constants, gives that picture
         Surface surface;
         paintSurface(scene, request, context, surface);
-        checkSurface(first, surface, shading(scene));
+        checkSurface(plain, surface, shading(scene));
     }
     {
         std::vector<Image> pictures(4);

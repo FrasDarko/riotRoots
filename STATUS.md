@@ -34,8 +34,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   rock's walkable plates are.
 - A lamp that follows the pointer in Foundry (Display tab, K) lights rooms, castings and the rock, to see
   their relief, normal maps and gloss answer to light. The rock and the rooms are drawn in one GPU pass;
-  the rock is lit there from its painted surface with the painter's own shading (the sun's shadow is
-  still cast by the painter).
+  the rock is lit there from its painted surface with the painter's own shading, and its sun shadows are
+  cast on the GPU every frame.
 - One level of detail for the rock's tiles and the rooms' surfaces (`riot/render/detail.hpp`, Foundry's
   Display tab, the game's `--detail`): Full, Half (the default for now) or Quarter of the screen's
   resolution.

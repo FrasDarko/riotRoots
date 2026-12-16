@@ -333,9 +333,14 @@ struct TerrainLayer::Impl {
         const Tile& tile = tiles.at(key);
         const auto [a, b] = corners(key, g);
         if (tile.geometry) {
-            return TerrainQuad{
-                nullptr, tile.geometry.get(), tile.light.get(), tile.material.get(), tile.shading.get(), a,
-                b};
+            return TerrainQuad{nullptr,
+                               tile.geometry.get(),
+                               tile.light.get(),
+                               tile.material.get(),
+                               tile.shading.get(),
+                               a,
+                               b,
+                               g.placement.unitsPerMetre};
         }
         auto* picture = tile.texture ? static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(
                                            SDL_GetTextureProperties(tile.texture.get()),
@@ -344,7 +349,7 @@ struct TerrainLayer::Impl {
         if (!picture) {
             return std::nullopt;
         }
-        return TerrainQuad{picture, nullptr, nullptr, nullptr, nullptr, a, b};
+        return TerrainQuad{picture, nullptr, nullptr, nullptr, nullptr, a, b, g.placement.unitsPerMetre};
     }
     void drawTile(const TileKey& key, const Generation& g, const Camera& camera, const Viewport& viewport) {
         const Tile& tile = tiles.at(key);
@@ -392,8 +397,11 @@ TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared) {
         colour(11, m->cavityTint);
         colour(12, m->satDust);
         put(13, m->stainFade[0], m->stainFade[1], tp::VMAX, 0);
-        std::copy_n(m->lut.begin(), std::min<size_t>(m->lut.size(), 256 * 3), shading.block.begin() + 14 * 4);
+        std::copy_n(m->lut.begin(), std::min<size_t>(m->lut.size(), 256 * 3),
+                    shading.block.begin() + TerrainShading::rows * 4);
     }
+    put(14, k.shadowRay[0], k.shadowRay[1], k.shadowRay[2], k.shadowBias);
+    put(15, k.nearest, k.zMin, k.shadowReach, 0);
     return shading;
 }
 
@@ -494,19 +502,27 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
             level--;
         }
         stats.pixelsPerUnit = pixelsPerUnit(level);
-        const WorldPoint a = camera.unproject({0, 0}, viewport);
-        const WorldPoint b = camera.unproject(
+        WorldPoint a = camera.unproject({0, 0}, viewport);
+        WorldPoint b = camera.unproject(
             {static_cast<double>(viewport.pixelWidth), static_cast<double>(viewport.pixelHeight)}, viewport);
         const double size = tileUnits(level);
         const auto cell = [&](double metres, double origin) { return (metres - origin) * upm / size; };
+        const double cx = (cell(a.x, g->placement.origin.x) + cell(b.x, g->placement.origin.x)) / 2;
+        const double cy = (cell(a.y, g->placement.origin.y) + cell(b.y, g->placement.origin.y)) / 2;
+        if (surface) { // the rock that casts shadows into the view, on the side of the light (as the painter)
+            const auto ray = g->shading->shadowRay();
+            const double reach = g->shading->shadowLimits()[2] / upm;
+            a.x -= ray[0] < -0.05f ? reach : 0;
+            b.x += ray[0] > 0.05f ? reach : 0;
+            a.y -= ray[1] < -0.05f ? reach : 0;
+            b.y += ray[1] > 0.05f ? reach : 0;
+        }
         const int ix0 = std::max(0, static_cast<int>(std::floor(cell(a.x, g->placement.origin.x))));
         const int iy0 = std::max(0, static_cast<int>(std::floor(cell(a.y, g->placement.origin.y))));
         const int ix1 = std::min(static_cast<int>(std::ceil(g->width / size)) - 1,
                                  static_cast<int>(std::floor(cell(b.x, g->placement.origin.x))));
         const int iy1 = std::min(static_cast<int>(std::ceil(g->height / size)) - 1,
                                  static_cast<int>(std::floor(cell(b.y, g->placement.origin.y))));
-        const double cx = (cell(a.x, g->placement.origin.x) + cell(b.x, g->placement.origin.x)) / 2;
-        const double cy = (cell(a.y, g->placement.origin.y) + cell(b.y, g->placement.origin.y)) / 2;
         for (int iy = iy0; iy <= iy1; iy++) {
             for (int ix = ix0; ix <= ix1; ix++) {
                 visible.push_back({g->id, level, ix, iy, surface});

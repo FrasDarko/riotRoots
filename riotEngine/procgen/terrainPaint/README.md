@@ -46,11 +46,15 @@ paint::paintTile(prepared, {.worldX = 512, .worldY = 0, .worldWidth = 512, .worl
 - `paintSurface` paints a tile's `Surface` instead of its picture, for a renderer that lights the tile
   itself on the GPU (`riotEngine/render`, `shaders/terrain.frag`): per pixel the normal (octahedral, 16
   bits), the depth, the value factor (shingles, contact line, the material's value and detail), the
-  occlusion, the shadow of the scene's light, the sky seen through a hole, the coverage, and the colour
-  rule's terms (`ColourTerms`: warmth, stain, saturation, tone). `shading` gives the scene's constants.
-  Lit with them the surface gives the picture to within the rounding of its terms (`terrain_paint_tests`
-  lights it again on the CPU, `engine.render.terrain-shading` on the GPU). The colour rule is split for
-  it: `colour` = `finishColour(colourTerms(...), v)`, bit for bit.
+  occlusion, the shadow of the surface's own detail (shingles, tunnel walls), the sky seen through a hole,
+  the coverage, and the colour rule's terms (`ColourTerms`: warmth, stain, saturation, tone). `shading`
+  gives the scene's constants, among them those of step 4: the renderer casts the shadows itself, the
+  surface has none. Lit with them the surface gives the picture painted with `TileRequest::shadows` off
+  to within the rounding of its terms (`terrain_paint_tests` lights it again on the CPU,
+  `engine.render.terrain-shading` on the GPU). The colour rule is split for it: `colour` =
+  `finishColour(colourTerms(...), v)`, bit for bit.
+- `TileRequest::shadows` off paints without step 4 (the shadows the scene casts) and without its wide
+  margin on the side of the light.
 
 ## The material
 
@@ -136,9 +140,9 @@ tilings it paints (scales 0.906 and 3.3) come out identical too.
 at once need about 10 ms per tile (8 cores with two threads each). `terrain_paint_tests` prints these numbers on every run.
 
 The time goes into the colour rule of the material (about 60 % of the shading; it is an exact port and has
-not been restructured for speed) and into the shadow rays. A `Surface` costs about what the picture does:
-`terrain_paint_probe ridge_s37.json --surface` paints in 165 ms instead of 169 (shading 72 ms instead of
-77). Zoomed out, the cost per pixel rises: the fields
+not been restructured for speed) and into the shadow rays. A `Surface` casts no shadows and costs a third
+less: `terrain_paint_probe ridge_s37.json --surface` paints in 118 ms instead of 182 (shadows 0.3 ms
+instead of 51). Zoomed out, the cost per pixel rises: the fields
 keep their resolution in world units and the margins stay 200 units wide.
 
 ## Files

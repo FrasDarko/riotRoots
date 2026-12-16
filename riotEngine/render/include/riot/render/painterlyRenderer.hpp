@@ -54,6 +54,8 @@ struct Appearance {
     /// How weathered layered bases look: stains, damage, corrosion. One half shows each skin's own amount,
     /// zero none and one the most (weathered()).
     std::array<float, 3> weathering{.5f, .5f, .5f};
+    /// The shadows the rock casts in the sun, cast on the GPU every frame (Backdrop); off: none.
+    bool shadows = true;
     bool operator==(const Appearance&) const = default;
 };
 /// @return A skin's weathering amount as a view setting adjusts it: none at zero, the skin's own amount at

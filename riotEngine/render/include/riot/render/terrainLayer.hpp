@@ -70,10 +70,19 @@ struct TerrainLayerStats {
 };
 
 /// @brief The constants that light a terrain's tiles (riot::terrain::paint::Shading), laid out as the
-/// Shading uniform block of terrain.frag: 14 vec4 of constants, then the material's ramp, 256 rgb colours
+/// Shading uniform block of terrain.frag: 16 vec4 of constants, then the material's ramp, 256 rgb colours
 /// one after another (under the 4 KiB a uniform block of SDL GPU may have).
 struct TerrainShading {
-    std::array<float, 4 * 14 + 256 * 3> block{};
+    static constexpr size_t rows = 16;
+    std::array<float, 4 * rows + 256 * 3> block{};
+    /// The shadows the terrain casts (Shading::shadowRay): the ray's screen direction and how much nearer
+    /// it comes per unit, the bias; then the nearest depth, the depth of a Surface's zero and the reach.
+    std::array<float, 4> shadowRay() const {
+        return {block[56], block[57], block[58], block[59]};
+    }
+    std::array<float, 4> shadowLimits() const {
+        return {block[60], block[61], block[62], block[63]};
+    }
 };
 /// @return The shading constants of a prepared terrain (riot::terrain::paint::shading), as terrain.frag
 /// reads them.
@@ -88,6 +97,7 @@ struct TerrainQuad {
     SDL_GPUTexture *geometry{}, *light{}, *material{};
     const TerrainShading* shading{};
     WorldPoint topLeft{}, bottomRight{}; ///< Where it lies in the level, metres.
+    double unitsPerMetre{24};            ///< The terrain's generator units per metre (TerrainPlacement).
 };
 /// @brief Paints a terrain scene in tiles on worker threads and draws them with
 /// the 2D compositor.
@@ -116,7 +126,9 @@ public:
     /// ones.
     TerrainLayerStats draw(const Camera& camera, const Viewport& viewport);
     /// @brief Like draw(), but draw nothing: list the tiles in quads() instead,
-    /// painted as their surface.
+    /// painted as their surface. They reach as far beyond the view as the
+    /// longest shadow on the side of the light, so that the rock there casts its
+    /// shadows into the view.
     /// @throws std::runtime_error when the renderer has no GPU device.
     TerrainLayerStats prepare(const Camera& camera, const Viewport& viewport);
     /// @return The tiles the last prepare() chose, to be drawn in this order (the

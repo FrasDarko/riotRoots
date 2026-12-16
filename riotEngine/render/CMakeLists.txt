@@ -8,7 +8,8 @@ riot_engine_module(render
 #   Create a build target that compiles the engine's GLSL into SPIR-V files in the given folder.
 #   The renderer loads them from <asset root>/shaders at start-up, so pass <staged assets>/shaders.
 #   One fragment source is compiled twice: plain castings and rooms (transmission and skins). Every
-#   source may include the shared lamp.glsl.
+#   source may include the shared lamp.glsl. The rock's shadows take five small passes (fullscreen.vert,
+#   rockDepth, shadowMin, shadowMarch and shadowSoften).
 #
 #   Example:
 #       riot_compile_shaders(game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")
@@ -24,7 +25,12 @@ function(riot_compile_shaders target output_dir)
         "parity.frag|parity.frag|"
         "room.frag|casting.frag|-DROOM_MATERIAL=1"
         "terrain.vert|terrain.vert|"
-        "terrain.frag|terrain.frag|")
+        "terrain.frag|terrain.frag|"
+        "fullscreen.vert|fullscreen.vert|"
+        "rockDepth.frag|rockDepth.frag|"
+        "shadowMin.frag|shadowMin.frag|"
+        "shadowMarch.frag|shadowMarch.frag|"
+        "shadowSoften.frag|shadowSoften.frag|")
     foreach(variant IN LISTS variants)
         string(REPLACE "|" ";" fields "${variant}")
         list(GET fields 0 name)
