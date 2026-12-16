@@ -739,7 +739,7 @@ struct PainterlyRenderer::Impl {
         const auto vertex =
             loadShader(device, assets / "shaders" / "casting.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         const auto fragment =
-            loadShader(device, assets / "shaders" / "room.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 9, 2);
+            loadShader(device, assets / "shaders" / "room.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 11, 2);
         roomPaint = pipeline(device, vertex.get(), fragment.get(), stencilFormat, false);
         loadLayerMaps(stats);
     }
@@ -1125,8 +1125,10 @@ struct PainterlyRenderer::Impl {
             const SDL_GPUTextureSamplerBinding layers[] = {
                 {layerMaps->albedo.get(), layerMaps->sampler.get()},
                 {layerMaps->relief.get(), layerMaps->sampler.get()},
-                {layerMaps->breakup.get(), layerMaps->sampler.get()}};
-            SDL_BindGPUFragmentSamplers(pass, 3, layers, 3);
+                {layerMaps->breakup.get(), layerMaps->sampler.get()},
+                {layerMaps->coats.get(), layerMaps->sampler.get()},
+                {layerMaps->brushwork.get(), layerMaps->sampler.get()}};
+            SDL_BindGPUFragmentSamplers(pass, 3, layers, 5);
         }
         const auto shadow = [this](const Texture& texture) {
             return SDL_GPUTextureSamplerBinding{lattice.cast ? texture.get() : noTexture.get(),
@@ -1136,7 +1138,7 @@ struct PainterlyRenderer::Impl {
             shadow(lattice.soft),
             shadow(lattice.depth),
             {lattice.lampsCast ? lattice.lampSoft.get() : noTexture.get(), nearestSampler.get()}};
-        SDL_BindGPUFragmentSamplers(pass, styled ? 6 : 3, cast, 3);
+        SDL_BindGPUFragmentSamplers(pass, styled ? 8 : 3, cast, 3);
         // The lattice and the lamps in the mesh's own frame (the caller placed them in the placement's).
         sun[0] -= float(g.mesh.origin.x);
         sun[1] -= float(g.mesh.origin.y);
@@ -1169,7 +1171,7 @@ struct PainterlyRenderer::Impl {
                                                                  {m.relief.get(), m.sampler.get()},
                                                                  {m.response.get(), m.sampler.get()}};
                 SDL_BindGPUFragmentSamplers(pass, 0, bindings, 3);
-                std::array<float, 40> params{float(d.sizeM.x),
+                std::array<float, 56> params{float(d.sizeM.x),
                                              float(d.sizeM.y),
                                              float(d.reliefM),
                                              rear ? .72f : 1.f,
@@ -1219,9 +1221,19 @@ struct PainterlyRenderer::Impl {
                         for (size_t k = 0; k < 4; ++k) {
                             params[36 + k] = float(style->layers[k]);
                         }
+                        // The older coats over the paint, which the shader's colour already carries.
+                        for (size_t k = 0; k < 3; ++k) {
+                            for (size_t c = 0; c < 3; ++c) {
+                                params[40 + 4 * k + c] = style->coats[k][c] / std::max(style->tint[c], 1e-3f);
+                            }
+                        }
+                        params[52] = weathered(style->weathering[3], look.weathering[3]);
+                        params[53] =
+                            float(coatField(batch.role, source.variation, skins.layers.coats.size()));
+                        params[54] = float(style->brushwork);
                     }
                 }
-                SDL_PushGPUFragmentUniformData(cmd, 0, params.data(), (styled ? 40 : 12) * sizeof(float));
+                SDL_PushGPUFragmentUniformData(cmd, 0, params.data(), (styled ? 56 : 12) * sizeof(float));
             }
             draw(batch.first, batch.count);
         }

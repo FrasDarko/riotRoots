@@ -285,6 +285,14 @@ void layers(const std::filesystem::path& assets) {
     require(pack.bases.at("floor-checker-a").corrosion[0] >= 0 && !pack.bases.at("floor-checker-a").paintable,
             "Bare checker plate does not rust");
     require(pack.bases.at("glass-clear-a").substrates[0] < 0, "Glass reveals something under it");
+    // Paint is brushed along a sheet, down a board and in dabs on tiles; bare steel is not painted. Three
+    // fields of older coats let neighbouring rooms flake differently.
+    require(pack.coats.size() == 3 && pack.coats[0].pixels == std::array{512, 512} &&
+                near(pack.coats[0].sizeM.x, 5.12) && pack.brushwork.maps.contains("mottle"),
+            "The layered pack lost its old coats or its brushwork");
+    require(sheet.brushwork == 0 && pack.bases.at("rear-boards-a").brushwork == 1 && tile.brushwork == 2 &&
+                pack.bases.at("floor-checker-a").brushwork < 0,
+            "A base is brushed against its grain, or bare steel is painted");
     // The view's setting scales each skin's amount: none, as painted, everything.
     require(weathered(.2f, 0) == 0 && near(weathered(.2f, .5f), .2) && near(weathered(.2f, .75f), .6) &&
                 weathered(.2f, 1) == 1,
@@ -311,6 +319,16 @@ void skins(const std::filesystem::path& assets) {
     require(wall.layered && wall.layers[1] >= 0 && wall.layers[2] >= 0 && wall.tint[0] > wall.tint[2] &&
                 wall.weathering[1] > 0 && wall.weathering[1] < .2f,
             "A palette wall is not a painted, lightly weathered layered base");
+    // Its paint has flaked to older coats of other colours, the outermost first, brushed as the base is.
+    require(wall.weathering[3] > .2f && wall.brushwork == 0 && wall.coats[0] != wall.tint &&
+                wall.coats[1] != wall.coats[0],
+            "A palette wall does not show older coats of other colours");
+    std::array<bool, 3> fields{};
+    for (std::uint32_t room = 0; room < 64; ++room) {
+        fields.at(coatField(SkinRole::Wall, room, 3)) = true;
+    }
+    require(fields == std::array{true, true, true} && coatField(SkinRole::Wall, 5, 0) == 0,
+            "Rooms do not flake in each of the old-coat fields");
     // A rivet's image replaces rivets only, not the springs drawn in the same role.
     const auto& detail = library.finish("riot-roots-a", SkinRole::Detail);
     require(detail.texture >= 0 && detail.replaces(Material::Rivet) && !detail.replaces(Material::Spring),

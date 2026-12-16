@@ -56,7 +56,7 @@ SkinFinish readFinish(const Json& data, const Catalog& catalog, const LayerPack&
         throw std::runtime_error("sizeM and reliefM describe the role's own maps");
     }
     f.weathering = {bounded(data.value("stains", 0.f), 0, 1), bounded(data.value("damage", 0.f), 0, 1),
-                    bounded(data.value("corrosion", 0.f), 0, 1)};
+                    bounded(data.value("corrosion", 0.f), 0, 1), bounded(data.value("peel", 0.f), 0, 1)};
     if (data.contains("stainColour")) {
         f.stainColour = colour(data.at("stainColour"));
     }
@@ -77,15 +77,32 @@ SkinFinish readFinish(const Json& data, const Catalog& catalog, const LayerPack&
             if (!layered->paintable) {
                 throw std::runtime_error("Only a paintable base takes a paint");
             }
-            // The base is neutral paint of sRGB 178: scale it to the paint's colour.
-            const auto paint = colour(data.at("paint"));
+            // The base is neutral paint of sRGB 178: scale it to the paint's colour, and the older coats
+            // to theirs. Fewer than three coats repeat, as when a colour was painted over twice.
             const float neutral = std::pow((178.f / 255.f + .055f) / 1.055f, 2.4f);
-            for (size_t c = 0; c < 3; ++c) {
-                f.tint[c] = bounded(paint[c] / neutral, 0, 3);
+            const auto onBase = [&](const Json& hex) {
+                const auto linear = colour(hex);
+                std::array<float, 3> tint{};
+                for (size_t c = 0; c < 3; ++c) {
+                    tint[c] = bounded(linear[c] / neutral, 0, 3);
+                }
+                return tint;
+            };
+            f.tint = onBase(data.at("paint"));
+            f.brushwork = layered->brushwork;
+            const auto coats = data.value("coats", Json::array());
+            if (coats.size() > 3 || (coats.empty() && f.weathering[3] > 0)) {
+                throw std::runtime_error("A paint peels to one to three older coats");
+            }
+            for (size_t k = 0; k < 3 && !coats.empty(); ++k) {
+                f.coats[k] = onBase(coats[k % coats.size()]);
             }
         }
     } else if (data.contains("paint")) {
         throw std::runtime_error("A paint colours a layered base");
+    }
+    if ((data.contains("coats") || f.weathering[3] > 0) && !data.contains("paint")) {
+        throw std::runtime_error("Older coats lie under a paint");
     }
     if (!data.contains("material") && !data.contains("maps") && !layered) {
         return f;
@@ -261,6 +278,9 @@ std::array<float, 2> patternShift(SkinRole role, std::uint32_t variation) {
     const bool profile =
         role == SkinRole::Edge || role == SkinRole::Trim || role == SkinRole::Frame || role == SkinRole::Seam;
     return {u, profile ? 0.f : v};
+}
+std::uint32_t coatField(SkinRole role, std::uint32_t variation, size_t fields) {
+    return fields ? mix(variation, std::uint32_t(role), 0x636F6174u) % std::uint32_t(fields) : 0;
 }
 std::array<float, 3> panelTone(SkinRole role, std::uint32_t variation, std::uint32_t element) {
     if (role == SkinRole::Detail || role == SkinRole::Glass) {

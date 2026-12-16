@@ -7,7 +7,8 @@
     "corrosion": 100,
     "breakup": 100,
     "stains": 50,
-    "stamps": 100
+    "stamps": 100,
+    "paint": 100
   },
   "growth": "covered = smoothstep(1 - amount, 1 - amount + 0.04, growth)",
   "assets": [
@@ -38,7 +39,8 @@
         "roughness": "base/sheet-welded-a.roughness.png",
         "metal": "base/sheet-welded-a.metal.png",
         "id": "base/sheet-welded-a.id.png"
-      }
+      },
+      "brushwork": "horizontal"
     },
     {
       "id": "sheet-riveted-a",
@@ -67,7 +69,8 @@
         "roughness": "base/sheet-riveted-a.roughness.png",
         "metal": "base/sheet-riveted-a.metal.png",
         "id": "base/sheet-riveted-a.id.png"
-      }
+      },
+      "brushwork": "horizontal"
     },
     {
       "id": "sheet-corrugated-a",
@@ -96,7 +99,8 @@
         "roughness": "base/sheet-corrugated-a.roughness.png",
         "metal": "base/sheet-corrugated-a.metal.png",
         "id": "base/sheet-corrugated-a.id.png"
-      }
+      },
+      "brushwork": "horizontal"
     },
     {
       "id": "cast-panel-a",
@@ -125,7 +129,8 @@
         "roughness": "base/cast-panel-a.roughness.png",
         "metal": "base/cast-panel-a.metal.png",
         "id": "base/cast-panel-a.id.png"
-      }
+      },
+      "brushwork": "horizontal"
     },
     {
       "id": "cast-ribbed-a",
@@ -154,7 +159,8 @@
         "roughness": "base/cast-ribbed-a.roughness.png",
         "metal": "base/cast-ribbed-a.metal.png",
         "id": "base/cast-ribbed-a.id.png"
-      }
+      },
+      "brushwork": "horizontal"
     },
     {
       "id": "rear-boards-a",
@@ -181,7 +187,8 @@
         "height": "base/rear-boards-a.height.png",
         "roughness": "base/rear-boards-a.roughness.png",
         "id": "base/rear-boards-a.id.png"
-      }
+      },
+      "brushwork": "vertical"
     },
     {
       "id": "rear-seam-a",
@@ -210,7 +217,8 @@
         "roughness": "base/rear-seam-a.roughness.png",
         "metal": "base/rear-seam-a.metal.png",
         "id": "base/rear-seam-a.id.png"
-      }
+      },
+      "brushwork": "horizontal"
     },
     {
       "id": "tile-square-a",
@@ -237,7 +245,8 @@
         "height": "base/tile-square-a.height.png",
         "roughness": "base/tile-square-a.roughness.png",
         "id": "base/tile-square-a.id.png"
-      }
+      },
+      "brushwork": "dabs"
     },
     {
       "id": "tile-subway-a",
@@ -264,7 +273,8 @@
         "height": "base/tile-subway-a.height.png",
         "roughness": "base/tile-subway-a.roughness.png",
         "id": "base/tile-subway-a.id.png"
-      }
+      },
+      "brushwork": "dabs"
     },
     {
       "id": "tile-hex-a",
@@ -291,7 +301,8 @@
         "height": "base/tile-hex-a.height.png",
         "roughness": "base/tile-hex-a.roughness.png",
         "id": "base/tile-hex-a.id.png"
-      }
+      },
+      "brushwork": "dabs"
     },
     {
       "id": "tile-large-a",
@@ -318,7 +329,8 @@
         "height": "base/tile-large-a.height.png",
         "roughness": "base/tile-large-a.roughness.png",
         "id": "base/tile-large-a.id.png"
-      }
+      },
+      "brushwork": "dabs"
     },
     {
       "id": "plaster-lime-a",
@@ -344,7 +356,8 @@
         "normal": "base/plaster-lime-a.normal.png",
         "height": "base/plaster-lime-a.height.png",
         "roughness": "base/plaster-lime-a.roughness.png"
-      }
+      },
+      "brushwork": "dabs"
     },
     {
       "id": "plaster-render-a",
@@ -370,7 +383,8 @@
         "normal": "base/plaster-render-a.normal.png",
         "height": "base/plaster-render-a.height.png",
         "roughness": "base/plaster-render-a.roughness.png"
-      }
+      },
+      "brushwork": "dabs"
     },
     {
       "id": "floor-checker-a",
@@ -452,7 +466,8 @@
         "height": "base/floor-tiles-a.height.png",
         "roughness": "base/floor-tiles-a.roughness.png",
         "id": "base/floor-tiles-a.id.png"
-      }
+      },
+      "brushwork": "dabs"
     },
     {
       "id": "floor-concrete-a",
@@ -666,7 +681,8 @@
         "height": "base/profile-moulding-a.height.png",
         "roughness": "base/profile-moulding-a.roughness.png",
         "metal": "base/profile-moulding-a.metal.png"
-      }
+      },
+      "brushwork": "horizontal"
     },
     {
       "id": "profile-channel-a",
@@ -694,7 +710,8 @@
         "height": "base/profile-channel-a.height.png",
         "roughness": "base/profile-channel-a.roughness.png",
         "metal": "base/profile-channel-a.metal.png"
-      }
+      },
+      "brushwork": "horizontal"
     },
     {
       "id": "profile-tee-a",
@@ -722,7 +739,8 @@
         "height": "base/profile-tee-a.height.png",
         "roughness": "base/profile-tee-a.roughness.png",
         "metal": "base/profile-tee-a.metal.png"
-      }
+      },
+      "brushwork": "horizontal"
     },
     {
       "id": "primer-oxide-a",
@@ -1337,6 +1355,82 @@
         "height": "stamps/stamps-damage-a.height.png"
       },
       "reliefDepthM": 0.012
+    },
+    {
+      "id": "coats-a",
+      "kind": "coats",
+      "sizeM": [
+        5.12,
+        5.12
+      ],
+      "pixels": [
+        512,
+        512
+      ],
+      "repeat": "both",
+      "maps": {
+        "coat1": "paint/coats-a.coat1.png",
+        "coat2": "paint/coats-a.coat2.png",
+        "coat3": "paint/coats-a.coat3.png",
+        "tone": "paint/coats-a.tone.png"
+      }
+    },
+    {
+      "id": "coats-b",
+      "kind": "coats",
+      "sizeM": [
+        5.12,
+        5.12
+      ],
+      "pixels": [
+        512,
+        512
+      ],
+      "repeat": "both",
+      "maps": {
+        "coat1": "paint/coats-b.coat1.png",
+        "coat2": "paint/coats-b.coat2.png",
+        "coat3": "paint/coats-b.coat3.png",
+        "tone": "paint/coats-b.tone.png"
+      }
+    },
+    {
+      "id": "coats-c",
+      "kind": "coats",
+      "sizeM": [
+        5.12,
+        5.12
+      ],
+      "pixels": [
+        512,
+        512
+      ],
+      "repeat": "both",
+      "maps": {
+        "coat1": "paint/coats-c.coat1.png",
+        "coat2": "paint/coats-c.coat2.png",
+        "coat3": "paint/coats-c.coat3.png",
+        "tone": "paint/coats-c.tone.png"
+      }
+    },
+    {
+      "id": "brushwork-a",
+      "kind": "brushwork",
+      "sizeM": [
+        5.12,
+        5.12
+      ],
+      "pixels": [
+        512,
+        512
+      ],
+      "repeat": "both",
+      "maps": {
+        "horizontal": "paint/brushwork-a.horizontal.png",
+        "vertical": "paint/brushwork-a.vertical.png",
+        "dabs": "paint/brushwork-a.dabs.png",
+        "mottle": "paint/brushwork-a.mottle.png"
+      }
     }
   ]
 }

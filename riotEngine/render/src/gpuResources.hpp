@@ -64,7 +64,9 @@ struct LayerMaps {
     Texture albedo;  ///< One layer per substrate and corrosion material: sRGB albedo, linear metal in alpha.
     Texture relief;  ///< The same layers: normal X and Y, roughness, height.
     Texture breakup; ///< Layer 0: chips, scratches, rust and grime growth; layer 1: blotch growth in red.
-    Sampler sampler; ///< Repeating and filtered.
+    Texture coats;   ///< One layer per old-coat field: coat 1, 2 and 3 growth, and their tone (coatMaps).
+    Texture brushwork; ///< The top coats' tone: horizontal, vertical, dabs and mottle (brushworkMaps).
+    Sampler sampler;   ///< Repeating and filtered.
     size_t bytes{};
 };
 /// @brief Decode and upload a pack's shared layers once; neutral layers that reveal nothing when the pack

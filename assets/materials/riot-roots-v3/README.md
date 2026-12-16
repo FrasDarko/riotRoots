@@ -74,3 +74,33 @@ Use `centre` for free stamps, `top` for sloping or vertical trails and `bottom-e
 ## Production tolerances
 
 Module counts close on the physical repeat. Corrugations have 67 waves per 5.12 m (7.64 cm pitch) across six 85.3 cm sheets. Standing seams have a 51.2 cm pitch. Square wall tiles use 13 courses per 2.56 m (19.69 cm). Subway tiles retain the explicitly requested smaller format, with 26 courses and a running bond of 9.85 × 19.69 cm. Floor tiles use 42.67 cm squares. Planks average 15.06 cm wide. Common brick uses a repeating 21.33 × 6.40 cm bond. Joint ID cores span at least two texels, with soft shoulders in the relief. Tiny brush marks are filtered into the final pixel grid.
+
+## Old coats and brushwork
+
+Choose one of `coats-a`, `coats-b` and `coats-c` per room. Each has three independent growth fields and one shared `tone` map for the old paint. `coat1` exposes the paint immediately below the top coat. `coat2` and `coat3` expose successively older paint. Roughly a third of the deeper patches start inside a patch of coat 1, leaving a rim as they grow. All paint maps are linear 8-bit greyscale. They repeat in both axes over 5.12 × 5.12 m at 512 × 512 texels (100 px/m). Sample them in surface metres, even on smaller base tiles.
+
+The base's `brushwork` field selects a map from `brushwork-a` for the top coat.
+
+| Paintable base family or asset | Brushwork |
+| --- | --- |
+| `painted-sheet`, `cast`, `profile`, `rear-seam-a` | `horizontal` |
+| `rear-boards-a` | `vertical` |
+| `ceramic`, `plaster`, `floor-tiles-a` | `dabs` |
+
+The directional strokes are 10–40 cm long and 2–6 cm wide. Dabs run 3–10 cm in all directions. Old paint uses shorter strokes of 5–20 cm, with direction changing in local groups. `brushwork-a.mottle` varies the value over 30–150 cm on every coat. Keep it aligned across layers.
+
+Tone code 128 is neutral. Darker codes lower the value and lighter codes raise it. Stroke maps centre on 128 with a standard deviation of about 30 codes, or about 20 for mottle. Use normalized samples for growth and tone. The unlit previews use sRGB code values for the base and palette colours.
+
+```text
+factor(t, s) = 1 + s * (t - 0.5)
+C(g) = smoothstep(1 - amount, 1 - amount + 0.04, g)
+broad = factor(mottle, 0.4)
+colour = paint * (base / 178) * factor(brushwork, 0.6) * broad
+for k in 1, 2, 3:
+    old = palette[k] * factor(tone, 0.6) * broad
+    colour = mix(colour, old, C(coat[k]))
+```
+
+High growth values appear first and zero stays clear. The deepest exposed coat wins. The mean of `C(max(coat1, coat2, coat3))` tracks `amount` within 3 percentage points from 0.1 to 0.9. For `Ck = C(coat[k])`, sum the visible weights `C1 * (1 - C2) * (1 - C3)`, `C2 * (1 - C3)` and `C3` over the tile. Divide each sum by their combined total. The target shares are 50%, 30% and 20% respectively, each within 8 percentage points.
+
+`preview/coats.png` follows a fixed 2.56 m square per variant from sparse flakes at 0.05 through exposed islands of the top coat at 0.75 to full wear at 1. `preview/brushwork.png` isolates each tone map from `brushwork-a` at 1 m and 5.12 m. `preview/match.png` pairs V2 and V3 at the same scale. The V2 manifest supplies the palettes except for coats 2–3 of `ceramic-ivory-a` and coats 1–3 of `plaster-cream-a`. Those preview colours come from the corresponding V2 master images.

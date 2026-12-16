@@ -56,9 +56,9 @@ struct Appearance {
     Perspective perspective{};
     Detail detail = Detail::Half; ///< Repeating surfaces load at up to 256 texels per metre at Full.
     std::vector<Lamp> lamps{};    ///< At most maxLamps of them light a frame.
-    /// How weathered layered bases look: stains, damage, corrosion. One half shows each skin's own amount,
-    /// zero none and one the most (weathered()).
-    std::array<float, 3> weathering{.5f, .5f, .5f};
+    /// How weathered layered bases look: stains, damage, corrosion and peel (old coats showing through the
+    /// paint). One half shows each skin's own amount, zero none and one the most (weathered()).
+    std::array<float, 4> weathering{.5f, .5f, .5f, .5f};
     /// The shadows that rock, rooms and castings cast on each other in the sun's and the lamps' light, cast
     /// on the GPU every frame (Backdrop); off: none.
     bool shadows = true;

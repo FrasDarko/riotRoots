@@ -69,9 +69,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - Rooms can be finished in five painted palettes (skins `riot-roots-a` to `riot-roots-e`, Foundry's
   Skins tab) from the layered material pack in `assets/materials/riot-roots-v3`: clean bases (welded,
   riveted and corrugated sheet, cast panels, boards, tiles, plaster, floors, glass, strips and
-  profiles) painted in the palette's colours, then stained, damaged through to primer, cement, brick,
-  wood or bare steel, and rusted, each by an amount the skin gives and Foundry's Display tab scales
-  (Weathering). A skin's maps keep the size they were painted at and load in the background when a
+  profiles) painted in the palette's colours with visible brush strokes over older coats of other
+  colours that show where the paint has flaked off, then stained, damaged through to primer, cement,
+  brick, wood or bare steel, and rusted, each by an amount the skin gives and Foundry's Display tab
+  scales (Weathering). A skin's maps keep the size they were painted at and load in the background when a
   room first shows them. The rear wall has a wainscot below its sill, of a height each room picks. Each
   palette has four colour schemes; every room keeps one, so the rooms of a building differ. Slab
   fronts are layered (deck plate or thin roof cladding over a beam), joints carry bolted plates (long

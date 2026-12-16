@@ -301,11 +301,43 @@ LayerMaps loadLayers(SDL_GPUDevice* device, const std::filesystem::path& folder,
             }
         }
     }
+    // Four greyscale maps of each field as the channels of one layer; `empty` where the pack has none.
+    const auto gather = [&](std::span<const Registration> fields, const auto& names, Uint8 empty, Uint32& fw,
+                            Uint32& fh) {
+        if (fields.empty()) {
+            fw = fh = 1;
+            return std::vector<Uint8>(4, empty);
+        }
+        fw = Uint32(fields.front().pixels[0]);
+        fh = Uint32(fields.front().pixels[1]);
+        std::vector<Uint8> packed(size_t(fw) * fh * 4 * fields.size());
+        for (size_t f = 0; f < fields.size(); ++f) {
+            for (size_t c = 0; c < 4; ++c) {
+                const auto image =
+                    decode(folder / fields[f].maps.at(std::string(names[c])), int(fw), int(fh));
+                for (Uint32 y = 0; y < fh; ++y) {
+                    const auto* row = static_cast<const Uint8*>(image->pixels) + size_t(y) * image->pitch;
+                    for (Uint32 x = 0; x < fw; ++x) {
+                        packed[((f * fh + y) * fw + x) * 4 + c] = row[x * 4];
+                    }
+                }
+            }
+        }
+        return packed;
+    };
+    Uint32 coatW, coatH, brushW, brushH;
+    const auto coats = gather(pack.coats, coatMaps, 0, coatW, coatH);
+    const auto brushwork =
+        gather(pack.brushwork.maps.empty() ? std::span<const Registration>{} : std::span(&pack.brushwork, 1),
+               brushworkMaps, 128, brushW, brushH);
     stats.decodeMs += double(SDL_GetTicksNS() - start) / 1e6;
     start = SDL_GetTicksNS();
     result.albedo = uploadTexture(device, albedo, w, h, true, result.bytes, layers);
     result.relief = uploadTexture(device, relief, w, h, false, result.bytes, layers);
     result.breakup = uploadTexture(device, breakup, fieldW, fieldH, false, result.bytes, 2);
+    result.coats = uploadTexture(device, coats, coatW, coatH, false, result.bytes,
+                                 Uint32(std::max<size_t>(pack.coats.size(), 1)));
+    result.brushwork = uploadTexture(device, brushwork, brushW, brushH, false, result.bytes);
     SDL_GPUSamplerCreateInfo sampler{};
     sampler.min_filter = sampler.mag_filter = SDL_GPU_FILTER_LINEAR;
     sampler.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;

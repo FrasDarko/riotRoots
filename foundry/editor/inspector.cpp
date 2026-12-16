@@ -614,7 +614,7 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
             tip("1 lights a surface facing the lamp from 1 m as brightly as the sun.");
             ImGui::EndDisabled();
             section("WEATHERING");
-            constexpr const char* weatherNames[] = {"Stains", "Damage", "Corrosion"};
+            constexpr const char* weatherNames[] = {"Stains", "Damage", "Corrosion", "Old paint"};
             constexpr const char* weatherHints[] = {
                 "Colour stains and grime on the rooms' surfaces. 0.5 shows each skin's own amount, 0 none, "
                 "1 the most.",
@@ -622,8 +622,10 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                 "skin's own amount, 0 none, 1 the most.",
                 "Rust where steel is bare, and under damaged paint. 0.5 shows each skin's own amount, 0 "
                 "none, "
-                "1 the most."};
-            for (size_t k = 0; k < 3; ++k) {
+                "1 the most.",
+                "Older coats of other colours where the paint has flaked off. 0.5 shows each skin's own "
+                "amount, 0 none, 1 the most."};
+            for (size_t k = 0; k < 4; ++k) {
                 if (ImGui::SliderFloat(weatherNames[k], &appearance.weathering[k], 0.f, 1.f, "%.2f")) {
                     dirtyCanvas = true;
                 }

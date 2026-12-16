@@ -68,9 +68,26 @@ LayerPack loadLayerPack(const std::filesystem::path& materials) {
             if (it != fields.end()) {
                 result.breakup[size_t(it - fields.begin())] = registration(asset, pack, materials);
             }
+        } else if (kind == "coats") {
+            result.coats.push_back(registration(asset, pack, materials));
+        } else if (kind == "brushwork") {
+            result.brushwork = registration(asset, pack, materials);
         } else if (kind == "base") {
             bases.push_back(&asset);
         }
+    }
+    const auto has = [](const Registration& r, const auto& names) {
+        return std::ranges::all_of(names,
+                                   [&](std::string_view name) { return r.maps.contains(std::string(name)); });
+    };
+    for (const auto& field : result.coats) {
+        if (!has(field, coatMaps) || field.pixels != result.coats.front().pixels) {
+            throw std::runtime_error("Old-coat fields need coat1, coat2, coat3 and tone, all of one size: " +
+                                     field.id);
+        }
+    }
+    if (!result.brushwork.id.empty() && !has(result.brushwork, brushworkMaps)) {
+        throw std::runtime_error("Brushwork needs horizontal, vertical, dabs and mottle maps");
     }
     for (const auto& field : result.breakup) {
         if (field.id.empty() || !field.maps.contains("growth") ||
@@ -94,6 +111,15 @@ LayerPack loadLayerPack(const std::filesystem::path& materials) {
         LayeredBase base;
         base.registration = registration(*asset, pack, materials);
         base.paintable = asset->value("paintable", false);
+        if (asset->contains("brushwork")) {
+            const auto name = asset->at("brushwork").get<std::string>();
+            const auto it = std::ranges::find(brushworkMaps.begin(), brushworkMaps.end() - 1, name);
+            if (!base.paintable || result.brushwork.id.empty() || it == brushworkMaps.end() - 1) {
+                throw std::runtime_error("A painted base's brushwork is horizontal, vertical or dabs: " +
+                                         base.registration.id);
+            }
+            base.brushwork = int(it - brushworkMaps.begin());
+        }
         const auto substrates = asset->value("substrates", std::vector<std::string>{});
         bool steel = base.registration.maps.contains("metal") && !base.paintable;
         for (size_t i = 0; i < std::min<size_t>(2, substrates.size()); ++i) {

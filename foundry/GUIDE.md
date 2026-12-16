@@ -225,9 +225,9 @@ fall into view.
 
 **Weathering** shows the rooms' surfaces cleaner or more worn: **Stains** (colour stains and grime in
 joints), **Damage** (chips and scratches through paint and glaze to the primer, cement, brick, wood
-or steel under it) and **Corrosion** (rust where steel shows). At 0.5 each room shows what its skin
-gives; 0 removes the layer and 1 covers everything. Captures take `--weathering stains damage
-corrosion`.
+or steel under it), **Corrosion** (rust where steel shows) and **Old paint** (older coats of other
+colours where the paint has flaked off). At 0.5 each room shows what its skin gives; 0 removes the
+layer and 1 covers everything. Captures take `--weathering stains damage corrosion peel`.
 
 **Detail**, at the bottom of the tab, sets how finely the rock is painted and room surfaces are
 loaded: **Full** about as finely as the screen shows them, **Half** (the default) at half that

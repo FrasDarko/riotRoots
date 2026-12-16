@@ -8,7 +8,7 @@ and a camera, and a different game can feed it its own data.
 | `riot/render/painterlyRenderer.hpp` | `riot::paint::PainterlyRenderer`: draws castings and building envelopes with the registered materials on the SDL GPU device. `Instance` is one thing to draw and `Appearance` sets the level's view and sun, the shadows, the lamps (`Lamp`: point lights), the detail, the weathering and the inspection channel. |
 | `riot/render/painterlyMesh.hpp` | the CPU side of that renderer: meshes and material slots, without SDL |
 | `riot/render/skinLibrary.hpp` | `riot::paint::SkinLibrary`: editable surface treatments of the architecture, and their PNGs |
-| `riot/render/layerPack.hpp` | `riot::paint::LayerPack`: clean bases skins paint, and the substrates, rust and growth fields that weather them |
+| `riot/render/layerPack.hpp` | `riot::paint::LayerPack`: clean bases skins paint, the brushwork and older coats of their paint, and the substrates, rust and growth fields that weather them |
 | `riot/render/terrainLayer.hpp` | `riot::paint::TerrainLayer`: paints a terrain scene (`riot::terrainPaint`) in tiles on worker threads as its surface, and lists them for `PainterlyRenderer` to light and draw (`Backdrop`) |
 | `riot/render/detail.hpp` | `riot::paint::Detail`: how many pixels terrain tiles and room surfaces are made with (Full, Half, Quarter) |
 
@@ -141,21 +141,28 @@ corroded in the shader:
   "material": "cast-steel",
   "base": "sheet-welded-a",
   "paint": "#D2553F",
+  "coats": ["#8EC0D4", "#EBDDBF", "#3E9A93"], "peel": 0.4,
   "stains": 0.25, "damage": 0.08, "corrosion": 0.1
 }
 ```
 
 `paint` colours a paintable base (its neutral paint is sRGB 178); a natural one, as steel strips or
 glass, takes a `tint` instead. Each amount is the fraction of the surface the layer covers, from 0 to
-1, and features grow from where they start as it rises instead of fading in. Stains (in
+1, and features grow from where they start as it rises instead of fading in. The paint is brushed on
+in strokes (the base names its brushwork: along a sheet, down a board, in dabs on tiles and plaster)
+and covers older `coats` of other colours, outermost first, which show where it has flaked off
+(`peel`): in irregular patches that start along joints, the deeper coats inside or beside the
+shallower ones, each with strokes of its own and a small step at the paint's edge. A room takes one of
+the pack's three old-coat fields (`coatField`), so neighbouring rooms flake differently. Stains (in
 `stainColour`, what a fully stained white surface would look like) soak into the paint and settle
 in joints and hollows. Damage chips and scratches through it, more along the joints between tiles,
 boards and sheets (found in the base's `id` map) and on some of them than others, first to the
 base's outer substrate (primer, cement, brick, raw wood) and then to its inner one (bare steel); the
 paint's broken edge catches the light. Corrosion rusts bare steel, and damaged paint over steel as it
 advances. Substrates, rust and the growth fields that place each layer are shared by every room and
-uploaded once as texture arrays. The view's `Appearance::weathering` scales every skin's amounts
-(`weathered`): 0.5 shows them as the skin gives them.
+uploaded once as texture arrays, as are the old-coat fields and the brushwork. The view's
+`Appearance::weathering` scales every skin's amounts, peel included (`weathered`): 0.5 shows them as
+the skin gives them.
 
 A role's own maps are registered like this:
 

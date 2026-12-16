@@ -10,7 +10,9 @@
         "paint": "#21706C",
         "stains": 0.25,
         "damage": 0.1,
-        "corrosion": 0.15
+        "corrosion": 0.15,
+        "coats": ["#D2553F", "#E2B44A", "#E6B967"],
+        "peel": 0.4
       },
       {
         "material": "cast-steel",
@@ -18,7 +20,9 @@
         "paint": "#E25541",
         "stains": 0.25,
         "damage": 0.1,
-        "corrosion": 0.15
+        "corrosion": 0.15,
+        "coats": ["#3A9690", "#E0A33C", "#8E3127"],
+        "peel": 0.4
       },
       {
         "material": "cast-steel",
@@ -26,7 +30,9 @@
         "paint": "#E0A53C",
         "stains": 0.25,
         "damage": 0.1,
-        "corrosion": 0.15
+        "corrosion": 0.15,
+        "coats": ["#3A9690", "#D2553F", "#7A5230"],
+        "peel": 0.4
       },
       {
         "material": "cast-steel",
@@ -34,7 +40,9 @@
         "paint": "#B73A32",
         "stains": 0.25,
         "damage": 0.1,
-        "corrosion": 0.15
+        "corrosion": 0.15,
+        "coats": ["#3B63A8", "#E7D7B8", "#E6B967"],
+        "peel": 0.4
       }
     ],
     "wall": [
@@ -44,7 +52,9 @@
         "paint": "#D2553F",
         "stains": 0.25,
         "damage": 0.08,
-        "corrosion": 0.1
+        "corrosion": 0.1,
+        "coats": ["#8EC0D4", "#EBDDBF", "#3E9A93"],
+        "peel": 0.4
       },
       {
         "material": "cast-steel",
@@ -52,7 +62,9 @@
         "paint": "#DDA03A",
         "stains": 0.25,
         "damage": 0.08,
-        "corrosion": 0.1
+        "corrosion": 0.1,
+        "coats": ["#8CCBB0", "#D9644F", "#7A5230"],
+        "peel": 0.4
       },
       {
         "material": "cast-steel",
@@ -60,7 +72,9 @@
         "paint": "#7B5E92",
         "stains": 0.25,
         "damage": 0.08,
-        "corrosion": 0.1
+        "corrosion": 0.1,
+        "coats": ["#8CCBB0", "#E8907A", "#E2A53A"],
+        "peel": 0.4
       },
       {
         "material": "cast-steel",
@@ -68,7 +82,9 @@
         "paint": "#4E9A5C",
         "stains": 0.25,
         "damage": 0.08,
-        "corrosion": 0.1
+        "corrosion": 0.1,
+        "coats": ["#E6AE45", "#D9644F", "#EADCC0"],
+        "peel": 0.4
       }
     ],
     "ceiling": [
@@ -78,7 +94,9 @@
         "paint": "#E25541",
         "stains": 0.2,
         "damage": 0.05,
-        "corrosion": 0.08
+        "corrosion": 0.08,
+        "coats": ["#3A9690", "#E0A33C", "#8E3127"],
+        "peel": 0.4
       },
       {
         "material": "cast-steel",
@@ -86,7 +104,9 @@
         "paint": "#74538E",
         "stains": 0.2,
         "damage": 0.05,
-        "corrosion": 0.08
+        "corrosion": 0.08,
+        "coats": ["#86C7AA", "#D2553F", "#E6B967"],
+        "peel": 0.4
       },
       {
         "material": "cast-steel",
@@ -94,7 +114,9 @@
         "paint": "#B73A32",
         "stains": 0.2,
         "damage": 0.05,
-        "corrosion": 0.08
+        "corrosion": 0.08,
+        "coats": ["#3B63A8", "#E7D7B8", "#E6B967"],
+        "peel": 0.4
       },
       {
         "material": "cast-steel",
@@ -102,7 +124,9 @@
         "paint": "#3056A1",
         "stains": 0.2,
         "damage": 0.05,
-        "corrosion": 0.08
+        "corrosion": 0.08,
+        "coats": ["#D45A45", "#9AA3A8", "#E6B967"],
+        "peel": 0.4
       }
     ],
     "roof": {
@@ -111,7 +135,9 @@
       "paint": "#2F8C86",
       "stains": 0.35,
       "damage": 0.12,
-      "corrosion": 0.25
+      "corrosion": 0.25,
+      "coats": ["#E06A52", "#E6AE45", "#7D5E95"],
+      "peel": 0.4
     },
     "floor": [
       {
@@ -120,7 +146,9 @@
         "paint": "#1F5A66",
         "stains": 0.3,
         "damage": 0.12,
-        "corrosion": 0.12
+        "corrosion": 0.12,
+        "coats": ["#D9644F", "#E2A53A", "#8FB8C8"],
+        "peel": 0.4
       },
       {
         "material": "cast-steel",
@@ -128,7 +156,9 @@
         "paint": "#7B5E92",
         "stains": 0.3,
         "damage": 0.12,
-        "corrosion": 0.12
+        "corrosion": 0.12,
+        "coats": ["#8CCBB0", "#E8907A", "#E2A53A"],
+        "peel": 0.4
       },
       {
         "material": "cast-steel",
@@ -136,7 +166,9 @@
         "paint": "#2E58A6",
         "stains": 0.3,
         "damage": 0.12,
-        "corrosion": 0.12
+        "corrosion": 0.12,
+        "coats": ["#E58A3A", "#9AA3A8", "#3FA0A0"],
+        "peel": 0.4
       },
       {
         "material": "cast-steel",
@@ -144,7 +176,9 @@
         "paint": "#1F5A66",
         "stains": 0.3,
         "damage": 0.12,
-        "corrosion": 0.12
+        "corrosion": 0.12,
+        "coats": ["#D9644F", "#E2A53A", "#8FB8C8"],
+        "peel": 0.4
       }
     ],
     "deck": [
@@ -154,7 +188,9 @@
         "paint": "#D6C6A4",
         "stains": 0.35,
         "damage": 0.15,
-        "corrosion": 0.1
+        "corrosion": 0.1,
+        "coats": ["#D9644F", "#E2A53A", "#4FA29C"],
+        "peel": 0.15
       },
       {
         "material": "cast-steel",
@@ -162,7 +198,9 @@
         "paint": "#C5AB7E",
         "stains": 0.35,
         "damage": 0.15,
-        "corrosion": 0.1
+        "corrosion": 0.1,
+        "coats": ["#D9644F", "#EADCC0", "#2F6D73"],
+        "peel": 0.15
       },
       {
         "material": "cast-steel",
@@ -182,7 +220,9 @@
         "paint": "#AD5C38",
         "stains": 0.35,
         "damage": 0.15,
-        "corrosion": 0.1
+        "corrosion": 0.1,
+        "coats": ["#8EC0D4", "#EBDDBF", "#E2A53A"],
+        "peel": 0.15
       }
     ],
     "rear": [
@@ -192,7 +232,9 @@
         "paint": "#DCCCAE",
         "stains": 0.3,
         "damage": 0.06,
-        "corrosion": 0.05
+        "corrosion": 0.05,
+        "coats": ["#D9644F", "#E2A53A", "#4FA29C"],
+        "peel": 0.06
       },
       {
         "material": "cast-steel",
@@ -200,7 +242,9 @@
         "paint": "#798E99",
         "stains": 0.3,
         "damage": 0.06,
-        "corrosion": 0.05
+        "corrosion": 0.05,
+        "coats": ["#4FA29C", "#D9A548", "#E7D7B8"],
+        "peel": 0.3
       },
       {
         "material": "cast-steel",
@@ -208,7 +252,9 @@
         "paint": "#CFB48B",
         "stains": 0.3,
         "damage": 0.06,
-        "corrosion": 0.05
+        "corrosion": 0.05,
+        "coats": ["#D9644F", "#E2A53A", "#4FA29C"],
+        "peel": 0.06
       },
       {
         "material": "cast-steel",
@@ -216,7 +262,9 @@
         "paint": "#95A684",
         "stains": 0.3,
         "damage": 0.06,
-        "corrosion": 0.05
+        "corrosion": 0.05,
+        "coats": ["#D9644F", "#EADCC0", "#2F6D73"],
+        "peel": 0.3
       }
     ],
     "wainscot": [
@@ -226,7 +274,9 @@
         "paint": "#1F5A66",
         "stains": 0.3,
         "damage": 0.1,
-        "corrosion": 0.08
+        "corrosion": 0.08,
+        "coats": ["#D9644F", "#E2A53A", "#8FB8C8"],
+        "peel": 0.4
       },
       {
         "material": "cast-steel",
@@ -234,7 +284,9 @@
         "paint": "#C56B47",
         "stains": 0.3,
         "damage": 0.1,
-        "corrosion": 0.08
+        "corrosion": 0.08,
+        "coats": ["#8EC0D4", "#EBDDBF", "#3E9A93"],
+        "peel": 0.2
       },
       {
         "material": "cast-steel",
@@ -242,7 +294,9 @@
         "paint": "#2F8C86",
         "stains": 0.3,
         "damage": 0.1,
-        "corrosion": 0.08
+        "corrosion": 0.08,
+        "coats": ["#E06A52", "#E6AE45", "#7D5E95"],
+        "peel": 0.4
       },
       {
         "material": "cast-steel",
@@ -250,7 +304,9 @@
         "paint": "#A9C9D8",
         "stains": 0.3,
         "damage": 0.1,
-        "corrosion": 0.08
+        "corrosion": 0.08,
+        "coats": ["#D9644F", "#E2A53A", "#4FA29C"],
+        "peel": 0.2
       }
     ],
     "trim": [
@@ -470,7 +526,9 @@
       "stains": 0.25,
       "damage": 0.05,
       "corrosion": 0.05,
-      "returnShade": 0.5
+      "returnShade": 0.5,
+      "coats": ["#8CCBB0", "#E8907A", "#E2A53A"],
+      "peel": 0.06
     },
     "edge": [
       {
@@ -479,7 +537,9 @@
         "paint": "#2F8C86",
         "stains": 0.2,
         "damage": 0.15,
-        "corrosion": 0.15
+        "corrosion": 0.15,
+        "coats": ["#E06A52", "#E6AE45", "#7D5E95"],
+        "peel": 0.35
       },
       {
         "material": "cast-steel",
@@ -487,7 +547,9 @@
         "paint": "#2E58A6",
         "stains": 0.2,
         "damage": 0.15,
-        "corrosion": 0.15
+        "corrosion": 0.15,
+        "coats": ["#E58A3A", "#9AA3A8", "#3FA0A0"],
+        "peel": 0.35
       },
       {
         "material": "cast-steel",
@@ -495,7 +557,9 @@
         "paint": "#E0A33C",
         "stains": 0.2,
         "damage": 0.15,
-        "corrosion": 0.15
+        "corrosion": 0.15,
+        "coats": ["#E6B967", "#386776", "#AF765D"],
+        "peel": 0.35
       },
       {
         "material": "cast-steel",
@@ -503,7 +567,9 @@
         "paint": "#D2553F",
         "stains": 0.2,
         "damage": 0.15,
-        "corrosion": 0.15
+        "corrosion": 0.15,
+        "coats": ["#8EC0D4", "#EBDDBF", "#3E9A93"],
+        "peel": 0.35
       }
     ],
     "seam": [
@@ -513,7 +579,9 @@
         "paint": "#7B5E92",
         "stains": 0.2,
         "damage": 0.12,
-        "corrosion": 0.12
+        "corrosion": 0.12,
+        "coats": ["#8CCBB0", "#E8907A", "#E2A53A"],
+        "peel": 0.35
       },
       {
         "material": "cast-steel",
@@ -521,7 +589,9 @@
         "paint": "#E8DBBE",
         "stains": 0.2,
         "damage": 0.12,
-        "corrosion": 0.12
+        "corrosion": 0.12,
+        "coats": ["#6F98B8", "#4FA29C", "#D9A548"],
+        "peel": 0.35
       },
       {
         "material": "cast-steel",
@@ -529,7 +599,9 @@
         "paint": "#D2553F",
         "stains": 0.2,
         "damage": 0.12,
-        "corrosion": 0.12
+        "corrosion": 0.12,
+        "coats": ["#8EC0D4", "#EBDDBF", "#3E9A93"],
+        "peel": 0.35
       },
       {
         "material": "cast-steel",
@@ -537,7 +609,9 @@
         "paint": "#E0A33C",
         "stains": 0.2,
         "damage": 0.12,
-        "corrosion": 0.12
+        "corrosion": 0.12,
+        "coats": ["#E6B967", "#386776", "#AF765D"],
+        "peel": 0.35
       }
     ],
     "splice": [

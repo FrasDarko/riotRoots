@@ -14,10 +14,12 @@ layout(set = 2, binding = 2) uniform sampler2D responseMap;
 layout(set = 2, binding = 3) uniform sampler2DArray layerAlbedo; // Substrates and corrosion: albedo, metal.
 layout(set = 2, binding = 4) uniform sampler2DArray layerRelief; // Normal X and Y, roughness, height.
 layout(set = 2, binding = 5) uniform sampler2DArray breakup;     // Chips, scratches, rust, grime; blotch.
+layout(set = 2, binding = 6) uniform sampler2DArray coatFields;  // Coats 1 to 3 growth, their tone.
+layout(set = 2, binding = 7) uniform sampler2D brushwork;        // Horizontal, vertical, dabs, mottle tone.
 // The sun's shadow lattice (shadow.glsl): its softened cast shadow and its depth (far where empty).
-layout(set = 2, binding = 6) uniform sampler2D castShadow;
-layout(set = 2, binding = 7) uniform sampler2D latticeDepth;
-layout(set = 2, binding = 8) uniform sampler2D lampShadow;
+layout(set = 2, binding = 8) uniform sampler2D castShadow;
+layout(set = 2, binding = 9) uniform sampler2D latticeDepth;
+layout(set = 2, binding = 10) uniform sampler2D lampShadow;
 #else
 layout(set = 2, binding = 3) uniform sampler2D castShadow;
 layout(set = 2, binding = 4) uniform sampler2D latticeDepth;
@@ -35,6 +37,10 @@ layout(set = 3, binding = 0, std140) uniform Material {
     vec4 layerAmounts; // Stains, damage and corrosion from 0 to 1, and 1 on a layered base.
     vec4 stainColour;  // What a fully stained white surface looks like, and the stains' opacity.
     vec4 layerSlots;   // Outer and inner substrate, surface rust and scale: array layers, -1 for none.
+    vec4 oldCoats[3];  // The older coats under the paint, outermost first: their colour over the paint's.
+    // How much of the paint has flaked off to them (0 to 1), their field's array layer, and the paint's
+    // brushwork map (-1: not painted).
+    vec4 paintHistory;
 #endif
 };
 layout(set = 3, binding = 1, std140) uniform Sun {
@@ -120,8 +126,9 @@ void reveal(float slot, float amount, vec2 lm, vec2 ldx, vec2 ldy, inout vec3 co
     detail = vec4(slope * .5 + .5, sqrt(max(1. - dot(slope, slope), 0.)) * .5 + .5,
                   mix(detail.a, r.w * .5, amount));
 }
-// Weather a layered base: stains on its paint, damage through it to the substrates, and rust where steel
-// shows. Returns the screen gradient of the paint's edge, in metres, for the step it leaves.
+// Weather a layered base: its paint and the older coats under it, stains on them, damage through them to
+// the substrates, and rust where steel shows. Returns the screen gradient of the paint's edge, in metres,
+// for the step it leaves.
 vec2 weather(vec2 uv, vec2 dx, vec2 dy, inout vec3 colour, inout vec4 detail, inout vec3 response,
              out float keep) {
     // The shared layers are 2.56 m squares, the blotch field 5.12 m.
@@ -143,6 +150,28 @@ vec2 weather(vec2 uv, vec2 dx, vec2 dy, inout vec3 colour, inout vec4 detail, in
     joint *= 1. - smoothstep(1.5, 3., footprint);
     float element = fract(sin(id * 3317.3 + dot(finishShift.xy, vec2(78.233, 37.719))) * 43758.5453);
     colour *= 1. + (element - .5) * .08;
+
+    // Paint: brushed on in strokes, over older coats of other colours that show where it has flaked off,
+    // first along joints. Each old coat shows its own strokes; all of them the coverage of a hand-painted
+    // coat. The tone maps are in the display's values (128 unchanged); the fields are 5.12 m squares.
+    vec2 pm = lm * .5, pdx = ldx * .5, pdy = ldy * .5;
+    vec4 brush = textureGrad(brushwork, pm, pdx, pdy);
+    float broad = pow(1. + .4 * (brush.a - .5), 2.2);
+    vec3 base = colour * broad;
+    if (paintHistory.z >= 0.) {
+        colour = base * pow(1. + .6 * (brush[int(paintHistory.z)] - .5), 2.2);
+    }
+    float flaked = 0.;
+    if (paintHistory.x > 0.) {
+        vec4 coats = textureGrad(coatFields, vec3(pm, paintHistory.y), pdx, pdy);
+        vec3 old = base * pow(1. + .6 * (coats.a - .5), 2.2);
+        for (int k = 0; k < 3; ++k) {
+            float growth = coats[k] + joint * .05;
+            float shown = coverage(growth, paintHistory.x, clamp(fwidth(growth) * 1.5, .015, .06));
+            colour = mix(colour, old * oldCoats[k].rgb, shown);
+            flaked = max(flaked, shown);
+        }
+    }
 
     // Stains: broad blotches, and grime that settles in joints and hollows. Soaked into the surface, they
     // fade out over a wide rim and are densest where they began.
@@ -171,8 +200,10 @@ vec2 weather(vec2 uv, vec2 dx, vec2 dy, inout vec3 colour, inout vec4 detail, in
     reveal(layerSlots.w, coverage(fields.b - .25, corrosion, .04) * smoothstep(.3, .8, steel), lm, ldx, ldy,
            colour, detail, response);
 
-    // The edge of the paint is a small step: its gradient in the mesh's metres.
-    vec2 screen = vec2(dFdx(outer), dFdy(outer));
+    // The edge of the paint is a small step, half as high where only the top coat has flaked: its
+    // gradient in the mesh's metres.
+    float edge = max(outer, .5 * flaked);
+    vec2 screen = vec2(dFdx(edge), dFdy(edge));
     mat2 jacobian = transpose(mat2(dFdx(positionM), dFdy(positionM)));
     return abs(determinant(jacobian)) > 1e-14 ? inverse(jacobian) * screen : vec2(0);
 }

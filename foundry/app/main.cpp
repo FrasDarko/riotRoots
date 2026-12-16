@@ -283,7 +283,7 @@ int main(int argc, char** argv) {
                 }
             }
             captureView.appearance.lamps = {lamp};
-        } else if (option == "--weathering" && i + 3 < argc) {
+        } else if (option == "--weathering" && i + 4 < argc) {
             for (float& value : captureView.appearance.weathering) {
                 std::string_view arg = argv[++i];
                 const auto parsed = std::from_chars(arg.data(), arg.data() + arg.size(), value);
@@ -324,7 +324,7 @@ int main(int argc, char** argv) {
                        "[--view clean|diagnostic|collision] "
                        "[--channel lit|silhouette|coverage|albedo|uv|normal|height|roughness] "
                        "[--lamp x y] [--detail quarter|half|full] [--weathering "
-                       "stains damage corrosion] [--seed uint32] "
+                       "stains damage corrosion peel] [--seed uint32] "
                        "[--trace] "
                        "[--capture image.png] [--hidden]\n",
                        stderr);
