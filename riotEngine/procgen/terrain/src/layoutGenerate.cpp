@@ -78,8 +78,9 @@ private:
     void envelope();
     void flowDirection();
     void neighbours();
-    void galleries();   // 3
-    void backWalls();   // 3b
+    void galleries(); // 3
+    void backWalls(); // 3b
+    void backWall(int gi);
     void surfaceEnds(); // 4
     void undercuts();   // 5
     void coves(const Surface& S, double amount, bool keep);
@@ -896,11 +897,18 @@ void Generator::neighbours() {
 void Generator::galleries() {
     std::vector<Surface>& surfs = L.surfs;
     stream(9);
-    const double slabMin = P.capThick * 1.3 + 6, clr = std::max(30.0, P.clearance),
-                 hang = clamp(P.hang, 0, 1);
-    const double slabHard = P.capThick * 0.8 + 4, clrHard = std::min(clr, std::max(50.0, clr * 0.55));
-    const double hard = slabHard + clrHard, need = slabMin + clr, minGap = slabHard + 12;
-    const double rampGap = (hard + need) / 2;
+    const double slabMin = P.capThick * 1.3 + 6, slabHard = P.capThick * 0.8 + 4, minGap = slabHard + 12;
+    // the passage of a gallery: the clearance and hang of its floor curve (CurveParams) or the terrain's
+    struct Passage {
+        double clr, hang, hard, need;
+    };
+    const auto passage = [&](const CurveParams& own) {
+        const double clr = std::max(30.0, own.clearance.value_or(P.clearance));
+        const double clrHard = std::min(clr, std::max(50.0, clr * 0.55));
+        return Passage{clr, clamp(own.hang.value_or(P.hang), 0, 1), slabHard + clrHard, slabMin + clr};
+    };
+    const Passage terrainPassage = passage({});
+    const double rampGap = (terrainPassage.hard + terrainPassage.need) / 2;
     // maximum slab thickness of a short level (a short slab must not hang like a wedge)
     const auto thickMax = [&](const Surface& U) { return std::max(slabMin, 0.45 * (U.xi1 - U.xi0 + 1)); };
     for (const Join& j : L.joins) {
@@ -939,6 +947,7 @@ void Generator::galleries() {
         // and its lowest ceiling); the back wall's pillars flare into it. Was a chain of raised cosines
         // 120-290 long hanging up to 34 down between them (user: the bumps on the gallery ceiling looked
         // random - they had nothing to do with the pillars)
+        const double hang = passage(S.own).hang;
         for (const Run& run : runs) {
             for (int i = run.a; i <= run.b; i++) {
                 c.set(i - ga, cLo[i] - (cLo[i] - cHi[i]) * (1 - hang));
@@ -1047,6 +1056,7 @@ void Generator::galleries() {
             cHiData.assign(at(NX), 0.0f);
             const F32 cLo(cLoData), cHi(cHiData);
             const CF32 topF(S.topF), above(S.above);
+            const auto [clr, hang, hard, need] = passage(S.own);
             bool any = false;
             for (int i = S.xi0; i <= S.xi1; i++) {
                 const int id = S.aboveId[at(i)];
@@ -1329,104 +1339,115 @@ void Generator::galleries() {
 // ---- 3b. gallery back wall: pillars, arches and windows (background visible).
 //          Openings only apply within their own gallery and a pillar always remains below every level.
 void Generator::backWalls() {
-    stream(10);
+    // a gallery whose floor curve sets a value of its cave (CurveParams) takes the openings of its back
+    // wall from a stream of its own, the others from the shared one in their order
+    core::Mulberry32 shared = streamOf(10);
     for (size_t index = 0; index < L.galleries.size(); index++) {
-        const Gallery g = L.galleries[index];
-        const int gi = static_cast<int>(index);
-        const Surface& S = L.surfs[at(g.si)];
-        const CF32 topF(S.topF), ceil(S.ceil);
-        const auto fl = [&](double i) { return topF[iclamp(iround(i), S.xi0, S.xi1)]; };
-        const auto ce = [&](double i) { return ceil[iclamp(iround(i), g.ga, g.gb)]; };
-        const auto ext = [&](double a, double b, const auto& fn, bool mx) {
-            double v = mx ? -Infinity : Infinity;
-            for (int i = ifloor(a); i <= iceil(b); i++) {
-                const double u = fn(i);
-                v = mx ? std::max(v, u) : std::min(v, u);
-            }
-            return v;
-        };
-        const auto add = [&](Void e) {
-            e.gi = gi;
-            L.openings.push_back(e);
-        };
-        const double op = clamp(P.backOpen, 0, 1);
-        const int len = g.gb - g.ga + 1;
-        const int nOpen = (g.leftOpen ? 1 : 0) + (g.rightOpen ? 1 : 0);
-        // single run: a pillar always remains in the middle; several runs: an opening does not cross into
-        // the part below another level
-        // the pillar is mandatory only if this is the main support of the upper level (otherwise it has
-        // one elsewhere)
-        const Surface& U0 = L.surfs[at(S.aboveId[at(g.ga)])];
-        const bool main = len >= 0.5 * (U0.xi1 - U0.xi0 + 1);
-        const double pillar = main ? std::max(16.0, len * 0.3) : -20;
-        const auto rxMaxFor = [&](int n) {
-            return g.runs == 1 ? (len - pillar) / (0.7 * nOpen) : (n - 12) / 0.7;
-        };
-        double xa = g.ga, xb = g.gb;
-        // end openings: the back wall recedes below the cantilever -> the overhang reads as an overhang,
-        // and the pillar edge is concave (no straight vertical edges)
-        const auto endOpen = [&](int xe, int dir, double R, int n) -> double {
-            const double yT = ce(xe) + 3, yB = fl(xe);
-            const double rx = std::min(rxMaxFor(n), std::max(R, 20.0) * (0.7 + 0.3 * rnd()) + 12 + 26 * op);
-            const double ry = (yB - yT) * 0.5 * (1.04 + 0.12 * rnd());
-            const double cy = (yT + yB) / 2 + (rnd() - 0.5) * 6;
-            if (rx < 6 || ry < 8) {
-                return 0;
-            }
-            add(makeVoid(VoidKind::Open, xe - dir * rx * 0.3, cy, rx, ry, 0, 0.06, rnd));
-            return rx * 0.7;
-        };
-        if (g.leftOpen) {
-            xa += endOpen(g.ga, 1, g.Rl, g.runL);
+        const Gallery& g = L.galleries[index];
+        const bool own = L.surfs[at(g.si)].own.cave();
+        rnd = own ? streamOf(5000 + g.si) : shared;
+        backWall(static_cast<int>(index));
+        if (!own) {
+            shared = rnd;
         }
-        if (g.rightOpen) {
-            xb -= endOpen(g.gb, -1, g.Rr, g.runR);
+    }
+    rnd = shared;
+}
+// The openings of the back wall of gallery gi.
+void Generator::backWall(int gi) {
+    const Gallery g = L.galleries[at(gi)];
+    const Surface& S = L.surfs[at(g.si)];
+    const CF32 topF(S.topF), ceil(S.ceil);
+    const auto fl = [&](double i) { return topF[iclamp(iround(i), S.xi0, S.xi1)]; };
+    const auto ce = [&](double i) { return ceil[iclamp(iround(i), g.ga, g.gb)]; };
+    const auto ext = [&](double a, double b, const auto& fn, bool mx) {
+        double v = mx ? -Infinity : Infinity;
+        for (int i = ifloor(a); i <= iceil(b); i++) {
+            const double u = fn(i);
+            v = mx ? std::max(v, u) : std::min(v, u);
         }
-        // (with rib gaps the openings of the back wall are the gaps between its pillars, see the ribs
-        // PILLARS: no round arches or windows, which read as circles cut out of the wall)
-        if (op < 0.04 || P.ribGaps >= 0.5) {
-            continue;
+        return v;
+    };
+    const auto add = [&](Void e) {
+        e.gi = gi;
+        L.openings.push_back(e);
+    };
+    const double op = clamp(S.own.backOpen.value_or(P.backOpen), 0, 1);
+    const int len = g.gb - g.ga + 1;
+    const int nOpen = (g.leftOpen ? 1 : 0) + (g.rightOpen ? 1 : 0);
+    // single run: a pillar always remains in the middle; several runs: an opening does not cross into
+    // the part below another level
+    // the pillar is mandatory only if this is the main support of the upper level (otherwise it has
+    // one elsewhere)
+    const Surface& U0 = L.surfs[at(S.aboveId[at(g.ga)])];
+    const bool main = len >= 0.5 * (U0.xi1 - U0.xi0 + 1);
+    const double pillar = main ? std::max(16.0, len * 0.3) : -20;
+    const auto rxMaxFor = [&](int n) {
+        return g.runs == 1 ? (len - pillar) / (0.7 * nOpen) : (n - 12) / 0.7;
+    };
+    double xa = g.ga, xb = g.gb;
+    // end openings: the back wall recedes below the cantilever -> the overhang reads as an overhang,
+    // and the pillar edge is concave (no straight vertical edges)
+    const auto endOpen = [&](int xe, int dir, double R, int n) -> double {
+        const double yT = ce(xe) + 3, yB = fl(xe);
+        const double rx = std::min(rxMaxFor(n), std::max(R, 20.0) * (0.7 + 0.3 * rnd()) + 12 + 26 * op);
+        const double ry = (yB - yT) * 0.5 * (1.04 + 0.12 * rnd());
+        const double cy = (yT + yB) / 2 + (rnd() - 0.5) * 6;
+        if (rx < 6 || ry < 8) {
+            return 0;
         }
-        double pos = xa;
-        for (int guard = 0; guard < 60; guard++) {
-            const double pw = (28 + 46 * rnd()) * (1.35 - 0.75 * op);
-            const double ow = (70 + 140 * rnd()) * (0.4 + 0.9 * op);
-            if (pos + pw + ow + 26 > xb) {
-                break;
-            }
-            const double a = pos + pw, b = a + ow, cx = (a + b) / 2;
-            const double fMax = ext(a, b, fl, true), cMax = ext(a, b, ce, true), fMin = ext(a, b, fl, false);
-            const double Hh = fMin - cMax, lintel = 9 + 0.13 * Hh;
-            if (rnd() < 0.78 && Hh > 55) {
-                // arch down to the floor
-                const double ry = fMax + 3 - (cMax + lintel);
-                if (ry > 26) {
-                    const double rot = (rnd() - 0.5) * 0.08;
-                    add(makeVoid(VoidKind::Open, cx, fMax + 3, ow / 2, ry, rot, 0.05, rnd));
-                }
-            } else {
-                // window
-                const double r = std::min(ow * 0.32, (Hh - lintel) * 0.3);
-                if (r > 9) {
-                    const double el = 1 + 0.5 * rnd();
-                    const double cy =
-                        cMax + lintel + r + std::max(0.0, Hh - lintel - 2 * r - 14) * rnd() * 0.7;
-                    add(makeVoid(VoidKind::Open, cx, cy, r * std::sqrt(el), r / std::sqrt(el),
-                                 flowAt(cx) * 0.5, 0.1, rnd));
-                }
-            }
-            // small through hole in a pillar
-            if (pw > 30 && rnd() < 0.4) {
-                const double r = 5 + 8 * rnd();
-                const double px = pos + pw * (0.35 + 0.3 * rnd());
-                const double c0 = ce(px), f0 = fl(px);
-                if (f0 - c0 > 70 + 2 * r) {
-                    const double yy = lerp(c0 + 22 + r, f0 - 24 - r, rnd());
-                    add(makeVoid(VoidKind::Open, px, yy, r * 1.3, r * 0.8, flowAt(px), 0.12, rnd));
-                }
-            }
-            pos = b;
+        add(makeVoid(VoidKind::Open, xe - dir * rx * 0.3, cy, rx, ry, 0, 0.06, rnd));
+        return rx * 0.7;
+    };
+    if (g.leftOpen) {
+        xa += endOpen(g.ga, 1, g.Rl, g.runL);
+    }
+    if (g.rightOpen) {
+        xb -= endOpen(g.gb, -1, g.Rr, g.runR);
+    }
+    // (with rib gaps the openings of the back wall are the gaps between its pillars, see the ribs
+    // PILLARS: no round arches or windows, which read as circles cut out of the wall)
+    if (op < 0.04 || P.ribGaps >= 0.5) {
+        return;
+    }
+    double pos = xa;
+    for (int guard = 0; guard < 60; guard++) {
+        const double pw = (28 + 46 * rnd()) * (1.35 - 0.75 * op);
+        const double ow = (70 + 140 * rnd()) * (0.4 + 0.9 * op);
+        if (pos + pw + ow + 26 > xb) {
+            break;
         }
+        const double a = pos + pw, b = a + ow, cx = (a + b) / 2;
+        const double fMax = ext(a, b, fl, true), cMax = ext(a, b, ce, true), fMin = ext(a, b, fl, false);
+        const double Hh = fMin - cMax, lintel = 9 + 0.13 * Hh;
+        if (rnd() < 0.78 && Hh > 55) {
+            // arch down to the floor
+            const double ry = fMax + 3 - (cMax + lintel);
+            if (ry > 26) {
+                const double rot = (rnd() - 0.5) * 0.08;
+                add(makeVoid(VoidKind::Open, cx, fMax + 3, ow / 2, ry, rot, 0.05, rnd));
+            }
+        } else {
+            // window
+            const double r = std::min(ow * 0.32, (Hh - lintel) * 0.3);
+            if (r > 9) {
+                const double el = 1 + 0.5 * rnd();
+                const double cy = cMax + lintel + r + std::max(0.0, Hh - lintel - 2 * r - 14) * rnd() * 0.7;
+                add(makeVoid(VoidKind::Open, cx, cy, r * std::sqrt(el), r / std::sqrt(el), flowAt(cx) * 0.5,
+                             0.1, rnd));
+            }
+        }
+        // small through hole in a pillar
+        if (pw > 30 && rnd() < 0.4) {
+            const double r = 5 + 8 * rnd();
+            const double px = pos + pw * (0.35 + 0.3 * rnd());
+            const double c0 = ce(px), f0 = fl(px);
+            if (f0 - c0 > 70 + 2 * r) {
+                const double yy = lerp(c0 + 22 + r, f0 - 24 - r, rnd());
+                add(makeVoid(VoidKind::Open, px, yy, r * 1.3, r * 0.8, flowAt(px), 0.12, rnd));
+            }
+        }
+        pos = b;
     }
 }
 

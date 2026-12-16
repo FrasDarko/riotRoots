@@ -342,7 +342,7 @@ inline constexpr std::array<ParamField, 24> PARAM_FIELDS{{
 }};
 
 /// @brief The parameters one curve may set for the rock under it, overriding Params there: its arches,
-/// legs, coves, holes and tiers. Unset = the terrain's value.
+/// legs, coves, holes and tiers, and the cave above it. Unset = the terrain's value.
 /// @details The rock under a curve is the mass it owns: the coves at its cliffs, the arches and legs
 /// in the columns where it is the lowest surface (they reach the ground under it). A curve that sets
 /// any of these gets all of its coves, arches and legs from streams of its own (seeded from the seed,
@@ -355,7 +355,10 @@ inline constexpr std::array<ParamField, 24> PARAM_FIELDS{{
 /// one stream each, may move). `holes` takes no random draws: it scales how far from open space the
 /// holes of the rock the curve owns may lie (holeReach), so it changes no cove, arch or leg. `tiers`
 /// scales the depth of the benches of its tall walls (TIERS); every curve draws its tiers from a stream
-/// of its own, set or not.
+/// of its own, set or not. `clearance`, `hang` and `backOpen` shape the gallery whose floor the curve
+/// is - a cave of its own: a low passage under a hanging ceiling with a closed back wall, next to an open
+/// arcade; such a gallery takes the openings of its back wall from a stream of its own, so changing its
+/// values leaves those of the other galleries where they are.
 /// @code
 ///   std::vector<layout::CurveParams> own(curves.size());
 ///   own[1].arches = 0;   // the second curve stands on solid rock ...
@@ -374,14 +377,21 @@ struct CurveParams {
     /// Depth of the benches of its walls higher than TIERS.minDrop, 0..2 x as TIERS draws them (0 = such
     /// a wall stays one cliff).
     std::optional<double> tiers{};
+    std::optional<double> clearance{}; ///< height of the passage of the gallery it is the floor of
+    std::optional<double> hang{};      ///< how far that gallery's ceiling hangs down
+    std::optional<double> backOpen{};  ///< openness of that gallery's back wall (0 = closed)
     bool operator==(const CurveParams&) const = default;
     /// @return Whether the curve sets a parameter of its coves, arches or legs (they become its own).
     bool openings() const {
         return arches || archSize || legs || undercut;
     }
+    /// @return Whether the curve sets a parameter of the gallery it is the floor of.
+    bool cave() const {
+        return clearance || hang || backOpen;
+    }
     /// @return Whether the curve sets any parameter.
     bool any() const {
-        return openings() || holes || tiers;
+        return openings() || holes || tiers || cave();
     }
 };
 /// @brief Name and member of one curve parameter.
@@ -389,15 +399,18 @@ struct CurveParamField {
     std::string_view name; ///< Its name (in Params and PARAM_FIELDS, but for holes and tiers).
     std::optional<double> CurveParams::* field; ///< The member holding it.
 };
-/// @brief Every curve parameter by name, in the order of PARAM_FIELDS.
+/// @brief Every curve parameter by name.
 /// `holes` and `tiers` are the only ones Params does not have.
-inline constexpr std::array<CurveParamField, 6> CURVE_PARAM_FIELDS{{
+inline constexpr std::array<CurveParamField, 9> CURVE_PARAM_FIELDS{{
     {"arches", &CurveParams::arches},
     {"archSize", &CurveParams::archSize},
     {"legs", &CurveParams::legs},
     {"undercut", &CurveParams::undercut},
     {"holes", &CurveParams::holes},
     {"tiers", &CurveParams::tiers},
+    {"clearance", &CurveParams::clearance},
+    {"hang", &CurveParams::hang},
+    {"backOpen", &CurveParams::backOpen},
 }};
 
 /// @brief Region of a world point (`Rock.layout.REGION`, same numeric codes).
@@ -678,4 +691,7 @@ double holeReach(const Layout& L, double x, double y, double near);
 /// in a gallery the level above it, for a point above every level the highest one; -1 where no surface
 /// covers x.
 int ownerAt(const Layout& L, double x, double y);
+/// @return The floor surface of the gallery (x, y) lies in - its passage or its back wall; -1 for a point
+/// in no gallery.
+int galleryFloorAt(const Layout& L, double x, double y);
 } // namespace riot::terrain::layout

@@ -103,6 +103,10 @@ int ownerAt(const Layout& L, double x, double y) {
     const int r = detail::resolveY(q, y);
     return r >= 0 ? q.stkS[r] : r == -2 ? q.stkS[q.rFloor - 1] : q.stkS[0];
 }
+int galleryFloorAt(const Layout& L, double x, double y) {
+    detail::Probe q;
+    return detail::stackAt(q, L, x) && detail::resolveY(q, y) == -2 ? q.stkS[q.rFloor] : -1;
+}
 
 namespace detail {
 double ellFront(Probe& q, const Void& e, double x, double y) { // < 1 inside

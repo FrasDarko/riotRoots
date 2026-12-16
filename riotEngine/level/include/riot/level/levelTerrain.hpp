@@ -112,16 +112,21 @@ constexpr const TerrainControl& terrainControl(std::string_view name) {
 }
 /// @brief The parameters a single curve may set for the rock under it, in
 /// the order an editor shows them: its arches, legs and coves as in
-/// terrainControls, and the share of holes in it and the depth of the benches
-/// of its tall walls, which only a curve has (terrain::layout::CurveParams).
-/// Unset, `holes` and `tiers` are 1: the rock as the rest of the terrain has it.
-inline constexpr std::array<TerrainControl, 6> terrainCurveControls{{
+/// terrainControls, the share of holes in it and the depth of the benches of
+/// its tall walls, which only a curve has, and the passage, ceiling and back
+/// wall of the gallery it is the floor of - a cave of its own
+/// (terrain::layout::CurveParams). Unset, `holes` and `tiers` are 1: the rock
+/// as the rest of the terrain has it.
+inline constexpr std::array<TerrainControl, 9> terrainCurveControls{{
     terrainControl("arches"),
     terrainControl("archSize"),
     terrainControl("legs"),
     terrainControl("undercut"),
     {"holes", "Holes (0 = solid rock)", 0, 1, 0.05},
     {"tiers", "Benches of tall walls (0 = one cliff)", 0, 2, 0.1},
+    terrainControl("clearance"),
+    terrainControl("hang"),
+    terrainControl("backOpen"),
 }};
 
 /// @brief Authored terrain of a level. Plain data in metres, +X right and +Y

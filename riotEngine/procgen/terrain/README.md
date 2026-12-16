@@ -83,14 +83,17 @@ in front of the tier above, so the wall widens towards its foot.
 ## One curve, its own rock
 
 A curve may set its own arches, arch size, legs, cove depth, share of holes and depth of the benches
-of its tall walls (`layout::CurveParams`, the third argument of `layout::generate`): one mesa is a
-solid block, the next one stands on arches. A curve that sets a value of its coves, arches or legs gets
-all of them from random streams of its own; its share of holes only scales how far from open space
-they may lie in its rock (`holeReach`); `tiers` 0 keeps its tall walls one cliff. Every curve draws its
-tiers from a stream of its own, so they do not move when another curve changes. The shared ones are placed as
-if no curve set anything, so a terrain where none does stays exactly as it was, and changing one
-curve leaves the coves, arches and legs of the others where they were. The terrain description
-carries the values in `source.curveParams`, only when a curve sets one.
+of its tall walls, and the passage height, ceiling hang and back wall openness of the gallery it is
+the floor of (`layout::CurveParams`, the third argument of `layout::generate`): one mesa is a solid
+block, the next one stands on arches; a low cave with a closed back wall lies next to an open
+arcade. A curve that sets a value of its coves, arches or legs gets all of them from random streams
+of its own; its share of holes only scales how far from open space they may lie in its rock
+(`holeReach`); `tiers` 0 keeps its tall walls one cliff. Every curve draws its tiers from a stream
+of its own, so they do not move when another curve changes, and a gallery whose floor sets a cave
+value draws the openings of its back wall from one of its own. The shared ones are placed as if no
+curve set anything, so a terrain where none does stays exactly as it was, and changing one curve
+leaves the coves, arches and legs of the others where they were. The terrain description carries the
+values in `source.curveParams`, only when a curve sets one.
 
 All functions are pure and keep no state: build different terrains, or the same one, on several
 threads at once. Nothing here is fast enough to run per frame — generate after an edit, on a worker
@@ -109,7 +112,7 @@ thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times).
 | `engine.terrain.pipeline` | the whole generator for 21 further inputs: previews, options, rib styles, other world sizes |
 | `engine.terrain.scale` | rock 25 to 120 m tall keeps coves, arches, legs and galleries of the tuned size and tafoni near open space (SCALE in `layout.hpp`) |
 | `engine.terrain.curve-params` | a curve's own parameters shape only the rock under it; the other curves keep theirs exactly (CurveParams in `layout.hpp`) |
-| `engine.terrain.caves` | a drop between two cave floors opens a shaft from the upper passage into the lower one |
+| `engine.terrain.caves` | a drop between two cave floors opens a shaft; a floor curve's passage, ceiling and back wall are its own and leave the other galleries as they are |
 | `engine.terrain.tiers` | a wall above `TIERS.minDrop` is a staircase with flat, walkable benches within its room, its top edge on the curve, never over another curve; a canyon keeps its floor (TIERS in `layout.hpp`) |
 
 A failing test means the terrain changed. If that was not the intent, find the cause (DETERMINISM.md,

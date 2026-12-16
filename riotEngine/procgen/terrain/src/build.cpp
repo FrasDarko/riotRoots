@@ -13,6 +13,7 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <utility>
 
 namespace riot::terrain {
@@ -402,61 +403,106 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
     // the recess: its own frame of PILLARS (ribs::PILLARS: another seed, cells of one size stretched
     // nearly vertically, the pillar width from the layout param backOpen, blind slots 0.6 .. 0.85 of its
     // depth deep; the layout cuts no arches or windows into the back wall then) or the back lattice
-    std::vector<std::uint8_t> recessMask(count);
-    for (std::size_t k = 0; k < count; k++) {
-        recessMask[k] = recess[k] ? 1 : 0;
-    }
     const auto& PI_ = ribs::PILLARS;
-    const double bOpen = PL.backOpen;
     const double flow = std::isnan(PL.flowAngle) ? 0 : PL.flowAngle; // `flowAngle || 0`
     const double ribDeg = std::max(-75.0, std::min(75.0, flow * ribs::STEEPEN));
-    // (parallel ribs: the same pitch and pillar width, every gap one opening from the floor to the ceiling)
-    const double pillarShare = PI_.width[0] + (PI_.width[1] - PI_.width[0]) * std::min(1.0, bOpen);
-    const double pillarW = pillarShare * (ribs::STRUTS.width[0] + ribs::STRUTS.width[1]) / 2;
+    // the frame of the recess nodes in `mask`, back walls of the openness bOpen (0 = closed)
+    const auto pillars = [&](const std::vector<std::uint8_t>& mask, double bOpen) -> std::vector<Hole> {
+        if (!opts.struts || bOpen < 0.04) {
+            return {};
+        }
+        // (parallel ribs: the same pitch and pillar width, every gap one opening from the floor to the
+        // ceiling)
+        const double pillarShare = PI_.width[0] + (PI_.width[1] - PI_.width[0]) * std::min(1.0, bOpen);
+        const double pillarW = pillarShare * (ribs::STRUTS.width[0] + ribs::STRUTS.width[1]) / 2;
+        ribs::FrameOptions o;
+        const std::array<double, 2> blind{RECESS.depth * 0.6, RECESS.depth * 0.85};
+        if (ribStyle >= 1) {
+            o.salt = 0x3e91d;
+            if (ribStyle == 2) {
+                o.jitter = ribs::VORONOI.pillarJitter;
+                o.minInner = 12;
+            }
+            o.amount = 1;
+            o.through = gapOpts.through;
+            o.blind = blind;
+            o.angle = 90 - PI_.lean * ribDeg;
+            o.pitch = PI_.cell * ribs::STRUTS.cell * gapScale;
+            o.width = std::array<double, 2>{pillarW * 0.9, pillarW * 1.1};
+            o.len = std::numeric_limits<double>::infinity();
+            o.rim = PI_.rim;
+            o.round = PI_.round;
+            o.minLen = 1;
+            o.bend = PI_.bend;
+            o.waist = PI_.waist;
+        } else {
+            o = gapOpts;
+            o.salt = 0x3e91d;
+            o.small = 0;
+            o.minInner = 0;
+            o.minBand = 0;
+            o.scale = PI_.cell * gapScale;
+            o.blind = blind;
+            o.angle = 90 - PI_.lean * ribDeg;
+            o.elong = PI_.elong;
+            o.rim = PI_.rim;
+            o.round = PI_.round;
+            o.warp = PI_.warp;
+            o.widthScale = pillarShare;
+        }
+        o.mask = mask;
+        o.nx = nx;
+        o.ny = F.ny;
+        o.g = g;
+        o.y0 = F.y0;
+        return ribStyle >= 1 ? ribs::ribFrame(L, o).holes : ribs::struts(L, o).holes;
+    };
     std::vector<Hole> recessHoles;
     if (ribGaps) {
-        if (opts.struts && !(bOpen < 0.04)) {
-            ribs::FrameOptions o;
-            const std::array<double, 2> blind{RECESS.depth * 0.6, RECESS.depth * 0.85};
-            if (ribStyle >= 1) {
-                o.salt = 0x3e91d;
-                if (ribStyle == 2) {
-                    o.jitter = ribs::VORONOI.pillarJitter;
-                    o.minInner = 12;
-                }
-                o.amount = 1;
-                o.through = gapOpts.through;
-                o.blind = blind;
-                o.angle = 90 - PI_.lean * ribDeg;
-                o.pitch = PI_.cell * ribs::STRUTS.cell * gapScale;
-                o.width = std::array<double, 2>{pillarW * 0.9, pillarW * 1.1};
-                o.len = std::numeric_limits<double>::infinity();
-                o.rim = PI_.rim;
-                o.round = PI_.round;
-                o.minLen = 1;
-                o.bend = PI_.bend;
-                o.waist = PI_.waist;
-            } else {
-                o = gapOpts;
-                o.salt = 0x3e91d;
-                o.small = 0;
-                o.minInner = 0;
-                o.minBand = 0;
-                o.scale = PI_.cell * gapScale;
-                o.blind = blind;
-                o.angle = 90 - PI_.lean * ribDeg;
-                o.elong = PI_.elong;
-                o.rim = PI_.rim;
-                o.round = PI_.round;
-                o.warp = PI_.warp;
-                o.widthScale = pillarShare;
+        // a curve may set the openness of the back wall of the gallery it is the floor of
+        // (layout::CurveParams): one frame per openness, each over the back walls that have it
+        std::map<double, std::vector<std::uint8_t>> masks;
+        if (std::ranges::none_of(L.surfs,
+                                 [](const layout::Surface& S) { return S.own.backOpen.has_value(); })) {
+            auto& mask = masks[PL.backOpen];
+            mask.resize(count);
+            for (std::size_t k = 0; k < count; k++) {
+                mask[k] = recess[k] ? 1 : 0;
             }
-            o.mask = recessMask;
-            o.nx = nx;
-            o.ny = F.ny;
-            o.g = g;
-            o.y0 = F.y0;
-            recessHoles = ribStyle >= 1 ? ribs::ribFrame(L, o).holes : ribs::struts(L, o).holes;
+        } else {
+            // the openness of a back wall node is its gallery's (the floor that owns it); the nodes the
+            // recess is dilated by take that of a back wall node next to them
+            std::vector<double> open(count, std::numeric_limits<double>::quiet_NaN());
+            for (std::size_t k = 0; k < count; k++) {
+                if (recess[k] && code(k) == Region::Back) {
+                    const int si = layout::galleryFloorAt(L, double(k % nx) * g, F.y0 + double(k / nx) * g);
+                    open[k] =
+                        si >= 0 ? L.surfs[std::size_t(si)].own.backOpen.value_or(PL.backOpen) : PL.backOpen;
+                }
+            }
+            for (std::size_t k = 0; k < count; k++) {
+                if (!recess[k]) {
+                    continue;
+                }
+                double v = open[k];
+                const int i = int(k % nx), j = int(k / nx);
+                for (int dj = -2; dj <= 2 && std::isnan(v); dj++) {
+                    for (int di = -2; di <= 2 && std::isnan(v); di++) {
+                        const int a = i + di, b = j + dj;
+                        if (a >= 0 && b >= 0 && a < nx && b < F.ny) {
+                            v = open[std::size_t(b) * nx + std::size_t(a)];
+                        }
+                    }
+                }
+                auto& mask = masks[std::isnan(v) ? PL.backOpen : v];
+                mask.resize(count);
+                mask[k] = 1;
+            }
+        }
+        for (const auto& [bOpen, mask] : masks) {
+            for (Hole& h : pillars(mask, bOpen)) {
+                recessHoles.push_back(std::move(h));
+            }
         }
     } else {
         ribs::RecessOptions o;

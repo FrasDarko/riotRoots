@@ -63,7 +63,7 @@ terrain_test(terrain_scale_tests scaleTests.cpp engine.terrain.scale)
 terrain_test(terrain_curve_params_tests curveParamsTests.cpp engine.terrain.curve-params)
 # A wall higher than TIERS.minDrop is a staircase of cliffs and walkable benches.
 terrain_test(terrain_tiers_tests tiersTests.cpp engine.terrain.tiers)
-# A drop between cave floors opens a shaft.
+# A drop between cave floors opens a shaft; a floor curve gives its gallery values of its own.
 terrain_test(terrain_caves_tests cavesTests.cpp engine.terrain.caves)
 
 # ---- terrain painter (riotEngine/procgen/terrainPaint) ------------------------------------------

@@ -11,14 +11,15 @@ One page: what works, what is in progress, what is missing. Update it when that 
   `riotEngine/procgen/terrainPaint`. It began as a port of the `terrainGen` JavaScript prototype and
   is developed in C++ only; fixture tests pin its output bit for bit on every platform. The previous
   rock terrain is gone.
-- Foundry edits that terrain the way the prototype does: draw a walkable line with Shift+drag,
-  drag, add and delete its points, tune seed and shape in the Terrain tab, and give a single line
-  its own arches, legs, coves, holes and benches without changing the other lines' rock. Walls higher
-  than 12.5 m are staircases of cliffs with walkable benches; two of them facing each other make a
-  canyon. A drop between two cave floors under one level opens a shaft between them. Edits show a
-  preview at once and are generated in the background; each is one undo step. The terrain has no
-  authored size: it reaches around its lines and under the rest of the level
-  (`riot::terrainExtent`), and a line may rise up to 120 m above the ground line.
+- Foundry edits that terrain the way the prototype does: draw a walkable line with Shift+drag, drag,
+  add and delete its points, tune seed and shape in the Terrain tab, and give a single line its own
+  arches, legs, coves, holes and benches, and a cave floor line its own passage, ceiling and back
+  wall, without changing the other lines' rock. Walls higher than 12.5 m are staircases of cliffs
+  with walkable benches; two of them facing each other make a canyon. A drop between two cave floors
+  under one level opens a shaft between them. Edits show a preview at once and are generated in the
+  background; each is one undo step. The terrain has no authored size: it reaches around its lines
+  and under the rest of the level (`riot::terrainExtent`), and a line may rise up to 120 m above the
+  ground line.
 - Foundry's camera works like the prototype's (wheel zoom around the pointer, drag empty space to
   pan, F to fit) and a minimap in the canvas corner shows the whole level.
 - Structures meet the rock without help: deck columns find the first rock below them, and a room
