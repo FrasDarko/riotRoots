@@ -94,7 +94,7 @@ if(RIOT_BUILD_PROBES AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
             COMMAND "${CMAKE_COMMAND}" "-Dinput=${RIOT_RENDER_SHADER_DIR}/${shader}" "-Doutput=${output}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/probes/backend/probeShader.cmake"
             DEPENDS "${RIOT_RENDER_SHADER_DIR}/${shader}" "${RIOT_RENDER_SHADER_DIR}/lamp.glsl"
-                probes/backend/probeShader.cmake VERBATIM)
+                "${RIOT_RENDER_SHADER_DIR}/shadow.glsl" probes/backend/probeShader.cmake VERBATIM)
         list(APPEND gl_shaders "${output}")
     endforeach()
     foundry_probe(backend_probe probes/backend/compare.cpp probes/backend/glPainter.cpp

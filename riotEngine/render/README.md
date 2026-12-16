@@ -5,7 +5,7 @@ and a camera, and a different game can feed it its own data.
 
 | Header | Gives you |
 | --- | --- |
-| `riot/render/painterlyRenderer.hpp` | `riot::paint::PainterlyRenderer`: draws castings and building envelopes with the registered materials on the SDL GPU device. `Instance` is one thing to draw and `Appearance` sets the level's view and sun, the sun's shadows, a movable `Lamp`, the detail, the weathering and the inspection channel. |
+| `riot/render/painterlyRenderer.hpp` | `riot::paint::PainterlyRenderer`: draws castings and building envelopes with the registered materials on the SDL GPU device. `Instance` is one thing to draw and `Appearance` sets the level's view and sun, the shadows, the lamps (`Lamp`: point lights), the detail, the weathering and the inspection channel. |
 | `riot/render/painterlyMesh.hpp` | the CPU side of that renderer: meshes and material slots, without SDL |
 | `riot/render/skinLibrary.hpp` | `riot::paint::SkinLibrary`: editable surface treatments of the architecture, and their PNGs |
 | `riot/render/layerPack.hpp` | `riot::paint::LayerPack`: clean bases skins paint, and the substrates, rust and growth fields that weather them |
@@ -19,7 +19,7 @@ Depends on: `riot::architecture`, `riot::terrainPaint`, `riot::platform`, SDL3. 
 ## Example
 
 One frame of a game: the rock first, the structures in front of it, all drawn in one GPU pass so that
-the lamp lights them alike.
+the level's light and its lamps light them alike.
 
 ```cpp
 #include "riot/render/painterlyRenderer.hpp"
@@ -65,9 +65,19 @@ and `shadowSoften.frag` softens the edges; `terrain.frag` and `casting.frag` sam
 (`shadow.glsl`), as the painter does. Without rock the sun's ray is the one the painter would cast with
 (`riot::terrain::paint::shadowRay`). In a 1920 x 1080 view the shadows cost
 about 0.13 ms on a mid-range laptop GPU; the test above checks that they fall where the painter's do and
-that a room and the rock shadow each other. The lamp
-(`shaders/lamp.glsl`, shared with the rooms) adds to the shading value, so the rock answers it along the
-material's ramp, and turns the light's colour towards its own. A tile painted for `draw` shows its
+that a room and the rock shadow each other.
+
+Lamps (`Appearance::lamps`, at most `maxLamps` a frame: the first that are on and reach the view) are
+point lights at a point of the level: where they are drawn and how far behind the plane characters move
+in they hang. They light the rock, the rooms and the castings as the sun does (`shaders/lamp.glsl`):
+their light adds to the shading value with the level's diffuse share, by the inverse square of the
+distance and fading out at their reach, so the rock answers it along the material's ramp and turns the
+light's colour towards its own, and a room's material answers it as it answers the sun. They cast their
+shadows on the same lattice: `lampMarch.frag` sends a ray from each texel within a lamp's reach to the
+lamp (its depth changing in a straight line on the way), with the sun's skipping and bias, a lamp to a
+channel, and `shadowSoften.frag` softens them. A shadow takes as much of a lamp's light as of the sun's.
+Four lamps add about 0.1 ms to a 1920 x 1080 view; the test above checks that a room's roof shadows its
+rear wall from a lamp above it. A tile painted for `draw` shows its
 picture until its replacement is ready.
 
 Rooms are drawn in the level's oblique projection (`riot::Perspective`, `Appearance::perspective`):

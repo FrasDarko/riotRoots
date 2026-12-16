@@ -32,7 +32,8 @@ function(riot_compile_shaders target output_dir)
         "castingDepth.frag|castingDepth.frag|"
         "shadowMin.frag|shadowMin.frag|"
         "shadowMarch.frag|shadowMarch.frag|"
-        "shadowSoften.frag|shadowSoften.frag|")
+        "shadowSoften.frag|shadowSoften.frag|"
+        "lampMarch.frag|lampMarch.frag|")
     foreach(variant IN LISTS variants)
         string(REPLACE "|" ";" fields "${variant}")
         list(GET fields 0 name)

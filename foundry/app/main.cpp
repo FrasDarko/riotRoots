@@ -273,7 +273,7 @@ int main(int argc, char** argv) {
                 return 2;
             }
         } else if (option == "--lamp" && i + 2 < argc) {
-            auto& lamp = captureView.appearance.lamp;
+            riot::paint::Lamp lamp{.strength = 1.5f};
             for (double* value : {&lamp.position.x, &lamp.position.y}) {
                 std::string_view arg = argv[++i];
                 const auto parsed = std::from_chars(arg.data(), arg.data() + arg.size(), *value);
@@ -282,7 +282,7 @@ int main(int argc, char** argv) {
                     return 2;
                 }
             }
-            lamp.strength = 1.5f;
+            captureView.appearance.lamps = {lamp};
         } else if (option == "--weathering" && i + 3 < argc) {
             for (float& value : captureView.appearance.weathering) {
                 std::string_view arg = argv[++i];

@@ -17,16 +17,16 @@ layout(set = 2, binding = 5) uniform sampler2DArray breakup;     // Chips, scrat
 // The sun's shadow lattice (shadow.glsl): its softened cast shadow and its depth (far where empty).
 layout(set = 2, binding = 6) uniform sampler2D castShadow;
 layout(set = 2, binding = 7) uniform sampler2D latticeDepth;
+layout(set = 2, binding = 8) uniform sampler2D lampShadow;
 #else
 layout(set = 2, binding = 3) uniform sampler2D castShadow;
 layout(set = 2, binding = 4) uniform sampler2D latticeDepth;
+layout(set = 2, binding = 5) uniform sampler2D lampShadow;
 #endif
 layout(set = 3, binding = 0, std140) uniform Material {
     vec4 sizeReliefPlane;
     vec4 lightMode;
     vec4 slotScale;
-    vec4 lamp;       // Appearance::lamp in the mesh's metres: position, height over the surface, reach (0 = off).
-    vec4 lampColour; // Its linear colour times its strength.
 #ifdef ROOM_MATERIAL
     vec4 finishTintWear;
     vec4 finishUv; // Scale in local material axes, followed by cosine and sine of the rotation.
@@ -40,9 +40,11 @@ layout(set = 3, binding = 0, std140) uniform Material {
 layout(set = 3, binding = 1, std140) uniform Sun {
     // The sun's shadow lattice: its corner in the mesh's metres, texels per metre, 1 when cast.
     vec4 lattice;
-    vec4 latticeSize; // Its texels in use.
+    vec4 latticeSize; // Its texels in use; 1 when the lamps' shadows are cast.
     // The level's light, as the rock takes it: the ambient light, the sun's, how much of it a shadow takes.
     vec4 light;
+    vec4 lampFrame; // The lamps (lamp.glsl), in the mesh's metres.
+    vec4 lamps[8];
 };
 #include "lamp.glsl"
 #include "shadow.glsl"
@@ -174,18 +176,34 @@ vec2 weather(vec2 uv, vec2 dx, vec2 dy, inout vec3 colour, inout vec4 detail, in
     return abs(determinant(jacobian)) > 1e-14 ? inverse(jacobian) * screen : vec2(0);
 }
 #endif
-// The level's light on a surface facing the sun by `facing` (n.l), reached by `visibility` of the ambient
-// light and `sunLit` of the sun's: the rock's shading value, in linear light (the rock is shaded in the
+// What the lamps send to this surface (lamp.glsl), the directions towards them, and how much of it their
+// shadows leave.
+vec3 lampReceived[4], lampTowards[4];
+vec4 lampLit;
+// The level's light on a surface of normal `n` reached by `visibility` of the ambient light and `sunLit` of
+// the sun's, and the lamps' light: the rock's shading value, in linear light (the rock is shaded in the
 // display's values, a room in linear light), so that a face turned to the viewer in full sun shows its
 // material's own colour. The material answers it as the rock's ramp answers the rock's, so that the light,
 // and a shadow, look alike on both.
-float levelLight(float facing, float visibility, float sunLit) {
-    float front = light.x + light.y * max(normalize(lightMode.xyz).z, 0.);
-    return pow((light.x * visibility + light.y * facing * sunLit) / max(front, 1e-4), 2.2);
+vec3 levelLight(vec3 n, float visibility, float sunLit) {
+    vec3 l = normalize(lightMode.xyz);
+    vec3 v = vec3(light.x * visibility + light.y * max(dot(n, l), 0.) * sunLit);
+    for (int i = 0; i < int(lampFrame.z); i++) {
+        v += lampReceived[i] * light.y * max(dot(n, lampTowards[i]), 0.) * lampLit[i];
+    }
+    return pow(v / max(light.x + light.y * max(l.z, 0.), 1e-4), vec3(2.2));
 }
 void main() {
-    // How much of the sun reaches the surface: what the shadows rock and rooms cast leave of it.
-    float sunLit = 1. - light.z * sunShadow(castShadow, latticeDepth, lattice, latticeSize.xy, positionM, z);
+    // How much of the sun and of each lamp reaches the surface: what the shadows rock and rooms cast leave.
+    float sunCast;
+    vec4 lampCast;
+    latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
+                   latticeSize.z != 0., sunCast, lampCast);
+    float sunLit = 1. - light.z * sunCast;
+    lampLit = 1. - light.z * lampCast;
+    for (int i = 0; i < int(lampFrame.z); i++) {
+        lampReceived[i] = lampLight(i, positionM, z, lampTowards[i]);
+    }
 #ifdef ROOM_MATERIAL
     // A contact shadow on what lies behind, or below -29.5 the rim of an edge catching the light: no
     // material, only darkness or light fading out across its border. Both are the sun's, so a cast shadow
@@ -262,8 +280,7 @@ void main() {
     vec3 l = normalize(lightMode.xyz), halfway = normalize(l + vec3(0, 0, 1));
     float rough = clamp(response.x, .05, 1.), metal = response.y;
     float visibility = mix(1., .94 + .06 * detail.a, slotScale.y);
-    float facing = max(dot(n, l), 0.);
-    vec3 diffuse = albedo.rgb * levelLight(facing, visibility, sunLit);
+    vec3 diffuse = albedo.rgb * levelLight(n, visibility, sunLit);
     // Brass masks reflect warm; the bare steel of a layered base reflects its own colour.
     vec3 metalColour = mix(vec3(.58, .34, .13), albedo.rgb, .4);
 #ifdef ROOM_MATERIAL
@@ -272,15 +289,9 @@ void main() {
     vec3 reflectance = mix(vec3(.045), metalColour, metal);
     vec3 spec =
         reflectance * pow(max(dot(n, halfway), 0.), mix(95., 5., rough * rough)) * (1. - rough * .72) * sunLit;
-    // The lamp lights like the sun, by the inverse square of its distance, and fades out at its reach.
-    vec3 lampLit = vec3(0);
-    if (lamp.w > 0.) {
-        vec3 towards;
-        vec3 received = lampLight(lamp, lampColour, positionM, towards);
-        lampLit = lampDiffuse(albedo.rgb, n, received, towards);
-        diffuse += lampLit;
-        spec += reflectance * pow(max(dot(n, normalize(towards + vec3(0, 0, 1))), 0.), mix(95., 5., rough * rough)) *
-                (1. - rough * .72) * received;
+    for (int i = 0; i < int(lampFrame.z); i++) {
+        float gloss = pow(max(dot(n, normalize(lampTowards[i] + vec3(0, 0, 1))), 0.), mix(95., 5., rough * rough));
+        spec += reflectance * gloss * (1. - rough * .72) * lampReceived[i] * lampLit[i];
     }
     vec3 color = displayColor((diffuse + spec) * sizeReliefPlane.w);
 
@@ -311,7 +322,7 @@ void main() {
         // A frame member behind the gameplay plane: the further back, the darker and flatter it is.
         float back = clamp(-10. - capTransition.y, 0., 1.);
         vec3 level = normalize(mix(n, vec3(0, 0, 1), .4 * back));
-        vec3 shade = albedo.rgb * levelLight(max(dot(level, l), 0.), visibility, sunLit) + lampLit;
+        vec3 shade = albedo.rgb * levelLight(level, visibility, sunLit);
         color = displayColor((shade * mix(.97, .64, back) * vec3(.90, .99, 1.02) + spec * (1. - .6 * back)) *
                              sizeReliefPlane.w);
     } else if (capTransition.y < -2.5) {

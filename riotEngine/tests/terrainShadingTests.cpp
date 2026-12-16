@@ -2,9 +2,9 @@
 // by the renderer (PainterlyRenderer::draw with a Backdrop) gives the picture paintTile() paints without cast
 // shadows, to within the rounding of the surface, with the material and in Clay. With the neighbours that
 // cast shadows into it, the shadows the renderer casts lie where the painter's do. A room standing in front
-// of the rock shadows it, down and away from the sun, and its roof shadows its rear wall. The lamp
-// brightens the rock near it and leaves the rest as it was. Prints what the shadows cost in a 1920 x 1080
-// view.
+// of the rock shadows it, down and away from the sun, and its roof shadows its rear wall, from the sun and
+// from a lamp above it. The lamp brightens the rock near it and leaves the rest as it was. Prints what the
+// shadows cost in a 1920 x 1080 view, also with four lamps.
 //
 //     terrain_shading_tests <terrain fixtures> <terrain material folder> <staged assets>
 //
@@ -165,7 +165,8 @@ void compareShadows(const tp::Image& plain, const tp::Image& picture, const std:
     }
 }
 
-/// With the lamp over the rock, the rock near it is brighter, and beyond its reach unchanged.
+/// With the lamp over the rock, the rock near it is brighter, and beyond its reach unchanged (a surface it
+/// lights is drawn at most its reach x (1 + rise) from it).
 void checkLamp(const std::vector<std::uint8_t>& dark, const std::vector<std::uint8_t>& lit,
                const tp::Image& picture, const Lamp& lamp) {
     double near = 0, nearLit = 0;
@@ -181,7 +182,7 @@ void checkLamp(const std::vector<std::uint8_t>& dark, const std::vector<std::uin
             if (metres < 1) {
                 near += luma(&dark[i]);
                 nearLit += luma(&lit[i]);
-            } else if (metres > lamp.reachM) {
+            } else if (metres > lamp.reachM * (1 + Perspective{}.rise)) {
                 changedFar +=
                     !std::equal(dark.begin() + long(i), dark.begin() + long(i) + 4, lit.begin() + long(i));
             }
@@ -195,6 +196,42 @@ void checkLamp(const std::vector<std::uint8_t>& dark, const std::vector<std::uin
         fail("the lamp changes " + std::to_string(changedFar) + " pixels beyond its reach");
     }
 }
+/// The mean of how much brighter `lit` is than `dark` over the pixels from `x0`, `y0` to `x1`, `y1`.
+double brightening(const std::vector<std::uint8_t>& dark, const std::vector<std::uint8_t>& lit, int x0,
+                   int y0, int x1, int y1) {
+    double sum = 0;
+    for (int y = y0; y < y1; y++) {
+        for (int x = x0; x < x1; x++) {
+            const size_t i = (static_cast<size_t>(y) * SIZE + static_cast<size_t>(x)) * 4;
+            sum += luma(&lit[i]) - luma(&dark[i]);
+        }
+    }
+    return sum / double((x1 - x0) * (y1 - y0));
+}
+
+/// The room of room({2, 1}) under a lamp above it and in front of it, drawn with and without the shadows,
+/// each with and without the lamp. The roof shadows the rear wall from the lamp, so the lamp brightens the
+/// wall less with the shadows than without them; it lights the face running back from the roof alike.
+void checkLampShadow(const std::vector<std::uint8_t>& shadowedLamp, const std::vector<std::uint8_t>& shadowed,
+                     const std::vector<std::uint8_t>& lamp, const std::vector<std::uint8_t>& plain) {
+    // 16 pixels per metre: the rear wall from 2.5 to 7.5 m across and 2.75 to 5 m down, the roof's top
+    // face from 0.6 to 1 m down
+    const double wall = brightening(shadowed, shadowedLamp, 40, 44, 120, 80),
+                 openWall = brightening(plain, lamp, 40, 44, 120, 80),
+                 roof = brightening(shadowed, shadowedLamp, 40, 10, 120, 15),
+                 openRoof = brightening(plain, lamp, 40, 10, 120, 15);
+    std::cout << "lamp above a room: its rear wall " << wall << " brighter with the shadows, " << openWall
+              << " without; its roof " << roof << " and " << openRoof << "\n";
+    if (!(openWall > 4)) {
+        fail("the lamp does not light the rear wall");
+    } else if (!(wall < .4 * openWall)) {
+        fail("the roof does not shadow the rear wall from the lamp");
+    }
+    if (!(roof > .7 * openRoof && openRoof > 4)) {
+        fail("the lamp does not light the roof alike with and without the shadows");
+    }
+}
+
 /// A room 6 m wide, 5 m high and 2.5 m deep with its top-left corner at `corner` (level metres): a roof
 /// and a floor, each with the face running back from its upper edge, and the rear wall between them.
 std::vector<Instance> room(WorldPoint corner) {
@@ -405,9 +442,24 @@ int main(int argc, char** argv) {
             checkRoom(draw(painter, renderer, standing, {}, building),
                       draw(painter, renderer, standing, unshadowed, building), shadowed, lit);
 
-            // -- the lamp, on that tile, over the rock nearest its centre
+            // -- a lamp above that room, half a metre in front of it: 0.8 m above its roof
+            Lamp above;
+            above.position = {5, .2};
+            above.depthM = float(-.5 - Perspective{}.gameplayDepthM());
+            above.reachM = 8;
+            above.strength = 8;
+            Appearance lampLit, openLamp = unshadowed;
+            lampLit.lamps = openLamp.lamps = {above};
+            checkLampShadow(draw(painter, renderer, standing, lampLit, building),
+                            draw(painter, renderer, standing, {}, building),
+                            draw(painter, renderer, standing, openLamp, building),
+                            draw(painter, renderer, standing, unshadowed, building));
+
+            // -- the lamp, on that tile, 0.6 m in front of the rock nearest its centre
             Lamp lamp;
             lamp.strength = 1;
+            tp::Surface centre;
+            tp::paintSurface(withMaterial, request, context, centre);
             double nearest = 1e9;
             for (int py = 0; py < SIZE; py++) {
                 for (int px = 0; px < SIZE; px++) {
@@ -415,11 +467,15 @@ int main(int argc, char** argv) {
                     if (plain.rgba[(size_t(py) * SIZE + size_t(px)) * 4 + 3] == 255 && d < nearest) {
                         nearest = d;
                         lamp.position = {(px + .5) / 16, (py + .5) / 16};
+                        // the rock's depth there (Surface::geometry), and the lamp 0.6 m in front of it
+                        const double z =
+                            centre.geometry[(size_t(py) * SIZE + size_t(px)) * 4 + 2] / 16. + sceneData.zMin;
+                        lamp.depthM = float(z / quads[0].unitsPerMetre - .6 - Perspective{}.gameplayDepthM());
                     }
                 }
             }
             Appearance lamped = unshadowed;
-            lamped.lamp = lamp;
+            lamped.lamps = {lamp};
             checkLamp(lit, draw(painter, renderer, quads, lamped), plain, lamp);
 
             // -- what the shadows cost: a 1920 x 1080 view of that rock, again and again
@@ -443,9 +499,19 @@ int main(int argc, char** argv) {
                 std::ranges::sort(ms);
                 return ms[ms.size() / 2];
             };
-            const double withShadows = cost({}), without = cost(unshadowed);
+            Appearance lamps; // four lamps of 4 m across the view, 0.6 m in front of the nearest rock
+            for (int i = 0; i < 4; i++) {
+                Lamp in;
+                in.position = {20. + 25 * i, 25. + 5 * i};
+                in.depthM =
+                    float(sceneData.zMin / quads[0].unitsPerMetre - .6 - Perspective{}.gameplayDepthM());
+                in.strength = 1;
+                lamps.lamps.push_back(in);
+            }
+            const double withShadows = cost({}), without = cost(unshadowed), withLamps = cost(lamps);
             std::cout << "1920 x 1080 at 16 px per metre: " << withShadows << " ms with the shadows, "
-                      << without << " ms without (GPU, median)\n";
+                      << without << " ms without, " << withLamps
+                      << " ms with four lamps' too (GPU, median)\n";
             SDL_SetRenderTarget(renderer, target);
             SDL_DestroyTexture(wide);
         }

@@ -2,6 +2,7 @@
 #include "glFunctions.hpp"
 #include "render/src/gpuResources.hpp"
 #include "render/src/paintLayout.hpp"
+#include "riot/procgen/terrain/scene.hpp"
 #include <algorithm>
 #include <bit>
 #include <fstream>
@@ -114,6 +115,10 @@ struct GlPainter::Impl {
         for (auto name : {"sizeReliefPlane", "lightMode", "slotScale"}) {
             parameters[index++] = gl.getUniformLocation(paint, name);
         }
+        // The level's light as a level without rock has it: no shadows and no lamps here.
+        const riot::terrain::scene::Options rock;
+        const std::array level{float(rock.ambient), float(rock.diffuse), float(rock.shadow), 0.f};
+        gl.uniform4fv(gl.getUniformLocation(paint, "light"), 1, level.data());
         // A single triangle covers the destination without a diagonal seam. Source/destination
         // texel centres coincide and the same straight-alpha operator as SDL composites the canvas.
         composite = link(gl, R"(#version 330 core

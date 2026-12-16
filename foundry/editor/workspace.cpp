@@ -92,9 +92,9 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
         return;
     }
     auto point = camera.unproject(cursor, canvasView);
-    if (lampOn && hovered && !(appearance.lamp.position == point)) {
-        appearance.lamp.position = point;
-        dirtyCanvas = true;
+    if (lampOn && hovered && !(lamp.position == point)) {
+        lamp.position = point;
+        placeLamp();
     }
     if (tool == Tool::Terrain) {
         terrainInput(camera, point, scale, hovered);

@@ -101,8 +101,10 @@ private:
     std::string message = "Ready", input, confirmation;
     const char* editName = nullptr;
     Uint64 editStart{};
-    bool lampOn{};                         ///< The lamp follows the pointer over the canvas (K).
-    float lampStrength = 1.5f;             ///< Kept while the lamp is off.
+    bool lampOn{};                            ///< The lamp follows the pointer over the canvas (K).
+    riot::paint::Lamp lamp{.strength = 1.5f}; ///< The lamp at the pointer, kept while it is off.
+    /// Light the view with the lamp while it is on (Appearance::lamps), and draw the canvas again.
+    void placeLamp();
     bool drawRoomEnvelope = true;          ///< Default to the physical room grammar when drawing a region.
     std::string newPurpose = "hall";       ///< Purpose chosen before drawing the region rectangle.
     std::optional<double> roundingPreview; ///< Transient trim in metres until the slider is released.

@@ -2,8 +2,8 @@
 #extension GL_GOOGLE_include_directive : require
 // A painted terrain tile. One painted as its surface (riot::terrain::paint::Surface) is lit here: the shading
 // of paintTile() under the level's sun, the same picture to within the rounding of the surface (the terrain
-// tests light it again the same way) and the shadows rock and rooms cast on the GPU, with the lamp's light
-// added to the shading value. One painted as a picture shows it.
+// tests light it again the same way) and the shadows rock and rooms cast on the GPU, with the lamps' light
+// added to the shading value as the sun's is, in their shadows. One painted as a picture shows it.
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec2 positionM;
 layout(location = 2) flat in float surface; // 1: the tile is its surface; 0: its picture
@@ -12,14 +12,16 @@ layout(set = 2, binding = 0) uniform sampler2D picture;  // sRGB: sampled in lin
 layout(set = 2, binding = 1) uniform sampler2D geometry; // Octahedral normal u and v, depth, value factor / 4.
 layout(set = 2, binding = 2) uniform sampler2D lighting; // Occlusion, shadow, hole sky, coverage.
 layout(set = 2, binding = 3) uniform sampler2D terms;    // Warmth, stain, saturation, tone.
-// The sun's shadow lattice (shadow.glsl): its softened cast shadow and its depth (far where empty).
+// The shadow lattice (shadow.glsl): the sun's softened cast shadow, its depth (far where empty) and the
+// lamps' shadows.
 layout(set = 2, binding = 4) uniform sampler2D castShadow;
 layout(set = 2, binding = 5) uniform sampler2D latticeDepth;
+layout(set = 2, binding = 6) uniform sampler2D lampShadow;
 layout(set = 3, binding = 0, std140) uniform Light {
-    vec4 lamp;       // In level metres: position, height over the surface, reach (0 = off).
-    vec4 lampColour; // Linear colour times strength.
-    vec4 lattice;    // The shadow lattice: its corner in level metres, texels per metre, 1 when it is cast.
-    vec4 latticeSize; // Its texels in use.
+    vec4 lattice;     // The shadow lattice: its corner in level metres, texels per metre, 1 when it is cast.
+    vec4 latticeSize; // Its texels in use; 1 when the lamps' shadows are cast.
+    vec4 lampFrame;   // The lamps (lamp.glsl), in level metres.
+    vec4 lamps[8];
 };
 layout(set = 3, binding = 1, std140) uniform Shading { // riot::paint::TerrainShading
     vec4 sun;     // Towards the light; w: the length of its x and y (1 when 0).
@@ -67,8 +69,11 @@ void main() {
     vec4 g = texture(geometry, uv), l = texture(lighting, uv), m = texture(terms, uv);
     vec3 n = octahedral(g.xy * 2. - 1.);
     float factor = g.w * 4., oc = l.x, through = l.z;
-    float shade = max(l.y, sunShadow(castShadow, latticeDepth, lattice, latticeSize.xy, positionM,
-                                         g.z * (65535. / 16.) + depths.y));
+    float z = g.z * (65535. / 16.) + depths.y, sunCast;
+    vec4 lampCast;
+    latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
+                   latticeSize.z != 0., sunCast, lampCast);
+    float shade = max(l.y, sunCast);
     float dl = max(dot(n, sun.xyz), 0.);
     if (sky.w != 0.) {
         dl = toon(dl);
@@ -80,12 +85,12 @@ void main() {
     }
     float up = 1. - hole.y + hole.y * max(-n.y, 0.), hv = hole.x * through * up;
     float v0 = light.x * oc + light.y * dl * (1. - light.z * shade) * (.6 + .4 * oc) + bv + rv + hv;
-    vec3 lamped = vec3(0); // The lamp's light, in the units of the shading value.
-    if (lamp.w > 0.) {
+    // The lamps' light, in the units of the shading value: as the sun's, in their shadows.
+    vec3 lamped = vec3(0);
+    for (int i = 0; i < int(lampFrame.z); i++) {
         vec3 towards;
-        vec3 received = lampLight(lamp, lampColour, positionM, towards);
-        // Hollows the sky hardly reaches hide from the lamp as well.
-        lamped = received * .85 * max(dot(n, towards), 0.) * (.35 + .65 * oc);
+        vec3 received = lampLight(i, positionM, z, towards);
+        lamped += received * light.y * max(dot(n, towards), 0.) * (1. - light.z * lampCast[i]) * (.6 + .4 * oc);
     }
     vec3 colour;
     if (misc.z == 0.) { // Clay

@@ -375,6 +375,13 @@ void LevelEditor::accept(riot::Camera& camera, Graphics& graphics) {
     }
     prompt = Prompt::None;
 }
+void LevelEditor::placeLamp() {
+    appearance.lamps.clear();
+    if (lampOn) {
+        appearance.lamps.push_back(lamp);
+    }
+    dirtyCanvas = true;
+}
 void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try {
     settleTerrain(); // a terrain edit still generating applies before any command
     if (!materialAvailable && (key == SDLK_M || key == SDLK_H || key == SDLK_K)) {
@@ -392,8 +399,7 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
     }
     if (key == SDLK_K) {
         lampOn = !lampOn;
-        appearance.lamp.strength = lampOn ? lampStrength : 0.f;
-        dirtyCanvas = true;
+        placeLamp();
         message = lampOn ? "Lamp on: it follows the pointer" : "Lamp off";
         return;
     }
@@ -766,7 +772,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     }
     if (lampOn) {
         // The lamp: a small star where it hangs.
-        const auto at = camera.project(appearance.lamp.position, view);
+        const auto at = camera.project(lamp.position, view);
         color(renderer, {255, 214, 150, 255});
         for (int k = 0; k < 4; ++k) {
             const double a = k * std::numbers::pi / 4, x = 7 * std::cos(a), y = 7 * std::sin(a);

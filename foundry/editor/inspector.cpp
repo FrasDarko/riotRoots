@@ -596,25 +596,24 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                                       : "Material channels require a supported GPU and material version.");
             }
             section("LAMP");
-            bool lamp = lampOn;
-            if (ImGui::Checkbox("Lamp at the pointer", &lamp)) {
+            bool on = lampOn;
+            if (ImGui::Checkbox("Lamp at the pointer", &on)) {
                 action(SDLK_K, camera);
             }
-            tip("A small light that follows the pointer, to see the rooms' relief, normal maps and gloss "
-                "answer to light. It lights the rock as well; the sun's light on the rock is painted. K");
+            tip("A small light that follows the pointer, to see how the rock and the rooms answer to light: "
+                "their relief, normal maps and gloss. Rock and rooms cast its shadows. K");
             ImGui::BeginDisabled(!lampOn);
-            auto& l = appearance.lamp;
-            if (ImGui::SliderFloat("Lamp height (m)", &l.heightM, .1f, 3.f, "%.2f")) {
-                dirtyCanvas = true;
+            if (ImGui::SliderFloat("Lamp depth (m)", &lamp.depthM, -2.f, 4.f, "%.2f")) {
+                placeLamp();
             }
-            tip("How far the lamp hangs in front of the surfaces it lights. Low lights graze the relief.");
-            if (ImGui::SliderFloat("Lamp reach (m)", &l.reachM, .5f, 12.f, "%.1f")) {
-                dirtyCanvas = true;
+            tip("How far behind the plane characters move in the lamp hangs; negative: in front of it. Close "
+                "to a surface it grazes its relief.");
+            if (ImGui::SliderFloat("Lamp reach (m)", &lamp.reachM, .5f, 12.f, "%.1f")) {
+                placeLamp();
             }
             tip("The lamp lights nothing further away; its light fades out towards here.");
-            if (ImGui::SliderFloat("Lamp strength", &lampStrength, .1f, 6.f, "%.1f")) {
-                l.strength = lampStrength;
-                dirtyCanvas = true;
+            if (ImGui::SliderFloat("Lamp strength", &lamp.strength, .1f, 6.f, "%.1f")) {
+                placeLamp();
             }
             tip("1 lights a surface facing the lamp from 1 m as brightly as the sun.");
             ImGui::EndDisabled();

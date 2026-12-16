@@ -18,10 +18,14 @@ else()
 endif()
 string(REGEX REPLACE "layout\\(set = [0-9]+, binding = [0-9]+\\) uniform" "uniform" shader "${shader}")
 string(REGEX REPLACE "layout\\(set = [0-9]+, binding = [0-9]+, std140\\)" "layout(std140)" shader "${shader}")
-# Expose the two small push blocks as core program uniforms. No material expression changes.
-string(REGEX MATCH "layout\\(std140\\) uniform [A-Za-z]+ \\{([^}]+)\\};" block "${shader}")
-if(block)
+# Expose the push blocks as core program uniforms, one after another (their members end in semicolons, which
+# a CMake list would split at). No material expression changes.
+while(TRUE)
+    string(REGEX MATCH "layout\\(std140\\) uniform [A-Za-z]+ \\{([^}]+)\\};" block "${shader}")
+    if(NOT block)
+        break()
+    endif()
     string(REPLACE "    vec4 " "uniform vec4 " uniforms "${CMAKE_MATCH_1}")
     string(REPLACE "${block}" "${uniforms}" shader "${shader}")
-endif()
+endwhile()
 file(WRITE "${output}" "${shader}")

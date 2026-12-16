@@ -6,6 +6,7 @@
 #include "riot/render/skinLibrary.hpp"
 #include "riot/render/terrainLayer.hpp"
 #include <memory>
+#include <vector>
 struct SDL_GPUDevice;
 struct SDL_Renderer;
 namespace riot::paint {
@@ -31,31 +32,36 @@ struct Instance {
 /// @param scene Owned destination. Append architecture before the primary castings.
 /// @param plan Immutable site result. Aliasing ownership keeps each building alive through GPU preparation.
 void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<const architecture::Plan>& plan);
-/// @brief A small light that can be moved about, to see how surfaces answer to light: their relief, normal
-/// maps and gloss. It lights the rooms and castings, and the rock drawn with them (Backdrop).
+/// @brief A point light: a lamp, a torch, something glowing. It lights the rock, the rooms and the castings
+/// as the sun does, by the inverse square of its distance, and they cast its shadows on each other.
+/// @details It hangs at a point of the level: where it is drawn, and how far behind the plane characters
+/// move in (Perspective::gameplayDepthM) it lies. A surface further behind or in front of it is further
+/// away. The shadows are cast with the sun's (Appearance::shadows).
 struct Lamp {
-    WorldPoint position{}; ///< Level metres.
-    float heightM = .6f;   ///< How far it hangs in front of the surfaces it lights.
+    WorldPoint position{}; ///< Where it is drawn, level metres.
+    float depthM = 0;      ///< How far behind the plane characters move in it hangs; negative: in front.
     float reachM = 4;      ///< It lights nothing further away; its light fades out towards here.
     float strength = 0;    ///< 0 switches it off; 1 lights a surface facing it from 1 m like the sun.
     std::array<float, 3> colour{1, .78f, .52f}; ///< Linear, warm by default.
     bool operator==(const Lamp&) const = default;
 };
+/// The most lamps that light a frame: the first of Appearance::lamps that are on and reach the view.
+inline constexpr size_t maxLamps = 4;
 /// @brief How a view is drawn. Rooms, castings and rock are lit by one light, the level's: its sun
 /// (Perspective::sunDeg, as the terrain painter lights the rock: sunlight()) and its ambient light (the
-/// rock's, TerrainShading::light), and shadow each other in it.
+/// rock's, TerrainShading::light), and by the lamps, and shadow each other in it.
 struct Appearance {
     View view = View::Lit;
     float relief = 1;
     /// The level's view: how far the faces running back from rooms rise, and where its sun stands.
     Perspective perspective{};
     Detail detail = Detail::Half; ///< Repeating surfaces load at up to 256 texels per metre at Full.
-    Lamp lamp{};                  ///< Off by default.
+    std::vector<Lamp> lamps{};    ///< At most maxLamps of them light a frame.
     /// How weathered layered bases look: stains, damage, corrosion. One half shows each skin's own amount,
     /// zero none and one the most (weathered()).
     std::array<float, 3> weathering{.5f, .5f, .5f};
-    /// The sun's shadows that rock, rooms and castings cast on each other, cast on the GPU every frame
-    /// (Backdrop); off: none.
+    /// The shadows that rock, rooms and castings cast on each other in the sun's and the lamps' light, cast
+    /// on the GPU every frame (Backdrop); off: none.
     bool shadows = true;
     bool operator==(const Appearance&) const = default;
 };

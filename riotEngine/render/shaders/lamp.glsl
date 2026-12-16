@@ -1,17 +1,17 @@
-// The lamp (riot::paint::Lamp), shared by every shader that lights a surface with it: rooms and rock.
-// `lamp` is its position in the surface's metres, its height in front of the surface and its reach (zero
-// when it is off); `lampColour` its linear colour times its strength.
+// The lamps (riot::paint::Lamp), shared by every shader that lights a surface with them: rooms and rock.
+// The including shader declares among its uniforms `lampFrame`: the view's rise, one over the terrain's
+// units per metre of its frame, the number of lamps; and `lamps`, two for each lamp: where it is drawn in
+// the frame's metres, its depth in the terrain's units and its reach; its linear colour times its strength.
 
-// Light the lamp sends to `positionM`, and the direction towards it: by the inverse square of its
-// distance, fading out at its reach.
-vec3 lampLight(vec4 lamp, vec4 lampColour, vec2 positionM, out vec3 towards) {
-    vec3 toLamp = vec3(lamp.xy - positionM, lamp.z);
+// Light lamp `i` sends to a surface drawn at `positionM`, `z` deep, and the direction towards it (+z towards
+// the viewer): by the inverse square of its distance, fading out at its reach. A point d metres further
+// back is drawn rise x d higher (riot::Perspective).
+vec3 lampLight(int i, vec2 positionM, float z, out vec3 towards) {
+    vec4 at = lamps[2 * i];
+    float behind = (at.z - z) * lampFrame.y;
+    vec3 toLamp = vec3(at.xy - positionM + vec2(0., lampFrame.x * behind), -behind);
     float d = length(toLamp);
-    float window = clamp(1. - pow(d / lamp.w, 4.), 0., 1.);
+    float window = clamp(1. - pow(d / max(at.w, 1e-4), 4.), 0., 1.);
     towards = toLamp / max(d, 1e-4);
-    return lampColour.rgb * window * window / max(d * d, .25);
-}
-// Diffuse light of the lamp on a surface of normal `n` (+z towards the viewer).
-vec3 lampDiffuse(vec3 albedo, vec3 n, vec3 received, vec3 towards) {
-    return albedo * .85 * max(dot(n, towards), 0.) * received;
+    return lamps[2 * i + 1].rgb * window * window / max(d * d, .25);
 }
