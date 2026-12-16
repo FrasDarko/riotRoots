@@ -76,13 +76,12 @@ Json parseObject(std::string_view text) {
         return true;
     });
 }
-// ---- terrain block: {"seed", "area": {left, right, top, bottom}, "groundY", "curves": [{"id",
-// "points": [{"x", "y"}, ...]}], "parameters": {name: value}}, metres. TerrainBrief::validate checks it.
+// ---- terrain block: {"seed", "groundY", "curves": [{"id", "points": [{"x", "y"}, ...]}], "parameters":
+// {name: value}}, metres. TerrainBrief::validate checks it.
 TerrainBrief terrainFromJson(const Json& value) {
     ensure(value.is_object(), "The terrain must be an object");
     TerrainBrief brief;
     brief.seed = seedValue(value.at("seed"));
-    brief.area = bounds(value.at("area"));
     brief.groundY = value.at("groundY").get<double>();
     for (const auto& item : array(value, "curves")) {
         organic::Path curve{owner(item), {}};
@@ -113,24 +112,21 @@ Json terrainToJson(const TerrainBrief& brief) {
     for (const auto& [name, value] : brief.parameters) {
         parameters[name] = value;
     }
-    const auto& a = brief.area;
     return {{"seed", brief.seed},
-            {"area", {{"left", a.left}, {"right", a.right}, {"top", a.top}, {"bottom", a.bottom}}},
             {"groundY", brief.groundY},
             {"curves", std::move(curves)},
             {"parameters", std::move(parameters)}};
 }
-/// A terrain that carries the walks of the retired rock generator: as wide as the walks, the ground
-/// line a little below the lowest walk. Empty when the walks do not make a valid brief.
+/// A terrain that carries the walks of the retired rock generator, the ground line a little below the
+/// lowest walk. Empty when the walks do not make a valid brief.
 std::optional<TerrainBrief> terrainFromRetiredWalks(const std::vector<organic::Path>& walks,
                                                     std::uint32_t seed) {
     TerrainBrief brief;
     brief.seed = seed;
-    double left = INFINITY, right = -INFINITY, top = INFINITY, bottom = -INFINITY;
+    double bottom = -INFINITY;
     for (const auto& walk : walks) {
         for (const auto& p : walk.points) {
-            left = std::min(left, p.x), right = std::max(right, p.x);
-            top = std::min(top, p.y), bottom = std::max(bottom, p.y);
+            bottom = std::max(bottom, p.y);
         }
     }
     // The generator's walkable top (its cap plates) lies about a quarter of a metre above a curve;
@@ -143,8 +139,6 @@ std::optional<TerrainBrief> terrainFromRetiredWalks(const std::vector<organic::P
         }
     }
     brief.groundY = std::ceil(bottom + 3);
-    // the rock spans the walks exactly, as the retired generator's did; the room above is for its cap
-    brief.area = {left, std::max(right, left + 5), std::floor(top - 6), brief.groundY + 4};
     try {
         brief.validate();
     } catch (const std::invalid_argument&) {
@@ -289,6 +283,32 @@ void validateTunnel(const architecture::TunnelDesign& t) {
            "Tunnel dimension outside its range");
 }
 } // namespace
+std::optional<organic::Bounds> LevelDocument::contentBounds() const {
+    organic::Bounds box{INFINITY, -INFINITY, INFINITY, -INFINITY};
+    const auto include = [&](WorldPoint p) {
+        box = {std::min(box.left, p.x), std::max(box.right, p.x), std::min(box.top, p.y),
+               std::max(box.bottom, p.y)};
+    };
+    for (const auto& path : authored.paths) {
+        std::ranges::for_each(path.points, include);
+    }
+    for (const auto& anchor : authored.anchors) {
+        include(anchor.position);
+    }
+    for (const auto& reservation : authored.reservations) {
+        include({reservation.bounds.left, reservation.bounds.top});
+        include({reservation.bounds.right, reservation.bounds.bottom});
+    }
+    for (const auto& region : regions) {
+        include({region.bounds.left, region.bounds.top});
+        include({region.bounds.right, region.bounds.bottom});
+    }
+    for (const auto& bed : beds) {
+        include({bed.left, bed.top});
+        include({bed.right, bed.top + bed.depth});
+    }
+    return box.left <= box.right ? std::optional(box) : std::nullopt;
+}
 organic::Id LevelDocument::allocateId(std::string_view prefix) {
     auto used = [&](const Id& id) {
         auto has = [&](const auto& group) {

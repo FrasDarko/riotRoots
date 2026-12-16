@@ -2,9 +2,10 @@
 /// @brief Editing rules for the walk curves of a level's terrain, in metres.
 /// @details The editor's Terrain tool turns pointer gestures into these calls. Every function keeps a
 /// riot::TerrainBrief valid: each curve runs left to right with at least riot::minimumPointSpacingM
-/// between its points and stays inside the terrain area, so the generator never sees a broken
-/// curve. The rules follow the terrain prototype's editor (terrainGen `app.js`): the same stroke
-/// simplification, the same hit preferences and the same "joined end" test.
+/// between its points and rises at most riot::terrainMaximumRiseM above the ground line, so the
+/// generator never sees a broken curve. The rules follow the terrain prototype's editor
+/// (terrainGen `app.js`): the same stroke simplification, the same hit preferences and the same
+/// "joined end" test.
 ///
 /// @code
 ///   riot::TerrainBrief brief = *session.document().terrain;
@@ -33,14 +34,14 @@ struct CurvePoint {
     bool operator==(const CurvePoint&) const = default;
 };
 
-/// @return The point moved into the region a curve may use: inside the area, at least a few
-/// centimetres below its top and not below the ground line.
+/// @return The point moved into the band a curve may use: not below the ground line and at most
+/// riot::terrainMaximumRiseM above it. X is free: the terrain grows to hold its curves.
 riot::WorldPoint clampToTerrain(const riot::TerrainBrief& brief, riot::WorldPoint point);
 
 /// @brief Turn a freehand pointer trail into a walk curve.
 /// @details The trail may run in either direction; it is turned to run left to right, reduced to
 /// its progress to the right, simplified (Ramer-Douglas-Peucker, at most 24 points) and clamped
-/// into the area.
+/// into the band above the ground line.
 /// @return The curve, or an empty ring when the trail covers less than 1.25 m horizontally.
 riot::organic::Ring strokeToCurve(const riot::organic::Ring& trail, const riot::TerrainBrief& brief);
 
@@ -53,7 +54,7 @@ std::optional<CurvePoint> hitCurvePoint(const riot::TerrainBrief& brief, riot::W
 std::optional<size_t> hitCurve(const riot::TerrainBrief& brief, riot::WorldPoint point, double tolerance);
 
 /// @brief Move one curve point. It stays between its neighbours (so the curve keeps running left
-/// to right) and inside the area.
+/// to right) and inside the band above the ground line.
 void moveCurvePoint(riot::TerrainBrief& brief, CurvePoint point, riot::WorldPoint position);
 
 /// @brief Add a point to a curve where its X belongs.

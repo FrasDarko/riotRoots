@@ -21,7 +21,7 @@ constexpr double maximumZoom = 8;   // 2 m across the canvas
 constexpr double scrollPixels = 40; // one notch of horizontal scroll
 
 /// Colours of the prototype's minimap.
-constexpr SDL_Color minimapBackground{30, 30, 30, 255}, minimapArea{58, 58, 58, 255},
+constexpr SDL_Color minimapBackground{30, 30, 30, 255}, minimapAir{58, 58, 58, 255},
     minimapGround{44, 44, 44, 255}, minimapRock{201, 122, 51, 255}, minimapStructure{140, 168, 170, 255};
 } // namespace
 
@@ -83,7 +83,7 @@ std::optional<riot::organic::Bounds> LevelEditor::extent(bool selectedOnly) cons
     includeSurvey(doc.surveyMarks());
     if (doc.terrain) {
         if (!selectedOnly) {
-            includeBounds(doc.terrain->area);
+            includeBounds(riot::terrainExtent(*doc.terrain, doc.contentBounds()));
         }
         for (const auto& curve : doc.terrain->curves) {
             if (selectedOnly && curve.id == activeCurve) {
@@ -225,11 +225,11 @@ bool LevelEditor::minimap(Graphics& graphics, riot::Camera& camera, float left, 
             checkSdl(SDL_RenderFillRect(renderer, &rect), "Fill the minimap");
         };
         if (terrain) {
-            const auto& area = terrain->brief.area;
-            color(renderer, minimapArea);
-            fillBox({area.left, area.top}, {area.right, area.bottom});
+            const auto& reach = terrain->extent;
+            color(renderer, minimapAir);
+            fillBox({reach.left, reach.top}, {reach.right, reach.bottom});
             color(renderer, minimapGround);
-            fillBox({area.left, terrain->brief.groundY}, {area.right, area.bottom});
+            fillBox({reach.left, terrain->brief.groundY}, {reach.right, reach.bottom});
             color(renderer, minimapRock);
             fillSilhouette(renderer, collisionOutline(*terrain), mapCamera, mapView);
         }

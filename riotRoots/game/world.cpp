@@ -50,7 +50,7 @@ riot::Bounds authoredExtent(const riot::LevelDocument& document) {
         extent.include(riot::WorldPoint{bed.right, bed.top + bed.depth});
     }
     if (document.terrain) {
-        extent.include(document.terrain->area);
+        extent.include(riot::terrainExtent(*document.terrain, document.contentBounds()));
     }
     return extent.result();
 }
@@ -61,7 +61,7 @@ World::World(const std::filesystem::path& levelFile) {
     document = riot::LevelDocument::load(levelFile);
     if (document.terrain) {
         generatedTerrain = riot::generateTerrain(*document.terrain, riot::TerrainDetail::Full, nullptr,
-                                                 document.perspective);
+                                                 document.perspective, document.contentBounds());
     }
     islands.update(document, generatedTerrain ? generatedTerrain->ground : riot::GroundSurvey{});
     if (generatedTerrain) {

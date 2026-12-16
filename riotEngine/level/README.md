@@ -7,7 +7,7 @@ The results are immutable and cached, so an edit regenerates only what it touche
 | Header | Gives you |
 | --- | --- |
 | `riot/level/levelDocument.hpp` | `riot::LevelDocument`: the level file (load, save, validate, allocate identifiers) |
-| `riot/level/levelTerrain.hpp` | `riot::TerrainBrief` (the authored terrain), `riot::generateTerrain` and `riot::LevelTerrain` (the rock, its collision, its ground survey and the depth at which rooms stand, `frontZ`), `riot::terrainControls` (the parameters an editor shows). The rock is built for the level's `Perspective` (`LevelDocument::perspective`, saved as `view`) |
+| `riot/level/levelTerrain.hpp` | `riot::TerrainBrief` (the authored terrain), `riot::generateTerrain` and `riot::LevelTerrain` (the rock, its collision, its ground survey and the depth at which rooms stand, `frontZ`), `riot::terrainControls` (the parameters an editor shows), `riot::terrainExtent` (where the generator builds: around the curves and under the rest of the level). The rock is built for the level's `Perspective` (`LevelDocument::perspective`, saved as `view`) |
 | `riot/level/groundSurvey.hpp` | `riot::GroundSurvey`: solid regions and walkable lines that structures avoid and stand on, from whichever generator made them |
 | `riot/level/excavation.hpp` | `riot::Excavator`: digs the rooms drawn into rock out of the ground, so they stand on the rock under their floor, and digs tunnels so that rooms in rock can be reached |
 | `riot/level/earthworks.hpp` | `riot::buildEarthworks`: rock laid over the rooms where they meet the terrain (lips over their edges, earth and stones at their feet), as terrain plates drawn after the rooms and standing a little in front of them |
@@ -28,10 +28,12 @@ Load a level, generate it and find where a character can stand:
 
 riot::LevelDocument document = riot::LevelDocument::load("assets/levels/examples/rock-gallery.json");
 
-// The rock first (a worker thread is a good place: about 0.1-0.2 s for a 75 x 25 m level) ...
+// The rock first (a worker thread is a good place: about 0.1-0.2 s for a 90 x 30 m level); its ground
+// reaches under the rest of the level ...
 std::shared_ptr<const riot::LevelTerrain> rock;
 if (document.terrain) {
-    rock = riot::generateTerrain(*document.terrain);
+    rock = riot::generateTerrain(*document.terrain, riot::TerrainDetail::Full, nullptr, document.perspective,
+                                 document.contentBounds());
 }
 // ... then the structures, which stand on it and keep out of it.
 riot::ConstructionIslands islands;

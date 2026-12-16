@@ -320,14 +320,20 @@ std::shared_ptr<const riot::LevelTerrain> EditSession::terrainOf(const riot::Lev
     if (!doc.terrain) {
         return nullptr;
     }
-    if (rock && rock->brief == *doc.terrain && rock->view == doc.perspective) {
+    // The rest of the level counts through the extent only: an edit inside it keeps the rock.
+    const auto content = doc.contentBounds();
+    const auto fits = [&](const riot::LevelTerrain& terrain) {
+        return terrain.brief == *doc.terrain && terrain.view == doc.perspective &&
+               terrain.extent == riot::terrainExtent(*doc.terrain, content);
+    };
+    if (rock && fits(*rock)) {
         return rock;
     }
-    if (offered && offered->detail == riot::TerrainDetail::Full && offered->brief == *doc.terrain &&
-        offered->view == doc.perspective) {
+    if (offered && offered->detail == riot::TerrainDetail::Full && fits(*offered)) {
         return offered;
     }
-    return riot::generateTerrain(*doc.terrain, riot::TerrainDetail::Full, rock.get(), doc.perspective);
+    return riot::generateTerrain(*doc.terrain, riot::TerrainDetail::Full, rock.get(), doc.perspective,
+                                 content);
 }
 void EditSession::rebuild(const riot::LevelDocument& doc, std::shared_ptr<const riot::LevelTerrain> terrain) {
     latest = cache.update(doc, groundOf(terrain));

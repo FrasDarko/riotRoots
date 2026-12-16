@@ -10,7 +10,9 @@ namespace foundry {
 /// document and history intact. Only the editor thread accesses this object.
 ///
 /// The terrain is regenerated (TerrainDetail::Full) whenever an edit, undo or redo changes the
-/// document's TerrainBrief; the islands are then rebuilt on its ground survey.
+/// document's TerrainBrief or its extent (riot::terrainExtent, which follows the rest of the level in
+/// 10 m steps); the islands are then rebuilt on its ground survey. An edit that would make the terrain
+/// too large to generate throws std::invalid_argument and changes nothing.
 /// @code
 ///   foundry::EditSession session;
 ///   session.replace(riot::LevelDocument::load("level.json"));
@@ -79,16 +81,17 @@ public:
     /// @brief Change the global generation seed.
     void setSeed(std::uint32_t seed);
     /// @brief Add, change or remove (nullopt) the level's terrain brief as one undoable edit.
-    /// @throws std::invalid_argument when the brief is invalid (see riot::TerrainBrief::validate).
+    /// @throws std::invalid_argument when the brief is invalid (see riot::TerrainBrief::validate) or
+    /// its extent too large.
     void setTerrain(std::optional<riot::TerrainBrief> brief);
     /// @brief Change how the level is seen (view angle and sun) as one undoable edit. The terrain is built
     /// for its view, so it is generated again unless a matching one was offered.
     /// @throws std::invalid_argument when the view is outside its limits.
     void setPerspective(const riot::Perspective& view);
     /// @brief Hand over a Full terrain generated on another thread, so the edit that sets its brief does
-    /// not generate it again. Ignored by edits whose brief or view differs.
+    /// not generate it again. Ignored by edits whose brief, view or extent differs.
     /// @code
-    ///   worker.request(brief, riot::TerrainDetail::Full, session.terrain());
+    ///   worker.request(brief, riot::TerrainDetail::Full, session.terrain(), view, document.contentBounds());
     ///   // ... later, when the worker has finished:
     ///   session.offerTerrain(worker.take());
     ///   session.setTerrain(brief);                    // immediate: no generation here
@@ -166,7 +169,7 @@ private:
     static RestoreGeometry captureGeometry(const riot::LevelDocument& doc, const riot::organic::Id& owner);
     bool restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to);
     riot::LevelDocument current;
-    /// @return The terrain of a document: the published one when its brief is unchanged.
+    /// @return The terrain of a document: the published one when its brief, view and extent are unchanged.
     std::shared_ptr<const riot::LevelTerrain> terrainOf(const riot::LevelDocument& document) const;
     void rebuild(const riot::LevelDocument& document, std::shared_ptr<const riot::LevelTerrain> terrain);
     std::shared_ptr<const riot::LevelTerrain> rock, offered;

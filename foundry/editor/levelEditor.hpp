@@ -178,7 +178,7 @@ private:
     bool navigate(riot::Camera& camera, riot::PixelPoint cursor, bool hovered);
     /// @brief Begin a pan with the left button on empty space; a release without movement is a click.
     void panFromClick(riot::WorldPoint point);
-    /// @return Everything worth showing, in metres: terrain area, authored elements and regions.
+    /// @return Everything worth showing, in metres: the terrain's extent, authored elements and regions.
     std::optional<riot::organic::Bounds> extent(bool selectedOnly = false) const;
     /// @brief Keep the zoom between "the level at half its fitted size" and 8, and the view on the level.
     void clampCamera(riot::Camera& camera, const riot::Viewport& view) const;
@@ -239,7 +239,7 @@ private:
     /// @brief Draw curves, points, joined ends, walkable lines and a stroke in progress.
     void drawTerrainGuides(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view,
                            float scale);
-    /// @brief The inspector's Terrain section: seed, parameters, area and ground line.
+    /// @brief The inspector's Terrain section: lines, seed, parameters and ground line.
     void inspectTerrain();
     /// @brief Finish a terrain edit: the draft is generated in full on the worker and committed as one
     /// undo step when it is ready (updateTerrain), so the interface never waits for the generator.

@@ -17,14 +17,17 @@ TerrainPreview::~TerrainPreview() {
 
 void TerrainPreview::request(const riot::TerrainBrief& brief, riot::TerrainDetail detail,
                              std::shared_ptr<const riot::LevelTerrain> previous,
-                             const riot::Perspective& view) {
+                             const riot::Perspective& view, const std::optional<riot::Bounds>& content) {
     {
         std::lock_guard lock(mutex);
+        // Content matters only through the extent, which moves in whole blocks.
         if (lastRequested && lastRequested->detail == detail && lastRequested->brief == brief &&
-            lastRequested->view == view) {
+            lastRequested->view == view &&
+            riot::terrainExtent(lastRequested->brief, lastRequested->content) ==
+                riot::terrainExtent(brief, content)) {
             return;
         }
-        waiting = Job{brief, view, detail, std::move(previous), ++requested};
+        waiting = Job{brief, view, content, detail, std::move(previous), ++requested};
         lastRequested = waiting;
         if (!worker.joinable()) {
             worker = std::thread([this] { work(); });
@@ -69,7 +72,7 @@ void TerrainPreview::work() {
         std::shared_ptr<const riot::LevelTerrain> terrain;
         std::string problem;
         try {
-            terrain = riot::generateTerrain(job.brief, job.detail, job.previous.get(), job.view);
+            terrain = riot::generateTerrain(job.brief, job.detail, job.previous.get(), job.view, job.content);
         } catch (const std::exception& error) {
             problem = error.what();
         }

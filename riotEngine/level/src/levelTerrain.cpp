@@ -13,10 +13,11 @@ namespace riot {
 namespace {
 using terrain::layout::PARAM_FIELDS;
 
-/// Smallest and largest terrain an editor may ask for, metres. The upper bounds
-/// keep one generation within a second or two and the tracing grid within
-/// memory on a weak machine.
-constexpr double minimumExtentM = 5, maximumWidthM = 600, maximumHeightM = 120;
+/// The largest extent the generator is given, metres: one generation stays
+/// within a second or two and the tracing grid within memory on a weak machine.
+/// The height holds a rock of terrainMaximumRiseM with its headroom, depth and
+/// rounding.
+constexpr double maximumWidthM = 600, maximumHeightM = 150;
 
 const TerrainControl& control(std::string_view name) {
     for (const TerrainControl& c : terrainControls) {
@@ -137,20 +138,8 @@ void TerrainBrief::setParameter(std::string_view name, double value) {
 
 void TerrainBrief::validate() const {
     const auto fail = [](const std::string& what) { throw std::invalid_argument("terrain: " + what); };
-    const double width = area.right - area.left, height = area.bottom - area.top;
-    for (const double v : {area.left, area.right, area.top, area.bottom, groundY}) {
-        if (!isResolvableCoordinate(v)) {
-            fail("the area and the ground line must be finite coordinates");
-        }
-    }
-    if (!(width >= minimumExtentM && width <= maximumWidthM)) {
-        fail("the area must be between 5 and 600 metres wide");
-    }
-    if (!(height >= minimumExtentM && height <= maximumHeightM)) {
-        fail("the area must be between 5 and 120 metres high");
-    }
-    if (!(groundY > area.top && groundY <= area.bottom)) {
-        fail("the ground line must lie inside the area");
+    if (!isResolvableCoordinate(groundY)) {
+        fail("the ground line must be a finite coordinate");
     }
     std::set<Id> ids;
     for (const Path& curve : curves) {
@@ -169,6 +158,9 @@ void TerrainBrief::validate() const {
             if (i > 0 && !(p.x >= curve.points[i - 1].x + minimumPointSpacingM)) {
                 fail("the points of curve '" + name + "' must run from left to right");
             }
+            if (!(p.y >= groundY - terrainMaximumRiseM)) {
+                fail("curve '" + name + "' rises more than 120 metres above the ground line");
+            }
         }
     }
     for (const auto& [name, value] : parameters) {
@@ -179,8 +171,30 @@ void TerrainBrief::validate() const {
     }
 }
 
+Bounds terrainExtent(const TerrainBrief& brief, const std::optional<Bounds>& content) {
+    double left = INFINITY, right = -INFINITY, top = brief.groundY, bottom = brief.groundY;
+    for (const Path& curve : brief.curves) {
+        for (const WorldPoint p : curve.points) {
+            left = std::min(left, p.x), right = std::max(right, p.x), top = std::min(top, p.y);
+        }
+    }
+    if (content) {
+        left = std::min(left, content->left), right = std::max(right, content->right);
+        bottom = std::max(bottom, content->bottom);
+    }
+    if (!(left <= right)) {
+        left = right = 0;
+    }
+    const auto down = [](double v) { return std::floor(v / terrainBlockM) * terrainBlockM; };
+    const auto up = [](double v) { return std::ceil(v / terrainBlockM) * terrainBlockM; };
+    return {.left = down(left - terrainMarginM),
+            .right = up(right + terrainMarginM),
+            .top = down(top - terrainHeadroomM),
+            .bottom = up(bottom + terrainDepthM)};
+}
+
 bool LevelTerrain::solid(WorldPoint point) const {
-    const Bounds& a = brief.area;
+    const Bounds& a = extent;
     if (!(point.x >= a.left && point.x <= a.right && point.y >= a.top && point.y <= a.bottom)) {
         return false;
     }
@@ -189,14 +203,28 @@ bool LevelTerrain::solid(WorldPoint point) const {
 }
 
 std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief, TerrainDetail detail,
-                                                    const LevelTerrain* previous, const Perspective& view) {
+                                                    const LevelTerrain* previous, const Perspective& view,
+                                                    const std::optional<Bounds>& content) {
     brief.validate();
+    const Bounds extent = terrainExtent(brief, content);
+    const auto metres = [](double v) { return std::to_string(int(std::lround(v))); };
+    if (!(extent.right - extent.left <= maximumWidthM)) {
+        throw std::invalid_argument("terrain: the rock and the level around it would be " +
+                                    metres(extent.right - extent.left) +
+                                    " metres wide; at most 600 are possible");
+    }
+    if (!(extent.bottom - extent.top <= maximumHeightM)) {
+        throw std::invalid_argument("terrain: the rock and the level below it would be " +
+                                    metres(extent.bottom - extent.top) +
+                                    " metres high; at most 150 are possible");
+    }
     if (!view.valid()) {
         throw std::invalid_argument("The view's rise or sun angle is outside its range");
     }
     auto result = std::make_shared<LevelTerrain>();
     LevelTerrain& T = *result;
     T.brief = brief;
+    T.extent = extent;
     T.view = view;
     T.detail = detail;
 
@@ -205,9 +233,9 @@ std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief, T
         params.*field(name) = value;
     }
     params.seed = brief.seed;
-    params.width = (brief.area.right - brief.area.left) * terrainUnitsPerMetre;
-    params.height = (brief.area.bottom - brief.area.top) * terrainUnitsPerMetre;
-    params.ground = (brief.groundY - brief.area.top) * terrainUnitsPerMetre;
+    params.width = (extent.right - extent.left) * terrainUnitsPerMetre;
+    params.height = (extent.bottom - extent.top) * terrainUnitsPerMetre;
+    params.ground = (brief.groundY - extent.top) * terrainUnitsPerMetre;
     std::vector<terrain::layout::Curve> curves;
     curves.reserve(brief.curves.size());
     for (const Path& path : brief.curves) {

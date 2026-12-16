@@ -34,9 +34,9 @@ constexpr SDL_Color curveColours[] = {{120, 220, 255, 255}, {255, 196, 94, 255},
                                       {255, 143, 184, 255}, {201, 166, 255, 255}, {127, 240, 224, 255},
                                       {255, 160, 122, 255}};
 constexpr SDL_Color previewRock{150, 112, 84, 255}, outline{238, 196, 150, 255}, walkShadow{8, 40, 16, 150},
-    walkLine{110, 255, 140, 242}, areaEdge{255, 255, 255, 46}, groundLine{255, 255, 255, 90},
-    joinedEnd{140, 255, 160, 242}, pointFill{20, 30, 40, 217}, hoverFill{255, 255, 255, 255},
-    dragFill{255, 210, 122, 255}, trailColour{255, 255, 255, 255};
+    walkLine{110, 255, 140, 242}, groundLine{255, 255, 255, 90}, joinedEnd{140, 255, 160, 242},
+    pointFill{20, 30, 40, 217}, hoverFill{255, 255, 255, 255}, dragFill{255, 210, 122, 255},
+    trailColour{255, 255, 255, 255};
 
 SDL_FColor floatColour(SDL_Color c) {
     return {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f};
@@ -111,16 +111,11 @@ void dashed(SDL_Renderer* renderer, PixelPoint a, PixelPoint b, double dash, dou
     }
 }
 
-/// The terrain a new level gets: the prototype's proportions, under whatever the level holds already.
+/// The terrain a new level gets: flat ground under whatever the level holds already.
 riot::TerrainBrief defaultTerrain(const std::optional<riot::organic::Bounds>& content) {
     riot::TerrainBrief brief;
     if (content) {
-        brief.area.left = std::floor(content->left) - 5;
-        brief.area.right =
-            std::clamp(std::ceil(content->right) + 5, brief.area.left + 40, brief.area.left + 600);
-        brief.area.bottom = std::ceil(content->bottom) + 5;
-        brief.area.top = brief.area.bottom - 25;
-        brief.groundY = brief.area.bottom - 5;
+        brief.groundY = std::ceil(content->bottom);
     }
     return brief;
 }
@@ -158,7 +153,8 @@ void LevelEditor::commitTerrain(const char* what) {
     editStart = SDL_GetTicksNS();
     pendingTerrain = what;
     pendingRevision = session.currentRevision();
-    terrainPreview.request(*terrainDraft, riot::TerrainDetail::Full, session.terrain(), visibleView());
+    terrainPreview.request(*terrainDraft, riot::TerrainDetail::Full, session.terrain(), visibleView(),
+                           session.document().contentBounds());
 }
 
 void LevelEditor::applyTerrain() {
@@ -209,7 +205,8 @@ void LevelEditor::commitView() {
     }
     pendingView = true;
     pendingRevision = session.currentRevision();
-    terrainPreview.request(*terrain, riot::TerrainDetail::Full, session.terrain(), *viewDraft);
+    terrainPreview.request(*terrain, riot::TerrainDetail::Full, session.terrain(), *viewDraft,
+                           session.document().contentBounds());
 }
 
 void LevelEditor::applyView() {
@@ -271,7 +268,7 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         riot::paint::TerrainPlacement placement;
         if (terrain) {
             picture = {terrain, &terrain->scene}; // shares the terrain's lifetime
-            placement.origin = {terrain->brief.area.left, terrain->brief.area.top};
+            placement.origin = {terrain->extent.left, terrain->extent.top};
             placement.unitsPerMetre = riot::terrainUnitsPerMetre;
             placement.frontZ = terrain->frontZ;
         }
@@ -293,7 +290,7 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         if (!earthworks || !works || plates(earthworks) != plates(works)) {
             riot::paint::TerrainPlacement placement;
             if (terrain) {
-                placement.origin = {terrain->brief.area.left, terrain->brief.area.top};
+                placement.origin = {terrain->extent.left, terrain->extent.top};
                 placement.unitsPerMetre = riot::terrainUnitsPerMetre;
                 placement.frontZ = terrain->frontZ;
             }
@@ -425,7 +422,8 @@ void LevelEditor::terrainInput(riot::Camera& camera, WorldPoint point, float sca
             moveCurvePoint(edited, *curveDrag, point);
             const WorldPoint after = edited.curves[curveDrag->curve].points[curveDrag->index];
             if (before.x != after.x || before.y != after.y) {
-                terrainPreview.request(edited, riot::TerrainDetail::Preview, nullptr, visibleView());
+                terrainPreview.request(edited, riot::TerrainDetail::Preview, nullptr, visibleView(),
+                                       session.document().contentBounds());
                 dirtyCanvas = true;
             }
         } else {
@@ -528,15 +526,10 @@ void LevelEditor::drawTerrainGuides(SDL_Renderer* renderer, const riot::Camera& 
         return points;
     };
     const riot::TerrainBrief* brief = visibleTerrain();
-    const auto shownBrief = brief ? *brief : defaultTerrain(extent());
-    const auto& area = shownBrief.area;
-    polyline(renderer,
-             projected({{area.left, area.top},
-                        {area.right, area.top},
-                        {area.right, area.bottom},
-                        {area.left, area.bottom}}),
-             px, areaEdge, true);
-    dashed(renderer, project({area.left, shownBrief.groundY}), project({area.right, shownBrief.groundY}),
+    const auto content = session.document().contentBounds();
+    const auto shownBrief = brief ? *brief : defaultTerrain(content);
+    const auto reach = riot::terrainExtent(shownBrief, content); // as far as the ground goes
+    dashed(renderer, project({reach.left, shownBrief.groundY}), project({reach.right, shownBrief.groundY}),
            6 * px, 5 * px, px, groundLine);
 
     const auto& terrain = session.terrain();
@@ -697,7 +690,8 @@ void LevelEditor::inspectTerrain() {
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .49f);
     if (ImGui::InputInt("##seed", &seed, 1, 100)) {
         draftTerrain().seed = std::uint32_t(seed);
-        terrainPreview.request(*terrainDraft, riot::TerrainDetail::Preview, nullptr, visibleView());
+        terrainPreview.request(*terrainDraft, riot::TerrainDetail::Preview, nullptr, visibleView(),
+                               session.document().contentBounds());
     }
     tip("The same seed always gives the same rock.");
     commitWhenReleased("terrain seed");
@@ -730,7 +724,8 @@ void LevelEditor::inspectTerrain() {
                 control.minimum + std::round((value - control.minimum) / control.step) * control.step,
                 control.minimum, control.maximum);
             draftTerrain().setParameter(control.name, snapped);
-            terrainPreview.request(*terrainDraft, riot::TerrainDetail::Preview, nullptr, visibleView());
+            terrainPreview.request(*terrainDraft, riot::TerrainDetail::Preview, nullptr, visibleView(),
+                                   session.document().contentBounds());
             dirtyCanvas = true;
         }
         commitWhenReleased("terrain shape");
@@ -741,21 +736,11 @@ void LevelEditor::inspectTerrain() {
         commitTerrain("terrain shape");
     }
 
-    section("AREA");
+    section("GROUND");
     ImGui::TextWrapped(
-        "The rectangle the rock fills, and the ground line below which everything is solid (m).");
-    auto edge = [&](const char* label, double riot::organic::Bounds::* member) {
-        double v = shown.area.*member;
-        if (inputNumber(label, v)) {
-            draftTerrain() = shown;
-            terrainDraft->area.*member = v;
-            commitTerrain("terrain area"); // an area that is too small or large is refused with a message
-        }
-    };
-    edge("Left", &riot::organic::Bounds::left);
-    edge("Right", &riot::organic::Bounds::right);
-    edge("Top", &riot::organic::Bounds::top);
-    edge("Bottom", &riot::organic::Bounds::bottom);
+        "Everything below the ground line is solid, under the lines and under the whole level. "
+        "A line may rise at most %.0f m above it.",
+        riot::terrainMaximumRiseM);
     double ground = shown.groundY;
     if (inputNumber("Ground line", ground)) {
         draftTerrain() = shown;

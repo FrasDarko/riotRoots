@@ -322,7 +322,7 @@ void snapshotLevel(const std::filesystem::path& file, const paint::Catalog& cata
     // The terrain, when the level has one: its description, and its ground as input of the structures.
     std::shared_ptr<const LevelTerrain> terrain;
     if (doc.terrain) {
-        terrain = generateTerrain(*doc.terrain);
+        terrain = generateTerrain(*doc.terrain, TerrainDetail::Full, nullptr, {}, doc.contentBounds());
         line(out, "terrain", terrain->description.parts.plates.size(),
              [&](Digest& d) { d.add(terrain::toJson(terrain->description)); });
         line(out, "terrain-ground", terrain->ground.walks.size(), [&](Digest& d) {

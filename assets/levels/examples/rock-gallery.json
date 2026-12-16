@@ -12,12 +12,6 @@
   "nextObjectId": 4,
   "terrain": {
     "seed": 37,
-    "area": {
-      "left": 0,
-      "right": 75,
-      "top": 0,
-      "bottom": 25
-    },
     "groundY": 19.75,
     "curves": [
       {

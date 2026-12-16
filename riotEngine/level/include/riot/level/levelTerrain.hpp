@@ -10,19 +10,22 @@
 ///
 /// The level works in metres, the generator in its own world units (24 per
 /// metre) inside a world that starts at (0, 0). This file is the only place
-/// where the two meet: a brief places the generator's world at the top-left
-/// corner of its `area`.
+/// where the two meet. The designer does not size that world: it is the
+/// terrain's extent (terrainExtent), which reaches around the curves and under
+/// everything else the level holds, so the ground carries every room and deck.
 ///
 /// @code
 ///   riot::TerrainBrief brief;
 ///   brief.seed = 37;
-///   brief.area = {.left = 0, .right = 75, .top = 0, .bottom = 25}; // metres
 ///   brief.groundY = 20;                                              // everything below is solid
 ///   brief.curves = {{u"walk-1", {{0, 16}, {20, 14}, {45, 9}, {75, 16}}}}; // where the player walks
 ///   brief.parameters["arches"] = 2;                                  // the rest keeps its default
 ///
-///   // On a worker thread: about 0.2 s for this size (a Preview is several times faster).
+///   // On a worker thread: about 0.2 s for this size (a Preview is several times faster). A level
+///   // passes the bounds of its other content, so that the ground reaches under it.
 ///   std::shared_ptr<const riot::LevelTerrain> terrain = riot::generateTerrain(brief);
+///   terrain = riot::generateTerrain(brief, riot::TerrainDetail::Full, nullptr, {},
+///   document.contentBounds());
 ///
 ///   bool blocked = terrain->solid({30, 18});       // exact collision test, metres
 ///   islands.update(document, terrain->ground);     // structures respect and use the rock
@@ -42,6 +45,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -49,6 +53,16 @@ namespace riot {
 /// Generator world units per metre. A character of the terrain prototype is 18
 /// x 44 units.
 inline constexpr double terrainUnitsPerMetre = 24;
+
+/// @name The terrain's extent (terrainExtent), metres
+/// How far it reaches beyond the curves and the level's content on both sides,
+/// above the highest curve, and below the ground line and the deepest content;
+/// every edge is then rounded out to a multiple of terrainBlockM.
+/// @{
+inline constexpr double terrainMarginM = 5, terrainHeadroomM = 6, terrainDepthM = 5, terrainBlockM = 10;
+/// @}
+/// The highest a curve may rise above the ground line, metres.
+inline constexpr double terrainMaximumRiseM = 120;
 
 /// @brief One adjustable generator parameter: its name in files, its label and
 /// range in an editor.
@@ -90,13 +104,12 @@ inline constexpr std::array<TerrainControl, 20> terrainControls{{
 /// down; saved in the level file.
 struct TerrainBrief {
     std::uint32_t seed{37}; ///< Same seed, same rock.
-    /// The rectangle the terrain fills. Rock is generated inside it only.
-    Bounds area{.left = 0, .right = 75, .top = 0, .bottom = 25};
-    double groundY{20}; ///< Height of the ground line: everything below it,
-                        ///< inside the area, is solid.
+    double groundY{20};     ///< Height of the ground line: everything below it,
+                            ///< as far as the terrain reaches, is solid.
     /// Where the player walks, one curve per level of the terrain, each with
-    /// strictly increasing X. The generator builds the rock that carries them. No
-    /// curve at all gives flat ground.
+    /// strictly increasing X and at most terrainMaximumRiseM above the ground
+    /// line. The generator builds the rock that carries them. No curve at all
+    /// gives flat ground.
     std::vector<Path> curves;
     /// Parameters that differ from the generator's defaults, by
     /// TerrainControl::name.
@@ -109,10 +122,21 @@ struct TerrainBrief {
     /// @brief Set a parameter; a value equal to the default removes the entry.
     /// @throws std::invalid_argument for an unknown name.
     void setParameter(std::string_view name, double value);
-    /// @brief Check sizes, curves and parameters before generation.
+    /// @brief Check the ground line, the curves and the parameters before generation.
     /// @throws std::invalid_argument naming the first problem.
     void validate() const;
 };
+
+/// @brief Where the generator builds a terrain: its curves and, below the ground
+/// line, everything else the level holds.
+/// @details Derived, never authored. It reaches terrainMarginM beyond the curves
+/// and the content on both sides, terrainHeadroomM above the highest curve and
+/// terrainDepthM below both the ground line and the content; every edge is then
+/// rounded out to a multiple of terrainBlockM. Moving it changes the whole rock
+/// (the generator's noise lies in its world), so the rounding keeps small edits
+/// from moving it. Without curves and content it lies around x = 0.
+/// @param content The bounds of the level's other content, or nullopt.
+Bounds terrainExtent(const TerrainBrief& brief, const std::optional<Bounds>& content = {});
 
 /// @brief How carefully a terrain is generated.
 enum class TerrainDetail {
@@ -126,6 +150,7 @@ enum class TerrainDetail {
 class LevelTerrain {
 public:
     TerrainBrief brief;               ///< What it was generated from.
+    Bounds extent;                    ///< Where: the generator's world, metres (terrainExtent).
     Perspective view;                 ///< The view it was built and lit for.
     TerrainDetail detail{};           ///< A Preview has an approximate collision and an empty ground.
     terrain::Description description; ///< The rock in generator units (see description.hpp).
@@ -141,20 +166,21 @@ public:
     double layoutMs{}, buildMs{}, surveyMs{}; ///< Time each step took.
 
     /// @return Whether the point (metres) lies in rock or below the ground line.
-    /// False outside the area.
+    /// False outside the extent.
     bool solid(WorldPoint point) const;
     /// @brief Convert a point of the generator's world to metres, and back.
     WorldPoint toMetres(double x, double y) const {
-        return {brief.area.left + x / terrainUnitsPerMetre, brief.area.top + y / terrainUnitsPerMetre};
+        return {extent.left + x / terrainUnitsPerMetre, extent.top + y / terrainUnitsPerMetre};
     }
     terrain::Point toUnits(WorldPoint point) const {
-        return {(point.x - brief.area.left) * terrainUnitsPerMetre,
-                (point.y - brief.area.top) * terrainUnitsPerMetre};
+        return {(point.x - extent.left) * terrainUnitsPerMetre,
+                (point.y - extent.top) * terrainUnitsPerMetre};
     }
 
 private:
     friend std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief&, TerrainDetail,
-                                                               const LevelTerrain*, const Perspective&);
+                                                               const LevelTerrain*, const Perspective&,
+                                                               const std::optional<Bounds>&);
     terrain::Collider collider{terrain::Description{}};
 };
 
@@ -164,13 +190,17 @@ private:
 /// everything that stands on or beside them.
 /// @param view The level's perspective: the rock is built for its view angle
 /// (the depth of its walkable plates follows from it) and lit by its sun.
+/// @param content The bounds of the level's other content
+/// (LevelDocument::contentBounds): the ground reaches under it.
 /// @throws std::invalid_argument when the brief is not valid (see
-/// TerrainBrief::validate).
+/// TerrainBrief::validate) or the extent is larger than the generator allows
+/// (600 m wide, 150 m high).
 /// @note Thread-safe and free of side effects. Expect tens of milliseconds for
 /// a Preview and a few hundred for a Full terrain of a large level: call it
 /// from a worker thread.
 std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief,
                                                     TerrainDetail detail = TerrainDetail::Full,
                                                     const LevelTerrain* previous = nullptr,
-                                                    const Perspective& view = {});
+                                                    const Perspective& view = {},
+                                                    const std::optional<Bounds>& content = {});
 } // namespace riot

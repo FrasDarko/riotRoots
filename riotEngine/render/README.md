@@ -29,7 +29,7 @@ riot::paint::PainterlyRenderer painter(device, renderer, riot::platform::assetRo
                                        /*backgroundLoading=*/true);
 riot::paint::TerrainLayer terrain(device, riot::platform::assetRoot());
 terrain.show({rock, &rock->scene},            // keeps the LevelTerrain alive while painting
-             {.origin = {rock->brief.area.left, rock->brief.area.top}});
+             {.origin = {rock->extent.left, rock->extent.top}});
 
 // every frame
 SDL_RenderClear(renderer);

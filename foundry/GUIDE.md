@@ -94,15 +94,18 @@ with arches and holes, and talus below. The ground line fills everything beneath
   between the two levels.
 - The **green lines** are where a character can actually walk, as the generator found them. Turn
   them off with **Walkable** in the Terrain tab.
-- The **thin rectangle** is the terrain's area, and the **dashed line** is the ground line. Rock exists
-  only inside the area.
+- The **dashed line** is the ground line: everything below it is solid. The terrain has no size of
+  its own. It reaches a few metres beyond its lines and under everything else the level holds,
+  growing in 10 m steps. A line may rise at most 120 m above the ground line. Moving the terrain's
+  edge by such a step generates a different rock, because the rock's grain lies in that frame.
+  Foundry refuses an edit that would make the terrain wider than 600 m or taller than 150 m.
 
 The **Terrain** tab of the inspector holds the rest:
 
 - the list of lines;
 - the **seed**: the same seed always gives the same rock;
 - the **shape** sliders, with **Default shape** to reset them;
-- the **area** and the **ground line**, in metres;
+- the **ground line**, in metres;
 - **Add terrain** and **Remove terrain**.
 
 While a slider moves, the canvas shows a preview. Releasing it generates the rock in the background

@@ -562,7 +562,7 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
         const bool terrainTab =
             ImGui::BeginTabItem("Terrain", nullptr, focusTerrain ? ImGuiTabItemFlags_SetSelected : 0);
         traceItem("Terrain");
-        tip("The rock under the level: its lines, seed, shape and area.");
+        tip("The rock under the level: its lines, seed, shape and ground line.");
         if (terrainTab) {
             focusTerrain = false;
             inspectTerrain();

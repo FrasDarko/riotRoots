@@ -13,7 +13,6 @@ using riot::organic::Ring;
 
 // The prototype's editor measures in generator units; these are its constants in metres.
 constexpr double unit = 1 / riot::terrainUnitsPerMetre;
-constexpr double topMargin = 10 * unit;    // a curve keeps this far below the top of the area
 constexpr double strokeAdvance = 2 * unit; // a trail point counts when it moves this far right
 constexpr double shortestStroke = 30 * unit;
 constexpr size_t mostStrokePoints = 24;
@@ -60,9 +59,7 @@ riot::terrain::core::MonotoneSampler sampler(const Ring& points) {
 } // namespace
 
 WorldPoint clampToTerrain(const riot::TerrainBrief& brief, WorldPoint point) {
-    const auto& area = brief.area;
-    return {std::clamp(point.x, area.left, area.right),
-            std::clamp(point.y, std::min(area.top + topMargin, brief.groundY), brief.groundY)};
+    return {point.x, std::clamp(point.y, brief.groundY - riot::terrainMaximumRiseM, brief.groundY)};
 }
 
 Ring strokeToCurve(const Ring& trail, const riot::TerrainBrief& brief) {
@@ -87,8 +84,7 @@ Ring strokeToCurve(const Ring& trail, const riot::TerrainBrief& brief) {
     for (double epsilon = 8 * unit; curve.size() > mostStrokePoints; epsilon *= 1.5) {
         curve = simplified(progress, epsilon);
     }
-    // Clamping can push points at the edges onto the same X: keep the first of such a group.
-    Ring result;
+    Ring result; // simplified points may still be closer than the generator allows
     for (const WorldPoint p : curve) {
         const WorldPoint q = clampToTerrain(brief, p);
         if (result.empty() || q.x >= result.back().x + spacing) {

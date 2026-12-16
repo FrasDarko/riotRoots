@@ -33,10 +33,9 @@ Game::Game(const Options& requested)
     }
     if (const auto& terrain = world.terrain()) {
         // the layer keeps the terrain alive through an aliasing pointer to its scene
-        const riot::paint::TerrainPlacement placement{
-            .origin = {terrain->brief.area.left, terrain->brief.area.top},
-            .unitsPerMetre = riot::terrainUnitsPerMetre,
-            .frontZ = terrain->frontZ};
+        const riot::paint::TerrainPlacement placement{.origin = {terrain->extent.left, terrain->extent.top},
+                                                      .unitsPerMetre = riot::terrainUnitsPerMetre,
+                                                      .frontZ = terrain->frontZ};
         terrainLayer.show({terrain, &terrain->scene}, placement);
         const auto& works = world.earthworks();
         earthLayer.show({works, &works->scene}, placement);

@@ -41,7 +41,6 @@ bool throws(const std::function<void()>& action) {
 riot::TerrainBrief referenceBrief() {
     riot::TerrainBrief brief;
     brief.seed = 37;
-    brief.area = {.left = 0, .right = 75, .top = 0, .bottom = 25};
     brief.groundY = 19.75;
     brief.curves = {
         {u"walk", {{0, 15.5},    {3.75, 14.25}, {8.25, 13.5},  {12, 12.5},     {14.25, 11.25}, {18, 9.75},
@@ -69,9 +68,23 @@ void briefChecks() {
         return throws([&] { b.validate(); });
     };
     check(!invalid([](riot::TerrainBrief&) {}), "the reference brief is valid");
-    check(invalid([](riot::TerrainBrief& b) { b.area.right = 2; }), "a tiny area is rejected");
-    check(invalid([](riot::TerrainBrief& b) { b.groundY = 30; }),
-          "a ground line outside the area is rejected");
+    check(invalid([](riot::TerrainBrief& b) { b.groundY = INFINITY; }), "an endless ground line is rejected");
+    check(invalid([](riot::TerrainBrief& b) { b.curves[0].points[3].y = b.groundY - 121; }),
+          "a curve more than 120 m above the ground line is rejected");
+    check(!invalid([](riot::TerrainBrief& b) { b.curves[0].points[3].y = b.groundY - 120; }),
+          "a curve 120 m above it is valid");
+
+    // the extent: 5 m beyond the curves, 6 m above them, 5 m below the ground line, in 10 m blocks
+    const riot::TerrainBrief reference = referenceBrief();
+    check(riot::terrainExtent(reference) == riot::Bounds{-10, 80, 0, 30}, "the extent holds the curves");
+    check(riot::terrainExtent(reference, riot::Bounds{70, 142, -50, 40}) == riot::Bounds{-10, 150, 0, 50},
+          "and reaches under the level's content, but not above it");
+    check(riot::terrainExtent(reference, riot::Bounds{2, 70, 3, 20}) == riot::terrainExtent(reference),
+          "content within the extent leaves it unchanged");
+    riot::TerrainBrief empty;
+    empty.groundY = 20;
+    check(riot::terrainExtent(empty) == riot::Bounds{-10, 10, 10, 30},
+          "without anything it lies around x = 0");
     check(invalid([](riot::TerrainBrief& b) { b.parameters["holeSize"] = 9; }),
           "a value outside its range is rejected");
     check(invalid([](riot::TerrainBrief& b) { b.parameters["nonsense"] = 1; }),
@@ -91,38 +104,51 @@ void generationChecks() {
                 "ground survey %.1f ms\n",
                 T->layoutMs, T->buildMs, T->surveyMs);
 
-    // the same as calling the generator directly in units, in the prototype's view (rise 0.4)
+    // the same as calling the generator directly in units, in the prototype's view (rise 0.4); its
+    // world is the extent, -10 to 80 m by 0 to 30 m
+    check(T->extent == riot::Bounds{-10, 80, 0, 30}, "the terrain is generated in its extent");
     const auto prototypeView = riot::generateTerrain(brief, riot::TerrainDetail::Full, nullptr, {.rise = .4});
     riot::terrain::layout::Params params;
     params.seed = 37;
-    params.width = 1800;
-    params.height = 600;
+    params.width = 2160;
+    params.height = 720;
     params.ground = 474;
     std::vector<riot::terrain::layout::Curve> curves(1);
     for (const riot::WorldPoint p : brief.curves[0].points) {
-        curves[0].push_back({p.x * 24, p.y * 24});
+        curves[0].push_back({(p.x + 10) * 24, p.y * 24});
     }
     const auto direct = riot::terrain::build(riot::terrain::layout::generate(curves, params));
     check(riot::terrain::toJson(direct) == riot::terrain::toJson(prototypeView->description),
           "a brief on the 0.25 m grid gives exactly the generator's terrain");
 
     // units and metres
-    const riot::WorldPoint m = T->toMetres(480, 240);
-    check(m.x == 20 && m.y == 10, "480, 240 units are 20, 10 metres");
+    const riot::WorldPoint m = T->toMetres(720, 240);
+    check(m.x == 20 && m.y == 10, "720, 240 units are 20, 10 metres");
     const riot::terrain::Point u = T->toUnits({20, 10});
-    check(u.x == 480 && u.y == 240, "and back");
+    check(u.x == 720 && u.y == 240, "and back");
     const riot::terrain::Collider collider(direct);
     int agree = 0, total = 0;
     for (double y = 0.1; y < 25; y += 0.37) {
         for (double x = 0.1; x < 75; x += 0.53) {
             total++;
-            agree += T->solid({x, y}) == collider.solid(x * 24, y * 24);
+            agree += T->solid({x, y}) == collider.solid((x + 10) * 24, y * 24);
         }
     }
     check(agree == total, "solid() in metres is the collider in units (" + std::to_string(agree) + " of " +
                               std::to_string(total) + ")");
-    check(!T->solid({-1, 22}) && !T->solid({80, 22}), "nothing is solid outside the area");
-    check(T->solid({30, 24}), "below the ground line is solid");
+    check(!T->solid({-11, 22}) && !T->solid({81, 22}), "nothing is solid outside the extent");
+    check(T->solid({30, 24}) && T->solid({-5, 22}) && T->solid({78, 22}),
+          "below the ground line is solid, beyond the curves too");
+    check(throws([&] {
+              (void)riot::generateTerrain(brief, riot::TerrainDetail::Preview, nullptr, {},
+                                          riot::Bounds{-600, 0, 0, 10});
+          }),
+          "a terrain wider than 600 m is refused");
+    check(throws([&] {
+              (void)riot::generateTerrain(brief, riot::TerrainDetail::Preview, nullptr, {},
+                                          riot::Bounds{0, 10, 0, 160});
+          }),
+          "a terrain deeper than 150 m is refused");
 
     // the ground survey
     const riot::GroundSurvey& ground = T->ground;
@@ -131,8 +157,8 @@ void generationChecks() {
     for (const auto& [id, region] : ground.solids) {
         check(region->exterior.size() >= 3, "every solid has an outline");
         for (const riot::WorldPoint p : region->exterior) { // (the tracer may overshoot a border by a few mm)
-            check(p.x >= -0.01 && p.x <= 75.01 && p.y >= -0.01 && p.y <= 25.01,
-                  "solids lie in the area (" + std::to_string(p.x) + ", " + std::to_string(p.y) + ")");
+            check(p.x >= -10.01 && p.x <= 80.01 && p.y >= -0.01 && p.y <= 30.01,
+                  "solids lie in the extent (" + std::to_string(p.x) + ", " + std::to_string(p.y) + ")");
         }
     }
     for (double y = 0.2; y < 25; y += 0.5) {
@@ -195,7 +221,8 @@ void generationChecks() {
     riot::TerrainBrief flat = brief;
     flat.curves.clear();
     const auto plain = riot::generateTerrain(flat);
-    check(plain->solid({30, 24}) && !plain->solid({30, 10}), "without curves the terrain is flat ground");
+    check(plain->solid({0, 24}) && !plain->solid({0, 15}) && plain->extent == riot::Bounds{-10, 10, 10, 30},
+          "without curves the terrain is flat ground around x = 0");
 
     // the level's view: the rock is built and lit for it; its walkable plates keep their band on
     // screen, so they reach deeper into the picture when the world is seen from lower down
@@ -262,7 +289,7 @@ void documentChecks() {
 constexpr std::string_view groundedRooms = R"({"version":3,"units":"m",
   "generation":{"structure":"4.2","space":"3.2","assets":"slikarski-c-1","architecture":"industrija-1.3","seed":37},
   "paths":[],"nextObjectId":4,
-  "terrain":{"seed":37,"area":{"left":0,"right":75,"top":0,"bottom":25},"groundY":19.75,"curves":[
+  "terrain":{"seed":37,"groundY":19.75,"curves":[
     {"id":"walk-1","points":[{"x":0,"y":16.75},{"x":5,"y":16.5},{"x":10.75,"y":15.75},{"x":16.75,"y":15.75},
       {"x":23.25,"y":16.25},{"x":31.75,"y":16},{"x":40,"y":16.25},{"x":48.25,"y":16},{"x":55.75,"y":15.75},
       {"x":62.5,"y":16.25},{"x":68.75,"y":16.5},{"x":75,"y":16.75}]},
@@ -343,7 +370,8 @@ bool roomsClear(const riot::LevelTerrain& rock, const riot::ConstructionIslands&
 void earthworksChecks() {
     using riot::terrain::PlateKind;
     const auto document = riot::LevelDocument::parse(groundedRooms);
-    const auto rock = riot::generateTerrain(*document.terrain);
+    const auto rock = riot::generateTerrain(*document.terrain, riot::TerrainDetail::Full, nullptr, {},
+                                            document.contentBounds());
     riot::ConstructionIslands islands;
     islands.update(document, rock->ground);
     const auto works = riot::buildEarthworks(*rock, islands);

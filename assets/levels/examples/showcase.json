@@ -15,11 +15,11 @@
       "points": [
         {
           "x": 106,
-          "y": 23
+          "y": 24
         },
         {
           "x": 118,
-          "y": 23
+          "y": 24
         }
       ]
     }
@@ -27,12 +27,6 @@
   "nextObjectId": 100,
   "terrain": {
     "seed": 37,
-    "area": {
-      "left": 0,
-      "right": 260,
-      "top": 0,
-      "bottom": 66
-    },
     "groundY": 50,
     "curves": [
       {

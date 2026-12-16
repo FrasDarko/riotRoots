@@ -33,7 +33,6 @@ bool valid(const riot::TerrainBrief& brief) {
 
 riot::TerrainBrief smallBrief() {
     riot::TerrainBrief brief;
-    brief.area = {.left = 10, .right = 40, .top = 0, .bottom = 15};
     brief.groundY = 12;
     brief.curves = {{u"walk-1", {{10, 9}, {20, 7}, {30, 8}, {40, 10}}}};
     return brief;
@@ -41,18 +40,21 @@ riot::TerrainBrief smallBrief() {
 
 void curveRules() {
     const auto brief = smallBrief();
-    // A right-to-left trail with jitter and points outside the area becomes a clean curve.
+    // A right-to-left trail with jitter becomes a clean curve over the same stretch.
     Ring trail;
     for (int i = 0; i <= 300; ++i) {
-        const double x = 45 - i * 0.12; // from beyond the right edge to x = 9
+        const double x = 45 - i * 0.12; // from x = 45 to x = 9
         trail.push_back({x, 6 + std::sin(x) * 0.5 + (i % 2 ? 0.01 : -0.01)});
     }
     const Ring curve = foundry::strokeToCurve(trail, brief);
     require(curve.size() >= 2 && curve.size() <= 24, "a stroke gives 2 to 24 points");
+    require(curve.front().x < 9.2 && curve.back().x > 44.8, "a stroke keeps its stretch");
     for (size_t i = 0; i < curve.size(); ++i) {
-        require(curve[i].x >= brief.area.left && curve[i].x <= brief.area.right, "a stroke stays inside");
         require(i == 0 || curve[i].x >= curve[i - 1].x + riot::minimumPointSpacingM, "a stroke runs right");
     }
+    require(foundry::clampToTerrain(brief, {100, -200}) == WorldPoint{100, 12 - riot::terrainMaximumRiseM} &&
+                foundry::clampToTerrain(brief, {-50, 20}) == WorldPoint{-50, 12},
+            "a curve stays between the ground line and the highest rise above it");
     require(foundry::strokeToCurve({{20, 5}, {20.5, 5}}, brief).empty(), "a short stroke is ignored");
 
     // Hits prefer the curve being edited; curve hits use the generator's smooth curve.
@@ -65,11 +67,14 @@ void curveRules() {
     require(foundry::hitCurve(two, {25, 7.4}, 0.5) == 0u, "a point near a curve selects it");
     require(!foundry::hitCurve(two, {25, 2}, 0.5), "a point away from all curves selects none");
 
-    // Moving keeps the order and the area; adding sorts; removing the last spare point removes the curve.
+    // Moving keeps the order and the band above the ground; adding sorts; removing the last spare point
+    // removes the curve.
     auto edited = brief;
-    foundry::moveCurvePoint(edited, {0, 1}, {35, -4});
+    foundry::moveCurvePoint(edited, {0, 1}, {35, -140});
     require(valid(edited), "a moved point keeps the brief valid");
-    require(edited.curves[0].points[1].x < 30 && edited.curves[0].points[1].y > 0, "a moved point is held");
+    require(edited.curves[0].points[1].x < 30 &&
+                edited.curves[0].points[1].y == 12 - riot::terrainMaximumRiseM,
+            "a moved point is held");
     require(foundry::addCurvePoint(edited, 0, {25, 6}) == 1u, "a point is inserted in X order");
     require(!foundry::addCurvePoint(edited, 0, {25.01, 6}), "a point too close to another is refused");
     require(valid(edited), "an added point keeps the brief valid");
@@ -129,7 +134,8 @@ void sessionEdits(const std::filesystem::path& examples) {
     auto offeredBrief = brief;
     offeredBrief.seed = 99;
     const auto generated =
-        riot::generateTerrain(offeredBrief, riot::TerrainDetail::Full, session.terrain().get());
+        riot::generateTerrain(offeredBrief, riot::TerrainDetail::Full, session.terrain().get(),
+                              session.document().perspective, session.document().contentBounds());
     session.offerTerrain(generated);
     session.setTerrain(offeredBrief);
     require(session.terrain() == generated, "an offered terrain is used, not generated again");
@@ -141,6 +147,22 @@ void sessionEdits(const std::filesystem::path& examples) {
     session.setTerrain(std::nullopt);
     require(!session.terrain() && session.islands().ground().solids.empty(), "no terrain, no ground");
     require(session.undo() && session.terrain(), "undo brings the terrain back");
+
+    // The ground reaches under the rest of the level: content inside the terrain's extent keeps the rock,
+    // content beyond it widens the ground, content too far away is refused.
+    const auto kept = session.terrain();
+    session.reserve({.left = 20, .right = 30, .top = 5, .bottom = 10});
+    require(session.terrain() == kept, "content inside the extent keeps the rock");
+    session.reserve({.left = 120, .right = 130, .top = 5, .bottom = 10});
+    require(session.terrain()->extent.right == 140 && session.terrain()->solid({125, 22}),
+            "content beyond it widens the ground");
+    const auto wide = session.currentRevision();
+    try {
+        session.reserve({.left = 800, .right = 810, .top = 5, .bottom = 10});
+        require(false, "content that would make the terrain too wide is refused");
+    } catch (const std::invalid_argument&) {
+    }
+    require(session.currentRevision() == wide, "and changes nothing");
 }
 
 void preview() {
@@ -165,7 +187,7 @@ void preview() {
     require(!worker.busy(), "a taken preview leaves the worker idle");
 
     auto invalid = brief;
-    invalid.groundY = 99;
+    invalid.groundY = 200; // the curves would rise more than 120 m above it
     worker.request(invalid, riot::TerrainDetail::Preview);
     for (int wait = 0; wait < 400 && worker.busy(); ++wait) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));

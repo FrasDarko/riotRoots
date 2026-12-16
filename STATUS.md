@@ -13,7 +13,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   rock terrain is gone.
 - Foundry edits that terrain the way the prototype does: draw a walkable line with Shift+drag,
   drag, add and delete its points, tune seed and shape in the Terrain tab. Edits show a preview
-  at once and are generated in the background; each is one undo step.
+  at once and are generated in the background; each is one undo step. The terrain has no authored
+  size: it reaches around its lines and under the rest of the level (`riot::terrainExtent`), and a
+  line may rise up to 120 m above the ground line.
 - Foundry's camera works like the prototype's (wheel zoom around the pointer, drag empty space to
   pan, F to fit) and a minimap in the canvas corner shows the whole level.
 - Structures meet the rock without help: deck columns find the first rock below them, and a room
