@@ -125,6 +125,13 @@ private:
     /// Visible rejection messages borrow static English strings and track the cached camera in drawable
     /// pixels.
     std::vector<std::pair<riot::PixelPoint, std::string>> rejectionLabels;
+    /// The metric grid of the last drawn canvas, in its drawable pixels, for the scale that workspace()
+    /// writes along the axes. `step` is 0 while the grid is hidden.
+    struct GridScale {
+        double step{};                                        ///< Metres between two lines.
+        riot::PixelPoint origin{};                            ///< Where the axes cross; may lie outside.
+        std::vector<std::pair<double, double>> columns, rows; ///< Every line: (metres, pixel x or y).
+    } gridScale;
     Uint64 deferredStart{};
     const char* deferredEdit = nullptr;
     SdlOwner<SDL_Texture, SDL_DestroyTexture> canvas;
@@ -147,6 +154,8 @@ private:
     void drawCanvas(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view, float scale,
                     bool section = false);
     void workspace(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view, float scale);
+    /// @brief Write the grid's values in metres along the axes of the canvas shown at `pos`.
+    void gridLabels(ImVec2 pos, float width, float height) const;
     void canvasInput(riot::Camera& camera, riot::PixelPoint cursor, float scale, bool hovered);
     void inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* painter);
     /// @brief Edit inherited appearance on the native inspector and reload registered PNGs on demand.

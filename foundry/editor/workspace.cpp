@@ -3,6 +3,7 @@
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
 
@@ -522,6 +523,64 @@ void LevelEditor::paintCanvas(Graphics& graphics, const riot::Camera& camera, fl
     dirtyCanvas = false;
     sceneMs = double(SDL_GetTicksNS() - start) / 1e6;
 }
+void LevelEditor::gridLabels(ImVec2 pos, float width, float height) const {
+    const GridScale& g = gridScale;
+    if (g.step <= 0 || g.columns.empty() || g.rows.empty()) {
+        return;
+    }
+    const float u = ui.scale(), sx = width / float(canvasView.pixelWidth),
+                sy = height / float(canvasView.pixelHeight);
+    const int decimals = std::max(0, -int(std::lround(std::log10(g.step))));
+    char text[32];
+    const auto format = [&](double metres) {
+        // -0.0 would print as "-0"
+        std::snprintf(text, sizeof text, "%.*f m", decimals, metres == 0 ? 0. : metres);
+        return text;
+    };
+    // Every line gets a value unless the values would touch: then every 2nd, 5th, 10th ... line.
+    const auto stride = [&](const std::vector<std::pair<double, double>>& lines, float apartScale,
+                            float room) {
+        const double apart = lines.size() > 1 ? (lines[1].second - lines[0].second) * apartScale : 1e9;
+        for (const long long s : {1, 2, 5, 10, 20, 50, 100}) {
+            if (apart * double(s) >= room) {
+                return s;
+            }
+        }
+        return 200LL;
+    };
+    const auto widest = [&](const std::vector<std::pair<double, double>>& lines) {
+        return std::max(ImGui::CalcTextSize(format(lines.front().first)).x,
+                        ImGui::CalcTextSize(format(lines.back().first)).x);
+    };
+    const float textHeight = ImGui::GetTextLineHeight(), pad = 4 * u;
+    auto* drawList = ImGui::GetWindowDrawList();
+    const auto write = [&](ImVec2 at, const char* label) {
+        drawList->AddText({at.x + u, at.y + u}, IM_COL32(10, 14, 16, 200),
+                          label); // a shadow over bright rock
+        drawList->AddText(at, IM_COL32(176, 198, 206, 235), label);
+    };
+    // Along the x axis, below it; an axis outside the canvas keeps its values at the nearest edge.
+    const float axisY =
+        std::clamp(pos.y + float(g.origin.y) * sy + pad, pos.y + pad, pos.y + height - textHeight - pad);
+    const long long xStride = stride(g.columns, sx, widest(g.columns) + 3 * pad);
+    for (const auto& [metres, pixel] : g.columns) {
+        if (std::llround(metres / g.step) % xStride == 0) {
+            write({pos.x + float(pixel) * sx + pad, axisY}, format(metres));
+        }
+    }
+    // Along the y axis, to its right; its 0 is not repeated where the x axis has written it.
+    const bool zeroWritten = std::ranges::any_of(g.columns, [&](const auto& c) { return c.first == 0; });
+    const float axisX =
+        std::clamp(pos.x + float(g.origin.x) * sx + pad, pos.x + pad, pos.x + width - widest(g.rows) - pad);
+    const long long yStride = stride(g.rows, sy, textHeight + 2 * pad);
+    for (const auto& [metres, pixel] : g.rows) {
+        const long long k = std::llround(metres / g.step);
+        if (k % yStride == 0 && (k != 0 || !zeroWritten)) {
+            write({axisX, pos.y + float(pixel) * sy + u}, format(metres));
+        }
+    }
+}
+
 void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view,
                             float scale) {
     auto& io = ImGui::GetIO();
@@ -853,6 +912,7 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
                                    pos.y + float(pixel.y) * height / canvasView.pixelHeight + 5 * u};
         drawList->AddText(labelPosition, IM_COL32(255, 164, 138, 255), reason.c_str());
     }
+    gridLabels(pos, width, height);
     drawList->PopClipRect();
     ImGui::End();
 }

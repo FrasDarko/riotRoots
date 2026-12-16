@@ -703,13 +703,27 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     // Choose a metric grid decade that stays legible at any fit or zoom, including imported levels.
     const auto grid = std::pow(10., std::ceil(std::log10(36 * scale / camera.pixelsPerMeter(view))));
     color(renderer, {37, 49, 55, 255});
+    gridScale = {};
     if (showGrid) {
-        for (auto x = std::ceil(lo.x / grid) * grid; x <= hi.x; x += grid) {
-            line({x, lo.y}, {x, hi.y});
+        // Lines at whole multiples of the step, so that their values print exactly.
+        for (auto k = std::ceil(lo.x / grid); k * grid <= hi.x; ++k) {
+            line({k * grid, lo.y}, {k * grid, hi.y});
+            gridScale.columns.emplace_back(k * grid, camera.project({k * grid, 0}, view).x);
         }
-        for (auto y = std::ceil(lo.y / grid) * grid; y <= hi.y; y += grid) {
-            line({lo.x, y}, {hi.x, y});
+        for (auto k = std::ceil(lo.y / grid); k * grid <= hi.y; ++k) {
+            line({lo.x, k * grid}, {hi.x, k * grid});
+            gridScale.rows.emplace_back(k * grid, camera.project({0, k * grid}, view).y);
         }
+        // The axes through the origin, three pixels wide and brighter, so that the origin stands out.
+        const auto zero = camera.project({0, 0}, view);
+        const float half = 1.5f * scale;
+        const SDL_FRect xAxis{0, float(zero.y) - half, float(view.pixelWidth), 2 * half},
+            yAxis{float(zero.x) - half, 0, 2 * half, float(view.pixelHeight)};
+        color(renderer, {88, 118, 130, 255});
+        checkSdl(SDL_RenderFillRect(renderer, &xAxis), "Draw the x axis");
+        checkSdl(SDL_RenderFillRect(renderer, &yAxis), "Draw the y axis");
+        gridScale.step = grid;
+        gridScale.origin = zero;
     }
     const auto& doc = session.document();
     const auto& islands = session.islands();
