@@ -88,11 +88,13 @@ the room's front it lies (`Vertex::depth`, metres), and the front stands as deep
 plates (`TerrainPlacement::frontZ`, `riot::LevelTerrain::frontZ`), so that rooms and rock meet in one
 depth for the sun's shadows. Another perspective rebuilds the room meshes. Rooms are lit by the light
 the rock is painted with: its sun (`sunlight`), its ambient light, the sun's and how much of it a shadow
-takes (`TerrainShading::light`; without rock the terrain's defaults). A room takes the rock's shading
-value in linear light, so that a face turned to the viewer in full sun shows its material's own colour,
-and its material answers it as the rock's ramp answers the rock's: the same light, and the same shadow,
-look alike on both (`engine.render.terrain-shading` checks that a shadow is as deep on a room as on the
-rock). Each exposed upper edge of a room
+takes (`TerrainShading::light`; without rock the terrain's defaults, `defaultLevelLight`). A room takes
+the rock's shading value in linear light, so that a face turned to the viewer in full sun shows its
+material's own colour, lifted as the rock's ramp lifts a shadow (`rampLift`): the same light, and the
+same shadow, look alike on both. Paint keeps its colour in shadow, as a painter keeps it: a shadow takes
+less of a room's colour than of its brightness (its chroma falls as the square root of the brightness),
+and light above white is compressed, keeping its hue, instead of clipped (`engine.render.terrain-shading`
+checks that a shadow is as deep on a room as on the rock and leaves more of its colour). Each exposed upper edge of a room
 (`RoomPiece::tops`) becomes a face running back, lit as a horizontal surface, with the skin role
 `deck` inside a room and `roof` outside; these faces are drawn before every front face, from the
 lowest up. The rear wall and its window are raised to the room's depth and cut off under the roof

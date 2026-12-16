@@ -2,9 +2,10 @@
 // by the renderer (PainterlyRenderer::draw with a Backdrop) gives the picture paintTile() paints without cast
 // shadows, to within the rounding of the surface, with the material and in Clay. With the neighbours that
 // cast shadows into it, the shadows the renderer casts lie where the painter's do. A room standing in front
-// of the rock shadows it, down and away from the sun, and its roof shadows its rear wall, from the sun and
-// from a lamp above it. The lamp brightens the rock near it and leaves the rest as it was. Prints what the
-// shadows cost in a 1920 x 1080 view, also with four lamps.
+// of the rock shadows it, down and away from the sun, and its roof shadows its rear wall, as deeply as the
+// rock's shadows and keeping the paint's colour, from the sun and from a lamp above it. The lamp brightens
+// the rock near it and leaves the rest as it was. Prints what the shadows cost in a 1920 x 1080 view, also
+// with four lamps.
 //
 //     terrain_shading_tests <terrain fixtures> <terrain material folder> <staged assets>
 //
@@ -133,6 +134,9 @@ void compare(const std::string& what, const tp::Image& picture, const std::vecto
 
 double luma(const std::uint8_t* p) {
     return .299 * p[0] + .587 * p[1] + .114 * p[2];
+}
+double chroma(const std::uint8_t* p) {
+    return std::max({p[0], p[1], p[2]}) - std::min({p[0], p[1], p[2]});
 }
 /// Where the shadows the renderer casts (`shadowed` against `lit`, drawn without them) lie against those of
 /// the painter (`picture` against `plain`): on the pixels the rock covers fully, the shared part of the two
@@ -279,6 +283,9 @@ std::vector<Instance> room(WorldPoint corner) {
     for (Instance& instance : scene) {
         instance.rear = true;
         instance.facade = b;
+        // a painted skin (the room and each of its pieces), so that a shadow can be seen to keep its colour
+        instance.skinNames.assign(4, "riot-roots-d");
+        instance.variation = 1;
     }
     scene[0].rearEnvelope = true;
     return scene;
@@ -295,13 +302,15 @@ double median(std::vector<double> values) {
 
 /// A room drawn with the rock: `shadowed` and `lit` with it, with and without the sun's shadows; `rock` and
 /// `plain` the rock alone. Where the room is drawn, its roof shadows its rear wall, as deeply as the rock
-/// shadows itself (one light for both); around it, it shadows the rock behind it down and away from the sun
-/// (to the right and below: the sun stands up on the left).
+/// shadows itself (one light for both), leaving more of the paint's colour than of its brightness; around it,
+/// it shadows the rock behind it down and away from the sun (to the right and below: the sun stands up on the
+/// left).
 void checkRoom(const std::vector<std::uint8_t>& shadowed, const std::vector<std::uint8_t>& lit,
                const std::vector<std::uint8_t>& rock, const std::vector<std::uint8_t>& plain) {
     size_t drawn = 0, darker = 0, bare = 0, cast = 0;
     double drawnX = 0, drawnY = 0, castX = 0, castY = 0;
     std::vector<double> roomLeft, rockLeft; // what a shadow leaves of the brightness
+    std::vector<double> colourLeft;         // ... and of the room's colour
     for (int y = 0; y < SIZE; y++) {
         for (int x = 0; x < SIZE; x++) {
             const size_t i = (static_cast<size_t>(y) * SIZE + static_cast<size_t>(x)) * 4;
@@ -316,6 +325,9 @@ void checkRoom(const std::vector<std::uint8_t>& shadowed, const std::vector<std:
                 darker += luma(&lit[i]) - luma(&shadowed[i]) > 4;
                 if (luma(&lit[i]) - luma(&shadowed[i]) > 12) {
                     roomLeft.push_back(luma(&shadowed[i]) / luma(&lit[i]));
+                    if (chroma(&lit[i]) > 10) {
+                        colourLeft.push_back(chroma(&shadowed[i]) / chroma(&lit[i]));
+                    }
                 }
             } else if (plain[i + 3] == 255) {
                 bare++;
@@ -332,10 +344,10 @@ void checkRoom(const std::vector<std::uint8_t>& shadowed, const std::vector<std:
     }
     const double share = double(darker) / double(std::max<size_t>(1, drawn)),
                  onRock = double(cast) / double(std::max<size_t>(1, bare));
-    const double leftInRoom = median(roomLeft), leftOnRock = median(rockLeft);
+    const double leftInRoom = median(roomLeft), leftOnRock = median(rockLeft), colour = median(colourLeft);
     std::cout << "room: " << 100 * share << "% of it in shadow, which leaves " << 100 * leftInRoom
-              << "% of its brightness (the rock's shadows " << 100 * leftOnRock << "%); its shadow on "
-              << 100 * onRock << "% of the rock around it\n";
+              << "% of its brightness (the rock's shadows " << 100 * leftOnRock << "%) and " << 100 * colour
+              << "% of its colour; its shadow on " << 100 * onRock << "% of the rock around it\n";
     if (drawn < size_t(SIZE) * SIZE / 10) {
         fail("the room is not drawn");
     }
@@ -343,6 +355,9 @@ void checkRoom(const std::vector<std::uint8_t>& shadowed, const std::vector<std:
         fail("the room's roof does not shadow its rear wall");
     } else if (leftInRoom > leftOnRock + .03) {
         fail("a shadow is shallower on the room than on the rock");
+    } else if (colourLeft.size() < roomLeft.size() / 4 || colour < leftInRoom + .2) {
+        // (taking the sun's sheen away leaves a tenth more of the colour than of the brightness by itself)
+        fail("a shadow takes as much of the room's colour as of its brightness");
     }
     if (onRock < .01) {
         fail("the room casts no shadow on the rock");

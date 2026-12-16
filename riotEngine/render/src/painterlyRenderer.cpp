@@ -331,14 +331,13 @@ struct PainterlyRenderer::Impl {
         noTexture = uploadTexture(dev, {0, 0, 0, 0}, 1, 1, false, bytes, 0, false);
     }
     /// The level's light (TerrainShading::light): the rock's, or without rock the terrain's own default.
-    static std::array<float, 3> levelLight(const Backdrop& rock) {
+    static std::array<float, 4> levelLight(const Backdrop& rock) {
         for (const auto tiles : {rock.behind, rock.front}) {
             for (const auto& tile : tiles) {
                 return tile.shading->light();
             }
         }
-        const terrain::scene::Options terrain;
-        return {float(terrain.ambient), float(terrain.diffuse), float(terrain.shadow)};
+        return defaultLevelLight();
     }
     /// Choose the lamps that light this frame: the first maxLamps of `look`'s that are on and reach `view`
     /// (a surface a lamp lights is drawn at most its reach x (1 + rise) from it).
@@ -1283,8 +1282,7 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
         SDL_EndGPURenderPass(pass);
         first = false;
     }
-    const auto level = Impl::levelLight(rock);
-    const std::array<float, 4> light{level[0], level[1], level[2], 0};
+    const auto light = Impl::levelLight(rock);
     for (bool rear : {true, false}) {
         for (const auto& placement : impl->placements) {
             if (placement.rear == rear && placement.shown) {

@@ -84,11 +84,19 @@ struct TerrainShading {
         return {block[60], block[61], block[62], block[63]};
     }
     /// The level's light as the rock takes it (Shading::ambient, diffuse and shadow): the ambient light, the
-    /// sun's, and how much of the sun's a shadow takes. Rooms and castings are lit by it as well.
-    std::array<float, 3> light() const {
-        return {block[4], block[5], block[6]};
-    }
+    /// sun's, how much of the sun's a shadow takes, and how much the material's ramp lifts a shadow
+    /// (rampLift). Rooms and castings are lit by it as well.
+    std::array<float, 4> light() const;
 };
+/// @return How much a ramp lifts a shadow: the shading value to add to that of a face turned to the viewer,
+/// lit by `light` (ambient, diffuse, shadow) from a sun `lightZ` towards the viewer, so that in proportion it
+/// is as bright in the sun and in a shadow as the ramp paints the rock there. `ramp` is a material's gradient
+/// map as TerrainShading holds it (256 rgb colours over [0, VMAX], 0..255; all zero for Clay); 0 for a ramp
+/// as bright as the value.
+float rampLift(std::span<const float> ramp, const std::array<float, 3>& light, double lightZ);
+/// @return The level's light of a level without rock (TerrainShading::light): the terrain's defaults, with
+/// the ramp of the default material.
+std::array<float, 4> defaultLevelLight();
 /// @return The shading constants of a prepared terrain (riot::terrain::paint::shading), as terrain.frag
 /// reads them.
 TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared);

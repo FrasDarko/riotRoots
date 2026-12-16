@@ -312,6 +312,57 @@ struct TerrainLayer::Impl {
     std::shared_ptr<const Generation> drawn; ///< The terrain the last update showed.
 };
 
+std::array<float, 4> TerrainShading::light() const {
+    const std::array<float, 3> level{block[4], block[5], block[6]}; // row 1: ambient, diffuse, shadow
+    const bool material = block[4 * 4 + 2] != 0;                    // row 4: 1 with a material
+    const auto ramp = std::span(block).subspan(rows * 4, material ? 256 * 3 : 0);
+    return {level[0], level[1], level[2], rampLift(ramp, level, block[2])}; // row 0: towards the sun
+}
+
+float rampLift(std::span<const float> ramp, const std::array<float, 3>& light, double lightZ) {
+    if (ramp.size() < 256 * 3) {
+        return 0;
+    }
+    const auto luma = [&](double v) { // between the entries, as the painter would have them at v
+        const double at = std::clamp(v / tp::VMAX, 0., 1.) * 255;
+        const size_t i = std::min<size_t>(254, static_cast<size_t>(at));
+        const auto entry = [&](size_t k) {
+            return .299 * ramp[k * 3] + .587 * ramp[k * 3 + 1] + .114 * ramp[k * 3 + 2];
+        };
+        return entry(i) + (entry(i + 1) - entry(i)) * (at - double(i));
+    };
+    const double sun = light[1] * std::max(lightZ, 0.), lit = light[0] + sun,
+                 shadowed = light[0] + sun * (1 - light[2]);
+    const double left = luma(lit) > 0 ? luma(shadowed) / luma(lit) : 1;
+    return left < 1 ? static_cast<float>(std::max(0., (left * lit - shadowed) / (1 - left))) : 0.f;
+}
+
+std::array<float, 4> defaultLevelLight() {
+    static const std::array<float, 4> light = [] { // once: it is asked for every frame without rock
+        const terrain::scene::Options options;
+        auto stops = tp::Descriptor::defaultRamp();
+        std::ranges::stable_sort(stops, {}, &tp::RampStop::v);
+        std::vector<float> ramp(256 * 3);
+        for (size_t i = 0; i < 256; i++) { // as the material's lookup table (riot::terrain::paint::compile)
+            const double v = double(i) / 255 * tp::VMAX;
+            size_t k = 0;
+            while (k + 2 < stops.size() && stops[k + 1].v < v) {
+                k++;
+            }
+            const double t =
+                std::clamp((v - stops[k].v) / std::max(1e-6, stops[k + 1].v - stops[k].v), 0., 1.);
+            for (size_t c = 0; c < 3; c++) {
+                ramp[i * 3 + c] =
+                    static_cast<float>(stops[k].rgb[c] + (stops[k + 1].rgb[c] - stops[k].rgb[c]) * t);
+            }
+        }
+        const std::array level{float(options.ambient), float(options.diffuse), float(options.shadow)};
+        return std::array{level[0], level[1], level[2],
+                          rampLift(ramp, level, terrain::scene::lightFromAngle(0)[2])};
+    }();
+    return light;
+}
+
 TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared) {
     namespace tp = terrain::paint;
     const tp::Shading k = tp::shading(prepared);

@@ -41,7 +41,8 @@ layout(set = 3, binding = 1, std140) uniform Sun {
     // The sun's shadow lattice: its corner in the mesh's metres, texels per metre, 1 when cast.
     vec4 lattice;
     vec4 latticeSize; // Its texels in use; 1 when the lamps' shadows are cast.
-    // The level's light, as the rock takes it: the ambient light, the sun's, how much of it a shadow takes.
+    // The level's light, as the rock takes it: the ambient light, the sun's, how much of it a shadow takes,
+    // and how much the rock's ramp lifts a shadow.
     vec4 light;
     vec4 lampFrame; // The lamps (lamp.glsl), in the mesh's metres.
     vec4 lamps[8];
@@ -181,17 +182,29 @@ vec2 weather(vec2 uv, vec2 dx, vec2 dy, inout vec3 colour, inout vec4 detail, in
 vec3 lampReceived[4], lampTowards[4];
 vec4 lampLit;
 // The level's light on a surface of normal `n` reached by `visibility` of the ambient light and `sunLit` of
-// the sun's, and the lamps' light: the rock's shading value, in linear light (the rock is shaded in the
-// display's values, a room in linear light), so that a face turned to the viewer in full sun shows its
-// material's own colour. The material answers it as the rock's ramp answers the rock's, so that the light,
-// and a shadow, look alike on both.
+// the sun's, and the lamps' light: the rock's shading value, lifted as the rock's ramp lifts it (light.w), in
+// linear light (the rock is shaded in the display's values, a room in linear light), so that a face turned to
+// the viewer in full sun shows its material's own colour, and a shadow on it is as deep as on the rock.
 vec3 levelLight(vec3 n, float visibility, float sunLit) {
     vec3 l = normalize(lightMode.xyz);
     vec3 v = vec3(light.x * visibility + light.y * max(dot(n, l), 0.) * sunLit);
     for (int i = 0; i < int(lampFrame.z); i++) {
         v += lampReceived[i] * light.y * max(dot(n, lampTowards[i]), 0.) * lampLit[i];
     }
-    return pow(v / max(light.x + light.y * max(l.z, 0.), 1e-4), vec3(2.2));
+    return pow((v + light.w) / max(light.x + light.y * max(l.z, 0.) + light.w, 1e-4), vec3(2.2));
+}
+// A painted surface in the display's values, lit to `shade` of its colour in full sun (levelLight in the
+// display's values): the light sets how bright it is, but a shadow takes less of its colour than of its
+// brightness (its chroma falls as the square root of the brightness), so that paint reads in shadow as in the
+// sun. Above white it is compressed, keeping its hue, instead of clipped to white.
+vec3 painted(vec3 c, float shade) {
+    float y = dot(c, vec3(.2126, .7152, .0722));
+    c = y + (c - y) * inversesqrt(clamp(shade, .4, 1.));
+    float m = max(max(c.r, c.g), c.b), knee = .85;
+    if (m > knee) {
+        c *= (knee + (1. - knee) * (1. - exp((knee - m) / (1. - knee)))) / m;
+    }
+    return max(c, 0.);
 }
 void main() {
     // How much of the sun and of each lamp reaches the surface: what the shadows rock and rooms cast leave.
@@ -275,7 +288,9 @@ void main() {
     vec3 l = normalize(lightMode.xyz), halfway = normalize(l + vec3(0, 0, 1));
     float rough = clamp(response.x, .05, 1.), metal = response.y;
     float visibility = mix(1., .94 + .06 * detail.a, slotScale.y);
-    vec3 diffuse = albedo.rgb * levelLight(n, visibility, sunLit);
+    vec3 lighting = levelLight(n, visibility, sunLit);
+    float shade = dot(pow(lighting, vec3(1. / 2.2)), vec3(.2126, .7152, .0722));
+    vec3 diffuse = albedo.rgb * lighting;
     // Brass masks reflect warm; the bare steel of a layered base reflects its own colour.
     vec3 metalColour = mix(vec3(.58, .34, .13), albedo.rgb, .4);
 #ifdef ROOM_MATERIAL
@@ -334,6 +349,7 @@ void main() {
 #ifdef ROOM_MATERIAL
     albedo.a*=finishOptics.x;
 #endif
+    color = painted(color, shade);
     color = inspectSurface(color, albedo.rgb, n, detail.a, rough, metal);
     float weight = surface.w;
     pixel = vec4(color, albedo.a * (1. - response.b) * clamp(weight, 0., 1.));

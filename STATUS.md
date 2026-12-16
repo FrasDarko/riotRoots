@@ -38,7 +38,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   the rock is lit there from its painted surface with the painter's own shading. One light, the level's
   sun and ambient light, lights it all, each surface answering by its material, and the sun's shadows
   are cast on the GPU every frame: rock, rooms and castings shadow each other, equally deep (the rooms
-  stand as deep as the rock's walkable plates).
+  stand as deep as the rock's walkable plates). Painted rooms keep their colour in shadow and are not
+  burnt white by the sun.
 - One level of detail for the rock's tiles and the rooms' surfaces (`riot/render/detail.hpp`, Foundry's
   Display tab, the game's `--detail`): Full, Half (the default for now) or Quarter of the screen's
   resolution.
