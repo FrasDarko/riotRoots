@@ -600,14 +600,10 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
             if (ImGui::Checkbox("Lamp at the pointer", &on)) {
                 action(SDLK_K, camera);
             }
-            tip("A small light that follows the pointer, to see how the rock and the rooms answer to light: "
-                "their relief, normal maps and gloss. Rock and rooms cast its shadows. K");
+            tip("A small light that follows the pointer in the plane characters move in, to see how the rock "
+                "and the rooms answer to light: their relief, normal maps and gloss. Rock and rooms cast its "
+                "shadows. K");
             ImGui::BeginDisabled(!lampOn);
-            if (ImGui::SliderFloat("Lamp depth (m)", &lamp.depthM, -2.f, 4.f, "%.2f")) {
-                placeLamp();
-            }
-            tip("How far behind the plane characters move in the lamp hangs; negative: in front of it. Close "
-                "to a surface it grazes its relief.");
             if (ImGui::SliderFloat("Lamp reach (m)", &lamp.reachM, .5f, 12.f, "%.1f")) {
                 placeLamp();
             }

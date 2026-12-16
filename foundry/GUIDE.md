@@ -215,10 +215,9 @@ light, lights rock and rooms alike, each answering by its material, and they cas
 other, equally deep: a room's roof shades its rear wall, a room shades the rock beside it and the rock
 the rooms below it.
 
-The **Lamp** (K) is a small light that follows the pointer over the canvas, to see how the rock's and
-the rooms' relief, normal maps and gloss answer to light. Its sliders set how far behind the plane
-characters move in it hangs (negative: in front of it; close to a surface it grazes the relief), how far
-it reaches and how strong it is. It lights rooms, castings and the rock as the sun does, and they cast
+The **Lamp** (K) is a small light that follows the pointer over the canvas in the plane characters move
+in, as if one of them carried it, to see how the rock's and the rooms' relief, normal maps and gloss
+answer to light. Its sliders set how far it reaches and how strong it is. It lights rooms, castings and the rock as the sun does, and they cast
 its shadows: a frame post in front of a rear wall leaves the wall behind it dark. On the rock it
 brightens along the stone's own colours. The shadows are cast anew in every frame; the rock and rooms up
 to about 8 m beyond the canvas on the side of the sun are drawn into them as well, because their shadows

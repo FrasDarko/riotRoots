@@ -442,10 +442,9 @@ int main(int argc, char** argv) {
             checkRoom(draw(painter, renderer, standing, {}, building),
                       draw(painter, renderer, standing, unshadowed, building), shadowed, lit);
 
-            // -- a lamp above that room, half a metre in front of it: 0.8 m above its roof
+            // -- a lamp above that room's roof, half a metre over it in the plane characters move in
             Lamp above;
             above.position = {5, .2};
-            above.depthM = float(-.5 - Perspective{}.gameplayDepthM());
             above.reachM = 8;
             above.strength = 8;
             Appearance lampLit, openLamp = unshadowed;
@@ -455,9 +454,11 @@ int main(int argc, char** argv) {
                             draw(painter, renderer, standing, openLamp, building),
                             draw(painter, renderer, standing, unshadowed, building));
 
-            // -- the lamp, on that tile, 0.6 m in front of the rock nearest its centre
+            // -- the lamp, on that tile, over the rock nearest its centre, with the plane characters move in
+            // (and so the lamp) 0.6 m in front of it
             Lamp lamp;
             lamp.strength = 1;
+            std::vector<TerrainQuad> before = quads;
             tp::Surface centre;
             tp::paintSurface(withMaterial, request, context, centre);
             double nearest = 1e9;
@@ -467,16 +468,18 @@ int main(int argc, char** argv) {
                     if (plain.rgba[(size_t(py) * SIZE + size_t(px)) * 4 + 3] == 255 && d < nearest) {
                         nearest = d;
                         lamp.position = {(px + .5) / 16, (py + .5) / 16};
-                        // the rock's depth there (Surface::geometry), and the lamp 0.6 m in front of it
+                        // the rock's depth there (Surface::geometry)
                         const double z =
                             centre.geometry[(size_t(py) * SIZE + size_t(px)) * 4 + 2] / 16. + sceneData.zMin;
-                        lamp.depthM = float(z / quads[0].unitsPerMetre - .6 - Perspective{}.gameplayDepthM());
+                        for (TerrainQuad& quad : before) {
+                            quad.frontZ = z - (.6 + Perspective{}.gameplayDepthM()) * quad.unitsPerMetre;
+                        }
                     }
                 }
             }
             Appearance lamped = unshadowed;
             lamped.lamps = {lamp};
-            checkLamp(lit, draw(painter, renderer, quads, lamped), plain, lamp);
+            checkLamp(lit, draw(painter, renderer, before, lamped), plain, lamp);
 
             // -- what the shadows cost: a 1920 x 1080 view of that rock, again and again
             SDL_Texture* wide =
@@ -485,7 +488,9 @@ int main(int argc, char** argv) {
             std::vector<TerrainQuad> view;
             for (int row = -3; row <= 6; row++) {
                 for (int column = -4; column <= 12; column++) {
-                    view.push_back(block[size_t((row + 3) % 3 * 3 + (column + 4) % 3)].quad(column, row));
+                    // the plane characters move in 0.6 m in front of the nearest rock
+                    view.push_back(block[size_t((row + 3) % 3 * 3 + (column + 4) % 3)].quad(
+                        column, row, sceneData.zMin - (.6 + Perspective{}.gameplayDepthM()) * 16));
                 }
             }
             const Viewport hd{1920, 1080, 1920, 1080};
@@ -499,12 +504,10 @@ int main(int argc, char** argv) {
                 std::ranges::sort(ms);
                 return ms[ms.size() / 2];
             };
-            Appearance lamps; // four lamps of 4 m across the view, 0.6 m in front of the nearest rock
+            Appearance lamps; // four lamps of 4 m across the view
             for (int i = 0; i < 4; i++) {
                 Lamp in;
                 in.position = {20. + 25 * i, 25. + 5 * i};
-                in.depthM =
-                    float(sceneData.zMin / quads[0].unitsPerMetre - .6 - Perspective{}.gameplayDepthM());
                 in.strength = 1;
                 lamps.lamps.push_back(in);
             }

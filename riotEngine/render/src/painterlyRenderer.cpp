@@ -360,9 +360,9 @@ struct PainterlyRenderer::Impl {
             }
         }
     }
-    /// The depth lamp `lamp` hangs at, in the terrain's units.
-    double lampDepth(const Lamp& lamp) const {
-        return lattice.frontZ + (gameplayDepthM + lamp.depthM) * lattice.unitsPerMetre;
+    /// The depth the lamps hang at, the plane characters move in, in the terrain's units.
+    double lampDepth() const {
+        return lattice.frontZ + gameplayDepthM * lattice.unitsPerMetre;
     }
     /// The lattice as the lighting shaders take it (shadow.glsl), in a frame whose metres are level metres
     /// less `offset`, over `scale`: its corner, its texels per metre, 1 when cast; its texels in use, 1 when
@@ -389,7 +389,7 @@ struct PainterlyRenderer::Impl {
             float* at = &block[4 + 8 * i];
             at[0] = float((lamp.position.x - offset.x) / scale);
             at[1] = float((lamp.position.y - offset.y) / scale);
-            at[2] = float(lampDepth(lamp));
+            at[2] = float(lampDepth());
             at[3] = float(lamp.reachM / scale);
             for (size_t c = 0; c < 3; ++c) {
                 at[4 + c] = lamp.colour[c] * lamp.strength;
@@ -617,7 +617,7 @@ struct PainterlyRenderer::Impl {
             for (size_t i = 0; i < lamps.size(); ++i) {
                 towards[8 + 4 * i] = float((lamps[i].position.x - l.x0) * l.perMetre);
                 towards[9 + 4 * i] = float((lamps[i].position.y - l.y0) * l.perMetre);
-                towards[10 + 4 * i] = float(lampDepth(lamps[i]));
+                towards[10 + 4 * i] = float(lampDepth());
                 towards[11 + 4 * i] = lamps[i].reachM;
             }
             pass1(lampMarch, l.lampHits.get(), l.w, l.h, 0, {l.depth.get(), l.min4.get(), l.min16.get()},

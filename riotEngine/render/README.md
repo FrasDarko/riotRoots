@@ -68,8 +68,8 @@ about 0.13 ms on a mid-range laptop GPU; the test above checks that they fall wh
 that a room and the rock shadow each other.
 
 Lamps (`Appearance::lamps`, at most `maxLamps` a frame: the first that are on and reach the view) are
-point lights at a point of the level: where they are drawn and how far behind the plane characters move
-in they hang. They light the rock, the rooms and the castings as the sun does (`shaders/lamp.glsl`):
+point lights hanging where they are drawn in the plane characters move in, as if one of them carried
+it. They light the rock, the rooms and the castings as the sun does (`shaders/lamp.glsl`):
 their light adds to the shading value with the level's diffuse share, by the inverse square of the
 distance and fading out at their reach, so the rock answers it along the material's ramp and turns the
 light's colour towards its own, and a room's material answers it as it answers the sun. They cast their

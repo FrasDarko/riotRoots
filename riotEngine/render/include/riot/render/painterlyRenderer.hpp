@@ -34,12 +34,11 @@ struct Instance {
 void appendArchitecture(std::vector<Instance>& scene, const std::shared_ptr<const architecture::Plan>& plan);
 /// @brief A point light: a lamp, a torch, something glowing. It lights the rock, the rooms and the castings
 /// as the sun does, by the inverse square of its distance, and they cast its shadows on each other.
-/// @details It hangs at a point of the level: where it is drawn, and how far behind the plane characters
-/// move in (Perspective::gameplayDepthM) it lies. A surface further behind or in front of it is further
-/// away. The shadows are cast with the sun's (Appearance::shadows).
+/// @details It hangs where it is drawn in the plane characters move in (Perspective::gameplayDepthM), as
+/// they carry it: a surface further behind or in front of that plane is further away. The shadows are cast
+/// with the sun's (Appearance::shadows).
 struct Lamp {
     WorldPoint position{}; ///< Where it is drawn, level metres.
-    float depthM = 0;      ///< How far behind the plane characters move in it hangs; negative: in front.
     float reachM = 4;      ///< It lights nothing further away; its light fades out towards here.
     float strength = 0;    ///< 0 switches it off; 1 lights a surface facing it from 1 m like the sun.
     std::array<float, 3> colour{1, .78f, .52f}; ///< Linear, warm by default.
