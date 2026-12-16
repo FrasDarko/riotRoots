@@ -25,8 +25,8 @@ Game::Game(const Options& requested)
       window({.title = "Riot Roots", .width = 1280, .height = 720, .hidden = requested.hidden}),
       graphics(window.handle()),
       painter(requireGpu(graphics), graphics.renderer(), riot::platform::assetRoot(), true),
-      terrainLayer(graphics.renderer(), riot::platform::assetRoot()),
-      earthLayer(graphics.renderer(), riot::platform::assetRoot(), 2), world(levelToLoad(requested)) {
+      terrainLayer(requireGpu(graphics), riot::platform::assetRoot()),
+      earthLayer(requireGpu(graphics), riot::platform::assetRoot(), 2), world(levelToLoad(requested)) {
     camera.frame(world.bounds());
     if (const auto& terrain = world.terrain()) {
         // the layer keeps the terrain alive through an aliasing pointer to its scene

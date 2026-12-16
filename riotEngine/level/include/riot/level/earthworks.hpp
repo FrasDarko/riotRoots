@@ -23,10 +23,10 @@
 ///   islands.update(document, rock->ground);
 ///   std::shared_ptr<const riot::Earthworks> works = riot::buildEarthworks(*rock, islands);
 ///   earthLayer.show({works, &works->scene}, placement);   // the terrain's placement
-///   // every frame:
-///   terrainLayer.draw(camera, viewport);                   // the rock
-///   painter.draw(scene, camera, viewport, look);           // the rooms
-///   earthLayer.draw(camera, viewport);                     // the rock in front of them
+///   // every frame: the rock, the rooms, and the rock in front of them
+///   terrainLayer.prepare(camera, viewport);
+///   earthLayer.prepare(camera, viewport);
+///   painter.draw(scene, camera, viewport, look, false, {terrainLayer.quads(), earthLayer.quads()});
 /// @endcode
 ///
 /// buildEarthworks is pure and deterministic. It takes a few milliseconds for a level with a dozen

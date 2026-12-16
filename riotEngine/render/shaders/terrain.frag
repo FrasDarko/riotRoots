@@ -1,22 +1,20 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-// A painted terrain tile. One painted as its surface (riot::terrain::paint::Surface) is lit here: the shading
-// of paintTile() under the level's sun, the same picture to within the rounding of the surface (the terrain
-// tests light it again the same way) and the shadows rock and rooms cast on the GPU, with the lamps' light
-// added to the shading value as the sun's is, in their shadows. One painted as a picture shows it.
+// A terrain tile painted as its surface (riot::terrain::paint::Surface), lit here: the shading of paintTile()
+// under the level's sun, the same picture to within the rounding of the surface (the terrain tests light it
+// again the same way) and the shadows rock and rooms cast on the GPU, with the lamps' light added to the
+// shading value as the sun's is, in their shadows.
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec2 positionM;
-layout(location = 2) flat in float surface; // 1: the tile is its surface; 0: its picture
 layout(location = 0) out vec4 pixel;
-layout(set = 2, binding = 0) uniform sampler2D picture;  // sRGB: sampled in linear light.
-layout(set = 2, binding = 1) uniform sampler2D geometry; // Octahedral normal u and v, depth, value factor / 4.
-layout(set = 2, binding = 2) uniform sampler2D lighting; // Occlusion, shadow, hole sky, coverage.
-layout(set = 2, binding = 3) uniform sampler2D terms;    // Warmth, stain, saturation, tone.
+layout(set = 2, binding = 0) uniform sampler2D geometry; // Octahedral normal u and v, depth, value factor / 4.
+layout(set = 2, binding = 1) uniform sampler2D lighting; // Occlusion, shadow, hole sky, coverage.
+layout(set = 2, binding = 2) uniform sampler2D terms;    // Warmth, stain, saturation, tone.
 // The shadow lattice (shadow.glsl): the sun's softened cast shadow, its depth (far where empty) and the
 // lamps' shadows.
-layout(set = 2, binding = 4) uniform sampler2D castShadow;
-layout(set = 2, binding = 5) uniform sampler2D latticeDepth;
-layout(set = 2, binding = 6) uniform sampler2D lampShadow;
+layout(set = 2, binding = 3) uniform sampler2D castShadow;
+layout(set = 2, binding = 4) uniform sampler2D latticeDepth;
+layout(set = 2, binding = 5) uniform sampler2D lampShadow;
 layout(set = 3, binding = 0, std140) uniform Light {
     vec4 lattice;     // The shadow lattice: its corner in level metres, texels per metre, 1 when it is cast.
     vec4 latticeSize; // Its texels in use; 1 when the lamps' shadows are cast.
@@ -39,9 +37,6 @@ layout(set = 3, binding = 1, std140) uniform Shading { // riot::paint::TerrainSh
 #include "lamp.glsl"
 #include "shadow.glsl"
 
-vec3 displayColor(vec3 c) {
-    return mix(12.92 * c, 1.055 * pow(max(c, vec3(0)), vec3(1. / 2.4)) - .055, greaterThan(c, vec3(.0031308)));
-}
 float luma(vec3 c) {
     return dot(c, vec3(.299, .587, .114));
 }
@@ -61,11 +56,6 @@ float toon(float v) {
     return (f + t * t * (3. - 2. * t)) / sky.w;
 }
 void main() {
-    if (surface == 0.) {
-        pixel = texture(picture, uv);
-        pixel.rgb = displayColor(pixel.rgb);
-        return;
-    }
     vec4 g = texture(geometry, uv), l = texture(lighting, uv), m = texture(terms, uv);
     vec3 n = octahedral(g.xy * 2. - 1.);
     float factor = g.w * 4., oc = l.x, through = l.z;

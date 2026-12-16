@@ -246,13 +246,26 @@ void LevelEditor::settleTerrain() {
     applyTerrain();
 }
 
+bool LevelEditor::materialShown(Graphics& graphics) const {
+    return graphics.materialRenderer() && session.document().versions.assets == "slikarski-c-1";
+}
+
 void LevelEditor::updateTerrain(Graphics& graphics) {
-    if (!terrainLayer) {
-        terrainLayer =
-            std::make_unique<riot::paint::TerrainLayer>(graphics.drawTarget(), riot::platform::assetRoot());
-    }
     const auto& terrain = session.terrain();
-    if (terrain.get() != shownTerrain) {
+    if (!materialShown(graphics)) {
+        // The rock is painted for the material renderer only; without it the canvas fills its silhouette.
+        terrainLayer.reset();
+        earthLayer.reset();
+        shownTerrain = nullptr;
+        earthworks.reset();
+        earthRevision.reset();
+    } else if (!terrainLayer) {
+        terrainLayer =
+            std::make_unique<riot::paint::TerrainLayer>(graphics.gpuDevice(), riot::platform::assetRoot());
+        earthLayer =
+            std::make_unique<riot::paint::TerrainLayer>(graphics.gpuDevice(), riot::platform::assetRoot(), 2);
+    }
+    if (terrainLayer && terrain.get() != shownTerrain) {
         shownTerrain = terrain.get();
         std::shared_ptr<const riot::terrain::scene::Scene> picture;
         riot::paint::TerrainPlacement placement;
@@ -265,11 +278,7 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         terrainLayer->show(std::move(picture), placement);
         dirtyCanvas = true;
     }
-    if (!earthLayer) {
-        earthLayer = std::make_unique<riot::paint::TerrainLayer>(graphics.drawTarget(),
-                                                                 riot::platform::assetRoot(), 2);
-    }
-    if (earthRevision != session.currentRevision() || earthTerrain != terrain.get()) {
+    if (earthLayer && (earthRevision != session.currentRevision() || earthTerrain != terrain.get())) {
         // The rooms or the rock changed: lay the rock over the rooms again. Painting starts over only
         // when the plates are not the same as before (an edit far from any room keeps them).
         earthRevision = session.currentRevision();
@@ -330,7 +339,7 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         viewDraft.reset();
         pendingView = false;
     }
-    if (!terrainLayer->complete() || !earthLayer->complete()) {
+    if (terrainLayer && (!terrainLayer->complete() || !earthLayer->complete())) {
         dirtyCanvas = true; // tiles are still arriving from the painting threads
     }
 }
@@ -469,28 +478,23 @@ void LevelEditor::drawTerrain(SDL_Renderer* renderer, const riot::Camera& camera
         }
         return;
     }
-    if (terrainLayer) {
+    if (lit && terrainLayer) {
         terrainLayer->setDetail(appearance.detail);
         // also without terrain, so that it reports itself complete
-        if (lit) {
-            rockUploads += terrainLayer->prepare(camera, view).uploaded;
-            terrainPrepared = true;
-        } else {
-            terrainLayer->draw(camera, view);
-        }
+        rockUploads += terrainLayer->prepare(camera, view).uploaded;
+        terrainPrepared = true;
+    } else if (const auto& terrain = session.terrain(); !lit && terrain) {
+        color(renderer, previewRock);
+        fillSilhouette(renderer, collisionOutline(*terrain), camera, view);
     }
 }
 
-void LevelEditor::drawEarthworks(const riot::Camera& camera, const riot::Viewport& view, bool lit) {
+void LevelEditor::drawEarthworks(const riot::Camera& camera, const riot::Viewport& view) {
     earthPrepared = false;
     if (earthLayer && !(terrainDraft && previewTerrain)) {
         earthLayer->setDetail(appearance.detail);
-        if (lit) {
-            rockUploads += earthLayer->prepare(camera, view).uploaded;
-            earthPrepared = true;
-        } else {
-            earthLayer->draw(camera, view);
-        }
+        rockUploads += earthLayer->prepare(camera, view).uploaded;
+        earthPrepared = true;
     }
 }
 

@@ -82,9 +82,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
 
 - Gameplay: Riot Roots opens a level and flies a camera through it; there is no player yet.
 - Nothing has been measured on the target hardware (`docs/PERFORMANCE.md`).
-- The old lighting is still there beside the new: rock tiles painted as lit pictures (without the
-  material renderer) and the rooms' drawn contact shadows. The rock's tiles bake the shadow of their own
-  detail.
+- The rock's tiles bake the shadow of their own detail (shingles, tunnel walls) for the level's sun; a lamp
+  casts none at that scale. Without a GPU, Foundry shows rock and rooms as flat silhouettes.
 - The terrain painter has visible artefacts: thin olive lines on some plate joints and a bright
   sliver on the rim of a hole. There is no pixel-exact reference for the painter yet, only
   structural checks, so these are not caught by a test.

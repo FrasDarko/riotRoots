@@ -348,33 +348,7 @@ struct FacadePaint {
             mesh.vertices[first + i].v = float(corners[i].y * size.y);
         }
     }
-    // A soft shadow of opacity `strength` on what lies behind a rectangle, fading out over `blur`: the
-    // contact shadow of a plate bolted on, too thin for the sun's cast shadows to see (casting.frag drops
-    // it where they fall).
-    void shadow(Bounds box, double blur, float strength) {
-        const auto own = role;
-        role = SkinRole::Seam;
-        const auto inner =
-            rectangle(box.left + blur / 2, box.right - blur / 2, box.top + blur / 2, box.bottom - blur / 2);
-        const auto outer =
-            rectangle(box.left - blur / 2, box.right + blur / 2, box.top - blur / 2, box.bottom + blur / 2);
-        const auto first = mesh.vertices.size();
-        polygon(Material::Reveal, inner, 0);
-        for (size_t k = 0; k < 4; ++k) {
-            const auto start = mesh.vertices.size();
-            polygon(Material::Reveal, {outer[k], outer[(k + 1) % 4], inner[(k + 1) % 4], inner[k]}, 0);
-            // The fan (0, 1, 2), (0, 2, 3): corners 0 and 1 lie on the outer edge.
-            for (const size_t i : {0, 1, 3}) {
-                mesh.vertices[start + i].capShift = 1;
-            }
-        }
-        for (size_t i = first; i < mesh.vertices.size(); ++i) {
-            mesh.vertices[i].capBlend = -20;
-            mesh.vertices[i].weight = strength;
-        }
-        role = own;
-    }
-    // A plate bolted on, with the short shadow it casts down and away from the light.
+    // A plate bolted on.
     void plate(Material slot, WorldPoint centre, double width, double height) {
         // No two joints are fitted quite alike: a few percent in size, a centimetre or two in place.
         const auto h = localSeed(0x9147Eu, {std::u16string_view(building.owner), std::int64_t(centre.x * 100),
@@ -384,10 +358,6 @@ struct FacadePaint {
         height *= 1 + .1 * unit(8);
         centre.x += .03 * unit(16);
         centre.y += .02 * unit(24);
-        const double drop = std::min(.03, .12 * height);
-        shadow({centre.x - width / 2 + drop, centre.x + width / 2 + drop, centre.y - height / 2 + 1.3 * drop,
-                centre.y + height / 2 + 1.3 * drop},
-               2 * drop, .38f);
         fitting(slot, centre, width, height);
     }
     void deckLand(Material material, WorldPoint a, WorldPoint b, double width, double start, double slope) {
@@ -585,11 +555,11 @@ struct FacadePaint {
         }
         const float back = float(std::clamp(piece.depthM / std::max(building.wallDepth, .1), 0., 1.));
         for (size_t i = first; i < mesh.vertices.size(); ++i) {
-            // Contact shadows and the rear wall seen through a hole keep their own shading.
+            // Light rims and the rear wall seen through a hole keep their own shading.
             if (mesh.vertices[i].capBlend > -9.5f && mesh.vertices[i].capBlend < -2.5f) {
                 continue;
             }
-            if (mesh.vertices[i].capBlend > -19.5f) {
+            if (mesh.vertices[i].capBlend > -29.5f) {
                 mesh.vertices[i].capBlend = -10.f - back;
             }
         }

@@ -28,4 +28,5 @@ painter.draw(scene, camera, viewport, {});                // see riotEngine/rend
 The instances share the islands' immutable geometry. A scene prepared again after a small edit
 reuses the renderer's meshes for everything that did not change.
 
-The terrain is not part of this list: draw it with `riot::paint::TerrainLayer` before the scene.
+The terrain is not part of this list: prepare it with `riot::paint::TerrainLayer` and pass its tiles
+to the same draw (`riot::paint::Backdrop`).

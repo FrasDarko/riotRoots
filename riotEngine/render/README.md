@@ -9,7 +9,7 @@ and a camera, and a different game can feed it its own data.
 | `riot/render/painterlyMesh.hpp` | the CPU side of that renderer: meshes and material slots, without SDL |
 | `riot/render/skinLibrary.hpp` | `riot::paint::SkinLibrary`: editable surface treatments of the architecture, and their PNGs |
 | `riot/render/layerPack.hpp` | `riot::paint::LayerPack`: clean bases skins paint, and the substrates, rust and growth fields that weather them |
-| `riot/render/terrainLayer.hpp` | `riot::paint::TerrainLayer`: paints a terrain scene (`riot::terrainPaint`) in tiles on worker threads and draws them, or lists them for `PainterlyRenderer` to draw (`Backdrop`) |
+| `riot/render/terrainLayer.hpp` | `riot::paint::TerrainLayer`: paints a terrain scene (`riot::terrainPaint`) in tiles on worker threads as its surface, and lists them for `PainterlyRenderer` to light and draw (`Backdrop`) |
 | `riot/render/detail.hpp` | `riot::paint::Detail`: how many pixels terrain tiles and room surfaces are made with (Full, Half, Quarter) |
 
 Depends on: `riot::architecture`, `riot::terrainPaint`, `riot::platform`, SDL3. Target:
@@ -27,7 +27,7 @@ the level's light and its lamps light them alike.
 
 riot::paint::PainterlyRenderer painter(device, renderer, riot::platform::assetRoot(),
                                        /*backgroundLoading=*/true);
-riot::paint::TerrainLayer terrain(renderer, riot::platform::assetRoot());
+riot::paint::TerrainLayer terrain(device, riot::platform::assetRoot());
 terrain.show({rock, &rock->scene},            // keeps the LevelTerrain alive while painting
              {.origin = {rock->brief.area.left, rock->brief.area.top}});
 
@@ -40,10 +40,9 @@ SDL_RenderPresent(renderer);
 ```
 
 `scene` is a `std::vector<riot::paint::Instance>`. `riot::runtime` builds it from a level (see
-`riotEngine/runtime/README.md`). Without a material renderer, `terrain.draw(camera, viewport)` draws
-the tiles with the SDL renderer instead.
+`riotEngine/runtime/README.md`).
 
-For the rock, `prepare` paints every tile as its surface instead of its picture
+The terrain layer paints every tile of the rock as its surface, not as the painter's lit picture
 (`riot::terrain::paint::Surface`: normal, depth and value factor in an RGBA16 texture; occlusion,
 the shadow of its own detail, hole sky and coverage; the colour rule's terms) and uploads the three
 textures to the GPU device at once, with the terrain's shading constants (`TerrainShading`: the light,
@@ -109,11 +108,9 @@ rib, a tall one (`joint-splice-tall`) along a slender rib, which stands in a sho
 sill. Each plate differs a little in size and place from the next. A wall's edges, and a frame
 member's, are turned in one continuous band, mitred at corners and following its
 haunches. A fillet between two rooms is finished as the slab it grows from, as a roof where it is
-open to the sky. Plates cast soft contact shadows on what lies behind them, too thin for the sun's
-shadows to see (vertices marked with a blend below -19.5 are drawn as shadow only; below -29.5 as a
-light rim, whose tangent carries the edge's outward normal so that only edges facing the level's sun
-catch it); both fade where the sun's shadow falls. The solid
-structure has such a rim along its outline, and a rib is lightened by round holes
+open to the sky. The solid structure has a light rim along its outline (vertices marked with a blend
+below -29.5 are drawn as light only, whose tangent carries the edge's outward normal so that only
+edges facing the level's sun catch it; it fades where the sun's shadow falls), and a rib is lightened by round holes
 through which the rear wall shows. A recessed opening shows the wall's thickness in its shaded
 jamb (`recess`); window glass carries diagonal reflections and grime towards its sill. A prop's rear row (`RoomPiece::rearRowM`) is drawn
 before anything else of its room, raised to its depth, cut off under the floor and between the

@@ -88,7 +88,6 @@ struct Generation {
 /// A tile: which terrain, which resolution, which cell of the tile lattice.
 struct TileKey {
     int generation, level, ix, iy;
-    bool surface; ///< Painted with its surface (TerrainLayer::prepare).
     auto operator<=>(const TileKey&) const = default;
 };
 double pixelsPerUnit(int level) {
@@ -100,20 +99,13 @@ double tileUnits(int level) {
 
 struct Painted {
     TileKey key;
-    tp::Image image;     ///< For draw().
-    tp::Surface surface; ///< For prepare(), with the constants that light it.
+    tp::Surface surface; ///< With the constants that light it.
     std::shared_ptr<const TerrainShading> shading;
 };
 
-struct TextureDeleter {
-    void operator()(SDL_Texture* texture) const {
-        SDL_DestroyTexture(texture);
-    }
-};
 struct Tile {
-    /// For draw(): the picture. Null: the tile is empty (no rock in it), or painted for prepare().
-    std::unique_ptr<SDL_Texture, TextureDeleter> texture;
-    Texture geometry, light, material; ///< For prepare(): the surface, on the GPU device.
+    /// The surface, on the GPU device. Null: the tile is empty (no rock in it).
+    Texture geometry, light, material;
     std::shared_ptr<const TerrainShading> shading;
     std::uint64_t lastDrawn{};
     size_t bytes{};
@@ -121,7 +113,7 @@ struct Tile {
 } // namespace
 
 struct TerrainLayer::Impl {
-    SDL_Renderer* renderer;
+    SDL_GPUDevice* device{};
     std::filesystem::path materialFolder;
 
     // ---- shared with the workers (guarded by mutex)
@@ -147,15 +139,13 @@ struct TerrainLayer::Impl {
     std::map<TileKey, Tile> tiles;
     std::vector<TileKey> lastComplete; ///< The tiles of the last frame that had all of them.
     std::vector<TileKey> shown;        ///< What the last update chose to show, bottom first.
-    std::vector<TerrainQuad> quads;    ///< The same, for prepare().
-    SDL_GPUDevice* device{};           ///< The renderer's, if it has one.
+    std::vector<TerrainQuad> quads;    ///< The same, as prepare() lists them.
     std::uint64_t frame = 0;
     size_t textureBytes = 0;
     bool wasComplete = true; // nothing has been asked for yet
 
     void work(std::stop_token stop) {
         tp::PaintContext context;
-        tp::Image image;
         tp::Surface surface;
         std::unique_lock lock(mutex);
         while (true) {
@@ -215,18 +205,10 @@ struct TerrainLayer::Impl {
             request.worldWidth = size;
             request.worldHeight = size;
             request.pixelsPerUnit = pixelsPerUnit(key.level);
-            if (key.surface) {
-                tp::paintSurface(generation->prepared, request, context, surface);
-            } else {
-                tp::paintTile(generation->prepared, request, context, image);
-            }
+            tp::paintSurface(generation->prepared, request, context, surface);
             lock.lock();
             painting.erase(key);
-            if (key.surface) {
-                finished.push_back({key, {}, surface, generation->shading});
-            } else {
-                finished.push_back({key, image, {}, nullptr});
-            }
+            finished.push_back({key, surface, generation->shading});
         }
     }
 
@@ -235,7 +217,7 @@ struct TerrainLayer::Impl {
     bool materialReady = false;
     std::optional<tp::Material> materialValue;
 
-    /// Turn painted pictures into textures, for at most uploadBudgetMs.
+    /// Turn painted surfaces into textures, for at most uploadBudgetMs.
     size_t upload() {
         std::vector<Painted> ready;
         {
@@ -254,12 +236,12 @@ struct TerrainLayer::Impl {
             Painted& p = ready[i];
             Tile tile;
             tile.lastDrawn = frame;
-            const auto& alphas = p.key.surface ? p.surface.light : p.image.rgba;
+            const auto& alphas = p.surface.light;
             bool empty = true; // no rock in the tile: nothing to upload or draw
             for (size_t alpha = 3; alpha < alphas.size() && empty; alpha += 4) {
                 empty = alphas[alpha] == 0;
             }
-            if (!empty && p.key.surface) {
+            if (!empty) {
                 // On the device, submitted now: a pass recorded later this frame samples it.
                 const auto w = static_cast<Uint32>(p.surface.width),
                            h = static_cast<Uint32>(p.surface.height);
@@ -275,19 +257,6 @@ struct TerrainLayer::Impl {
                     continue;
                 }
                 tile.shading = std::move(p.shading);
-            } else if (!empty) {
-                SDL_Texture* texture =
-                    SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
-                                      p.image.width, p.image.height);
-                if (!texture) {
-                    SDL_Log("Terrain tile texture: %s", SDL_GetError());
-                    continue;
-                }
-                SDL_UpdateTexture(texture, nullptr, p.image.rgba.data(), p.image.width * 4);
-                SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-                SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
-                tile.texture.reset(texture);
-                tile.bytes = p.image.rgba.size();
             }
             textureBytes += tile.bytes;
             if (auto old = tiles.find(p.key); old != tiles.end()) {
@@ -299,7 +268,7 @@ struct TerrainLayer::Impl {
         return count;
     }
 
-    /// Release the least recently drawn textures above the budget, never those on
+    /// Release the least recently listed textures above the budget, never those on
     /// screen.
     void evict(const std::set<TileKey>& keep) {
         if (textureBytes <= textureBudgetBytes) {
@@ -328,47 +297,18 @@ struct TerrainLayer::Impl {
                            g.placement.origin.y + key.iy * size / upm};
         return {a, {a.x + size / upm, a.y + size / upm}};
     }
-    /// The tile `key` for prepare(): one painted for draw() shows its picture, already on the device.
+    /// The tile `key` as prepare() lists it; none when it is empty.
     std::optional<TerrainQuad> quad(const TileKey& key, const Generation& g) const {
         const Tile& tile = tiles.at(key);
-        const auto [a, b] = corners(key, g);
-        if (tile.geometry) {
-            return TerrainQuad{nullptr,
-                               tile.geometry.get(),
-                               tile.light.get(),
-                               tile.material.get(),
-                               tile.shading.get(),
-                               a,
-                               b,
-                               g.placement.unitsPerMetre,
-                               g.placement.frontZ};
-        }
-        auto* picture = tile.texture ? static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(
-                                           SDL_GetTextureProperties(tile.texture.get()),
-                                           SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER, nullptr))
-                                     : nullptr;
-        if (!picture) {
+        if (!tile.geometry) {
             return std::nullopt;
         }
-        return TerrainQuad{
-            picture, nullptr, nullptr, nullptr, nullptr, a, b, g.placement.unitsPerMetre, g.placement.frontZ};
-    }
-    void drawTile(const TileKey& key, const Generation& g, const Camera& camera, const Viewport& viewport) {
-        const Tile& tile = tiles.at(key);
-        if (!tile.texture) {
-            return;
-        }
         const auto [a, b] = corners(key, g);
-        const PixelPoint p = camera.project(a, viewport), q = camera.project(b, viewport);
-        // whole pixels, so neighbouring tiles share their edges exactly
-        const float x0 = std::floor(static_cast<float>(p.x) + 0.5f),
-                    y0 = std::floor(static_cast<float>(p.y) + 0.5f);
-        const float x1 = std::floor(static_cast<float>(q.x) + 0.5f),
-                    y1 = std::floor(static_cast<float>(q.y) + 0.5f);
-        const SDL_FRect target{x0, y0, x1 - x0, y1 - y0};
-        SDL_RenderTexture(renderer, tile.texture.get(), nullptr, &target);
+        return TerrainQuad{
+            tile.geometry.get(),       tile.light.get(),  tile.material.get(), tile.shading.get(), a, b,
+            g.placement.unitsPerMetre, g.placement.frontZ};
     }
-    TerrainLayerStats update(const Camera& camera, const Viewport& viewport, bool surface);
+    TerrainLayerStats update(const Camera& camera, const Viewport& viewport);
     std::shared_ptr<const Generation> drawn; ///< The terrain the last update showed.
 };
 
@@ -407,11 +347,12 @@ TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared) {
     return shading;
 }
 
-TerrainLayer::TerrainLayer(SDL_Renderer* renderer, const std::filesystem::path& assets, unsigned workers)
+TerrainLayer::TerrainLayer(SDL_GPUDevice* device, const std::filesystem::path& assets, unsigned workers)
     : impl(std::make_unique<Impl>()) {
-    impl->renderer = renderer;
-    impl->device = static_cast<SDL_GPUDevice*>(SDL_GetPointerProperty(
-        SDL_GetRendererProperties(renderer), SDL_PROP_RENDERER_GPU_DEVICE_POINTER, nullptr));
+    if (!device) {
+        throw std::runtime_error("TerrainLayer needs an SDL GPU device");
+    }
+    impl->device = device;
     impl->materialFolder = assets / "materials" / "terrain" / "gen";
     if (!std::filesystem::exists(impl->materialFolder / "material.jsonc")) {
         throw std::runtime_error("terrain material missing: " +
@@ -445,7 +386,7 @@ void TerrainLayer::show(std::shared_ptr<const terrain::scene::Scene> scene, Terr
         impl->shownId = impl->pendingId;
         impl->shownEmpty = !impl->pendingScene;
     }
-    impl->wasComplete = false; // until a draw has shown what was asked for
+    impl->wasComplete = false; // until a prepare() has listed what was asked for
     impl->wake.notify_all();
 }
 
@@ -453,21 +394,8 @@ void TerrainLayer::setDetail(Detail detail) {
     impl->detail = detailScale(detail);
 }
 
-TerrainLayerStats TerrainLayer::draw(const Camera& camera, const Viewport& viewport) {
-    const auto start = Clock::now();
-    auto stats = impl->update(camera, viewport, false);
-    for (const auto& key : impl->shown) {
-        impl->drawTile(key, *impl->drawn, camera, viewport);
-    }
-    stats.drawMs = millisecondsSince(start);
-    return stats;
-}
-
 TerrainLayerStats TerrainLayer::prepare(const Camera& camera, const Viewport& viewport) {
-    if (!impl->device) {
-        throw std::runtime_error("TerrainLayer::prepare needs a renderer on an SDL GPU device");
-    }
-    auto stats = impl->update(camera, viewport, true);
+    auto stats = impl->update(camera, viewport);
     for (const auto& key : impl->shown) {
         if (auto tile = impl->quad(key, *impl->drawn)) {
             impl->quads.push_back(*tile);
@@ -481,7 +409,7 @@ std::span<const TerrainQuad> TerrainLayer::quads() const {
 }
 
 // Paint and upload what the view needs, and choose the tiles to show.
-TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewport& viewport, bool surface) {
+TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewport& viewport) {
     const auto start = Clock::now();
     Impl& m = *this;
     m.frame++;
@@ -511,14 +439,13 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
         const auto cell = [&](double metres, double origin) { return (metres - origin) * upm / size; };
         const double cx = (cell(a.x, g->placement.origin.x) + cell(b.x, g->placement.origin.x)) / 2;
         const double cy = (cell(a.y, g->placement.origin.y) + cell(b.y, g->placement.origin.y)) / 2;
-        if (surface) { // the rock that casts shadows into the view, on the side of the light (as the painter)
-            const auto ray = g->shading->shadowRay();
-            const double reach = g->shading->shadowLimits()[2] / upm;
-            a.x -= ray[0] < -0.05f ? reach : 0;
-            b.x += ray[0] > 0.05f ? reach : 0;
-            a.y -= ray[1] < -0.05f ? reach : 0;
-            b.y += ray[1] > 0.05f ? reach : 0;
-        }
+        // the rock that casts shadows into the view, on the side of the light (as the painter)
+        const auto ray = g->shading->shadowRay();
+        const double reach = g->shading->shadowLimits()[2] / upm;
+        a.x -= ray[0] < -0.05f ? reach : 0;
+        b.x += ray[0] > 0.05f ? reach : 0;
+        a.y -= ray[1] < -0.05f ? reach : 0;
+        b.y += ray[1] > 0.05f ? reach : 0;
         const int ix0 = std::max(0, static_cast<int>(std::floor(cell(a.x, g->placement.origin.x))));
         const int iy0 = std::max(0, static_cast<int>(std::floor(cell(a.y, g->placement.origin.y))));
         const int ix1 = std::min(static_cast<int>(std::ceil(g->width / size)) - 1,
@@ -527,7 +454,7 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
                                  static_cast<int>(std::floor(cell(b.y, g->placement.origin.y))));
         for (int iy = iy0; iy <= iy1; iy++) {
             for (int ix = ix0; ix <= ix1; ix++) {
-                visible.push_back({g->id, level, ix, iy, surface});
+                visible.push_back({g->id, level, ix, iy});
             }
         }
         std::ranges::sort(visible, [&](const TileKey& p, const TileKey& q) {
@@ -554,7 +481,7 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
         m.wake.notify_all();
     }
 
-    // While tiles are missing, the last complete picture stays underneath (also
+    // While tiles are missing, the last complete set stays underneath (also
     // one of a replaced terrain: it is drawn where that terrain was, with the
     // current placement).
     m.drawn = g;
@@ -590,7 +517,7 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
     stats.missing = missing.size();
     stats.textures = m.tiles.size();
     stats.textureBytes = m.textureBytes;
-    stats.drawMs = millisecondsSince(start);
+    stats.prepareMs = millisecondsSince(start);
     return stats;
 }
 

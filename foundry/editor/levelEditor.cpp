@@ -714,13 +714,11 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     const auto& doc = session.document();
     const auto& islands = session.islands();
     auto* painter = graphics.materialRenderer();
-    // With the material renderer the rock is drawn in its pass, so that the lamp lights it too.
-    const bool lit = painter && doc.versions.assets == "slikarski-c-1";
+    // With the material renderer the rock is drawn in its pass, so that the sun and the lamps light it too.
+    const bool lit = materialShown(graphics);
     drawTerrain(renderer, camera, view, lit); // the rock first: structures stand in front of it
     if (lit) {
-        drawEarthworks(camera, view, true); // the rock in front of the rooms where they are dug in
-    }
-    if (lit) {
+        drawEarthworks(camera, view); // the rock in front of the rooms where they are dug in
         if (sceneRevision != session.currentRevision() || sectionScene != section) {
             riot::paint::prepareLevelScene(scene, doc, islands);
             if (section) {
@@ -766,9 +764,6 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         sceneRevision.reset();
         renderStats = painter->draw({}, camera, view, appearance);
         painter = nullptr;
-    }
-    if (!lit) {
-        drawEarthworks(camera, view, false); // the rock in front of the rooms where they are dug in
     }
     if (lampOn) {
         // The lamp: a small star where it hangs.

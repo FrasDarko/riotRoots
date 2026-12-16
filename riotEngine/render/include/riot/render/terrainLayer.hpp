@@ -1,38 +1,34 @@
 /// @file
-/// @brief Draws generated rock terrain: painted in tiles on worker threads,
-/// shown as textured quads.
+/// @brief Prepares generated rock terrain for the material renderer: painted in
+/// tiles on worker threads as its surface, lit on the GPU with the rooms.
 /// @details Terrain is far too expensive to paint per frame (riot::terrainPaint
 /// takes tens of milliseconds per tile), so this layer paints each tile once,
-/// on background threads, and keeps it as a texture. Every frame it draws the
-/// finished tiles that cover the view and asks the workers for the missing
-/// ones, nearest to the centre of the view first. Until a tile is ready the
-/// previous picture stays on screen: zooming, panning and replacing the terrain
-/// never show a hole.
+/// on background threads, as its surface (riot::terrain::paint::Surface: what
+/// does not depend on the light) and keeps it on the GPU device. Every frame it
+/// lists the finished tiles that cover the view in quads(), with the constants
+/// that light them, and asks the workers for the missing ones, nearest to the
+/// centre of the view first. PainterlyRenderer::draw lights them (terrain.frag)
+/// with the level's sun and lamps, in the shadows rock and rooms cast. Until a
+/// tile is ready the previous tiles stay listed: zooming, panning and replacing
+/// the terrain never show a hole.
 ///
 /// Tiles are 256 pixels square at one of five resolutions (1/8 .. 2 pixels per
 /// generator unit), chosen from the camera zoom and the detail (riot/render/detail.hpp:
 /// Half by default, tiles at about half the screen's resolution), so a zoomed-out view
-/// paints few large tiles. Textures that have not been drawn for a while are released
+/// paints few large tiles. Textures that have not been listed for a while are released
 /// when the layer holds more than its memory budget.
 ///
 /// @code
-///   riot::paint::TerrainLayer terrain(graphics.renderer(), riot::platform::assetRoot());
+///   riot::paint::TerrainLayer terrain(graphics.gpu(), riot::platform::assetRoot());
 ///   terrain.show(levelTerrain->scene,                                   // after generation
 ///                {.origin = {0, 0}, .unitsPerMetre = 24, .frontZ = levelTerrain->frontZ});
 ///
-///   // every frame, before the structures:
-///   SDL_RenderClear(renderer);
-///   terrain.draw(camera, viewport);
-///   painter.draw(scene, camera, viewport, appearance);
+///   // every frame:
+///   terrain.prepare(camera, viewport);
+///   painter.draw(scene, camera, viewport, appearance, false, {.behind = terrain.quads()});
 /// @endcode
 ///
-/// A renderer that lights the rock itself (PainterlyRenderer::draw, with its
-/// lamp) calls prepare() instead of draw(): the tiles are then painted as their
-/// surface (riot::terrain::paint::Surface), not as pictures, uploaded to the
-/// renderer's GPU device, and quads() lists them with the constants that light
-/// them (terrain.frag gives the painted picture, plus the lamp).
-///
-/// All member functions belong to the thread that owns the SDL renderer. The
+/// All member functions belong to the thread that owns the GPU device. The
 /// painting threads are owned by the layer and joined by its destructor.
 #pragma once
 #include "riot/geometry/camera.hpp"
@@ -44,7 +40,7 @@
 #include <memory>
 #include <span>
 
-struct SDL_Renderer;
+struct SDL_GPUDevice;
 struct SDL_GPUTexture;
 namespace riot::terrain::paint {
 class PreparedScene;
@@ -61,16 +57,16 @@ struct TerrainPlacement {
     double frontZ = 0;
 };
 
-/// @brief What the last draw did.
+/// @brief What the last prepare() did.
 struct TerrainLayerStats {
     size_t visible{};       ///< Tiles that cover the view at the chosen resolution.
-    size_t missing{};       ///< Of those, still being painted (the previous picture is
-                            ///< shown instead).
+    size_t missing{};       ///< Of those, still being painted (the previous tiles are
+                            ///< listed instead).
     size_t uploaded{};      ///< Tiles that became textures in this frame.
     size_t textures{};      ///< Tiles held as textures.
     size_t textureBytes{};  ///< Their memory.
     double pixelsPerUnit{}; ///< The chosen tile resolution.
-    double drawMs{};        ///< Time spent in draw(), including the uploads.
+    double prepareMs{};     ///< Time spent in prepare(), including the uploads.
 };
 
 /// @brief The constants that light a terrain's tiles (riot::terrain::paint::Shading), laid out as the
@@ -96,55 +92,45 @@ struct TerrainShading {
 /// @return The shading constants of a prepared terrain (riot::terrain::paint::shading), as terrain.frag
 /// reads them.
 TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared);
-/// @brief A painted tile, for a renderer that draws it itself (TerrainLayer::prepare).
+/// @brief A tile painted as its surface (TerrainLayer::prepare), for the renderer that lights it.
 struct TerrainQuad {
-    /// A tile painted for draw(), shown while its replacement is painted: as painted, lit by the level's
-    /// sun (sRGB, straight alpha). Null for a tile painted as its surface.
-    SDL_GPUTexture* picture{};
-    /// A tile painted as its surface: Surface::geometry (RGBA16), light and material (RGBA8), and the
-    /// constants that light it. Null for a picture.
+    /// Surface::geometry (RGBA16), light and material (RGBA8), and the constants that light them.
     SDL_GPUTexture *geometry{}, *light{}, *material{};
     const TerrainShading* shading{};
     WorldPoint topLeft{}, bottomRight{}; ///< Where it lies in the level, metres.
     double unitsPerMetre{24};            ///< The terrain's generator units per metre (TerrainPlacement).
     double frontZ{};                     ///< The depth of the rooms' fronts (TerrainPlacement).
 };
-/// @brief Paints a terrain scene in tiles on worker threads and draws them with
-/// the 2D compositor.
+/// @brief Paints a terrain scene in tiles on worker threads, as its surface on a GPU device.
 class TerrainLayer {
 public:
-    /// @param renderer Borrowed SDL renderer; it must outlive the layer.
+    /// @param device Borrowed SDL GPU device; it must outlive the layer.
     /// @param assets The asset root; the material is read from
     /// `materials/terrain/gen`.
     /// @param workers Painting threads; 0 = one less than the hardware threads
     /// (at least one).
-    /// @throws std::runtime_error when the material cannot be read.
-    TerrainLayer(SDL_Renderer* renderer, const std::filesystem::path& assets, unsigned workers = 0);
+    /// @throws std::runtime_error when the device is null or the material cannot be read.
+    TerrainLayer(SDL_GPUDevice* device, const std::filesystem::path& assets, unsigned workers = 0);
     ~TerrainLayer();
     TerrainLayer(const TerrainLayer&) = delete;
     TerrainLayer& operator=(const TerrainLayer&) = delete;
 
     /// @brief Show another terrain (or the same one placed elsewhere). The scene
-    /// is prepared in the background; the current picture stays until the new
-    /// tiles are painted.
+    /// is prepared in the background; the current tiles stay until the new ones
+    /// are painted.
     /// @param scene The scene to paint; null shows nothing.
     void show(std::shared_ptr<const terrain::scene::Scene> scene, TerrainPlacement placement);
-    /// @brief Paint tiles at this detail from the next draw on. Tiles already
-    /// painted at another resolution stay on screen until their replacements are.
+    /// @brief Paint tiles at this detail from the next prepare() on. Tiles already
+    /// painted at another resolution stay listed until their replacements are.
     void setDetail(Detail detail);
-    /// @brief Draw the painted tiles covering the view and request the missing
-    /// ones.
-    TerrainLayerStats draw(const Camera& camera, const Viewport& viewport);
-    /// @brief Like draw(), but draw nothing: list the tiles in quads() instead,
-    /// painted as their surface. They reach as far beyond the view as the
-    /// longest shadow on the side of the light, so that the rock there casts its
-    /// shadows into the view.
-    /// @throws std::runtime_error when the renderer has no GPU device.
+    /// @brief List the painted tiles covering the view in quads() and request the
+    /// missing ones. They reach as far beyond the view as the longest shadow on
+    /// the side of the light, so that the rock there casts its shadows into the view.
     TerrainLayerStats prepare(const Camera& camera, const Viewport& viewport);
     /// @return The tiles the last prepare() chose, to be drawn in this order (the
-    /// last complete picture underneath while tiles are missing).
+    /// last complete set underneath while tiles are missing).
     std::span<const TerrainQuad> quads() const;
-    /// @return Whether the last draw showed what the last show() asked for: every tile of that
+    /// @return Whether the last prepare() listed what the last show() asked for: every tile of that
     /// terrain at full resolution, or nothing after show(nullptr) (also before the first show).
     /// For screenshots and editors that must keep drawing until the picture is finished.
     bool complete() const;

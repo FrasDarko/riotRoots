@@ -42,7 +42,8 @@ bool blocked = rock->solid({30, 18}); // exact test against the rock as generate
 ```
 
 Rooms are drawn over the rock. To make those dug into it look set into the ground, lay rock over
-them and draw it after the rooms with a second terrain layer (`riot::paint::TerrainLayer`):
+them and draw it after the rooms with a second terrain layer (`riot::paint::TerrainLayer`, its tiles
+as `Backdrop::front`):
 
 ```cpp
 std::shared_ptr<const riot::Earthworks> works = riot::buildEarthworks(*rock, islands);

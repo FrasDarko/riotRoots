@@ -526,7 +526,7 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
                             float scale) {
     auto& io = ImGui::GetIO();
     float u = ui.scale();
-    materialAvailable = graphics.materialRenderer() && session.document().versions.assets == "slikarski-c-1";
+    materialAvailable = materialShown(graphics);
     // Before any control is drawn: a terrain edit that finished in the background is committed now, so
     // this frame's toolbar, inspector and canvas all show it.
     updateTerrain(graphics);

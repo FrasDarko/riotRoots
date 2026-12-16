@@ -55,8 +55,7 @@ struct Uploaded {
     /// The tile `column` and `row` tiles from the one draw() shows: 16 m square, one texel per pixel there.
     /// Rooms stand at `frontZ`.
     TerrainQuad quad(double column = 0, double row = 0, double frontZ = 0) const {
-        return {nullptr,
-                geometry.get(),
+        return {geometry.get(),
                 light.get(),
                 material.get(),
                 &shading,

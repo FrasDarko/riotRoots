@@ -205,19 +205,14 @@ void main() {
         lampReceived[i] = lampLight(i, positionM, z, lampTowards[i]);
     }
 #ifdef ROOM_MATERIAL
-    // A contact shadow on what lies behind, or below -29.5 the rim of an edge catching the light: no
-    // material, only darkness or light fading out across its border. Both are the sun's, so a cast shadow
-    // takes them as it takes the sun.
-    if (capTransition.y < -19.5) {
+    // The rim of an edge catching the light: no material, only light fading out across its border. It is
+    // the sun's, so a cast shadow takes it as it takes the sun.
+    if (capTransition.y < -29.5) {
         float fade = 1. - smoothstep(0., 1., capTransition.x);
         float a = int(lightMode.w) == 0 ? clamp(surface.w, 0., 1.) * fade * sunLit : 0.;
-        if (capTransition.y < -29.5) {
-            // A rim's tangent slot carries its outward normal: only edges facing the sun catch it.
-            a *= smoothstep(.15, .75, dot(normalize(surface.xy), normalize(lightMode.xy)));
-            pixel = vec4(1., .96, .88, a);
-        } else {
-            pixel = vec4(0, 0, 0, a);
-        }
+        // A rim's tangent slot carries its outward normal: only edges facing the sun catch it.
+        a *= smoothstep(.15, .75, dot(normalize(surface.xy), normalize(lightMode.xy)));
+        pixel = vec4(1., .96, .88, a);
         return;
     }
 #endif

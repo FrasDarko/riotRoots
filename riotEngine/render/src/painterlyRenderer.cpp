@@ -294,7 +294,7 @@ struct PainterlyRenderer::Impl {
             loadShader(dev, shaders / "terrain.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         rock = rockPipeline(
             dev, tileVertex.get(),
-            loadShader(dev, shaders / "terrain.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 2).get(),
+            loadShader(dev, shaders / "terrain.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 2).get(),
             stencilFormat);
         const auto texelVertex =
             loadShader(dev, shaders / "fullscreen.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0);
@@ -330,16 +330,11 @@ struct PainterlyRenderer::Impl {
         size_t bytes = 0;
         noTexture = uploadTexture(dev, {0, 0, 0, 0}, 1, 1, false, bytes, 0, false);
     }
-    static bool hasSurface(const TerrainQuad& tile) {
-        return tile.geometry && tile.light && tile.material && tile.shading;
-    }
     /// The level's light (TerrainShading::light): the rock's, or without rock the terrain's own default.
     static std::array<float, 3> levelLight(const Backdrop& rock) {
         for (const auto tiles : {rock.behind, rock.front}) {
             for (const auto& tile : tiles) {
-                if (tile.shading) {
-                    return tile.shading->light();
-                }
+                return tile.shading->light();
             }
         }
         const terrain::scene::Options terrain;
@@ -446,10 +441,8 @@ struct PainterlyRenderer::Impl {
         double nearest = INFINITY;
         for (const auto tiles : {backdrop.behind, backdrop.front}) {
             for (const auto& tile : tiles) {
-                if (hasSurface(tile)) {
-                    lead = lead ? lead : &tile;
-                    nearest = std::min(nearest, double(tile.shading->shadowLimits()[0]));
-                }
+                lead = lead ? lead : &tile;
+                nearest = std::min(nearest, double(tile.shading->shadowLimits()[0]));
             }
         }
         // The depths of the frame, which the lamps need too.
@@ -506,11 +499,7 @@ struct PainterlyRenderer::Impl {
     void castShadows(SDL_GPUCommandBuffer* cmd, const Backdrop& backdrop, const Camera& camera,
                      const Viewport& viewport, RenderStats& stats) {
         auto& l = lattice;
-        bool surfaces = false;
-        for (const auto tiles : {backdrop.behind, backdrop.front}) {
-            surfaces = surfaces || std::ranges::any_of(tiles, hasSurface);
-        }
-        if (!l.planned || (!surfaces && placements.empty())) {
+        if (!l.planned || (backdrop.behind.empty() && backdrop.front.empty() && placements.empty())) {
             return;
         }
         reserveLattice(l.w, l.h);
@@ -529,21 +518,14 @@ struct PainterlyRenderer::Impl {
         SDL_BindGPUGraphicsPipeline(pass, rockDepth.get());
         for (const auto tiles : {backdrop.behind, backdrop.front}) {
             for (const auto& tile : tiles) {
-                if (!hasSurface(tile)) {
-                    continue;
-                }
-                const std::array<float, 12> place{float(centre.x),
-                                                  float(centre.y),
-                                                  float(2 * l.perMetre / l.w),
-                                                  float(-2 * l.perMetre / l.h),
-                                                  float(tile.topLeft.x),
-                                                  float(tile.topLeft.y),
-                                                  float(tile.bottomRight.x),
-                                                  float(tile.bottomRight.y),
-                                                  1,
-                                                  0,
-                                                  0,
-                                                  0};
+                const std::array<float, 8> place{float(centre.x),
+                                                 float(centre.y),
+                                                 float(2 * l.perMetre / l.w),
+                                                 float(-2 * l.perMetre / l.h),
+                                                 float(tile.topLeft.x),
+                                                 float(tile.topLeft.y),
+                                                 float(tile.bottomRight.x),
+                                                 float(tile.bottomRight.y)};
                 SDL_PushGPUVertexUniformData(cmd, 0, place.data(), sizeof(place));
                 const std::array<float, 4> zero{tile.shading->shadowLimits()[1], float(l.zLo()),
                                                 float(1 / Lattice::span), 0};
@@ -628,8 +610,8 @@ struct PainterlyRenderer::Impl {
         }
         stats.targetBytes += l.bytes(stencilBytes());
     }
-    /// Draw rock tiles into the active pass: those painted as their surface lit by the level's sun, in the
-    /// shadows castShadows cast, and by the lamps in theirs, as the rooms are.
+    /// Draw rock tiles into the active pass, lit by the level's sun in the shadows castShadows cast, and by
+    /// the lamps in theirs, as the rooms are.
     void drawRock(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, std::span<const TerrainQuad> tiles,
                   const Camera& camera, const Viewport& viewport, RenderStats& stats) {
         SDL_BindGPUGraphicsPipeline(pass, rock.get());
@@ -638,47 +620,34 @@ struct PainterlyRenderer::Impl {
         std::ranges::copy(latticeBlock({}, 1), light.begin());
         std::ranges::copy(lampBlock({}, 1), light.begin() + 8);
         SDL_PushGPUFragmentUniformData(cmd, 0, light.data(), sizeof(light));
-        static const TerrainShading unlit{}; // Every draw has constants, also one of a picture.
         const TerrainShading* pushed = nullptr;
         const double ppm = camera.pixelsPerMeter(viewport);
         for (const auto& tile : tiles) {
-            const bool surface = tile.geometry && tile.light && tile.material && tile.shading;
-            if (const TerrainShading* shading = surface  ? tile.shading
-                                                : pushed ? pushed
-                                                         : &unlit;
-                shading != pushed) {
-                SDL_PushGPUFragmentUniformData(cmd, 1, shading->block.data(), sizeof(shading->block));
-                pushed = shading;
+            if (tile.shading != pushed) {
+                SDL_PushGPUFragmentUniformData(cmd, 1, tile.shading->block.data(),
+                                               sizeof(tile.shading->block));
+                pushed = tile.shading;
             }
-            const std::array<float, 12> place{float(camera.center.x),
-                                              float(camera.center.y),
-                                              float(2 * ppm / width),
-                                              float(-2 * ppm / height),
-                                              float(tile.topLeft.x),
-                                              float(tile.topLeft.y),
-                                              float(tile.bottomRight.x),
-                                              float(tile.bottomRight.y),
-                                              surface ? 1.f : 0.f,
-                                              0,
-                                              0,
-                                              0};
+            const std::array<float, 8> place{float(camera.center.x),    float(camera.center.y),
+                                             float(2 * ppm / width),    float(-2 * ppm / height),
+                                             float(tile.topLeft.x),     float(tile.topLeft.y),
+                                             float(tile.bottomRight.x), float(tile.bottomRight.y)};
             SDL_PushGPUVertexUniformData(cmd, 0, place.data(), sizeof(place));
             const auto bound = [this](SDL_GPUTexture* texture) {
-                return SDL_GPUTextureSamplerBinding{texture ? texture : noTexture.get(), rockSampler.get()};
+                return SDL_GPUTextureSamplerBinding{texture, rockSampler.get()};
             };
             const auto shadow = [this](const Texture& texture) {
                 return SDL_GPUTextureSamplerBinding{lattice.cast ? texture.get() : noTexture.get(),
                                                     nearestSampler.get()};
             };
             const SDL_GPUTextureSamplerBinding maps[] = {
-                bound(surface ? nullptr : tile.picture),
-                bound(surface ? tile.geometry : nullptr),
-                bound(surface ? tile.light : nullptr),
-                bound(surface ? tile.material : nullptr),
+                bound(tile.geometry),
+                bound(tile.light),
+                bound(tile.material),
                 shadow(lattice.soft),
                 shadow(lattice.depth),
                 {lattice.lampsCast ? lattice.lampSoft.get() : noTexture.get(), nearestSampler.get()}};
-            SDL_BindGPUFragmentSamplers(pass, 0, maps, 7);
+            SDL_BindGPUFragmentSamplers(pass, 0, maps, 6);
             SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
             ++stats.draws;
             stats.vertices += 6;
