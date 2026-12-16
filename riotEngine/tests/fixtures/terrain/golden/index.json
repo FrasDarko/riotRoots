@@ -140,6 +140,26 @@
     "walkLines": 6,
     "prisms": 82
    }
+  },
+  {
+   "case": "tall_mesas_s37",
+   "hashes": {
+    "layout": "5f21fce4",
+    "terrain": "7cc20854",
+    "collision": "61080aa0",
+    "scene": "24e84a5f"
+   },
+   "counts": {
+    "slabs": 22,
+    "voids": 37,
+    "blocks": 16,
+    "plates": 85,
+    "holes": 23,
+    "recessHoles": 0,
+    "collisionRings": 9,
+    "walkLines": 14,
+    "prisms": 86
+   }
   }
  ]
 }

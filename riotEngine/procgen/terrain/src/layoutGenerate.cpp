@@ -1265,7 +1265,7 @@ void Generator::undercuts() {
                     }
                 }
                 const double yTop = c.yHigh + capD;
-                const double yBot = c.yBot;
+                const double yBot = std::min(c.yBot, yTop + COVE.maxH); // under a tall cliff: a notch
                 const double ext = yBot - yTop;
                 if (ext < 16) {
                     continue;
@@ -1428,7 +1428,7 @@ void Generator::arches() {
             }
             const double T = G - q.stkT[q.stkN - 1];
             const double capD = std::max(P.capThick * 1.1, T * 0.2);
-            double h = (T - capD) * (0.75 + 0.22 * rnd());
+            double h = std::min(ARCH.maxH, (T - capD) * (0.75 + 0.22 * rnd()));
             const double aspect =
                 (1.15 + 0.5 * rnd()) * P.archSize; // wide, flat arches (reference: width / height ~ 2.3)
             const double rot = flow * 0.1 + (rnd() - 0.5) * 0.1;
@@ -1507,7 +1507,8 @@ void Generator::legs() {
             const double capD = std::max(P.capThick * 1.2, T * 0.25);
             const double round = lerp(LEGS.round[0], LEGS.round[1], rnd());
             const double rot = flow * 0.15 + (rnd() - 0.5) * 0.16;
-            for (double h = (T - capD) * lerp(LEGS.h[0], LEGS.h[1], rnd()); h >= LEGS.minH; h *= 0.86) {
+            for (double h = std::min(LEGS.maxH, (T - capD) * lerp(LEGS.h[0], LEGS.h[1], rnd()));
+                 h >= LEGS.minH; h *= 0.86) {
                 const double ry = h * 0.62;
                 Void e = makeVoid(VoidKind::Arch, x, G - h + ry, ry * round, ry, rot, 0.05, rnd);
                 if (!legOK(e, capD)) {

@@ -110,7 +110,7 @@ in `riotEngine/tests/fixtures/terrain` (the list is at the top of that folder's 
   is a bug, usually a compiler option or a changed `jsm` function.
 - One test per layer (`terrain_trace_tests`, `terrain_strata_tests`, `terrain_plates_tests`,
   `terrain_ribs_tests`) checks that layer alone, also for parameters the golden cases do not use.
-- `terrain_golden_tests` runs the whole pipeline for seven cases and compares the FNV-1a hash of each
+- `terrain_golden_tests` runs the whole pipeline for eight cases and compares the FNV-1a hash of each
   section (`layout`, `terrain`, `collision`, `scene`); on a mismatch it reports the first differing
   value. The files also list how many parts of each kind were built, for the reader.
   `terrain_description_tests` reads the same files back: JSON round trip, collider, scene order.

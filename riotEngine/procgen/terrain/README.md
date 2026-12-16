@@ -75,8 +75,9 @@ thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times).
 | `engine.terrain.core`, `.math` | random numbers, noise and every math function give their fixed values bit for bit |
 | `engine.terrain.trace`, `.plates`, `.ribs`, `.strata` | each layer alone, on the golden layouts and on edge cases |
 | `engine.terrain.description` | the JSON form round-trips; the collider and the scene order match |
-| `engine.terrain.golden` | the whole generator for seven golden cases, section by section |
+| `engine.terrain.golden` | the whole generator for eight golden cases (one 25 m tall), section by section |
 | `engine.terrain.pipeline` | the whole generator for 21 further inputs: previews, options, rib styles, other world sizes |
+| `engine.terrain.scale` | rock 25 to 120 m tall keeps coves, arches and legs of the tuned size (SCALE in `layout.hpp`) |
 
 A failing test means the terrain changed. If that was not the intent, find the cause (DETERMINISM.md,
 section 5); if it was, rewrite the fixtures with `cmake --build --preset release --target

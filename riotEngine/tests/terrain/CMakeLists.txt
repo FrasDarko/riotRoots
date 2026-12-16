@@ -7,9 +7,10 @@
 #   plates-reference.json    fingerprints of the plates layer
 #   ribs-reference.json      fingerprints of the ribs layer
 #   strata-reference.json    fingerprints of the strata layer
-#   golden/*.json            complete generator output for seven cases, with a hash per section
+#   golden/*.json            complete generator output for eight cases, with a hash per section
 #   pipeline-reference.json  fingerprints of the whole generator for further inputs and options
 #   paint-reference.json     material tables, baked textures and colours of the painter
+# (engine.terrain.scale needs none: it checks a rule, the size limits of SCALE in layout.hpp.)
 # The first two are fixed: they define the arithmetic every terrain is made of. The others record
 # the generator as it is; when a change of output is intended, rewrite them with
 #     cmake --build --preset release --target update-terrain-fixtures
@@ -55,6 +56,8 @@ terrain_test(terrain_golden_tests goldenTests.cpp engine.terrain.golden RECORD "
 # The same for inputs the golden cases do not cover: previews, build options, rib styles, world sizes.
 terrain_test(terrain_pipeline_tests pipelineTests.cpp engine.terrain.pipeline RECORD
     "${terrain_fixtures}/pipeline-reference.json")
+# Rock 25 to 120 m tall keeps coves, arches and legs of the size the generator was tuned on.
+terrain_test(terrain_scale_tests scaleTests.cpp engine.terrain.scale)
 
 # ---- terrain painter (riotEngine/procgen/terrainPaint) ------------------------------------------
 if(TARGET riot::terrainPaint)

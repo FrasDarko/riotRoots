@@ -111,13 +111,14 @@ inline constexpr ErodeTable ERODE{};
 /// @brief Legs: openings reaching the ground under formations at least `minT` tall over their whole
 /// width (a lower one keeps its base: its lower beds run down to the ground, see plates). One per
 /// `every` units of such formation at legs = 1; `h` x the rock height under the cap high (at least
-/// `minH`), rx / ry in `round`; `leg` = rock kept between two openings, `side` = rock kept between an
-/// opening and any other open space (flanks, undercuts, galleries). Gentle curves (a hill, a ridge)
-/// stand on legs too (minT 90, a leg per 240, at least 28 high; was 130 / 320 / 40: they stayed mounds).
+/// `minH`, at most `maxH`: see SCALE), rx / ry in `round`; `leg` = rock kept between two openings,
+/// `side` = rock kept between an opening and any other open space (flanks, undercuts, galleries).
+/// Gentle curves (a hill, a ridge) stand on legs too (minT 90, a leg per 240, at least 28 high; was
+/// 130 / 320 / 40: they stayed mounds).
 struct LegsTable {
     double minT = 90, every = 240;
     std::array<double, 2> h{0.4, 0.65};
-    double minH = 28;
+    double minH = 28, maxH = 192;
     std::array<double, 2> round{0.75, 1.25};
     double leg = 36, side = 26;
 };
@@ -142,17 +143,31 @@ inline constexpr ShinglesTable SHINGLES{};
 /// (deepest point) lies at `waist` x its height above its floor, its floor at `base` x reach behind the
 /// face; between them the stem's side follows 1 - (1 - v / waist)^flare (2: a straight diagonal brace,
 /// 3: a concave stem flaring out only near its foot). The stem keeps `stem` x the formation's width
-/// behind the face, at least `minStem`. The differential erosion does not wear the soft beds back from
-/// a cove (its side stays one smooth sweep). Was the upper half of an ellipse centred at the foot: its
-/// back wall stood vertical on the floor and the stem was narrowest at its foot - a cave in a wall, not
-/// a slab jutting out over a stem.
+/// behind the face, at least `minStem`. A cove is at most `maxH` high (see SCALE): under a taller cliff
+/// it is a notch below the cap with its floor on the face, not a cut down the whole cliff. The differential
+/// erosion does not wear the soft beds back from a cove (its side stays one smooth sweep). Was the upper half
+/// of an ellipse centred at the foot: its back wall stood vertical on the floor and the stem was narrowest at
+/// its foot - a cave in a wall, not a slab jutting out over a stem.
 struct CoveTable {
     std::array<double, 2> reach{0.75, 1.1};
     double add = 8, end = 0.6;
     std::array<double, 2> waist{0.62, 0.8}, base{0.06, 0.2}, flare{2.6, 3.4};
-    double stem = 0.3, minStem = 30;
+    double stem = 0.3, minStem = 30, maxH = 240;
 };
 inline constexpr CoveTable COVE{};
+
+// SCALE, the size of the stone: coves, arches and legs grow with the height of the rock, but only up to
+// the size they have on the rock the generator was tuned on (10-15 m, 240-370 units). COVE.maxH,
+// ARCH.maxH and LEGS.maxH lie just above the largest the fixtures produce, so those stay as they are. A
+// taller rock gets more rock around features of the same size, not larger features: its plates, beds
+// and holes keep their size, and openings 50 m high in a 100 m cliff would read as a coarser stone.
+
+/// @brief Large ARCHES (step 7): (0.75..0.97) x the rock height under the cap high, but at most `maxH`
+/// (see SCALE).
+struct ArchTable {
+    double maxH = 288;
+};
+inline constexpr ArchTable ARCH{};
 
 /// @brief TALUS at the base (step 9): HEAPS of fallen slabs where the rock stands on the ground, long
 /// low slabs between them, not a row of similar bricks (user: the ground strip read as a row of bricks
