@@ -76,8 +76,9 @@ Json parseObject(std::string_view text) {
         return true;
     });
 }
-// ---- terrain block: {"seed", "groundY", "curves": [{"id", "points": [{"x", "y"}, ...]}], "parameters":
-// {name: value}}, metres. TerrainBrief::validate checks it.
+// ---- terrain block: {"seed", "groundY", "curves": [{"id", "points": [{"x", "y"}, ...], "parameters":
+// {name: value}}], "parameters": {name: value}}, metres; a curve's "parameters" (TerrainBrief::
+// curveParameters) only when it sets any. TerrainBrief::validate checks it.
 TerrainBrief terrainFromJson(const Json& value) {
     ensure(value.is_object(), "The terrain must be an object");
     TerrainBrief brief;
@@ -87,6 +88,13 @@ TerrainBrief terrainFromJson(const Json& value) {
         organic::Path curve{owner(item), {}};
         for (const auto& q : array(item, "points")) {
             curve.points.push_back(point(q));
+        }
+        if (item.contains("parameters")) {
+            ensure(item.at("parameters").is_object(), "The parameters of a terrain curve must be an object");
+            for (const auto& [name, number] : item.at("parameters").items()) {
+                ensure(number.is_number(), "Terrain curve parameter " + name + " must be a number");
+                brief.curveParameters[curve.id][name] = number.get<double>();
+            }
         }
         brief.curves.push_back(std::move(curve));
     }
@@ -106,7 +114,16 @@ Json terrainToJson(const TerrainBrief& brief) {
         for (const auto& p : curve.points) {
             points.push_back({{"x", p.x}, {"y", p.y}});
         }
-        curves.push_back({{"id", idText(curve.id)}, {"points", std::move(points)}});
+        Json item{{"id", idText(curve.id)}, {"points", std::move(points)}};
+        if (const auto own = brief.curveParameters.find(curve.id);
+            own != brief.curveParameters.end() && !own->second.empty()) {
+            Json parameters = Json::object();
+            for (const auto& [name, value] : own->second) {
+                parameters[name] = value;
+            }
+            item["parameters"] = std::move(parameters);
+        }
+        curves.push_back(std::move(item));
     }
     Json parameters = Json::object();
     for (const auto& [name, value] : brief.parameters) {

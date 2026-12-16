@@ -66,7 +66,24 @@ void run(EditorDriver& d) {
     terrain = d.save().at("terrain");
     requireThat(curve(terrain, "walk-1").at("points").size() == 12, "double-click deletes a point");
 
-    // A shape slider previews while it moves and commits on release.
+    // The selected line (walk-1, clicked above) has sliders of its own, below the list of lines.
+    d.measure();
+    requireThat(d.controls.contains("line legs"), "the selected line's legs slider is visible");
+    const auto [lineX, lineY] = d.controls["line legs"];
+    d.drag(lineX, lineY, lineX - 250, lineY);
+    terrain = d.save().at("terrain");
+    requireThat(curve(terrain, "walk-1").at("parameters").at("legs").get<double>() == 0 &&
+                    !curve(terrain, "walk-2").contains("parameters"),
+                "a line's slider sets a parameter of that line only");
+
+    // A shape slider previews while it moves and commits on release. The wheel scrolls the inspector
+    // down to it.
+    d.measure();
+    for (int i = 0; i < 30 && !d.controls.contains("arches"); ++i) {
+        d.wheel(lineX, lineY, -1);
+        d.measure();
+    }
+    d.wheel(lineX, lineY, -1);
     d.measure();
     requireThat(d.controls.contains("arches"), "the arches slider is visible");
     const auto [sliderX, sliderY] = d.controls["arches"];
@@ -75,8 +92,9 @@ void run(EditorDriver& d) {
     requireThat(terrain.at("parameters").at("arches").get<double>() == 8, "a slider sets a parameter");
 
     // Undo takes every step back.
-    d.undo(6);
+    d.undo(7);
     terrain = d.save().at("terrain");
+    requireThat(!curve(terrain, "walk-1").contains("parameters"), "undo removes the line's own value");
     requireThat(terrain.at("curves").size() == 3 && terrain.at("parameters").empty() &&
                     near(curve(terrain, "walk-2").at("points").at(2), 29.25, 7, 1e-9),
                 "undo restores the opened level");

@@ -62,6 +62,16 @@ void briefChecks() {
           "the seed is not a parameter (it has its own field)");
     check(throws([&] { (void)brief.parameter("nonsense"); }), "an unknown parameter name is rejected");
 
+    // the parameters a curve sets for the rock under it
+    check(brief.curveParameter(u"walk", "legs") == brief.parameter("legs") &&
+              !brief.setsCurveParameter(u"walk", "legs"),
+          "an unset curve parameter reads the terrain's");
+    brief.setCurveParameter(u"walk", "legs", brief.parameter("legs"));
+    check(brief.setsCurveParameter(u"walk", "legs") && brief.curveParameters.at(u"walk").at("legs") == 1,
+          "a curve's own value stays its own, even when it equals the terrain's");
+    check(throws([&] { brief.setCurveParameter(u"walk", "capThick", 20); }),
+          "a parameter a curve may not set is rejected");
+
     const auto invalid = [](const std::function<void(riot::TerrainBrief&)>& change) {
         riot::TerrainBrief b = referenceBrief();
         change(b);
@@ -95,6 +105,14 @@ void briefChecks() {
           "duplicate curve ids are rejected");
     check(invalid([](riot::TerrainBrief& b) { b.curves[0].points[3].y = NAN; }),
           "non-finite points are rejected");
+    check(!invalid([](riot::TerrainBrief& b) { b.setCurveParameter(u"walk", "arches", 0); }),
+          "a curve may set its own arches");
+    check(invalid([](riot::TerrainBrief& b) { b.setCurveParameter(u"gone", "arches", 0); }),
+          "parameters of a curve that does not exist are rejected");
+    check(invalid([](riot::TerrainBrief& b) { b.setCurveParameter(u"walk", "legs", 3); }),
+          "a curve's value outside its range is rejected");
+    check(invalid([](riot::TerrainBrief& b) { b.curveParameters[u"walk"]["slabLen"] = 100; }),
+          "a curve's parameter that only the terrain has is rejected");
 }
 
 void generationChecks() {
@@ -200,6 +218,27 @@ void generationChecks() {
     const auto other = riot::generateTerrain(changed, riot::TerrainDetail::Full, T.get());
     check(riot::terrain::toJson(other->description) != riot::terrain::toJson(T->description),
           "another seed gives another terrain");
+    riot::TerrainBrief massive = brief;
+    massive.setCurveParameter(u"walk", "arches", 0);
+    massive.setCurveParameter(u"walk", "legs", 0);
+    massive.setCurveParameter(u"walk", "undercut", 0);
+    const auto solid = riot::generateTerrain(massive, riot::TerrainDetail::Full, T.get());
+    check(solid->description.source.curveParams.size() == 1 &&
+              solid->description.source.curveParams[0].size() == 3,
+          "the description carries the values a curve sets");
+    // the openings at the foot of the rock (arches, legs, coves): the air in the band above the ground
+    const auto airAtFoot = [](const riot::LevelTerrain& terrain) {
+        int air = 0;
+        for (double x = 0; x <= 75; x += 0.25) {
+            for (double y = 17; y <= 19.5; y += 0.25) {
+                air += terrain.solid({x, y}) ? 0 : 1;
+            }
+        }
+        return air;
+    };
+    const int open = airAtFoot(*T), closed = airAtFoot(*solid);
+    std::printf("air at the foot of the rock: %d, with a massive curve %d\n", open, closed);
+    check(closed * 2 < open, "a curve's own values reach the rock under it: no arch, legs or coves");
 
     // preview
     const auto preview = riot::generateTerrain(brief, riot::TerrainDetail::Preview);
@@ -262,6 +301,14 @@ void documentChecks() {
     const riot::LevelDocument reread = riot::LevelDocument::parse(doc.serialize());
     check(reread.terrain == doc.terrain, "the terrain block survives writing and reading");
     check(reread.serialize() == doc.serialize(), "and writes the same text again");
+    doc.terrain->setCurveParameter(u"walk", "archSize", 1.2);
+    doc.terrain->setCurveParameter(u"walk", "undercut", 0);
+    const std::string withCurve = doc.serialize();
+    check(riot::LevelDocument::parse(withCurve).terrain == doc.terrain &&
+              withCurve.find("\"archSize\": 1.2") != std::string::npos,
+          "a curve's own parameters survive writing and reading");
+    doc.terrain->curveParameters.clear();
+    check(doc.serialize() == reread.serialize(), "a curve without its own writes none");
 
     doc.terrain->curves[0].points[2].x = -5; // runs backwards
     check(throws([&] { (void)doc.serialize(); }), "an invalid terrain is not written");

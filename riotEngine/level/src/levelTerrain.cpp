@@ -27,6 +27,13 @@ const TerrainControl& control(std::string_view name) {
     }
     throw std::invalid_argument("unknown terrain parameter '" + std::string(name) + "'");
 }
+/// The control of a parameter a curve may set.
+const TerrainControl& curveControl(std::string_view name) {
+    if (std::ranges::find(terrainCurveControls, name) == terrainCurveControls.end()) {
+        throw std::invalid_argument("'" + std::string(name) + "' is not a terrain parameter a curve may set");
+    }
+    return control(name);
+}
 /// The member of the generator's parameter block behind a name.
 double terrain::layout::Params::* field(std::string_view name) {
     for (const terrain::layout::ParamField& f : PARAM_FIELDS) {
@@ -136,6 +143,26 @@ void TerrainBrief::setParameter(std::string_view name, double value) {
     }
 }
 
+bool TerrainBrief::setsCurveParameter(const Id& curve, std::string_view name) const {
+    const auto own = curveParameters.find(curve);
+    return own != curveParameters.end() && own->second.contains(std::string(name));
+}
+
+double TerrainBrief::curveParameter(const Id& curve, std::string_view name) const {
+    curveControl(name);
+    if (const auto own = curveParameters.find(curve); own != curveParameters.end()) {
+        if (const auto value = own->second.find(std::string(name)); value != own->second.end()) {
+            return value->second;
+        }
+    }
+    return parameter(name);
+}
+
+void TerrainBrief::setCurveParameter(const Id& curve, std::string_view name, double value) {
+    curveControl(name);
+    curveParameters[curve][std::string(name)] = value;
+}
+
 void TerrainBrief::validate() const {
     const auto fail = [](const std::string& what) { throw std::invalid_argument("terrain: " + what); };
     if (!isResolvableCoordinate(groundY)) {
@@ -167,6 +194,17 @@ void TerrainBrief::validate() const {
         const TerrainControl& c = control(name);
         if (!(value >= c.minimum && value <= c.maximum)) {
             fail("parameter '" + name + "' is outside its range");
+        }
+    }
+    for (const auto& [curve, own] : curveParameters) {
+        if (!ids.contains(curve)) {
+            fail("there is no curve '" + idText(curve) + "' to set parameters for");
+        }
+        for (const auto& [name, value] : own) {
+            const TerrainControl& c = curveControl(name);
+            if (!(value >= c.minimum && value <= c.maximum)) {
+                fail("parameter '" + name + "' of curve '" + idText(curve) + "' is outside its range");
+            }
         }
     }
 }
@@ -237,6 +275,7 @@ std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief, T
     params.height = (extent.bottom - extent.top) * terrainUnitsPerMetre;
     params.ground = (brief.groundY - extent.top) * terrainUnitsPerMetre;
     std::vector<terrain::layout::Curve> curves;
+    std::vector<terrain::layout::CurveParams> own(brief.curves.size());
     curves.reserve(brief.curves.size());
     for (const Path& path : brief.curves) {
         terrain::layout::Curve curve;
@@ -244,11 +283,18 @@ std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief, T
         for (const WorldPoint p : path.points) {
             curve.push_back(T.toUnits(p));
         }
+        if (const auto set = brief.curveParameters.find(path.id); set != brief.curveParameters.end()) {
+            for (const terrain::layout::CurveParamField& f : terrain::layout::CURVE_PARAM_FIELDS) {
+                if (const auto value = set->second.find(std::string(f.name)); value != set->second.end()) {
+                    own[curves.size()].*f.field = value->second;
+                }
+            }
+        }
         curves.push_back(std::move(curve));
     }
 
     auto start = std::chrono::steady_clock::now();
-    const terrain::layout::Layout layout = terrain::layout::generate(curves, params);
+    const terrain::layout::Layout layout = terrain::layout::generate(curves, params, own);
     T.layoutMs = millisecondsSince(start);
 
     start = std::chrono::steady_clock::now();

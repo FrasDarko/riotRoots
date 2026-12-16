@@ -160,6 +160,7 @@ bool removeCurvePoint(riot::TerrainBrief& brief, CurvePoint point) {
         points.erase(points.begin() + std::ptrdiff_t(point.index));
         return false;
     }
+    brief.curveParameters.erase(brief.curves.at(point.curve).id);
     brief.curves.erase(brief.curves.begin() + std::ptrdiff_t(point.curve));
     return true;
 }

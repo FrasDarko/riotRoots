@@ -62,7 +62,8 @@ void moveCurvePoint(riot::TerrainBrief& brief, CurvePoint point, riot::WorldPoin
 /// riot::minimumPointSpacingM horizontally.
 std::optional<size_t> addCurvePoint(riot::TerrainBrief& brief, size_t curve, riot::WorldPoint position);
 
-/// @brief Remove a point; a curve that would be left with a single point is removed as a whole.
+/// @brief Remove a point; a curve that would be left with a single point is removed as a whole,
+/// with the parameters it set (TerrainBrief::curveParameters).
 /// @return Whether the whole curve was removed.
 bool removeCurvePoint(riot::TerrainBrief& brief, CurvePoint point);
 

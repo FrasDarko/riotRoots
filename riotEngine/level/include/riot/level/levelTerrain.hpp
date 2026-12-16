@@ -20,6 +20,7 @@
 ///   brief.groundY = 20;                                              // everything below is solid
 ///   brief.curves = {{u"walk-1", {{0, 16}, {20, 14}, {45, 9}, {75, 16}}}}; // where the player walks
 ///   brief.parameters["arches"] = 2;                                  // the rest keeps its default
+///   brief.setCurveParameter(u"walk-1", "legs", 0);                   // this level stands on solid rock
 ///
 ///   // On a worker thread: about 0.2 s for this size (a Preview is several times faster). A level
 ///   // passes the bounds of its other content, so that the ground reaches under it.
@@ -99,6 +100,10 @@ inline constexpr std::array<TerrainControl, 20> terrainControls{{
     {"erosion", "Erosion of soft beds", 0, 2, 0.05},
     {"terrace", "Terraced slopes", 0, 1, 0.05},
 }};
+/// @brief The parameters a single curve may set for the rock under it: its
+/// arches, legs and coves (terrain::layout::CurveParams), by TerrainControl::name.
+inline constexpr std::array<std::string_view, 4> terrainCurveControls{"arches", "archSize", "legs",
+                                                                      "undercut"};
 
 /// @brief Authored terrain of a level. Plain data in metres, +X right and +Y
 /// down; saved in the level file.
@@ -114,6 +119,12 @@ struct TerrainBrief {
     /// Parameters that differ from the generator's defaults, by
     /// TerrainControl::name.
     std::map<std::string, double> parameters;
+    /// Parameters single curves set for the rock under them, by curve
+    /// identifier and then by name (terrainCurveControls). A curve that sets
+    /// any has all of its coves, arches and legs of its own, with the
+    /// terrain's values for the rest; changing them leaves those of the other
+    /// curves exactly as they were (terrain::layout::CurveParams).
+    std::map<Id, std::map<std::string, double>> curveParameters;
     bool operator==(const TerrainBrief&) const = default;
 
     /// @return The authored value of a parameter, or the generator's default.
@@ -122,7 +133,19 @@ struct TerrainBrief {
     /// @brief Set a parameter; a value equal to the default removes the entry.
     /// @throws std::invalid_argument for an unknown name.
     void setParameter(std::string_view name, double value);
-    /// @brief Check the ground line, the curves and the parameters before generation.
+    /// @return Whether a curve sets a parameter for itself.
+    bool setsCurveParameter(const Id& curve, std::string_view name) const;
+    /// @return A curve's own value of a parameter of terrainCurveControls, or
+    /// the terrain's (TerrainBrief::parameter). An unset number of arches is
+    /// shown so; the curve then has as many as the terrain puts under it.
+    /// @throws std::invalid_argument for a name that is not a curve control.
+    double curveParameter(const Id& curve, std::string_view name) const;
+    /// @brief Set a curve's own value of a parameter; it stays its own even
+    /// when it equals the terrain's.
+    /// @throws std::invalid_argument for a name that is not a curve control.
+    void setCurveParameter(const Id& curve, std::string_view name, double value);
+    /// @brief Check the ground line, the curves and the parameters (also of
+    /// every curve, which must exist) before generation.
     /// @throws std::invalid_argument naming the first problem.
     void validate() const;
 };

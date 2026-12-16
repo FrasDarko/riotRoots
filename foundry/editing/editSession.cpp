@@ -494,6 +494,7 @@ void EditSession::erase(const riot::organic::Id& id) {
             return;
         }
         if (doc.terrain && std::erase_if(doc.terrain->curves, matches)) {
+            doc.terrain->curveParameters.erase(id);
             return;
         }
         if (std::erase_if(doc.authored.anchors, matches)) {

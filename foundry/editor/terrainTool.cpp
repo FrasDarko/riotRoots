@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <random>
 
 namespace foundry {
@@ -643,6 +644,36 @@ void LevelEditor::inspectTerrain() {
             commitTerrain(what);
         }
     };
+    // A slider of one parameter (`id` names it for tests); the snapped value while it moves.
+    auto slider = [&](const riot::TerrainControl& control, double current, const std::string& id,
+                      const char* suffix) -> std::optional<double> {
+        float value = float(current);
+        bool changed;
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+        if (control.step >= 1) {
+            int number = int(std::lround(value));
+            changed =
+                ImGui::SliderInt(("##" + id).c_str(), &number, int(control.minimum), int(control.maximum),
+                                 (std::string(control.label) + ": %d" + suffix).c_str());
+            value = float(number);
+        } else {
+            changed = ImGui::SliderFloat(("##" + id).c_str(), &value, float(control.minimum),
+                                         float(control.maximum),
+                                         (std::string(control.label) + ": %.2f" + suffix).c_str());
+        }
+        traceItem(id.c_str());
+        if (!changed) {
+            return std::nullopt;
+        }
+        return std::clamp(control.minimum +
+                              std::round((value - control.minimum) / control.step) * control.step,
+                          control.minimum, control.maximum);
+    };
+    auto preview = [&] {
+        terrainPreview.request(*terrainDraft, riot::TerrainDetail::Preview, nullptr, visibleView(),
+                               session.document().contentBounds());
+        dirtyCanvas = true;
+    };
     if (const auto& terrain = session.terrain()) {
         ImGui::TextDisabled("%.0f ms  |  %zu outlines  |  %zu walkable lines",
                             terrain->layoutMs + terrain->buildMs + terrain->surveyMs,
@@ -685,6 +716,34 @@ void LevelEditor::inspectTerrain() {
         message = "Line deleted.";
     }
 
+    if (const auto index = activeIndex(shown)) {
+        section("SELECTED LINE");
+        const riot::Id& id = shown.curves[*index].id;
+        ImGui::TextWrapped("The rock under %s: values of its own change its coves, arches and legs and "
+                           "leave those of the other lines as they are.",
+                           riot::idText(id).c_str());
+        for (const auto& control : riot::terrainControls) {
+            if (std::ranges::find(riot::terrainCurveControls, control.name) ==
+                riot::terrainCurveControls.end()) {
+                continue;
+            }
+            const bool own = shown.setsCurveParameter(id, control.name);
+            if (const auto value = slider(control, shown.curveParameter(id, control.name),
+                                          "line " + std::string(control.name), own ? "" : "  (terrain)")) {
+                draftTerrain().setCurveParameter(id, control.name, *value);
+                preview();
+            }
+            tip(own ? "This line's own value."
+                    : "The terrain's value: moving the slider gives the line its own.");
+            commitWhenReleased("terrain line shape");
+        }
+        if (button("Terrain's values", "Give the line the terrain's values again (SHAPE).",
+                   shown.curveParameters.contains(id), "The line has no values of its own.")) {
+            draftTerrain().curveParameters.erase(id);
+            commitTerrain("terrain line shape");
+        }
+    }
+
     section("SEED");
     int seed = int(shown.seed);
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .49f);
@@ -703,30 +762,10 @@ void LevelEditor::inspectTerrain() {
 
     section("SHAPE");
     for (const auto& control : riot::terrainControls) {
-        const std::string name(control.name);
-        float value = float(shown.parameter(control.name));
-        const bool whole = control.step >= 1;
-        bool changed;
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        if (whole) {
-            int number = int(std::lround(value));
-            changed = ImGui::SliderInt(("##" + name).c_str(), &number, int(control.minimum),
-                                       int(control.maximum), (std::string(control.label) + ": %d").c_str());
-            value = float(number);
-        } else {
-            changed =
-                ImGui::SliderFloat(("##" + name).c_str(), &value, float(control.minimum),
-                                   float(control.maximum), (std::string(control.label) + ": %.2f").c_str());
-        }
-        traceItem(name.c_str());
-        if (changed) {
-            const double snapped = std::clamp(
-                control.minimum + std::round((value - control.minimum) / control.step) * control.step,
-                control.minimum, control.maximum);
-            draftTerrain().setParameter(control.name, snapped);
-            terrainPreview.request(*terrainDraft, riot::TerrainDetail::Preview, nullptr, visibleView(),
-                                   session.document().contentBounds());
-            dirtyCanvas = true;
+        if (const auto value =
+                slider(control, shown.parameter(control.name), std::string(control.name), "")) {
+            draftTerrain().setParameter(control.name, *value);
+            preview();
         }
         commitWhenReleased("terrain shape");
     }
