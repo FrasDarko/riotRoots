@@ -107,6 +107,25 @@ vec3 inspectSurface(vec3 color, vec3 pigmentRgb, vec3 n, float height, float rou
 float coverage(float growth, float amount, float width) {
     return amount <= 0. ? 0. : smoothstep(1. - amount, 1. - amount + width, min(growth, 1.));
 }
+// A field whose thresholds cut the shapes of a layer (growth, wear), sampled at `at` with the screen gradients
+// `dx` and `dy`. Where its texels are larger than pixels, a cubic B-spline through four bilinear taps: the
+// shapes keep smooth edges instead of showing the texels' steps. Where they are smaller, the mipmaps.
+vec4 smoothField(sampler2DArray field, vec3 at, vec2 dx, vec2 dy) {
+    vec2 size = vec2(textureSize(field, 0).xy);
+    float footprint = max(length(dx * size), length(dy * size));
+    vec4 filtered = footprint > .5 ? textureGrad(field, at, dx, dy) : vec4(0);
+    if (footprint >= 1.) {
+        return filtered;
+    }
+    vec2 t = at.xy * size - .5, i = floor(t), f = t - i, f2 = f * f, f3 = f2 * f;
+    vec2 w0 = (1. - 3. * f + 3. * f2 - f3) / 6., w1 = (4. - 6. * f2 + 3. * f3) / 6.;
+    vec2 w3 = f3 / 6., w2 = 1. - w0 - w1 - w3;
+    vec2 g0 = w0 + w1, g1 = w2 + w3;
+    vec2 a = (i - .5 + w1 / g0) / size, b = (i + 1.5 + w3 / g1) / size;
+    vec4 cubic = g0.y * (g0.x * textureLod(field, vec3(a, at.z), 0.) + g1.x * textureLod(field, vec3(b.x, a.y, at.z), 0.)) +
+                 g1.y * (g0.x * textureLod(field, vec3(a.x, b.y, at.z), 0.) + g1.x * textureLod(field, vec3(b, at.z), 0.));
+    return mix(cubic, filtered, smoothstep(.5, 1., footprint));
+}
 // The breakup fields are equalized: an amount covers that fraction of a field. Two fields joined by max()
 // each take this share, so that together they still cover about `amount`.
 float either(float amount) {
@@ -134,7 +153,7 @@ vec2 weather(vec2 uv, vec2 dx, vec2 dy, inout vec3 colour, inout vec4 detail, in
     // The shared layers are 2.56 m squares, the blotch field 5.12 m.
     vec2 metresPerRepeat = sizeReliefPlane.xy / 2.56;
     vec2 lm = uv * metresPerRepeat, ldx = dx * metresPerRepeat, ldy = dy * metresPerRepeat;
-    vec4 fields = textureGrad(breakup, vec3(lm, 0), ldx, ldy);
+    vec4 fields = smoothField(breakup, vec3(lm, 0), ldx, ldy);
     float blotch = textureGrad(breakup, vec3(lm * .5, 1), ldx * .5, ldy * .5).r;
     // The element under the texel (a tile, board or sheet; 0 in a joint), and whether a neighbour three
     // texels away is another one. Ids are compared unfiltered, and fade out once texels are too small to see.
@@ -163,11 +182,11 @@ vec2 weather(vec2 uv, vec2 dx, vec2 dy, inout vec3 colour, inout vec4 detail, in
     }
     float flaked = 0.;
     if (paintHistory.x > 0.) {
-        vec4 coats = textureGrad(coatFields, vec3(pm, paintHistory.y), pdx, pdy);
+        vec4 coats = smoothField(coatFields, vec3(pm, paintHistory.y), pdx, pdy);
         vec3 old = base * pow(1. + .6 * (coats.a - .5), 2.2);
         for (int k = 0; k < 3; ++k) {
             float growth = coats[k] + joint * .05;
-            float shown = coverage(growth, paintHistory.x, clamp(fwidth(growth) * 1.5, .015, .06));
+            float shown = coverage(growth, paintHistory.x, clamp(fwidth(growth) * 1.5, .015, .15));
             colour = mix(colour, old * oldCoats[k].rgb, shown);
             flaked = max(flaked, shown);
         }
@@ -186,7 +205,7 @@ vec2 weather(vec2 uv, vec2 dx, vec2 dy, inout vec3 colour, inout vec4 detail, in
     // Damage: chips and scratches, more along joints and on some elements than others. The outer
     // substrate shows first; the inner one where the same damage goes 0.15 deeper.
     float wear = max(fields.r, fields.g) + joint * (.1 + .2 * fields.r) + (element - .5) * .1;
-    float width = clamp(fwidth(wear) * 1.5, .015, .06);
+    float width = clamp(fwidth(wear) * 1.5, .015, .15);
     float outer = layerSlots.x < 0. ? 0. : coverage(wear, damage, width);
     float inner = layerSlots.y < 0. ? 0. : coverage(wear - .15, damage, width);
     reveal(layerSlots.x, outer, lm, ldx, ldy, colour, detail, response);
@@ -195,7 +214,7 @@ vec2 weather(vec2 uv, vec2 dx, vec2 dy, inout vec3 colour, inout vec4 detail, in
 
     // Corrosion where steel is bare, under damaged paint as it advances, and through paint at its height.
     float steel = layerSlots.z < 0. ? 0. : max(max(response.g, outer * corrosion), .5 * smoothstep(.6, 1., corrosion));
-    float rust = coverage(fields.b, corrosion, clamp(fwidth(fields.b) * 1.5, .015, .06));
+    float rust = coverage(fields.b, corrosion, clamp(fwidth(fields.b) * 1.5, .015, .15));
     reveal(layerSlots.z, rust * smoothstep(.1, .6, steel), lm, ldx, ldy, colour, detail, response);
     reveal(layerSlots.w, coverage(fields.b - .25, corrosion, .04) * smoothstep(.3, .8, steel), lm, ldx, ldy,
            colour, detail, response);

@@ -162,7 +162,9 @@ boards and sheets (found in the base's `id` map) and on some of them than others
 base's outer substrate (primer, cement, brick, raw wood) and then to its inner one (bare steel); the
 paint's broken edge catches the light. Corrosion rusts bare steel, and damaged paint over steel as it
 advances. Substrates, rust and the growth fields that place each layer are shared by every room and
-uploaded once as texture arrays, as are the old-coat fields and the brushwork. The view's
+uploaded once as texture arrays, as are the old-coat fields and the brushwork. Where a field's texels are
+larger than the screen's pixels it is sampled as a cubic B-spline, so that the edges of the shapes it
+places stay smooth, and every edge fades over about a pixel. The view's
 `Appearance::weathering` scales every skin's amounts, peel included (`weathered`): 0.5 shows them as
 the skin gives them.
 
