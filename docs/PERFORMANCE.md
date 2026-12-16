@@ -50,6 +50,13 @@ default zoom, 80 pixels per metre in a 1280 pixel window):
 build/release/bin/riot-roots assets/levels/examples/showcase.json --focus 22 42 16 --frames 600 --hidden
 ```
 
+These are the CPU's times: the GPU works through a frame while the CPU prepares the next. What the
+shadows cost the GPU, which waits for each frame, is printed by the shading test:
+
+```sh
+ctest --test-dir build/release -R terrain-shading --verbose | grep "px per metre"
+```
+
 Generation and painting cost, head-less:
 
 ```sh
@@ -74,6 +81,10 @@ Development machine: AMD Ryzen 7 260 (8 cores, 16 threads) with its integrated R
 | terrain generation, full detail, reference scenes (`engine.level.terrain`, `engine.terrain.pipeline`) | 80–235 ms per scene, layout included; 350 ms for the widest test world |
 | terrain generation, preview detail | 35–70 ms per scene, layout included |
 | terrain painting, one 512 × 512 px tile (`engine.terrain.paint`) | 47 ms on one thread; 9 ms per tile with 16 workers |
+| `riot-roots examples/showcase.json --focus 22 42 16 --frames 600` (80 px/m in 1280 × 720, Full detail) | start to finished picture 2.2 s, 850 MB peak; first frame 11.6 ms, median 0.38 ms, p95 2.3 ms, max 15.4 ms |
+| the same, 20.5 m across (62 px/m) | 2.1 s, 760 MB; first frame 7.1 ms, median 0.34 ms, p95 2.3 ms, max 7.1 ms |
+| the same, Half detail | 2.0 s, 670 MB; median 0.38–0.44 ms, p95 2.2 ms, max 6–9 ms |
+| shadows on the GPU, 1920 × 1080 (`engine.render.terrain-shading`) | sun 0.6 ms at 16 px/m, 0.8 ms at 64 px/m; with four lamps 0.8 and 1.1 ms; 0.15 ms without shadows |
 
 Frame cost does not grow with rock detail because the rock is painted once into tiles (rule 2).
 The ~120 ms of full generation stays out of Foundry's frame loop: an edit shows a flat preview
