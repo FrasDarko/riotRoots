@@ -8,7 +8,7 @@
 /// current picture until the images at the new detail are ready.
 ///
 /// @code
-///   terrain.setDetail(riot::paint::Detail::Half);   // riot::paint::TerrainLayer
+///   terrain.setDetail(riot::paint::Detail::Half);   // riot::paint::TerrainLayer (Full by default)
 ///   appearance.detail = riot::paint::Detail::Half;  // room surfaces, at the next PainterlyRenderer::draw
 /// @endcode
 #pragma once

@@ -54,7 +54,7 @@ struct Appearance {
     float relief = 1;
     /// The level's view: how far the faces running back from rooms rise, and where its sun stands.
     Perspective perspective{};
-    Detail detail = Detail::Half; ///< Repeating surfaces load at up to 256 texels per metre at Full.
+    Detail detail = Detail::Full; ///< Repeating surfaces load at up to 256 texels per metre at Full.
     std::vector<Lamp> lamps{};    ///< At most maxLamps of them light a frame.
     /// How weathered layered bases look: stains, damage, corrosion and peel (old coats showing through the
     /// paint). One half shows each skin's own amount, zero none and one the most (weathered()).

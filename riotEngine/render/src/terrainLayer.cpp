@@ -26,8 +26,8 @@ namespace tp = terrain::paint;
 using Clock = std::chrono::steady_clock;
 
 constexpr int tilePixels = 256;
-constexpr int finestLevel = 1,
-              coarsestLevel = -3; ///< Pixels per unit 2^level: 2 .. 1/8.
+constexpr int finestLevel = 3,
+              coarsestLevel = -3; ///< Pixels per unit 2^level: 8 .. 1/8.
 constexpr size_t textureBudgetBytes = size_t{96} << 20;
 constexpr double uploadBudgetMs = 4; ///< Texture uploads per frame stop after this much time.
 
@@ -132,7 +132,7 @@ struct TerrainLayer::Impl {
     std::vector<std::jthread> workers;
 
     // ---- render thread only
-    double detail = detailScale(Detail::Half); ///< Share of the screen's resolution tiles are painted at.
+    double detail = detailScale(Detail::Full); ///< Share of the screen's resolution tiles are painted at.
     int nextId = 1;
     int shownId = 0;        ///< The id of the last show(); 0 before the first.
     bool shownEmpty = true; ///< The last show() asked for nothing.

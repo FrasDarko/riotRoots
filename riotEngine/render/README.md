@@ -198,10 +198,10 @@ The palettes `riot-roots-a` to `riot-roots-e` finish rooms with the layered pack
 so a pattern repeats rarely; surfaces are stored at 100 texels per metre and the shared layers take
 about 6 MB. Only the definitions are read at startup. A role's maps are
 decoded on a worker when a visible room first uses them; until then the room shows the base
-material. They are loaded at no more than 256 texels per metre at `Detail::Full`, 128 at Half (the
-default) and 64 at Quarter (finer maps are halved), and sets no visible room uses are released beyond
-256 MiB. The terrain's tiles follow the same detail: about the screen's resolution at Full, half of it
-at Half. The works hall and its neighbours in the showcase take about 67 MB of textures at Full and Half (the
+material. They are loaded at no more than 256 texels per metre at `Detail::Full` (the default), 128 at
+Half and 64 at Quarter (finer maps are halved), and sets no visible room uses are released beyond
+256 MiB. The terrain's tiles follow the same detail: about the screen's resolution at Full (up to 8
+pixels per unit, 192 per metre), half of it at Half. The works hall and its neighbours in the showcase take about 67 MB of textures at Full and Half (the
 layered pack is drawn at 100 texels per metre, which Half does not reduce) and 44 MB at Quarter.
 
 ## Performance

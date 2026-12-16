@@ -41,7 +41,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   (every room is 3.8 m deep, as deep as the rock's walkable plates). Painted rooms keep their colour in shadow and are not
   burnt white by the sun.
 - One level of detail for the rock's tiles and the rooms' surfaces (`riot/render/detail.hpp`, Foundry's
-  Display tab, the game's `--detail`): Full, Half (the default for now) or Quarter of the screen's
+  Display tab, the game's `--detail`): Full (the default), Half or Quarter of the screen's
   resolution.
 - A room's drawn rectangle is its functional space and its shell stands around it: one parametric
   shape generator (`riot/procgen/architecture/roomShape.hpp`) with presets — rectangular,

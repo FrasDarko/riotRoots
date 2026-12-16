@@ -8,7 +8,7 @@ build/release/bin/riot-roots                         # the example level (assets
 build/release/bin/riot-roots path/to/level.json      # any level saved from Foundry
 build/release/bin/riot-roots --frames 600            # run 600 frames, print frame timings, exit
 build/release/bin/riot-roots --frames 60 --capture shot.png --hidden    # save a picture, no window
-build/release/bin/riot-roots --detail full           # paint the rock and room surfaces as finely as the screen
+build/release/bin/riot-roots --detail half           # paint the rock and room surfaces at half the screen's resolution
 build/release/bin/riot-roots --focus 22 42 16        # open on the point (22, 42), showing 16 m across
 ```
 

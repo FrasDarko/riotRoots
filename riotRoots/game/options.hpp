@@ -6,7 +6,7 @@
 ///   riot-roots levels/quay.foundry.json     play a level saved from Foundry
 ///   riot-roots --frames 600 --hidden        run 600 frames without showing a window, print timings
 ///   riot-roots --frames 120 --capture a.png save the last frame as a picture (for automated checks)
-///   riot-roots --detail full                paint the rock and room surfaces as finely as the screen
+///   riot-roots --detail half                paint the rock and room surfaces at half the screen's resolution
 ///   riot-roots --focus 22 42 12             start centred on (22, 42) m, 12 m across (play is 16 m)
 ///   riot-roots --version
 /// @endcode
@@ -26,7 +26,7 @@ struct Options {
     int frames = 0;      ///< Stop after this many presented frames. Zero runs until the window closes.
     bool hidden = false; ///< Do not show the window (automated runs and benchmarks).
     std::filesystem::path capture; ///< Save the last presented frame here as PNG. Needs `frames`.
-    riot::paint::Detail detail = riot::paint::Detail::Half; ///< How finely images are made.
+    riot::paint::Detail detail = riot::paint::Detail::Full; ///< How finely images are made.
     /// Start centred on this point, level metres, `focusWidthM` across; empty frames the whole level.
     std::optional<riot::WorldPoint> focus;
     double focusWidthM = 16;

@@ -12,9 +12,9 @@
 /// tile is ready the previous tiles stay listed: zooming, panning and replacing
 /// the terrain never show a hole.
 ///
-/// Tiles are 256 pixels square at one of five resolutions (1/8 .. 2 pixels per
+/// Tiles are 256 pixels square at one of seven resolutions (1/8 .. 8 pixels per
 /// generator unit), chosen from the camera zoom and the detail (riot/render/detail.hpp:
-/// Half by default, tiles at about half the screen's resolution), so a zoomed-out view
+/// Full by default, tiles at about the screen's resolution), so a zoomed-out view
 /// paints few large tiles. Textures that have not been listed for a while are released
 /// when the layer holds more than its memory budget.
 ///

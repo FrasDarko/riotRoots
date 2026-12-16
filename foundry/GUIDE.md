@@ -230,7 +230,7 @@ colours where the paint has flaked off). At 0.5 each room shows what its skin gi
 layer and 1 covers everything. Captures take `--weathering stains damage corrosion peel`.
 
 **Detail**, at the bottom of the tab, sets how finely the rock is painted and room surfaces are
-loaded: **Full** about as finely as the screen shows them, **Half** (the default) at half that
+loaded: **Full** (the default) about as finely as the screen shows them, **Half** at half that
 resolution, **Quarter** at a quarter. Coarser detail paints and loads faster and takes less memory;
 the picture stays until the new one is ready. The game takes the same choice as `--detail`.
 
