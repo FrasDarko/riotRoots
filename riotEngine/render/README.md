@@ -58,7 +58,9 @@ One light, the level's, lights the rock, the rooms and the castings, and the sun
 lattice at the screen's resolution (at most eight texels per unit), fixed in the level and reaching as
 far beyond the view as the rock painted for it. `shaders/rockDepth.frag` draws the rock's depth and
 `castingDepth.frag` that of the rooms and castings within their parity mask (those up to 8 m beyond the
-view on the side of the sun too), the nearest staying; `shadowMin.frag` keeps the nearest depth of its
+view on the side of the sun too), the nearest staying. A room dug into the rock first clears the rock's
+depth within its mask (`castingCut.frag`): the rock dug out of it casts no shadows, while the rock laid
+over its edges (`Backdrop::front`) still does. `shadowMin.frag` keeps the nearest depth of its
 4 x 4 and 16 x 16 blocks (`fullscreen.vert`), so that `shadowMarch.frag` skips what cannot shadow a ray,
 and `shadowSoften.frag` softens the edges, along the rows and then the columns, as softly on the screen
 as the painter at half its resolution; `terrain.frag` and `casting.frag` sample them depth-aware

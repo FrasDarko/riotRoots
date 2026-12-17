@@ -3,9 +3,9 @@
 // shadows, to within the rounding of the surface, with the material and in Clay. With the neighbours that
 // cast shadows into it, the shadows the renderer casts lie where the painter's do. A room standing in front
 // of the rock shadows it, down and away from the sun, and its roof shadows its rear wall, as deeply as the
-// rock's shadows and keeping the paint's colour, from the sun and from a lamp above it. The lamp brightens
-// the rock near it and leaves the rest as it was. Prints what the shadows cost in a 1920 x 1080 view, from
-// afar and close up, also with four lamps.
+// rock's shadows and keeping the paint's colour, from the sun and from a lamp above it. The rock dug out of
+// a room does not shadow it. The lamp brightens the rock near it and leaves the rest as it was. Prints what
+// the shadows cost in a 1920 x 1080 view, from afar and close up, also with four lamps.
 //
 //     terrain_shading_tests <terrain fixtures> <terrain material folder> <staged assets>
 //
@@ -235,26 +235,30 @@ void checkLampShadow(const std::vector<std::uint8_t>& shadowedLamp, const std::v
     }
 }
 
-/// A room 6 m wide, 5 m high and 2.5 m deep with its top-left corner at `corner` (level metres): a roof
-/// and a floor, each with the face running back from its upper edge, and the rear wall between them.
-std::vector<Instance> room(WorldPoint corner) {
+/// A room `width` wide, `height` high and 2.5 m deep with its top-left corner at `corner` (level metres): a
+/// roof and a floor, each with the face running back from its upper edge, and the rear wall between them;
+/// `dug` into the ground (architecture::Building::excavation) or standing.
+std::vector<Instance> room(WorldPoint corner, double width = 6, double height = 5, bool dug = false) {
     using architecture::RoomPiece;
     using architecture::RoomRole;
-    const double x = corner.x, y = corner.y, r = x + 6;
+    const double x = corner.x, y = corner.y, r = x + width, h = height;
     auto b = std::make_shared<architecture::Building>();
     b->owner = u"room";
-    b->bounds = {x, r, y, y + 5};
+    b->bounds = {x, r, y, y + h};
+    if (dug) {
+        b->excavation = architecture::Cavity{b->bounds, true};
+    }
     b->wallDepth = 2.5;
     b->meshIdentity = std::make_shared<int>(1);
     b->rearIdentity = std::make_shared<int>(2);
     b->profiles["roof"] = {{x, y + .4}, {r, y + .4}};
-    b->profiles["floor"] = {{x, y + 4.6}, {r, y + 4.6}};
+    b->profiles["floor"] = {{x, y + h - .4}, {r, y + h - .4}};
     RoomPiece rear{u"rear",
                    {},
                    "rear",
                    RoomRole::Back,
                    {true, false, false, true, true},
-                   {{x, y + .4}, {r, y + .4}, {r, y + 4.6}, {x, y + 4.6}},
+                   {{x, y + .4}, {r, y + .4}, {r, y + h - .4}, {x, y + h - .4}},
                    {},
                    {}};
     RoomPiece roof{u"roof",
@@ -270,14 +274,14 @@ std::vector<Instance> room(WorldPoint corner) {
                     "floor",
                     RoomRole::Floor,
                     {true, true, true, true, true},
-                    {{x, y + 4.6}, {r, y + 4.6}, {r, y + 5}, {x, y + 5}},
+                    {{x, y + h - .4}, {r, y + h - .4}, {r, y + h}, {x, y + h}},
                     {},
                     {}};
     for (RoomPiece* piece : {&rear, &roof, &floor}) {
         piece->depthM = 2.5;
     }
     roof.tops.push_back({{{x, y}, {r, y}}, 2.5, false});
-    floor.tops.push_back({{{x, y + 4.6}, {r, y + 4.6}}, 2.5, true});
+    floor.tops.push_back({{{x, y + h - .4}, {r, y + h - .4}}, 2.5, true});
     b->shell = {rear, roof, floor};
     std::vector<Instance> scene(2);
     for (Instance& instance : scene) {
@@ -289,6 +293,24 @@ std::vector<Instance> room(WorldPoint corner) {
     }
     scene[0].rearEnvelope = true;
     return scene;
+}
+
+/// A room dug into the rock, drawn with the shadows over the rock it is dug into (`dug`) and with that rock
+/// taken away (`without`): the rock dug out of it is not there to shadow it, so the two are the same.
+void checkDugRoom(const std::vector<std::uint8_t>& dug, const std::vector<std::uint8_t>& without) {
+    size_t differ = 0;
+    for (size_t i = 0; i < dug.size(); i += 4) {
+        bool apart = false;
+        for (size_t c = 0; c < 4; c++) {
+            apart = apart || std::abs(int(dug[i + c]) - int(without[i + c])) > 2;
+        }
+        differ += apart;
+    }
+    std::cout << "room dug into the rock: " << differ << " of " << dug.size() / 4
+              << " pixels change with the rock dug out of it\n";
+    if (differ > dug.size() / 4 / 1000) {
+        fail("the rock dug out of a room still shadows it");
+    }
 }
 
 /// The median of `values`, 1 when there are none.
@@ -455,6 +477,18 @@ int main(int argc, char** argv) {
             const auto building = room({2, 1});
             checkRoom(draw(painter, renderer, standing, {}, building),
                       draw(painter, renderer, standing, unshadowed, building), shadowed, lit);
+
+            // -- a room dug into that rock, over all of the tile in the view: its front at the nearest rock,
+            // its rear wall 2.5 m behind it, so that most of the rock lies in front of that wall
+            std::vector<TerrainQuad> around = quads;
+            for (TerrainQuad& quad : around) {
+                quad.frontZ = sceneData.zMin;
+            }
+            std::vector<TerrainQuad> dugOut = around;
+            dugOut.erase(dugOut.begin() + 4); // the tile in the view, which the room covers
+            const auto cave = room({-1, -1}, 18, 18, true);
+            checkDugRoom(draw(painter, renderer, around, {}, cave),
+                         draw(painter, renderer, dugOut, {}, cave));
 
             // -- a lamp above that room's roof, half a metre over it in the plane characters move in
             Lamp above;

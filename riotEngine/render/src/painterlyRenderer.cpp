@@ -69,8 +69,9 @@ const std::array<SDL_GPUVertexAttribute, 4> vertexAttributes{{
 }};
 const SDL_GPUVertexBufferDescription vertexBuffer{0, sizeof(Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0};
 // How a pass of the shadow lattice uses its depth and stencil: not at all (a value per texel), the
-// depth test of rock tiles, or the parity mask of a casting or room and its depth clipped to it.
-enum class LatticeUse { Texels, Rock, Mask, Clip };
+// depth test of rock tiles, the parity mask of a casting or room and its depth clipped to it, or that mask
+// cleared of all depth (a room dug into the rock: Cut).
+enum class LatticeUse { Texels, Rock, Mask, Clip, Cut };
 // The passes of the shadow lattice: one value per texel into a target of `format`, no blending.
 Pipeline latticePipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
                          SDL_GPUTextureFormat format, LatticeUse use = LatticeUse::Texels,
@@ -85,7 +86,7 @@ Pipeline latticePipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUSh
     target.blend_state.enable_color_write_mask = use == LatticeUse::Mask;
     info.target_info.color_target_descriptions = &target;
     info.target_info.num_color_targets = 1;
-    const bool mesh = use == LatticeUse::Mask || use == LatticeUse::Clip;
+    const bool mesh = use == LatticeUse::Mask || use == LatticeUse::Clip || use == LatticeUse::Cut;
     if (mesh) {
         info.vertex_input_state = {&vertexBuffer, 1, vertexAttributes.data(),
                                    Uint32(vertexAttributes.size())};
@@ -95,10 +96,11 @@ Pipeline latticePipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUSh
         info.target_info.depth_stencil_format = depthStencil;
     }
     auto& ds = info.depth_stencil_state;
-    if (use == LatticeUse::Rock || use == LatticeUse::Clip) { // the nearest depth stays
+    if (use == LatticeUse::Rock || use == LatticeUse::Clip || use == LatticeUse::Cut) {
+        // the nearest depth stays; a cut leaves none
         ds.enable_depth_test = true;
         ds.enable_depth_write = true;
-        ds.compare_op = SDL_GPU_COMPAREOP_LESS;
+        ds.compare_op = use == LatticeUse::Cut ? SDL_GPU_COMPAREOP_ALWAYS : SDL_GPU_COMPAREOP_LESS;
     }
     if (mesh) {
         const bool mask = use == LatticeUse::Mask;
@@ -199,8 +201,8 @@ struct PainterlyRenderer::Impl {
     Pipeline mask, paint, solid, roomPaint, rock;
     Sampler rockSampler, nearestSampler;
     Texture noTexture; ///< Bound in the place of the textures a rock tile does not have.
-    Pipeline rockDepth, castingMask, castingDepth, shadowMin, shadowMarch, shadowSoften, lampMarch,
-        lampSoften;
+    Pipeline rockDepth, castingMask, castingDepth, castingCut, shadowMin, shadowMarch, shadowSoften,
+        lampMarch, lampSoften;
     /// The shadow lattice, cast every frame (castShadows) from the depth of the rock and of the rooms and
     /// castings: that depth, the nearest depth of its 4 x 4 and 16 x 16 blocks, the texels in the sun's
     /// shadow and in each lamp's (a channel each), each softened, and the depth and stencil its depth pass
@@ -315,6 +317,10 @@ struct PainterlyRenderer::Impl {
             dev, vert.get(),
             loadShader(dev, shaders / "castingDepth.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0).get(),
             SDL_GPU_TEXTUREFORMAT_R32_FLOAT, LatticeUse::Clip, stencilFormat);
+        castingCut = latticePipeline(
+            dev, vert.get(),
+            loadShader(dev, shaders / "castingCut.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0).get(),
+            SDL_GPU_TEXTUREFORMAT_R32_FLOAT, LatticeUse::Cut, stencilFormat);
         shadowMin = latticePipeline(dev, texelVertex.get(), fragment("shadowMin.frag.spv", 1).get(),
                                     SDL_GPU_TEXTUREFORMAT_R32_FLOAT);
         shadowMarch = latticePipeline(dev, texelVertex.get(), fragment("shadowMarch.frag.spv", 3).get(),
@@ -518,10 +524,11 @@ struct PainterlyRenderer::Impl {
                             std::min(l.h - vy, int((b.y - a.y) * l.perMetre) + 7)};
         const WorldPoint centre{l.x0 + l.w / 2. / l.perMetre, l.y0 + l.h / 2. / l.perMetre};
 
-        // the depth of the rock and of the rooms and castings: the nearest stays
+        // the depth of the rock and of the rooms and castings: the nearest stays. A room dug into the rock
+        // leaves none of the rock where it is drawn, but the rock laid over it (Backdrop::front) stays.
         auto* pass = latticePass(cmd, l.depth.get(), l.w, l.h, 1e30f, l.depthStencil.get());
-        SDL_BindGPUGraphicsPipeline(pass, rockDepth.get());
-        for (const auto tiles : {backdrop.behind, backdrop.front}) {
+        const auto rockTiles = [&](std::span<const TerrainQuad> tiles) {
+            SDL_BindGPUGraphicsPipeline(pass, rockDepth.get());
             for (const auto& tile : tiles) {
                 const std::array<float, 8> place{float(centre.x),
                                                  float(centre.y),
@@ -541,13 +548,13 @@ struct PainterlyRenderer::Impl {
                 SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
                 ++stats.draws;
             }
-        }
+        };
         // each within its parity mask, which the second mask pass clears again
         SDL_SetGPUStencilReference(pass, 1);
-        for (const auto& p : placements) {
+        const auto masked = [&](const Placement& p, const Pipeline& within, bool whole) {
             const Geometry& g = *p.geometry;
             if (!g.buffer || g.count <= g.mesh.maskCount) {
-                continue;
+                return;
             }
             const auto place = placement(g, p.offset, p.scale, centre, l.perMetre, l.w, l.h);
             SDL_PushGPUVertexUniformData(cmd, 0, place.data(), sizeof(place));
@@ -555,11 +562,25 @@ struct PainterlyRenderer::Impl {
             SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
             SDL_BindGPUGraphicsPipeline(pass, castingMask.get());
             SDL_DrawGPUPrimitives(pass, g.mesh.maskCount, 1, 0, 0);
-            SDL_BindGPUGraphicsPipeline(pass, castingDepth.get());
-            SDL_DrawGPUPrimitives(pass, g.count - g.mesh.maskCount, 1, g.mesh.maskCount, 0);
+            SDL_BindGPUGraphicsPipeline(pass, within.get());
+            if (whole) { // the mask's own triangles cover all of it
+                SDL_DrawGPUPrimitives(pass, g.mesh.maskCount, 1, 0, 0);
+            } else {
+                SDL_DrawGPUPrimitives(pass, g.count - g.mesh.maskCount, 1, g.mesh.maskCount, 0);
+            }
             SDL_BindGPUGraphicsPipeline(pass, castingMask.get());
             SDL_DrawGPUPrimitives(pass, g.mesh.maskCount, 1, 0, 0);
             stats.draws += 3;
+        };
+        rockTiles(backdrop.behind);
+        for (const auto& p : placements) {
+            if (p.source->facade && p.source->facade->excavation) {
+                masked(p, castingCut, true);
+            }
+        }
+        rockTiles(backdrop.front);
+        for (const auto& p : placements) {
+            masked(p, castingDepth, false);
         }
         SDL_EndGPURenderPass(pass);
         // the nearest depth of its blocks of 4 x 4 and 16 x 16 texels

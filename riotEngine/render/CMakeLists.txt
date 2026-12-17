@@ -9,8 +9,8 @@ riot_engine_module(render
 #   The renderer loads them from <asset root>/shaders at start-up, so pass <staged assets>/shaders.
 #   One fragment source is compiled twice: plain castings and rooms (transmission and skins). Every
 #   source may include the shared lamp.glsl and shadow.glsl. The sun's shadows take a few small passes:
-#   the depth of rock and rooms (rockDepth, castingDepth), then fullscreen.vert with shadowMin,
-#   shadowMarch and shadowSoften.
+#   the depth of rock and rooms (rockDepth, castingDepth; castingCut takes the rock out of rooms dug
+#   into it), then fullscreen.vert with shadowMin, shadowMarch and shadowSoften.
 #
 #   Example:
 #       riot_compile_shaders(game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")
@@ -30,6 +30,7 @@ function(riot_compile_shaders target output_dir)
         "fullscreen.vert|fullscreen.vert|"
         "rockDepth.frag|rockDepth.frag|"
         "castingDepth.frag|castingDepth.frag|"
+        "castingCut.frag|castingDepth.frag|-DCUT=1"
         "shadowMin.frag|shadowMin.frag|"
         "shadowMarch.frag|shadowMarch.frag|"
         "shadowSoften.frag|shadowSoften.frag|"
