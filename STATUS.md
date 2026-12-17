@@ -97,8 +97,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
   cast as one building, like cells of a honeycomb: one smooth outer contour whose every stretch is
   shaped by the room behind it (small rooms almost capsules, halls with calm roofs, tall rooms with
   bulging walls and domed tops, waists where rooms meet), every room hollowed out with coved floors,
-  the structure thickening round corners and where rooms join, one wall between neighbours and one
-  deck between storeys; gaps between rooms stay open. Buildings are drawn in the level's view: the
+  the structure thickening round corners and where rooms join, one partition between neighbours and
+  one deck between storeys, rooms drawn over each other one open space; gaps between rooms stay open.
+  Openings are proposed by themselves: passages through partitions, entrances where ground outside
+  meets a floor (or lies a step below, so every group of joined rooms near ground gets one) and, on
+  request, hatches through decks. The designer moves, resizes, closes and adds them in Foundry; the
+  level keeps only those decisions. Buildings are drawn in the level's view: the
   front cross-section, every room's rear wall, the tops of roofs and floors, a bevel along the front,
   in a neutral material. The cast outline never changes the rooms' floors or their solid. The earlier
   rooms are still drawn; their tools are hidden unless Foundry runs with `--legacy-rooms`.
@@ -108,7 +112,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
 ## Missing
 
 - Gameplay: Riot Roots opens a level and flies a camera through it; there is no player yet.
-- Buildings have no passages, supports, foundations, windows, textures or lighting of their own yet,
+- Buildings have no stairs, supports, foundations, windows, textures or lighting of their own yet,
   are not drawn with the rock in the GPU pass (Foundry draws them over it) and not in the game.
 - Nothing has been measured on the target hardware (`docs/PERFORMANCE.md`).
 - The rock's tiles bake the shadow of their own detail (shingles, tunnel walls) for the level's sun; a lamp
