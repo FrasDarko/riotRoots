@@ -308,9 +308,13 @@ void LevelEditor::inspectBuildings(riot::Camera& camera) {
            "How much each room shows as a cell of its own. 0 lets the rooms along one side swell as one; 1 "
            "swells each on its own, drawing in where they meet.");
     slider("Joint pinch", style.jointPinch, 0.f, 1.f,
-           "How deep a wall or roof draws in where two rooms meet, broad and shallow. 1 is 40 % of a wall.");
+           "How deep a wall or roof draws in where two rooms meet, between their swellings. 1 is as deep as "
+           "the smaller swelling, at most 40 % of a wall.");
     slider("Asymmetry", style.asymmetry, 0.f, 1.f,
            "How unlike the sides of one room are: how far each swells and where it peaks.");
+    slider("Corner thickening", style.cornerThickening, 0.f, 1.f,
+           "How much the structure thickens round its corners and where rooms join; straight walls keep "
+           "their thickness. 1 is twice a wall in the middle of a corner.");
     slider("Floor cove (m)", style.coveM, 0.f, 2.f,
            "How far the curve where a floor meets a wall inside a room runs along them.");
     slider("Vault", style.vault, 0.f, .5f,

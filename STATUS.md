@@ -91,17 +91,17 @@ One page: what works, what is in progress, what is missing. Update it when that 
   palette has four colour schemes; every room keeps one, so the rooms of a building differ. Slab
   fronts are layered (deck plate or thin roof cladding over a beam), joints carry bolted plates (long
   ones on wide walls, tall ones on slender ribs) and frame ribs stand in shoes.
-- A new building module replaces the rooms above (`riotEngine/procgen/buildings`, in progress).
-  The designer draws plain rectangles with Foundry's Building tool, snapped to the grid, to the rooms
+- A new building module replaces the rooms above (`riotEngine/procgen/buildings`, in progress). The
+  designer draws plain rectangles with Foundry's Building tool, snapped to the grid, to the rooms
   around them and to floors nearby, and moves and resizes them. Rooms that share part of an edge are
   cast as one building, like cells of a honeycomb: one smooth outer contour whose every stretch is
   shaped by the room behind it (small rooms almost capsules, halls with calm roofs, tall rooms with
-  bulging walls and domed tops, waists where rooms meet), every room hollowed out with coved floors
-  and vaulted ceilings, one wall between neighbours and one deck between storeys; gaps between rooms
-  stay open. Buildings are drawn in the level's view: the front cross-section,
-  every room's rear wall, the tops of roofs and floors, a bevel along the front, in a neutral material.
-  The cast outline never changes the rooms' floors or their solid. The earlier rooms are still drawn;
-  their tools are hidden unless Foundry runs with `--legacy-rooms`.
+  bulging walls and domed tops, waists where rooms meet), every room hollowed out with coved floors,
+  the structure thickening round corners and where rooms join, one wall between neighbours and one
+  deck between storeys; gaps between rooms stay open. Buildings are drawn in the level's view: the
+  front cross-section, every room's rear wall, the tops of roofs and floors, a bevel along the front,
+  in a neutral material. The cast outline never changes the rooms' floors or their solid. The earlier
+  rooms are still drawn; their tools are hidden unless Foundry runs with `--legacy-rooms`.
 - Interface tests (label `gui`) drive the real editor window with synthetic input: the Terrain tool,
   the Building tool, and an earlier room's shape and tunnel.
 
