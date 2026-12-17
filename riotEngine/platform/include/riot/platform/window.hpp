@@ -51,12 +51,8 @@ public:
     }
     /// @return Current logical size and drawable pixel size, measured together.
     Viewport viewport() const;
-    /// @return Drawable pixels per logical unit reported by the display, at least a positive value.
-    float displayScale() const;
     /// @return Whether the window is currently minimized and must not be drawn to.
     bool minimized() const;
-    /// @return Whether this window currently receives keyboard input.
-    bool focused() const;
 
 private:
     SdlOwner<SDL_Window, SDL_DestroyWindow> window;

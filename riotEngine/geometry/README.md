@@ -13,7 +13,6 @@ All coordinates are `double` **metres**, `x` to the right, **`y` downwards**.
 | `riot/geometry/solidCuts.hpp` | cutting a box out of a solid region (`overlaps`, `cutBox`), for rooms dug into rock |
 | `riot/geometry/contours.hpp` | the outline of joined boxes less boxes cut out of them (`boxOutlines`), rounded corners (`cornerCurve`, `roundCorners`) and the smooth curve of a control polygon (`smoothRing`), shared by the room and building generators |
 | `riot/geometry/polygonSlabs.hpp` | decomposition of polygons with holes into trapezoids |
-| `riot/geometry/walkContact.hpp` | where and at what angle something stands on a walkable line |
 | `riot/geometry/daylight.hpp` | `daylight`: how much of the sky and the sun reaches the inside of rooms, tunnels and caves, through the gaps in what encloses them and their rear windows, on a lattice in the level's plane |
 
 Depends on: `core`. Target: `riot::geometry`. No SDL: the camera is pure arithmetic.
@@ -22,18 +21,8 @@ Depends on: `core`. Target: `riot::geometry`. No SDL: the camera is pure arithme
 
 ```cpp
 #include "riot/geometry/camera.hpp"
-#include "riot/geometry/shapes.hpp"
-#include "riot/geometry/walkContact.hpp"
 
-riot::Path deck{u"deck", {{0, 2}, {6, 2}, {10, 1}}};          // rises one metre over the last four
-
-// Height of the surface under a character at x = 8 m, and the surface normal there.
-if (auto contact = riot::walkContact(deck.points, 8.0)) {
-    riot::WorldPoint feet = contact->point;                    // {8, 1.5}
-    riot::WorldPoint up   = contact->normal;                   // unit vector, pointing to -y
-}
-
-// Where is that on screen?  The viewport is measured from the window every frame.
+// Where is a point of the level on screen?  The viewport is measured from the window every frame.
 riot::Camera camera{.center = {5, 1}, .zoom = 2};
 riot::PixelPoint pixel = camera.project({8, 1.5}, viewport);
 riot::WorldPoint back  = camera.unproject(pixel, viewport);    // == {8, 1.5}

@@ -45,8 +45,6 @@ public:
     JsonWriter& null();
     /// @brief A flat array of numbers, e.g. a ring `[x0,y0,x1,y1,...]`.
     JsonWriter& numbers(const std::vector<double>& values);
-    /// @brief Insert already serialised JSON as one value.
-    JsonWriter& raw(std::string_view json);
     /// @return The text written so far.
     const std::string& text() const {
         return out;

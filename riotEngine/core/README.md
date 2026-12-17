@@ -6,7 +6,7 @@ The bottom layer: small things every other layer needs and that depend on nothin
 | --- | --- |
 | `riot/core/id.hpp` | `riot::Id` — the stable identifier of an authored object, and its UTF-8 conversion |
 | `riot/core/localSeed.hpp` | `riot::localSeed` — a repeatable 32-bit seed from a list of keys |
-| `riot/core/buildInfo.hpp` | `riot::engineVersion`, `riot::printBuildInfo` |
+| `riot/core/buildInfo.hpp` | `riot::printBuildInfo` |
 
 Depends on: nothing. Target: `riot::core`.
 

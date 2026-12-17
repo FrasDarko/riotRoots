@@ -14,7 +14,4 @@ namespace riot {
 /// @param application Borrowed, non-null, null-terminated English product identifier.
 /// @return Zero on success, one on an output error. Suitable as a process exit code.
 int printBuildInfo(const char* application);
-
-/// @return The engine's semantic version, for example "0.18.0". Static storage.
-const char* engineVersion();
 } // namespace riot

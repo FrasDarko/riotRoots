@@ -31,18 +31,8 @@ Viewport Window::viewport() const {
     return view;
 }
 
-float Window::displayScale() const {
-    // SDL reports zero when the display is unknown. Unit scale keeps layout math well defined.
-    const float scale = SDL_GetWindowDisplayScale(window.get());
-    return scale > 0 ? scale : 1;
-}
-
 bool Window::minimized() const {
     return (SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED) != 0;
-}
-
-bool Window::focused() const {
-    return (SDL_GetWindowFlags(window.get()) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
 
 bool drawable(const Viewport& view) {

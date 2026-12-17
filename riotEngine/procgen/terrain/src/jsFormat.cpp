@@ -169,9 +169,4 @@ JsonWriter& JsonWriter::numbers(const std::vector<double>& values) {
     }
     return endArray();
 }
-JsonWriter& JsonWriter::raw(std::string_view json) {
-    separate();
-    out += json;
-    return *this;
-}
 } // namespace riot::terrain

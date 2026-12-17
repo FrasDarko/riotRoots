@@ -1,6 +1,5 @@
 #include "riot/geometry/worldScale.hpp"
 #include "riot/core/localSeed.hpp"
-#include "riot/geometry/walkContact.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -78,22 +77,6 @@ double profileHeight(std::span<const WorldPoint> profile, double x) {
     return *sampleSurface(std::span(right - 1, 2), x);
 }
 
-std::optional<WalkContact> walkContact(std::span<const WorldPoint> profile, double x) {
-    for (size_t i = 1; i < profile.size(); ++i) {
-        auto a = profile[i - 1], b = profile[i];
-        if (b.x < a.x) {
-            std::swap(a, b);
-        }
-        if (a.x == b.x || x < a.x || x > b.x) {
-            continue;
-        }
-        const std::array segment{a, b};
-        const auto length = std::hypot(b.x - a.x, b.y - a.y);
-        const double height = x == a.x ? a.y : x == b.x ? b.y : *sampleSurface(segment, x);
-        return WalkContact{{x, height}, {(b.y - a.y) / length, (a.x - b.x) / length}, i - 1};
-    }
-    return {};
-}
 std::vector<WorldPoint> mergeCollinear(std::span<const WorldPoint> points) {
     // The legacy cutoff is twice the triangle area in square meters, independent of screen scale.
     constexpr double areaTolerance = 1e-8;
