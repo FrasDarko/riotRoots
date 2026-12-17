@@ -9,6 +9,8 @@
 ///   // Two rooms side by side and a third on top of the first: one L-shaped outline.
 ///   const riot::Bounds rooms[] = {{0, 6, 0, 4}, {6, 14, 0, 4}, {0, 6, -4, 0}};
 ///   std::vector<riot::Ring> rings = riot::geometry::boxOutlines(rooms);   // one ring, 6 corners
+///   const riot::Bounds door[] = {{5.5, 6.5, 2, 4}};
+///   auto opened = riot::geometry::boxOutlines(rooms, door); // a notch where the door is cut out
 ///
 ///   // Round its corners: each curve leaves its edges 1 m from the corner.
 ///   const std::vector<size_t> all{0, 1, 2, 3, 4, 5};
@@ -49,8 +51,10 @@ Ring roundCorners(const Ring& ring, std::span<const size_t> corners, double radi
 /// corner only do not. A space enclosed by boxes becomes a hole: a ring of its own, running the other
 /// way. Rings start at their top-left corner and come in order of that corner (top to bottom, then
 /// left to right). Exact: corners lie on the boxes' own coordinates. Cost O(n^2) cells for n boxes.
+/// @param cutOut Boxes whose area is taken away again: the outline of what the boxes cover and these do
+/// not. A cut that reaches the edge opens a notch, one inside leaves a hole.
 /// @return Closed rings, solid on the right (see the file comment). Empty boxes are ignored.
-std::vector<Ring> boxOutlines(std::span<const Bounds> boxes);
+std::vector<Ring> boxOutlines(std::span<const Bounds> boxes, std::span<const Bounds> cutOut = {});
 /// @brief The closed curve of a control polygon: a uniform cubic B-spline, whose curvature never jumps.
 /// @details The curve follows the polygon without passing through its points: where three control
 /// points in a row lie on one line it touches that line at the middle one, where four do it runs
@@ -59,7 +63,9 @@ std::vector<Ring> boxOutlines(std::span<const Bounds> boxes);
 /// is kept exactly (an axis-aligned straight run stays on its line to the last bit).
 /// @param stepM Longest chord of the polyline along a curved stretch, metres; a straight stretch is one
 /// chord.
+/// @param stretches When given, receives for every point of the curve the control point whose stretch
+/// it lies on: the curve from near that point to near the next.
 /// @return The curve as a closed polyline, without repeated points; the polygon itself when it has
 /// fewer than three points.
-Ring smoothRing(std::span<const WorldPoint> controls, double stepM);
+Ring smoothRing(std::span<const WorldPoint> controls, double stepM, std::vector<size_t>* stretches = nullptr);
 } // namespace riot::geometry

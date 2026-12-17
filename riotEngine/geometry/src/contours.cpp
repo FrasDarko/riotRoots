@@ -39,13 +39,16 @@ Ring roundCorners(const Ring& ring, std::span<const size_t> corners, double radi
     }
     return out;
 }
-std::vector<Ring> boxOutlines(std::span<const Bounds> boxes) {
-    // The boxes' coordinates cut the plane into cells; a cell is solid when a box covers its middle.
+std::vector<Ring> boxOutlines(std::span<const Bounds> boxes, std::span<const Bounds> cutOut) {
+    // The boxes' coordinates cut the plane into cells; a cell is solid when a box covers its middle and
+    // no box cut out does.
     std::vector<double> xs, ys;
-    for (const auto& b : boxes) {
-        if (b.right > b.left && b.bottom > b.top) {
-            xs.insert(xs.end(), {b.left, b.right});
-            ys.insert(ys.end(), {b.top, b.bottom});
+    for (const auto& list : {boxes, cutOut}) {
+        for (const auto& b : list) {
+            if (b.right > b.left && b.bottom > b.top) {
+                xs.insert(xs.end(), {b.left, b.right});
+                ys.insert(ys.end(), {b.top, b.bottom});
+            }
         }
     }
     std::ranges::sort(xs);
@@ -61,9 +64,10 @@ std::vector<Ring> boxOutlines(std::span<const Bounds> boxes) {
         const double y = (ys[j] + ys[j + 1]) / 2;
         for (size_t i = 0; i < nx; ++i) {
             const double x = (xs[i] + xs[i + 1]) / 2;
-            solid[j * nx + i] = std::ranges::any_of(boxes, [&](const Bounds& b) {
+            const auto covers = [&](const Bounds& b) {
                 return x > b.left && x < b.right && y > b.top && y < b.bottom;
-            });
+            };
+            solid[j * nx + i] = std::ranges::any_of(boxes, covers) && std::ranges::none_of(cutOut, covers);
         }
     }
     const auto at = [&](long i, long j) {
@@ -138,18 +142,31 @@ std::vector<Ring> boxOutlines(std::span<const Bounds> boxes) {
     });
     return rings;
 }
-Ring smoothRing(std::span<const WorldPoint> controls, double stepM) {
+Ring smoothRing(std::span<const WorldPoint> controls, double stepM, std::vector<size_t>* stretches) {
     const size_t n = controls.size();
+    if (stretches) {
+        stretches->clear();
+    }
     if (n < 3) {
+        if (stretches) {
+            for (size_t k = 0; k < n; ++k) {
+                stretches->push_back(k);
+            }
+        }
         return {controls.begin(), controls.end()};
     }
     Ring out;
+    size_t stretch = 0;
     auto add = [&](WorldPoint p) {
         if (out.empty() || !(out.back() == p)) {
             out.push_back(p);
+            if (stretches) {
+                stretches->push_back(stretch);
+            }
         }
     };
     for (size_t k = 0; k < n; ++k) {
+        stretch = k;
         // The stretch from the knot of point k to the knot of point k + 1.
         const auto p0 = controls[(k + n - 1) % n], p1 = controls[k], p2 = controls[(k + 1) % n],
                    p3 = controls[(k + 2) % n];
@@ -180,6 +197,9 @@ Ring smoothRing(std::span<const WorldPoint> controls, double stepM) {
     }
     if (out.size() > 1 && out.front() == out.back()) {
         out.pop_back();
+        if (stretches) {
+            stretches->pop_back();
+        }
     }
     return out;
 }

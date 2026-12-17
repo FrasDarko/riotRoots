@@ -69,6 +69,14 @@ int main() {
                "overlapping boxes merge");
         const Bounds empty[] = {{0, 0, 0, 4}};
         expect(boxOutlines(empty).empty(), "an empty box has no outline");
+        const Bounds slab[] = {{0, 10, 0, 4}}, inside[] = {{4, 6, 1, 3}}, edge[] = {{4, 6, 2, 5}};
+        const auto holed = boxOutlines(slab, inside);
+        expect(holed.size() == 2 && std::abs(area(holed[0]) + area(holed[1]) - 36) < 1e-12 &&
+                   area(holed[0]) * area(holed[1]) < 0,
+               "a box cut out inside leaves a hole, running the other way");
+        const auto notched = boxOutlines(slab, edge);
+        expect(notched.size() == 1 && notched[0].size() == 8 && std::abs(area(notched[0]) - 36) < 1e-12,
+               "a box cut out at the edge opens a notch");
     }
     {
         using riot::geometry::cornerCurve;
@@ -112,6 +120,11 @@ int main() {
                    std::ranges::count(smooth, riot::WorldPoint{9, 0}) == 1 && straight,
                "it leaves each edge 1 m from the corner, exactly on the edge");
         expect(std::abs(nearest - std::sqrt(2.) / 6) < .01, "and cuts the corner a sixth of its diagonal");
+        std::vector<size_t> stretches;
+        const auto traced = riot::geometry::smoothRing(controls, .1, &stretches);
+        expect(traced == smooth && stretches.size() == smooth.size() && std::ranges::is_sorted(stretches) &&
+                   stretches.back() < controls.size(),
+               "every point of the curve knows the control point its stretch starts from");
         controls.insert(controls.begin() + 5, 2, riot::WorldPoint{10, 0});
         expect(std::ranges::count(riot::geometry::smoothRing(controls, .1), riot::WorldPoint{10, 0}) == 1,
                "a point given three times is a sharp corner");
