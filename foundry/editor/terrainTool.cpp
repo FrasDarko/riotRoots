@@ -506,6 +506,7 @@ riot::paint::Backdrop LevelEditor::backdrop() const {
     if (earthPrepared) {
         rock.front = earthLayer->quads();
     }
+    rock.daylight = light;
     return rock;
 }
 

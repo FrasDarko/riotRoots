@@ -4,8 +4,10 @@
 // cast shadows into it, the shadows the renderer casts lie where the painter's do. A room standing in front
 // of the rock shadows it, down and away from the sun, and its roof shadows its rear wall, as deeply as the
 // rock's shadows and keeping the paint's colour, from the sun and from a lamp above it. The rock dug out of
-// a room does not shadow it. The lamp brightens the rock near it and leaves the rest as it was. Prints what
-// the shadows cost in a 1920 x 1080 view, from afar and close up, also with four lamps.
+// a room does not shadow it. Daylight (riot/geometry/daylight.hpp) darkens a room where it lets in less
+// light, changes nothing where it lets in all of it, and leaves its lamps' light. The lamp brightens the rock
+// near it and leaves the rest as it was. Prints what the shadows cost in a 1920 x 1080 view, from afar and
+// close up, also with four lamps.
 //
 //     terrain_shading_tests <terrain fixtures> <terrain material folder> <staged assets>
 //
@@ -84,11 +86,12 @@ Uploaded upload(SDL_GPUDevice* device, const tp::Surface& surface, const tp::Pre
 /// premultiplied.
 std::vector<std::uint8_t> draw(PainterlyRenderer& painter, SDL_Renderer* renderer,
                                std::span<const TerrainQuad> tiles, const Appearance& look,
-                               std::span<const Instance> scene = {}) {
+                               std::span<const Instance> scene = {},
+                               std::shared_ptr<const geometry::Daylight> daylight = {}) {
     const Viewport viewport{SIZE, SIZE, SIZE, SIZE};
     const Camera camera{{8, 8}, 1}; // 16 pixels per metre
     requireGpu(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) && SDL_RenderClear(renderer), "Clear the target");
-    painter.draw(scene, camera, viewport, look, true, Backdrop{tiles, {}});
+    painter.draw(scene, camera, viewport, look, true, Backdrop{tiles, {}, std::move(daylight)});
     SDL_Surface* read = SDL_RenderReadPixels(renderer, nullptr);
     requireGpu(read != nullptr, "Read the target back");
     SDL_Surface* rgba = SDL_ConvertSurface(read, SDL_PIXELFORMAT_RGBA32);
@@ -313,6 +316,68 @@ void checkDugRoom(const std::vector<std::uint8_t>& dug, const std::vector<std::u
     }
 }
 
+/// Daylight over the view (8 m around its centre): all of it, but `sky` and `sun` in the box.
+std::shared_ptr<const geometry::Daylight> daylightOver(Bounds box, double sky, double sun) {
+    auto d = std::make_shared<geometry::Daylight>();
+    d->corner = {-8, -8};
+    d->cell = .25;
+    d->width = d->height = 129;
+    d->light.assign(size_t(d->width) * d->height * 2, 255);
+    for (int j = 0; j < d->height; j++) {
+        for (int i = 0; i < d->width; i++) {
+            const double x = d->corner.x + i * d->cell, y = d->corner.y + j * d->cell;
+            if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
+                const size_t k = (size_t(j) * d->width + i) * 2;
+                d->light[k] = std::uint8_t(std::lround(sky * 255));
+                d->light[k + 1] = std::uint8_t(std::lround(sun * 255));
+            }
+        }
+    }
+    return d;
+}
+/// The mean brightness of the pixels in a box of the view, in pixels.
+double brightness(const std::vector<std::uint8_t>& rgba, int left, int top, int right, int bottom) {
+    double sum = 0;
+    for (int y = top; y < bottom; y++) {
+        for (int x = left; x < right; x++) {
+            const size_t i = (size_t(y) * SIZE + x) * 4;
+            sum += (rgba[i] + rgba[i + 1] + rgba[i + 2]) / 3.;
+        }
+    }
+    return sum / ((right - left) * (bottom - top));
+}
+/// A room standing in the open drawn without daylight (`plain`), with all of it everywhere (`full`), dark
+/// inside (`dark`) and so with a lamp in it (`lamp`, against `plainLamp` without daylight): all of the light
+/// changes nothing, a dark inside darkens the room's rear wall and not the rock beside it, and the lamp
+/// still lights the dark room.
+void checkDaylight(const std::vector<std::uint8_t>& plain, const std::vector<std::uint8_t>& full,
+                   const std::vector<std::uint8_t>& dark, const std::vector<std::uint8_t>& lamp) {
+    size_t differ = 0;
+    for (size_t i = 0; i < plain.size(); i++) {
+        differ += std::abs(int(plain[i]) - int(full[i])) > 1;
+    }
+    // the rear wall: the room stands from 2 to 8 m and from 1 to 6 m, 16 pixels a metre, drawn a third of a
+    // metre lower and its rear wall 2.5 m back, so 0.44 m higher
+    const double wall = brightness(plain, 48, 32, 112, 72), wallDark = brightness(dark, 48, 32, 112, 72),
+                 wallLamp = brightness(lamp, 48, 32, 112, 72), rock = brightness(plain, 160, 160, 240, 240),
+                 rockDark = brightness(dark, 160, 160, 240, 240);
+    std::cout << "daylight: " << differ << " channels change with all of it; the rear wall " << wall
+              << ", dark inside " << wallDark << ", with a lamp " << wallLamp << "; the rock beside it "
+              << rock << " and " << rockDark << "\n";
+    if (differ > 0) {
+        fail("all of the daylight changes the picture");
+    }
+    if (!(wallDark < .75 * wall)) {
+        fail("a dark inside does not darken the room");
+    }
+    if (std::abs(rockDark - rock) > .5) {
+        fail("a room's daylight changes the rock beside it");
+    }
+    if (!(wallLamp > wallDark + 10)) {
+        fail("a lamp does not light a dark room");
+    }
+}
+
 /// The median of `values`, 1 when there are none.
 double median(std::vector<double> values) {
     if (values.empty()) {
@@ -501,6 +566,20 @@ int main(int argc, char** argv) {
                             draw(painter, renderer, standing, {}, building),
                             draw(painter, renderer, standing, openLamp, building),
                             draw(painter, renderer, standing, unshadowed, building));
+
+            // -- that room with daylight: all of it everywhere, and dark inside (the light thrown about,
+            // no sun), with and without a lamp in it
+            Lamp inside;
+            inside.position = {5, 3.5};
+            inside.reachM = 6;
+            inside.strength = 4;
+            Appearance roomLamp;
+            roomLamp.lamps = {inside};
+            const auto darkInside = daylightOver({2, 8, 1.4, 5.6}, .4, 0);
+            checkDaylight(draw(painter, renderer, standing, {}, building),
+                          draw(painter, renderer, standing, {}, building, daylightOver({0, 0, 0, 0}, 1, 1)),
+                          draw(painter, renderer, standing, {}, building, darkInside),
+                          draw(painter, renderer, standing, roomLamp, building, darkInside));
 
             // -- the lamp, on that tile, over the rock nearest its centre, with the plane characters move in
             // (and so the lamp) 0.6 m in front of it

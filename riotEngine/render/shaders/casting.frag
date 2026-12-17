@@ -5,6 +5,7 @@ layout(location = 1) in vec4 surface;
 layout(location = 2) in vec2 capTransition;
 layout(location = 3) in vec2 positionM;
 layout(location = 4) in float z; // In the terrain's units (casting.vert).
+layout(location = 5) in float depthMetres;
 layout(location = 0) out vec4 pixel;
 layout(set = 2, binding = 0) uniform sampler2D pigment;
 layout(set = 2, binding = 1) uniform sampler2D reliefMap;
@@ -20,10 +21,13 @@ layout(set = 2, binding = 7) uniform sampler2D brushwork;        // Horizontal, 
 layout(set = 2, binding = 8) uniform sampler2D castShadow;
 layout(set = 2, binding = 9) uniform sampler2D latticeDepth;
 layout(set = 2, binding = 10) uniform sampler2D lampShadow;
+// How much of the sky and of the sun reaches each point of the level (riot/geometry/daylight.hpp).
+layout(set = 2, binding = 11) uniform sampler2D daylightMap;
 #else
 layout(set = 2, binding = 3) uniform sampler2D castShadow;
 layout(set = 2, binding = 4) uniform sampler2D latticeDepth;
 layout(set = 2, binding = 5) uniform sampler2D lampShadow;
+layout(set = 2, binding = 6) uniform sampler2D daylightMap;
 #endif
 layout(set = 3, binding = 0, std140) uniform Material {
     vec4 sizeReliefPlane;
@@ -52,9 +56,32 @@ layout(set = 3, binding = 1, std140) uniform Sun {
     vec4 light;
     vec4 lampFrame; // The lamps (lamp.glsl), in the mesh's metres.
     vec4 lamps[8];
+    // The daylight's first node in the mesh's metres, its nodes per metre, 1 when there is one; its nodes
+    // across and down, how much lower than where it lies the mesh is drawn, and how far above itself a face
+    // running back from an upper edge looks up its light.
+    vec4 daylight;
+    vec4 daylightFrame;
 };
 #include "lamp.glsl"
 #include "shadow.glsl"
+// How much of the sky (x) and of the sun (y) reaches this point: looked up where it lies in the plane of the
+// level, as much lower as it is drawn higher for lying further back. A face running back from an upper edge
+// (a floor, a roof's top) looks a little above itself, into the air it faces: a floor takes its room's
+// light, a roof the sky's.
+vec2 daylightHere() {
+    if (daylight.w == 0.) {
+        return vec2(1.);
+    }
+    vec2 at = positionM + vec2(0., lampFrame.x * depthMetres - daylightFrame.z);
+    if (surface.z > 0.) {
+        at.y -= daylightFrame.w;
+    }
+    vec2 node = (at - daylight.xy) * daylight.z;
+    if (any(lessThan(node, vec2(0.))) || any(greaterThan(node, daylightFrame.xy - 1.))) {
+        return vec2(1.);
+    }
+    return texture(daylightMap, (node + .5) / daylightFrame.xy).rg;
+}
 vec3 displayColor(vec3 linearColor) {
     return mix(12.92 * linearColor, 1.055 * pow(max(linearColor, vec3(0)), vec3(1. / 2.4)) - .055,
                greaterThan(linearColor, vec3(.0031308)));
@@ -262,7 +289,8 @@ void main() {
     vec4 lampCast;
     latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
                    latticeSize.z != 0., sunCast, lampCast);
-    float sunLit = 1. - light.z * sunCast;
+    vec2 day = daylightHere();
+    float sunLit = (1. - light.z * sunCast) * day.y;
     lampLit = 1. - light.z * lampCast;
     for (int i = 0; i < int(lampFrame.z); i++) {
         lampReceived[i] = lampLight(i, positionM, z, lampTowards[i]);
@@ -337,7 +365,7 @@ void main() {
     // Diffuse pigment and roughness-dependent specular are evaluated in linear light.
     vec3 l = normalize(lightMode.xyz), halfway = normalize(l + vec3(0, 0, 1));
     float rough = clamp(response.x, .05, 1.), metal = response.y;
-    float visibility = mix(1., .94 + .06 * detail.a, slotScale.y);
+    float visibility = mix(1., .94 + .06 * detail.a, slotScale.y) * day.x;
     vec3 lighting = levelLight(n, visibility, sunLit);
     float shade = dot(pow(lighting, vec3(1. / 2.2)), vec3(.2126, .7152, .0722));
     vec3 diffuse = albedo.rgb * lighting;
@@ -369,7 +397,7 @@ void main() {
         // Height and roughness soften the rolled glass without painting over its master pigment.
         float haze=mix(.84,1.08,response.r);
         vec3 transmitted = mix(vec3(.33,.44,.47),vec3(.98,.61,.30),crown) * sky * haze *
-                           finishOptics.y * (.68 + .32 * max(l.z, 0.));
+                           finishOptics.y * (.68 + .32 * max(l.z, 0.)) * day.x;
         // Two soft diagonal reflections across each pane, and grime settled towards the sill.
         float d = pane.x + .55 * pane.y;
         float sheen = .55 * exp(-pow((d - .42) / .07, 2.)) + .35 * exp(-pow((d - .58) / .025, 2.));

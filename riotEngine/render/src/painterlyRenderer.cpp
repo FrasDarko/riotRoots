@@ -201,6 +201,9 @@ struct PainterlyRenderer::Impl {
     Pipeline mask, paint, solid, roomPaint, rock;
     Sampler rockSampler, nearestSampler;
     Texture noTexture; ///< Bound in the place of the textures a rock tile does not have.
+    /// The daylight of the level (Backdrop::daylight) as an RG texture, and the field it was uploaded from.
+    Texture daylight;
+    std::shared_ptr<const geometry::Daylight> daylightShown;
     Pipeline rockDepth, castingMask, castingDepth, castingCut, shadowMin, shadowMarch, shadowSoften,
         lampMarch, lampSoften;
     /// The shadow lattice, cast every frame (castShadows) from the depth of the rock and of the rooms and
@@ -293,7 +296,7 @@ struct PainterlyRenderer::Impl {
         const auto parity =
             loadShader(dev, folder / "shaders" / "parity.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
         const auto frag =
-            loadShader(dev, folder / "shaders" / "casting.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 2);
+            loadShader(dev, folder / "shaders" / "casting.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 7, 2);
         mask = pipeline(dev, vert.get(), parity.get(), stencilFormat, true);
         solid = pipeline(dev, vert.get(), parity.get(), stencilFormat, false);
         paint = pipeline(dev, vert.get(), frag.get(), stencilFormat, false);
@@ -402,6 +405,36 @@ struct PainterlyRenderer::Impl {
             }
         }
         return block;
+    }
+    /// The daylight as casting.frag takes it, in the frame latticeBlock() describes: its first node, its
+    /// nodes per metre, 1 when there is one; its nodes across and down, how much lower than where it lies a
+    /// room is drawn (walkFrontM), and how far above itself a face running back from an upper edge looks
+    /// up its light.
+    std::array<float, 8> daylightBlock(WorldPoint offset, double scale) const {
+        const auto* d = daylightShown.get();
+        if (!d || !daylight) {
+            return {};
+        }
+        return {float((d->corner.x - offset.x) / scale),
+                float((d->corner.y - offset.y) / scale),
+                float(scale / d->cell),
+                1.f,
+                float(d->width),
+                float(d->height),
+                float(walkFrontM / scale),
+                float(.3 / scale)};
+    }
+    /// Upload the daylight when it is another field than the one shown.
+    void showDaylight(const std::shared_ptr<const geometry::Daylight>& field, RenderStats& stats) {
+        if (field == daylightShown) {
+            return;
+        }
+        daylight = {};
+        daylightShown = field;
+        if (field && field->width > 0 && field->height > 0) {
+            daylight = uploadPixels(device, field->light.data(), Uint32(field->width), Uint32(field->height),
+                                    SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, 2, stats.textureBytes);
+        }
     }
     /// Make room for a lattice of w x h texels.
     void reserveLattice(int w, int h) {
@@ -774,7 +807,7 @@ struct PainterlyRenderer::Impl {
         const auto vertex =
             loadShader(device, assets / "shaders" / "casting.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         const auto fragment =
-            loadShader(device, assets / "shaders" / "room.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 11, 2);
+            loadShader(device, assets / "shaders" / "room.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 12, 2);
         roomPaint = pipeline(device, vertex.get(), fragment.get(), stencilFormat, false);
         loadLayerMaps(stats);
     }
@@ -1110,7 +1143,7 @@ struct PainterlyRenderer::Impl {
     /// level's light (levelLight()), lampBlock()).
     void paintPart(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Geometry& g, bool rear,
                    const Camera& camera, const Viewport& viewport, const Appearance& look,
-                   const Instance& source, std::array<float, 48> sun, RenderStats& stats) {
+                   const Instance& source, std::array<float, 56> sun, RenderStats& stats) {
         const double ppm = camera.pixelsPerMeter(viewport);
         const auto projection = placement(g, {}, 1, camera.center, ppm, width, height);
         SDL_PushGPUVertexUniformData(cmd, 0, projection.data(), sizeof(projection));
@@ -1174,9 +1207,16 @@ struct PainterlyRenderer::Impl {
             shadow(lattice.depth),
             {lattice.lampsCast ? lattice.lampSoft.get() : noTexture.get(), nearestSampler.get()}};
         SDL_BindGPUFragmentSamplers(pass, styled ? 8 : 3, cast, 3);
-        // The lattice and the lamps in the mesh's own frame (the caller placed them in the placement's).
+        const SDL_GPUTextureSamplerBinding day{daylight ? daylight.get() : noTexture.get(),
+                                               rockSampler.get()};
+        SDL_BindGPUFragmentSamplers(pass, styled ? 11 : 6, &day, 1);
+        // The lattice, the lamps and the daylight in the mesh's own frame (the caller placed them in the
+        // placement's). A room is drawn walkFrontM lower than where it lies (prepareFacade).
         sun[0] -= float(g.mesh.origin.x);
         sun[1] -= float(g.mesh.origin.y);
+        sun[48] -= float(g.mesh.origin.x);
+        sun[49] -= float(g.mesh.origin.y);
+        sun[54] = g.facade ? sun[54] : 0.f;
         for (size_t i = 0; i < size_t(sun[14]); ++i) {
             sun[16 + 8 * i] -= float(g.mesh.origin.x);
             sun[17 + 8 * i] -= float(g.mesh.origin.y);
@@ -1322,6 +1362,7 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
     auto* cmd = SDL_AcquireGPUCommandBuffer(impl->device);
     requireGpu(cmd != nullptr, "Acquire material command");
     impl->castShadows(cmd, rock, camera, viewport, stats);
+    impl->showDaylight(rock.daylight, stats);
     bool first = true;
     if (!rock.behind.empty()) {
         auto* pass = impl->beginPass(cmd, true);
@@ -1340,10 +1381,11 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
                 localCamera.center.y /= placement.scale;
                 localCamera.zoom *= placement.scale;
                 // the lattice, the level's light and the lamps, in the placement's metres
-                std::array<float, 48> sun{};
+                std::array<float, 56> sun{};
                 std::ranges::copy(impl->latticeBlock(placement.offset, placement.scale), sun.begin());
                 std::ranges::copy(light, sun.begin() + 8);
                 std::ranges::copy(impl->lampBlock(placement.offset, placement.scale), sun.begin() + 12);
+                std::ranges::copy(impl->daylightBlock(placement.offset, placement.scale), sun.begin() + 48);
                 // Each casting requires an independent parity stencil clear.
                 auto* pass = impl->beginPass(cmd, first);
                 impl->paintPart(cmd, pass, *placement.geometry, rear, localCamera, viewport, look,

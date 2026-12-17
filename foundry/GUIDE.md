@@ -228,7 +228,10 @@ step. Characters walk the same distance behind the front of rock and of floors: 
 of a metre of their upper face in front of a character's feet. One light, the level's sun and ambient
 light, lights rock and rooms alike, each answering by its material, and they cast their shadows on each
 other, equally deep: a room's roof shades its rear wall, a room shades the rock beside it and the rock
-the rooms below it.
+the rooms below it. Inside a room only the light its openings let in arrives: a room whose rear windows
+see the sky is lit as outside, a room without windows (dug into rock, or an attic without them) gets
+light by its doorways and tunnels and is dark further in, so that a lamp shows in it; in a dark cave
+rooms take the cave's light.
 
 The **Lamp** (K) is a small light that follows the pointer over the canvas in the plane characters move
 in, as if one of them carried it, to see how the rock's and the rooms' relief, normal maps and gloss

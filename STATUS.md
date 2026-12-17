@@ -49,7 +49,11 @@ One page: what works, what is in progress, what is missing. Update it when that 
   sun and ambient light, lights it all, each surface answering by its material, and the sun's shadows
   are cast on the GPU every frame: rock, rooms and castings shadow each other, each at its real depth
   (every room is 3.8 m deep, as deep as the rock's walkable plates); the rock dug out of a room casts
-  none. Painted rooms keep their colour in shadow and are not burnt white by the sun.
+  none. Painted rooms keep their colour in shadow and are not burnt white by the sun. Inside a room only
+  the light its openings let in reaches it (`riot/geometry/daylight.hpp`): a room whose rear windows see
+  the sky is lit as in the open, a room without windows gets light by its doorways and tunnels and is
+  dark further in, lit by its lamps; rooms and castings in a dark cave take the cave's light. The
+  game does not pass this light to the renderer yet.
 - One level of detail for the rock's tiles and the rooms' surfaces (`riot/render/detail.hpp`, Foundry's
   Display tab, the game's `--detail`): Full (the default), Half or Quarter of the screen's
   resolution.

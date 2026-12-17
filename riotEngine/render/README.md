@@ -5,7 +5,7 @@ and a camera, and a different game can feed it its own data.
 
 | Header | Gives you |
 | --- | --- |
-| `riot/render/painterlyRenderer.hpp` | `riot::paint::PainterlyRenderer`: draws castings and building envelopes with the registered materials on the SDL GPU device. `Instance` is one thing to draw and `Appearance` sets the level's view and sun, the shadows, the lamps (`Lamp`: point lights), the detail, the weathering and the inspection channel. |
+| `riot/render/painterlyRenderer.hpp` | `riot::paint::PainterlyRenderer`: draws castings and building envelopes with the registered materials on the SDL GPU device. `Instance` is one thing to draw and `Appearance` sets the level's view and sun, the shadows, the lamps (`Lamp`: point lights), the detail, the weathering and the inspection channel; `Backdrop` the rock drawn with them and the daylight inside rooms and caves. |
 | `riot/render/painterlyMesh.hpp` | the CPU side of that renderer: meshes and material slots, without SDL |
 | `riot/render/skinLibrary.hpp` | `riot::paint::SkinLibrary`: editable surface treatments of the architecture, and their PNGs |
 | `riot/render/layerPack.hpp` | `riot::paint::LayerPack`: clean bases skins paint, the brushwork and older coats of their paint, and the substrates, rust and growth fields that weather them |
@@ -82,6 +82,16 @@ channel, and `shadowSoften.frag` softens them. A shadow takes as much of a lamp'
 Four lamps add about 0.25 ms to a 1920 x 1080 view; the test above checks that a room's roof shadows its
 rear wall from a lamp above it. A tile painted for `draw` shows its
 picture until its replacement is ready.
+
+Daylight (`Backdrop::daylight`, `riot/geometry/daylight.hpp`; for a level `riot::LevelDaylight`) says how
+much of the sky and the sun reaches each point: inside a room only what its openings and windows let in,
+in a dark cave the cave's. It is uploaded as an RG texture when it is another field than the last
+frame's, and rooms and castings (`casting.frag`) take the ambient light times its sky and the sun (and the
+light through a rear window) times its sun, looked up where they lie in the plane of the level: as much
+lower as they are drawn higher for lying further back, and a room's `walkFrontM` higher. A face running
+back from an upper edge looks a little above itself, so a floor takes its room's light and a roof the
+sky's. Lamps are not changed: a closed room is lit by its lamps. The rock is not changed either; the
+painter lights it in its caves (`terrain::scene::CaveLight`).
 
 Rooms are drawn in the level's oblique projection (`riot::Perspective`, `Appearance::perspective`):
 a point `d` metres further back is drawn `rise × d` higher (tan 10°, about 0.18, by default), as the rock is. A

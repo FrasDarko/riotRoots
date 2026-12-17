@@ -2,6 +2,7 @@
 /// @brief Window-thread SDL GPU renderer for immutable metric castings and building envelopes.
 #pragma once
 #include "riot/geometry/camera.hpp"
+#include "riot/geometry/daylight.hpp"
 #include "riot/render/detail.hpp"
 #include "riot/render/skinLibrary.hpp"
 #include "riot/render/terrainLayer.hpp"
@@ -83,11 +84,17 @@ struct RenderStats {
     size_t builds{}, reused{}, textureBytes{}, meshBytes{}, targetBytes{}, draws{};
     size_t vertices{}; ///< Submitted triangle-list vertices, including the parity mask.
 };
-/// @brief Rock drawn with the rooms, lit as they are and shadowing them as they shadow it: the tiles of
-/// TerrainLayer::prepare (TerrainLayer::quads), in order.
+/// @brief The level around the rooms and castings: the rock drawn with them, lit as they are and shadowing
+/// them as they shadow it (the tiles of TerrainLayer::prepare, TerrainLayer::quads, in order), and the
+/// daylight inside the rooms and caves.
 struct Backdrop {
     std::span<const TerrainQuad> behind; ///< Drawn before the rooms: the terrain.
     std::span<const TerrainQuad> front;  ///< Drawn after them: rock the rooms are dug into.
+    /// How much of the sky and the sun reaches each point (riot/geometry/daylight.hpp, for a level
+    /// riot::LevelDaylight): rooms and castings take the level's ambient light times its sky and the sun
+    /// times its sun, looked up where they lie in the plane of the level. Null: all of it everywhere.
+    /// Uploaded when it is another object than the last frame's.
+    std::shared_ptr<const geometry::Daylight> daylight{};
 };
 /// @brief Source preserves unoptimized draw ranges for regression comparisons on the same device.
 enum class DrawLayout { Optimized, Source };

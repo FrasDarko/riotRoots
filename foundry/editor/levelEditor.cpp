@@ -742,12 +742,15 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             paintedRevision.reset();
             sceneRevision = session.currentRevision();
         }
-        // Rooms follow the level's view, and are lit by its sun as the rock is.
+        // Rooms follow the level's view, and are lit by its sun as the rock is, inside only by the light
+        // their openings let in.
         appearance.perspective = visibleView();
+        light = daylight.update(islands, session.terrain().get(), appearance.perspective);
         const bool reuse = paintedRevision == sceneRevision && paintedAppearance == appearance &&
-                           lastCamera.center == camera.center && lastCamera.zoom == camera.zoom &&
-                           paintedWidth == view.pixelWidth && paintedHeight == view.pixelHeight &&
-                           !painter->hasReadyMaps() && rockUploads == 0 && paintedRock;
+                           paintedLight == light && lastCamera.center == camera.center &&
+                           lastCamera.zoom == camera.zoom && paintedWidth == view.pixelWidth &&
+                           paintedHeight == view.pixelHeight && !painter->hasReadyMaps() &&
+                           rockUploads == 0 && paintedRock;
         if (reuse) {
             // Overlay selection, handles and drag previews only need the previously shaded scene.
             if (renderStats.visible || paintedRockTiles) {
@@ -769,6 +772,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                 (!terrainPrepared || terrainLayer->complete()) && (!earthPrepared || earthLayer->complete());
             paintedRockTiles = !rock.behind.empty() || !rock.front.empty();
             paintedAppearance = appearance;
+            paintedLight = light;
             paintedWidth = view.pixelWidth;
             paintedHeight = view.pixelHeight;
         }

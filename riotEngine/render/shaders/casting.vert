@@ -8,6 +8,7 @@ layout(location = 3) in float depthM;
 layout(location = 2) out vec2 capTransition;
 layout(location = 3) out vec2 positionM;
 layout(location = 4) out float z;
+layout(location = 5) out float depthMetres; // How far behind the mesh's front, metres.
 layout(set = 1, binding = 0, std140) uniform Projection {
     vec4 camera;
     // The depth of the mesh's front and the units per metre (the terrain's units, +z away from the viewer),
@@ -26,4 +27,5 @@ void main() {
     surface = frame;
     capTransition = cap;
     positionM = point;
+    depthMetres = depthM;
 }

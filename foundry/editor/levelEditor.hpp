@@ -5,6 +5,7 @@
 #include "editing/terrainCurves.hpp"
 #include "editing/terrainPreview.hpp"
 #include "riot/level/earthworks.hpp"
+#include "riot/level/levelDaylight.hpp"
 #include "riot/level/spatialSurvey.hpp"
 #include "riot/procgen/architecture/roomShape.hpp"
 #include "riot/render/terrainLayer.hpp"
@@ -230,9 +231,13 @@ private:
     /// @brief Prepare the rock laid over the rooms for the material renderer, as drawTerrain() does; nothing
     /// while a terrain gesture shows its preview.
     void drawEarthworks(const riot::Camera& camera, const riot::Viewport& view);
-    /// The rock prepared this frame for the material renderer.
+    /// The rock prepared this frame for the material renderer, and the level's daylight.
     riot::paint::Backdrop backdrop() const;
     bool terrainPrepared{}, earthPrepared{}; ///< In this frame, for backdrop().
+    /// The light inside the rooms and caves of the published level, worked out again when it changes; the
+    /// field of this frame and of the cached picture.
+    riot::LevelDaylight daylight;
+    std::shared_ptr<const riot::geometry::Daylight> light, paintedLight;
     bool paintedRock{};      ///< The cached picture has the finished rock: it may be shown again.
     bool paintedRockTiles{}; ///< The cached picture has rock at all.
     size_t rockUploads{};    ///< Tiles that became textures this frame.
