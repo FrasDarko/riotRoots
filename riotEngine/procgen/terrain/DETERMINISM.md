@@ -101,8 +101,9 @@ threads as long as each result is combined in a fixed order.
 
 ## 4. Tests and fixtures
 
-`ctest -R engine.terrain` runs ten programs from `riotEngine/tests/terrain`, each against a fixture
-in `riotEngine/tests/fixtures/terrain` (the list is at the top of that folder's `CMakeLists.txt`):
+`ctest -R engine.terrain` runs the programs of `riotEngine/tests/terrain`. These compare with a fixture
+in `riotEngine/tests/fixtures/terrain` (the list is at the top of that folder's `CMakeLists.txt`); the
+others check rules that hold for any terrain:
 
 - `terrain_core_tests` and `terrain_math_tests` check the arithmetic itself: random numbers,
   hashes, noise, number formatting and every `jsm` function, bit for bit. Their fixtures were

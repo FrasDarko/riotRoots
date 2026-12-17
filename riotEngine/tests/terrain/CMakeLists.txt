@@ -65,6 +65,8 @@ terrain_test(terrain_curve_params_tests curveParamsTests.cpp engine.terrain.curv
 terrain_test(terrain_tiers_tests tiersTests.cpp engine.terrain.tiers)
 # A drop between cave floors opens a shaft; a floor curve gives its gallery values of its own.
 terrain_test(terrain_caves_tests cavesTests.cpp engine.terrain.caves)
+# Terrains generated side by side join into one: parts moved, curves numbered, ground and walk lines whole.
+terrain_test(terrain_merge_tests mergeTests.cpp engine.terrain.merge)
 
 # ---- terrain painter (riotEngine/procgen/terrainPaint) ------------------------------------------
 if(TARGET riot::terrainPaint)

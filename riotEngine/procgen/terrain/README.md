@@ -15,6 +15,7 @@ prototype, which is no longer used (DETERMINISM.md, section 1).
 | `riot/procgen/terrain/build.hpp` | `build(layout, options)` → `Description`; `previewOptions()`; `walkLines` |
 | `riot/procgen/terrain/description.hpp` | `Description` (the result: parts, collision rings, walkable lines), `toJson` / `fromJson`, `Collider` |
 | `riot/procgen/terrain/scene.hpp` | `scene::build(description)` → depth-sorted prisms for a renderer |
+| `riot/procgen/terrain/merge.hpp` | `merge(pieces, world)`: terrains generated side by side joined into one description, the ground and its walkable line whole across the seams |
 | `riot/procgen/terrain/trace.hpp`, `plates.hpp`, `ribs.hpp`, `strata.hpp` | the layers `build` is made of; needed only to work on the generator |
 | `riot/procgen/terrain/core.hpp`, `jsMath.hpp`, `jsFormat.hpp` | seeded random numbers, noise, ring helpers; the portable arithmetic and number formatting |
 
@@ -113,6 +114,7 @@ thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times).
 | `engine.terrain.scale` | rock 25 to 120 m tall keeps coves, arches, legs and galleries of the tuned size and tafoni near open space (SCALE in `layout.hpp`) |
 | `engine.terrain.curve-params` | a curve's own parameters shape only the rock under it; the other curves keep theirs exactly (CurveParams in `layout.hpp`) |
 | `engine.terrain.caves` | a drop between two cave floors opens a shaft; a floor curve's passage, ceiling and back wall are its own and leave the other galleries as they are |
+| `engine.terrain.merge` | terrains side by side join into one: their parts moved, their curves numbered across them, one ground outline and one walkable line over every seam |
 | `engine.terrain.tiers` | a wall above `TIERS.minDrop` is a staircase with flat, walkable benches within its room, its top edge on the curve, never over another curve; a canyon keeps its floor (TIERS in `layout.hpp`) |
 
 A failing test means the terrain changed. If that was not the intent, find the cause (DETERMINISM.md,
