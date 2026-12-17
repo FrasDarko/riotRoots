@@ -13,6 +13,7 @@ All coordinates are `double` **metres**, `x` to the right, **`y` downwards**.
 | `riot/geometry/solidCuts.hpp` | cutting a box out of a solid region (`overlaps`, `cutBox`), for rooms dug into rock |
 | `riot/geometry/polygonSlabs.hpp` | decomposition of polygons with holes into trapezoids |
 | `riot/geometry/walkContact.hpp` | where and at what angle something stands on a walkable line |
+| `riot/geometry/daylight.hpp` | `daylight`: how much of the sky and the sun reaches the inside of rooms, tunnels and caves, through the gaps in what encloses them and their rear windows, on a lattice in the level's plane |
 
 Depends on: `core`. Target: `riot::geometry`. No SDL: the camera is pure arithmetic.
 

@@ -12,6 +12,7 @@ The results are immutable and cached, so an edit regenerates only what it touche
 | `riot/level/excavation.hpp` | `riot::Excavator`: digs the rooms drawn into rock out of the ground, so they stand on the rock under their floor, and digs tunnels so that rooms in rock can be reached |
 | `riot/level/earthworks.hpp` | `riot::buildEarthworks`: rock laid over the rooms where they meet the terrain (lips over their edges, earth and stones at their feet), as terrain plates drawn after the rooms and standing a little in front of them |
 | `riot/level/constructionIslands.hpp` | `riot::ConstructionIslands`: the cache of generated structures and rooms, updated per edit |
+| `riot/level/levelDaylight.hpp` | `riot::LevelDaylight`: the daylight of a level (`riot/geometry/daylight.hpp`): its rooms (their physical pieces, their rear windows) on the dug ground and its dark caves, worked out again only when they change |
 | `riot/level/spatialSurvey.hpp` | `riot::SpatialSurvey`: the measured free space, openings and attachment faces of a generated level |
 
 Depends on: `riot::architecture`, `riot::terrain` (and through them `structure`, `geometry`,
