@@ -25,12 +25,9 @@ deck leaving a cliff, a framed workshop, and every room shape and frame style.
    painted rock appears when you release.
 4. In the inspector's **Terrain** tab, move the sliders: number of arches, hole density, cap thickness
    and so on. **New seed** rolls a different rock for the same lines.
-5. Add structures with **Surface** (decks), **Mount** (bearings) and **Region** (rooms). Decks stand on
-   the rock below them by themselves; a **Mount** is only needed where you want a column of your
-   own. A room drawn into the rock is dug into it and stands on the rock under its floor; the rock
-   laps over the edges of its shell, and earth heaps up where its walls and props meet the ground. Every
-   room gets a way in: doorways where ground meets its sides, and tunnels through the rock between
-   rooms in it and out to the air.
+5. Add structures with **Surface** (decks), **Mount** (bearings) and **Building** (rooms). Decks stand
+   on the rock below them by themselves; a **Mount** is only needed where you want a column of your
+   own. Rooms that touch are cast as one building (below).
 6. Press **Ctrl+S** to save. On the first save Foundry asks for a path.
 
 ## The screen
@@ -41,7 +38,7 @@ deck leaving a cliff, a framed workshop, and every room shape and frame style.
 | Hint line | how the current tool is used, under the toolbar |
 | Canvas | the level as the game draws it, plus the guides of the current tool |
 | Minimap | the whole level in the lower-right corner: rock, structures, lines and the visible area (white). Click or drag in it to move there. |
-| Inspector | **Selection**, **Terrain**, **Display**, **Survey** and **Skins** tabs on the right |
+| Inspector | **Selection**, **Terrain**, **Buildings**, **Display** and **Survey** tabs on the right |
 | Status line | saved or modified, the scale in pixels per metre and the last message |
 
 Hover over any button or field to see what it does. When a control is greyed out, its tooltip
@@ -68,12 +65,37 @@ canvas. Foundry stops you there, so the level is never lost.
 
 | Tool | Key | Use |
 | --- | --- | --- |
-| Select | V | click an element to inspect it, drag it to move it. Drag a deck vertex or a room edge to reshape it. **Alt+click** inserts a vertex. **Ctrl+click** groups elements. **Shift+click** cycles overlapping rooms. |
+| Select | V | click an element to inspect it, drag it to move it. Drag a deck vertex or a room edge to reshape it. **Alt+click** inserts a vertex. **Ctrl+click** groups elements. |
 | Terrain | T | draw and shape the rock (below) |
 | Surface | P | drag once for a straight deck, or click its vertices one by one. **Enter** finishes, **Esc** cancels. |
 | Mount | A | click below a deck to place a bearing that can carry it |
 | Reserve | R | drag a rectangle that construction must keep free |
-| Region | B | drag a rectangle to create a room. Its purpose and the choice between a room envelope and framed infill are on the toolbar. Rooms have organic contours unless turned off in the Inspector. A room that reaches into rock is dug in. |
+| Building | B | drag a rectangle to draw a room; drag a room to move it, its edges and corners to resize it (below) |
+
+### Buildings
+
+A building is drawn as plain rectangles, one per room. The rectangle is the room's space: its lower
+edge is the floor characters walk on, at exactly that height. Rooms that share part of an edge are one
+building, cast in one piece: one outer contour with rounded corners and gently bowed long sides that
+draw in where rooms meet, and every room hollowed out of it. Two rooms side by side share one wall,
+two stacked rooms one deck (the upper room's floor and the lower one's ceiling); rooms that do not
+touch, or touch only at a corner, are separate buildings. Gaps between rooms stay open: an H stays
+an H.
+
+With the **Building** tool, drag across empty space to draw a room. Drag a room to move it, an edge or
+corner to resize it; the **Select** tool does the same. Corners snap to the room grid (Display) and to
+the edges of the rooms and the floors nearby; **Snap** on the toolbar turns that off, and **Alt** places
+freely while it is held. **Delete** removes the selected room.
+
+The **Buildings** tab lists the rooms, edits the selected one in metres and sets how every building is
+cast: the thickness of walls, floors and roofs, how round corners are inside and out, how far long
+sides swell, how deep the buildings reach back, the bevel along the front, and a seed that varies the
+swelling. Each slider is one undo step. Buildings are drawn in the level's view: the front shows the
+cut through the mass, every room shows its rear wall, and the tops of roofs and floors run back.
+
+The rooms of earlier levels (regions and tunnels) are still drawn. Their tools are hidden while the
+building module replaces them; `--legacy-rooms` shows them again (the **Region** tool, **Shift+B**,
+their inspectors and the **Skins** tab).
 
 ### Terrain
 
@@ -127,6 +149,9 @@ Rock generation runs on a background thread, and so does painting, tile by tile.
 waits for either. Until the new tiles are painted, the previous picture stays on screen.
 
 ### Room shape
+
+This section and the ones down to **Skins** describe the earlier rooms (regions and tunnels), whose
+tools `--legacy-rooms` shows.
 
 A room's rectangle is the space kept clear for movement; its walls, roof and floor stand around it
 and never enter it. Select a room to shape it in the **ROOM GEOMETRY** section of the inspector and
@@ -284,6 +309,7 @@ Saving keeps their original records.
 | `--focus x y width` | capture a clean canvas centred at (x, y), `width` metres wide |
 | `--view clean\|diagnostic\|collision`, `--channel …` | what a capture shows |
 | `--trace` | log timings of edits, frames and material uploads |
+| `--legacy-rooms` | show the tools of the earlier rooms (Region tool, room and tunnel inspectors, Skins) |
 | `--case A..I [--seed 7\|37\|144]`, `--metric` | the generator labs instead of the editor |
 | `--version` | print the version and exit |
 

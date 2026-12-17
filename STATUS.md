@@ -91,12 +91,23 @@ One page: what works, what is in progress, what is missing. Update it when that 
   palette has four colour schemes; every room keeps one, so the rooms of a building differ. Slab
   fronts are layered (deck plate or thin roof cladding over a beam), joints carry bolted plates (long
   ones on wide walls, tall ones on slender ribs) and frame ribs stand in shoes.
-- An interface test (`foundry.editor.terrain-tool`, label `gui`) drives the real editor window with
-  synthetic input.
+- A new building module replaces the rooms above (`riotEngine/procgen/buildings`, in progress).
+  The designer draws plain rectangles with Foundry's Building tool, snapped to the grid, to the rooms
+  around them and to floors nearby, and moves and resizes them. Rooms that share part of an edge are
+  cast as one building: one rounded outer contour with gently bowed sides, every room hollowed out
+  with coved floors and vaulted ceilings, one wall between neighbours and one deck between storeys;
+  gaps between rooms stay open. Buildings are drawn in the level's view: the front cross-section,
+  every room's rear wall, the tops of roofs and floors, a bevel along the front, in a neutral material.
+  The cast outline never changes the rooms' floors or their solid. The earlier rooms are still drawn;
+  their tools are hidden unless Foundry runs with `--legacy-rooms`.
+- Interface tests (label `gui`) drive the real editor window with synthetic input: the Terrain tool,
+  the Building tool, and an earlier room's shape and tunnel.
 
 ## Missing
 
 - Gameplay: Riot Roots opens a level and flies a camera through it; there is no player yet.
+- Buildings have no passages, supports, foundations, windows, textures or lighting of their own yet,
+  are not drawn with the rock in the GPU pass (Foundry draws them over it) and not in the game.
 - Nothing has been measured on the target hardware (`docs/PERFORMANCE.md`).
 - The rock's tiles bake the shadow of their own detail (shingles, tunnel walls) for the level's sun; a lamp
   casts none at that scale. Without a GPU, Foundry shows rock and rooms as flat silhouettes.

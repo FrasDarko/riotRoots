@@ -6,15 +6,18 @@ on it.
 ```
 foundry/
   app/        main(): command line, window, event loop (waits for input unless something is busy)
-  editing/    headless and unit-tested: EditSession (document, undo, generated terrain and islands),
-              terrainCurves (rules of the Terrain tool), terrainPreview (background generation),
-              roomPlacement
+  editing/    headless and unit-tested: EditSession (document, undo, generated terrain, islands and
+              buildings), terrainCurves (rules of the Terrain tool), terrainPreview (background
+              generation), boxEditing (rules of every rectangle tool), roomPlacement
   editor/     LevelEditor, the workspace: one file per concern
                 workspace.cpp     layout, toolbar, canvas input, shortcuts, dialogs
                 navigation.cpp    camera controls, fitting, the minimap
                 terrainTool.cpp   the Terrain tool and the inspector's Terrain tab
+                buildingTool.cpp  the Building tool, the buildings drawn in depth, the Buildings tab
                 levelEditor.cpp   commands (action), selection, canvas drawing
-                inspector.cpp, regionInspector.cpp, surveyPanel.cpp, roomGesture.cpp
+                inspector.cpp, surveyPanel.cpp, roomGesture.cpp (snapping of room rectangles)
+                regionInspector.cpp, frameEditor.cpp, shapeEditor.cpp: the earlier rooms, whose
+                tools are hidden unless showLegacyRooms() (--legacy-rooms)
   ui/         Dear ImGui lifetime and shared widgets (tooltips, buttons, numeric fields)
   view/       drawing helpers shared by the editor and the labs
   graphics/   window, GPU device and the material renderer
@@ -49,7 +52,7 @@ ground. The editor never generates anything itself. It only edits the document a
 ## Checks
 
 ```sh
-ctest --test-dir build/release -R foundry          # editing rules, undo, rooms, terrain editing, the Terrain tool
+ctest --test-dir build/release -R foundry          # editing rules, undo, rooms, terrain editing, the tools
 ctest --test-dir build/release -LE gui             # the same without the interface test (no desktop needed)
 build/release/bin/foundry --open assets/levels/examples/rock-gallery.json --hidden --capture f.png
 ```
