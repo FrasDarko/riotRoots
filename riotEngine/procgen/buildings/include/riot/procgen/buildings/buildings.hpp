@@ -20,14 +20,16 @@
 /// 1. every edge of the footprint is divided among the rooms whose structure forms it (`sides`), also
 ///    where two rooms' roofs or walls run on in one line and the union shows no trace of their joint;
 /// 2. each room's stretch swells by its own size (a wide room's roof broad and calm, a tall room's
-///    walls softly, a narrow room hardly at all), a face draws in where one room passes on to the
-///    next, and each corner is rounded by its room (a small room almost into a capsule, a tall one's
-///    top into a dome) or, where rooms meet, filled with a broad cove that narrow notches keep small;
+///    walls softly, a narrow room hardly at all), a face draws in between two rooms' swellings where
+///    one passes on to the next, and each corner is rounded by its room in a circular arc (a small
+///    room almost into a capsule, a tall one's top into a dome) or, where rooms meet, filled with a
+///    broad cove that narrow notches keep small;
 /// 3. one smooth curve runs through all of it (riot::geometry::smoothRing): its curvature never jumps,
 ///    there are no kinks and no short straight pieces within a curve;
-/// 4. the hollow of each room is its rectangle less the structure, with coves where the floor meets the
-///    walls and haunches under the ceiling; its walls and ceiling follow the faces outside them a
-///    wall's thickness away, so the structure keeps its thickness, and its floor stays flat.
+/// 4. the hollow of each room is its rectangle less the structure; its walls and ceiling follow the
+///    faces outside them a wall's thickness away, so straight walls keep their thickness, and its floor
+///    stays flat. Round its corners and where partitions and decks join the shell, the structure
+///    thickens gradually (`Style::cornerThickening`).
 ///
 /// The cast shapes are for the eye only: the footprint, the floors and the solid they give are exact
 /// and do not depend on the style.
@@ -66,7 +68,7 @@ struct Style {
     /// How far the curve of an outer corner runs along its edges, as a share of the smaller side of its
     /// room. A room of less area than an 8 m square gets up to three times as much (the smallest become
     /// capsules), a tall room's top more, a building's foot half; where rooms meet, the cove between
-    /// them takes this share of the smaller room.
+    /// them takes this share of the smaller room, widened by `cornerThickening`.
     double rounding = .35;
     double maxRadiusM = 3; ///< The furthest the curve of any corner runs along an edge.
     double swell = .025;   ///< How far a room's free side bows out, per metre of its length.
@@ -74,11 +76,21 @@ struct Style {
     /// How much each room shows as a cell of its own: 0 lets the rooms along one face swell as one, 1
     /// swells each on its own, so the face draws in where they meet.
     double cellDefinition = .65;
-    double jointPinch = .5; ///< How deep a face draws in where two rooms meet: 1 is 40 % of a wall.
+    /// How deep a wall or roof draws in where two rooms meet, between their swellings: 1 as deep as the
+    /// smaller of them rises, but no more than 40 % of a wall.
+    double jointPinch = .5;
     double asymmetry = .35; ///< How unlike the sides of one room are: how far each swells, where it peaks.
-    double coveM = .45;     ///< How far the cove where a room's floor meets its walls runs along them.
-    /// How far the curve of a room's upper corners runs along its walls, as a share of the smaller side
-    /// of its hollow.
+    /// How much the structure thickens where it turns: 0 keeps every wall its thickness all round; at 1
+    /// it is twice as thick in the middle of a rounded corner, and the haunches where partitions and
+    /// decks join the shell, and the coves between rooms outside, are three times as wide. Straight walls
+    /// keep their thickness.
+    double cornerThickening = .4;
+    /// How far the cove where a room's floor meets its walls runs along them; under the building's rounded
+    /// foot at least as far as keeps the foot its thickness.
+    double coveM = .45;
+    /// How far the haunch where a partition or a deck joins a room's ceiling runs along them, as a share
+    /// of the smaller side of its hollow, widened by `cornerThickening`. Under a rounded outer corner the
+    /// inner corner follows that corner instead.
     double vault = .3;
     double depthM = defaultDepthM; ///< How far back from the gameplay plane the building reaches.
     double bevelM = .06;           ///< Width of the bevel along the edges of the front cross-section.

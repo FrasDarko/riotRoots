@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <numeric>
 #include <stdexcept>
 
@@ -18,9 +19,10 @@ constexpr double shortestBowM = 1.;
 constexpr double smallestBowM = .02;
 /// A corner's curve takes at most this share of either edge it leaves.
 constexpr double edgeShare = .45;
-/// A corner's two middle control points lie this share of its reach from it: its curve is then close
-/// to a circular arc, which leaves the edges about 1.1 reaches from the corner.
-constexpr double cornerCut = .6;
+/// A corner's arc has a control point at least every this many radians: the curve through them is round.
+constexpr double arcStep = std::numbers::pi / 24;
+/// The tightest an inner corner is rounded, metres.
+constexpr double innerReachM = .15;
 /// Rooms smaller than this (the side of a square of their area) are rounded more, the smallest almost
 /// into a capsule.
 constexpr double smallRoomM = 8.;
@@ -228,34 +230,89 @@ struct OuterCorner {
     WorldPoint at;
     double reach;
 };
-/// The control points along one edge of a ring, each `offset(u)` out from it: the two of the corner at
-/// either end (`cornerCut` and one reach from it), and between the corners' curves points at most `step`
-/// apart, the first and last two reaches from the corners, where the curves leave the edge. A corner
-/// with no reach stays sharp: its point three times.
-template <class Offset>
-void edgeControls(Ring& controls, WorldPoint a, WorldPoint along, WorldPoint normal, double length,
-                  double reachA, double reachB, double step, const Offset& offset) {
-    const auto point = [&](double u) {
-        const double d = offset(u);
-        controls.push_back({a.x + along.x * u + normal.x * d, a.y + along.y * u + normal.y * d});
+/// The control polygon of a cast ring. Each corner is a circular arc tangent to both its edges, leaving
+/// them its reach from the corner, with a control point at least every `arcStep`; along each edge
+/// between the arcs lie points at most `step(edge)` apart, the two nearest an arc spaced as the arc's.
+/// Every point lies `offset(edge, u)` out from its edge, `u` metres from the edge's start; an arc moves
+/// with the edge it leaves at one end and the edge it meets at the other. A corner with no reach stays
+/// sharp: its point three times.
+template <class Offset, class Step>
+Ring ringControls(const Ring& ring, std::span<const double> reaches, const Offset& offset, const Step& step) {
+    struct Edge {
+        WorldPoint a, along, normal;
+        double length;
     };
-    if (reachA <= 0) {
-        controls.insert(controls.end(), {a, a, a});
-    } else {
-        point(cornerCut * reachA);
-        point(reachA);
+    const size_t n = ring.size();
+    std::vector<Edge> edges;
+    for (size_t i = 0; i < n; ++i) {
+        const auto a = ring[i], b = ring[(i + 1) % n];
+        const double length = std::hypot(b.x - a.x, b.y - a.y);
+        edges.push_back({a, {(b.x - a.x) / length, (b.y - a.y) / length}, outward(a, b), length});
     }
-    const double from = 2 * reachA, to = length - 2 * reachB;
-    if (to - from > touchM) {
-        const int pieces = std::max(1, int(std::ceil((to - from) / step)));
-        for (int j = 0; j <= pieces; ++j) {
-            point(from + (to - from) * j / pieces);
+    const auto place = [&](size_t e, double u) {
+        const auto& edge = edges[e];
+        const double d = offset(e, u);
+        return WorldPoint{edge.a.x + edge.along.x * u + edge.normal.x * d,
+                          edge.a.y + edge.along.y * u + edge.normal.y * d};
+    };
+    // Each corner's arc, from the edge coming in to the edge going out, and how far apart its points lie.
+    std::vector<Ring> arcs(n);
+    std::vector<double> spacing(n, 0.);
+    for (size_t i = 0; i < n; ++i) {
+        const size_t in = (i + n - 1) % n;
+        const auto& from = edges[in];
+        const auto& to = edges[i];
+        const double turn =
+            std::atan2(cross(from.along, to.along), from.along.x * to.along.x + from.along.y * to.along.y);
+        if (reaches[i] <= 0 || std::abs(turn) < 1e-9) {
+            arcs[i] = {ring[i], ring[i], ring[i]};
+            continue;
+        }
+        const double radius = reaches[i] / std::tan(std::abs(turn) / 2);
+        const int pieces = std::max(2, int(std::ceil(std::abs(turn) / arcStep)));
+        spacing[i] = radius * std::abs(turn) / pieces;
+        // The centre lies a radius from where the arc meets the edge, on the side the ring turns to.
+        const WorldPoint side =
+            turn > 0 ? WorldPoint{-from.along.y, from.along.x} : WorldPoint{from.along.y, -from.along.x};
+        const WorldPoint meet{ring[i].x - from.along.x * reaches[i], ring[i].y - from.along.y * reaches[i]};
+        const WorldPoint leave{ring[i].x + to.along.x * reaches[i], ring[i].y + to.along.y * reaches[i]};
+        const WorldPoint centre{meet.x + side.x * radius, meet.y + side.y * radius};
+        const auto start = place(in, from.length - reaches[i]), end = place(i, reaches[i]);
+        const WorldPoint radial{meet.x - centre.x, meet.y - centre.y};
+        arcs[i].push_back(start);
+        for (int k = 1; k < pieces; ++k) {
+            const double t = double(k) / pieces, c = std::cos(turn * t), sn = std::sin(turn * t);
+            arcs[i].push_back({centre.x + radial.x * c - radial.y * sn + (1 - t) * (start.x - meet.x) +
+                                   t * (end.x - leave.x),
+                               centre.y + radial.x * sn + radial.y * c + (1 - t) * (start.y - meet.y) +
+                                   t * (end.y - leave.y)});
+        }
+        arcs[i].push_back(end); // exactly on its edge, so a straight edge stays exactly straight
+    }
+    Ring controls;
+    for (size_t i = 0; i < n; ++i) {
+        controls.insert(controls.end(), arcs[i].begin(), arcs[i].end());
+        // Then the edge on to the next arc.
+        const size_t next = (i + 1) % n;
+        const double from = std::max(reaches[i], 0.), to = edges[i].length - std::max(reaches[next], 0.);
+        const double inner = from + 2 * spacing[i], outer = to - 2 * spacing[next];
+        std::vector<double> along{from + spacing[i], inner, outer, to - spacing[next]};
+        if (outer > inner) {
+            const int pieces = int(std::ceil((outer - inner) / step(i)));
+            for (int j = 1; j < pieces; ++j) {
+                along.push_back(inner + (outer - inner) * j / pieces);
+            }
+        }
+        std::ranges::sort(along);
+        double last = from;
+        for (const double u : along) {
+            if (u > last + 1e-3 && u < to - 1e-3) {
+                controls.push_back(place(i, u));
+                last = u;
+            }
         }
     }
-    if (reachB > 0) {
-        point(length - reachB);
-        point(length - cornerCut * reachB);
-    }
+    return controls;
 }
 /// A stretch of footprint edge formed by one room, in metres from the edge's start.
 struct Span {
@@ -365,8 +422,9 @@ struct Caster {
         }
         if (!convex) {
             // Where rooms meet, the corner fills with a broad cove by the smaller of them, as if the
-            // two were poured in one; a narrow notch or a small court keeps it small (its edges).
-            return std::min(style.rounding * smallest, style.maxRadiusM);
+            // two were poured in one, the structure thickening there; a narrow notch or a small court
+            // keeps it small (its edges).
+            return std::min(style.rounding * smallest * (1 + 2 * style.cornerThickening), style.maxRadiusM);
         }
         // A convex corner is rounded by its room: a small room almost into a capsule, a large hall
         // only at its ends.
@@ -434,25 +492,33 @@ struct Caster {
             shallowest = std::min(shallowest, across(part.room));
         }
         f.whole = swell(0, f.length, shallowest, parts.front().room, 1);
+        // Each room's own swelling, between the corners' arcs: no bump squeezed in beside a curve.
         double narrowest = f.length;
-        for (const auto& part : parts) {
-            if (part.to - part.from >= shortestBowM) {
-                f.cells.push_back(swell(part.from, part.to, across(part.room), part.room, 0));
+        std::vector<double> rise(parts.size(), 0.);
+        for (size_t k = 0; k < parts.size(); ++k) {
+            const double from = std::max(parts[k].from, reachA),
+                         to = std::min(parts[k].to, f.length - reachB);
+            if (to - from >= shortestBowM) {
+                f.cells.push_back(swell(from, to, across(parts[k].room), parts[k].room, 0));
                 f.cells.back().ease = 2;
-                narrowest = std::min(narrowest, part.to - part.from);
+                rise[k] = f.blend * f.cells.back().amount;
+                narrowest = std::min(narrowest, to - from);
             }
         }
-        // Where one room passes on to the next, a wall or a roof draws in: broad and shallow, never a
-        // notch, and clear of the corners' curves. A building's foot stays calm on the ground.
+        // Where one room passes on to the next, a wall or a roof draws in between their swellings: broad,
+        // never deeper than the smaller of them rises, and clear of the corners' curves. A building's foot
+        // stays calm on the ground.
         for (size_t k = 0; side != Face::Bottom && k + 1 < parts.size(); ++k) {
             const double at = parts[k].to;
             const double reach =
                 std::min({.45 * (parts[k].to - parts[k].from), .45 * (parts[k + 1].to - parts[k + 1].from),
-                          at - 2 * reachA, f.length - 2 * reachB - at});
+                          at - reachA, f.length - reachB - at});
             if (reach < shortestBowM) {
                 continue; // too close to a corner: its curve marks the joint
             }
-            const double depth = std::min(style.jointPinch * pinchShare * style.wallM, pinchSlope * reach);
+            const double depth = std::min(
+                style.jointPinch * std::min(pinchShare * style.wallM, std::min(rise[k], rise[k + 1])),
+                pinchSlope * reach);
             if (depth > 0) {
                 f.pinches.push_back({at, reach, depth});
                 narrowest = std::min(narrowest, reach);
@@ -479,18 +545,16 @@ struct Caster {
         }
         // One control polygon for the whole ring, its corners and its faces' swellings and waists
         // together: the curve through it is smooth everywhere, its curvature never jumps.
-        Ring controls;
-        for (size_t i = 0; i < n; ++i) {
-            const auto& f = faces[first + i];
-            edgeControls(controls, f.a, f.along, f.normal, f.length, reaches[i], reaches[(i + 1) % n], f.step,
-                         [&](double u) { return f.offset(u); });
-        }
+        const auto controls = ringControls(
+            ring, reaches, [&](size_t e, double u) { return faces[first + e].offset(u); },
+            [&](size_t e) { return faces[first + e].step; });
         return geometry::smoothRing(controls, chordM);
     }
 };
-// Round a hollow: coves at the floor, haunches under the ceiling (never tighter than the outer corner
-// around them allows, so the structure keeps its thickness there), and its walls and ceiling swelling
-// with the faces outside them, a wall's thickness away. Its floor stays flat: characters walk on it.
+// Round a hollow: its walls and ceiling swell with the faces outside them, a wall's thickness away, so
+// straight walls keep their thickness. Under a rounded outer corner the structure thickens towards the
+// corner's middle (Style::cornerThickening), where a partition or a deck joins the shell twice as much;
+// a floor's coves keep their size and the floor stays flat: characters walk on it.
 Ring castHollow(const Ring& box, const Style& style, std::span<const Room> rooms, const Group& group,
                 std::span<const OuterCorner> outer, std::span<const FaceCast> faces) {
     const size_t n = box.size();
@@ -498,7 +562,7 @@ Ring castHollow(const Ring& box, const Style& style, std::span<const Room> rooms
     for (size_t i = 0; i < n; ++i) {
         const auto before = box[(i + n - 1) % n], at = box[i], after = box[(i + 1) % n];
         const bool convex = cross(minus(at, before), minus(after, at)) > 0;
-        double reach = .15; // a corner of the structure poking into overlapping rooms' hollow
+        double reach = innerReachM; // a corner of the structure poking into overlapping rooms' hollow
         if (convex) {
             // In a hollow (on the right of its ring) a floor runs right to left.
             const auto horizontal = std::abs(after.y - at.y) < touchM ? minus(after, at) : minus(at, before);
@@ -506,6 +570,7 @@ Ring castHollow(const Ring& box, const Style& style, std::span<const Room> rooms
             if (floor) {
                 reach = style.coveM;
             } else {
+                // Where a partition or a deck joins the shell: a haunch, widened by the thickening.
                 double size = std::numeric_limits<double>::infinity();
                 for (const auto member : group.members) {
                     const auto h = hollowBox(rooms[member].bounds, style.wallM);
@@ -513,54 +578,65 @@ Ring castHollow(const Ring& box, const Style& style, std::span<const Room> rooms
                         size = std::min(size, std::min(width(h), height(h)));
                     }
                 }
-                reach = std::min(style.vault * (std::isfinite(size) ? size : 0.), style.maxRadiusM);
+                reach = std::min(style.vault * (std::isfinite(size) ? size : 0.) *
+                                     (1 + 2 * style.cornerThickening),
+                                 style.maxRadiusM);
             }
-            // The footprint corner diagonally outside this one, one wall away on both axes: where its
-            // curve runs further than this one, this one follows it, so the wall keeps its thickness.
+            // The footprint corner diagonally outside this one, one wall away on both axes. Round the same
+            // centre the structure keeps its thickness; a larger curve thickens it towards the corner's
+            // middle, to (1 + cornerThickening) walls there (an arc of radius r lies (sqrt 2 - 1) r from
+            // the corner of its edges). A floor's cove never makes the foot thinner.
             const bool right = before.x < at.x || after.x < at.x;
             const WorldPoint diagonal{at.x + (right ? style.wallM : -style.wallM),
                                       at.y + (floor ? style.wallM : -style.wallM)};
             for (const auto& corner : outer) {
                 if (std::abs(corner.at.x - diagonal.x) < 1e-6 && std::abs(corner.at.y - diagonal.y) < 1e-6) {
-                    reach = std::max(reach, corner.reach - 1.2 * style.wallM);
+                    const double concentric = corner.reach - style.wallM;
+                    reach =
+                        floor ? std::max(style.coveM, concentric)
+                              : concentric + style.cornerThickening * style.wallM / (std::numbers::sqrt2 - 1);
+                    reach = std::max(reach, innerReachM);
                 }
             }
         }
         reaches[i] = std::max(0., std::min({reach, edgeShare * std::hypot(at.x - before.x, at.y - before.y),
                                             edgeShare * std::hypot(after.x - at.x, after.y - at.y)}));
     }
-    Ring controls;
+    // The faces of the footprint a wall's thickness outside each edge; none outside a partition, a deck
+    // or the floor, which stay straight.
+    std::vector<std::vector<const FaceCast*>> outside(n);
+    std::vector<double> steps(n);
     for (size_t i = 0; i < n; ++i) {
         const auto a = box[i], b = box[(i + 1) % n];
-        const double length = std::hypot(b.x - a.x, b.y - a.y);
-        const WorldPoint along{(b.x - a.x) / length, (b.y - a.y) / length};
         const auto normal = outward(a, b);
-        // The faces of the footprint a wall's thickness outside this edge; none outside a partition, a
-        // deck or the floor, which stay straight.
-        std::vector<const FaceCast*> outside;
-        double step = length;
+        steps[i] = std::hypot(b.x - a.x, b.y - a.y);
         for (const auto& f : faceOf(normal) == Face::Bottom ? std::span<const FaceCast>{} : faces) {
             const double line = std::abs(normal.x) > .5 ? f.a.x - (a.x + normal.x * style.wallM)
                                                         : f.a.y - (a.y + normal.y * style.wallM);
             if (f.normal.x * normal.x + f.normal.y * normal.y > .99 && std::abs(line) < 1e-6) {
-                outside.push_back(&f);
-                step = std::min(step, f.step);
+                outside[i].push_back(&f);
+                steps[i] = std::min(steps[i], f.step);
             }
         }
-        edgeControls(controls, a, along, normal, length, reaches[i], reaches[(i + 1) % n], step,
-                     [&](double u) {
-                         const WorldPoint p{a.x + along.x * u + normal.x * style.wallM,
-                                            a.y + along.y * u + normal.y * style.wallM};
-                         double d = 0;
-                         for (const auto* f : outside) {
-                             const double v = (p.x - f->a.x) * f->along.x + (p.y - f->a.y) * f->along.y;
-                             if (v >= 0 && v <= f->length) {
-                                 d += f->offset(v);
-                             }
-                         }
-                         return d;
-                     });
     }
+    const auto controls = ringControls(
+        box, reaches,
+        [&](size_t e, double u) {
+            const auto a = box[e], b = box[(e + 1) % n];
+            const double length = std::hypot(b.x - a.x, b.y - a.y);
+            const auto normal = outward(a, b);
+            const WorldPoint p{a.x + (b.x - a.x) / length * u + normal.x * style.wallM,
+                               a.y + (b.y - a.y) / length * u + normal.y * style.wallM};
+            double d = 0;
+            for (const auto* f : outside[e]) {
+                const double v = (p.x - f->a.x) * f->along.x + (p.y - f->a.y) * f->along.y;
+                if (v >= 0 && v <= f->length) {
+                    d += f->offset(v);
+                }
+            }
+            return d;
+        },
+        [&](size_t e) { return steps[e]; });
     return geometry::smoothRing(controls, chordM);
 }
 Bounds ringsBounds(std::span<const Ring> rings) {
@@ -582,7 +658,8 @@ bool Style::valid() const {
     };
     return in(wallM, .1, 2) && in(rounding, 0, .5) && in(maxRadiusM, 0, 10) && in(swell, 0, .1) &&
            in(maxSwellM, 0, 2) && in(cellDefinition, 0, 1) && in(jointPinch, 0, 1) && in(asymmetry, 0, 1) &&
-           in(coveM, 0, 2) && in(vault, 0, .5) && in(depthM, .5, 20) && in(bevelM, 0, .3);
+           in(cornerThickening, 0, 1) && in(coveM, 0, 2) && in(vault, 0, .5) && in(depthM, .5, 20) &&
+           in(bevelM, 0, .3);
 }
 
 std::vector<Building> generate(std::span<const Room> drawn, const Style& style) {

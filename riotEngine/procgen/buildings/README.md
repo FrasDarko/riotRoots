@@ -29,15 +29,18 @@ Depends on: `riot::geometry` (and `core`). No SDL, deterministic. Target: `riot:
    room's walls softly, a narrow connector hardly at all, and never into a neighbour, a notch or a
    court (`Style::cellDefinition` blends this with the whole face swelling as one). Where one room's
    side passes on to the next, walls and roofs draw in to a broad, shallow waist (`jointPinch`), as
-   in a honeycomb. Corners are rounded by their own room: a small room almost into a capsule, a hall
-   only at its ends, a tall room's top into a dome; concave corners fill with a broad cove by the
-   smaller room. `asymmetry` lets each side swell and peak a little differently.
+   in a honeycomb; a waist is never deeper than the swellings on either side of it rise. Corners are
+   circular arcs sized by their own room: a small room almost into a capsule, a hall only at its
+   ends, a tall room's top into a dome; concave corners fill with a broad cove by the smaller room.
+   `asymmetry` lets each side swell and peak a little differently.
 5. **One curve.** Corners, swellings and waists are one control polygon, and one cubic B-spline runs
    through it (`geometry::smoothRing`): its curvature never jumps, so there are no kinks and no short
    straight pieces within a curve. Nothing is smoothed again afterwards.
-6. **Hollows.** Each room's rectangle less its structure is hollowed out, with coves at the floor and
-   haunches under the ceiling. Its walls and ceiling follow the cast faces outside them a wall's
-   thickness away, so every wall keeps its thickness. The floor stays flat at the height drawn.
+6. **Hollows.** Each room's rectangle less its structure is hollowed out. Its walls and ceiling follow
+   the cast faces outside them a wall's thickness away, so straight walls keep their thickness. Round
+   a corner the structure thickens gradually towards the corner's middle, to `1 + cornerThickening`
+   walls; where a partition or a deck joins the shell, and in the coves between rooms outside, it
+   thickens most. The floor stays flat at the height drawn, its coves no larger than `coveM` asks.
 7. **Depth** (`extrude`). The cast section is extruded back `Style::depthM`, drawn higher by the
    view's rise: the hollows' rear walls, the faces running back that the eye sees from above, the
    front cross-section (no front wall) and a bevel along its edges.

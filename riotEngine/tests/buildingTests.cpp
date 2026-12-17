@@ -138,7 +138,8 @@ int main() {
                 high = std::max(high, p.x);
             }
         }
-        // A cove is at least coveM; under a strongly rounded outer corner it follows that corner.
+        // A cove is at least coveM; under the building's rounded foot it runs as far as keeps the foot
+        // its thickness.
         expect(low >= wall / 2 + style.coveM - 1e-9 && low <= wall / 2 + 1 && high >= 30 - wall / 2 - 1,
                "a hall's floor runs flat between its coves (" + std::to_string(low) + " to " +
                    std::to_string(high) + ")");
@@ -234,6 +235,51 @@ int main() {
         const auto tower = generate(std::vector<Room>{{u"tower", {0, 4, -12, 0}}}, style).front().outline[0];
         expect(rightAt(tower, -6) > 4 + wall / 2 + .1, "a tall room's walls bulge");
     }
+    // Straight walls keep their thickness; the structure thickens towards the middle of a rounded corner,
+    // to (1 + cornerThickening) walls, and not at all without thickening.
+    {
+        const std::vector<Room> rooms{{u"hall", {0, 30, -6, 0}}};
+        const auto thickness = [&](const riot::buildings::Style& cast) {
+            const auto b = generate(rooms, cast).front();
+            double roof = topAt(b.hollows[0].outline, 15) - topAt(b.outline[0], 15), corner = 0;
+            for (const auto p : b.hollows[0].outline) {
+                if (p.x < 4 && p.y < -2) {
+                    corner = std::max(corner, distanceToRing(p, b.outline[0]));
+                }
+            }
+            return std::pair{roof, corner};
+        };
+        const auto [roof, corner] = thickness(style);
+        expect(std::abs(roof - wall) < .01, "a roof keeps its thickness (" + std::to_string(roof) + " m)");
+        expect(std::abs(corner - (1 + style.cornerThickening) * wall) < .1 * wall,
+               "a rounded corner thickens towards its middle (" + std::to_string(corner) + " m)");
+        auto even = style;
+        even.cornerThickening = 0;
+        const auto [evenRoof, evenCorner] = thickness(even);
+        expect(std::abs(evenRoof - wall) < .01 && std::abs(evenCorner - wall) < .05 * wall,
+               "without thickening the structure keeps its thickness round the corner (" +
+                   std::to_string(evenCorner) + " m)");
+    }
+    // Where rooms join, the structure thickens most: the haunches over a partition and the cove
+    // between two storeys outside widen with the thickening.
+    {
+        const std::vector<Room> rooms{{u"low", {0, 8, -4, 0}}, {u"high", {8, 14, -8, 0}}};
+        auto even = style, strong = style;
+        even.cornerThickening = 0;
+        strong.cornerThickening = 1;
+        const auto a = generate(rooms, even).front(), b = generate(rooms, strong).front();
+        const WorldPoint haunch{8 - wall / 2, -4 + wall}, cove{8 - wall / 2, -4};
+        const auto hollow = [&](const riot::buildings::Building& k) {
+            return std::ranges::find(k.hollows, std::vector<riot::Id>{u"low"},
+                                     &riot::buildings::Hollow::rooms)
+                ->outline;
+        };
+        expect(distanceToRing(haunch, hollow(b)) > distanceToRing(haunch, hollow(a)) + .1,
+               "the haunch where a partition joins the roof widens");
+        expect(distanceToRing(cove, b.outline[0]) > distanceToRing(cove, a.outline[0]) + .1,
+               "the cove between two rooms outside widens");
+        checkCast(rooms, strong, "strongly thickened");
+    }
     // A narrow connector stays narrower than the rooms it joins, neither swollen nor thinned.
     {
         const std::vector<Room> rooms{
@@ -297,6 +343,7 @@ int main() {
         loose.cellDefinition = 1;
         loose.jointPinch = 1;
         loose.asymmetry = 1;
+        loose.cornerThickening = 1;
         loose.seed = 99;
         const auto a = generate(complex, style).front(), b = generate(complex, loose).front();
         expect(a.footprint == b.footprint && a.floors == b.floors && a.solid == b.solid &&

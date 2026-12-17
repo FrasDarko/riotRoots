@@ -279,12 +279,19 @@ bool listed(std::span<const std::string_view> names, const std::string& name) {
 }
 // Building styles are saved as the values that differ from the defaults.
 constexpr std::pair<const char*, double buildings::Style::*> styleFields[] = {
-    {"wallM", &buildings::Style::wallM},           {"rounding", &buildings::Style::rounding},
-    {"maxRadiusM", &buildings::Style::maxRadiusM}, {"swell", &buildings::Style::swell},
-    {"maxSwellM", &buildings::Style::maxSwellM},   {"cellDefinition", &buildings::Style::cellDefinition},
-    {"jointPinch", &buildings::Style::jointPinch}, {"asymmetry", &buildings::Style::asymmetry},
-    {"coveM", &buildings::Style::coveM},           {"vault", &buildings::Style::vault},
-    {"depthM", &buildings::Style::depthM},         {"bevelM", &buildings::Style::bevelM}};
+    {"wallM", &buildings::Style::wallM},
+    {"rounding", &buildings::Style::rounding},
+    {"maxRadiusM", &buildings::Style::maxRadiusM},
+    {"swell", &buildings::Style::swell},
+    {"maxSwellM", &buildings::Style::maxSwellM},
+    {"cellDefinition", &buildings::Style::cellDefinition},
+    {"jointPinch", &buildings::Style::jointPinch},
+    {"asymmetry", &buildings::Style::asymmetry},
+    {"cornerThickening", &buildings::Style::cornerThickening},
+    {"coveM", &buildings::Style::coveM},
+    {"vault", &buildings::Style::vault},
+    {"depthM", &buildings::Style::depthM},
+    {"bevelM", &buildings::Style::bevelM}};
 Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::Style& style) {
     Json record = Json::object();
     auto list = Json::array();
