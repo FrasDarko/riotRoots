@@ -138,4 +138,49 @@ std::vector<Ring> boxOutlines(std::span<const Bounds> boxes) {
     });
     return rings;
 }
+Ring smoothRing(std::span<const WorldPoint> controls, double stepM) {
+    const size_t n = controls.size();
+    if (n < 3) {
+        return {controls.begin(), controls.end()};
+    }
+    Ring out;
+    auto add = [&](WorldPoint p) {
+        if (out.empty() || !(out.back() == p)) {
+            out.push_back(p);
+        }
+    };
+    for (size_t k = 0; k < n; ++k) {
+        // The stretch from the knot of point k to the knot of point k + 1.
+        const auto p0 = controls[(k + n - 1) % n], p1 = controls[k], p2 = controls[(k + 1) % n],
+                   p3 = controls[(k + 2) % n];
+        const bool sameX = p0.x == p1.x && p1.x == p2.x && p2.x == p3.x;
+        const bool sameY = p0.y == p1.y && p1.y == p2.y && p2.y == p3.y;
+        const auto turn = [&](WorldPoint q) {
+            return std::abs((p1.x - p0.x) * (q.y - p0.y) - (p1.y - p0.y) * (q.x - p0.x));
+        };
+        const double scale = std::max({std::abs(p3.x - p0.x), std::abs(p3.y - p0.y), 1e-9});
+        const bool straight =
+            sameX || sameY || (turn(p2) <= 1e-12 * scale * scale && turn(p3) <= 1e-12 * scale * scale);
+        const double chord = std::hypot(p2.x - p1.x, p2.y - p1.y);
+        const int steps = straight ? 1 : std::clamp(int(std::ceil(chord / stepM)), 2, 48);
+        for (int j = 0; j < steps; ++j) {
+            const double t = double(j) / steps, t2 = t * t, t3 = t2 * t, u = 1 - t;
+            const double w0 = u * u * u / 6, w1 = (3 * t3 - 6 * t2 + 4) / 6,
+                         w2 = (-3 * t3 + 3 * t2 + 3 * t + 1) / 6, w3 = t3 / 6;
+            WorldPoint p{w0 * p0.x + w1 * p1.x + w2 * p2.x + w3 * p3.x,
+                         w0 * p0.y + w1 * p1.y + w2 * p2.y + w3 * p3.y};
+            if (sameX) {
+                p.x = p1.x;
+            }
+            if (sameY) {
+                p.y = p1.y;
+            }
+            add(p);
+        }
+    }
+    if (out.size() > 1 && out.front() == out.back()) {
+        out.pop_back();
+    }
+    return out;
+}
 } // namespace riot::geometry

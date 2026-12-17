@@ -1,5 +1,6 @@
 // Outlines of joined boxes and rounded corners (riot/geometry/contours.hpp).
 #include "riot/geometry/contours.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -84,6 +85,36 @@ int main() {
         const auto line = riot::geometry::roundCorners(square, all, 1, {.closed = false});
         expect(line.front() == square.front() && line.back() == square.back() && line.size() == 2 + 2 * 7,
                "an open line keeps its ends");
+    }
+    {
+        // A 10 m square whose corners have control points 1 m and 2 m along each edge.
+        const riot::WorldPoint corners[] = {{0, 0}, {10, 0}, {10, 10}, {0, 10}};
+        riot::Ring controls;
+        for (size_t i = 0; i < 4; ++i) {
+            const auto a = corners[i], b = corners[(i + 1) % 4];
+            const riot::WorldPoint d{(b.x - a.x) / 10, (b.y - a.y) / 10};
+            for (const double u : {0., 1., 2., 8., 9.}) {
+                controls.push_back({a.x + d.x * u, a.y + d.y * u});
+            }
+        }
+        const auto smooth = riot::geometry::smoothRing(controls, .1);
+        bool inside = true, straight = true;
+        double nearest = INFINITY;
+        for (const auto p : smooth) {
+            inside &= p.x >= 0 && p.x <= 10 && p.y >= 0 && p.y <= 10;
+            if (p.y < 1e-9 || p.y > 10 - 1e-9) {
+                straight &= p.x >= 1 - 1e-12 && p.x <= 9 + 1e-12;
+            }
+            nearest = std::min(nearest, std::hypot(p.x, p.y));
+        }
+        expect(inside, "a smooth curve stays inside its control polygon");
+        expect(std::ranges::count(smooth, riot::WorldPoint{1, 0}) == 1 &&
+                   std::ranges::count(smooth, riot::WorldPoint{9, 0}) == 1 && straight,
+               "it leaves each edge 1 m from the corner, exactly on the edge");
+        expect(std::abs(nearest - std::sqrt(2.) / 6) < .01, "and cuts the corner a sixth of its diagonal");
+        controls.insert(controls.begin() + 5, 2, riot::WorldPoint{10, 0});
+        expect(std::ranges::count(riot::geometry::smoothRing(controls, .1), riot::WorldPoint{10, 0}) == 1,
+               "a point given three times is a sharp corner");
     }
     if (failures == 0) {
         std::puts("contours: all checks passed");
