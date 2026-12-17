@@ -14,6 +14,13 @@
 /// terrain's extent (terrainExtent), which reaches around the curves and under
 /// everything else the level holds, so the ground carries every room and deck.
 ///
+/// The rock is generated in pieces (TerrainPiece): the curves whose rock may
+/// touch in a world of their own, the plain ground between such groups in
+/// another, all joined into one terrain. A piece's world follows from its own
+/// curves only, so the rock of a group stays exactly as it is when the level
+/// grows or anything is added or changed elsewhere, and generateTerrain builds
+/// only the pieces that changed, on several threads at once.
+///
 /// @code
 ///   riot::TerrainBrief brief;
 ///   brief.seed = 37;
@@ -43,6 +50,7 @@
 #include "riot/procgen/terrain/scene.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -50,6 +58,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace riot {
 /// Generator world units per metre. A character of the terrain prototype is 18
@@ -180,9 +189,9 @@ struct TerrainBrief {
 /// @details Derived, never authored. It reaches terrainMarginM beyond the curves
 /// and the content on both sides, terrainHeadroomM above the highest curve and
 /// terrainDepthM below both the ground line and the content; every edge is then
-/// rounded out to a multiple of terrainBlockM. Moving it changes the whole rock
-/// (the generator's noise lies in its world), so the rounding keeps small edits
-/// from moving it. Without curves and content it lies around x = 0.
+/// rounded out to a multiple of terrainBlockM. Without curves and content it
+/// lies around x = 0. The pieces the rock is generated in lie side by side
+/// within it (TerrainPiece).
 /// @param content The bounds of the level's other content, or nullopt.
 Bounds terrainExtent(const TerrainBrief& brief, const std::optional<Bounds>& content = {});
 
@@ -191,6 +200,26 @@ enum class TerrainDetail {
     Preview, ///< Coarse outlines, no walk lines and no ground survey: immediate
              ///< feedback while editing.
     Full     ///< The final terrain.
+};
+
+/// @brief A piece of a terrain, generated on its own: the curves whose rock may
+/// touch, or the plain ground between such groups.
+/// @details Curves belong to one piece when the stretches their rock may take
+/// (their points, the benches of their tall free ends and terrainMarginM of
+/// ground on both sides) overlap. The piece's world reaches as the extent
+/// would for these curves alone: terrainMarginM beyond them, terrainHeadroomM
+/// above them, rounded out to whole blocks, and down to the bottom of the
+/// whole extent. Plain ground fills the rest of the extent between the
+/// groups. Pieces meet in flat ground, where their ground and walkable lines
+/// are joined (terrain::merge).
+struct TerrainPiece {
+    TerrainBrief brief;     ///< The terrain's seed and parameters, the piece's curves and theirs.
+    Bounds box;             ///< Its world, metres.
+    double rise{};          ///< The rise of the view its plates were built for.
+    TerrainDetail detail{}; ///< How carefully it was generated.
+    /// The rock in the units of its own world, whose origin lies at the box's
+    /// top left corner.
+    terrain::Description rock;
 };
 
 /// @brief A generated terrain. Immutable; share it between the level cache, the
@@ -211,7 +240,14 @@ public:
     /// Collision outlines as solid regions and the walkable lines as paths, in
     /// metres. Empty in a Preview.
     GroundSurvey ground;
-    double layoutMs{}, buildMs{}, surveyMs{}; ///< Time each step took.
+    /// The pieces it was generated in, from left to right (see TerrainPiece).
+    /// Those that did not change are shared with the terrain it replaced.
+    std::vector<std::shared_ptr<const TerrainPiece>> pieces;
+    std::size_t piecesBuilt{}; ///< How many of them were generated, not taken over.
+    /// Time each step took: generating the pieces that changed (on several
+    /// threads at once), joining them with the scene and the collision, and
+    /// the ground survey.
+    double piecesMs{}, joinMs{}, surveyMs{};
 
     /// @return Whether the point (metres) lies in rock or below the ground line.
     /// False outside the extent.
@@ -233,9 +269,10 @@ private:
 };
 
 /// @brief Run the terrain generator on a brief.
-/// @param previous The terrain this one replaces, or null. Solid regions that
-/// did not change keep their shared object, so level generation reuses
-/// everything that stands on or beside them.
+/// @param previous The terrain this one replaces, or null. Its pieces that did
+/// not change are taken over instead of generated (a Full one also serves a
+/// Preview), and solid regions that did not change keep their shared object,
+/// so level generation reuses everything that stands on or beside them.
 /// @param view The level's perspective: the rock is built for its view angle
 /// (the depth of its walkable plates follows from it) and lit by its sun.
 /// @param content The bounds of the level's other content
@@ -243,9 +280,10 @@ private:
 /// @throws std::invalid_argument when the brief is not valid (see
 /// TerrainBrief::validate) or the extent is larger than the generator allows
 /// (600 m wide, 150 m high).
-/// @note Thread-safe and free of side effects. Expect tens of milliseconds for
-/// a Preview and a few hundred for a Full terrain of a large level: call it
-/// from a worker thread.
+/// @note Thread-safe and free of side effects; it starts threads of its own
+/// for the pieces. Expect tens of milliseconds for a Preview and a few hundred
+/// for a Full terrain of a large level, seconds for rock far over 25 m high:
+/// call it from a worker thread.
 std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief,
                                                     TerrainDetail detail = TerrainDetail::Full,
                                                     const LevelTerrain* previous = nullptr,

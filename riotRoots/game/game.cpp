@@ -39,9 +39,9 @@ Game::Game(const Options& requested)
         terrainLayer.show({terrain, &terrain->scene}, placement);
         const auto& works = world.earthworks();
         earthLayer.show({works, &works->scene}, placement);
-        SDL_Log("Terrain generated in %.1f ms (layout %.1f, description %.1f, ground %.1f)",
-                terrain->layoutMs + terrain->buildMs + terrain->surveyMs, terrain->layoutMs, terrain->buildMs,
-                terrain->surveyMs);
+        SDL_Log("Terrain generated in %.1f ms (%zu pieces %.1f, joined %.1f, ground %.1f)",
+                terrain->piecesMs + terrain->joinMs + terrain->surveyMs, terrain->pieces.size(),
+                terrain->piecesMs, terrain->joinMs, terrain->surveyMs);
     }
     // Play in step with the display; measure without that limit.
     if (!SDL_SetRenderVSync(graphics.renderer(), options.frames > 0 ? 0 : 1)) {

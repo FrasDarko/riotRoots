@@ -19,7 +19,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   under one level opens a shaft between them. Edits show a preview at once and are generated in the
   background; each is one undo step. The terrain has no authored size: it reaches around its lines
   and under the rest of the level (`riot::terrainExtent`), and a line may rise up to 120 m above the
-  ground line.
+  ground line. The rock is generated in pieces, one per group of lines whose rock touches, with
+  plain ground between them: an edit regenerates only the pieces it changes, they build on several
+  threads at once, and the rest of the level never changes a piece's rock (`riot::TerrainPiece`).
 - Foundry's camera works like the prototype's (wheel zoom around the pointer, drag empty space to
   pan, F to fit) and a minimap in the canvas corner shows the whole level.
 - Structures meet the rock without help: deck columns find the first rock below them, and a room

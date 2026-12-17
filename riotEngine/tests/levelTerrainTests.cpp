@@ -1,7 +1,8 @@
 // Checks the bridge between the level (metres) and the terrain generator (world
 // units): the brief, its validation, the conversion of units, the ground survey
 // handed to level generation, reuse of unchanged solids, previews,
-// generation on several threads, and the rock laid over rooms dug into it.
+// generation on several threads, the pieces the rock is generated in, and the
+// rock laid over rooms dug into it.
 //
 //     level_terrain_tests
 #include "riot/geometry/polygonChecks.hpp"
@@ -15,9 +16,11 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 int failures = 0;
@@ -136,9 +139,9 @@ void briefChecks() {
 void generationChecks() {
     const riot::TerrainBrief brief = referenceBrief();
     const auto T = riot::generateTerrain(brief);
-    std::printf("full terrain: layout %.1f ms, description and scene %.1f ms, "
+    std::printf("full terrain: pieces %.1f ms, joined with scene and collision %.1f ms, "
                 "ground survey %.1f ms\n",
-                T->layoutMs, T->buildMs, T->surveyMs);
+                T->piecesMs, T->joinMs, T->surveyMs);
 
     // the same as calling the generator directly in units, in the prototype's view (rise 0.4); its
     // world is the extent, -10 to 80 m by 0 to 30 m
@@ -263,8 +266,8 @@ void generationChecks() {
     check(preview->detail == riot::TerrainDetail::Preview && preview->ground.solids.empty() &&
               preview->ground.walks.empty() && !preview->description.collision.rings.empty(),
           "a preview has outlines but no ground survey");
-    std::printf("preview: layout %.1f ms, description and scene %.1f ms\n", preview->layoutMs,
-                preview->buildMs);
+    std::printf("preview: pieces %.1f ms, joined with scene and collision %.1f ms\n", preview->piecesMs,
+                preview->joinMs);
 
     // threads
     std::string a, b;
@@ -492,11 +495,83 @@ void earthworksChecks() {
     check(riot::buildEarthworks(*rock, empty)->description.parts.plates.empty(), "no rooms, no earthworks");
 }
 
+/// The rock is generated in pieces: groups of curves whose rock may touch, and
+/// the plain ground between them. A piece keeps its rock exactly when
+/// anything elsewhere changes, only the pieces that changed are generated
+/// again, and the pieces join into one ground.
+void pieceChecks() {
+    // two mesas 30 m apart: pieces from -10 to 50 m, plain ground to 70 m, and from 70 to 130 m
+    riot::TerrainBrief brief;
+    brief.groundY = 30;
+    brief.curves = {{u"a", {{0, 20}, {20, 19}, {40, 20}}}, {u"b", {{80, 18}, {100, 17}, {120, 18}}}};
+    const auto T = riot::generateTerrain(brief);
+    const auto boxes = [](const riot::LevelTerrain& terrain) {
+        std::vector<riot::Bounds> list;
+        for (const auto& piece : terrain.pieces) {
+            list.push_back(piece->box);
+        }
+        return list;
+    };
+    check(boxes(*T) == std::vector<riot::Bounds>{{-10, 50, 10, 40}, {50, 70, 20, 40}, {70, 130, 10, 40}},
+          "two groups of rock and the ground between them");
+    check(T->pieces[0]->brief.curves.size() == 1 && T->pieces[0]->brief.curves[0].id == u"a" &&
+              T->pieces[1]->brief.curves.empty() && T->pieces[2]->brief.curves[0].id == u"b",
+          "each piece holds its curves");
+    check(T->piecesBuilt == 3, "a terrain without a predecessor generates every piece");
+
+    // one ground: a single solid region from one edge of the extent to the other, and a walk on the
+    // ground from one mesa to the other over both seams
+    size_t across = 0;
+    for (const auto& [id, region] : T->ground.solids) {
+        across += region->bounds.left < -9.9 && region->bounds.right > 129.9;
+    }
+    check(across == 1, "the ground is one solid region across the pieces");
+    bool walk = false;
+    for (const riot::Path& path : T->ground.walks) {
+        bool onGround = path.points.front().x < 50 && path.points.back().x > 70;
+        for (const riot::WorldPoint p : path.points) {
+            onGround = onGround && (p.x < 50 || p.x > 70 || std::abs(p.y - 30) < 0.1);
+        }
+        walk = walk || onGround;
+    }
+    check(walk, "the walk on the ground goes over the seams");
+
+    // a curve and a room far to the right: the mesas keep their rock, exactly
+    riot::TerrainBrief more = brief;
+    more.curves.push_back({u"c", {{150, 22}, {165, 21}, {180, 22}}});
+    const std::optional<riot::Bounds> room = riot::Bounds{200, 220, 25, 30};
+    const auto fresh = riot::generateTerrain(more, riot::TerrainDetail::Full, nullptr, {}, room);
+    check(fresh->extent != T->extent && fresh->pieces.size() == 6,
+          "the extent grows by two pieces and ground");
+    check(riot::terrain::toJson(fresh->pieces[0]->rock) == riot::terrain::toJson(T->pieces[0]->rock) &&
+              riot::terrain::toJson(fresh->pieces[2]->rock) == riot::terrain::toJson(T->pieces[2]->rock),
+          "the mesas keep their rock when a curve and a room are added elsewhere");
+    const auto grown = riot::generateTerrain(more, riot::TerrainDetail::Full, T.get(), {}, room);
+    check(grown->pieces[0] == T->pieces[0] && grown->pieces[1] == T->pieces[1] &&
+              grown->pieces[2] == T->pieces[2] && grown->piecesBuilt == 3,
+          "only the new pieces are generated (" + std::to_string(grown->piecesBuilt) + ")");
+    check(riot::terrain::toJson(grown->description) == riot::terrain::toJson(fresh->description),
+          "taking pieces over gives the terrain generated afresh");
+
+    // a curve's own value: only its piece is generated again; a preview takes the full pieces over
+    riot::TerrainBrief legless = brief;
+    legless.setCurveParameter(u"b", "legs", 0);
+    const auto changed = riot::generateTerrain(legless, riot::TerrainDetail::Full, T.get());
+    check(changed->piecesBuilt == 1 && changed->pieces[0] == T->pieces[0] &&
+              changed->pieces[2] != T->pieces[2],
+          "a curve's own value generates only its piece again");
+    const auto preview = riot::generateTerrain(brief, riot::TerrainDetail::Preview, changed.get());
+    check(preview->piecesBuilt == 1 && preview->pieces[0] == T->pieces[0] &&
+              preview->pieces[2]->detail == riot::TerrainDetail::Preview,
+          "a preview takes the full pieces that did not change over");
+}
+
 int main() {
     try {
         briefChecks();
         documentChecks();
         generationChecks();
+        pieceChecks();
         earthworksChecks();
     } catch (const std::exception& error) {
         std::printf("FAIL  unexpected exception: %s\n", error.what());

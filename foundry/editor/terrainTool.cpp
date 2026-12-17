@@ -171,9 +171,10 @@ void LevelEditor::applyTerrain() {
     editName = what;
     const auto& terrain = *session.terrain();
     char text[128];
-    std::snprintf(text, sizeof text, "Terrain generated in %.0f ms: %zu rock outlines, %zu walkable lines.",
-                  terrain.layoutMs + terrain.buildMs + terrain.surveyMs, terrain.ground.solids.size(),
-                  terrain.ground.walks.size());
+    std::snprintf(text, sizeof text,
+                  "Terrain generated in %.0f ms (%zu of %zu pieces): %zu rock outlines, %zu walkable lines.",
+                  terrain.piecesMs + terrain.joinMs + terrain.surveyMs, terrain.piecesBuilt,
+                  terrain.pieces.size(), terrain.ground.solids.size(), terrain.ground.walks.size());
     message = text;
 }
 
@@ -675,9 +676,10 @@ void LevelEditor::inspectTerrain() {
         dirtyCanvas = true;
     };
     if (const auto& terrain = session.terrain()) {
-        ImGui::TextDisabled("%.0f ms  |  %zu outlines  |  %zu walkable lines",
-                            terrain->layoutMs + terrain->buildMs + terrain->surveyMs,
-                            terrain->ground.solids.size(), terrain->ground.walks.size());
+        ImGui::TextDisabled("%.0f ms  |  %zu of %zu pieces  |  %zu outlines  |  %zu walkable lines",
+                            terrain->piecesMs + terrain->joinMs + terrain->surveyMs, terrain->piecesBuilt,
+                            terrain->pieces.size(), terrain->ground.solids.size(),
+                            terrain->ground.walks.size());
     }
 
     section("LEVELS");

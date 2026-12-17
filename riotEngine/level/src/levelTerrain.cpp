@@ -1,13 +1,17 @@
 #include "riot/level/levelTerrain.hpp"
 
 #include "riot/procgen/terrain/build.hpp"
+#include "riot/procgen/terrain/merge.hpp"
 #include "riot/procgen/terrain/plates.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <exception>
 #include <set>
 #include <stdexcept>
+#include <thread>
 
 namespace riot {
 namespace {
@@ -128,6 +132,188 @@ Id numbered(std::u16string_view prefix, size_t number) {
     }
     return id;
 }
+
+/// The stretch the rock of a curve may take, metres: from its first point to its
+/// last, with room for the benches of a free end high above the ground
+/// (terrain::layout::TIERS), and its highest point.
+struct Span {
+    double left, right, top;
+};
+Span curveSpan(const TerrainBrief& brief, const Path& curve) {
+    Span span{INFINITY, -INFINITY, INFINITY};
+    for (const WorldPoint p : curve.points) {
+        span.top = std::min(span.top, p.y);
+    }
+    if (curve.points.empty()) {
+        return span;
+    }
+    const double share = brief.curveParameter(curve.id, "tiers");
+    const auto reach = [&](WorldPoint end) {
+        const double drop = (brief.groundY - end.y) * terrainUnitsPerMetre;
+        const double units = terrain::layout::tierReach(drop, share);
+        return units > 0 ? (units + terrain::layout::TIERS.edge) / terrainUnitsPerMetre : 0.0;
+    };
+    const auto [first, last] = std::ranges::minmax(curve.points, {}, &WorldPoint::x);
+    span.left = first.x - reach(first);
+    span.right = last.x + reach(last);
+    return span;
+}
+double blockDown(double v) {
+    return std::floor(v / terrainBlockM) * terrainBlockM;
+}
+double blockUp(double v) {
+    return std::ceil(v / terrainBlockM) * terrainBlockM;
+}
+
+/// Where the pieces of a terrain lie and which curves each holds (see
+/// TerrainPiece): the groups of curves whose rock may touch, and the plain
+/// ground between them, from left to right across the extent.
+struct PiecePlan {
+    Bounds box;
+    std::vector<size_t> curves;
+};
+std::vector<PiecePlan> planPieces(const TerrainBrief& brief, const Bounds& extent) {
+    struct Group {
+        double left, right, top;
+        std::vector<size_t> curves;
+    };
+    std::vector<Group> groups;
+    for (size_t c = 0; c < brief.curves.size(); c++) {
+        const Span span = curveSpan(brief, brief.curves[c]);
+        if (span.left <= span.right) {
+            groups.push_back({span.left, span.right, span.top, {c}});
+        }
+    }
+    std::ranges::stable_sort(groups, {}, &Group::left);
+    // a group's world: terrainMarginM of ground beyond its rock on both sides, in whole blocks; groups
+    // whose worlds would overlap are one
+    const auto boxOf = [&](const Group& g) {
+        return Bounds{.left = blockDown(g.left - terrainMarginM),
+                      .right = blockUp(g.right + terrainMarginM),
+                      .top = blockDown(std::min(g.top, brief.groundY) - terrainHeadroomM),
+                      .bottom = extent.bottom};
+    };
+    std::vector<Group> merged;
+    for (Group& g : groups) {
+        if (!merged.empty() && boxOf(g).left < boxOf(merged.back()).right) {
+            Group& m = merged.back();
+            m.right = std::max(m.right, g.right);
+            m.top = std::min(m.top, g.top);
+            m.curves.insert(m.curves.end(), g.curves.begin(), g.curves.end());
+        } else {
+            merged.push_back(std::move(g));
+        }
+    }
+    std::vector<PiecePlan> plans;
+    const double groundTop = blockDown(brief.groundY - terrainHeadroomM);
+    double x = extent.left;
+    const auto ground = [&](double right) {
+        if (right > x) {
+            plans.push_back({{.left = x, .right = right, .top = groundTop, .bottom = extent.bottom}, {}});
+        }
+    };
+    for (Group& g : merged) {
+        const Bounds box = boxOf(g);
+        ground(box.left);
+        std::ranges::sort(g.curves);
+        plans.push_back({box, std::move(g.curves)});
+        x = box.right;
+    }
+    ground(extent.right);
+    return plans;
+}
+
+/// The brief of a piece: the terrain's seed and parameters, its curves and theirs.
+TerrainBrief pieceBrief(const TerrainBrief& brief, const PiecePlan& plan) {
+    TerrainBrief piece;
+    piece.seed = brief.seed;
+    piece.groundY = brief.groundY;
+    piece.parameters = brief.parameters;
+    for (const size_t c : plan.curves) {
+        const Path& curve = brief.curves[c];
+        piece.curves.push_back(curve);
+        if (const auto own = brief.curveParameters.find(curve.id); own != brief.curveParameters.end()) {
+            piece.curveParameters.insert(*own);
+        }
+    }
+    return piece;
+}
+
+/// Generate one piece in its own world.
+TerrainPiece generatePiece(TerrainBrief brief, const Bounds& box, double rise, TerrainDetail detail) {
+    TerrainPiece piece{std::move(brief), box, rise, detail, {}};
+    const TerrainBrief& b = piece.brief;
+    terrain::layout::Params params;
+    for (const auto& [name, value] : b.parameters) {
+        params.*field(name) = value;
+    }
+    params.seed = b.seed;
+    params.width = (box.right - box.left) * terrainUnitsPerMetre;
+    params.height = (box.bottom - box.top) * terrainUnitsPerMetre;
+    params.ground = (b.groundY - box.top) * terrainUnitsPerMetre;
+    std::vector<terrain::layout::Curve> curves;
+    std::vector<terrain::layout::CurveParams> own(b.curves.size());
+    curves.reserve(b.curves.size());
+    for (const Path& path : b.curves) {
+        terrain::layout::Curve curve;
+        curve.reserve(path.points.size());
+        for (const WorldPoint p : path.points) {
+            curve.push_back(
+                {(p.x - box.left) * terrainUnitsPerMetre, (p.y - box.top) * terrainUnitsPerMetre});
+        }
+        if (const auto set = b.curveParameters.find(path.id); set != b.curveParameters.end()) {
+            for (const terrain::layout::CurveParamField& f : terrain::layout::CURVE_PARAM_FIELDS) {
+                if (const auto value = set->second.find(std::string(f.name)); value != set->second.end()) {
+                    own[curves.size()].*f.field = value->second;
+                }
+            }
+        }
+        curves.push_back(std::move(curve));
+    }
+    const terrain::layout::Layout layout = terrain::layout::generate(curves, params, own);
+    terrain::BuildOptions options =
+        detail == TerrainDetail::Preview ? terrain::previewOptions() : terrain::BuildOptions{};
+    // The walkable plates show walkFrontM of their top face in front of the walk line.
+    static_assert(terrain::BuildOptions{}.dTop / 2 / terrainUnitsPerMetre == walkFrontM);
+    options.projection.py = rise;
+    piece.rock = terrain::build(layout, options);
+    return piece;
+}
+
+/// Run `work(0)` to `work(count - 1)` on up to as many threads as the machine
+/// has, each index once; rethrow the first exception one of them threw.
+template <class Work> void inParallel(size_t count, const Work& work) {
+    const size_t threads = std::min<size_t>(count, std::max(1u, std::thread::hardware_concurrency()));
+    if (threads <= 1) {
+        for (size_t i = 0; i < count; i++) {
+            work(i);
+        }
+        return;
+    }
+    std::atomic<size_t> next{0};
+    std::exception_ptr failure;
+    std::atomic_flag failed;
+    {
+        std::vector<std::jthread> pool;
+        pool.reserve(threads);
+        for (size_t t = 0; t < threads; t++) {
+            pool.emplace_back([&] {
+                for (size_t i = next++; i < count; i = next++) {
+                    try {
+                        work(i);
+                    } catch (...) {
+                        if (!failed.test_and_set()) {
+                            failure = std::current_exception();
+                        }
+                    }
+                }
+            });
+        }
+    }
+    if (failure) {
+        std::rethrow_exception(failure);
+    }
+}
 } // namespace
 
 double TerrainBrief::parameter(std::string_view name) const {
@@ -217,21 +403,8 @@ void TerrainBrief::validate() const {
 Bounds terrainExtent(const TerrainBrief& brief, const std::optional<Bounds>& content) {
     double left = INFINITY, right = -INFINITY, top = brief.groundY, bottom = brief.groundY;
     for (const Path& curve : brief.curves) {
-        for (const WorldPoint p : curve.points) {
-            left = std::min(left, p.x), right = std::max(right, p.x), top = std::min(top, p.y);
-        }
-        // room for the benches of an end high above the ground (terrain::layout::TIERS)
-        if (!curve.points.empty()) {
-            const double share = brief.curveParameter(curve.id, "tiers");
-            const auto reach = [&](WorldPoint end) {
-                const double drop = (brief.groundY - end.y) * terrainUnitsPerMetre;
-                const double units = terrain::layout::tierReach(drop, share);
-                return units > 0 ? (units + terrain::layout::TIERS.edge) / terrainUnitsPerMetre : 0.0;
-            };
-            const auto [first, last] = std::ranges::minmax(curve.points, {}, &WorldPoint::x);
-            left = std::min(left, first.x - reach(first));
-            right = std::max(right, last.x + reach(last));
-        }
+        const Span span = curveSpan(brief, curve);
+        left = std::min(left, span.left), right = std::max(right, span.right), top = std::min(top, span.top);
     }
     if (content) {
         left = std::min(left, content->left), right = std::max(right, content->right);
@@ -240,12 +413,10 @@ Bounds terrainExtent(const TerrainBrief& brief, const std::optional<Bounds>& con
     if (!(left <= right)) {
         left = right = 0;
     }
-    const auto down = [](double v) { return std::floor(v / terrainBlockM) * terrainBlockM; };
-    const auto up = [](double v) { return std::ceil(v / terrainBlockM) * terrainBlockM; };
-    return {.left = down(left - terrainMarginM),
-            .right = up(right + terrainMarginM),
-            .top = down(top - terrainHeadroomM),
-            .bottom = up(bottom + terrainDepthM)};
+    return {.left = blockDown(left - terrainMarginM),
+            .right = blockUp(right + terrainMarginM),
+            .top = blockDown(top - terrainHeadroomM),
+            .bottom = blockUp(bottom + terrainDepthM)};
 }
 
 bool LevelTerrain::solid(WorldPoint point) const {
@@ -283,44 +454,46 @@ std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief, T
     T.view = view;
     T.detail = detail;
 
-    terrain::layout::Params params;
-    for (const auto& [name, value] : brief.parameters) {
-        params.*field(name) = value;
-    }
-    params.seed = brief.seed;
-    params.width = (extent.right - extent.left) * terrainUnitsPerMetre;
-    params.height = (extent.bottom - extent.top) * terrainUnitsPerMetre;
-    params.ground = (brief.groundY - extent.top) * terrainUnitsPerMetre;
-    std::vector<terrain::layout::Curve> curves;
-    std::vector<terrain::layout::CurveParams> own(brief.curves.size());
-    curves.reserve(brief.curves.size());
-    for (const Path& path : brief.curves) {
-        terrain::layout::Curve curve;
-        curve.reserve(path.points.size());
-        for (const WorldPoint p : path.points) {
-            curve.push_back(T.toUnits(p));
-        }
-        if (const auto set = brief.curveParameters.find(path.id); set != brief.curveParameters.end()) {
-            for (const terrain::layout::CurveParamField& f : terrain::layout::CURVE_PARAM_FIELDS) {
-                if (const auto value = set->second.find(std::string(f.name)); value != set->second.end()) {
-                    own[curves.size()].*f.field = value->second;
+    // the pieces: taken over from the terrain this one replaces where nothing about them changed (a Full
+    // piece serves a Preview too), the others generated, on several threads at once
+    auto start = std::chrono::steady_clock::now();
+    const std::vector<PiecePlan> plans = planPieces(brief, extent);
+    std::vector<std::shared_ptr<const TerrainPiece>> pieces(plans.size());
+    std::vector<TerrainBrief> briefs;
+    std::vector<size_t> missing;
+    for (size_t p = 0; p < plans.size(); p++) {
+        briefs.push_back(pieceBrief(brief, plans[p]));
+        if (previous) {
+            for (const std::shared_ptr<const TerrainPiece>& old : previous->pieces) {
+                if (old->box == plans[p].box && old->rise == view.rise && old->brief == briefs[p] &&
+                    (old->detail == detail || old->detail == TerrainDetail::Full)) {
+                    pieces[p] = old;
+                    break;
                 }
             }
         }
-        curves.push_back(std::move(curve));
+        if (!pieces[p]) {
+            missing.push_back(p);
+        }
     }
-
-    auto start = std::chrono::steady_clock::now();
-    const terrain::layout::Layout layout = terrain::layout::generate(curves, params, own);
-    T.layoutMs = millisecondsSince(start);
+    inParallel(missing.size(), [&](size_t m) {
+        const size_t p = missing[m];
+        pieces[p] =
+            std::make_shared<const TerrainPiece>(generatePiece(briefs[p], plans[p].box, view.rise, detail));
+    });
+    T.pieces = std::move(pieces);
+    T.piecesBuilt = missing.size();
+    T.piecesMs = millisecondsSince(start);
 
     start = std::chrono::steady_clock::now();
-    terrain::BuildOptions options =
-        detail == TerrainDetail::Preview ? terrain::previewOptions() : terrain::BuildOptions{};
-    // The walkable plates show walkFrontM of their top face in front of the walk line.
-    static_assert(terrain::BuildOptions{}.dTop / 2 / terrainUnitsPerMetre == walkFrontM);
-    options.projection.py = view.rise;
-    T.description = terrain::build(layout, options);
+    std::vector<terrain::Placed> placed;
+    for (const std::shared_ptr<const TerrainPiece>& piece : T.pieces) {
+        placed.push_back({&piece->rock, (piece->box.left - extent.left) * terrainUnitsPerMetre,
+                          (piece->box.top - extent.top) * terrainUnitsPerMetre});
+    }
+    T.description = terrain::merge(placed, {.width = (extent.right - extent.left) * terrainUnitsPerMetre,
+                                            .height = (extent.bottom - extent.top) * terrainUnitsPerMetre,
+                                            .ground = (brief.groundY - extent.top) * terrainUnitsPerMetre});
     terrain::scene::Options lighting;
     lighting.lightAngle = view.sunDeg;
     T.scene = terrain::scene::build(T.description, lighting);
@@ -338,7 +511,7 @@ std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief, T
         T.frontZ = fronts[fronts.size() / 2];
     }
     T.collider = terrain::Collider(T.description);
-    T.buildMs = millisecondsSince(start);
+    T.joinMs = millisecondsSince(start);
 
     if (detail == TerrainDetail::Full) {
         start = std::chrono::steady_clock::now();
