@@ -265,7 +265,13 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
             group.clear();
             fieldSelection.clear();
             selectedVertex.reset();
-            if (!pickBuildingRoom(raw, 9 * scale / camera.pixelsPerMeter(canvasView), previous)) {
+            const double tolerance = 9 * scale / camera.pixelsPerMeter(canvasView);
+            // A double click opens the structure under it.
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && addBuildingOpening(raw, tolerance)) {
+                dirtyCanvas = true;
+                break;
+            }
+            if (!pickBuildingRoom(raw, tolerance, previous)) {
                 auto corner = raw;
                 followBuildingGesture(corner, reach, io.KeyAlt);
                 origin = pointer = corner;

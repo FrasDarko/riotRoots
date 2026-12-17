@@ -45,9 +45,11 @@ LevelEditor::LevelEditor(const char* filename, SDL_Window* window, Graphics& gra
     }
 }
 void LevelEditor::cancelGesture() {
-    dirtyCanvas |= dragging || !draft.empty() || curveDrag || trail || terrainDraft || roomDraft;
+    dirtyCanvas |=
+        dragging || !draft.empty() || curveDrag || trail || terrainDraft || roomDraft || openingDraft;
     draft.clear();
     roomDraft.reset();
+    openingDraft.reset();
     draftCast.clear();
     // A terrain gesture or slider in progress is dropped with its preview; nothing was committed yet.
     curveDrag.reset();
@@ -73,6 +75,7 @@ bool LevelEditor::confirm(std::string requested) {
     return false;
 }
 void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces, bool inspectFields) {
+    chosenOpening.reset();
     auto previous = std::move(selected);
     selected.clear();
     fieldSelection.clear();
@@ -537,6 +540,10 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
         }
         if (!fieldSelection.empty() && why) {
             message = "Select the owning region to delete it. Field corrections have Reset to Auto.";
+            break;
+        }
+        if (chosenOpening) {
+            deleteBuildingOpening();
             break;
         }
         if (selected.empty()) {

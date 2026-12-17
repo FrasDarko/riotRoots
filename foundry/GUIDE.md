@@ -70,7 +70,7 @@ canvas. Foundry stops you there, so the level is never lost.
 | Surface | P | drag once for a straight deck, or click its vertices one by one. **Enter** finishes, **Esc** cancels. |
 | Mount | A | click below a deck to place a bearing that can carry it |
 | Reserve | R | drag a rectangle that construction must keep free |
-| Building | B | drag a rectangle to draw a room; drag a room to move it, its edges and corners to resize it (below) |
+| Building | B | drag a rectangle to draw a room; drag a room to move it, its edges and corners to resize it; double-click a wall, deck or roof to open it (below) |
 
 ### Buildings
 
@@ -82,23 +82,44 @@ character. A small room is cast almost as a capsule, a wide hall gets a broad, c
 rounded ends, a tall room softly bulging walls and a domed top, and a narrow connector stays narrow.
 Where one room passes on to the next, walls and roofs draw in to a shallow waist, even where their
 roofs run on in one line. Straight walls keep their thickness; round the corners and where rooms join
-the structure thickens gradually. Two rooms side by side share one wall,
-two stacked rooms one deck (the upper room's floor and the lower one's ceiling); rooms that do not
-touch, or touch only at a corner, are separate buildings. Gaps between rooms stay open: an H stays
-an H.
+the structure thickens gradually. Two rooms side by side share one partition,
+two stacked rooms one deck (the upper room's floor and the lower one's ceiling), both thinner than the
+outer walls and rounded where they meet them; rooms drawn over each other are one open space. Rooms
+that do not touch, or touch only at a corner, are separate buildings. Gaps between rooms stay open: an
+H stays an H.
+
+Buildings get their openings by themselves, as proposals. Where two rooms side by side have the height
+for one, a **passage** is cut through their partition from the higher floor up, with a rounded lintel;
+one that would leave less than half a metre of partition above it takes all the height. Where ground
+outside (a terrain line, a path or another building's roof) meets a room's floor beside an outer wall,
+an **entrance** is cut through that wall; rooms joined by passages that have no such ground get one
+where ground lies at most 1.2 m below a floor, and none where nothing is near. **Hatches** through the
+decks are proposed only when asked for. There are no stairs, ladders or doors: an opening is a gap in
+the mass. Behind a passage or a hatch the rear wall runs on; an entrance opens to what lies behind the
+building.
 
 With the **Building** tool, drag across empty space to draw a room. Drag a room to move it, an edge or
 corner to resize it; the **Select** tool does the same. Corners snap to the room grid (Display) and to
 the edges of the rooms and the floors nearby; **Snap** on the toolbar turns that off, and **Alt** places
 freely while it is held. **Delete** removes the selected room.
 
-The **Buildings** tab lists the rooms, edits the selected one in metres and sets how every building is
-cast: the thickness of walls, floors and roofs, how round corners are inside and out, how far sides
+While the Building tool is active or guides are shown (**G**), openings are outlined: proposals in
+blue, openings you changed or added in orange, closed ones grey and crossed. Click one to choose it,
+drag it along its wall or deck to move it, an end to make it longer or shorter; ends land on a tenth
+of a metre unless Snap is off or Alt is held. **Delete** closes a proposed opening, which stays in the
+level shut, and removes one you added. Double-click a partition, a deck, an outer wall or a roof to
+open it there, or to open a closed opening again; roofs are opened only by hand.
+
+The **Buildings** tab lists the rooms, edits the selected room or the chosen opening in metres (an
+opening can be closed, opened, put back as proposed, or removed if you added it) and sets how every
+building is cast: the thickness of outer walls, floors and roofs and of partitions and decks, how
+round corners are inside and out, how far sides
 swell, how much each room shows as a cell of its own (**Cell definition**), how deep the waists where
 rooms meet are (**Joint pinch**), how unlike one room's sides are (**Asymmetry**), how much the
 structure thickens round corners and where rooms join (**Corner thickening**), how deep the
-buildings reach back, the bevel along the front, and a seed that varies the swelling. Each slider is
-one undo step. Buildings are drawn in the level's view: the front shows the cut through the mass,
+buildings reach back, the bevel along the front, and a seed that varies the swelling. **Openings**
+turns automatic passages, hatches and entrances on and off and sets the passages' height, the width of
+hatches and roof openings and how far their edges are rounded. Each slider is one undo step. Buildings are drawn in the level's view: the front shows the cut through the mass,
 every room shows its rear wall, and the tops of roofs and floors run back.
 
 The rooms of earlier levels (regions and tunnels) are still drawn. Their tools are hidden while the

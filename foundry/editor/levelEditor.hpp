@@ -306,17 +306,18 @@ private:
     struct MeshKey {
         std::uint64_t revision{};
         std::optional<riot::organic::Bounds> draft;
+        std::optional<riot::buildings::Opening> opening;
         riot::Perspective view;
         bool operator==(const MeshKey&) const = default;
     };
     std::optional<MeshKey> meshKey;
     bool focusBuildings{}; ///< Bring the inspector's Buildings tab to the front.
-    /// @return Whether the pointer drives a building room: drawing one with the Building tool, or moving
-    /// or resizing the selected one.
+    /// @return Whether the pointer drives a building room or opening: drawing a room with the Building
+    /// tool, or moving or resizing the selected room or the chosen opening.
     bool buildingGesture() const;
-    /// @brief Select the building room under `point`, ready to be dragged: by an edge or a corner
-    /// within `tolerance` to resize it, inside to move it. The `previous` selection wins a shared edge,
-    /// then the smallest room.
+    /// @brief Select the building opening under `point` (pickBuildingOpening), else the building room,
+    /// ready to be dragged: by an edge or a corner within `tolerance` to resize it, inside to move it.
+    /// The `previous` selection wins a shared edge, then the smallest room.
     /// @return Whether there was one.
     bool pickBuildingRoom(riot::WorldPoint point, double tolerance, const riot::organic::Id& previous);
     /// @brief Snap the pointer of a building gesture and cast the buildings again where the room
@@ -334,5 +335,31 @@ private:
     void inspectBuildings(riot::Camera& camera);
     /// @brief The selected building room's size and position, in metres, editable.
     void inspectBuildingRoom(riot::Camera& camera);
+    /// The opening of a cast building chosen on the canvas, by its place (kind, rooms, wall); kept apart
+    /// from `selected`, which names authored objects.
+    std::optional<riot::buildings::Opening> chosenOpening;
+    /// What dragging the chosen opening changes: 0 moves it along its track, 1 moves its start (its foot
+    /// or left end), 2 its far end.
+    int openingEnds{};
+    /// The chosen opening as the drag in progress would leave it; none outside such a drag.
+    std::optional<riot::buildings::Opening> openingDraft;
+    /// @return The chosen opening as cast, if its place is still there.
+    const riot::buildings::Cut* chosenCut() const;
+    /// @brief Choose the opening of a cast building under `point`, ready to be dragged: by an end within
+    /// `tolerance` to resize it, elsewhere to move it along its track. Only while openings are shown.
+    /// @return Whether there was one.
+    bool pickBuildingOpening(riot::WorldPoint point, double tolerance);
+    /// @brief Open the structure nearest `point`, within `tolerance`: a partition, a deck, an outer wall
+    /// or a roof, centred on the point where its track allows. A proposal closed there opens again.
+    /// @return Whether there was structure to open.
+    bool addBuildingOpening(riot::WorldPoint point, double tolerance);
+    /// @brief Follow a drag of the chosen opening and cast the buildings again as it would leave them.
+    void followOpeningGesture(riot::WorldPoint point, bool bypass);
+    /// @brief Commit a drag of the chosen opening.
+    void finishOpeningGesture();
+    /// @brief Close the chosen opening where it was proposed; remove it where the designer added it.
+    void deleteBuildingOpening();
+    /// @brief The chosen opening: what it joins, where it lies along its track, and whether it is open.
+    void inspectBuildingOpening();
 };
 } // namespace foundry

@@ -1,7 +1,7 @@
 /// @file
 /// @brief The Building tool: rooms of cast buildings (riot/procgen/buildings) drawn, moved and resized as
-/// rectangles with the rules of every rectangle tool (editing/boxEditing), the buildings drawn in depth
-/// in the level's view, and the inspector's Buildings tab.
+/// rectangles with the rules of every rectangle tool (editing/boxEditing), their openings moved, resized,
+/// closed and added, the buildings drawn in depth in the level's view, and the inspector's Buildings tab.
 #include "editing/boxEditing.hpp"
 #include "editor/levelEditor.hpp"
 #include "riot/render/painterlyRenderer.hpp"
@@ -18,7 +18,10 @@ using riot::WorldPoint;
 using riot::organic::Bounds;
 
 constexpr SDL_Color roomColour{150, 205, 168, 255}, chosenColour{255, 213, 128, 255},
-    snapColour{100, 210, 247, 255};
+    snapColour{100, 210, 247, 255}, proposedColour{120, 190, 255, 255}, decidedColour{240, 150, 90, 255},
+    closedColour{150, 150, 150, 255};
+using riot::buildings::OpeningKind;
+using riot::buildings::Wall;
 
 double area(const Bounds& b) {
     return (b.right - b.left) * (b.bottom - b.top);
@@ -29,9 +32,47 @@ bool hasArea(const Bounds& b) {
 Bounds spanned(WorldPoint a, WorldPoint b) {
     return {std::min(a.x, b.x), std::max(a.x, b.x), std::min(a.y, b.y), std::max(a.y, b.y)};
 }
+// Whether an opening's track runs up a wall or a partition, rather than along a deck or a roof.
+bool upright(const riot::buildings::Opening& opening) {
+    return opening.kind == OpeningKind::Passage ||
+           (opening.kind == OpeningKind::Entrance && opening.wall != Wall::Roof);
+}
+// The place of an opening: what it goes through, nothing decided.
+riot::buildings::Opening placeOf(const riot::buildings::Opening& opening) {
+    return {opening.kind, opening.room, opening.other, opening.wall};
+}
+// What the designer decided at an opening's place, or the bare place.
+riot::buildings::Opening decision(const riot::LevelDocument& doc, const riot::buildings::Opening& place) {
+    const auto it =
+        std::ranges::find_if(doc.buildingOpenings, [&](const auto& o) { return o.samePlace(place); });
+    return it == doc.buildingOpenings.end() ? placeOf(place) : *it;
+}
+// Keep `opening` as the designer's decision at its place; one that only restates a proposal is forgotten.
+void decide(foundry::EditSession& session, const riot::buildings::Opening& opening, bool proposed) {
+    if (proposed && opening == placeOf(opening)) {
+        session.clearBuildingOpening(opening);
+    } else {
+        session.setBuildingOpening(opening);
+    }
+}
+// The decisions with `opening` in place of the one at its place.
+std::vector<riot::buildings::Opening> decidedWith(const riot::LevelDocument& doc,
+                                                  const riot::buildings::Opening& opening) {
+    auto openings = doc.buildingOpenings;
+    const auto it = std::ranges::find_if(openings, [&](const auto& o) { return o.samePlace(opening); });
+    if (it == openings.end()) {
+        openings.push_back(opening);
+    } else {
+        *it = opening;
+    }
+    return openings;
+}
 } // namespace
 
 bool LevelEditor::buildingGesture() const {
+    if (chosenOpening) {
+        return tool == Tool::Building || (dragging && tool == Tool::Select);
+    }
     if (tool == Tool::Building && kind != Kind::BuildingRoom) {
         return true; // a room is drawn, or about to be: its first corner snaps too
     }
@@ -39,7 +80,191 @@ bool LevelEditor::buildingGesture() const {
            (tool == Tool::Building || tool == Tool::Select);
 }
 
+const riot::buildings::Cut* LevelEditor::chosenCut() const {
+    if (!chosenOpening) {
+        return nullptr;
+    }
+    for (const auto& building : session.buildings()) {
+        for (const auto& cut : building.openings) {
+            if (cut.opening.samePlace(*chosenOpening)) {
+                return &cut;
+            }
+        }
+    }
+    return nullptr;
+}
+
+bool LevelEditor::pickBuildingOpening(WorldPoint point, double tolerance) {
+    chosenOpening.reset();
+    openingDraft.reset();
+    if (!overlays && tool != Tool::Building) {
+        return false; // not shown
+    }
+    const riot::buildings::Cut* best = nullptr;
+    for (const auto& building : session.buildings()) {
+        for (const auto& cut : building.openings) {
+            const auto& b = cut.box;
+            if (point.x >= b.left - tolerance && point.x <= b.right + tolerance &&
+                point.y >= b.top - tolerance && point.y <= b.bottom + tolerance &&
+                (!best || area(b) < area(best->box))) {
+                best = &cut;
+            }
+        }
+    }
+    if (!best) {
+        return false;
+    }
+    chosenOpening = placeOf(best->opening);
+    const auto& b = best->box;
+    // An end grabbed resizes the opening, anywhere else moves it along its track.
+    openingEnds = upright(best->opening) ? (std::abs(point.y - b.bottom) <= tolerance ? 1
+                                            : std::abs(point.y - b.top) <= tolerance  ? 2
+                                                                                      : 0)
+                                         : (std::abs(point.x - b.left) <= tolerance    ? 1
+                                            : std::abs(point.x - b.right) <= tolerance ? 2
+                                                                                       : 0);
+    origin = pointer = point;
+    dragging = true;
+    focusBuildings = true;
+    dirtyCanvas = true;
+    message = "Opening chosen. Drag it along its wall, or an end to resize it; Delete closes it.";
+    return true;
+}
+
+bool LevelEditor::addBuildingOpening(WorldPoint point, double tolerance) {
+    const auto& doc = session.document();
+    const auto places = riot::buildings::openingPlaces(doc.buildingRooms, doc.buildingStyle);
+    const riot::buildings::Cut* best = nullptr;
+    double nearest = tolerance;
+    for (const auto& place : places) {
+        const auto& t = place.track;
+        const double d = std::hypot(std::max({t.left - point.x, point.x - t.right, 0.}),
+                                    std::max({t.top - point.y, point.y - t.bottom, 0.}));
+        if (d <= nearest) {
+            nearest = d;
+            best = &place;
+        }
+    }
+    if (!best) {
+        return false;
+    }
+    chosenOpening = placeOf(best->opening);
+    openingEnds = 0;
+    focusBuildings = true;
+    inspector = true;
+    if (const auto* cut = chosenCut()) {
+        // Already there: a closed proposal opens again where it was.
+        if (cut->opening.closed) {
+            auto opened = decision(doc, *chosenOpening);
+            opened.closed = false;
+            decide(session, opened, cut->proposed);
+            editName = "building opening";
+            message = "Opening opened again.";
+        }
+        return true;
+    }
+    // Centred on the point where the track allows: a passage clicked near its floor starts there.
+    auto opening = placeOf(best->opening);
+    const auto& t = best->track;
+    const double size = *best->opening.size;
+    opening.at = std::max(0., upright(opening) ? t.bottom - point.y - size / 2 : point.x - t.left - size / 2);
+    session.setBuildingOpening(opening);
+    editName = "building opening";
+    message = "Opening added. Drag it along its wall, or an end to resize it; Delete removes it.";
+    return true;
+}
+
+void LevelEditor::followOpeningGesture(WorldPoint point, bool bypass) {
+    const auto* cut = chosenCut();
+    // A press only moves the opening once the pointer moves: a click chooses it.
+    if (!cut || !ImGui::IsMouseDragging(ImGuiMouseButton_Left, 1.f)) {
+        return;
+    }
+    const bool vertical = upright(cut->opening);
+    const auto& t = cut->track;
+    const double length = vertical ? t.bottom - t.top : t.right - t.left;
+    const double along = vertical ? origin.y - point.y : point.x - origin.x;
+    double start = *cut->opening.at, end = start + *cut->opening.size;
+    if (openingEnds != 2) {
+        start += along;
+    }
+    if (openingEnds != 1) {
+        end += along;
+    }
+    if (roomSnap && !bypass) {
+        // The end that moves lands on a tenth of a metre; a moved opening keeps its length.
+        constexpr double stepM = .1;
+        const double size = end - start;
+        if (openingEnds == 2) {
+            end = stepM * std::round(end / stepM);
+        } else {
+            start = stepM * std::round(start / stepM);
+            end = openingEnds == 0 ? start + size : end;
+        }
+    }
+    // Inside the track and at least half a metre long; moving keeps the length, an end stops at the other.
+    const double shortest = std::min(.5, length);
+    if (openingEnds == 1) {
+        start = std::clamp(start, 0., std::max(0., end - shortest));
+    } else if (openingEnds == 2) {
+        end = std::clamp(end, std::min(start + shortest, length), length);
+    } else {
+        start = std::clamp(start, 0., length - (end - start));
+        end = start + *cut->opening.size;
+    }
+    auto next = decision(session.document(), *chosenOpening);
+    next.at = start;
+    next.size = end - start;
+    if (openingDraft == next) {
+        return;
+    }
+    openingDraft = next;
+    dirtyCanvas = true;
+    const auto& doc = session.document();
+    draftCast = riot::buildings::generate(doc.buildingRooms, doc.buildingStyle, decidedWith(doc, next),
+                                          session.buildingGround());
+}
+
+void LevelEditor::finishOpeningGesture() {
+    auto next = openingDraft;
+    openingDraft.reset();
+    draftCast.clear();
+    dirtyCanvas = true;
+    const auto* cut = chosenCut();
+    if (!next || !cut || (cut->opening.at == next->at && cut->opening.size == next->size)) {
+        return; // a click chooses
+    }
+    const bool moved = openingEnds == 0;
+    session.setBuildingOpening(*next);
+    editName = "building opening";
+    message = moved ? "Opening moved." : "Opening resized.";
+}
+
+void LevelEditor::deleteBuildingOpening() {
+    const auto* cut = chosenCut();
+    if (!cut) {
+        chosenOpening.reset();
+        message = "Choose an opening to close.";
+        return;
+    }
+    editName = "building opening";
+    if (cut->proposed) {
+        // A proposal would come back: it stays, shut.
+        auto shut = decision(session.document(), *chosenOpening);
+        shut.closed = true;
+        session.setBuildingOpening(shut);
+        message = "Opening closed. Open it again in the Buildings tab.";
+        return;
+    }
+    session.clearBuildingOpening(*chosenOpening);
+    chosenOpening.reset();
+    message = "Opening removed.";
+}
+
 bool LevelEditor::pickBuildingRoom(WorldPoint point, double tolerance, const riot::organic::Id& previous) {
+    if (pickBuildingOpening(point, tolerance)) {
+        return true;
+    }
     const riot::buildings::Room* best = nullptr;
     for (const auto& room : session.document().buildingRooms) {
         const auto b = room.bounds;
@@ -70,6 +295,12 @@ bool LevelEditor::pickBuildingRoom(WorldPoint point, double tolerance, const rio
 }
 
 void LevelEditor::followBuildingGesture(WorldPoint& point, double reach, bool bypass) {
+    if (chosenOpening) {
+        if (dragging) {
+            followOpeningGesture(point, bypass);
+        }
+        return;
+    }
     const auto& doc = session.document();
     std::optional<Bounds> moved;
     std::vector<Bounds> peers;
@@ -110,10 +341,15 @@ void LevelEditor::followBuildingGesture(WorldPoint& point, double reach, bool by
         auto copy = doc;
         rooms.push_back({copy.allocateId("room"), next});
     }
-    draftCast = riot::buildings::generate(rooms, doc.buildingStyle);
+    draftCast =
+        riot::buildings::generate(rooms, doc.buildingStyle, doc.buildingOpenings, session.buildingGround());
 }
 
 void LevelEditor::finishBuildingGesture(WorldPoint point) {
+    if (chosenOpening) {
+        finishOpeningGesture();
+        return;
+    }
     auto next = roomDraft;
     roomDraft.reset();
     draftCast.clear();
@@ -150,9 +386,9 @@ void LevelEditor::finishBuildingGesture(WorldPoint point) {
 void LevelEditor::drawBuildings(SDL_Renderer* renderer, const riot::Camera& camera,
                                 const riot::Viewport& view) {
     const auto& doc = session.document();
-    const MeshKey key{session.currentRevision(), roomDraft, visibleView()};
+    const MeshKey key{session.currentRevision(), roomDraft, openingDraft, visibleView()};
     if (meshKey != key) {
-        const auto& shown = roomDraft ? draftCast : session.buildings();
+        const auto& shown = roomDraft || openingDraft ? draftCast : session.buildings();
         buildingMesh = riot::buildings::extrude(shown, doc.buildingStyle, key.view);
         meshKey = key;
     }
@@ -200,6 +436,37 @@ void LevelEditor::drawBuildingGuides(SDL_Renderer* renderer, const riot::Camera&
         if (overlays || current) {
             color(renderer, current ? chosenColour : roomColour);
             box(room.bounds, room.id == selected);
+        }
+    }
+    // Openings: proposed, decided by the designer, closed; the chosen one with ticks at its ends.
+    if (overlays || tool == Tool::Building || chosenOpening) {
+        const auto& shown = roomDraft || openingDraft ? draftCast : session.buildings();
+        const double tick = 5 * scale / camera.pixelsPerMeter(view);
+        for (const auto& building : shown) {
+            for (const auto& cut : building.openings) {
+                const bool chosen = chosenOpening && cut.opening.samePlace(*chosenOpening);
+                color(renderer, chosen               ? chosenColour
+                                : cut.opening.closed ? closedColour
+                                : cut.authored       ? decidedColour
+                                                     : proposedColour);
+                const auto& b = cut.box;
+                box(b, false);
+                if (cut.opening.closed) {
+                    line({b.left, b.top}, {b.right, b.bottom});
+                    line({b.right, b.top}, {b.left, b.bottom});
+                }
+                if (chosen) {
+                    const bool vertical = upright(cut.opening);
+                    for (const double end :
+                         vertical ? std::array{b.top, b.bottom} : std::array{b.left, b.right}) {
+                        if (vertical) {
+                            line({b.left - tick, end}, {b.right + tick, end});
+                        } else {
+                            line({end, b.top - tick}, {end, b.bottom + tick});
+                        }
+                    }
+                }
+            }
         }
     }
     if (roomDraft) {
@@ -272,6 +539,7 @@ void LevelEditor::inspectBuildings(riot::Camera& camera) {
                       b.right - b.left, b.bottom - b.top, riot::idText(room.id).c_str());
         if (option(label, "Select this room.", room.id == selected)) {
             cancelGesture();
+            chosenOpening.reset();
             selected = room.id;
             kind = Kind::BuildingRoom;
             group.clear();
@@ -282,6 +550,9 @@ void LevelEditor::inspectBuildings(riot::Camera& camera) {
     }
     if (kind == Kind::BuildingRoom) {
         inspectBuildingRoom(camera);
+    }
+    if (chosenOpening) {
+        inspectBuildingOpening();
     }
 
     section("CASTING");
@@ -294,8 +565,10 @@ void LevelEditor::inspectBuildings(riot::Camera& camera) {
         traceItem(label);
         tip(hint);
     };
-    slider("Wall (m)", style.wallM, .1f, 2.f,
-           "How thick every wall, floor, deck and roof is. A wall between two rooms is one wall.");
+    slider("Wall (m)", style.wallM, .1f, 2.f, "How thick the outer walls, roofs and floor slabs are.");
+    slider("Partition (m)", style.partitionM, .1f, 2.f,
+           "How thick a partition between two rooms side by side, and a deck between two rooms one above "
+           "the other, is. Rooms share one.");
     slider("Rounding", style.rounding, 0.f, .5f,
            "How far the curve of an outer corner runs along its sides, as a share of its room's smaller "
            "side. Small rooms are rounded more, almost into capsules.");
@@ -327,6 +600,29 @@ void LevelEditor::inspectBuildings(riot::Camera& camera) {
     }
     traceItem("Seed");
     tip("Varies how far each side swells and where. Enter applies it.");
+
+    section("OPENINGS");
+    auto toggle = [&](const char* label, bool& field, const char* hint) {
+        ImGui::Checkbox(label, &field);
+        traceItem(label);
+        tip(hint);
+    };
+    toggle("Automatic passages", style.autoPassages,
+           "Propose a passage through the partition between rooms side by side, from the higher floor up, "
+           "where they have the height for one.");
+    toggle("Automatic hatches", style.autoHatches,
+           "Propose a hatch through the deck between rooms one above the other.");
+    toggle("Automatic entrances", style.autoEntrances,
+           "Propose an entrance through an outer wall where ground outside meets a room's floor: a "
+           "terrain line, a path or another roof. Rooms with no such ground get one where ground lies a "
+           "step below, if any does.");
+    slider("Passage height (m)", style.passageHeightM, .5f, 6.f,
+           "How tall a passage or an entrance in a wall is. Where less than half a metre would be left "
+           "above it, it takes all the height.");
+    slider("Passage width (m)", style.passageWidthM, .3f, 6.f, "How wide a hatch or a roof opening is.");
+    slider("Opening rounding (m)", style.openingRadiusM, 0.f, 1.f,
+           "How far the rounding of an opening's edges runs along them.");
+    ImGui::TextDisabled("Double-click a wall, a partition, a deck or a roof to open it.");
     if (button("Restore defaults", "Cast the buildings as a new level does.",
                style != riot::buildings::Style{}, "The buildings are cast as a new level does.")) {
         style = {};
@@ -347,6 +643,81 @@ void LevelEditor::inspectBuildings(riot::Camera& camera) {
     }
     if (!cast.empty()) {
         ImGui::TextDisabled("%zu triangles drawn", buildingMesh.vertices.size() / 3);
+    }
+}
+
+void LevelEditor::inspectBuildingOpening() {
+    const auto* cut = chosenCut();
+    if (!cut) {
+        chosenOpening.reset();
+        return;
+    }
+    const auto& doc = session.document();
+    const auto& o = cut->opening;
+    section("OPENING");
+    const auto room = doc.ownerName(o.room), other = o.other.empty() ? std::string{} : doc.ownerName(o.other);
+    if (o.kind == OpeningKind::Passage) {
+        ImGui::TextWrapped("Passage between %s and %s", room.c_str(), other.c_str());
+    } else if (o.kind == OpeningKind::Hatch) {
+        ImGui::TextWrapped("Hatch from %s down to %s", room.c_str(), other.c_str());
+    } else {
+        ImGui::TextWrapped("Entrance into %s through its %s", room.c_str(),
+                           o.wall == Wall::Left    ? "left wall"
+                           : o.wall == Wall::Right ? "right wall"
+                                                   : "roof");
+    }
+    ImGui::TextDisabled("%s", o.closed         ? "Closed"
+                              : !cut->proposed ? "Added by hand"
+                              : cut->authored  ? "Proposed, adjusted"
+                                               : "Proposed");
+    const bool vertical = upright(o);
+    auto at = *o.at, size = *o.size;
+    const char* atLabel = vertical ? "Above its foot (m)" : "From the left (m)";
+    const char* sizeLabel = vertical ? "Height (m)" : "Width (m)";
+    inputNumber(atLabel, at);
+    traceItem(atLabel);
+    tip(vertical ? "How far the opening starts above the foot of its wall; 0 at the floor. Enter applies it."
+                 : "How far the opening starts from the left end of its deck or roof. Enter applies it.");
+    inputNumber(sizeLabel, size);
+    traceItem(sizeLabel);
+    tip("Enter applies it. An opening leaves no piece of structure shorter than half a metre: it runs on to "
+        "the end instead.");
+    auto next = decision(doc, *chosenOpening);
+    if (at != *o.at || size != *o.size) {
+        next.at = std::max(0., at);
+        next.size = std::max(.1, size);
+    }
+    if (button(o.closed ? "Open" : "Close", o.closed
+                                                ? "Open the structure here again."
+                                                : "Shut the opening: the structure stays whole. Delete")) {
+        next.closed = !o.closed;
+    }
+    if (cut->authored && cut->proposed) {
+        ImGui::SameLine();
+        if (button("Restore proposal", "Forget what was changed here: the opening is as proposed.")) {
+            session.clearBuildingOpening(*chosenOpening);
+            editName = "building opening";
+            message = "Opening as proposed.";
+            return;
+        }
+    }
+    if (!cut->proposed) {
+        ImGui::SameLine();
+        if (button("Remove", "Remove this opening the designer added. Delete")) {
+            deleteBuildingOpening();
+            return;
+        }
+    }
+    if (next != decision(doc, *chosenOpening)) {
+        try {
+            editStart = SDL_GetTicksNS();
+            decide(session, next, cut->proposed);
+            editName = "building opening";
+            message = next.closed ? "Opening closed." : "Opening updated.";
+            dirtyCanvas = true;
+        } catch (const std::exception& error) {
+            message = error.what();
+        }
     }
 }
 } // namespace foundry
