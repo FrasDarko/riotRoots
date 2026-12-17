@@ -1,4 +1,5 @@
 #include "riot/core/localSeed.hpp"
+#include "riot/geometry/contours.hpp"
 #include "riot/geometry/polygonChecks.hpp"
 #include "riot/procgen/architecture/roomBoundary.hpp"
 #include "roomPlanning.hpp"
@@ -472,7 +473,8 @@ void shapeBearings(Room& room, const Site& site, std::span<const organic::Reserv
                 inner.front().y -= headLift;
             }
             if (eave) {
-                inner = roundCorners(inner, {corner}, std::min(.22, .6 * (eaveRight - eaveLeft)));
+                inner = geometry::roundCorners(inner, std::array{corner},
+                                               std::min(.22, .6 * (eaveRight - eaveLeft)), {});
             }
             if (!geometry::simple(inner)) {
                 plan.decisions.push_back({room.mark->id, "room-cast-limited", b, piece.id});

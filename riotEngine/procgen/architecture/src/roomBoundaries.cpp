@@ -1,4 +1,5 @@
 #include "riot/core/localSeed.hpp"
+#include "riot/geometry/contours.hpp"
 #include "riot/procgen/architecture/roomBoundary.hpp"
 #include "roomPlanning.hpp"
 #include <algorithm>
@@ -849,10 +850,12 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
         // The outline runs left to right along the top and back along the underside.
         const double rounding = std::min(.12, .45 * thickness);
         if (roundEnd) {
-            outline = roundCorners(outline, {floor ? section.size() : section.size() - 1}, rounding);
+            outline = geometry::roundCorners(outline, std::array{floor ? section.size() : section.size() - 1},
+                                             rounding, {});
         }
         if (roundStart) {
-            outline = roundCorners(outline, {floor ? outline.size() - 1 : 0}, rounding);
+            outline =
+                geometry::roundCorners(outline, std::array{floor ? outline.size() - 1 : 0}, rounding, {});
         }
         if (vertical && !partition && organic) {
             // An organic wall rounds the edges of its windows. The outline runs down the inner face
@@ -865,10 +868,12 @@ void boundary(Room& r, const std::string& side, const std::vector<Room>& rooms, 
             };
             const double edge = std::min(.1, .3 * thickness);
             if (window(end, true)) {
-                outline = roundCorners(outline, {section.size() - 1, section.size()}, edge);
+                outline =
+                    geometry::roundCorners(outline, std::array{section.size() - 1, section.size()}, edge, {});
             }
             if (window(start, false)) {
-                outline = roundCorners(outline, {0, outline.size() - 1}, edge);
+                outline =
+                    geometry::roundCorners(outline, std::array{size_t{0}, outline.size() - 1}, edge, {});
             }
         }
         addPiece(r, side,

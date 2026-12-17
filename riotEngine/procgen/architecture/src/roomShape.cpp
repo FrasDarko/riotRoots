@@ -1,5 +1,6 @@
 #include "riot/procgen/architecture/roomShape.hpp"
 #include "riot/core/localSeed.hpp"
+#include "riot/geometry/contours.hpp"
 #include "riot/procgen/architecture/roomBoundary.hpp"
 #include <algorithm>
 #include <array>
@@ -146,34 +147,6 @@ std::pair<Ring, std::vector<size_t>> trace(const std::vector<Knot>& knots) {
     return {line, corners};
 }
 
-// Round each chosen corner by a quadratic curve leaving its edges `radius` from it (at most 45 % of
-// either edge).
-Ring rounded(const Ring& line, const std::vector<size_t>& corners, double radius) {
-    if (radius <= 0. || corners.empty()) {
-        return line;
-    }
-    Ring out;
-    for (size_t i = 0; i < line.size(); ++i) {
-        const auto at = line[i];
-        if (!std::ranges::binary_search(corners, i) || i == 0 || i + 1 == line.size()) {
-            out.push_back(at);
-            continue;
-        }
-        auto toward = [&](WorldPoint other) {
-            const double length = std::hypot(other.x - at.x, other.y - at.y);
-            return lerp(at, other, length > 0. ? std::min(radius, .45 * length) / length : 0.);
-        };
-        const auto from = toward(line[i - 1]), to = toward(line[i + 1]);
-        constexpr int steps = 8;
-        for (int k = 0; k <= steps; ++k) {
-            const double t = double(k) / steps, u = 1. - t;
-            out.push_back({u * u * from.x + 2. * u * t * at.x + t * t * to.x,
-                           u * u * from.y + 2. * u * t * at.y + t * t * to.y});
-        }
-    }
-    return out;
-}
-
 Ring dense(const Ring& line) {
     Ring out{line.front()};
     for (size_t i = 1; i < line.size(); ++i) {
@@ -318,7 +291,8 @@ ShellOutline shapeOutline(const RoomShape& shape, Bounds space, const ShapeLimit
         double moved{}; // how far the furthest point had to be pushed out of the space
     };
     auto fit = [&](double radius) {
-        Fit result{dense(rounded(traced, corners, radius)), 1, 0, 0.};
+        Fit result{dense(geometry::roundCorners(traced, corners, radius, {.steps = 8, .closed = false})), 1,
+                   0, 0.};
         auto& line = result.line;
         // The walls are the steep runs from either foot, the roof is what lies between them.
         auto steep = [&](size_t i) {

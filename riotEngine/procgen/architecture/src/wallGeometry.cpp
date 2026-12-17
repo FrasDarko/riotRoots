@@ -63,31 +63,6 @@ Ring profileSpan(const Ring& line, bool vertical, double low, double high) {
     }
     return result;
 }
-Ring roundCorners(const Ring& ring, std::initializer_list<size_t> corners, double radius) {
-    constexpr int steps = 6;
-    Ring rounded;
-    for (size_t i = 0; i < ring.size(); ++i) {
-        const auto at = ring[i];
-        if (std::ranges::find(corners, i) == corners.end()) {
-            rounded.push_back(at);
-            continue;
-        }
-        auto toward = [&](WorldPoint other) {
-            const double length = std::hypot(other.x - at.x, other.y - at.y),
-                         t = length > 0. ? std::min(radius, .45 * length) / length : 0.;
-            return WorldPoint{std::lerp(at.x, other.x, t), std::lerp(at.y, other.y, t)};
-        };
-        const auto from = toward(ring[(i + ring.size() - 1) % ring.size()]),
-                   to = toward(ring[(i + 1) % ring.size()]);
-        // A quadratic curve with the corner as its control point is tangent to both edges.
-        for (int k = 0; k <= steps; ++k) {
-            const double t = double(k) / steps, u = 1. - t;
-            rounded.push_back({u * u * from.x + 2. * u * t * at.x + t * t * to.x,
-                               u * u * from.y + 2. * u * t * at.y + t * t * to.y});
-        }
-    }
-    return rounded;
-}
 Ring plateOutline(const Ring& line, std::string_view side, double thickness, Bounds room) {
     if (line.size() < 2) {
         return {};

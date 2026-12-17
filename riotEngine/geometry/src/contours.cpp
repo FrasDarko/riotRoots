@@ -1,0 +1,141 @@
+#include "riot/geometry/contours.hpp"
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+namespace riot::geometry {
+Ring cornerCurve(WorldPoint before, WorldPoint at, WorldPoint after, double radiusM,
+                 const CornerStyle& style) {
+    auto toward = [&](WorldPoint other) {
+        const double length = std::hypot(other.x - at.x, other.y - at.y),
+                     t = length > 0. ? std::min(radiusM, style.edgeShare * length) / length : 0.;
+        return WorldPoint{std::lerp(at.x, other.x, t), std::lerp(at.y, other.y, t)};
+    };
+    const auto from = toward(before), to = toward(after);
+    Ring curve;
+    curve.reserve(size_t(style.steps) + 1);
+    for (int k = 0; k <= style.steps; ++k) {
+        const double t = double(k) / style.steps, u = 1. - t;
+        curve.push_back({u * u * from.x + 2. * u * t * at.x + t * t * to.x,
+                         u * u * from.y + 2. * u * t * at.y + t * t * to.y});
+    }
+    return curve;
+}
+Ring roundCorners(const Ring& ring, std::span<const size_t> corners, double radiusM,
+                  const CornerStyle& style) {
+    if (radiusM <= 0. || corners.empty()) {
+        return ring;
+    }
+    Ring out;
+    const size_t n = ring.size();
+    for (size_t i = 0; i < n; ++i) {
+        const bool end = !style.closed && (i == 0 || i + 1 == n);
+        if (end || std::ranges::find(corners, i) == corners.end()) {
+            out.push_back(ring[i]);
+            continue;
+        }
+        const auto curve = cornerCurve(ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n], radiusM, style);
+        out.insert(out.end(), curve.begin(), curve.end());
+    }
+    return out;
+}
+std::vector<Ring> boxOutlines(std::span<const Bounds> boxes) {
+    // The boxes' coordinates cut the plane into cells; a cell is solid when a box covers its middle.
+    std::vector<double> xs, ys;
+    for (const auto& b : boxes) {
+        if (b.right > b.left && b.bottom > b.top) {
+            xs.insert(xs.end(), {b.left, b.right});
+            ys.insert(ys.end(), {b.top, b.bottom});
+        }
+    }
+    std::ranges::sort(xs);
+    std::ranges::sort(ys);
+    xs.erase(std::unique(xs.begin(), xs.end()), xs.end());
+    ys.erase(std::unique(ys.begin(), ys.end()), ys.end());
+    if (xs.size() < 2 || ys.size() < 2) {
+        return {};
+    }
+    const size_t nx = xs.size() - 1, ny = ys.size() - 1;
+    std::vector<char> solid(nx * ny, 0);
+    for (size_t j = 0; j < ny; ++j) {
+        const double y = (ys[j] + ys[j + 1]) / 2;
+        for (size_t i = 0; i < nx; ++i) {
+            const double x = (xs[i] + xs[i + 1]) / 2;
+            solid[j * nx + i] = std::ranges::any_of(boxes, [&](const Bounds& b) {
+                return x > b.left && x < b.right && y > b.top && y < b.bottom;
+            });
+        }
+    }
+    const auto at = [&](long i, long j) {
+        return i >= 0 && j >= 0 && size_t(i) < nx && size_t(j) < ny && solid[size_t(j) * nx + size_t(i)];
+    };
+    // Every side of a solid cell that faces an empty one is a boundary edge between two lattice points,
+    // directed so that its cell lies on the right. Keyed by the lattice point it starts from.
+    using Lattice = std::pair<long, long>; // (row, column): rows first, so a map walks top to bottom
+    std::multimap<Lattice, Lattice> edges;
+    for (long j = 0; j < long(ny); ++j) {
+        for (long i = 0; i < long(nx); ++i) {
+            if (!at(i, j)) {
+                continue;
+            }
+            if (!at(i, j - 1)) {
+                edges.emplace(Lattice{j, i}, Lattice{j, i + 1}); // top, left to right
+            }
+            if (!at(i + 1, j)) {
+                edges.emplace(Lattice{j, i + 1}, Lattice{j + 1, i + 1}); // right side, downwards
+            }
+            if (!at(i, j + 1)) {
+                edges.emplace(Lattice{j + 1, i + 1}, Lattice{j + 1, i}); // bottom, right to left
+            }
+            if (!at(i - 1, j)) {
+                edges.emplace(Lattice{j + 1, i}, Lattice{j, i}); // left side, upwards
+            }
+        }
+    }
+    std::vector<Ring> rings;
+    while (!edges.empty()) {
+        // The first edge left starts at the top-left corner of a ring not yet traced.
+        auto first = edges.begin();
+        const Lattice start = first->first;
+        std::vector<Lattice> loop{start};
+        Lattice from = start, to = first->second;
+        edges.erase(first);
+        while (to != start) {
+            loop.push_back(to);
+            // Two boxes touching at a corner meet two edges here: turn towards the solid (right), so the
+            // two stay apart. Row and column deltas: a right turn maps (dr, dc) to (dc, -dr).
+            const long dr = to.first - from.first, dc = to.second - from.second;
+            auto [next, last] = edges.equal_range(to);
+            auto chosen = next;
+            for (auto it = next; it != last; ++it) {
+                if (it->second.first - to.first == dc && it->second.second - to.second == -dr) {
+                    chosen = it;
+                }
+            }
+            from = to;
+            to = chosen->second;
+            edges.erase(chosen);
+        }
+        // Keep only the corners: drop points where the direction does not change.
+        Ring ring;
+        const size_t n = loop.size();
+        for (size_t k = 0; k < n; ++k) {
+            const auto a = loop[(k + n - 1) % n], b = loop[k], c = loop[(k + 1) % n];
+            const bool straight =
+                (b.first - a.first) * (c.second - b.second) == (b.second - a.second) * (c.first - b.first);
+            if (!straight) {
+                ring.push_back({xs[size_t(b.second)], ys[size_t(b.first)]});
+            }
+        }
+        // Start at the top-left corner: the smallest y, then the smallest x.
+        const auto corner = std::ranges::min_element(
+            ring, [](WorldPoint p, WorldPoint q) { return p.y < q.y || (p.y == q.y && p.x < q.x); });
+        std::ranges::rotate(ring, corner);
+        rings.push_back(std::move(ring));
+    }
+    std::ranges::sort(rings, [](const Ring& p, const Ring& q) {
+        return p.front().y < q.front().y || (p.front().y == q.front().y && p.front().x < q.front().x);
+    });
+    return rings;
+}
+} // namespace riot::geometry
