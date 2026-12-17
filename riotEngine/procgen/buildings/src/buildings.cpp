@@ -2,11 +2,13 @@
 #include "riot/core/localSeed.hpp"
 #include "riot/geometry/contours.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numbers>
 #include <numeric>
 #include <stdexcept>
+#include <tuple>
 
 namespace riot::buildings {
 namespace {
@@ -34,6 +36,20 @@ constexpr double pinchShare = .4;
 constexpr double pinchSlope = .08;
 /// Curved stretches of the outline are drawn in chords this long.
 constexpr double chordM = .1;
+/// An opening leaves no piece of structure shorter than this along its track: it runs to the end.
+constexpr double stubM = .5;
+/// No opening is shorter along its track than this, unless its track is.
+constexpr double shortestOpeningM = .5;
+/// A passage or an entrance is proposed where it has this share of Style::passageHeightM.
+constexpr double passageShare = .75;
+/// Ground at most this far outside a wall leads to it.
+constexpr double groundReachM = 1.5;
+/// Ground within this of a floor, above or below, is level with it.
+constexpr double levelM = .3;
+/// A group of rooms with no level entrance gets one where ground lies at most this far below a floor.
+constexpr double stepDownM = 1.2;
+/// How far outside a wall it is probed for other rooms' structure.
+constexpr double probeM = 1e-3;
 
 double width(const Bounds& b) {
     return b.right - b.left;
@@ -58,8 +74,16 @@ bool joined(const Bounds& a, const Bounds& b) {
 Bounds cell(const Bounds& room, double wall) {
     return {room.left - wall / 2, room.right + wall / 2, room.top, room.bottom + wall};
 }
-Bounds hollowBox(const Bounds& room, double wall) {
-    return {room.left + wall / 2, room.right - wall / 2, room.top + wall, room.bottom};
+/// Which sides of a room it shares with another room: a partition beside it, a deck over it.
+struct Shared {
+    bool left{}, right{}, top{};
+};
+// The space hollowed out for a room: its rectangle less half of each side wall (half a partition where
+// it shares the side), less the slab over it (a deck where a room stands on it).
+Bounds hollowBox(const Bounds& room, const Style& style, Shared shared) {
+    const double w = style.wallM, p = style.partitionM;
+    return {room.left + (shared.left ? p : w) / 2, room.right - (shared.right ? p : w) / 2,
+            room.top + (shared.top ? p : w), room.bottom};
 }
 // The centre lines of a room's structure: the middle of its side walls, of the slab over it and of the
 // slab under it. Two rooms side by side, or one above the other, meet on one of them.
@@ -133,7 +157,13 @@ std::vector<Group> groups(std::span<const Room> rooms) {
     }
     return result;
 }
-std::vector<Boundary> boundaries(std::span<const Room> rooms, const Group& group) {
+/// A boundary between two rooms, by their indices: the first on the left or above.
+struct Contact {
+    size_t first, second;
+    Joint joint;
+};
+std::vector<Boundary> boundaries(std::span<const Room> rooms, const Group& group,
+                                 std::vector<Contact>& contacts) {
     std::vector<Boundary> found;
     for (size_t p = 0; p < group.members.size(); ++p) {
         for (size_t q = p + 1; q < group.members.size(); ++q) {
@@ -143,18 +173,23 @@ std::vector<Boundary> boundaries(std::span<const Room> rooms, const Group& group
             const auto& v = b.bounds;
             const double top = std::max(u.top, v.top), bottom = std::min(u.bottom, v.bottom);
             const double left = std::max(u.left, v.left), right = std::min(u.right, v.right);
+            const size_t i = group.members[p], j = group.members[q];
             if (bottom - top > touchM) {
                 if (std::abs(u.right - v.left) <= touchM) {
                     found.push_back({a.id, b.id, Joint::Partition, {u.right, top}, {u.right, bottom}});
+                    contacts.push_back({i, j, Joint::Partition});
                 } else if (std::abs(v.right - u.left) <= touchM) {
                     found.push_back({b.id, a.id, Joint::Partition, {u.left, top}, {u.left, bottom}});
+                    contacts.push_back({j, i, Joint::Partition});
                 }
             }
             if (right - left > touchM) {
                 if (std::abs(u.bottom - v.top) <= touchM) {
                     found.push_back({a.id, b.id, Joint::Deck, {left, u.bottom}, {right, u.bottom}});
+                    contacts.push_back({i, j, Joint::Deck});
                 } else if (std::abs(v.bottom - u.top) <= touchM) {
                     found.push_back({b.id, a.id, Joint::Deck, {left, u.top}, {right, u.top}});
+                    contacts.push_back({j, i, Joint::Deck});
                 }
             }
         }
@@ -225,19 +260,23 @@ struct FaceCast {
         return d;
     }
 };
-/// A rounded convex corner of the footprint, kept to size the hollow corner inside it.
-struct OuterCorner {
+/// A rounded corner of the footprint, kept for the cast of the solid: the same corner there is rounded
+/// the same, and a hollow corner inside a convex one is sized by it.
+struct Corner {
     WorldPoint at;
     double reach;
+    bool convex;
 };
 /// The control polygon of a cast ring. Each corner is a circular arc tangent to both its edges, leaving
 /// them its reach from the corner, with a control point at least every `arcStep`; along each edge
 /// between the arcs lie points at most `step(edge)` apart, the two nearest an arc spaced as the arc's.
 /// Every point lies `offset(edge, u)` out from its edge, `u` metres from the edge's start; an arc moves
 /// with the edge it leaves at one end and the edge it meets at the other. A corner with no reach stays
-/// sharp: its point three times.
+/// sharp: its point three times. `edgeOf`, when given, receives for each control point the edge it
+/// belongs to; the first half of a corner's arc belongs to the edge coming in.
 template <class Offset, class Step>
-Ring ringControls(const Ring& ring, std::span<const double> reaches, const Offset& offset, const Step& step) {
+Ring ringControls(const Ring& ring, std::span<const double> reaches, const Offset& offset, const Step& step,
+                  std::vector<size_t>* edgeOf = nullptr) {
     struct Edge {
         WorldPoint a, along, normal;
         double length;
@@ -290,8 +329,12 @@ Ring ringControls(const Ring& ring, std::span<const double> reaches, const Offse
         arcs[i].push_back(end); // exactly on its edge, so a straight edge stays exactly straight
     }
     Ring controls;
+    std::vector<size_t> edgeIndex;
     for (size_t i = 0; i < n; ++i) {
         controls.insert(controls.end(), arcs[i].begin(), arcs[i].end());
+        for (size_t k = 0; k < arcs[i].size(); ++k) {
+            edgeIndex.push_back(2 * k < arcs[i].size() - 1 ? (i + n - 1) % n : i);
+        }
         // Then the edge on to the next arc.
         const size_t next = (i + 1) % n;
         const double from = std::max(reaches[i], 0.), to = edges[i].length - std::max(reaches[next], 0.);
@@ -308,9 +351,13 @@ Ring ringControls(const Ring& ring, std::span<const double> reaches, const Offse
         for (const double u : along) {
             if (u > last + 1e-3 && u < to - 1e-3) {
                 controls.push_back(place(i, u));
+                edgeIndex.push_back(i);
                 last = u;
             }
         }
+    }
+    if (edgeOf) {
+        *edgeOf = std::move(edgeIndex);
     }
     return controls;
 }
@@ -325,7 +372,7 @@ struct Caster {
     std::span<const Room> rooms;
     const Group& group;
     std::span<const Ring> obstacles; ///< Every footprint ring of the level: swellings keep clear of them.
-    std::vector<OuterCorner>& corners;
+    std::vector<Corner>& corners;
     std::vector<FaceCast>& faces;
     std::vector<Side>& sides;
 
@@ -535,9 +582,7 @@ struct Caster {
             reaches[i] = std::max(0., std::min({reach(before, at, after),
                                                 edgeShare * std::hypot(at.x - before.x, at.y - before.y),
                                                 edgeShare * std::hypot(after.x - at.x, after.y - at.y)}));
-            if (cross(minus(at, before), minus(after, at)) > 0) {
-                corners.push_back({at, reaches[i]});
-            }
+            corners.push_back({at, reaches[i], cross(minus(at, before), minus(after, at)) > 0});
         }
         const size_t first = faces.size();
         for (size_t i = 0; i < n; ++i) {
@@ -551,93 +596,507 @@ struct Caster {
         return geometry::smoothRing(controls, chordM);
     }
 };
-// Round a hollow: its walls and ceiling swell with the faces outside them, a wall's thickness away, so
-// straight walls keep their thickness. Under a rounded outer corner the structure thickens towards the
-// corner's middle (Style::cornerThickening), where a partition or a deck joins the shell twice as much;
-// a floor's coves keep their size and the floor stays flat: characters walk on it.
-Ring castHollow(const Ring& box, const Style& style, std::span<const Room> rooms, const Group& group,
-                std::span<const OuterCorner> outer, std::span<const FaceCast> faces) {
-    const size_t n = box.size();
-    std::vector<double> reaches(n);
-    for (size_t i = 0; i < n; ++i) {
-        const auto before = box[(i + n - 1) % n], at = box[i], after = box[(i + 1) % n];
+double dot(WorldPoint a, WorldPoint b) {
+    return a.x * b.x + a.y * b.y;
+}
+bool same(WorldPoint a, WorldPoint b) {
+    return std::abs(a.x - b.x) <= touchM && std::abs(a.y - b.y) <= touchM;
+}
+// Whether `p` lies on the edge of the box.
+bool onBoundary(const Bounds& b, WorldPoint p) {
+    const bool acrossX = p.x >= b.left - touchM && p.x <= b.right + touchM;
+    const bool acrossY = p.y >= b.top - touchM && p.y <= b.bottom + touchM;
+    return (acrossX && (std::abs(p.y - b.top) <= touchM || std::abs(p.y - b.bottom) <= touchM)) ||
+           (acrossY && (std::abs(p.x - b.left) <= touchM || std::abs(p.x - b.right) <= touchM));
+}
+bool strictlyInside(const Bounds& b, WorldPoint p) {
+    return p.x > b.left + touchM && p.x < b.right - touchM && p.y > b.top + touchM && p.y < b.bottom - touchM;
+}
+/// Casts the rings of one building's solid. Its faces on the footprint are cast as the outline is; the
+/// walls and ceilings inside follow the faces outside them a wall's thickness away, so straight walls
+/// keep their thickness; partitions, decks, floors and the edges of openings stay straight. Every
+/// corner is round: as the outline rounds it, at the edge of an opening by Style::openingRadiusM, and in
+/// a hollow with a cove at the floor and a haunch at the ceiling, thickening under a rounded outer
+/// corner (Style::cornerThickening). A floor stays flat: characters walk on it.
+struct SectionCaster {
+    const Style& style;
+    std::span<const Corner> corners;  ///< Of the footprint, as cast.
+    std::span<const FaceCast> faces;  ///< Of the footprint.
+    std::span<const Bounds> hollows;  ///< Of the building's rooms.
+    std::span<const Bounds> openings; ///< The open openings' boxes.
+
+    // How far the curve of the corner `at` runs along its edges, before its edges limit it.
+    double reach(WorldPoint before, WorldPoint at, WorldPoint after) const {
         const bool convex = cross(minus(at, before), minus(after, at)) > 0;
-        double reach = innerReachM; // a corner of the structure poking into overlapping rooms' hollow
+        for (const auto& corner : corners) {
+            if (corner.convex == convex && same(corner.at, at)) {
+                return corner.reach; // a corner of the footprint, as the outline rounds it
+            }
+        }
         if (convex) {
-            // In a hollow (on the right of its ring) a floor runs right to left.
-            const auto horizontal = std::abs(after.y - at.y) < touchM ? minus(after, at) : minus(at, before);
-            const bool floor = horizontal.x < 0;
-            if (floor) {
-                reach = style.coveM;
-            } else {
-                // Where a partition or a deck joins the shell: a haunch, widened by the thickening.
-                double size = std::numeric_limits<double>::infinity();
-                for (const auto member : group.members) {
-                    const auto h = hollowBox(rooms[member].bounds, style.wallM);
-                    if (contains(h, at)) {
-                        size = std::min(size, std::min(width(h), height(h)));
+            // The edge of an opening, or a corner of the structure poking into overlapping rooms' hollow.
+            const bool opening =
+                std::ranges::any_of(openings, [&](const Bounds& b) { return onBoundary(b, at); });
+            return opening ? style.openingRadiusM : innerReachM;
+        }
+        // A corner of a hollow. In the solid a floor runs left to right.
+        const auto horizontal = std::abs(after.y - at.y) < touchM ? minus(after, at) : minus(at, before);
+        const bool floor = horizontal.x > 0;
+        double reach = style.coveM;
+        if (!floor) {
+            // Where a partition or a deck joins the shell: a haunch, widened by the thickening.
+            double size = std::numeric_limits<double>::infinity();
+            for (const auto& h : hollows) {
+                if (contains(h, at)) {
+                    size = std::min(size, std::min(width(h), height(h)));
+                }
+            }
+            reach =
+                std::min(style.vault * (std::isfinite(size) ? size : 0.) * (1 + 2 * style.cornerThickening),
+                         style.maxRadiusM);
+        }
+        // The footprint corner diagonally outside this one, a wall's thickness away on both axes (half a
+        // wall and half a partition on a side partly shared). Round the same centre the structure keeps
+        // its thickness; a larger curve thickens it towards the corner's middle, to (1 + cornerThickening)
+        // walls there (an arc of radius r lies (sqrt 2 - 1) r from the corner of its edges). A floor's
+        // cove never makes the foot thinner.
+        const bool right = before.x < at.x || after.x < at.x;
+        const double thickest = std::max(style.wallM, style.partitionM) + touchM;
+        const Corner* outer = nullptr;
+        double thickness = 0;
+        for (const auto& corner : corners) {
+            const double dx = (corner.at.x - at.x) * (right ? 1 : -1),
+                         dy = (corner.at.y - at.y) * (floor ? 1 : -1);
+            if (corner.convex && dx > touchM && dy > touchM && dx <= thickest && dy <= thickest &&
+                (!outer || std::max(dx, dy) < thickness)) {
+                outer = &corner;
+                thickness = std::max(dx, dy);
+            }
+        }
+        if (outer) {
+            const double concentric = outer->reach - thickness;
+            reach = floor ? std::max(style.coveM, concentric)
+                          : concentric + style.cornerThickening * style.wallM / (std::numbers::sqrt2 - 1);
+        }
+        return std::max(reach, innerReachM);
+    }
+    SectionRing cast(const Ring& ring) const {
+        const size_t n = ring.size();
+        std::vector<double> reaches(n);
+        for (size_t i = 0; i < n; ++i) {
+            const auto before = ring[(i + n - 1) % n], at = ring[i], after = ring[(i + 1) % n];
+            reaches[i] = std::max(0., std::min({reach(before, at, after),
+                                                edgeShare * std::hypot(at.x - before.x, at.y - before.y),
+                                                edgeShare * std::hypot(after.x - at.x, after.y - at.y)}));
+        }
+        // The faces each edge moves with: the face of the footprint it lies on, or for a wall or a
+        // ceiling inside, the faces a wall's thickness outside it.
+        std::vector<std::vector<const FaceCast*>> follow(n);
+        std::vector<bool> outside(n, false);
+        std::vector<double> steps(n);
+        const double thickest = std::max(style.wallM, style.partitionM) + touchM;
+        for (size_t i = 0; i < n; ++i) {
+            const auto a = ring[i], b = ring[(i + 1) % n];
+            const auto normal = outward(a, b);
+            steps[i] = std::hypot(b.x - a.x, b.y - a.y);
+            for (const auto& f : faces) {
+                const double v0 = dot(minus(a, f.a), f.along), v1 = dot(minus(b, f.a), f.along);
+                if (std::max(v0, v1) < touchM || std::min(v0, v1) > f.length - touchM) {
+                    continue;
+                }
+                const double facing = dot(f.normal, normal), line = dot(minus(a, f.a), f.normal);
+                if (facing > .99 && std::abs(line) < 1e-6) {
+                    follow[i] = {&f};
+                    outside[i] = true;
+                    steps[i] = f.step;
+                    break;
+                }
+                if (facing < -.99 && -line > touchM && -line <= thickest && faceOf(normal) != Face::Top) {
+                    follow[i].push_back(&f);
+                    steps[i] = std::min(steps[i], f.step);
+                }
+            }
+        }
+        std::vector<size_t> edgeOf, stretches;
+        const auto controls = ringControls(
+            ring, reaches,
+            [&](size_t e, double u) {
+                const auto a = ring[e], b = ring[(e + 1) % n];
+                const double length = std::hypot(b.x - a.x, b.y - a.y);
+                const WorldPoint p{a.x + (b.x - a.x) / length * u, a.y + (b.y - a.y) / length * u};
+                double d = 0;
+                for (const auto* f : follow[e]) {
+                    const double v = dot(minus(p, f->a), f->along);
+                    if (v >= 0 && v <= f->length) {
+                        d += f->offset(v);
                     }
                 }
-                reach = std::min(style.vault * (std::isfinite(size) ? size : 0.) *
-                                     (1 + 2 * style.cornerThickening),
-                                 style.maxRadiusM);
+                // A face inside looks the other way: it moves into the hollow as the face outside moves out.
+                return outside[e] ? d : -d;
+            },
+            [&](size_t e) { return steps[e]; }, &edgeOf);
+        SectionRing cast{geometry::smoothRing(controls, chordM, &stretches), {}};
+        cast.inner.reserve(stretches.size());
+        for (const auto k : stretches) {
+            cast.inner.push_back(!outside[edgeOf[k]]);
+        }
+        return cast;
+    }
+};
+/// Places the openings of one building: proposals, and the authored openings over them.
+struct Openings {
+    const Style& style;
+    std::span<const Room> rooms;
+    const Group& group;
+    std::span<const Bounds> cells, hollows; ///< By room index.
+    std::span<const Opening> authored;
+    std::span<const Ring> ground; ///< Where characters walk outside, with every building's roofs.
+
+    // The opening at `place` along `track`: as authored there, else as proposed when `proposed`, else
+    // none. Its track runs up from its foot when `vertical`, else from its left end.
+    std::optional<Cut> cut(const Opening& place, const Bounds& track, bool vertical, bool proposed,
+                           double fallback, bool centred) const {
+        const auto own = std::ranges::find_if(authored, [&](const Opening& o) { return o.samePlace(place); });
+        const bool decided = own != authored.end();
+        if (!decided && !proposed) {
+            return std::nullopt;
+        }
+        Cut c{decided ? *own : place, proposed, decided, track, {}};
+        const double length = vertical ? height(track) : width(track);
+        double size =
+            std::clamp(c.opening.size.value_or(fallback), std::min(length, shortestOpeningM), length);
+        double at = c.opening.at ? std::clamp(*c.opening.at, 0., length - size)
+                    : centred    ? (length - size) / 2
+                                 : 0.;
+        // No stub of structure shorter than stubM at either end: the opening runs on to the end.
+        if (at < stubM) {
+            if (centred && !c.opening.at) {
+                size = length;
             }
-            // The footprint corner diagonally outside this one, one wall away on both axes. Round the same
-            // centre the structure keeps its thickness; a larger curve thickens it towards the corner's
-            // middle, to (1 + cornerThickening) walls there (an arc of radius r lies (sqrt 2 - 1) r from
-            // the corner of its edges). A floor's cove never makes the foot thinner.
-            const bool right = before.x < at.x || after.x < at.x;
-            const WorldPoint diagonal{at.x + (right ? style.wallM : -style.wallM),
-                                      at.y + (floor ? style.wallM : -style.wallM)};
-            for (const auto& corner : outer) {
-                if (std::abs(corner.at.x - diagonal.x) < 1e-6 && std::abs(corner.at.y - diagonal.y) < 1e-6) {
-                    const double concentric = corner.reach - style.wallM;
-                    reach =
-                        floor ? std::max(style.coveM, concentric)
-                              : concentric + style.cornerThickening * style.wallM / (std::numbers::sqrt2 - 1);
-                    reach = std::max(reach, innerReachM);
+            at = 0;
+        }
+        const bool toEnd = length - at - size < stubM;
+        if (toEnd) {
+            size = length - at;
+        }
+        c.opening.at = at;
+        c.opening.size = size;
+        // On the track's own coordinates where it reaches them: no sliver of structure is left.
+        if (vertical) {
+            c.box = {track.left, track.right, toEnd ? track.top : track.bottom - at - size,
+                     at > 0 ? track.bottom - at : track.bottom};
+        } else {
+            c.box = {at > 0 ? track.left + at : track.left, toEnd ? track.right : track.left + at + size,
+                     track.top, track.bottom};
+        }
+        return c;
+    }
+    // The stretches of a room's outer wall or roof (`strip`) with no room of the building beyond them
+    // and no other room's hollow in them: along y for a wall, along x for the roof.
+    std::vector<std::pair<double, double>> outerStretches(size_t room, const Bounds& strip, Wall wall) const {
+        const bool roof = wall == Wall::Roof;
+        const double from = roof ? strip.left : strip.top, to = roof ? strip.right : strip.bottom;
+        std::vector<double> cuts{from, to};
+        for (const auto i : group.members) {
+            for (const auto& b : {cells[i], hollows[i]}) {
+                for (const double c : roof ? std::array{b.left, b.right} : std::array{b.top, b.bottom}) {
+                    if (c > from + touchM && c < to - touchM) {
+                        cuts.push_back(c);
+                    }
                 }
             }
         }
-        reaches[i] = std::max(0., std::min({reach, edgeShare * std::hypot(at.x - before.x, at.y - before.y),
-                                            edgeShare * std::hypot(after.x - at.x, after.y - at.y)}));
+        std::ranges::sort(cuts);
+        cuts.erase(std::unique(cuts.begin(), cuts.end(), [](double p, double q) { return q - p < touchM; }),
+                   cuts.end());
+        std::vector<std::pair<double, double>> found;
+        for (size_t k = 0; k + 1 < cuts.size(); ++k) {
+            const double middle = (cuts[k] + cuts[k + 1]) / 2;
+            const WorldPoint beyond = roof                 ? WorldPoint{middle, strip.top - probeM}
+                                      : wall == Wall::Left ? WorldPoint{strip.left - probeM, middle}
+                                                           : WorldPoint{strip.right + probeM, middle};
+            const WorldPoint within = roof ? WorldPoint{middle, (strip.top + strip.bottom) / 2}
+                                           : WorldPoint{(strip.left + strip.right) / 2, middle};
+            const bool outer = std::ranges::none_of(group.members, [&](size_t i) {
+                return contains(cells[i], beyond) || (i != room && strictlyInside(hollows[i], within));
+            });
+            if (!outer) {
+                continue;
+            }
+            if (!found.empty() && std::abs(found.back().second - cuts[k]) < touchM) {
+                found.back().second = cuts[k + 1];
+            } else {
+                found.emplace_back(cuts[k], cuts[k + 1]);
+            }
+        }
+        return found;
     }
-    // The faces of the footprint a wall's thickness outside each edge; none outside a partition, a deck
-    // or the floor, which stay straight.
-    std::vector<std::vector<const FaceCast*>> outside(n);
-    std::vector<double> steps(n);
-    for (size_t i = 0; i < n; ++i) {
-        const auto a = box[i], b = box[(i + 1) % n];
-        const auto normal = outward(a, b);
-        steps[i] = std::hypot(b.x - a.x, b.y - a.y);
-        for (const auto& f : faceOf(normal) == Face::Bottom ? std::span<const FaceCast>{} : faces) {
-            const double line = std::abs(normal.x) > .5 ? f.a.x - (a.x + normal.x * style.wallM)
-                                                        : f.a.y - (a.y + normal.y * style.wallM);
-            if (f.normal.x * normal.x + f.normal.y * normal.y > .99 && std::abs(line) < 1e-6) {
-                outside[i].push_back(&f);
-                steps[i] = std::min(steps[i], f.step);
+    // How near a floor at `floor` the ground between `x0` and `x1` comes: 0 when it meets it, else how
+    // far above or below it lies; infinity when none lies within levelM over or stepDownM under it.
+    double groundGap(double x0, double x1, double floor) const {
+        double best = std::numeric_limits<double>::infinity();
+        for (const auto& walk : ground) {
+            for (size_t k = 0; k + 1 < walk.size(); ++k) {
+                const auto a = walk[k], b = walk[k + 1];
+                const double lowX = std::max(x0, std::min(a.x, b.x)),
+                             highX = std::min(x1, std::max(a.x, b.x));
+                if (lowX > highX) {
+                    continue;
+                }
+                double y0 = std::min(a.y, b.y), y1 = std::max(a.y, b.y);
+                if (std::abs(b.x - a.x) > 1e-12) {
+                    const double p = a.y + (lowX - a.x) / (b.x - a.x) * (b.y - a.y),
+                                 q = a.y + (highX - a.x) / (b.x - a.x) * (b.y - a.y);
+                    y0 = std::min(p, q);
+                    y1 = std::max(p, q);
+                }
+                // Positive below the floor.
+                const double g0 = std::max(y0 - floor, -levelM), g1 = std::min(y1 - floor, stepDownM);
+                if (g0 <= g1) {
+                    best = std::min(best, g0 > 0 ? g0 : g1 < 0 ? -g1 : 0.);
+                }
+            }
+        }
+        return best;
+    }
+    std::vector<Cut> resolve(std::span<const Contact> contacts) const {
+        std::vector<Cut> cuts;
+        std::vector<std::pair<size_t, size_t>> joins; ///< The rooms each cut so far joins.
+        for (const auto joint : {Joint::Partition, Joint::Deck}) {
+            for (const auto& c : contacts) {
+                if (c.joint != joint) {
+                    continue;
+                }
+                const auto &a = hollows[c.first], &b = hollows[c.second];
+                std::optional<Cut> made;
+                if (joint == Joint::Partition) {
+                    // Through the partition, from the higher of the two floors up.
+                    const double top = std::max(a.top, b.top), sill = std::min(a.bottom, b.bottom);
+                    if (sill - top > touchM) {
+                        made = cut({OpeningKind::Passage, rooms[c.first].id, rooms[c.second].id},
+                                   {a.right, b.left, top, sill}, true,
+                                   style.autoPassages && sill - top >= passageShare * style.passageHeightM,
+                                   style.passageHeightM, false);
+                    }
+                } else {
+                    // Through the deck: the floor of the room above, the ceiling of the room below.
+                    const double left = std::max(a.left, b.left), right = std::min(a.right, b.right);
+                    if (right - left > touchM) {
+                        made = cut({OpeningKind::Hatch, rooms[c.first].id, rooms[c.second].id},
+                                   {left, right, a.bottom, b.top}, false,
+                                   style.autoHatches && right - left >= style.passageWidthM,
+                                   style.passageWidthM, true);
+                    }
+                }
+                if (made) {
+                    cuts.push_back(*made);
+                    joins.emplace_back(c.first, c.second);
+                }
+            }
+        }
+        // Rooms that open into each other: drawn over each other, or joined by an open passage or hatch.
+        std::vector<size_t> parent(rooms.size());
+        std::iota(parent.begin(), parent.end(), size_t{0});
+        auto root = [&](size_t i) {
+            while (parent[i] != i) {
+                i = parent[i] = parent[parent[i]];
+            }
+            return i;
+        };
+        auto unite = [&](size_t i, size_t j) {
+            parent[std::max(root(i), root(j))] = std::min(root(i), root(j));
+        };
+        for (const auto i : group.members) {
+            for (const auto j : group.members) {
+                const auto &u = hollows[i], &v = hollows[j];
+                if (i < j && overlap(u.left, u.right, v.left, v.right) > touchM &&
+                    overlap(u.top, u.bottom, v.top, v.bottom) > touchM) {
+                    unite(i, j);
+                }
+            }
+        }
+        for (size_t k = 0; k < cuts.size(); ++k) {
+            if (!cuts[k].opening.closed) {
+                unite(joins[k].first, joins[k].second);
+            }
+        }
+        // Every place for an entrance: a room's side walls from their lowest outer stretch, its roof
+        // along its widest. Proposed where ground meets the floor.
+        struct Place {
+            size_t room;
+            Wall wall;
+            Bounds track;
+            double gap; ///< groundGap() for a side wall that reaches the floor.
+            bool proposed;
+        };
+        std::vector<Place> places;
+        for (const auto i : group.members) {
+            const auto &h = hollows[i], &c = cells[i];
+            if (width(h) <= touchM || height(h) <= touchM) {
+                continue;
+            }
+            for (const auto wall : {Wall::Left, Wall::Right, Wall::Roof}) {
+                const Bounds strip = wall == Wall::Left    ? Bounds{c.left, h.left, h.top, h.bottom}
+                                     : wall == Wall::Right ? Bounds{h.right, c.right, h.top, h.bottom}
+                                                           : Bounds{h.left, h.right, c.top, h.top};
+                const auto stretches = outerStretches(i, strip, wall);
+                if (stretches.empty()) {
+                    continue;
+                }
+                const auto chosen = wall == Wall::Roof
+                                        ? *std::ranges::max_element(
+                                              stretches, {}, [](const auto& s) { return s.second - s.first; })
+                                        : stretches.back();
+                const Bounds track = wall == Wall::Roof
+                                         ? Bounds{chosen.first, chosen.second, strip.top, strip.bottom}
+                                         : Bounds{strip.left, strip.right, chosen.first, chosen.second};
+                double gap = std::numeric_limits<double>::infinity();
+                if (wall != Wall::Roof && std::abs(track.bottom - h.bottom) < touchM &&
+                    height(track) >= passageShare * style.passageHeightM) {
+                    gap = wall == Wall::Left ? groundGap(c.left - groundReachM, c.left, h.bottom)
+                                             : groundGap(c.right, c.right + groundReachM, h.bottom);
+                }
+                places.push_back({i, wall, track, gap, style.autoEntrances && gap <= levelM});
+            }
+        }
+        // Rooms that open into each other with no level entrance, and none authored, get one where the
+        // ground comes nearest their floors, within a step down.
+        std::vector<bool> served(rooms.size(), false);
+        for (const auto& place : places) {
+            const Opening key{OpeningKind::Entrance, rooms[place.room].id, {}, place.wall};
+            if (place.proposed ||
+                std::ranges::any_of(authored, [&](const Opening& o) { return o.samePlace(key); })) {
+                served[root(place.room)] = true;
+            }
+        }
+        std::vector<Place*> nearest(rooms.size(), nullptr);
+        for (auto& place : places) {
+            auto& best = nearest[root(place.room)];
+            if (style.autoEntrances && !served[root(place.room)] && std::isfinite(place.gap) &&
+                (!best || place.gap < best->gap)) {
+                best = &place;
+            }
+        }
+        for (auto* place : nearest) {
+            if (place) {
+                place->proposed = true;
+            }
+        }
+        for (const auto& place : places) {
+            const bool roof = place.wall == Wall::Roof;
+            if (auto made =
+                    cut({OpeningKind::Entrance, rooms[place.room].id, {}, place.wall}, place.track, !roof,
+                        place.proposed, roof ? style.passageWidthM : style.passageHeightM, roof)) {
+                cuts.push_back(*made);
+            }
+        }
+        return cuts;
+    }
+};
+// Where characters walk inside: the edges of the solid that face up and are not the building's roofs,
+// each stretch with the room whose floor it is.
+std::vector<Path> floorsOf(std::span<const Ring> solid, std::span<const Ring> footprint,
+                           std::span<const Room> rooms, const Group& group, std::span<const Bounds> cells) {
+    struct Stretch {
+        double y, from, to;
+    };
+    std::vector<Stretch> roofs;
+    const auto upward = [](WorldPoint a, WorldPoint b) {
+        return std::abs(a.y - b.y) < touchM && b.x > a.x + touchM;
+    };
+    for (const auto& ring : footprint) {
+        for (size_t k = 0; k < ring.size(); ++k) {
+            const auto a = ring[k], b = ring[(k + 1) % ring.size()];
+            if (upward(a, b)) {
+                roofs.push_back({a.y, a.x, b.x});
             }
         }
     }
-    const auto controls = ringControls(
-        box, reaches,
-        [&](size_t e, double u) {
-            const auto a = box[e], b = box[(e + 1) % n];
-            const double length = std::hypot(b.x - a.x, b.y - a.y);
-            const auto normal = outward(a, b);
-            const WorldPoint p{a.x + (b.x - a.x) / length * u + normal.x * style.wallM,
-                               a.y + (b.y - a.y) / length * u + normal.y * style.wallM};
-            double d = 0;
-            for (const auto* f : outside[e]) {
-                const double v = (p.x - f->a.x) * f->along.x + (p.y - f->a.y) * f->along.y;
-                if (v >= 0 && v <= f->length) {
-                    d += f->offset(v);
+    struct Piece {
+        size_t order; ///< Of its room in the group.
+        double y, from, to;
+    };
+    std::vector<Piece> pieces;
+    for (const auto& ring : solid) {
+        for (size_t k = 0; k < ring.size(); ++k) {
+            const auto a = ring[k], b = ring[(k + 1) % ring.size()];
+            if (!upward(a, b)) {
+                continue;
+            }
+            std::vector<std::pair<double, double>> left{{a.x, b.x}};
+            for (const auto& roof : roofs) {
+                if (std::abs(roof.y - a.y) >= touchM) {
+                    continue;
+                }
+                std::vector<std::pair<double, double>> rest;
+                for (const auto& [from, to] : left) {
+                    if (roof.from > from + touchM) {
+                        rest.emplace_back(from, std::min(to, roof.from));
+                    }
+                    if (roof.to < to - touchM) {
+                        rest.emplace_back(std::max(from, roof.to), to);
+                    }
+                }
+                std::erase_if(rest, [](const auto& r) { return r.second - r.first <= touchM; });
+                left = std::move(rest);
+            }
+            for (const auto& [from, to] : left) {
+                std::vector<double> cuts{from, to};
+                for (const auto i : group.members) {
+                    for (const double x :
+                         {rooms[i].bounds.left, rooms[i].bounds.right, cells[i].left, cells[i].right}) {
+                        if (x > from + touchM && x < to - touchM) {
+                            cuts.push_back(x);
+                        }
+                    }
+                }
+                std::ranges::sort(cuts);
+                for (size_t c = 0; c + 1 < cuts.size(); ++c) {
+                    if (cuts[c + 1] - cuts[c] <= touchM) {
+                        continue;
+                    }
+                    // The room whose floor this is: one standing on it, inside its rectangle before its
+                    // walls, then the nearest.
+                    const double middle = (cuts[c] + cuts[c + 1]) / 2;
+                    size_t owner = SIZE_MAX;
+                    double best = std::numeric_limits<double>::infinity();
+                    for (size_t m = 0; m < group.members.size(); ++m) {
+                        const auto i = group.members[m];
+                        const auto& r = rooms[i].bounds;
+                        if (std::abs(r.bottom - a.y) >= touchM) {
+                            continue;
+                        }
+                        const double score =
+                            middle >= r.left && middle <= r.right
+                                ? 0.
+                                : 1 + std::max({cells[i].left - middle, middle - cells[i].right, 0.});
+                        if (score < best) {
+                            best = score;
+                            owner = m;
+                        }
+                    }
+                    if (owner != SIZE_MAX) {
+                        pieces.push_back({owner, a.y, cuts[c], cuts[c + 1]});
+                    }
                 }
             }
-            return d;
-        },
-        [&](size_t e) { return steps[e]; });
-    return geometry::smoothRing(controls, chordM);
+        }
+    }
+    std::ranges::sort(pieces, [](const Piece& p, const Piece& q) {
+        return std::tie(p.order, p.y, p.from) < std::tie(q.order, q.y, q.from);
+    });
+    std::vector<Path> floors;
+    for (size_t k = 0; k < pieces.size(); ++k) {
+        const auto& piece = pieces[k];
+        if (k > 0 && pieces[k - 1].order == piece.order && pieces[k - 1].y == piece.y &&
+            std::abs(floors.back().points.back().x - piece.from) < touchM) {
+            floors.back().points.back().x = piece.to;
+        } else {
+            floors.push_back(
+                {rooms[group.members[piece.order]].id, {{piece.from, piece.y}, {piece.to, piece.y}}});
+        }
+    }
+    return floors;
 }
 Bounds ringsBounds(std::span<const Ring> rings) {
     Bounds b{std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
@@ -659,10 +1118,12 @@ bool Style::valid() const {
     return in(wallM, .1, 2) && in(rounding, 0, .5) && in(maxRadiusM, 0, 10) && in(swell, 0, .1) &&
            in(maxSwellM, 0, 2) && in(cellDefinition, 0, 1) && in(jointPinch, 0, 1) && in(asymmetry, 0, 1) &&
            in(cornerThickening, 0, 1) && in(coveM, 0, 2) && in(vault, 0, .5) && in(depthM, .5, 20) &&
-           in(bevelM, 0, .3);
+           in(bevelM, 0, .3) && in(partitionM, .1, 2) && in(passageHeightM, .5, 10) &&
+           in(passageWidthM, .3, 10) && in(openingRadiusM, 0, 2);
 }
 
-std::vector<Building> generate(std::span<const Room> drawn, const Style& style) {
+std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
+                               std::span<const Opening> openings, std::span<const Path> ground) {
     if (!style.valid()) {
         throw std::invalid_argument("A building style value is outside its range");
     }
@@ -684,6 +1145,21 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style) 
         footprints.push_back(geometry::boxOutlines(cells));
         everyRing.insert(everyRing.end(), footprints.back().begin(), footprints.back().end());
     }
+    // Where characters walk outside: the given lines and every building's roofs.
+    std::vector<Ring> walks;
+    for (const auto& path : ground) {
+        if (path.points.size() >= 2) {
+            walks.push_back(path.points);
+        }
+    }
+    for (const auto& ring : everyRing) {
+        for (size_t k = 0; k < ring.size(); ++k) {
+            const auto a = ring[k], b = ring[(k + 1) % ring.size()];
+            if (std::abs(a.y - b.y) < touchM && b.x > a.x) {
+                walks.push_back({a, b});
+            }
+        }
+    }
     std::vector<Building> built;
     for (size_t g = 0; g < grouped.size(); ++g) {
         const auto& group = grouped[g];
@@ -692,36 +1168,77 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style) 
             building.rooms.push_back(rooms[i].id);
         }
         building.footprint = std::move(footprints[g]);
-        building.boundaries = boundaries(rooms, group);
-        std::vector<OuterCorner> corners;
+        std::vector<Contact> contacts;
+        building.boundaries = boundaries(rooms, group, contacts);
+        std::vector<Shared> shared(rooms.size());
+        for (const auto& c : contacts) {
+            if (c.joint == Joint::Partition) {
+                shared[c.first].right = shared[c.second].left = true;
+            } else {
+                shared[c.second].top = true;
+            }
+        }
+        std::vector<Bounds> cells(rooms.size()), hollows(rooms.size()), cellList, boxes;
+        for (const auto i : group.members) {
+            cells[i] = cell(rooms[i].bounds, style.wallM);
+            hollows[i] = hollowBox(rooms[i].bounds, style, shared[i]);
+            cellList.push_back(cells[i]);
+            if (width(hollows[i]) > touchM && height(hollows[i]) > touchM) {
+                boxes.push_back(hollows[i]);
+            }
+        }
+        std::vector<Corner> corners;
         std::vector<FaceCast> faces;
         const Caster caster{style, rooms, group, everyRing, corners, faces, building.sides};
         for (const auto& ring : building.footprint) {
             building.outline.push_back(caster.cast(ring));
         }
-        std::vector<Bounds> boxes;
-        for (const auto i : group.members) {
-            const auto h = hollowBox(rooms[i].bounds, style.wallM);
-            if (width(h) > touchM && height(h) > touchM) {
-                boxes.push_back(h);
-                building.floors.push_back({rooms[i].id, {{h.left, h.bottom}, {h.right, h.bottom}}});
-            }
-        }
-        building.solid = building.footprint;
+        building.openings = Openings{style, rooms, group, cells, hollows, openings, walks}.resolve(contacts);
         for (auto& box : geometry::boxOutlines(boxes)) {
             Hollow hollow;
             for (const auto i : group.members) {
-                const auto h = hollowBox(rooms[i].bounds, style.wallM);
+                const auto& h = hollows[i];
                 if (width(h) > touchM && height(h) > touchM &&
                     insidePolygon({(h.left + h.right) / 2, (h.top + h.bottom) / 2}, box)) {
                     hollow.rooms.push_back(rooms[i].id);
                 }
             }
-            hollow.outline = castHollow(box, style, rooms, group, corners, faces);
-            // In the mass a hollow is a hole: its ring runs the other way.
-            building.solid.emplace_back(box.rbegin(), box.rend());
             hollow.box = std::move(box);
             building.hollows.push_back(std::move(hollow));
+        }
+        // The solid: the rooms with their structure, less their hollows and the open openings.
+        auto cutOut = boxes, inside = boxes;
+        std::vector<Bounds> open;
+        bool entrance = false;
+        for (const auto& c : building.openings) {
+            if (!c.opening.closed) {
+                cutOut.push_back(c.box);
+                open.push_back(c.box);
+                if (c.opening.kind == OpeningKind::Entrance) {
+                    entrance = true;
+                } else {
+                    inside.push_back(c.box);
+                }
+            }
+        }
+        building.solid = geometry::boxOutlines(cellList, cutOut);
+        building.floors = floorsOf(building.solid, building.footprint, rooms, group, cells);
+        const SectionCaster sectionCaster{style, corners, faces, boxes, open};
+        for (const auto& ring : building.solid) {
+            building.section.push_back(sectionCaster.cast(ring));
+        }
+        // The inside: the holes of the section, or where an entrance joins one to the outside, the
+        // hollows and the openings between them cast on their own, as holes of the solid.
+        if (!entrance) {
+            for (const auto& part : building.section) {
+                if (std::ranges::all_of(part.inner, [](bool in) { return in; })) {
+                    building.interior.push_back(part.ring);
+                }
+            }
+        } else {
+            for (const auto& ring : geometry::boxOutlines(inside)) {
+                building.interior.push_back(sectionCaster.cast(Ring(ring.rbegin(), ring.rend())).ring);
+            }
         }
         building.bounds = ringsBounds(building.outline);
         built.push_back(std::move(building));

@@ -52,9 +52,10 @@ struct Builder {
             }
         });
     }
-    // The faces running back from the edges of a ring (solid on its right) that face up towards the
-    // viewer, and the bevel along it in the front plane.
-    void edges(const Ring& ring, Face face, double bevelM) {
+    // The faces running back from the edges of a section ring (solid on its right) that face up towards
+    // the viewer, and the bevel along it in the front plane.
+    void edges(const SectionRing& part, double bevelM) {
+        const auto& ring = part.ring;
         const auto n = normalsOf(ring);
         const size_t count = ring.size();
         std::vector<WorldPoint> inset(count);
@@ -68,6 +69,7 @@ struct Builder {
             const auto ma = n.corners[k], mb = n.corners[j];
             // The back lies higher on screen: an edge whose outward normal points up shows its face.
             if (n.edges[k].y < -1e-9) {
+                const Face face = part.inner[k] ? Face::Inner : Face::Side;
                 const Normal na{float(ma.x), float(ma.y), 0}, nb{float(mb.x), float(mb.y), 0};
                 const auto a0 = at(a, 0, na, face), b0 = at(b, 0, nb, face), b1 = at(b, depth, nb, face),
                            a1 = at(a, depth, na, face);
@@ -88,18 +90,15 @@ struct Builder {
 Mesh extrude(std::span<const Building> buildings, const Style& style, const Perspective& view) {
     Builder builder{view.rise, style.depthM, {}, {}, {}, {}};
     for (const auto& building : buildings) {
-        std::vector<const Ring*> section;
-        for (const auto& ring : building.outline) {
-            section.push_back(&ring);
-            builder.edges(ring, Face::Side, style.bevelM);
+        // The rear wall closes the inside at the building's depth, behind the passages and hatches too.
+        std::vector<const Ring*> back, section;
+        for (const auto& ring : building.interior) {
+            back.push_back(&ring);
         }
-        for (const auto& hollow : building.hollows) {
-            section.push_back(&hollow.outline);
-            // The rear wall closes the hollow at the building's depth.
-            const Ring* wall[] = {&hollow.outline};
-            builder.fill(wall, style.depthM, Face::Rear, builder.rear);
-            // Around a hollow the solid lies on the other side of its ring.
-            builder.edges(Ring(hollow.outline.rbegin(), hollow.outline.rend()), Face::Inner, style.bevelM);
+        builder.fill(back, style.depthM, Face::Rear, builder.rear);
+        for (const auto& part : building.section) {
+            section.push_back(&part.ring);
+            builder.edges(part, style.bevelM);
         }
         builder.fill(section, 0, Face::Front, builder.front);
     }

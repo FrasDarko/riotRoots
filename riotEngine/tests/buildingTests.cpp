@@ -1,11 +1,14 @@
 // Buildings cast from rectangles (riot/procgen/buildings): the shapes the generator must give, the
-// structure rooms share, and that the casting never changes what a player walks on.
+// structure rooms share, the openings through it, and that the casting never changes what a player
+// walks on.
 #include "riot/geometry/polygonChecks.hpp"
 #include "riot/procgen/buildings/extrusion.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <limits>
 #include <numbers>
+#include <span>
 #include <string>
 
 namespace {
@@ -61,6 +64,17 @@ double rightAt(const Ring& ring, double y) {
     }
     return best;
 }
+// The rings of a building's cast section that face into it on every edge: its rooms, with the passages
+// and hatches between them.
+std::vector<Ring> holes(const riot::buildings::Building& b) {
+    std::vector<Ring> found;
+    for (const auto& part : b.section) {
+        if (std::ranges::all_of(part.inner, [](bool inner) { return inner; })) {
+            found.push_back(part.ring);
+        }
+    }
+    return found;
+}
 // The sharpest turn of a ring from one segment to the next, in degrees.
 double sharpestTurn(const Ring& ring) {
     double sharpest = 0;
@@ -72,24 +86,30 @@ double sharpestTurn(const Ring& ring) {
     }
     return sharpest;
 }
-// Every ring is simple, every hollow lies inside the cast outline and keeps most of a wall's
-// thickness from it, and floors are exactly where the rooms were drawn.
-void checkCast(const std::vector<Room>& rooms, const riot::buildings::Style& style, const char* name) {
-    const auto built = riot::buildings::generate(rooms, style);
+// Every ring is simple, the section knows which of its edges face in, every room's hollow lies inside
+// the cast outline and keeps most of a wall's thickness from it, and floors are exactly where the rooms
+// were drawn.
+void checkCast(const std::vector<Room>& rooms, const riot::buildings::Style& style, const char* name,
+               std::span<const riot::Path> ground = {}) {
+    const auto built = riot::buildings::generate(rooms, style, {}, ground);
     for (const auto& b : built) {
         for (const auto& ring : b.outline) {
             expect(riot::geometry::simple(ring), std::string(name) + ": the cast outline is simple");
         }
-        for (const auto& hollow : b.hollows) {
-            expect(riot::geometry::simple(hollow.outline), std::string(name) + ": a hollow is simple");
+        for (const auto& part : b.section) {
+            expect(riot::geometry::simple(part.ring), std::string(name) + ": the cast section is simple");
+            expect(part.inner.size() == part.ring.size(),
+                   std::string(name) + ": every edge is outside or in");
+        }
+        for (const auto& hole : holes(b)) {
             double thinnest = std::numeric_limits<double>::infinity();
-            for (const auto p : hollow.outline) {
+            for (const auto p : hole) {
                 expect(insideOutline(b, p), std::string(name) + ": a hollow lies inside the outline");
                 for (const auto& ring : b.outline) {
                     thinnest = std::min(thinnest, distanceToRing(p, ring));
                 }
             }
-            expect(thinnest >= .8 * style.wallM,
+            expect(thinnest >= .8 * std::min(style.wallM, style.partitionM),
                    std::string(name) + ": a wall keeps its thickness (" + std::to_string(thinnest) + " m)");
         }
         for (const auto& floor : b.floors) {
@@ -122,6 +142,9 @@ int main() {
                    Ring{{wall / 2, -3 + wall}, {4 - wall / 2, -3 + wall}, {4 - wall / 2, 0}, {wall / 2, 0}},
                "its hollow is the rectangle less the structure");
         expect(b.boundaries.empty() && b.floors.size() == 1, "a lone room shares nothing and has a floor");
+        expect(b.openings.empty() && b.section.size() == 2 && b.section[0].ring == b.outline[0] &&
+                   std::ranges::none_of(b.section[0].inner, [](bool in) { return in; }),
+               "with no opening the section's outside is the cast outline");
         expect(b.bounds.left >= -wall / 2 - style.maxSwellM &&
                    b.bounds.right <= 4 + wall / 2 + style.maxSwellM && b.bounds.top >= -3 - style.maxSwellM,
                "the cast outline stays close to the footprint");
@@ -131,7 +154,8 @@ int main() {
         const std::vector<Room> rooms{{u"hall", {0, 30, -6, 0}}};
         const auto b = generate(rooms, style).front();
         double low = INFINITY, high = -INFINITY;
-        for (const auto p : b.hollows[0].outline) {
+        const auto hollow = holes(b).at(0);
+        for (const auto p : hollow) {
             expect(p.y <= 0, "nothing of a hall's hollow lies below its floor");
             if (p.y == 0) {
                 low = std::min(low, p.x);
@@ -182,16 +206,16 @@ int main() {
                "the notches above and below the bridge stay open");
         checkCast(rooms, style, "H");
     }
-    // Two rooms side by side share one partition, a wall thick, centred on their shared edge.
+    // Two rooms side by side share one partition, centred on their shared edge.
     {
         const std::vector<Room> rooms{{u"a", {0, 6, -4, 0}}, {u"b", {6, 14, -4, 0}}};
         const auto b = generate(rooms, style).front();
         expect(b.boundaries.size() == 1 && b.boundaries[0].joint == Joint::Partition &&
                    b.boundaries[0].first == u"a" && b.boundaries[0].a == WorldPoint{6, -4},
                "one partition between rooms side by side, left room first");
-        expect(b.hollows.size() == 2 && b.hollows[0].box[1].x == 6 - wall / 2 &&
-                   b.hollows[1].box[0].x == 6 + wall / 2,
-               "the partition is one wall thick");
+        expect(b.hollows.size() == 2 && b.hollows[0].box[1].x == 6 - style.partitionM / 2 &&
+                   b.hollows[1].box[0].x == 6 + style.partitionM / 2 && b.hollows[0].box[0].x == wall / 2,
+               "the partition is a partition thick, the outer walls a wall");
         expect(b.footprint[0].size() == 4, "the shared edge leaves no trace in the footprint");
         // Yet the outline knows it: the roof is two rooms' sides meeting at the partition, and the
         // outline draws in there, between the two rooms' swellings.
@@ -241,8 +265,9 @@ int main() {
         const std::vector<Room> rooms{{u"hall", {0, 30, -6, 0}}};
         const auto thickness = [&](const riot::buildings::Style& cast) {
             const auto b = generate(rooms, cast).front();
-            double roof = topAt(b.hollows[0].outline, 15) - topAt(b.outline[0], 15), corner = 0;
-            for (const auto p : b.hollows[0].outline) {
+            const auto hollow = holes(b).at(0);
+            double roof = topAt(hollow, 15) - topAt(b.outline[0], 15), corner = 0;
+            for (const auto p : hollow) {
                 if (p.x < 4 && p.y < -2) {
                     corner = std::max(corner, distanceToRing(p, b.outline[0]));
                 }
@@ -267,12 +292,16 @@ int main() {
         auto even = style, strong = style;
         even.cornerThickening = 0;
         strong.cornerThickening = 1;
+        even.autoPassages = strong.autoPassages = false; // the whole partition, not its lintel
         const auto a = generate(rooms, even).front(), b = generate(rooms, strong).front();
-        const WorldPoint haunch{8 - wall / 2, -4 + wall}, cove{8 - wall / 2, -4};
+        const WorldPoint haunch{8 - style.partitionM / 2, -4 + wall}, cove{8 - wall / 2, -4};
         const auto hollow = [&](const riot::buildings::Building& k) {
-            return std::ranges::find(k.hollows, std::vector<riot::Id>{u"low"},
-                                     &riot::buildings::Hollow::rooms)
-                ->outline;
+            for (const auto& hole : holes(k)) {
+                if (riot::insidePolygon({4, -2}, hole)) {
+                    return hole; // the low room's
+                }
+            }
+            return Ring{};
         };
         expect(distanceToRing(haunch, hollow(b)) > distanceToRing(haunch, hollow(a)) + .1,
                "the haunch where a partition joins the roof widens");
@@ -347,8 +376,8 @@ int main() {
         loose.seed = 99;
         const auto a = generate(complex, style).front(), b = generate(complex, loose).front();
         expect(a.footprint == b.footprint && a.floors == b.floors && a.solid == b.solid &&
-                   a.boundaries == b.boundaries,
-               "the footprint, floors, solid and shared boundaries do not depend on the casting");
+                   a.boundaries == b.boundaries && a.openings == b.openings,
+               "the footprint, floors, solid, openings and shared boundaries do not depend on the casting");
         expect(a.outline != b.outline && a.sides == b.sides,
                "the casting changes the outline, not its sides");
         using riot::buildings::Style;
@@ -363,6 +392,185 @@ int main() {
                    std::string(name) + " changes the outline alone");
         }
         checkCast(complex, loose, "complex, loosely cast");
+    }
+    // Partitions and decks take their own thickness; the outer walls keep theirs.
+    {
+        auto thick = style;
+        thick.partitionM = .8;
+        const std::vector<Room> rooms{{u"a", {0, 6, -4, 0}}, {u"b", {6, 14, -4, 0}}};
+        const auto b = generate(rooms, thick).front();
+        expect(b.hollows[0].box[1].x == 6 - .4 && b.hollows[1].box[0].x == 6 + .4 &&
+                   b.hollows[0].box[0].x == wall / 2,
+               "a partition takes its own thickness");
+        checkCast(rooms, thick, "thick partitions");
+    }
+    // Openings.
+    using riot::buildings::Opening;
+    using riot::buildings::OpeningKind;
+    using riot::buildings::Wall;
+    const double p = style.partitionM;
+    const auto find = [](const riot::buildings::Building& b, OpeningKind kind, const riot::Id& room,
+                         Wall side = Wall::Left) -> const riot::buildings::Cut* {
+        for (const auto& c : b.openings) {
+            if (c.opening.kind == kind && c.opening.room == room && c.opening.wall == side) {
+                return &c;
+            }
+        }
+        return nullptr;
+    };
+    const auto near = [](const Bounds& a, const Bounds& b) {
+        return std::abs(a.left - b.left) < 1e-9 && std::abs(a.right - b.right) < 1e-9 &&
+               std::abs(a.top - b.top) < 1e-9 && std::abs(a.bottom - b.bottom) < 1e-9;
+    };
+    // Rooms side by side open into each other through a passage from their floor up; the partition stays
+    // above it as a lintel, and the floor runs on through it.
+    {
+        const std::vector<Room> rooms{{u"a", {0, 6, -4, 0}}, {u"b", {6, 14, -4, 0}}};
+        const auto b = generate(rooms, style).front();
+        const auto* passage = find(b, OpeningKind::Passage, u"a");
+        expect(b.openings.size() == 1 && passage && passage->proposed && !passage->authored &&
+                   passage->opening.other == u"b" &&
+                   passage->box == Bounds{6 - p / 2, 6 + p / 2, -style.passageHeightM, 0} &&
+                   passage->track == Bounds{6 - p / 2, 6 + p / 2, -4 + wall, 0},
+               "rooms side by side open into each other through a passage from their floor up");
+        expect(b.solid.size() == 2 && holes(b).size() == 1 && b.interior.size() == 1,
+               "the two rooms are one hole of the solid, with one rear wall behind");
+        expect(b.floors.size() == 2 && b.floors[0].points.front().x == wall / 2 &&
+                   b.floors[0].points.back().x == 6 && b.floors[1].points.front().x == 6 &&
+                   b.floors[1].points.back().x == 14 - wall / 2,
+               "the floor runs on through the passage, divided between the rooms at the partition");
+        checkCast(rooms, style, "passage");
+    }
+    // Between floors at different heights a passage starts at the higher one: no steps, no ramp.
+    {
+        const std::vector<Room> rooms{{u"low", {0, 6, -5, 0}}, {u"high", {6, 14, -6, -1}}};
+        const auto b = generate(rooms, style).front();
+        const auto* passage = find(b, OpeningKind::Passage, u"low");
+        expect(passage && passage->box.bottom == -1 && passage->box.top == -1 - style.passageHeightM,
+               "a passage between floors at different heights starts at the higher floor");
+        const auto high = std::ranges::find(b.floors, riot::Id(u"high"), &riot::Path::id);
+        expect(high != b.floors.end() && high->points.front() == WorldPoint{6 - p / 2, -1},
+               "the higher floor runs on into the passage");
+        checkCast(rooms, style, "passage between floors");
+    }
+    // Where two rooms have too little height in common, no passage is proposed; one the designer adds
+    // takes all the height they share.
+    {
+        const std::vector<Room> rooms{{u"a", {0, 6, -2, 0}}, {u"b", {6, 14, -2, 0}}};
+        expect(generate(rooms, style).front().openings.empty(),
+               "no passage where the rooms are too low for one");
+        const Opening wanted{OpeningKind::Passage, u"a", u"b"};
+        const auto b = generate(rooms, style, std::span{&wanted, 1}).front();
+        expect(b.openings.size() == 1 && b.openings[0].authored && !b.openings[0].proposed &&
+                   b.openings[0].box == Bounds{6 - p / 2, 6 + p / 2, -2 + wall, 0},
+               "an authored passage is cut even so, through all the height the rooms share");
+    }
+    // The designer moves, resizes and closes proposals; an opening at a place that does not exist is
+    // left out.
+    {
+        const std::vector<Room> rooms{{u"a", {0, 6, -5, 0}}, {u"b", {6, 14, -5, 0}}};
+        Opening moved{OpeningKind::Passage, u"a", u"b"};
+        moved.at = 1;
+        moved.size = 1.5;
+        auto b = generate(rooms, style, std::span{&moved, 1}).front();
+        expect(b.openings.size() == 1 && b.openings[0].proposed && b.openings[0].authored &&
+                   b.openings[0].box == Bounds{6 - p / 2, 6 + p / 2, -2.5, -1},
+               "an authored passage moves and resizes the proposed one");
+        moved.at = .2;
+        moved.size = 3.1;
+        b = generate(rooms, style, std::span{&moved, 1}).front();
+        expect(b.openings[0].box.bottom == 0 && b.openings[0].opening.at == 0.,
+               "a sill too low to stand drops to the floor: no sliver of structure is left");
+        moved.size = 4.2;
+        b = generate(rooms, style, std::span{&moved, 1}).front();
+        expect(b.openings[0].box.top == -5 + wall,
+               "a lintel too thin to stand goes: the passage takes the height");
+        Opening shut{OpeningKind::Passage, u"a", u"b"};
+        shut.closed = true;
+        b = generate(rooms, style, std::span{&shut, 1}).front();
+        expect(b.openings.size() == 1 && b.openings[0].opening.closed && b.solid.size() == 3 &&
+                   holes(b).size() == 2,
+               "a closed passage keeps the partition whole");
+        auto off = style;
+        off.autoPassages = false;
+        expect(generate(rooms, off).front().openings.empty(), "without automatic passages none is proposed");
+        const Opening nowhere{OpeningKind::Passage, u"b", u"a"};
+        b = generate(rooms, style, std::span{&nowhere, 1}).front();
+        expect(b.openings.size() == 1 && !b.openings[0].authored,
+               "an opening where there is no partition is left out");
+    }
+    // A hatch through the deck between rooms one above the other, when asked for.
+    {
+        const std::vector<Room> rooms{{u"low", {0, 6, -4, 0}}, {u"high", {0, 6, -8, -4}}};
+        expect(generate(rooms, style).front().openings.empty(), "hatches are not proposed by default");
+        auto hatches = style;
+        hatches.autoHatches = true;
+        const auto b = generate(rooms, hatches).front();
+        const auto* hatch = find(b, OpeningKind::Hatch, u"high");
+        expect(hatch && hatch->opening.other == u"low" && near(hatch->box, {2.4, 3.6, -4, -4 + p}),
+               "a hatch goes through the middle of the deck");
+        expect(std::ranges::count(b.floors, riot::Id(u"high"), &riot::Path::id) == 2 && holes(b).size() == 1,
+               "it parts the floor above and joins the two rooms");
+        checkCast(rooms, hatches, "hatch");
+    }
+    // Entrances: where ground outside meets a room's floor, a level way in.
+    {
+        const std::vector<Room> rooms{{u"hut", {0, 6, -4, 0}}};
+        const std::vector<riot::Path> level{{u"path", {{-10, 0}, {-1, 0}}}};
+        auto b = generate(rooms, style, {}, level).front();
+        const auto* door = find(b, OpeningKind::Entrance, u"hut", Wall::Left);
+        expect(b.openings.size() == 1 && door && door->proposed &&
+                   door->box == Bounds{-wall / 2, wall / 2, -style.passageHeightM, 0},
+               "ground level with a floor outside a wall leads in through an entrance at the floor");
+        expect(b.solid.size() == 1 && b.floors.size() == 1 && b.floors[0].points.front().x == -wall / 2,
+               "the room opens to the outside, its floor out to the outer face");
+        expect(b.interior.size() == 1 && b.section.size() == 1, "the room keeps its rear wall");
+        checkCast(rooms, style, "entrance", level);
+        const std::vector<riot::Path> step{{u"path", {{7, 1}, {12, 1}}}}, drop{{u"path", {{7, 2}, {12, 2}}}};
+        b = generate(rooms, style, {}, step).front();
+        door = find(b, OpeningKind::Entrance, u"hut", Wall::Right);
+        expect(
+            b.openings.size() == 1 && door && door->proposed,
+            "with no ground level with it, a room gets an entrance where ground lies a step below its floor");
+        expect(generate(rooms, style, {}, drop).front().openings.empty(),
+               "ground far below the floor gets none");
+        auto both = level;
+        both.push_back(step[0]);
+        b = generate(rooms, style, {}, both).front();
+        expect(b.openings.size() == 1 && b.openings[0].opening.wall == Wall::Left,
+               "a level entrance makes the one a step down unneeded");
+        Opening shut{OpeningKind::Entrance, u"hut", {}, Wall::Left};
+        shut.closed = true;
+        b = generate(rooms, style, std::span{&shut, 1}, both).front();
+        expect(b.openings.size() == 1 && b.openings[0].opening.closed && b.solid.size() == 2,
+               "a closed entrance keeps the wall whole, and no other is proposed in its place");
+        auto off = style;
+        off.autoEntrances = false;
+        expect(generate(rooms, off, {}, level).front().openings.empty(),
+               "without automatic entrances none is proposed");
+        const Opening skylight{OpeningKind::Entrance, u"hut", {}, Wall::Roof};
+        b = generate(rooms, style, std::span{&skylight, 1}).front();
+        const auto* roof = find(b, OpeningKind::Entrance, u"hut", Wall::Roof);
+        expect(roof && !roof->proposed && near(roof->box, {2.4, 3.6, -4, -4 + wall}),
+               "an entrance through the roof where the designer adds one");
+        checkCast(rooms, style, "roof entrance");
+    }
+    // A room standing on the middle of a row opens onto the roofs beside it; the rooms of the row open
+    // into each other.
+    {
+        const std::vector<Room> rooms{{u"west", {0, 8, -4, 0}},
+                                      {u"middle", {8, 16, -4, 0}},
+                                      {u"east", {16, 24, -4, 0}},
+                                      {u"top", {4, 20, -8, -4}}};
+        const auto b = generate(rooms, style).front();
+        const auto* left = find(b, OpeningKind::Entrance, u"top", Wall::Left);
+        const auto* right = find(b, OpeningKind::Entrance, u"top", Wall::Right);
+        expect(left && right && left->proposed && right->proposed && left->box.bottom == -4,
+               "a room opens onto the roofs beside it, at its floor");
+        expect(std::ranges::count(b.openings, OpeningKind::Passage,
+                                  [](const riot::buildings::Cut& c) { return c.opening.kind; }) == 2,
+               "the rooms of the row open into each other");
+        checkCast(rooms, style, "row");
     }
     // Depth: rear walls first, faces running back, then the section and its bevel.
     {

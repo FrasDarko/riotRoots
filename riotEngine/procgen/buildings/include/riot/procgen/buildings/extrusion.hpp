@@ -1,15 +1,17 @@
 /// @file
-/// @brief Buildings drawn in depth: the cast outline extruded back from the gameplay plane in the level's
+/// @brief Buildings drawn in depth: the cast section extruded back from the gameplay plane in the level's
 /// oblique view, as triangles in the order they are drawn, with a neutral material and plain shading.
 /// @details The front and the back of a building have one shape; the back lies `Style::depthM` behind
 /// the front and is drawn `Perspective::rise` metres higher per metre of depth, as the rock and the
 /// rooms are. No perspective: what is horizontal or vertical in the level stays so on screen. Drawn:
 ///
-/// - the rear wall of every hollow, at the building's depth;
-/// - every face running back from an edge that faces the viewer: tops of roofs, floors and decks, and
-///   the rounded parts of the outline and the hollows between them;
-/// - the front cross-section of the mass (there is no front wall: the hollows stay open), and a bevel
-///   along all its edges.
+/// - the rear wall of the building's inside, at its depth: behind its rooms and the passages and
+///   hatches between them alike, so an opening between rooms never shows as a hole in it; an entrance
+///   opens to what lies behind the building;
+/// - every face running back from an edge that faces the viewer: tops of roofs, floors and decks, the
+///   sills of openings and the rounded parts of the section between them;
+/// - the front cross-section of the mass (there is no front wall: the hollows stay open), partitions,
+///   decks and the edges of openings with it in one piece, and a bevel along all its edges.
 ///
 /// Like the rooms and the rock's walkable plates, everything is drawn `walkFrontM` below the gameplay
 /// outline, so characters walk a third of a metre behind the front of a floor. Positions are drawn
@@ -32,9 +34,9 @@
 namespace riot::buildings {
 /// @brief The kind of surface a triangle lies on.
 enum class Face : std::uint8_t {
-    Rear,  ///< A hollow's rear wall, at the building's depth.
-    Side,  ///< A face running back from the outline: a roof, a cast corner.
-    Inner, ///< A face running back inside a hollow: its floor and coves.
+    Rear,  ///< The rear wall of the building's inside, at its depth.
+    Side,  ///< A face running back from the outside of the section: a roof, a cast corner.
+    Inner, ///< A face running back inside the building: a floor, a cove, the sill of an opening.
     Front, ///< The cross-section of the mass in the gameplay plane.
     Bevel, ///< The bevel along an edge of the cross-section.
 };
