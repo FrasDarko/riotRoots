@@ -277,6 +277,61 @@ Json tunnelJson(const architecture::TunnelDesign& tunnel) {
 bool listed(std::span<const std::string_view> names, const std::string& name) {
     return std::ranges::find(names, name) != names.end();
 }
+// Building styles are saved as the values that differ from the defaults.
+constexpr std::pair<const char*, double buildings::Style::*> styleFields[] = {
+    {"wallM", &buildings::Style::wallM},           {"rounding", &buildings::Style::rounding},
+    {"maxRadiusM", &buildings::Style::maxRadiusM}, {"swell", &buildings::Style::swell},
+    {"maxSwellM", &buildings::Style::maxSwellM},   {"coveM", &buildings::Style::coveM},
+    {"vault", &buildings::Style::vault},           {"depthM", &buildings::Style::depthM},
+    {"bevelM", &buildings::Style::bevelM}};
+Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::Style& style) {
+    Json record = Json::object();
+    auto list = Json::array();
+    for (const auto& room : rooms) {
+        const auto& b = room.bounds;
+        list.push_back({{"id", idText(room.id)},
+                        {"left", b.left},
+                        {"right", b.right},
+                        {"top", b.top},
+                        {"bottom", b.bottom}});
+    }
+    record["rooms"] = std::move(list);
+    const buildings::Style defaults;
+    Json values = Json::object();
+    for (const auto& [name, field] : styleFields) {
+        if (style.*field != defaults.*field) {
+            values[name] = style.*field;
+        }
+    }
+    if (style.seed != defaults.seed) {
+        values["seed"] = style.seed;
+    }
+    if (!values.empty()) {
+        record["style"] = std::move(values);
+    }
+    return record;
+}
+void buildingsFrom(const Json& record, std::vector<buildings::Room>& rooms, buildings::Style& style) {
+    ensure(record.is_object(), "The buildings must be an object");
+    for (const auto& item : array(record, "rooms")) {
+        ensure(item.is_object(), "Expected a building room object");
+        rooms.push_back({owner(item), bounds(item)});
+    }
+    if (record.contains("style")) {
+        const auto& values = record.at("style");
+        ensure(values.is_object(), "The building style must be an object");
+        for (const auto& [name, field] : styleFields) {
+            if (values.contains(name)) {
+                ensure(values.at(name).is_number(),
+                       std::string("Building style ") + name + " must be a number");
+                style.*field = values.at(name).get<double>();
+            }
+        }
+        if (values.contains("seed")) {
+            style.seed = seedValue(values.at("seed"));
+        }
+    }
+}
 void validateFrame(const architecture::FrameDesign& f) {
     ensure(listed(architecture::frameSupports(), f.support), "Unknown frame support style");
     ensure((f.thicknessM == -1. || (f.thicknessM >= .08 && f.thicknessM <= 1.2)) &&
@@ -320,6 +375,10 @@ std::optional<organic::Bounds> LevelDocument::contentBounds() const {
         include({region.bounds.left, region.bounds.top});
         include({region.bounds.right, region.bounds.bottom});
     }
+    for (const auto& room : buildingRooms) {
+        include({room.bounds.left, room.bounds.top});
+        include({room.bounds.right, room.bounds.bottom});
+    }
     for (const auto& bed : beds) {
         include({bed.left, bed.top});
         include({bed.right, bed.top + bed.depth});
@@ -332,8 +391,8 @@ organic::Id LevelDocument::allocateId(std::string_view prefix) {
             return std::any_of(group.begin(), group.end(), [&](const auto& item) { return item.id == id; });
         };
         return retainedIds.contains(id) || has(authored.paths) || has(authored.anchors) ||
-               has(authored.reservations) || has(regions) || has(beds) || has(placedMounts) ||
-               (terrain && has(terrain->curves));
+               has(authored.reservations) || has(regions) || has(buildingRooms) || has(beds) ||
+               has(placedMounts) || (terrain && has(terrain->curves));
     };
     for (;;) {
         ensure(nextId < UINT64_MAX, "Object ID range exhausted");
@@ -433,6 +492,14 @@ void LevelDocument::validate() const {
         validateFrame(edit.frame);
         validateInfill(edit.infill);
     }
+    for (const auto& room : buildingRooms) {
+        const auto& b = room.bounds;
+        ensure(!room.id.empty() && ids.insert(room.id).second && std::isfinite(b.left) &&
+                   std::isfinite(b.right) && std::isfinite(b.top) && std::isfinite(b.bottom) &&
+                   b.right - b.left >= minimumPointSpacingM && b.bottom - b.top >= minimumPointSpacingM,
+               "Invalid or duplicate building room");
+    }
+    ensure(buildingStyle.valid(), "A building style value is outside its range");
     for (const auto& region : regions) {
         const auto& b = region.bounds;
         ensure(!region.id.empty() && ids.insert(region.id).second && std::isfinite(b.left) &&
@@ -882,7 +949,8 @@ LevelDocument LevelDocument::parse(std::string_view json) {
     for (auto it = raw.begin(); it != raw.end(); ++it) {
         static const std::set<std::string> interpreted{
             "version",        "units",       "generation",   "paths",   "supportAnchors", "externalModules",
-            "foundationBeds", "environment", "nextObjectId", "terrain", "view",           "tunnelsV1"};
+            "foundationBeds", "environment", "nextObjectId", "terrain", "view",           "tunnelsV1",
+            "buildingsV1"};
         if (!interpreted.contains(it.key()) &&
             !(doc.hasArchitecture() &&
               (it.key() == "organicFields" ||
@@ -928,6 +996,9 @@ LevelDocument LevelDocument::parse(std::string_view json) {
             }
             doc.tunnels.emplace(idFromText(key), std::move(edit));
         }
+    }
+    if (raw.contains("buildingsV1")) {
+        buildingsFrom(raw.at("buildingsV1"), doc.buildingRooms, doc.buildingStyle);
     }
     if (raw.contains("terrain")) {
         doc.terrain = terrainFromJson(raw.at("terrain"));
@@ -1003,6 +1074,11 @@ std::string LevelDocument::serialize() const {
         raw["view"] = {{"rise", perspective.rise}, {"sunDeg", perspective.sunDeg}};
     } else {
         raw.erase("view");
+    }
+    if (!buildingRooms.empty() || buildingStyle != buildings::Style{}) {
+        raw["buildingsV1"] = buildingsJson(buildingRooms, buildingStyle);
+    } else {
+        raw.erase("buildingsV1");
     }
     raw.erase("tunnelsV1");
     for (const auto& [id, edit] : tunnels) {

@@ -4,6 +4,7 @@
 
 #include "riot/level/levelTerrain.hpp"
 #include "riot/procgen/architecture/architectureSkins.hpp"
+#include "riot/procgen/buildings/buildings.hpp"
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -80,14 +81,18 @@ struct LevelDocument {
     /// Settings of generated tunnels by the tunnel's identifier, saved as `tunnelsV1`. An entry outlives
     /// its tunnel, so a tunnel that comes back keeps its settings.
     std::map<organic::Id, TunnelEdit> tunnels;
+    /// Rooms of the buildings cast in one piece (riot/procgen/buildings), as drawn; saved with
+    /// `buildingStyle` as `buildingsV1`. Separate from `regions`: the two generators share nothing.
+    std::vector<buildings::Room> buildingRooms;
+    buildings::Style buildingStyle{}; ///< How the level's buildings are cast.
     /// @return Whether a manual classification can be stored without replacing opaque source data.
     bool canClassify(const std::string& key) const {
         return hasArchitecture() && !opaqueClassifications && !opaqueSpaceIds.contains(key);
     }
     /// @return Authored display name when available, otherwise the UTF-8 owner ID.
     std::string ownerName(const organic::Id& id) const;
-    /// @return The bounds of the authored paths, anchors, reservations, rooms and foundation beds, in
-    /// metres; nullopt for a level without them. The terrain's ground reaches under them (see
+    /// @return The bounds of the authored paths, anchors, reservations, rooms, building rooms and foundation
+    /// beds, in metres; nullopt for a level without them. The terrain's ground reaches under them (see
     /// riot::terrainExtent).
     std::optional<organic::Bounds> contentBounds() const;
     /// @return Whether this route's original override record accepts the native numeric variant.

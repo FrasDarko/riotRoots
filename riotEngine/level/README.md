@@ -77,4 +77,7 @@ document.save("my-level.json");
   (`tunnelsV1`, by the tunnel's identifier: its `geometry`, `frame` and `infill`) are written only
   where they differ from their defaults. Tunnels themselves are derived and never saved; their
   settings outlive them, so a tunnel that is dug again keeps its settings.
+- Building rooms and how they are cast (`buildingsV1`: its `rooms` and the `style` values that differ
+  from their defaults) are decisions; the buildings themselves (`riot/procgen/buildings`) are cast
+  again from them.
 - `generateTerrain` may run on any thread. `ConstructionIslands` belongs to one thread at a time.
