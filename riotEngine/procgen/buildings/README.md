@@ -21,14 +21,24 @@ Depends on: `riot::geometry` (and `core`). No SDL, deterministic. Target: `riot:
 2. **Footprint.** Rooms that share part of an edge, or overlap, form one building. The outline of
    their rectangles with that structure (`geometry::boxOutlines`) keeps every notch and court: an H
    stays an H. The stretches the rooms share are kept as `Boundary` records.
-3. **Casting.** The footprint's corners are rounded by the size of their rooms (`geometry::cornerCurve`),
-   concave ones filled with coves as if poured in one piece. Free faces bow out gently between the
-   partitions and decks behind them, so the joints read as waists, as in a honeycomb; never into a
-   neighbour, a notch or a court.
-4. **Hollows.** Each room's rectangle less its structure is hollowed out, with coves at the floor and
-   haunches under the ceiling that follow the rounded corner outside them, so every wall keeps its
-   thickness. The floor stays flat at the height drawn.
-5. **Depth** (`extrude`). The cast section is extruded back `Style::depthM`, drawn higher by the
+3. **Sides.** The union decides the topology; the rooms decide the character. Every edge of the
+   footprint is divided among the rooms whose structure forms it (`Building::sides`), cut where a
+   partition or deck reaches it: also where two rooms' roofs run on in one line and the footprint
+   shows no corner.
+4. **Casting.** Each room's sides swell by its own size: a wide room's roof broad and calm, a tall
+   room's walls softly, a narrow connector hardly at all, and never into a neighbour, a notch or a
+   court (`Style::cellDefinition` blends this with the whole face swelling as one). Where one room's
+   side passes on to the next, walls and roofs draw in to a broad, shallow waist (`jointPinch`), as
+   in a honeycomb. Corners are rounded by their own room: a small room almost into a capsule, a hall
+   only at its ends, a tall room's top into a dome; concave corners fill with a broad cove by the
+   smaller room. `asymmetry` lets each side swell and peak a little differently.
+5. **One curve.** Corners, swellings and waists are one control polygon, and one cubic B-spline runs
+   through it (`geometry::smoothRing`): its curvature never jumps, so there are no kinks and no short
+   straight pieces within a curve. Nothing is smoothed again afterwards.
+6. **Hollows.** Each room's rectangle less its structure is hollowed out, with coves at the floor and
+   haunches under the ceiling. Its walls and ceiling follow the cast faces outside them a wall's
+   thickness away, so every wall keeps its thickness. The floor stays flat at the height drawn.
+7. **Depth** (`extrude`). The cast section is extruded back `Style::depthM`, drawn higher by the
    view's rise: the hollows' rear walls, the faces running back that the eye sees from above, the
    front cross-section (no front wall) and a bevel along its edges.
 

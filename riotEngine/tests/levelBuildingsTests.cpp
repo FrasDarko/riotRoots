@@ -30,11 +30,14 @@ int main() {
     const auto doc = riot::LevelDocument::parse(head + R"("buildingsV1": {
         "rooms": [{"id": "room-1", "left": 0, "right": 8, "top": -4, "bottom": 0},
                   {"id": "room-2", "left": 8, "right": 12, "top": -3, "bottom": 0}],
-        "style": {"wallM": 0.6, "seed": 7}}})");
+        "style": {"wallM": 0.6, "jointPinch": 0.8, "seed": 7}}})");
     expect(doc.buildingRooms.size() == 2 && doc.buildingRooms[1].id == u"room-2" &&
                doc.buildingRooms[1].bounds == riot::Bounds{8, 12, -3, 0},
            "building rooms are read");
-    expect(doc.buildingStyle.wallM == .6 && doc.buildingStyle.seed == 7 && doc.buildingStyle.coveM == .3,
+    const riot::buildings::Style defaults;
+    expect(doc.buildingStyle.wallM == .6 && doc.buildingStyle.jointPinch == .8 &&
+               doc.buildingStyle.seed == 7 && doc.buildingStyle.coveM == defaults.coveM &&
+               doc.buildingStyle.cellDefinition == defaults.cellDefinition,
            "a style keeps its defaults where the file says nothing");
     const auto again = riot::LevelDocument::parse(doc.serialize());
     expect(again.buildingRooms == doc.buildingRooms && again.buildingStyle == doc.buildingStyle,

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <numbers>
 #include <string>
 
 namespace {
@@ -37,6 +38,39 @@ bool insideOutline(const riot::buildings::Building& b, WorldPoint p) {
         count += riot::insidePolygon(p, ring) ? 1 : 0;
     }
     return count % 2 == 1;
+}
+// Where a ring crosses a vertical line: its highest crossing (the least y).
+double topAt(const Ring& ring, double x) {
+    double best = std::numeric_limits<double>::infinity();
+    for (size_t k = 0; k < ring.size(); ++k) {
+        const auto a = ring[k], b = ring[(k + 1) % ring.size()];
+        if (a.x != b.x && (a.x - x) * (b.x - x) <= 0) {
+            best = std::min(best, a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x));
+        }
+    }
+    return best;
+}
+// Where a ring crosses a horizontal line: its rightmost crossing.
+double rightAt(const Ring& ring, double y) {
+    double best = -std::numeric_limits<double>::infinity();
+    for (size_t k = 0; k < ring.size(); ++k) {
+        const auto a = ring[k], b = ring[(k + 1) % ring.size()];
+        if (a.y != b.y && (a.y - y) * (b.y - y) <= 0) {
+            best = std::max(best, a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y));
+        }
+    }
+    return best;
+}
+// The sharpest turn of a ring from one segment to the next, in degrees.
+double sharpestTurn(const Ring& ring) {
+    double sharpest = 0;
+    for (size_t k = 0; k < ring.size(); ++k) {
+        const auto a = ring[k], b = ring[(k + 1) % ring.size()], c = ring[(k + 2) % ring.size()];
+        const double turn = std::atan2((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x),
+                                       (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y));
+        sharpest = std::max(sharpest, std::abs(turn) * 180 / std::numbers::pi);
+    }
+    return sharpest;
 }
 // Every ring is simple, every hollow lies inside the cast outline and keeps most of a wall's
 // thickness from it, and floors are exactly where the rooms were drawn.
@@ -158,6 +192,58 @@ int main() {
                    b.hollows[1].box[0].x == 6 + wall / 2,
                "the partition is one wall thick");
         expect(b.footprint[0].size() == 4, "the shared edge leaves no trace in the footprint");
+        // Yet the outline knows it: the roof is two rooms' sides meeting at the partition, and the
+        // outline draws in there, between the two rooms' swellings.
+        const auto roofs = std::ranges::count_if(
+            b.sides, [](const riot::buildings::Side& side) { return side.a.y == -4 && side.b.y == -4; });
+        expect(roofs == 2 &&
+                   std::ranges::count(b.sides, riot::buildings::Side{u"a", {-wall / 2, -4}, {6, -4}}) &&
+                   std::ranges::count(b.sides, riot::buildings::Side{u"b", {6, -4}, {14 + wall / 2, -4}}),
+               "the roof is divided between the rooms at the partition");
+        const auto& outline = b.outline[0];
+        expect(topAt(outline, 6) > topAt(outline, 3) && topAt(outline, 6) > topAt(outline, 10),
+               "the roof draws in where the rooms meet (" + std::to_string(topAt(outline, 3)) + ", " +
+                   std::to_string(topAt(outline, 6)) + ", " + std::to_string(topAt(outline, 10)) + ")");
+        expect(topAt(outline, 6) < -4 + .5 * wall,
+               "the waist is shallow: the roof keeps most of its thickness");
+        auto plain = style;
+        plain.jointPinch = 0;
+        plain.cellDefinition = 0;
+        const auto smooth = generate(rooms, plain).front().outline[0];
+        expect(topAt(smooth, 6) < topAt(outline, 6), "without cell definition or pinches there is no waist");
+        expect(sharpestTurn(outline) < 15,
+               "the outline turns smoothly (" + std::to_string(sharpestTurn(outline)) + " degrees)");
+    }
+    // A small room is cast almost as a capsule, a hall with long calm faces and wide end roundings, a
+    // tall room with bulging walls.
+    {
+        const auto cell = generate(std::vector<Room>{{u"cell", {0, 4, -3, 0}}}, style).front().outline[0];
+        const auto hall = generate(std::vector<Room>{{u"hall", {0, 30, -6, 0}}}, style).front().outline[0];
+        // How far the outline stays off the footprint's upper corner, as a share of the room's height.
+        const double small = distanceToRing({-wall / 2, -3}, cell) / 3,
+                     large = distanceToRing({-wall / 2, -6}, hall) / 6;
+        expect(small > 1.3 * large, "a small room's corners are rounder than a hall's (" +
+                                        std::to_string(small) + ", " + std::to_string(large) + ")");
+        expect(distanceToRing({-wall / 2, -6}, hall) > .75, "a hall's ends round widely");
+        double calm = 0;
+        for (double x = 8; x <= 22; x += .5) {
+            calm = std::max(calm, std::abs(topAt(hall, x) - topAt(hall, x + .5)));
+        }
+        expect(calm < .05, "a hall's roof is calm: it hardly rises or falls along its middle");
+        expect(sharpestTurn(cell) < 15 && sharpestTurn(hall) < 15, "small rooms and halls turn smoothly");
+        const auto tower = generate(std::vector<Room>{{u"tower", {0, 4, -12, 0}}}, style).front().outline[0];
+        expect(rightAt(tower, -6) > 4 + wall / 2 + .1, "a tall room's walls bulge");
+    }
+    // A narrow connector stays narrower than the rooms it joins, neither swollen nor thinned.
+    {
+        const std::vector<Room> rooms{
+            {u"a", {0, 6, -5, 0}}, {u"b", {20, 26, -5, 0}}, {u"tunnel", {6, 20, -2.5, 0}}};
+        const auto outline = generate(rooms, style).front().outline[0];
+        const double roof = topAt(outline, 13);
+        expect(roof <= -2.5 && roof > -2.5 - .1 * 2.5,
+               "a tunnel's roof keeps its line (" + std::to_string(roof) + ")");
+        expect(roof > topAt(outline, 3) + 2 && roof > topAt(outline, 23) + 2,
+               "a tunnel stays lower than the rooms it joins");
     }
     // Separate buildings: apart, or touching only at a corner.
     {
@@ -208,12 +294,27 @@ int main() {
         loose.maxSwellM = 1;
         loose.coveM = .6;
         loose.vault = .45;
+        loose.cellDefinition = 1;
+        loose.jointPinch = 1;
+        loose.asymmetry = 1;
         loose.seed = 99;
         const auto a = generate(complex, style).front(), b = generate(complex, loose).front();
         expect(a.footprint == b.footprint && a.floors == b.floors && a.solid == b.solid &&
                    a.boundaries == b.boundaries,
                "the footprint, floors, solid and shared boundaries do not depend on the casting");
-        expect(a.outline != b.outline, "the casting changes the outline");
+        expect(a.outline != b.outline && a.sides == b.sides,
+               "the casting changes the outline, not its sides");
+        using riot::buildings::Style;
+        for (const auto& [value, name] :
+             {std::pair{&Style::cellDefinition, "cell definition"},
+              std::pair{&Style::jointPinch, "joint pinch"}, std::pair{&Style::asymmetry, "asymmetry"}}) {
+            auto other = style;
+            other.*value = style.*value > .5 ? 0 : 1;
+            const std::vector<Room> pair{{u"a", {0, 6, -4, 0}}, {u"b", {6, 14, -4, 0}}};
+            const auto c = generate(pair, style).front(), d = generate(pair, other).front();
+            expect(c.outline != d.outline && c.footprint == d.footprint && c.solid == d.solid,
+                   std::string(name) + " changes the outline alone");
+        }
         checkCast(complex, loose, "complex, loosely cast");
     }
     // Depth: rear walls first, faces running back, then the section and its bevel.

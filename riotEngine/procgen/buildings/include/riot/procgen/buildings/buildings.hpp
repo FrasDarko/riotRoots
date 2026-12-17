@@ -13,11 +13,24 @@
 ///   ceiling of the lower;
 /// - the floor slab of a room with nothing under it lies under its bottom edge.
 ///
-/// The joined rectangles give the building's outline (its footprint), which is cast: corners rounded,
-/// free faces bowed out between the joints of the rooms behind them. The hollow of each room is its
-/// rectangle less the structure, with coves where the floor meets the walls and haunches under the
-/// ceiling. The cast shapes are for the eye only: the footprint, the floors and the solid they give
-/// are exact and do not depend on the style.
+/// The joined rectangles give the building's outline (its footprint): which rooms are one building,
+/// where it has notches and which spaces between rooms stay open. The rooms give it its character. In
+/// this order:
+///
+/// 1. every edge of the footprint is divided among the rooms whose structure forms it (`sides`), also
+///    where two rooms' roofs or walls run on in one line and the union shows no trace of their joint;
+/// 2. each room's stretch swells by its own size (a wide room's roof broad and calm, a tall room's
+///    walls softly, a narrow room hardly at all), a face draws in where one room passes on to the
+///    next, and each corner is rounded by its room (a small room almost into a capsule, a tall one's
+///    top into a dome) or, where rooms meet, filled with a broad cove that narrow notches keep small;
+/// 3. one smooth curve runs through all of it (riot::geometry::smoothRing): its curvature never jumps,
+///    there are no kinks and no short straight pieces within a curve;
+/// 4. the hollow of each room is its rectangle less the structure, with coves where the floor meets the
+///    walls and haunches under the ceiling; its walls and ceiling follow the faces outside them a
+///    wall's thickness away, so the structure keeps its thickness, and its floor stays flat.
+///
+/// The cast shapes are for the eye only: the footprint, the floors and the solid they give are exact
+/// and do not depend on the style.
 ///
 /// @code
 ///   std::vector<riot::buildings::Room> rooms{{u"hall", {0, 12, -5, 0}}, {u"store", {12, 18, -3, 0}}};
@@ -49,16 +62,27 @@ struct Room {
 
 /// @brief How buildings are cast. Authored with the level; every value has a sensible default.
 struct Style {
-    double wallM = .5;       ///< Thickness of every wall, partition, deck, roof and floor slab.
-    double rounding = .3;    ///< Radius of an outer corner, as a share of the smaller side of its room.
-    double maxRadiusM = 2.4; ///< The largest radius of any corner of the outline.
-    double swell = .02;      ///< How far a free face bows out, per metre of its length between two joints.
-    double maxSwellM = .4;   ///< The furthest a face bows out.
-    double coveM = .3;       ///< Radius of the cove where a room's floor meets its walls.
-    double vault = .25; ///< Radius of a room's upper corners, as a share of the smaller side of its hollow.
+    double wallM = .5; ///< Thickness of every wall, partition, deck, roof and floor slab.
+    /// How far the curve of an outer corner runs along its edges, as a share of the smaller side of its
+    /// room. A room of less area than an 8 m square gets up to three times as much (the smallest become
+    /// capsules), a tall room's top more, a building's foot half; where rooms meet, the cove between
+    /// them takes this share of the smaller room.
+    double rounding = .35;
+    double maxRadiusM = 3; ///< The furthest the curve of any corner runs along an edge.
+    double swell = .025;   ///< How far a room's free side bows out, per metre of its length.
+    double maxSwellM = .4; ///< The furthest a side bows out; nor more than 8 % of its room across it.
+    /// How much each room shows as a cell of its own: 0 lets the rooms along one face swell as one, 1
+    /// swells each on its own, so the face draws in where they meet.
+    double cellDefinition = .65;
+    double jointPinch = .5; ///< How deep a face draws in where two rooms meet: 1 is 40 % of a wall.
+    double asymmetry = .35; ///< How unlike the sides of one room are: how far each swells, where it peaks.
+    double coveM = .45;     ///< How far the cove where a room's floor meets its walls runs along them.
+    /// How far the curve of a room's upper corners runs along its walls, as a share of the smaller side
+    /// of its hollow.
+    double vault = .3;
     double depthM = defaultDepthM; ///< How far back from the gameplay plane the building reaches.
     double bevelM = .06;           ///< Width of the bevel along the edges of the front cross-section.
-    std::uint32_t seed{};          ///< Varies how far each face bows.
+    std::uint32_t seed{};          ///< Varies how far each side swells and where.
     /// @return Whether every value is finite and inside the range Foundry offers.
     bool valid() const;
     bool operator==(const Style&) const = default;
@@ -77,11 +101,19 @@ struct Boundary {
     WorldPoint a, b; ///< The shared stretch of the two rectangles' edges, left to right or top to bottom.
     bool operator==(const Boundary&) const = default;
 };
+/// @brief A stretch of the footprint formed by one room's structure.
+struct Side {
+    Id room;
+    WorldPoint a, b; ///< Along its footprint ring: the solid lies on the right.
+    bool operator==(const Side&) const = default;
+};
 /// @brief The space hollowed out of the mass for a room (for several rooms drawn over each other).
 struct Hollow {
     std::vector<Id> rooms; ///< The rooms it is hollowed for, in document order.
     Ring box;              ///< Exact: the rooms' rectangles less the structure, hollow on the right.
-    Ring outline;          ///< Cast: with coves and haunches, hollow on the right. For the eye only.
+    /// Cast: coves and haunches, its walls and ceiling following the cast faces outside them; hollow on
+    /// the right. For the eye only.
+    Ring outline;
     bool operator==(const Hollow&) const = default;
 };
 /// @brief One building: rooms that touch, cast as one piece.
@@ -93,7 +125,10 @@ struct Building {
     std::vector<Ring> outline;        ///< The footprint cast, ring for ring. For the eye only.
     std::vector<Hollow> hollows;      ///< Top to bottom, then left to right.
     std::vector<Boundary> boundaries; ///< Every shared stretch of edge, in the order of the room pairs.
-    std::vector<Path> floors;         ///< The walking line of each room's floor, as drawn. Gameplay.
+    /// Every edge of the footprint divided among the rooms that form it, ring by ring, along each ring.
+    /// Where two sides of different rooms meet in one line, a boundary between them reaches the outline.
+    std::vector<Side> sides;
+    std::vector<Path> floors; ///< The walking line of each room's floor, as drawn. Gameplay.
     /// The solid in the gameplay plane, exact: the footprint with the hollows' boxes cut out (even-odd,
     /// solid on the right of each ring). Gameplay: the cast outline never changes it.
     std::vector<Ring> solid;
