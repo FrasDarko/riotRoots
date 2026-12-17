@@ -16,8 +16,8 @@ riot_provide_imgui()
 set(FOUNDRY_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # Everything that changes a level without drawing anything. Tests link this library directly.
-add_library(foundry_editing STATIC editing/editSession.cpp editing/roomPlacement.cpp editing/terrainCurves.cpp
-    editing/terrainPreview.cpp)
+add_library(foundry_editing STATIC editing/boxEditing.cpp editing/editSession.cpp editing/roomPlacement.cpp
+    editing/terrainCurves.cpp editing/terrainPreview.cpp)
 find_package(Threads REQUIRED)
 target_include_directories(foundry_editing PUBLIC "${FOUNDRY_SOURCE_DIR}")
 target_link_libraries(foundry_editing PUBLIC riot::level Threads::Threads)

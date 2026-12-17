@@ -1,8 +1,8 @@
 # Foundry tests.
 #
-# Headless (run by ctest): editing sessions, undo history, room placement, terrain editing, save and
-# reload. Interface (run by ctest, skipped without a desktop): the Terrain tool and the camera, and a
-# room's shape.
+# Headless (run by ctest): editing sessions, undo history, room placement, building rooms, terrain
+# editing, save and reload. Interface (run by ctest, skipped without a desktop): the Terrain tool and
+# the camera, and a room's shape.
 # Probes (built, run by hand): open a real window and measure or capture the GPU renderer.
 set(assets "${RIOT_ASSETS_SOURCE}")
 set(level_fixtures "${RIOT_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
@@ -30,6 +30,12 @@ target_link_libraries(terrain_editing_tests PRIVATE foundry_editing)
 riot_warnings(terrain_editing_tests)
 riot_windows_runtime(terrain_editing_tests)
 add_test(NAME foundry.editing.terrain COMMAND terrain_editing_tests "${assets}/levels/examples")
+
+add_executable(building_editing_tests buildingEditingTests.cpp)
+target_link_libraries(building_editing_tests PRIVATE foundry_editing)
+riot_warnings(building_editing_tests)
+riot_windows_runtime(building_editing_tests)
+add_test(NAME foundry.editing.buildings COMMAND building_editing_tests)
 
 # The Terrain tool and the camera, driven through a hidden window with synthetic input. Skipped
 # (exit code 77) where there is no desktop session or GPU.

@@ -1,5 +1,6 @@
 /// @file
 /// @brief Pointer snapping and the live preview of a room rectangle while it is drawn, moved or resized.
+#include "editing/boxEditing.hpp"
 #include "editing/roomPlacement.hpp"
 #include "editor/levelEditor.hpp"
 #include "riot/procgen/architecture/roomBoundary.hpp"
@@ -19,70 +20,35 @@ void LevelEditor::adjustRoomPointer(riot::WorldPoint& point, double reach, bool 
     if (moving && std::hypot(point.x - origin.x, point.y - origin.y) < .001) {
         return;
     }
-    riot::organic::Bounds b{point.x, point.x, point.y, point.y};
+    // The rectangle as dragged; a corner being drawn is a point, and the room it starts reaches the
+    // origin across each axis.
+    riot::organic::Bounds b{point.x, point.x, point.y, point.y}, across = b;
     if (moving) {
         for (const auto& r : session.document().regions) {
             if (r.id == selected) {
-                b = r.bounds;
-                const auto dx = point.x - origin.x, dy = point.y - origin.y;
-                if (!resizeEdges || (resizeEdges & 1)) {
-                    b.left += dx;
-                }
-                if (!resizeEdges || (resizeEdges & 2)) {
-                    b.right += dx;
-                }
-                if (!resizeEdges || (resizeEdges & 4)) {
-                    b.top += dy;
-                }
-                if (!resizeEdges || (resizeEdges & 8)) {
-                    b.bottom += dy;
-                }
+                b = across = dragBox(r.bounds, resizeEdges, {point.x - origin.x, point.y - origin.y});
                 break;
             }
         }
+    } else if (dragging) {
+        across = {std::min(point.x, origin.x), std::max(point.x, origin.x), std::min(point.y, origin.y),
+                  std::max(point.y, origin.y)};
+    }
+    std::vector<riot::organic::Bounds> peers;
+    for (const auto& peer : session.document().regions) {
+        // Snap the nominal profile line. The shell builder extrudes the single owned partition from
+        // this line; adding wall thickness here would create two walls.
+        if (peer.envelope && !(moving && peer.id == selected)) {
+            peers.push_back(peer.bounds);
+        }
     }
     auto axis = [&](bool horizontal, double& cursor, std::optional<double>& target) {
-        const unsigned lower = horizontal ? 1 : 4, upper = lower * 2;
-        if (moving && resizeEdges && !(resizeEdges & (lower | upper))) {
-            return;
-        }
-        const double low = horizontal ? b.left : b.top, high = horizontal ? b.right : b.bottom;
-        const double reference = moving && (resizeEdges & upper) ? high : low;
-        double correction = std::round(reference / roomGridM) * roomGridM - reference, best = reach;
-        auto consider = [&](double edge, double station) {
-            const double delta = station - edge;
-            if (std::abs(delta) < best) {
-                best = std::abs(delta);
-                correction = delta;
-                target = station;
-            }
-        };
-        // Snap the nominal profile line. The shell builder extrudes the single owned
-        // partition from this line; adding wall thickness here would create two walls.
-        for (const auto& peer : session.document().regions) {
-            if (!peer.envelope || (moving && peer.id == selected)) {
-                continue;
-            }
-            const auto p = peer.bounds;
-            double first = horizontal ? b.top : b.left, last = horizontal ? b.bottom : b.right;
-            if (!moving && dragging) {
-                const double start = horizontal ? origin.y : origin.x;
-                first = std::min(first, start);
-                last = std::max(last, start);
-            }
-            if (last + reach < (horizontal ? p.top : p.left) ||
-                first - reach > (horizontal ? p.bottom : p.right)) {
-                continue;
-            }
-            for (double station : {horizontal ? p.left : p.top, horizontal ? p.right : p.bottom}) {
-                if (!moving || !resizeEdges || (resizeEdges & lower)) {
-                    consider(low, station);
-                }
-                if (moving && (!resizeEdges || (resizeEdges & upper))) {
-                    consider(high, station);
-                }
-            }
-        }
+        const unsigned lower = horizontal ? leftEdge : topEdge, upper = horizontal ? rightEdge : bottomEdge;
+        // A corner being drawn is both edges at once.
+        const bool lowMoves = !moving || !resizeEdges || (resizeEdges & lower);
+        const bool highMoves = !moving || !resizeEdges || (resizeEdges & upper);
+        std::vector<SnapLine> lines;
+        peerLines(across, peers, horizontal, reach, lines);
         if (!horizontal) {
             // Room seams above take priority at equal distance. A fitted walking line
             // also provides a local elevation on sloping floors and occupied decks.
@@ -92,12 +58,7 @@ void LevelEditor::adjustRoomPointer(riot::WorldPoint& point, double reach, bool 
                 }
                 const double x = std::clamp(point.x, line.front().x, line.back().x);
                 if (const auto y = riot::sampleSurface(line, x)) {
-                    if (!moving || !resizeEdges || (resizeEdges & lower)) {
-                        consider(low, *y);
-                    }
-                    if (moving && (!resizeEdges || (resizeEdges & upper))) {
-                        consider(high, *y);
-                    }
+                    lines.push_back({*y});
                 }
             };
             for (const auto& [key, site] : session.islands().architectureSites()) {
@@ -118,13 +79,16 @@ void LevelEditor::adjustRoomPointer(riot::WorldPoint& point, double reach, bool 
                 }
             }
             for (const auto& bed : session.document().beds) {
-                if (b.right >= bed.left && b.left <= bed.right &&
-                    (!moving || !resizeEdges || (resizeEdges & upper))) {
-                    consider(high, bed.top);
+                if (b.right >= bed.left && b.left <= bed.right) {
+                    lines.push_back({bed.top, false, true}); // a room stands on a bed
                 }
             }
         }
-        cursor += correction;
+        const auto snap = horizontal
+                              ? snapAxis(b.left, b.right, lowMoves, highMoves, lines, roomGridM, reach)
+                              : snapAxis(b.top, b.bottom, lowMoves, highMoves, lines, roomGridM, reach);
+        cursor += snap.correction;
+        target = snap.line;
     };
     axis(true, point.x, snapX);
     axis(false, point.y, snapY);

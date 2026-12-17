@@ -47,7 +47,8 @@ public:
     void reshape(const riot::organic::Id& id, riot::organic::Ring points);
     /// @brief Translate an authored mount or reserved area by a finite world-metre displacement.
     void translate(const riot::organic::Id& id, riot::WorldPoint delta);
-    /// @brief Delete an authored path, mount or reservation and its interpreted settings.
+    /// @brief Delete an authored path, mount, reservation, region, building room or terrain line and its
+    /// interpreted settings.
     void erase(const riot::organic::Id& id);
     /// @brief Create a metric functional region and commit its placement as one undoable gesture.
     /// @param spaceFirst Create a physical room envelope instead of a framed region.
@@ -60,6 +61,22 @@ public:
     /// @param amend Fold this change into the latest undo step, as a slider does while it is held:
     /// undo then returns to the state before the whole gesture.
     void updateRegion(riot::architecture::Region region, bool amend = false);
+    /// @brief Draw a room of the level's cast buildings (riot/procgen/buildings) as one undo step.
+    /// @return Its new identifier.
+    /// @throws std::invalid_argument for a rectangle without width or height.
+    riot::organic::Id addBuildingRoom(riot::organic::Bounds bounds);
+    /// @brief Move or resize a building room as one undo step.
+    /// @throws std::invalid_argument for an unknown room or a rectangle without width or height.
+    void setBuildingRoom(const riot::organic::Id& id, riot::organic::Bounds bounds);
+    /// @brief Change how the level's buildings are cast.
+    /// @param amend As for updateRegion.
+    /// @throws std::invalid_argument when a value is outside its range (riot::buildings::Style::valid).
+    void setBuildingStyle(const riot::buildings::Style& style, bool amend = false);
+    /// @return The buildings cast from the published revision's building rooms, generated again only
+    /// when its rooms or style change. Borrowed until the next edit, undo or redo.
+    const std::vector<riot::buildings::Building>& buildings() const {
+        return cast;
+    }
     /// @brief Set a generated tunnel's settings (LevelDocument::tunnels); the defaults clear them.
     /// @param amend As for updateRegion.
     void setTunnel(const riot::organic::Id& tunnel, riot::TunnelEdit settings, bool amend = false);
@@ -175,6 +192,11 @@ private:
     std::shared_ptr<const riot::LevelTerrain> rock, offered;
 
     riot::ConstructionIslands cache;
+    /// @brief Cast the current document's buildings again if their rooms or style changed.
+    void refreshBuildings();
+    std::vector<riot::buildings::Building> cast;
+    std::vector<riot::buildings::Room> castRooms; ///< What `cast` was generated from.
+    riot::buildings::Style castStyle{};
     std::vector<Snapshot> past, future;
     riot::UpdateStats latest;
     std::uint64_t revision{}, savedRevision{}, sequence{};

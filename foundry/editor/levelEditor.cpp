@@ -1,4 +1,5 @@
 #include "levelEditor.hpp"
+#include "editing/boxEditing.hpp"
 #include "editing/roomPlacement.hpp"
 #include "riot/runtime/levelScene.hpp"
 #include <algorithm>
@@ -80,15 +81,12 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
         const auto b = region.bounds;
         selected = region.id;
         kind = Kind::Region;
-        resizeEdges = (std::abs(point.x - b.left) <= tolerance ? 1u : 0u) |
-                      (std::abs(point.x - b.right) <= tolerance ? 2u : 0u) |
-                      (std::abs(point.y - b.top) <= tolerance ? 4u : 0u) |
-                      (std::abs(point.y - b.bottom) <= tolerance ? 8u : 0u);
+        resizeEdges = edgesNear(b, point, tolerance);
         if (resizeEdges && region.envelope) {
-            roomBoundary = (resizeEdges & 1)   ? "left"
-                           : (resizeEdges & 2) ? "right"
-                           : (resizeEdges & 4) ? "roof"
-                                               : "floor";
+            roomBoundary = (resizeEdges & leftEdge)    ? "left"
+                           : (resizeEdges & rightEdge) ? "right"
+                           : (resizeEdges & topEdge)   ? "roof"
+                                                       : "floor";
         }
     };
     if (cycleSpaces) {
@@ -316,21 +314,7 @@ Ring LevelEditor::preview() const {
     return points;
 }
 riot::organic::Bounds LevelEditor::regionPreview(riot::organic::Bounds b) const {
-    auto dx = pointer.x - origin.x, dy = pointer.y - origin.y;
-    if (!resizeEdges || (resizeEdges & 1)) {
-        b.left += dx;
-    }
-    if (!resizeEdges || (resizeEdges & 2)) {
-        b.right += dx;
-    }
-    if (!resizeEdges || (resizeEdges & 4)) {
-        b.top += dy;
-    }
-    if (!resizeEdges || (resizeEdges & 8)) {
-        b.bottom += dy;
-    }
-    return {std::min(b.left, b.right), std::max(b.left, b.right), std::min(b.top, b.bottom),
-            std::max(b.top, b.bottom)};
+    return dragBox(b, resizeEdges, {pointer.x - origin.x, pointer.y - origin.y});
 }
 void LevelEditor::accept(riot::Camera& camera, Graphics& graphics) {
     if (prompt == Prompt::Seed) {

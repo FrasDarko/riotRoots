@@ -224,6 +224,10 @@ EditSession::RestoreGeometry EditSession::captureGeometry(const riot::LevelDocum
             capture([](auto& d) -> auto& { return d.regions; }, &riot::architecture::Region::bounds)) {
         return geometry;
     }
+    if (auto geometry =
+            capture([](auto& d) -> auto& { return d.buildingRooms; }, &riot::buildings::Room::bounds)) {
+        return geometry;
+    }
     return capture([](auto& d) -> auto& { return d.authored.paths; }, &riot::organic::Path::points);
 }
 void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operation,
@@ -301,6 +305,15 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
     future.clear();
     current = std::move(next);
     revision = ++sequence;
+    refreshBuildings();
+}
+void EditSession::refreshBuildings() {
+    if (current.buildingRooms == castRooms && current.buildingStyle == castStyle) {
+        return;
+    }
+    cast = riot::buildings::generate(current.buildingRooms, current.buildingStyle);
+    castRooms = current.buildingRooms;
+    castStyle = current.buildingStyle;
 }
 const riot::organic::Ring* EditSession::walkProfile(const riot::organic::Id& id) const {
     for (const auto& [key, assembly] : cache.assemblies()) {
@@ -346,6 +359,7 @@ void EditSession::replace(riot::LevelDocument document) {
     past.clear();
     future.clear();
     revision = ++sequence;
+    refreshBuildings();
     markSaved();
 }
 void EditSession::classifySpace(const std::string& key, const std::string& classification) {
@@ -462,6 +476,12 @@ void EditSession::translateMany(const std::set<riot::organic::Id>& owners, riot:
                     ++moved;
                 }
             }
+            for (auto& room : doc.buildingRooms) {
+                if (owners.contains(room.id)) {
+                    moveBounds(room.bounds);
+                    ++moved;
+                }
+            }
             if (moved != owners.size()) {
                 throw std::invalid_argument("A selected owner no longer exists");
             }
@@ -490,7 +510,7 @@ void EditSession::setReservationLayer(const riot::organic::Id& owner, std::strin
 void EditSession::erase(const riot::organic::Id& id) {
     edit([&](auto& doc) {
         const auto matches = [&](const auto& item) { return item.id == id; };
-        if (std::erase_if(doc.regions, matches)) {
+        if (std::erase_if(doc.regions, matches) || std::erase_if(doc.buildingRooms, matches)) {
             return;
         }
         if (doc.terrain && std::erase_if(doc.terrain->curves, matches)) {
@@ -507,6 +527,42 @@ void EditSession::erase(const riot::organic::Id& id) {
         doc.authored.paths.erase(findSurface(doc, id));
         doc.settings.erase(id);
     });
+}
+namespace {
+void requireArea(riot::organic::Bounds b) {
+    if (!(std::isfinite(b.left) && std::isfinite(b.right) && std::isfinite(b.top) &&
+          std::isfinite(b.bottom) && b.right - b.left >= riot::minimumPointSpacingM &&
+          b.bottom - b.top >= riot::minimumPointSpacingM)) {
+        throw std::invalid_argument("A room needs a width and a height.");
+    }
+}
+} // namespace
+riot::organic::Id EditSession::addBuildingRoom(riot::organic::Bounds bounds) {
+    requireArea(bounds);
+    riot::organic::Id id;
+    edit([&](auto& doc) {
+        id = doc.allocateId("room");
+        doc.buildingRooms.push_back({id, bounds});
+    });
+    return id;
+}
+void EditSession::setBuildingRoom(const riot::organic::Id& id, riot::organic::Bounds bounds) {
+    requireArea(bounds);
+    edit(
+        [&](auto& doc) {
+            const auto room = std::ranges::find(doc.buildingRooms, id, &riot::buildings::Room::id);
+            if (room == doc.buildingRooms.end()) {
+                throw std::invalid_argument("Select an existing building room.");
+            }
+            room->bounds = bounds;
+        },
+        id);
+}
+void EditSession::setBuildingStyle(const riot::buildings::Style& style, bool amend) {
+    if (!style.valid()) {
+        throw std::invalid_argument("A building style value is outside its range.");
+    }
+    edit([&](auto& doc) { doc.buildingStyle = style; }, {}, false, amend);
 }
 riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds, std::string purpose, bool spaceFirst) {
     riot::organic::Id id;
@@ -651,6 +707,7 @@ bool EditSession::restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to
     current = std::move(restored);
     revision = from.back().revision;
     from.pop_back();
+    refreshBuildings();
     return true;
 }
 bool EditSession::undo() {
