@@ -48,7 +48,8 @@ Depends on: `riot::geometry` (and `core`). No SDL, deterministic. Target: `riot:
    gets one where ground lies at most 1.2 m below a floor. No opening leaves a piece of structure
    shorter than half a metre: it runs on to the end instead. All of these are proposals: an
    authored `Opening` at the same place moves, resizes or closes one, and one where nothing is
-   proposed adds it, through the roof too.
+   proposed adds it, through the roof too. `openingPlaces` lists every place an opening can go,
+   for an editor that adds them.
 7. **Section.** The solid left (the footprint less the hollows and the open openings) is cast as one
    piece: its outer faces as in steps 4 and 5, the walls and ceilings inside following them a wall's
    thickness away, so straight walls keep their thickness; partitions, decks and floors straight.

@@ -555,6 +555,19 @@ int main() {
                "an entrance through the roof where the designer adds one");
         checkCast(rooms, style, "roof entrance");
     }
+    // Every place an opening can go, for the designer to add one: a lone room's walls and roof; two rooms'
+    // partition too.
+    {
+        const auto hut = riot::buildings::openingPlaces(std::vector<Room>{{u"hut", {0, 6, -4, 0}}}, style);
+        expect(hut.size() == 3 && hut[0].opening.wall == Wall::Left && hut[2].opening.wall == Wall::Roof &&
+                   hut[0].track == Bounds{-wall / 2, wall / 2, -4 + wall, 0} && !hut[0].proposed &&
+                   !hut[0].authored,
+               "a lone room's walls and roof are places for openings");
+        const auto pair = riot::buildings::openingPlaces(
+            std::vector<Room>{{u"a", {0, 6, -2, 0}}, {u"b", {6, 14, -2, 0}}}, style);
+        expect(pair.size() == 5 && pair[0].opening.kind == OpeningKind::Passage,
+               "the partition between two rooms is one, even where none is proposed");
+    }
     // A room standing on the middle of a row opens onto the roofs beside it; the rooms of the row open
     // into each other.
     {

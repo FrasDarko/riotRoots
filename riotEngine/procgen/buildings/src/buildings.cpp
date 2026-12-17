@@ -743,6 +743,18 @@ struct SectionCaster {
         return cast;
     }
 };
+/// A place for an opening: what it goes through and how an opening lies along it.
+struct Place {
+    Opening key;     ///< Its kind, rooms and wall; nothing decided.
+    Bounds track;    ///< See Cut::track.
+    bool vertical;   ///< The track runs up from its foot (a partition, a side wall), else right from its left
+                     ///< end.
+    double fallback; ///< How long an opening is along it when nobody says.
+    bool centred;    ///< An opening starts in its middle (a deck, a roof), else at its foot.
+    size_t room, other; ///< By index; `other` is `room` for an entrance.
+    bool proposed{};
+    double gap = std::numeric_limits<double>::infinity(); ///< Of an entrance at a floor: groundGap().
+};
 /// Places the openings of one building: proposals, and the authored openings over them.
 struct Openings {
     const Style& style;
@@ -752,25 +764,23 @@ struct Openings {
     std::span<const Opening> authored;
     std::span<const Ring> ground; ///< Where characters walk outside, with every building's roofs.
 
-    // The opening at `place` along `track`: as authored there, else as proposed when `proposed`, else
-    // none. Its track runs up from its foot when `vertical`, else from its left end.
-    std::optional<Cut> cut(const Opening& place, const Bounds& track, bool vertical, bool proposed,
-                           double fallback, bool centred) const {
-        const auto own = std::ranges::find_if(authored, [&](const Opening& o) { return o.samePlace(place); });
-        const bool decided = own != authored.end();
-        if (!decided && !proposed) {
-            return std::nullopt;
-        }
-        Cut c{decided ? *own : place, proposed, decided, track, {}};
-        const double length = vertical ? height(track) : width(track);
+    const Opening* decided(const Opening& key) const {
+        const auto own = std::ranges::find_if(authored, [&](const Opening& o) { return o.samePlace(key); });
+        return own == authored.end() ? nullptr : &*own;
+    }
+    // The opening at `place`, as `opening` says: inside its track, and leaving no stub of structure
+    // shorter than stubM at either end (it runs on to the end instead).
+    Cut lay(const Place& place, const Opening& opening, bool proposed, bool authoredHere) const {
+        Cut c{opening, proposed, authoredHere, place.track, {}};
+        const auto& track = place.track;
+        const double length = place.vertical ? height(track) : width(track);
         double size =
-            std::clamp(c.opening.size.value_or(fallback), std::min(length, shortestOpeningM), length);
-        double at = c.opening.at ? std::clamp(*c.opening.at, 0., length - size)
-                    : centred    ? (length - size) / 2
-                                 : 0.;
-        // No stub of structure shorter than stubM at either end: the opening runs on to the end.
+            std::clamp(opening.size.value_or(place.fallback), std::min(length, shortestOpeningM), length);
+        double at = opening.at      ? std::clamp(*opening.at, 0., length - size)
+                    : place.centred ? (length - size) / 2
+                                    : 0.;
         if (at < stubM) {
-            if (centred && !c.opening.at) {
+            if (place.centred && !opening.at) {
                 size = length;
             }
             at = 0;
@@ -782,7 +792,7 @@ struct Openings {
         c.opening.at = at;
         c.opening.size = size;
         // On the track's own coordinates where it reaches them: no sliver of structure is left.
-        if (vertical) {
+        if (place.vertical) {
             c.box = {track.left, track.right, toEnd ? track.top : track.bottom - at - size,
                      at > 0 ? track.bottom - at : track.bottom};
         } else {
@@ -859,41 +869,90 @@ struct Openings {
         }
         return best;
     }
-    std::vector<Cut> resolve(std::span<const Contact> contacts) const {
-        std::vector<Cut> cuts;
-        std::vector<std::pair<size_t, size_t>> joins; ///< The rooms each cut so far joins.
+    // Every place an opening can go, in order: passages through the partitions, hatches through the
+    // decks, then each room's entrances (left wall, right wall, roof). Passages, hatches and level
+    // entrances are marked proposed as the style asks.
+    std::vector<Place> places(std::span<const Contact> contacts) const {
+        std::vector<Place> found;
         for (const auto joint : {Joint::Partition, Joint::Deck}) {
             for (const auto& c : contacts) {
                 if (c.joint != joint) {
                     continue;
                 }
                 const auto &a = hollows[c.first], &b = hollows[c.second];
-                std::optional<Cut> made;
+                const auto kind = joint == Joint::Partition ? OpeningKind::Passage : OpeningKind::Hatch;
+                const Opening key{kind, rooms[c.first].id, rooms[c.second].id};
                 if (joint == Joint::Partition) {
                     // Through the partition, from the higher of the two floors up.
                     const double top = std::max(a.top, b.top), sill = std::min(a.bottom, b.bottom);
                     if (sill - top > touchM) {
-                        made = cut({OpeningKind::Passage, rooms[c.first].id, rooms[c.second].id},
-                                   {a.right, b.left, top, sill}, true,
-                                   style.autoPassages && sill - top >= passageShare * style.passageHeightM,
-                                   style.passageHeightM, false);
+                        found.push_back(
+                            {key,
+                             {a.right, b.left, top, sill},
+                             true,
+                             style.passageHeightM,
+                             false,
+                             c.first,
+                             c.second,
+                             style.autoPassages && sill - top >= passageShare * style.passageHeightM});
                     }
                 } else {
                     // Through the deck: the floor of the room above, the ceiling of the room below.
                     const double left = std::max(a.left, b.left), right = std::min(a.right, b.right);
                     if (right - left > touchM) {
-                        made = cut({OpeningKind::Hatch, rooms[c.first].id, rooms[c.second].id},
-                                   {left, right, a.bottom, b.top}, false,
-                                   style.autoHatches && right - left >= style.passageWidthM,
-                                   style.passageWidthM, true);
+                        found.push_back({key,
+                                         {left, right, a.bottom, b.top},
+                                         false,
+                                         style.passageWidthM,
+                                         true,
+                                         c.first,
+                                         c.second,
+                                         style.autoHatches && right - left >= style.passageWidthM});
                     }
-                }
-                if (made) {
-                    cuts.push_back(*made);
-                    joins.emplace_back(c.first, c.second);
                 }
             }
         }
+        // A room's side walls from their lowest outer stretch, its roof along its widest. An entrance
+        // is proposed where ground meets the floor.
+        for (const auto i : group.members) {
+            const auto &h = hollows[i], &c = cells[i];
+            if (width(h) <= touchM || height(h) <= touchM) {
+                continue;
+            }
+            for (const auto wall : {Wall::Left, Wall::Right, Wall::Roof}) {
+                const bool roof = wall == Wall::Roof;
+                const Bounds strip = wall == Wall::Left    ? Bounds{c.left, h.left, h.top, h.bottom}
+                                     : wall == Wall::Right ? Bounds{h.right, c.right, h.top, h.bottom}
+                                                           : Bounds{h.left, h.right, c.top, h.top};
+                const auto stretches = outerStretches(i, strip, wall);
+                if (stretches.empty()) {
+                    continue;
+                }
+                const auto chosen =
+                    roof ? *std::ranges::max_element(stretches, {},
+                                                     [](const auto& s) { return s.second - s.first; })
+                         : stretches.back();
+                Place place{{OpeningKind::Entrance, rooms[i].id, {}, wall},
+                            roof ? Bounds{chosen.first, chosen.second, strip.top, strip.bottom}
+                                 : Bounds{strip.left, strip.right, chosen.first, chosen.second},
+                            !roof,
+                            roof ? style.passageWidthM : style.passageHeightM,
+                            roof,
+                            i,
+                            i};
+                if (!roof && std::abs(place.track.bottom - h.bottom) < touchM &&
+                    height(place.track) >= passageShare * style.passageHeightM) {
+                    place.gap = wall == Wall::Left ? groundGap(c.left - groundReachM, c.left, h.bottom)
+                                                   : groundGap(c.right, c.right + groundReachM, h.bottom);
+                    place.proposed = style.autoEntrances && place.gap <= levelM;
+                }
+                found.push_back(place);
+            }
+        }
+        return found;
+    }
+    std::vector<Cut> resolve(std::span<const Contact> contacts) const {
+        auto all = places(contacts);
         // Rooms that open into each other: drawn over each other, or joined by an open passage or hatch.
         std::vector<size_t> parent(rooms.size());
         std::iota(parent.begin(), parent.end(), size_t{0});
@@ -915,65 +974,25 @@ struct Openings {
                 }
             }
         }
-        for (size_t k = 0; k < cuts.size(); ++k) {
-            if (!cuts[k].opening.closed) {
-                unite(joins[k].first, joins[k].second);
-            }
-        }
-        // Every place for an entrance: a room's side walls from their lowest outer stretch, its roof
-        // along its widest. Proposed where ground meets the floor.
-        struct Place {
-            size_t room;
-            Wall wall;
-            Bounds track;
-            double gap; ///< groundGap() for a side wall that reaches the floor.
-            bool proposed;
-        };
-        std::vector<Place> places;
-        for (const auto i : group.members) {
-            const auto &h = hollows[i], &c = cells[i];
-            if (width(h) <= touchM || height(h) <= touchM) {
-                continue;
-            }
-            for (const auto wall : {Wall::Left, Wall::Right, Wall::Roof}) {
-                const Bounds strip = wall == Wall::Left    ? Bounds{c.left, h.left, h.top, h.bottom}
-                                     : wall == Wall::Right ? Bounds{h.right, c.right, h.top, h.bottom}
-                                                           : Bounds{h.left, h.right, c.top, h.top};
-                const auto stretches = outerStretches(i, strip, wall);
-                if (stretches.empty()) {
-                    continue;
-                }
-                const auto chosen = wall == Wall::Roof
-                                        ? *std::ranges::max_element(
-                                              stretches, {}, [](const auto& s) { return s.second - s.first; })
-                                        : stretches.back();
-                const Bounds track = wall == Wall::Roof
-                                         ? Bounds{chosen.first, chosen.second, strip.top, strip.bottom}
-                                         : Bounds{strip.left, strip.right, chosen.first, chosen.second};
-                double gap = std::numeric_limits<double>::infinity();
-                if (wall != Wall::Roof && std::abs(track.bottom - h.bottom) < touchM &&
-                    height(track) >= passageShare * style.passageHeightM) {
-                    gap = wall == Wall::Left ? groundGap(c.left - groundReachM, c.left, h.bottom)
-                                             : groundGap(c.right, c.right + groundReachM, h.bottom);
-                }
-                places.push_back({i, wall, track, gap, style.autoEntrances && gap <= levelM});
+        for (const auto& place : all) {
+            const auto* own = decided(place.key);
+            if (place.key.kind != OpeningKind::Entrance && (own ? !own->closed : place.proposed)) {
+                unite(place.room, place.other);
             }
         }
         // Rooms that open into each other with no level entrance, and none authored, get one where the
         // ground comes nearest their floors, within a step down.
         std::vector<bool> served(rooms.size(), false);
-        for (const auto& place : places) {
-            const Opening key{OpeningKind::Entrance, rooms[place.room].id, {}, place.wall};
-            if (place.proposed ||
-                std::ranges::any_of(authored, [&](const Opening& o) { return o.samePlace(key); })) {
+        for (const auto& place : all) {
+            if (place.key.kind == OpeningKind::Entrance && (place.proposed || decided(place.key))) {
                 served[root(place.room)] = true;
             }
         }
         std::vector<Place*> nearest(rooms.size(), nullptr);
-        for (auto& place : places) {
+        for (auto& place : all) {
             auto& best = nearest[root(place.room)];
-            if (style.autoEntrances && !served[root(place.room)] && std::isfinite(place.gap) &&
-                (!best || place.gap < best->gap)) {
+            if (style.autoEntrances && place.key.kind == OpeningKind::Entrance && !served[root(place.room)] &&
+                std::isfinite(place.gap) && (!best || place.gap < best->gap)) {
                 best = &place;
             }
         }
@@ -982,12 +1001,11 @@ struct Openings {
                 place->proposed = true;
             }
         }
-        for (const auto& place : places) {
-            const bool roof = place.wall == Wall::Roof;
-            if (auto made =
-                    cut({OpeningKind::Entrance, rooms[place.room].id, {}, place.wall}, place.track, !roof,
-                        place.proposed, roof ? style.passageWidthM : style.passageHeightM, roof)) {
-                cuts.push_back(*made);
+        std::vector<Cut> cuts;
+        for (const auto& place : all) {
+            const auto* own = decided(place.key);
+            if (own || place.proposed) {
+                cuts.push_back(lay(place, own ? *own : place.key, place.proposed, own != nullptr));
             }
         }
         return cuts;
@@ -1098,6 +1116,41 @@ std::vector<Path> floorsOf(std::span<const Ring> solid, std::span<const Ring> fo
     }
     return floors;
 }
+/// One building's rooms with their structure: what they share, each room's cell and hollow.
+struct Frame {
+    std::vector<Boundary> boundaries;
+    std::vector<Contact> contacts;
+    std::vector<Bounds> cells, hollows; ///< By room index; set for the building's rooms.
+};
+Frame frameOf(std::span<const Room> rooms, const Group& group, const Style& style) {
+    Frame f;
+    f.boundaries = boundaries(rooms, group, f.contacts);
+    std::vector<Shared> shared(rooms.size());
+    for (const auto& c : f.contacts) {
+        if (c.joint == Joint::Partition) {
+            shared[c.first].right = shared[c.second].left = true;
+        } else {
+            shared[c.second].top = true;
+        }
+    }
+    f.cells.resize(rooms.size());
+    f.hollows.resize(rooms.size());
+    for (const auto i : group.members) {
+        f.cells[i] = cell(rooms[i].bounds, style.wallM);
+        f.hollows[i] = hollowBox(rooms[i].bounds, style, shared[i]);
+    }
+    return f;
+}
+// The rooms that take part: every one with a width and a height.
+std::vector<Room> usable(std::span<const Room> drawn) {
+    std::vector<Room> rooms;
+    for (const auto& room : drawn) {
+        if (width(room.bounds) > touchM && height(room.bounds) > touchM) {
+            rooms.push_back(room);
+        }
+    }
+    return rooms;
+}
 Bounds ringsBounds(std::span<const Ring> rings) {
     Bounds b{std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
              std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()};
@@ -1118,8 +1171,8 @@ bool Style::valid() const {
     return in(wallM, .1, 2) && in(rounding, 0, .5) && in(maxRadiusM, 0, 10) && in(swell, 0, .1) &&
            in(maxSwellM, 0, 2) && in(cellDefinition, 0, 1) && in(jointPinch, 0, 1) && in(asymmetry, 0, 1) &&
            in(cornerThickening, 0, 1) && in(coveM, 0, 2) && in(vault, 0, .5) && in(depthM, .5, 20) &&
-           in(bevelM, 0, .3) && in(partitionM, .1, 2) && in(passageHeightM, .5, 10) &&
-           in(passageWidthM, .3, 10) && in(openingRadiusM, 0, 2);
+           in(bevelM, 0, .3) && in(partitionM, .1, 2) && in(passageHeightM, .5, 6) &&
+           in(passageWidthM, .3, 6) && in(openingRadiusM, 0, 1);
 }
 
 std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
@@ -1127,12 +1180,7 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
     if (!style.valid()) {
         throw std::invalid_argument("A building style value is outside its range");
     }
-    std::vector<Room> rooms;
-    for (const auto& room : drawn) {
-        if (width(room.bounds) > touchM && height(room.bounds) > touchM) {
-            rooms.push_back(room);
-        }
-    }
+    const auto rooms = usable(drawn);
     const auto grouped = groups(rooms);
     // Every building's footprint first: the faces of one keep clear of the others.
     std::vector<std::vector<Ring>> footprints;
@@ -1168,20 +1216,12 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
             building.rooms.push_back(rooms[i].id);
         }
         building.footprint = std::move(footprints[g]);
-        std::vector<Contact> contacts;
-        building.boundaries = boundaries(rooms, group, contacts);
-        std::vector<Shared> shared(rooms.size());
-        for (const auto& c : contacts) {
-            if (c.joint == Joint::Partition) {
-                shared[c.first].right = shared[c.second].left = true;
-            } else {
-                shared[c.second].top = true;
-            }
-        }
-        std::vector<Bounds> cells(rooms.size()), hollows(rooms.size()), cellList, boxes;
+        auto frame = frameOf(rooms, group, style);
+        building.boundaries = std::move(frame.boundaries);
+        const auto& cells = frame.cells;
+        const auto& hollows = frame.hollows;
+        std::vector<Bounds> cellList, boxes;
         for (const auto i : group.members) {
-            cells[i] = cell(rooms[i].bounds, style.wallM);
-            hollows[i] = hollowBox(rooms[i].bounds, style, shared[i]);
             cellList.push_back(cells[i]);
             if (width(hollows[i]) > touchM && height(hollows[i]) > touchM) {
                 boxes.push_back(hollows[i]);
@@ -1193,7 +1233,8 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
         for (const auto& ring : building.footprint) {
             building.outline.push_back(caster.cast(ring));
         }
-        building.openings = Openings{style, rooms, group, cells, hollows, openings, walks}.resolve(contacts);
+        building.openings =
+            Openings{style, rooms, group, cells, hollows, openings, walks}.resolve(frame.contacts);
         for (auto& box : geometry::boxOutlines(boxes)) {
             Hollow hollow;
             for (const auto i : group.members) {
@@ -1244,5 +1285,21 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
         built.push_back(std::move(building));
     }
     return built;
+}
+
+std::vector<Cut> openingPlaces(std::span<const Room> drawn, const Style& style) {
+    if (!style.valid()) {
+        throw std::invalid_argument("A building style value is outside its range");
+    }
+    const auto rooms = usable(drawn);
+    std::vector<Cut> found;
+    for (const auto& group : groups(rooms)) {
+        const auto frame = frameOf(rooms, group, style);
+        const Openings openings{style, rooms, group, frame.cells, frame.hollows, {}, {}};
+        for (const auto& place : openings.places(frame.contacts)) {
+            found.push_back(openings.lay(place, place.key, false, false));
+        }
+    }
+    return found;
 }
 } // namespace riot::buildings

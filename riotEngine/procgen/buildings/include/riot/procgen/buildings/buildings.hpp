@@ -254,4 +254,10 @@ struct Building {
 /// @throws std::invalid_argument when the style is not valid().
 std::vector<Building> generate(std::span<const Room> rooms, const Style& style,
                                std::span<const Opening> openings = {}, std::span<const Path> ground = {});
+/// @brief Every place an opening can go through the buildings of `rooms`, open or not: for an editor that
+/// adds openings.
+/// @return Building by building, in the order of Building::openings: each with its track and where a new
+/// opening there lies; `proposed` and `authored` are false.
+/// @throws std::invalid_argument when the style is not valid().
+std::vector<Cut> openingPlaces(std::span<const Room> rooms, const Style& style);
 } // namespace riot::buildings
