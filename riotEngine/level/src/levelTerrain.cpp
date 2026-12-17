@@ -343,10 +343,11 @@ double TerrainBrief::curveParameter(const Id& curve, std::string_view name) cons
             return value->second;
         }
     }
-    // a parameter only a curve has (holes, tiers): 1, the rock as the rest of the terrain has it
+    // a parameter only a curve has: the rock as the rest of the terrain has it (holes and tiers 1, an
+    // open gallery: dark 0)
     const bool shared =
         std::ranges::find(terrainControls, name, &TerrainControl::name) != terrainControls.end();
-    return shared ? parameter(name) : 1;
+    return shared ? parameter(name) : name == "dark" ? 0 : 1;
 }
 
 void TerrainBrief::setCurveParameter(const Id& curve, std::string_view name, double value) {

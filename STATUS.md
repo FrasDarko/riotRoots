@@ -14,7 +14,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - Foundry edits that terrain the way the prototype does: draw a walkable line with Shift+drag, drag,
   add and delete its points, tune seed and shape in the Terrain tab, and give a single line its own
   arches, legs, coves, holes and benches, and a cave floor line its own passage, ceiling and back
-  wall, without changing the other lines' rock. Walls higher than 12.5 m are staircases of cliffs
+  wall, without changing the other lines' rock, and make its gallery a closed cave: dark rock behind
+  the back wall and only the light its mouths and shafts let in. Walls higher than 12.5 m are staircases of cliffs
   with walkable benches; two of them facing each other make a canyon. A drop between two cave floors
   under one level opens a shaft between them. Edits show a preview at once and are generated in the
   background; each is one undo step. The terrain has no authored size: it reaches around its lines

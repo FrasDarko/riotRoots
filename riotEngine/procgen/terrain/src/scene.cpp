@@ -1,6 +1,8 @@
 // Port of src/scene.js (Rock.scene). Keep the order of floating-point operations: see DETERMINISM.md.
 #include "riot/procgen/terrain/scene.hpp"
 
+#include "parallel.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -53,6 +55,224 @@ double toneOf(const Plate& p) {
                                                        jsm::imul(KIND_HASH[p.kind], 83492791));
     core::Mulberry32 random(h);
     return random() * 2 - 1;
+}
+
+// The nodes of a lattice (first node x0, y0, spacing `cell`, w x h) inside `rings` (even-odd) take `value`
+// where it is larger than theirs.
+template <class T>
+void fillRings(std::vector<T>& nodes, int w, int h, double x0, double y0, double cell, const Rings& rings,
+               T value) {
+    double by0 = INF, by1 = -INF;
+    for (const Ring& r : rings) {
+        for (size_t i = 1; i < r.size(); i += 2) {
+            by0 = std::min(by0, r[i]);
+            by1 = std::max(by1, r[i]);
+        }
+    }
+    if (!(by0 <= by1)) {
+        return;
+    }
+    const int j0 = std::max(0, static_cast<int>(std::ceil((by0 - y0) / cell))),
+              j1 = std::min(h - 1, static_cast<int>(std::floor((by1 - y0) / cell)));
+    std::vector<double> xs;
+    for (int j = j0; j <= j1; j++) {
+        const double y = y0 + j * cell;
+        xs.clear();
+        for (const Ring& r : rings) {
+            const size_t n = r.size() / 2;
+            for (size_t i = 0; i < n; i++) {
+                const size_t k = (i + 1) % n;
+                const double ya = r[2 * i + 1], yb = r[2 * k + 1];
+                if ((ya <= y) != (yb <= y)) {
+                    xs.push_back(r[2 * i] + (y - ya) / (yb - ya) * (r[2 * k] - r[2 * i]));
+                }
+            }
+        }
+        std::sort(xs.begin(), xs.end());
+        for (size_t k = 0; k + 1 < xs.size(); k += 2) {
+            const int ia = std::max(0, static_cast<int>(std::ceil((xs[k] - x0) / cell))),
+                      ib = std::min(w - 1, static_cast<int>(std::ceil((xs[k + 1] - x0) / cell)) - 1);
+            for (int i = ia; i <= ib; i++) {
+                T& node = nodes[static_cast<size_t>(j) * static_cast<size_t>(w) + static_cast<size_t>(i)];
+                node = std::max(node, value);
+            }
+        }
+    }
+}
+
+// The light inside the caves (CaveLight): rays in the plane of the level from every node of a cave's open
+// space; the rock that stops them is the body, the beds, the plates and the ground, not the back walls.
+CaveLight caveLight(const Description& terrain, const std::array<double, 3>& L) {
+    const Parts& P = terrain.parts;
+    const CaveLightRules& R = CAVE_LIGHT;
+    CaveLight C;
+    double bx0 = INF, by0 = INF, bx1 = -INF, by1 = -INF;
+    for (const Cave& cave : P.caves) {
+        for (const Ring& r : cave.rings) {
+            const std::array<double, 4> b = core::ringBBox(r);
+            bx0 = std::min(bx0, b[0]);
+            by0 = std::min(by0, b[1]);
+            bx1 = std::max(bx1, b[2]);
+            by1 = std::max(by1, b[3]);
+        }
+    }
+    if (!(bx0 <= bx1 && by0 <= by1)) {
+        return C;
+    }
+    const double c = R.cell;
+    C.cell = c;
+    C.x0 = std::floor(bx0 / c) * c - c;
+    C.y0 = std::floor(by0 / c) * c - c;
+    C.w = static_cast<int>(std::ceil((bx1 - C.x0) / c)) + 2;
+    C.h = static_cast<int>(std::ceil((by1 - C.y0) / c)) + 2;
+    const size_t count = static_cast<size_t>(C.w) * static_cast<size_t>(C.h);
+    // the rock in the plane of the level, on the same lattice reaching `reach` further on every side
+    const int m = static_cast<int>(std::ceil(R.reach / c));
+    const int ow = C.w + 2 * m, oh = C.h + 2 * m;
+    const double ox = C.x0 - m * c, oy = C.y0 - m * c;
+    std::vector<std::uint8_t> rock(static_cast<size_t>(ow) * static_cast<size_t>(oh), 0);
+    fillRings<std::uint8_t>(rock, ow, oh, ox, oy, c, P.body.rings, 1);
+    for (const Bed& b : P.beds) {
+        fillRings<std::uint8_t>(rock, ow, oh, ox, oy, c, b.rings, 1);
+    }
+    Rings plate;
+    for (const Plate& p : P.plates) {
+        plate.assign(1, p.ring);
+        plate.insert(plate.end(), p.holes.begin(), p.holes.end());
+        fillRings<std::uint8_t>(rock, ow, oh, ox, oy, c, plate, 1);
+    }
+    for (int j = 0; j < oh; j++) {
+        if (oy + j * c > terrain.world.ground) {
+            std::fill_n(rock.begin() + static_cast<std::ptrdiff_t>(j) * ow, ow, std::uint8_t{1});
+        }
+    }
+    std::vector<float> amount(count, 0);
+    for (const Cave& cave : P.caves) {
+        fillRings<float>(amount, C.w, C.h, C.x0, C.y0, c, cave.rings, static_cast<float>(cave.amount));
+    }
+    // the rays: over the upper half, more weight upwards; towards the light, a fan as wide as its disc
+    struct Ray {
+        double dx, dy, weight;
+    };
+    std::vector<Ray> sky, sun;
+    double skyWeight = 0;
+    for (int n = 0; n < R.skyRays; n++) {
+        const double a = (-90 + 180 * (n + 0.5) / R.skyRays) * jsm::PI / 180;
+        const double weight = 0.5 + 0.5 * jsm::cos(a);
+        sky.push_back({jsm::sin(a), -jsm::cos(a), weight});
+        skyWeight += weight;
+    }
+    const double lxy = jsm::hypot(L[0], L[1]);
+    const double toward = lxy > 1e-6 ? jsm::atan2(L[1], L[0]) : -jsm::PI / 2;
+    for (int n = 0; n < R.sunRays; n++) {
+        const double a =
+            toward + (R.sunRays > 1 ? R.spread * (2.0 * n / (R.sunRays - 1) - 1) : 0) * jsm::PI / 180;
+        sun.push_back({jsm::cos(a), jsm::sin(a), 1});
+    }
+    const double step = c * 0.75;
+    const auto blocked = [&](double sx, double sy, const Ray& ray) {
+        for (double t = step; t <= R.reach; t += step) {
+            const int i = static_cast<int>(std::floor((sx + ray.dx * t - ox) / c + 0.5)),
+                      j = static_cast<int>(std::floor((sy + ray.dy * t - oy) / c + 0.5));
+            if (i < 0 || j < 0 || i >= ow || j >= oh) {
+                return j >= oh; // off the lattice: the open sky, or the ground below it
+            }
+            if (rock[static_cast<size_t>(j) * static_cast<size_t>(ow) + static_cast<size_t>(i)]) {
+                return true;
+            }
+        }
+        return false;
+    };
+    std::vector<double> skyLit(count, 0), sunLit(count, 0);
+    C.open.assign(count, 0);
+    parallelRanges(C.h, 2, [&](int begin, int end) {
+        for (int j = begin; j < end; j++) {
+            for (int i = 0; i < C.w; i++) {
+                const size_t k = static_cast<size_t>(j) * static_cast<size_t>(C.w) + static_cast<size_t>(i);
+                if (amount[k] <= 0 ||
+                    rock[static_cast<size_t>(j + m) * static_cast<size_t>(ow) + static_cast<size_t>(i + m)]) {
+                    continue;
+                }
+                C.open[k] = 1;
+                const double x = C.x0 + i * c, y = C.y0 + j * c;
+                double lit = 0;
+                for (const Ray& ray : sky) {
+                    lit += blocked(x, y, ray) ? 0 : ray.weight;
+                }
+                skyLit[k] = std::min(1.0, lit / skyWeight / R.open);
+                lit = 0;
+                for (const Ray& ray : sun) {
+                    lit += blocked(x, y, ray) ? 0 : 1;
+                }
+                sunLit[k] = lit / static_cast<double>(sun.size());
+            }
+        }
+    });
+    // the grain of the rays smoothed over the open space
+    const auto at = [&](int i, int j) { return static_cast<size_t>(j) * static_cast<size_t>(C.w) + i; };
+    for (int pass = 0; pass < R.smooth; pass++) {
+        const std::vector<double> skyWas = skyLit, sunWas = sunLit;
+        for (int j = 0; j < C.h; j++) {
+            for (int i = 0; i < C.w; i++) {
+                if (!C.open[at(i, j)]) {
+                    continue;
+                }
+                double sumSky = 0, sumSun = 0, n = 0;
+                for (int dj = -1; dj <= 1; dj++) {
+                    for (int di = -1; di <= 1; di++) {
+                        const int a = i + di, b = j + dj;
+                        if (a >= 0 && b >= 0 && a < C.w && b < C.h && C.open[at(a, b)]) {
+                            sumSky += skyWas[at(a, b)];
+                            sumSun += sunWas[at(a, b)];
+                            n++;
+                        }
+                    }
+                }
+                skyLit[at(i, j)] = sumSky / n;
+                sunLit[at(i, j)] = sumSun / n;
+            }
+        }
+    }
+    // the nodes of a cave in its rock (its back wall seen through the holes of the rock in front of it):
+    // the light of the open space next to them, spread out step by step
+    std::vector<std::uint8_t> known = C.open;
+    for (bool grew = true; grew;) {
+        grew = false;
+        const std::vector<std::uint8_t> was = known;
+        for (int j = 0; j < C.h; j++) {
+            for (int i = 0; i < C.w; i++) {
+                if (was[at(i, j)] || amount[at(i, j)] <= 0) {
+                    continue;
+                }
+                double sumSky = 0, sumSun = 0, n = 0;
+                const int next[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+                for (const auto& d : next) {
+                    const int a = i + d[0], b = j + d[1];
+                    if (a >= 0 && b >= 0 && a < C.w && b < C.h && was[at(a, b)]) {
+                        sumSky += skyLit[at(a, b)];
+                        sumSun += sunLit[at(a, b)];
+                        n++;
+                    }
+                }
+                if (n > 0) {
+                    skyLit[at(i, j)] = sumSky / n;
+                    sunLit[at(i, j)] = sumSun / n;
+                    known[at(i, j)] = 1;
+                    grew = true;
+                }
+            }
+        }
+    }
+    C.sky.assign(count, 1);
+    C.sun.assign(count, 1);
+    for (size_t k = 0; k < count; k++) {
+        const double a = amount[k];
+        if (a > 0) {
+            C.sky[k] = static_cast<float>(1 - a * (1 - (R.keep + (1 - R.keep) * skyLit[k])));
+            C.sun[k] = static_cast<float>(1 - a * (1 - sunLit[k]));
+        }
+    }
+    return C;
 }
 
 Ring shearRing(const Ring& r, const Shear& sh) {
@@ -147,7 +367,7 @@ Scene build(const Description& terrain, const Options& opts) {
     };
 
     const Parts& P = terrain.parts;
-    prisms.reserve(2 + P.beds.size() + P.plates.size());
+    prisms.reserve(2 + P.caves.size() + P.beds.size() + P.plates.size());
 
     // a part with cut holes (through: front and back face; blind: walls to its depth + a floor). A stepped
     // hole (rim steps, see ribs.funnel): the front face is cut by its outermost step, every step has walls
@@ -222,6 +442,11 @@ Scene build(const Description& terrain, const Options& opts) {
         add(kind, part.z, D, std::move(front), std::move(back), {0, 0, 1}, std::nullopt, part.relief,
             std::move(walls), std::move(floors), std::nullopt, std::nullopt);
     };
+    // the rock behind the back wall of every cave, seen through its openings
+    for (const Cave& cave : P.caves) {
+        add(KIND.DEEP, P.recess.z + P.recess.depth + DEEP_WALL.gap, DEEP_WALL.depth, cave.rings, std::nullopt,
+            {0, 0, 1}, std::nullopt, DEEP_WALL.relief, std::nullopt, {}, std::nullopt, std::nullopt);
+    }
     holed(KIND.RECESS, P.recess);
     holed(KIND.BODY, P.body);
     // (a bed lies in front of the body, if only a little: drawn after it - the painter's order groups depths
@@ -351,6 +576,28 @@ Scene build(const Description& terrain, const Options& opts) {
     S.toned =
         std::any_of(prisms.begin(), prisms.end(), [](const Prism& p) { return p.tone && truthy(*p.tone); });
     S.ribAngle = P.body.ribAngle; // (-50 when the description does not say: the default of Body::ribAngle)
+    S.caves = caveLight(terrain, L);
     return S;
+}
+
+CaveLight::Sample CaveLight::at(double x, double y) const {
+    if (w < 2 || h < 2) {
+        return {};
+    }
+    const double fx = (x - x0) / cell, fy = (y - y0) / cell;
+    if (!(fx >= 0 && fy >= 0 && fx <= w - 1 && fy <= h - 1)) {
+        return {};
+    }
+    const int i = std::min(w - 2, static_cast<int>(fx)), j = std::min(h - 2, static_cast<int>(fy));
+    const double tx = fx - i, ty = fy - j;
+    const size_t k = static_cast<size_t>(j) * static_cast<size_t>(w) + static_cast<size_t>(i),
+                 row = static_cast<size_t>(w);
+    const auto lerp = [&](const std::vector<float>& v) {
+        const double top = v[k] + (v[k + 1] - v[k]) * tx,
+                     bottom = v[k + row] + (v[k + row + 1] - v[k + row]) * tx;
+        return top + (bottom - top) * ty;
+    };
+    const size_t nearest = k + (ty >= 0.5 ? row : 0) + (tx >= 0.5 ? 1 : 0);
+    return {lerp(sky), lerp(sun), open[nearest] != 0};
 }
 } // namespace riot::terrain::scene

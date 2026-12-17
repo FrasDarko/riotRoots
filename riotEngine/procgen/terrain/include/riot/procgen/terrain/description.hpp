@@ -217,6 +217,14 @@ struct Plate {
     Rings holes;
 };
 
+/// @brief A gallery its floor curve made a closed cave (layout::CurveParams::dark).
+/// @details JSON members in this order: `amount, rings`.
+struct Cave {
+    double amount{}; ///< How far it is a cave, 0..1: the floor curve's `dark`.
+    /// Its outline: the part of the gallery's back wall (Parts::recess) that belongs to it, even-odd.
+    Rings rings;
+};
+
 /// @brief The 2.5D parts of the rock.
 /// @details Every part is a prism: front polygon(s) in screen space at depth z, extruded backwards
 /// by its thickness. Draw order: farther parts (larger z) first. Lighting is computed from the
@@ -228,6 +236,10 @@ struct Parts {
     HoledPart recess{RECESS.z, RECESS.depth, RECESS.relief, {}, {}};
     std::vector<Bed> beds;     ///< Hard beds of the body, in front of it.
     std::vector<Plate> plates; ///< Cap slabs, talus blocks, body plates and the ground strip.
+    /// The galleries that are closed caves: the scene puts dark rock behind their back walls and lights
+    /// them through their mouths and shafts only. Empty when no curve sets `dark`: the JSON member `caves`
+    /// is then left out.
+    std::vector<Cave> caves;
 };
 
 /// @brief Collision for the game.
@@ -246,7 +258,7 @@ struct Walkable {
 
 /// @brief The complete terrain description.
 /// @details JSON members in this order: `format, version, world, source, projection, parts,
-/// collision, walkable`; `parts` holds `body, recess, beds, plates`.
+/// collision, walkable`; `parts` holds `body, recess, beds, plates` and `caves` when there are any.
 struct Description {
     static constexpr std::string_view format = "rockgen-terrain"; ///< Format tag.
     static constexpr int version = 3;                             ///< Incremented on incompatible changes.

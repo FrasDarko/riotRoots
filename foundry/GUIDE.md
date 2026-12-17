@@ -109,7 +109,9 @@ The **Terrain** tab of the inspector holds the rest:
   line (holes 0: a solid block), and how deep the benches of its tall walls are. A wall higher than
   12.5 m is a staircase of cliffs with walkable benches between them; tiers 0 keeps it one cliff.
   For a line that is the floor of a cave, under another line: the height of its passage, how far
-  its ceiling hangs down and how open its back wall is (0: a closed cave).
+  its ceiling hangs down, how open its back wall is (0: no openings) and **Closed cave**: at 1 the
+  openings show dark rock behind the back wall instead of the sky, and the cave gets only the light
+  its mouths and shafts let in, darker the further in; lamps light it. 0 leaves an open gallery.
   A slider marked *(terrain)* shows the terrain's value. Moving it gives the line its own value,
   and **Terrain's values** takes it back. A line with its own arch, leg or cove value gets new coves,
   arches and legs of its own. Those of the other lines stay exactly as they were;

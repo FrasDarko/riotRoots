@@ -358,7 +358,8 @@ inline constexpr std::array<ParamField, 24> PARAM_FIELDS{{
 /// of its own, set or not. `clearance`, `hang` and `backOpen` shape the gallery whose floor the curve
 /// is - a cave of its own: a low passage under a hanging ceiling with a closed back wall, next to an open
 /// arcade; such a gallery takes the openings of its back wall from a stream of its own, so changing its
-/// values leaves those of the other galleries where they are.
+/// values leaves those of the other galleries where they are. `dark` makes that gallery a closed cave
+/// (Parts::caves) without changing its rock.
 /// @code
 ///   std::vector<layout::CurveParams> own(curves.size());
 ///   own[1].arches = 0;   // the second curve stands on solid rock ...
@@ -380,28 +381,33 @@ struct CurveParams {
     std::optional<double> clearance{}; ///< height of the passage of the gallery it is the floor of
     std::optional<double> hang{};      ///< how far that gallery's ceiling hangs down
     std::optional<double> backOpen{};  ///< openness of that gallery's back wall (0 = closed)
+    /// How far that gallery is a closed cave, 0..1 (0 = an open gallery, as everywhere else): dark rock
+    /// behind its back wall and only the light its mouths and shafts let in (Parts::caves). It shapes no
+    /// rock and takes no random draws.
+    std::optional<double> dark{};
     bool operator==(const CurveParams&) const = default;
     /// @return Whether the curve sets a parameter of its coves, arches or legs (they become its own).
     bool openings() const {
         return arches || archSize || legs || undercut;
     }
-    /// @return Whether the curve sets a parameter of the gallery it is the floor of.
+    /// @return Whether the curve sets a parameter that shapes the gallery it is the floor of (not `dark`,
+    /// which only lights it).
     bool cave() const {
         return clearance || hang || backOpen;
     }
     /// @return Whether the curve sets any parameter.
     bool any() const {
-        return openings() || holes || tiers || cave();
+        return openings() || holes || tiers || cave() || dark;
     }
 };
 /// @brief Name and member of one curve parameter.
 struct CurveParamField {
-    std::string_view name; ///< Its name (in Params and PARAM_FIELDS, but for holes and tiers).
+    std::string_view name; ///< Its name (in Params and PARAM_FIELDS, but for holes, tiers and dark).
     std::optional<double> CurveParams::* field; ///< The member holding it.
 };
 /// @brief Every curve parameter by name.
-/// `holes` and `tiers` are the only ones Params does not have.
-inline constexpr std::array<CurveParamField, 9> CURVE_PARAM_FIELDS{{
+/// `holes`, `tiers` and `dark` are the only ones Params does not have.
+inline constexpr std::array<CurveParamField, 10> CURVE_PARAM_FIELDS{{
     {"arches", &CurveParams::arches},
     {"archSize", &CurveParams::archSize},
     {"legs", &CurveParams::legs},
@@ -411,6 +417,7 @@ inline constexpr std::array<CurveParamField, 9> CURVE_PARAM_FIELDS{{
     {"clearance", &CurveParams::clearance},
     {"hang", &CurveParams::hang},
     {"backOpen", &CurveParams::backOpen},
+    {"dark", &CurveParams::dark},
 }};
 
 /// @brief Region of a world point (`Rock.layout.REGION`, same numeric codes).

@@ -220,6 +220,7 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material) {
     d.reliefMax = scene.reliefMax;
     d.ribAngle = scene.ribAngle;
     d.toned = scene.toned;
+    d.caves = scene.caves;
     // the light colours of the scene are set for the reference stone; with a material they turn with its
     // stone (harmonize, automatic colours); the bounce is light reflected by the stone, its chroma follows
     // too

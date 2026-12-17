@@ -207,6 +207,11 @@ Image paintTile(const PreparedScene& scene, const TileRequest& request);
 Image paintTile(const scene::Scene& scene, const Material& material, const TileRequest& request);
 
 /// @brief Colours of the part kinds in Mode::Parts, by scene KIND (index 0 unused), 0..255.
-inline constexpr std::array<std::array<int, 3>, 6> KIND_COLOURS{
-    {{200, 200, 200}, {92, 112, 158}, {170, 134, 104}, {238, 188, 92}, {206, 126, 64}, {128, 170, 104}}};
+inline constexpr std::array<std::array<int, 3>, 7> KIND_COLOURS{{{200, 200, 200},
+                                                                 {92, 112, 158},
+                                                                 {170, 134, 104},
+                                                                 {238, 188, 92},
+                                                                 {206, 126, 64},
+                                                                 {128, 170, 104},
+                                                                 {58, 70, 104}}};
 } // namespace riot::terrain::paint

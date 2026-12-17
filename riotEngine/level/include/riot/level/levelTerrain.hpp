@@ -123,10 +123,11 @@ constexpr const TerrainControl& terrainControl(std::string_view name) {
 /// the order an editor shows them: its arches, legs and coves as in
 /// terrainControls, the share of holes in it and the depth of the benches of
 /// its tall walls, which only a curve has, and the passage, ceiling and back
-/// wall of the gallery it is the floor of - a cave of its own
-/// (terrain::layout::CurveParams). Unset, `holes` and `tiers` are 1: the rock
-/// as the rest of the terrain has it.
-inline constexpr std::array<TerrainControl, 9> terrainCurveControls{{
+/// wall of the gallery it is the floor of - a cave of its own - and how far
+/// that gallery is a closed, dark cave (terrain::layout::CurveParams). Unset,
+/// `holes` and `tiers` are 1 and `dark` is 0: the rock as the rest of the
+/// terrain has it.
+inline constexpr std::array<TerrainControl, 10> terrainCurveControls{{
     terrainControl("arches"),
     terrainControl("archSize"),
     terrainControl("legs"),
@@ -136,6 +137,7 @@ inline constexpr std::array<TerrainControl, 9> terrainCurveControls{{
     terrainControl("clearance"),
     terrainControl("hang"),
     terrainControl("backOpen"),
+    {"dark", "Closed cave (0 = open gallery, 1 = dark cave)", 0, 1, 0.05},
 }};
 
 /// @brief Authored terrain of a level. Plain data in metres, +X right and +Y
@@ -169,7 +171,7 @@ struct TerrainBrief {
     /// @return Whether a curve sets a parameter for itself.
     bool setsCurveParameter(const Id& curve, std::string_view name) const;
     /// @return A curve's own value of a parameter of terrainCurveControls, or
-    /// the terrain's (TerrainBrief::parameter; 1 for holes and tiers). An unset number
+    /// the terrain's (TerrainBrief::parameter; 1 for holes and tiers, 0 for dark). An unset number
     /// of arches is shown so; the curve then has as many as the terrain puts
     /// under it.
     /// @throws std::invalid_argument for a name that is not a curve control.

@@ -189,6 +189,9 @@ Description merge(std::span<const Placed> pieces, const World& world) {
         for (Bed& bed : piece.parts.beds) {
             move(bed.rings, dx, dy);
         }
+        for (Cave& cave : piece.parts.caves) {
+            move(cave.rings, dx, dy);
+        }
         for (Plate& plate : piece.parts.plates) {
             move(plate, dx, dy);
             if (plate.surf >= 0) {
@@ -213,6 +216,7 @@ Description merge(std::span<const Placed> pieces, const World& world) {
         append(out.parts.recess.holes, piece.parts.recess.holes);
         append(out.parts.beds, piece.parts.beds);
         append(out.parts.plates, piece.parts.plates);
+        append(out.parts.caves, piece.parts.caves);
         append(out.collision.rings, piece.collision.rings);
         append(out.walkable.lines, piece.walkable.lines);
     }

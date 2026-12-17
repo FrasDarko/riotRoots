@@ -690,6 +690,8 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             const FaceInfo& F = d.faces[b.gb[j].face];
             const double zc = b.gb[j].z;
             const int kind = F.kind, code = F.code;
+            // (the rock behind a cave's back wall is painted in the back wall's material)
+            const int matKind = kind == scene::KIND.DEEP ? scene::KIND.RECESS : kind;
             double nx = F.wall ? b.ax[j] : F.normal[0], ny = F.wall ? b.ay[j] : F.normal[1], nz = F.normal[2];
             const double ny0 = ny;
             if (code > 0 && b.dist[j] < code) { // the relief: n ~ (-dh/dx, -dh/dy, 1)
@@ -759,14 +761,26 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 nv[0] = nx;
                 nv[1] = ny;
                 nv[2] = nz;
-                facetNormal(*MAT, state, nv, kind, mFace, wxp, wyp, ang, matLevel);
+                facetNormal(*MAT, state, nv, matKind, mFace, wxp, wyp, ang, matLevel);
                 nx = nv[0];
                 ny = nv[1];
                 nz = nv[2];
             }
             bilateral((wxp - lox) * Ss - 0.5, fy, zc);
-            const double s = std::max({shS, static_cast<double>(sampled(b.shs)), hdShade * hSk}),
-                         oc = sampled(b.ao) * hAO;
+            // in a cave (scene::CaveLight): its back wall, the rock behind it and what is seen in its open
+            // space take the sky and the sun its mouths and shafts let in, not the front faces around it
+            double caveSky = 1, caveSun = 1;
+            if (d.caves.w) {
+                const scene::CaveLight::Sample cave = d.caves.at(wxp, wyp);
+                if (cave.open || kind == scene::KIND.RECESS || kind == scene::KIND.DEEP) {
+                    const double deep = kind == scene::KIND.DEEP ? scene::DEEP_WALL.light : 1;
+                    caveSky = cave.sky * deep;
+                    caveSun = cave.sun * deep;
+                    hSk *= caveSky;
+                }
+            }
+            const double s = std::max({shS, static_cast<double>(sampled(b.shs)), hdShade * hSk, 1 - caveSun}),
+                         oc = sampled(b.ao) * hAO * caveSky;
             // contact line: a nearer part close by on screen -> this (farther) pixel is at the foot of its
             // edge (not between two front faces of the same rounded mass (a kind with a volume): a terrace of
             // a tafone and the face around it are one weathered surface, not two parts)
@@ -825,7 +839,7 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 double factor = shV * ink;
                 if (MAT) {
                     const ColourTerms t =
-                        colourTerms(*MAT, state, kind, mFace, wxp, wyp, ang, matLevel, oc, dT);
+                        colourTerms(*MAT, state, matKind, mFace, wxp, wyp, ang, matLevel, oc, dT);
                     factor *= t.value * t.detail;
                     sm[0] = toByte(t.warmth * 255);
                     sm[1] = toByte(t.stain * 255);
@@ -880,7 +894,7 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                         lcol[c] += (hdC[c] - lcol[c]) * k;
                     }
                 }
-                colour(*MAT, state, col, v, kind, mFace, wxp, wyp, ang, matLevel, oc, dT, &lcol,
+                colour(*MAT, state, col, v, matKind, mFace, wxp, wyp, ang, matLevel, oc, dT, &lcol,
                        hdGrey * hSk);
                 if (tn != 0) {
                     const double Y = 0.299 * col[0] + 0.587 * col[1] + 0.114 * col[2];
@@ -905,8 +919,8 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 o[1] = toByte(col[1]);
                 o[2] = toByte(col[2]);
             } else if (view.mode == Mode::Parts) {
-                const std::array<int, 3>& kc =
-                    KIND_COLOURS[static_cast<size_t>(kind >= 1 && kind <= 5 ? kind : 0)];
+                const std::array<int, 3>& kc = KIND_COLOURS[static_cast<size_t>(
+                    kind >= 1 && kind < int(KIND_COLOURS.size()) ? kind : 0)];
                 const double k = 0.35 + 0.75 * v;
                 o[0] = toByte(kc[0] * k);
                 o[1] = toByte(kc[1] * k);

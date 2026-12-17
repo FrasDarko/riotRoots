@@ -14,13 +14,16 @@
 // (opaque well inside the collision outline, transparent in the open air above the terrain and through
 // the see-through holes of the body), the three modes give plausible pictures, the tile's surface lit
 // again with the scene's shading constants gives its picture (as terrain.frag of riot/render lights it),
-// and one line of timings.
+// and one line of timings. A gallery its floor curve makes a dark cave (layout::CurveParams::dark) is
+// painted darker inside, the rock away from it as it was, and its surface lit again gives its picture too.
 #include "fixture.hpp"
 
 #include "riot/procgen/terrainPaint/material.hpp"
 #include "riot/procgen/terrainPaint/painter.hpp"
 
+#include "riot/procgen/terrain/build.hpp"
 #include "riot/procgen/terrain/description.hpp"
+#include "riot/procgen/terrain/layout.hpp"
 #include "riot/procgen/terrain/scene.hpp"
 
 #include "riot/procgen/terrain/jsMath.hpp"
@@ -531,6 +534,81 @@ void checkTiles(const PreparedScene& scene, double x, double y, int width, int h
     }
 }
 
+// A level over a longer floor, its gallery open at both ends, painted as an open gallery and as a dark cave:
+// inside the cave the back wall is darker, away from it nothing changes, and the cave's surface lit again
+// gives its picture.
+void checkCave(const Material& material) {
+    layout::Params p;
+    p.seed = 37;
+    p.width = 2400;
+    p.height = 1080;
+    p.ground = 960;
+    const std::vector<layout::Curve> curves{{{600, 360}, {1200, 348}, {1800, 360}},
+                                            {{240, 888}, {2160, 888}}};
+    std::vector<layout::CurveParams> own(2);
+    const Description open = build(layout::generate(curves, p, own));
+    own[1].dark = 1;
+    const Description cave = build(layout::generate(curves, p, own));
+    const PreparedScene openScene = prepare(scene::build(open), &material),
+                        caveScene = prepare(scene::build(cave), &material);
+    const double scale = 0.5, x0 = 0, y0 = 200, w = 2400, h = 800;
+    const Image before = paint(openScene, x0, y0, w, h, scale), after = paint(caveScene, x0, y0, w, h, scale);
+    double bx0 = INFINITY, by0 = INFINITY, bx1 = -INFINITY, by1 = -INFINITY;
+    for (const Ring& r : cave.parts.caves.at(0).rings) {
+        for (size_t i = 0; i + 1 < r.size(); i += 2) {
+            bx0 = std::min(bx0, r[i]);
+            bx1 = std::max(bx1, r[i]);
+            by0 = std::min(by0, r[i + 1]);
+            by1 = std::max(by1, r[i + 1]);
+        }
+    }
+    size_t inside = 0, darker = 0, away = 0, changed = 0;
+    for (int py = 0; py < before.height; py++) {
+        for (int px = 0; px < before.width; px++) {
+            const size_t i = (size_t(py) * size_t(before.width) + size_t(px)) * 4;
+            if (before.rgba[i + 3] < 255) {
+                continue;
+            }
+            const double x = x0 + (px + 0.5) / scale, y = y0 + (py + 0.5) / scale;
+            const auto luma = [i](const Image& q) {
+                return 0.299 * q.rgba[i] + 0.587 * q.rgba[i + 1] + 0.114 * q.rgba[i + 2];
+            };
+            bool in = false;
+            for (const Ring& r : cave.parts.caves[0].rings) {
+                in = in != insideRing(r, x, y);
+            }
+            if (in) {
+                inside++;
+                darker += luma(after) < 0.8 * luma(before);
+            } else if (x < bx0 - 200 || x > bx1 + 200 || y < by0 - 200 || y > by1 + 200) {
+                away++;
+                changed += std::memcmp(&before.rgba[i], &after.rgba[i], 4) != 0;
+            }
+        }
+    }
+    std::cout << "dark cave: " << darker << " of " << inside << " pixels inside it darker, " << changed
+              << " of " << away << " away from it changed\n";
+    if (inside == 0 || darker < inside / 3) {
+        fail("a dark cave is not painted darker inside");
+    }
+    if (away == 0 || changed != 0) {
+        fail("a dark cave changes the rock away from it");
+    }
+    TileRequest request;
+    request.worldX = x0;
+    request.worldY = y0;
+    request.worldWidth = w;
+    request.worldHeight = h;
+    request.pixelsPerUnit = scale;
+    request.shadows = false;
+    PaintContext context;
+    Image plain;
+    Surface surface;
+    paintTile(caveScene, request, context, plain);
+    paintSurface(caveScene, request, context, surface);
+    checkSurface(plain, surface, shading(caveScene));
+}
+
 void checkPainter(const std::string& fixtures, const std::string& materialDir) {
     const json document = json::parse(readText(fixtures + "/golden/reference_s37.json"));
     const Description terrain = fromJson(document.at("terrain").dump());
@@ -820,6 +898,8 @@ void checkPainter(const std::string& fixtures, const std::string& materialDir) {
     if (sameImage(clay, parts) || sameImage(world, clay)) {
         fail("the modes give the same picture");
     }
+
+    checkCave(material);
 
     // -- timings (single thread, the fastest of five; information, not a check)
     PaintContext context;

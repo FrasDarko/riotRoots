@@ -54,8 +54,9 @@ int main() {
     // the merged world: 2640 x 600 units, the ground line at 480; the first piece's world starts 240 lower
     const Description ground = terrain(480, 360, 240, {});
     const Description mesa = terrain(1200, 600, 480, {{{300, 200}, {600, 190}, {900, 200}}});
-    const Description small =
+    Description small =
         terrain(960, 600, 480, {{{200, 260}, {500, 250}, {760, 260}}, {{240, 400}, {700, 400}}});
+    small.parts.caves.push_back({1, small.parts.recess.rings}); // its gallery a dark cave
     const std::array<Placed, 3> pieces{{{&ground, 0, 240}, {&mesa, 480, 0}, {&small, 1680, 0}}};
     const World world{2640, 600, 480};
     const Description whole = merge(pieces, world);
@@ -73,6 +74,12 @@ int main() {
                                  whole.parts.body.rings[mesa.parts.body.rings.size() + i], 1680, 0);
     }
     check(moved, "the body rings lie where their pieces put them");
+    bool caves = whole.parts.caves.size() == 1 &&
+                 whole.parts.caves[0].rings.size() == small.parts.caves[0].rings.size();
+    for (std::size_t i = 0; caves && i < small.parts.caves[0].rings.size(); i++) {
+        caves = movedBy(small.parts.caves[0].rings[i], whole.parts.caves[0].rings[i], 1680, 0);
+    }
+    check(caves, "the caves lie where their pieces put them");
     check(whole.parts.plates.size() ==
               ground.parts.plates.size() + mesa.parts.plates.size() + small.parts.plates.size(),
           "every plate");

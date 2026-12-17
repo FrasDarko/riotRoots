@@ -92,6 +92,12 @@ The steps and their constants are those of `gbuffer.js` (terrainGen `ARCHITECTUR
 7. **Shading** per pixel: toon steps, sky ambient and rim, bounce from below, light inside holes, contact
    lines, the tone of the plate; then the colour rule of the material (with drips below top edges).
 
+Inside a closed cave (`scene::CaveLight`, a floor curve's `dark`) the open space and the walls behind it
+keep only the sky and the sun its mouths let in: both multiply the occlusion and the sky seen through a
+hole, and the missing sun is a shadow. The rock behind the back wall (kind `DEEP`) is painted as a back
+wall, darker. All of it goes into the occlusion, the shadow and the hole sky of the `Surface`, so the GPU
+lights it the same way without a change of its shader.
+
 ## Deliberate deviations from `gbuffer.js`
 
 The prototype draws with Canvas2D and works around its blending. This module has its own scanline

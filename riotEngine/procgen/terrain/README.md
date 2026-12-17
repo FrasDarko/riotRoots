@@ -96,6 +96,14 @@ curve set anything, so a terrain where none does stays exactly as it was, and ch
 leaves the coves, arches and legs of the others where they were. The terrain description carries the
 values in `source.curveParams`, only when a curve sets one.
 
+A floor curve's `dark` (0..1) makes its gallery a closed cave without changing any rock: the
+description lists the cave's outline in `parts.caves` (only when there is one), and the scene puts
+rock behind its back wall (`scene::DEEP_WALL`, prisms of kind `DEEP`) and lights it in the plane of
+the level (`scene::CaveLight`): rays from a lattice over the cave find how much of the sky and of the
+sun its mouths and shafts let in, so it darkens away from them. The rock in front of the level, cut
+away for the view, lets no light in. A gallery whose floor sets no `dark` is an open arcade, as
+before.
+
 All functions are pure and keep no state: build different terrains, or the same one, on several
 threads at once. Nothing here is fast enough to run per frame — generate after an edit, on a worker
 thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times). Inside one build the
@@ -116,7 +124,7 @@ there, so the result is the same on any number of cores.
 | `engine.terrain.pipeline` | the whole generator for 21 further inputs: previews, options, rib styles, other world sizes |
 | `engine.terrain.scale` | rock 25 to 120 m tall keeps coves, arches, legs and galleries of the tuned size and tafoni near open space (SCALE in `layout.hpp`) |
 | `engine.terrain.curve-params` | a curve's own parameters shape only the rock under it; the other curves keep theirs exactly (CurveParams in `layout.hpp`) |
-| `engine.terrain.caves` | a drop between two cave floors opens a shaft; a floor curve's passage, ceiling and back wall are its own and leave the other galleries as they are |
+| `engine.terrain.caves` | a drop between two cave floors opens a shaft; a floor curve's passage, ceiling and back wall are its own and leave the other galleries as they are; `dark` makes a closed cave, rock behind its back wall, darker away from its mouths, and changes no rock |
 | `engine.terrain.merge` | terrains side by side join into one: their parts moved, their curves numbered across them, one ground outline and one walkable line over every seam |
 | `engine.terrain.tiers` | a wall above `TIERS.minDrop` is a staircase with flat, walkable benches within its room, its top edge on the curve, never over another curve; a canyon keeps its floor (TIERS in `layout.hpp`) |
 

@@ -81,6 +81,7 @@ struct PreparedScene::Data {
     double zMin{}, reliefMax{}, ribAngle{};
     bool toned{};
     std::array<bool, 8> volumeKind{}; ///< Kinds with a volume.
+    scene::CaveLight caves;           ///< The light inside the caves (scene::Scene::caves).
     // geometry
     std::vector<FaceInfo> faces; ///< Index 0 = no face.
     std::vector<Ring> rings;

@@ -515,6 +515,51 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
             h.depth = RECESS.depth;
         }
     }
+    // CAVES: the galleries whose floor curve sets `dark` (layout::CurveParams), traced as the recess is:
+    // the back wall nodes of such a gallery, and the nodes the recess is dilated by next to them. One cave
+    // per darkness; nothing at all when no curve sets one
+    std::vector<Cave> caves;
+    if (std::ranges::any_of(L.surfs, [](const layout::Surface& S) { return S.own.dark.value_or(0) > 0; })) {
+        std::vector<double> dark(count, std::numeric_limits<double>::quiet_NaN());
+        for (std::size_t k = 0; k < count; k++) {
+            if (recess[k] && code(k) == Region::Back) {
+                const int si = layout::galleryFloorAt(L, double(k % nx) * g, F.y0 + double(k / nx) * g);
+                dark[k] =
+                    si >= 0 ? core::r2(core::clamp(L.surfs[std::size_t(si)].own.dark.value_or(0), 0, 1)) : 0;
+            }
+        }
+        std::vector<double> amount(count, 0);
+        std::map<double, std::vector<std::uint8_t>> masks;
+        for (std::size_t k = 0; k < count; k++) {
+            if (!recess[k]) {
+                continue;
+            }
+            double v = dark[k];
+            const int i = int(k % nx), j = int(k / nx);
+            for (int dj = -2; dj <= 2 && std::isnan(v); dj++) {
+                for (int di = -2; di <= 2 && std::isnan(v); di++) {
+                    const int a = i + di, b = j + dj;
+                    if (a >= 0 && b >= 0 && a < nx && b < F.ny) {
+                        v = dark[std::size_t(b) * nx + std::size_t(a)];
+                    }
+                }
+            }
+            if (v > 0) {
+                amount[k] = v;
+                auto& mask = masks[v];
+                mask.resize(count);
+                mask[k] = 1;
+            }
+        }
+        for (const auto& [v, mask] : masks) {
+            Rings rings = trace::contours(
+                F, [&](std::size_t k) { return static_cast<int>(mask[k]); },
+                [&](double x, double y) { return fRecess(x, y) && amount[node(x, y)] == v; }, steps, eps);
+            if (!rings.empty()) {
+                caves.push_back({v, std::move(rings)});
+            }
+        }
+    }
     // VIEW TUNNELS: a through gap between ribs cut straight through the part shows the background only
     // where its outline overlaps itself moved by the projection (0.4 x the depth = 24 for the body): a
     // narrow gap showed only its tunnel wall, a dark slot. Its tunnel follows the view instead:
@@ -677,6 +722,7 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
     terrain.parts.recess.holes = std::move(recessHoles);
     terrain.parts.beds = std::move(beds);
     terrain.parts.plates = std::move(plates);
+    terrain.parts.caves = std::move(caves);
     terrain.collision.rings = std::move(collRings);
     terrain.walkable = std::move(walkable);
 

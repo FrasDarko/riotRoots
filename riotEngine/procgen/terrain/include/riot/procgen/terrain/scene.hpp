@@ -39,6 +39,7 @@
 #include "riot/procgen/terrain/description.hpp"
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -50,8 +51,9 @@ using Shear = std::array<double, 4>;
 
 // ---------------------------------------------------------------- constant tables
 /// @brief The kinds of prisms: small integers, also written into the renderer's G-buffer (kind * 40).
+/// DEEP is the rock behind the back wall of a cave (DEEP_WALL), painted in the back wall's material.
 struct Kinds {
-    int RECESS = 1, BODY = 2, CAP = 3, CAP_LOW = 4, TALUS = 5;
+    int RECESS = 1, BODY = 2, CAP = 3, CAP_LOW = 4, TALUS = 5, DEEP = 6;
 };
 inline constexpr Kinds KIND{};
 
@@ -349,6 +351,52 @@ struct Hole {
     double depth{}; ///< Thickness of the part.
 };
 
+/// @brief The rock behind the back wall of a cave (Parts::caves): a prism of the cave's outline, `gap`
+/// behind the back wall's back face and `depth` thick, rounded by `relief`. What the openings of the back
+/// wall show instead of the background; further from the cave's mouths, it keeps `light` of the cave's
+/// light (CaveLight), so that the back wall stands out against it.
+struct DeepWall {
+    double gap, depth, relief, light;
+};
+inline constexpr DeepWall DEEP_WALL{24, 36, 8, 0.5};
+
+/// @brief How the light inside the caves is found (CaveLight): rays in the plane of the level from every
+/// node of a lattice over the caves, through their mouths and shafts.
+struct CaveLightRules {
+    double cell;  ///< Spacing of the lattice, world units.
+    double reach; ///< A ray that has hit no rock after this many units sees the open sky.
+    int skyRays;  ///< Rays over the upper half, from one horizon to the other (more weight upwards).
+    int sunRays;  ///< Rays towards the light, spread over `spread` degrees on either side (a soft edge).
+    double spread;
+    /// The share of the sky light the darkest cave keeps (lamps light the rest): not pitch black.
+    double keep;
+    /// The share of open rays that counts as all of the sky: a point in a cave's mouth sees half of it.
+    double open;
+    int smooth; ///< Passes of a 3 x 3 mean over the open nodes (the rays leave a fine grain).
+};
+inline constexpr CaveLightRules CAVE_LIGHT{12, 720, 24, 5, 6, 0.4, 0.5, 2};
+
+/// @brief The light inside the caves (Parts::caves): how much of the sky and of the sun reaches a point
+/// of a cave, in the plane of the level (its mouths and shafts let it in; the rock in front of the level,
+/// cut away for the view, does not), on a lattice over the caves. 1 everywhere else; a cave of amount a
+/// keeps 1 - a of the light it takes away. A renderer dims the ambient light of the faces in the caves
+/// by `sky`, and their sunlight by `sun`: the back walls, the rock behind them and the faces seen in the
+/// caves' open space (floors and sides), not the front faces of the rock around them.
+struct CaveLight {
+    double x0{}, y0{}, cell{};      ///< The lattice's first node and spacing, world units.
+    int w{}, h{};                   ///< Nodes per row and rows; 0 without caves.
+    std::vector<float> sky;         ///< Per node, row by row: the share of the sky light.
+    std::vector<float> sun;         ///< Per node: the share of the sunlight.
+    std::vector<std::uint8_t> open; ///< Per node: 1 in a cave's open space, 0 elsewhere (also in its rock).
+    /// @brief The light at a point.
+    struct Sample {
+        double sky{1}, sun{1};
+        bool open{}; ///< The nearest node lies in a cave's open space.
+    };
+    /// @return The light at a world point: `sky` and `sun` interpolated between the nodes, 1 off the lattice.
+    Sample at(double x, double y) const;
+};
+
 /// @brief Settings of the look that are not lights.
 struct Style {
     double reliefScale{}; ///< Multiplier of the relief height.
@@ -381,6 +429,7 @@ struct Scene {
     /// Direction of the rib lattice in degrees (the body's `ribAngle`); materials orient their streaks
     /// along it.
     double ribAngle{};
+    CaveLight caves; ///< The light inside the caves; empty (w = 0) without caves.
 };
 
 /// @brief Options of scene::build. Every member starts at the reference's default.
@@ -418,6 +467,8 @@ struct Options {
 /// @brief Build the scene of a terrain description.
 /// @param terrain The description; its parts become prisms. Nothing of it is referenced afterwards.
 /// @param opts Light and look; see Options.
+/// A cave (Parts::caves) adds a prism of kind DEEP behind its back wall (DEEP_WALL) and its light
+/// (Scene::caves). Without caves the scene is what it was before caves existed.
 /// @return The scene with its prisms sorted far -> near. Parts at (almost) the same depth are sorted
 /// lower ones first, so an upper plate's overhanging lip is drawn over the top face of the plate
 /// below it. The sort key is `round(sortZ / 3)` descending, then `sortY` descending, and stable.

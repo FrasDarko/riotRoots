@@ -200,6 +200,17 @@ std::string toJson(const Description& terrain) {
         json.endObject();
     }
     json.endArray();
+    if (!parts.caves.empty()) {
+        json.key("caves").beginArray();
+        for (const Cave& c : parts.caves) {
+            json.beginObject();
+            json.key("amount").number(c.amount);
+            json.key("rings");
+            writeRings(json, c.rings);
+            json.endObject();
+        }
+        json.endArray();
+    }
     json.endObject();
 
     // (the legacy `layers` and `sprites` of the reference would stand here)
@@ -519,6 +530,16 @@ Description fromJson(std::string_view json) {
         terrain.parts.beds = readBeds(*beds, Where{&partsAt, "beds"});
     }
     terrain.parts.plates = readPlates(need(parts, partsAt, "plates"), Where{&partsAt, "plates"});
+    if (const Json* caves = find(parts, partsAt, "caves")) {
+        const Where cavesAt{&partsAt, "caves"};
+        needArray(*caves, cavesAt);
+        for (const Json& c : *caves) {
+            const Where here{&cavesAt, {}, terrain.parts.caves.size()};
+            Cave& cave = terrain.parts.caves.emplace_back();
+            cave.amount = number(c, here, "amount");
+            cave.rings = coordinateLists(need(c, here, "rings"), Where{&here, "rings"});
+        }
+    }
 
     // (`layers` and `sprites`, the legacy flat data of the reference, are not read)
 
