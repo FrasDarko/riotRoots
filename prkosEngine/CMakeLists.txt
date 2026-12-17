@@ -9,6 +9,8 @@
 # Layers, lowest first. Each one may include only the layers listed after the arrow.
 #
 #     core           identity, deterministic seeds, build info      -> (nothing)
+#     math           3D vectors, quaternions, easing, springs       -> (nothing)
+#     collision      a level's solid and its surface, by probing    -> math
 #     geometry       metric shapes, curves, camera projection       -> core
 #     structure      procedural cast structures                     -> geometry
 #     terrain        procedural rock terrain from walk curves       -> (nothing)
@@ -35,6 +37,8 @@ include(PrkosEngineBuild)
 include(PrkosEngineDependencies)
 
 add_subdirectory(core)
+add_subdirectory(math)
+add_subdirectory(collision)
 add_subdirectory(geometry)
 add_subdirectory(procgen/structure)
 add_subdirectory(procgen/terrain)
@@ -49,7 +53,7 @@ add_subdirectory(platform)
 # One name for games that want the whole engine.
 add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
-    prkos::core prkos::geometry prkos::structure prkos::terrain prkos::terrainPaint prkos::architecture
+    prkos::core prkos::math prkos::collision prkos::geometry prkos::structure prkos::terrain prkos::terrainPaint prkos::architecture
     prkos::buildings prkos::level prkos::render prkos::runtime prkos::platform)
 add_library(prkos::engine ALIAS prkos_engine)
 

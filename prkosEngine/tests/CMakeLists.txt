@@ -79,6 +79,7 @@ set_tests_properties(engine.render.terrain-shading PROPERTIES SKIP_RETURN_CODE 7
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
 add_subdirectory(terrain)
+add_subdirectory(motion)
 
 # ---- golden snapshots -------------------------------------------------------------------------
 # Every level is run through all generators and compared with a committed digest.
