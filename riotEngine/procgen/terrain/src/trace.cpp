@@ -2,6 +2,8 @@
 // which cells are visited (it is the order of the returned rings): see DETERMINISM.md.
 #include "riot/procgen/terrain/trace.hpp"
 
+#include "parallel.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
@@ -49,11 +51,15 @@ Field sampleField(const layout::Layout& L, const FieldOptions& opts) {
     std::vector<std::uint8_t>& val = F.val;
     const auto outside = [&](double x, double y) { return x < 0 || x > W || y < 0 || y > H; };
 
-    // evaluate a list of node rows in one column
-    std::vector<double> ys, depths;
-    std::vector<int> js;
-    std::vector<layout::Region> codes;
-    const auto column = [&](int i, const std::vector<int>& list) {
+    // evaluate a list of node rows in one column (with the scratch of the range of columns it is in: the
+    // columns are evaluated on several threads, each writes only its own nodes)
+    struct Scratch {
+        std::vector<double> ys, depths;
+        std::vector<int> js;
+        std::vector<layout::Region> codes;
+    };
+    const auto column = [&](Scratch& scratch, int i, const std::vector<int>& list) {
+        auto& [ys, depths, js, codes] = scratch;
         const double x = F.X(i);
         ys.clear();
         js.clear();
@@ -89,14 +95,22 @@ Field sampleField(const layout::Layout& L, const FieldOptions& opts) {
         }
     };
 
+    // run `each(scratch, i)` for i in [0, count), on several threads, a scratch per range of columns
+    const auto parallelColumns = [&](int count, const auto& each) {
+        parallelRanges(count, 8, [&](int begin, int end) {
+            Scratch scratch;
+            for (int i = begin; i < end; i++) {
+                each(scratch, i);
+            }
+        });
+    };
+
     // 1. coarse nodes
     std::vector<int> coarseRows;
     for (int J = 0; J <= nCy; J++) {
         coarseRows.push_back(J * q);
     }
-    for (int I = 0; I <= nCx; I++) {
-        column(I * q, coarseRows);
-    }
+    parallelColumns(nCx + 1, [&](Scratch& scratch, int I) { column(scratch, I * q, coarseRows); });
 
     // 2. active cells: corners differ, or a small feature overlaps the cell
     std::vector<std::uint8_t> act(static_cast<std::size_t>(nCx) * nCy, 0);
@@ -147,27 +161,33 @@ Field sampleField(const layout::Layout& L, const FieldOptions& opts) {
         }
     }
 
-    // 3. refine active cells (column by column)
-    std::vector<int> rows;
+    // 3. refine active cells (column by column): the node rows of the cells of every column of coarse cells
+    // that are active and not done yet, then every column of nodes with those of the coarse columns it
+    // borders (a node takes the same value whichever list evaluates it)
+    std::vector<std::vector<int>> rows(static_cast<std::size_t>(nCx));
     std::vector<std::uint8_t> done(static_cast<std::size_t>(nCx) * nCy, 0);
     const auto refine = [&] {
         for (int I = 0; I < nCx; I++) {
-            rows.clear();
+            std::vector<int>& list = rows[static_cast<std::size_t>(I)];
+            list.clear();
             for (int J = 0; J < nCy; J++) {
                 if (act2[coarse(I, J)] && !done[coarse(I, J)]) {
                     done[coarse(I, J)] = 1;
                     for (int j = J * q; j <= J * q + q; j++) {
-                        rows.push_back(j);
+                        list.push_back(j);
                     }
                 }
             }
-            if (rows.empty()) {
-                continue;
-            }
-            for (int i = I * q; i <= I * q + q; i++) {
-                column(i, rows);
-            }
         }
+        parallelColumns(nx, [&](Scratch& scratch, int i) {
+            const int I = i / q;
+            if (I < nCx) {
+                column(scratch, i, rows[static_cast<std::size_t>(I)]);
+            }
+            if (i % q == 0 && I > 0) {
+                column(scratch, i, rows[static_cast<std::size_t>(I - 1)]);
+            }
+        });
     };
     refine();
     // 3b. grow the refined region until it is closed: an inactive cell whose border carries a refined
@@ -383,6 +403,22 @@ Rings contours(const Grid& F, const NodeMask& m, const Inside& inside, int steps
         py = (ay + by) / 2;
     };
 
+    // every crossing's position, each on its own: on several threads when there are many (the bisection
+    // asks `inside` steps times per crossing)
+    std::vector<double> cx(crossings.size()), cy(crossings.size());
+    const auto place = [&](int begin, int end) {
+        for (int c = begin; c < end; c++) {
+            pos(crossings[static_cast<std::size_t>(c)].id, cx[static_cast<std::size_t>(c)],
+                cy[static_cast<std::size_t>(c)]);
+        }
+    };
+    const int count = static_cast<int>(crossings.size());
+    if (count >= 2048) {
+        parallelRanges(count, 256, place);
+    } else {
+        place(0, count);
+    }
+
     std::vector<std::uint8_t> seen(crossings.size(), 0);
     Rings rings;
     for (std::size_t first = 0; first < crossings.size(); first++) {
@@ -395,10 +431,8 @@ Rings contours(const Grid& F, const NodeMask& m, const Inside& inside, int steps
         std::size_t cur = first;
         for (int guard = 0; guard < 10000000; guard++) {
             seen[cur] = 1;
-            double px = 0, py = 0;
-            pos(crossings[cur].id, px, py);
-            pts.push_back(px);
-            pts.push_back(py);
+            pts.push_back(cx[cur]);
+            pts.push_back(cy[cur]);
             const EdgeId a = crossings[cur].a, b = crossings[cur].b;
             const EdgeId nxt = a != prev ? a : b;
             if (nxt == none || nxt == id0) {

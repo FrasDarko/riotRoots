@@ -1,6 +1,7 @@
 // Port of the rib gap frames of src/ribs.js (Rock.ribs.struts, voronoi, ribFrame). The closures of
 // the reference that the opening potential `air` captures become a struct per frame (StrutField,
 // RibField), shared by the returned Frame. Keep the order of floating-point operations: see DETERMINISM.md.
+#include "parallel.hpp"
 #include "ribsInternal.hpp"
 #include "riot/procgen/terrain/ribs.hpp"
 #include "riot/procgen/terrain/trace.hpp"
@@ -483,14 +484,22 @@ Frame struts(const layout::Layout& L, const FrameOptions& o) {
     const auto bodyNode = [nx, ny](int i, int j) {
         return static_cast<std::size_t>(std::min(ny - 1, 2 * j)) * nx + std::min(nx - 1, 2 * i);
     };
-    for (int j = jy0; j <= jy1; j++) {
-        for (int i = ix0; i <= ix1; i++) {
-            const std::size_t k = bodyNode(i, j);
-            if (mask[k] && D[k] > 0 && F.air(i * q, y0 + j * q) > 0) {
-                m[static_cast<std::size_t>(j) * mx + i] = 1;
+    // (row by row on several threads; the potential of every node an opening may hold is kept for the
+    // tests of the openings below)
+    std::vector<double> airM(m.size(), NOT_A_NUMBER);
+    parallelRanges(jy1 - jy0 + 1, 2, [&](int begin, int end) {
+        for (int j = jy0 + begin; j < jy0 + end; j++) {
+            for (int i = ix0; i <= ix1; i++) {
+                const std::size_t k = bodyNode(i, j), n = static_cast<std::size_t>(j) * mx + i;
+                if (mask[k] && D[k] > 0) {
+                    airM[n] = F.air(i * q, y0 + j * q);
+                    if (airM[n] > 0) {
+                        m[n] = 1;
+                    }
+                }
             }
         }
-    }
+    });
     // option whole: the area of every cell cut only by the cap and the ground (not by the rim along the
     // outline)
     std::vector<float> cellArea;
@@ -560,7 +569,7 @@ Frame struts(const layout::Layout& L, const FrameOptions& o) {
         if (truthy(o.minInner)) {
             inner = 0;
             for (const int k : comp) {
-                inner = jsMax(inner, F.air((k % mx) * q, y0 + (k / mx) * q));
+                inner = jsMax(inner, airM[static_cast<std::size_t>(k)]);
             }
         }
         if (truthy(o.minBand)) {
@@ -611,7 +620,7 @@ Frame struts(const layout::Layout& L, const FrameOptions& o) {
             int kb = comp[0];
             double best = -INF;
             for (const int k : comp) {
-                const double a = F.air((k % mx) * q, y0 + (k / mx) * q);
+                const double a = airM[static_cast<std::size_t>(k)];
                 if (a > best) {
                     best = a;
                     kb = k;

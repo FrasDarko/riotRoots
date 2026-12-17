@@ -1,6 +1,7 @@
 // Port of src/layout.js (Rock.layout), part 3: step 11 of generate(), the differential erosion, and
 // closedPockets. Keep the order of floating-point operations: see DETERMINISM.md.
 #include "layoutInternal.hpp"
+#include "parallel.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -145,8 +146,7 @@ void differentialErosion(Layout& L, std::size_t underCount) {
     std::vector<float> dep(cellCount), bdep(cellCount);
     std::vector<std::uint8_t> open0(cellCount); // open in the collision before the erosion
     std::vector<float> dD(cellCount); // distance down through front rock / blocks to open space or a gallery
-    std::vector<double> ys(at(ny)), depths(at(ny)), bdepths(at(ny));
-    std::vector<Region> codes(at(ny));
+    std::vector<double> ys(at(ny));
     for (int j = 0; j < ny; j++) {
         ys[at(j)] = std::min(G, ey0 + j * g);
     }
@@ -154,7 +154,7 @@ void differentialErosion(Layout& L, std::size_t underCount) {
     // under a cantilever is one smooth sweep, the sides of an arch follow its curve - their soft beds are
     // not worn back into notches (user: the erosion notches on the sides of the arches looked random; with
     // the same warp as the classification)
-    const auto keepAir = [&](double x, double y) {
+    const auto keepAir = [&](Probe& p, double x, double y) {
         const double wx = x + L.warpA * perlin(x * 0.013, y * 0.013, seed + 11);
         const double wy = y + L.warpA * perlin(x * 0.013 + 17.3, y * 0.013 + 5.1, seed + 12);
         for (size_t n = 0; n < underCount; n++) {
@@ -168,36 +168,43 @@ void differentialErosion(Layout& L, std::size_t underCount) {
         for (const int index : lst) {
             const Void& e = L.voids[at(index)];
             if (e.kind == VoidKind::Arch && std::abs(wx - e.cx) < e.R && std::abs(wy - e.cy) < e.R &&
-                ellFront(q, e, wx, wy) <= 1) {
+                ellFront(p, e, wx, wy) <= 1) {
                 return true;
             }
         }
         return false;
     };
-    for (int i = 0; i < nx; i++) {
-        regionColumn(q, L, nullptr, ex0 + i * g, ys, codes, depths, bdepths);
-        for (int j = 0; j < ny; j++) {
-            const size_t k = at(j) * at(nx) + at(i);
-            const Region code = codes[at(j)];
-            const double y = ys[at(j)];
-            solid[k] = code == Region::Front || code == Region::Block ||
-                               ((code == Region::Air || code == Region::Arch) && keepAir(ex0 + i * g, y))
-                           ? 1
-                           : 0;
-            // incl. gallery back walls (they hold upper levels), without the inner arch surface (not a
-            // support)
-            rock[k] = (code != Region::Air && code != Region::Arch) || y >= G ? 1 : 0;
-            open0[k] = code != Region::Front && code != Region::Block && y < G ? 1 : 0;
-            dep[k] = static_cast<float>(code == Region::Front ? depths[at(j)] : NaN);
-            bdep[k] = static_cast<float>(code == Region::Front ? bdepths[at(j)] : NaN);
+    // every column on its own (several threads)
+    parallelRanges(nx, 8, [&](int begin, int end) {
+        Probe p;
+        std::vector<double> depths(at(ny)), bdepths(at(ny));
+        std::vector<Region> codes(at(ny));
+        for (int i = begin; i < end; i++) {
+            regionColumn(p, L, nullptr, ex0 + i * g, ys, codes, depths, bdepths);
+            for (int j = 0; j < ny; j++) {
+                const size_t k = at(j) * at(nx) + at(i);
+                const Region code = codes[at(j)];
+                const double y = ys[at(j)];
+                solid[k] =
+                    code == Region::Front || code == Region::Block ||
+                            ((code == Region::Air || code == Region::Arch) && keepAir(p, ex0 + i * g, y))
+                        ? 1
+                        : 0;
+                // incl. gallery back walls (they hold upper levels), without the inner arch surface (not a
+                // support)
+                rock[k] = (code != Region::Air && code != Region::Arch) || y >= G ? 1 : 0;
+                open0[k] = code != Region::Front && code != Region::Block && y < G ? 1 : 0;
+                dep[k] = static_cast<float>(code == Region::Front ? depths[at(j)] : NaN);
+                bdep[k] = static_cast<float>(code == Region::Front ? bdepths[at(j)] : NaN);
+            }
+            double d = 1e6;
+            for (int j = ny - 1; j >= 0; j--) {
+                const Region code = codes[at(j)];
+                d = code == Region::Front || code == Region::Block || ys[at(j)] >= G ? d + g : 0;
+                dD[at(j) * at(nx) + at(i)] = static_cast<float>(d);
+            }
         }
-        double d = 1e6;
-        for (int j = ny - 1; j >= 0; j--) {
-            const Region code = codes[at(j)];
-            d = code == Region::Front || code == Region::Block || ys[at(j)] >= G ? d + g : 0;
-            dD[at(j) * at(nx) + at(i)] = static_cast<float>(d);
-        }
-    }
+    });
     // dL / dR: distance to open space on the left / right; fL / fR: the least rock below (dD) on the way
     // from that face (the floor rule of ERODE fades the recess out towards its face, never only near it:
     // that left closed air pockets)
@@ -250,15 +257,23 @@ void differentialErosion(Layout& L, std::size_t underCount) {
     std::vector<std::uint8_t> er(cellCount), seen(cellCount), comp(cellCount);
     std::vector<std::int32_t> st(cellCount);
     std::vector<int> cells;
+    // whether the soft bed of a cell is worn back: the same in every pass (eroded() reads E.protect only
+    // at the cell itself, which the passes test first, and E.fills only after them), so it is decided
+    // once, row by row on several threads
+    std::vector<std::uint8_t> worn(cellCount);
+    parallelRanges(ny, 4, [&](int begin, int end) {
+        for (int k = begin * nx; k < end * nx; k++) {
+            const double depth = static_cast<double>(dep[at(k)]);
+            worn[at(k)] = rock[at(k)] && depth == depth &&
+                                  eroded(L, &E, ex0 + (k % nx) * g, ey0 + (k / nx) * g, depth,
+                                         static_cast<double>(bdep[at(k)]))
+                              ? 1
+                              : 0;
+        }
+    });
     for (int pass = 0; pass < 12; pass++) {
         for (int k = 0; k < total; k++) {
-            const double depth = static_cast<double>(dep[at(k)]);
-            er[at(k)] =
-                rock[at(k)] && (E.fallen[at(k)] || (depth == depth && !E.protect[at(k)] &&
-                                                    eroded(L, &E, ex0 + (k % nx) * g, ey0 + (k / nx) * g,
-                                                           depth, static_cast<double>(bdep[at(k)]))))
-                    ? 1
-                    : 0;
+            er[at(k)] = rock[at(k)] && (E.fallen[at(k)] || (!E.protect[at(k)] && worn[at(k)])) ? 1 : 0;
         }
         std::fill(seen.begin(), seen.end(), std::uint8_t{0});
         int sp = 0;

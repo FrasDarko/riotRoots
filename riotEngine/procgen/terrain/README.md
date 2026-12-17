@@ -98,7 +98,10 @@ values in `source.curveParams`, only when a curve sets one.
 
 All functions are pure and keep no state: build different terrains, or the same one, on several
 threads at once. Nothing here is fast enough to run per frame — generate after an edit, on a worker
-thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times).
+thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times). Inside one build the
+large grid loops (erosion, field sampling, the strut frame, body plate bedding) are spread over all
+cores with `src/parallel.hpp`; every cell is written by one thread only and nothing random is drawn
+there, so the result is the same on any number of cores.
 
 ## Tests
 

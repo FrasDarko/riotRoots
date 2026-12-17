@@ -3,6 +3,8 @@
 // (`pieces` of the reference is not ported: nothing calls it.)
 #include "riot/procgen/terrain/plates.hpp"
 
+#include "parallel.hpp"
+
 #include "riot/procgen/terrain/trace.hpp"
 
 #include <algorithm>
@@ -1552,12 +1554,12 @@ std::vector<Plate> body(const layout::Layout& L, const BodyOptions& o) {
             }
         }
     }
-    {
+    parallelRanges(ncx, 8, [&](int begin, int end) { // column by column on several threads
         const std::size_t rows = static_cast<std::size_t>(ncy);
         std::vector<double> ys(rows), dep(rows), bd(rows);
         std::vector<layout::Region> codes(rows);
         std::vector<int> Js(rows);
-        for (int I = 0; I < ncx; I++) {
+        for (int I = begin; I < end; I++) {
             std::size_t n = 0;
             for (int J = 0; J < ncy; J++) {
                 if (need[cat(I, J)]) {
@@ -1573,7 +1575,7 @@ std::vector<Plate> body(const layout::Layout& L, const BodyOptions& o) {
                 Bd[cat(I, Js[q])] = static_cast<float>(bd[q]);
             }
         }
-    }
+    });
     const auto bAt = [&](double x, double y) { // bilinear over the valid corners
         const double fx = x / (g * cs), fy = (y - y0) / (g * cs);
         const double Id = clamp(std::floor(fx), 0, ncx - 2), Jd = clamp(std::floor(fy), 0, ncy - 2);
@@ -1626,27 +1628,33 @@ std::vector<Plate> body(const layout::Layout& L, const BodyOptions& o) {
         return lerp(BP.margin[0], BP.margin[1], clamp(0.5 + 0.5 * core::perlin(x / 45, y / 45, seed), 0, 1));
     };
     // 4. the set (bed) of every node that can carry a plate: index, depth below the set's top, set height
+    // (row by row on several threads; the highest set of each range is combined afterwards)
     std::vector<std::int16_t> Jn(N, -1);
     std::vector<float> Un(N), Hn(N), Fn_(N);
-    int setMax = -1;
-    for (int j = jMin; j <= jMax; j++) {
-        for (int i = iMin; i <= iMax; i++) {
-            const std::size_t k = at(i, j);
-            if (!freeN[k] || static_cast<double>(D[k]) < BP.margin[0]) {
-                continue;
+    std::vector<int> rangeMax(static_cast<std::size_t>(jMax - jMin + 1), -1);
+    parallelRanges(jMax - jMin + 1, 4, [&](int begin, int end) {
+        int highest = -1;
+        for (int j = jMin + begin; j < jMin + end; j++) {
+            for (int i = iMin; i <= iMax; i++) {
+                const std::size_t k = at(i, j);
+                if (!freeN[k] || static_cast<double>(D[k]) < BP.margin[0]) {
+                    continue;
+                }
+                const double x = X(i), y = Y(j);
+                const std::optional<layout::BedSet> s = layout::setAt(L, x, bAt(x, y));
+                if (!s) {
+                    continue;
+                }
+                Jn[k] = static_cast<std::int16_t>(s->j);
+                Un[k] = static_cast<float>(s->v * s->H);
+                Hn[k] = static_cast<float>(s->H);
+                Fn_[k] = static_cast<float>(static_cast<double>(D[k]) - marginAt(x, y));
+                highest = std::max(highest, s->j);
             }
-            const double x = X(i), y = Y(j);
-            const std::optional<layout::BedSet> s = layout::setAt(L, x, bAt(x, y));
-            if (!s) {
-                continue;
-            }
-            Jn[k] = static_cast<std::int16_t>(s->j);
-            Un[k] = static_cast<float>(s->v * s->H);
-            Hn[k] = static_cast<float>(s->H);
-            Fn_[k] = static_cast<float>(static_cast<double>(D[k]) - marginAt(x, y));
-            setMax = std::max(setMax, s->j);
         }
-    }
+        rangeMax[static_cast<std::size_t>(begin)] = highest;
+    });
+    const int setMax = *std::ranges::max_element(rangeMax);
     // the rows of every set per column (a cell scans only those)
     const int S = setMax + 1;
     const auto sat = [S](int i, int sj) {

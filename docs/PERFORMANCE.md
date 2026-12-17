@@ -23,7 +23,9 @@ than "just under 16 ms". Treat a number measured here as a lower bound.
    tiles by worker threads (`procgen/terrainPaint`), uploaded as textures and drawn as a handful of
    quads. Frame cost is independent of how detailed the rock is, and an integrated GPU only blits.
 3. **Tiles and meshes are cached and keyed by their inputs.** Moving the camera, resizing the window
-   or changing the selection regenerates nothing. An edit invalidates only what it touched.
+   or changing the selection regenerates nothing. An edit invalidates only what it touched: a
+   level's rock is generated in pieces (`riot::TerrainPiece`), and only the pieces an edit reaches
+   are generated again, side by side on worker threads.
 4. **Only what is visible is drawn or uploaded.** Tiles outside the view are neither painted nor
    kept on the GPU beyond a memory ceiling.
 5. **The frame loop does not allocate, read files, or wait for workers.**
@@ -78,8 +80,8 @@ Development machine: AMD Ryzen 7 260 (8 cores, 16 threads) with its integrated R
 | --- | --- |
 | `riot-roots --frames 300`, level `examples/works.json` | level ready in 3.9 ms; first frame 0.09 ms, median 0.02 ms, p95 0.10 ms, max 2.2 ms |
 | `riot-roots --frames 300`, level `examples/rock-gallery.json` (75 × 25 m of rock) | terrain 120 ms (layout 17, description 103); first frame 0.30 ms, median 0.01 ms, p95 0.01 ms, max 0.53 ms |
-| terrain generation, full detail, reference scenes (`engine.level.terrain`, `engine.terrain.pipeline`) | 80–235 ms per scene, layout included; 350 ms for the widest test world |
-| terrain generation, preview detail | 35–70 ms per scene, layout included |
+| terrain generation, full detail, reference scenes (`engine.terrain.pipeline`) | 40–195 ms per scene, layout included; 290 ms for the widest test world |
+| terrain generation, preview detail | 40–90 ms per scene, layout included; 150 ms for the widest test world |
 | terrain painting, one 512 × 512 px tile (`engine.terrain.paint`) | 47 ms on one thread; 9 ms per tile with 16 workers |
 | `riot-roots examples/showcase.json --focus 22 42 16 --frames 600` (80 px/m in 1280 × 720, Full detail) | start to finished picture 2.2 s, 850 MB peak; first frame 11.6 ms, median 0.38 ms, p95 2.3 ms, max 15.4 ms |
 | the same, 20.5 m across (62 px/m) | 2.1 s, 760 MB; first frame 7.1 ms, median 0.34 ms, p95 2.3 ms, max 7.1 ms |
