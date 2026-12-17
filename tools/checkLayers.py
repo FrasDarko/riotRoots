@@ -27,11 +27,13 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "procgen/terrain": set(),                     # standard library only: a faithful port
     "procgen/terrainPaint": {"procgen/terrain"},
     "procgen/architecture": {"core", "geometry", "procgen/structure"},
-    "level": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/architecture"},
+    "procgen/buildings": {"core", "geometry"},
+    "level": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/architecture",
+              "procgen/buildings"},
     "render": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/terrainPaint",
-               "procgen/architecture"},
+               "procgen/architecture", "procgen/buildings"},
     "runtime": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/terrainPaint",
-                "procgen/architecture", "level", "render"},
+                "procgen/architecture", "procgen/buildings", "level", "render"},
     "platform": {"core", "geometry"},
 }
 

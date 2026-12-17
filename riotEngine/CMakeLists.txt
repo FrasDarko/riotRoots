@@ -14,6 +14,7 @@
 #     terrain        procedural rock terrain from walk curves       -> (nothing)
 #     terrainPaint   paints terrain scenes into pictures on the CPU -> terrain
 #     architecture   procedural rooms and buildings                 -> structure
+#     buildings      buildings cast in one piece from rectangles    -> geometry
 #     level          level document, terrain, generation cache      -> architecture, terrain
 #     render         paint meshes, terrain tiles, SDL GPU renderer  -> architecture, terrainPaint
 #     runtime        level -> render scene assembly                 -> level, render
@@ -39,6 +40,7 @@ add_subdirectory(procgen/structure)
 add_subdirectory(procgen/terrain)
 add_subdirectory(procgen/terrainPaint)
 add_subdirectory(procgen/architecture)
+add_subdirectory(procgen/buildings)
 add_subdirectory(level)
 add_subdirectory(render)
 add_subdirectory(runtime)
@@ -48,7 +50,7 @@ add_subdirectory(platform)
 add_library(riot_engine INTERFACE)
 target_link_libraries(riot_engine INTERFACE
     riot::core riot::geometry riot::structure riot::terrain riot::terrainPaint riot::architecture
-    riot::level riot::render riot::runtime riot::platform)
+    riot::buildings riot::level riot::render riot::runtime riot::platform)
 add_library(riot::engine ALIAS riot_engine)
 
 if(BUILD_TESTING)

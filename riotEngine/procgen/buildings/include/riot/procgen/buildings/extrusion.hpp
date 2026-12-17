@@ -1,0 +1,65 @@
+/// @file
+/// @brief Buildings drawn in depth: the cast outline extruded back from the gameplay plane in the level's
+/// oblique view, as triangles in the order they are drawn, with a neutral material and plain shading.
+/// @details The front and the back of a building have one shape; the back lies `Style::depthM` behind
+/// the front and is drawn `Perspective::rise` metres higher per metre of depth, as the rock and the
+/// rooms are. No perspective: what is horizontal or vertical in the level stays so on screen. Drawn:
+///
+/// - the rear wall of every hollow, at the building's depth;
+/// - every face running back from an edge that faces the viewer: tops of roofs, floors and decks, and
+///   the rounded parts of the outline and the hollows between them;
+/// - the front cross-section of the mass (there is no front wall: the hollows stay open), and a bevel
+///   along all its edges.
+///
+/// Like the rooms and the rock's walkable plates, everything is drawn `walkFrontM` below the gameplay
+/// outline, so characters walk a third of a metre behind the front of a floor. Positions are drawn
+/// metres: apply the camera to them as to any world point.
+///
+/// @code
+///   auto built = riot::buildings::generate(rooms, style);
+///   auto mesh = riot::buildings::extrude(built, style, document.perspective);
+///   const auto sun = riot::paint::sunlight(document.perspective);  // or any direction towards the light
+///   for (const auto& v : mesh.vertices) {
+///       auto rgb = riot::buildings::neutralColour(v, sun);   // linear 0..1
+///       // ... three vertices per triangle, draw in order
+///   }
+/// @endcode
+#pragma once
+#include "riot/geometry/perspective.hpp"
+#include "riot/procgen/buildings/buildings.hpp"
+#include <array>
+
+namespace riot::buildings {
+/// @brief The kind of surface a triangle lies on.
+enum class Face : std::uint8_t {
+    Rear,  ///< A hollow's rear wall, at the building's depth.
+    Side,  ///< A face running back from the outline: a roof, a cast corner.
+    Inner, ///< A face running back inside a hollow: its floor and coves.
+    Front, ///< The cross-section of the mass in the gameplay plane.
+    Bevel, ///< The bevel along an edge of the cross-section.
+};
+/// @brief One corner of a triangle.
+struct MeshVertex {
+    float x{}, y{};                ///< Where it is drawn, metres (the camera maps it to pixels).
+    float depth{};                 ///< How far behind the front it lies, metres.
+    std::array<float, 3> normal{}; ///< Unit surface normal: x right, y down, z towards the viewer.
+    Face face{};
+    bool operator==(const MeshVertex&) const = default;
+};
+/// @brief Triangles of buildings, three vertices each, in the order they must be drawn: whatever is
+/// drawn later lies in front.
+struct Mesh {
+    std::vector<MeshVertex> vertices;
+    Bounds bounds{}; ///< Of the drawn positions; all zero for an empty mesh.
+    bool operator==(const Mesh&) const = default;
+};
+/// @brief Draw buildings in depth. Pure; its cost grows with the square of the points of one building's
+/// rings (the cross-section is cut into columns at every point).
+/// @param view The level's view: only its rise is used.
+Mesh extrude(std::span<const Building> buildings, const Style& style, const Perspective& view);
+/// @return How brightly a surface of the neutral material is lit, 0..1: an ambient part and the light
+/// it faces. `towardsLight` need not be unit length; inside a hollow a surface gets less of both.
+float lightness(const MeshVertex& vertex, const std::array<float, 3>& towardsLight);
+/// @return The linear colour, 0..1, of the neutral material (a pale cast concrete) under that light.
+std::array<float, 3> neutralColour(const MeshVertex& vertex, const std::array<float, 3>& towardsLight);
+} // namespace riot::buildings
