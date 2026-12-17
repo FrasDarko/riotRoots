@@ -76,8 +76,12 @@ canvas. Foundry stops you there, so the level is never lost.
 
 A building is drawn as plain rectangles, one per room. The rectangle is the room's space: its lower
 edge is the floor characters walk on, at exactly that height. Rooms that share part of an edge are one
-building, cast in one piece: one outer contour with rounded corners and gently bowed long sides that
-draw in where rooms meet, and every room hollowed out of it. Two rooms side by side share one wall,
+building, cast in one piece, like cells of a honeycomb: one outer contour, every room hollowed out
+of it. The joined rectangles decide the contour's shape; each room gives its own stretch of it its
+character. A small room is cast almost as a capsule, a wide hall gets a broad, calm roof and wide
+rounded ends, a tall room softly bulging walls and a domed top, and a narrow connector stays narrow.
+Where one room passes on to the next, walls and roofs draw in to a shallow waist, even where their
+roofs run on in one line. Two rooms side by side share one wall,
 two stacked rooms one deck (the upper room's floor and the lower one's ceiling); rooms that do not
 touch, or touch only at a corner, are separate buildings. Gaps between rooms stay open: an H stays
 an H.
@@ -88,9 +92,10 @@ the edges of the rooms and the floors nearby; **Snap** on the toolbar turns that
 freely while it is held. **Delete** removes the selected room.
 
 The **Buildings** tab lists the rooms, edits the selected one in metres and sets how every building is
-cast: the thickness of walls, floors and roofs, how round corners are inside and out, how far long
-sides swell, how deep the buildings reach back, the bevel along the front, and a seed that varies the
-swelling. Each slider is one undo step. Buildings are drawn in the level's view: the front shows the
+cast: the thickness of walls, floors and roofs, how round corners are inside and out, how far sides
+swell, how much each room shows as a cell of its own (**Cell definition**), how deep the waists where
+rooms meet are (**Joint pinch**), how unlike one room's sides are (**Asymmetry**), how deep the
+buildings reach back, the bevel along the front, and a seed that varies the swelling. Each slider is one undo step. Buildings are drawn in the level's view: the front shows the
 cut through the mass, every room shows its rear wall, and the tops of roofs and floors run back.
 
 The rooms of earlier levels (regions and tunnels) are still drawn. Their tools are hidden while the

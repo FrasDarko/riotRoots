@@ -297,12 +297,22 @@ void LevelEditor::inspectBuildings(riot::Camera& camera) {
     slider("Wall (m)", style.wallM, .1f, 2.f,
            "How thick every wall, floor, deck and roof is. A wall between two rooms is one wall.");
     slider("Rounding", style.rounding, 0.f, .5f,
-           "How round the outer corners are, as a share of the smaller room beside each.");
-    slider("Largest radius (m)", style.maxRadiusM, 0.f, 10.f, "No corner is rounder than this.");
+           "How far the curve of an outer corner runs along its sides, as a share of its room's smaller "
+           "side. Small rooms are rounded more, almost into capsules.");
+    slider("Largest radius (m)", style.maxRadiusM, 0.f, 10.f,
+           "No corner's curve runs further along a side than this.");
     slider("Swell", style.swell, 0.f, .1f,
-           "How far long straight sides bow out, as a share of their length; they draw in where rooms meet.");
+           "How far each room's free sides bow out, as a share of their length.");
     slider("Largest swell (m)", style.maxSwellM, 0.f, 2.f, "No side bows out further than this.");
-    slider("Floor cove (m)", style.coveM, 0.f, 2.f, "The radius where a floor meets a wall inside a room.");
+    slider("Cell definition", style.cellDefinition, 0.f, 1.f,
+           "How much each room shows as a cell of its own. 0 lets the rooms along one side swell as one; 1 "
+           "swells each on its own, drawing in where they meet.");
+    slider("Joint pinch", style.jointPinch, 0.f, 1.f,
+           "How deep a wall or roof draws in where two rooms meet, broad and shallow. 1 is 40 % of a wall.");
+    slider("Asymmetry", style.asymmetry, 0.f, 1.f,
+           "How unlike the sides of one room are: how far each swells and where it peaks.");
+    slider("Floor cove (m)", style.coveM, 0.f, 2.f,
+           "How far the curve where a floor meets a wall inside a room runs along them.");
     slider("Vault", style.vault, 0.f, .5f,
            "How round the upper corners inside a room are, as a share of its smaller side.");
     slider("Depth (m)", style.depthM, .5f, 20.f, "How far back from the front the buildings reach.");
@@ -312,7 +322,7 @@ void LevelEditor::inspectBuildings(riot::Camera& camera) {
         style.seed = seed;
     }
     traceItem("Seed");
-    tip("Varies how much each side swells. Enter applies it.");
+    tip("Varies how far each side swells and where. Enter applies it.");
     if (button("Restore defaults", "Cast the buildings as a new level does.",
                style != riot::buildings::Style{}, "The buildings are cast as a new level does.")) {
         style = {};

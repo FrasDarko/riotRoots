@@ -94,9 +94,11 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - A new building module replaces the rooms above (`riotEngine/procgen/buildings`, in progress).
   The designer draws plain rectangles with Foundry's Building tool, snapped to the grid, to the rooms
   around them and to floors nearby, and moves and resizes them. Rooms that share part of an edge are
-  cast as one building: one rounded outer contour with gently bowed sides, every room hollowed out
-  with coved floors and vaulted ceilings, one wall between neighbours and one deck between storeys;
-  gaps between rooms stay open. Buildings are drawn in the level's view: the front cross-section,
+  cast as one building, like cells of a honeycomb: one smooth outer contour whose every stretch is
+  shaped by the room behind it (small rooms almost capsules, halls with calm roofs, tall rooms with
+  bulging walls and domed tops, waists where rooms meet), every room hollowed out with coved floors
+  and vaulted ceilings, one wall between neighbours and one deck between storeys; gaps between rooms
+  stay open. Buildings are drawn in the level's view: the front cross-section,
   every room's rear wall, the tops of roofs and floors, a bevel along the front, in a neutral material.
   The cast outline never changes the rooms' floors or their solid. The earlier rooms are still drawn;
   their tools are hidden unless Foundry runs with `--legacy-rooms`.
