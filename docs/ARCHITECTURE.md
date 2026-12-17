@@ -153,7 +153,6 @@ assets/
   materials/    material catalog, texture maps, terrain material packs
   sprites/      small fixed images
   licenses/     licence texts of bundled third-party material
-  source/       source art that the shipped media was made from   (not shipped)
   history/      screenshots and studies of earlier phases          (not shipped)
 ```
 

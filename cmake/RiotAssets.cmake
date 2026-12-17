@@ -8,7 +8,7 @@
 #     assets/levels/examples/...    levels offered in Foundry's File > Examples menu
 #     assets/sprites/, licenses/    small fixed media
 #
-# assets/history, assets/source and assets/reference are development media and are never staged.
+# assets/history and assets/reference are development media and are never staged.
 include_guard(GLOBAL)
 
 riot_compile_shaders(riot_shaders "${RIOT_STAGED_ASSETS}/shaders")
