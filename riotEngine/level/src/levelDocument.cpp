@@ -280,6 +280,7 @@ bool listed(std::span<const std::string_view> names, const std::string& name) {
 // Building styles are saved as the values that differ from the defaults.
 constexpr std::pair<const char*, double buildings::Style::*> styleFields[] = {
     {"wallM", &buildings::Style::wallM},
+    {"partitionM", &buildings::Style::partitionM},
     {"rounding", &buildings::Style::rounding},
     {"maxRadiusM", &buildings::Style::maxRadiusM},
     {"swell", &buildings::Style::swell},
@@ -290,9 +291,81 @@ constexpr std::pair<const char*, double buildings::Style::*> styleFields[] = {
     {"cornerThickening", &buildings::Style::cornerThickening},
     {"coveM", &buildings::Style::coveM},
     {"vault", &buildings::Style::vault},
+    {"passageHeightM", &buildings::Style::passageHeightM},
+    {"passageWidthM", &buildings::Style::passageWidthM},
+    {"openingRadiusM", &buildings::Style::openingRadiusM},
     {"depthM", &buildings::Style::depthM},
     {"bevelM", &buildings::Style::bevelM}};
-Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::Style& style) {
+constexpr std::pair<const char*, bool buildings::Style::*> styleSwitches[] = {
+    {"autoPassages", &buildings::Style::autoPassages},
+    {"autoHatches", &buildings::Style::autoHatches},
+    {"autoEntrances", &buildings::Style::autoEntrances}};
+constexpr std::pair<buildings::OpeningKind, const char*> openingKinds[] = {
+    {buildings::OpeningKind::Passage, "passage"},
+    {buildings::OpeningKind::Hatch, "hatch"},
+    {buildings::OpeningKind::Entrance, "entrance"}};
+constexpr std::pair<buildings::Wall, const char*> openingWalls[] = {
+    {buildings::Wall::Left, "left"}, {buildings::Wall::Right, "right"}, {buildings::Wall::Roof, "roof"}};
+template <class Value, size_t N>
+const char* nameOf(const std::pair<Value, const char*> (&names)[N], Value value) {
+    return std::ranges::find(names, value, &std::pair<Value, const char*>::first)->second;
+}
+template <class Value, size_t N>
+Value valueOf(const std::pair<Value, const char*> (&names)[N], const Json& name, const char* what) {
+    ensure(name.is_string(), std::string("A building opening's ") + what + " must be a string");
+    const auto it = std::ranges::find(names, name.get<std::string>(),
+                                      [](const auto& n) { return std::string(n.second); });
+    ensure(it != std::end(names), std::string("Unknown building opening ") + what);
+    return it->first;
+}
+// An opening saves its place and what the designer decided there: closed, where it starts, how long
+// it is.
+Json openingJson(const buildings::Opening& opening) {
+    Json record{{"kind", nameOf(openingKinds, opening.kind)}, {"room", idText(opening.room)}};
+    if (!opening.other.empty()) {
+        record["other"] = idText(opening.other);
+    }
+    if (opening.kind == buildings::OpeningKind::Entrance) {
+        record["wall"] = nameOf(openingWalls, opening.wall);
+    }
+    if (opening.closed) {
+        record["closed"] = true;
+    }
+    if (opening.at) {
+        record["at"] = *opening.at;
+    }
+    if (opening.size) {
+        record["size"] = *opening.size;
+    }
+    return record;
+}
+buildings::Opening openingFrom(const Json& record) {
+    ensure(record.is_object(), "Expected a building opening object");
+    buildings::Opening opening;
+    opening.kind = valueOf(openingKinds, record.at("kind"), "kind");
+    opening.room = idFromText(record.at("room").get<std::string>());
+    if (record.contains("other")) {
+        opening.other = idFromText(record.at("other").get<std::string>());
+    }
+    if (record.contains("wall")) {
+        opening.wall = valueOf(openingWalls, record.at("wall"), "wall");
+    }
+    if (record.contains("closed")) {
+        ensure(record.at("closed").is_boolean(), "A building opening's closed must be true or false");
+        opening.closed = record.at("closed").get<bool>();
+    }
+    for (const auto& [name, field] :
+         {std::pair{"at", &buildings::Opening::at}, std::pair{"size", &buildings::Opening::size}}) {
+        if (record.contains(name)) {
+            ensure(record.at(name).is_number(),
+                   std::string("A building opening's ") + name + " must be a number");
+            opening.*field = record.at(name).get<double>();
+        }
+    }
+    return opening;
+}
+Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::Style& style,
+                   const std::vector<buildings::Opening>& openings) {
     Json record = Json::object();
     auto list = Json::array();
     for (const auto& room : rooms) {
@@ -311,15 +384,28 @@ Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::S
             values[name] = style.*field;
         }
     }
+    for (const auto& [name, field] : styleSwitches) {
+        if (style.*field != defaults.*field) {
+            values[name] = style.*field;
+        }
+    }
     if (style.seed != defaults.seed) {
         values["seed"] = style.seed;
     }
     if (!values.empty()) {
         record["style"] = std::move(values);
     }
+    if (!openings.empty()) {
+        auto saved = Json::array();
+        for (const auto& opening : openings) {
+            saved.push_back(openingJson(opening));
+        }
+        record["openings"] = std::move(saved);
+    }
     return record;
 }
-void buildingsFrom(const Json& record, std::vector<buildings::Room>& rooms, buildings::Style& style) {
+void buildingsFrom(const Json& record, std::vector<buildings::Room>& rooms, buildings::Style& style,
+                   std::vector<buildings::Opening>& openings) {
     ensure(record.is_object(), "The buildings must be an object");
     for (const auto& item : array(record, "rooms")) {
         ensure(item.is_object(), "Expected a building room object");
@@ -335,8 +421,20 @@ void buildingsFrom(const Json& record, std::vector<buildings::Room>& rooms, buil
                 style.*field = values.at(name).get<double>();
             }
         }
+        for (const auto& [name, field] : styleSwitches) {
+            if (values.contains(name)) {
+                ensure(values.at(name).is_boolean(),
+                       std::string("Building style ") + name + " must be true or false");
+                style.*field = values.at(name).get<bool>();
+            }
+        }
         if (values.contains("seed")) {
             style.seed = seedValue(values.at("seed"));
+        }
+    }
+    if (record.contains("openings")) {
+        for (const auto& item : array(record, "openings")) {
+            openings.push_back(openingFrom(item));
         }
     }
 }
@@ -508,6 +606,19 @@ void LevelDocument::validate() const {
                "Invalid or duplicate building room");
     }
     ensure(buildingStyle.valid(), "A building style value is outside its range");
+    for (size_t k = 0; k < buildingOpenings.size(); ++k) {
+        const auto& opening = buildingOpenings[k];
+        const bool between = opening.kind != buildings::OpeningKind::Entrance;
+        ensure(
+            !opening.room.empty() && between != opening.other.empty() &&
+                (opening.kind == buildings::OpeningKind::Entrance || opening.wall == buildings::Wall::Left) &&
+                (!opening.at || (std::isfinite(*opening.at) && *opening.at >= 0)) &&
+                (!opening.size || (std::isfinite(*opening.size) && *opening.size > 0)),
+            "Invalid building opening");
+        ensure(std::ranges::none_of(buildingOpenings.begin(), buildingOpenings.begin() + long(k),
+                                    [&](const buildings::Opening& o) { return o.samePlace(opening); }),
+               "Two building openings at one place");
+    }
     for (const auto& region : regions) {
         const auto& b = region.bounds;
         ensure(!region.id.empty() && ids.insert(region.id).second && std::isfinite(b.left) &&
@@ -1006,7 +1117,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         }
     }
     if (raw.contains("buildingsV1")) {
-        buildingsFrom(raw.at("buildingsV1"), doc.buildingRooms, doc.buildingStyle);
+        buildingsFrom(raw.at("buildingsV1"), doc.buildingRooms, doc.buildingStyle, doc.buildingOpenings);
     }
     if (raw.contains("terrain")) {
         doc.terrain = terrainFromJson(raw.at("terrain"));
@@ -1083,8 +1194,8 @@ std::string LevelDocument::serialize() const {
     } else {
         raw.erase("view");
     }
-    if (!buildingRooms.empty() || buildingStyle != buildings::Style{}) {
-        raw["buildingsV1"] = buildingsJson(buildingRooms, buildingStyle);
+    if (!buildingRooms.empty() || buildingStyle != buildings::Style{} || !buildingOpenings.empty()) {
+        raw["buildingsV1"] = buildingsJson(buildingRooms, buildingStyle, buildingOpenings);
     } else {
         raw.erase("buildingsV1");
     }

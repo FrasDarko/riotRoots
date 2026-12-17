@@ -82,9 +82,13 @@ struct LevelDocument {
     /// its tunnel, so a tunnel that comes back keeps its settings.
     std::map<organic::Id, TunnelEdit> tunnels;
     /// Rooms of the buildings cast in one piece (riot/procgen/buildings), as drawn; saved with
-    /// `buildingStyle` as `buildingsV1`. Separate from `regions`: the two generators share nothing.
+    /// `buildingStyle` and `buildingOpenings` as `buildingsV1`. Separate from `regions`: the two
+    /// generators share nothing.
     std::vector<buildings::Room> buildingRooms;
     buildings::Style buildingStyle{}; ///< How the level's buildings are cast.
+    /// What the designer decided about the buildings' openings: proposals moved, resized or closed,
+    /// and openings added. At most one per place (buildings::Opening::samePlace).
+    std::vector<buildings::Opening> buildingOpenings;
     /// @return Whether a manual classification can be stored without replacing opaque source data.
     bool canClassify(const std::string& key) const {
         return hasArchitecture() && !opaqueClassifications && !opaqueSpaceIds.contains(key);
