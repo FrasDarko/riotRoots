@@ -2,7 +2,7 @@
 #
 # Headless (run by ctest): editing sessions, undo history, room placement, building rooms, terrain
 # editing, save and reload. Interface (run by ctest, skipped without a desktop): the Terrain tool and
-# the camera, and a room's shape.
+# the camera, the Building tool, and an earlier room's shape and tunnel.
 # Probes (built, run by hand): open a real window and measure or capture the GPU renderer.
 set(assets "${RIOT_ASSETS_SOURCE}")
 set(level_fixtures "${RIOT_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
@@ -61,6 +61,17 @@ riot_windows_runtime(room_shape_tool_tests)
 add_test(NAME foundry.editor.room-shape COMMAND room_shape_tool_tests
     "${assets}/levels/examples/n622-asymmetric.json" "${CMAKE_CURRENT_BINARY_DIR}/room-shape-tool")
 set_tests_properties(foundry.editor.room-shape PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
+# The Building tool and the Buildings tab: rooms drawn, moved, resized and deleted, and the casting style.
+add_executable(building_tool_tests buildingToolTests.cpp)
+target_link_libraries(building_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
+add_dependencies(building_tool_tests foundry_assets)
+riot_warnings(building_tool_tests)
+riot_windows_runtime(building_tool_tests)
+add_test(NAME foundry.editor.building COMMAND building_tool_tests
+    "${assets}/levels/examples/yard.json" "${CMAKE_CURRENT_BINARY_DIR}/building-tool")
+set_tests_properties(foundry.editor.building PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
 add_executable(tunnel_tool_tests tunnelToolTests.cpp)

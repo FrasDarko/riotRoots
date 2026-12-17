@@ -20,7 +20,7 @@
 ///   auto mesh = riot::buildings::extrude(built, style, document.perspective);
 ///   const auto sun = riot::paint::sunlight(document.perspective);  // or any direction towards the light
 ///   for (const auto& v : mesh.vertices) {
-///       auto rgb = riot::buildings::neutralColour(v, sun);   // linear 0..1
+///       auto rgb = riot::buildings::neutralColour(v, sun);   // 0..1, as SDL_FColor takes it
 ///       // ... three vertices per triangle, draw in order
 ///   }
 /// @endcode
@@ -60,6 +60,7 @@ Mesh extrude(std::span<const Building> buildings, const Style& style, const Pers
 /// @return How brightly a surface of the neutral material is lit, 0..1: an ambient part and the light
 /// it faces. `towardsLight` need not be unit length; inside a hollow a surface gets less of both.
 float lightness(const MeshVertex& vertex, const std::array<float, 3>& towardsLight);
-/// @return The linear colour, 0..1, of the neutral material (a pale cast concrete) under that light.
+/// @return The colour, 0..1 per channel as displayed, of the neutral material (a pale cast concrete) under
+/// that light.
 std::array<float, 3> neutralColour(const MeshVertex& vertex, const std::array<float, 3>& towardsLight);
 } // namespace riot::buildings

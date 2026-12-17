@@ -1,5 +1,6 @@
 /// @file
-/// @brief Pointer snapping and the live preview of a room rectangle while it is drawn, moved or resized.
+/// @brief Pointer snapping of a room rectangle while it is drawn, moved or resized, and the live preview of
+/// an earlier room (a region) in that gesture.
 #include "editing/boxEditing.hpp"
 #include "editing/roomPlacement.hpp"
 #include "editor/levelEditor.hpp"
@@ -11,12 +12,32 @@
 
 namespace foundry {
 void LevelEditor::adjustRoomPointer(riot::WorldPoint& point, double reach, bool bypass) {
+    std::optional<riot::organic::Bounds> moved;
+    if (tool == Tool::Select) {
+        const auto& regions = session.document().regions;
+        const auto room = std::ranges::find(regions, selected, &riot::architecture::Region::id);
+        moved =
+            room == regions.end() ? riot::organic::Bounds{point.x, point.x, point.y, point.y} : room->bounds;
+    }
+    std::vector<riot::organic::Bounds> peers;
+    for (const auto& peer : session.document().regions) {
+        // Snap the nominal profile line. The shell builder extrudes the single owned partition from
+        // this line; adding wall thickness here would create two walls.
+        if (peer.envelope && !(moved && peer.id == selected)) {
+            peers.push_back(peer.bounds);
+        }
+    }
+    snapBoxPointer(point, reach, bypass, moved, peers);
+}
+void LevelEditor::snapBoxPointer(riot::WorldPoint& point, double reach, bool bypass,
+                                 std::optional<riot::organic::Bounds> moved,
+                                 std::span<const riot::organic::Bounds> peers) {
     snapX.reset();
     snapY.reset();
     if (!roomSnap || bypass) {
         return;
     }
-    const bool moving = tool == Tool::Select;
+    const bool moving = moved.has_value();
     if (moving && std::hypot(point.x - origin.x, point.y - origin.y) < .001) {
         return;
     }
@@ -24,23 +45,10 @@ void LevelEditor::adjustRoomPointer(riot::WorldPoint& point, double reach, bool 
     // origin across each axis.
     riot::organic::Bounds b{point.x, point.x, point.y, point.y}, across = b;
     if (moving) {
-        for (const auto& r : session.document().regions) {
-            if (r.id == selected) {
-                b = across = dragBox(r.bounds, resizeEdges, {point.x - origin.x, point.y - origin.y});
-                break;
-            }
-        }
+        b = across = dragBox(*moved, resizeEdges, {point.x - origin.x, point.y - origin.y});
     } else if (dragging) {
         across = {std::min(point.x, origin.x), std::max(point.x, origin.x), std::min(point.y, origin.y),
                   std::max(point.y, origin.y)};
-    }
-    std::vector<riot::organic::Bounds> peers;
-    for (const auto& peer : session.document().regions) {
-        // Snap the nominal profile line. The shell builder extrudes the single owned partition from
-        // this line; adding wall thickness here would create two walls.
-        if (peer.envelope && !(moving && peer.id == selected)) {
-            peers.push_back(peer.bounds);
-        }
     }
     auto axis = [&](bool horizontal, double& cursor, std::optional<double>& target) {
         const unsigned lower = horizontal ? leftEdge : topEdge, upper = horizontal ? rightEdge : bottomEdge;

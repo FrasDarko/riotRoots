@@ -32,15 +32,23 @@ LevelEditor::LevelEditor(const char* filename, SDL_Window* window, Graphics& gra
             "Opened " + file.filename().string() +
             (session.document().retainedFields().empty() ? "" : "  |  See preserved fields in the inspector");
         const auto& doc = session.document();
-        if (doc.terrain && doc.authored.paths.empty() && doc.regions.empty()) {
-            tool = Tool::Terrain; // a level that is only rock so far: start where the work is
-            focusTerrain = true;
+        // A level that is only rock, or only buildings, so far: start where the work is.
+        if (doc.authored.paths.empty() && doc.regions.empty()) {
+            if (doc.terrain && doc.buildingRooms.empty()) {
+                tool = Tool::Terrain;
+                focusTerrain = true;
+            } else if (!doc.terrain && !doc.buildingRooms.empty()) {
+                tool = Tool::Building;
+                focusBuildings = true;
+            }
         }
     }
 }
 void LevelEditor::cancelGesture() {
-    dirtyCanvas |= dragging || !draft.empty() || curveDrag || trail || terrainDraft;
+    dirtyCanvas |= dragging || !draft.empty() || curveDrag || trail || terrainDraft || roomDraft;
     draft.clear();
+    roomDraft.reset();
+    draftCast.clear();
     // A terrain gesture or slider in progress is dropped with its preview; nothing was committed yet.
     curveDrag.reset();
     trail.reset();
@@ -89,7 +97,7 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
                                                        : "floor";
         }
     };
-    if (cycleSpaces) {
+    if (cycleSpaces && legacyRooms) {
         // Identical front/rear rectangles have no exposed edge to click. Traverse the authored
         // stack on demand, including spaces under a tread, without changing the document.
         const auto& regions = session.document().regions;
@@ -179,6 +187,9 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
             return;
         }
         for (const auto& [key, site] : session.islands().architectureSites()) {
+            if (!legacyRooms) {
+                break;
+            }
             for (const auto& building : site.plan->buildings) {
                 for (const auto& o : building.openings) {
                     const double d = segmentDistance(point, o.a, o.b);
@@ -196,6 +207,12 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
             focusSelection = true;
             return;
         }
+    }
+    if (selected.empty() && pickBuildingRoom(point, tolerance, previous)) {
+        return;
+    }
+    if (selected.empty() && !legacyRooms) {
+        return;
     }
     if (selected.empty()) {
         // Resolve generated tread and wall hits to their persistent authored boundary controls.
@@ -449,7 +466,8 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
     switch (key) {
     case SDLK_V:
         tool = Tool::Select;
-        message = "Click to select. Shift+click cycles overlapping functional spaces.";
+        message = legacyRooms ? "Click to select. Shift+click cycles overlapping functional spaces."
+                              : "Click to select.";
         break;
     case SDLK_P:
         tool = Tool::Surface;
@@ -461,6 +479,14 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
         message = "Click below a deck to place a structural mount.";
         break;
     case SDLK_B:
+        if (!saveAs || !legacyRooms) {
+            tool = Tool::Building;
+            inspector = true;
+            focusBuildings = true;
+            dirtyCanvas = true;
+            message = "Drag a rectangle to draw a room. Drag a room to move it, its edges to resize it.";
+            break;
+        }
         if (!session.document().hasArchitecture()) {
             message = "This document preserves an earlier architectural version.";
             break;
@@ -767,6 +793,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         renderStats = painter->draw({}, camera, view, appearance);
         painter = nullptr;
     }
+    drawBuildings(renderer, camera, view);
     if (lampOn) {
         // The lamp: a small star where it hangs.
         const auto at = camera.project(lamp.position, view);
@@ -907,7 +934,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             rect({r.bounds.left + dx, r.bounds.top + dy}, {r.bounds.right + dx, r.bounds.bottom + dy});
         }
     }
-    if (overlays) {
+    if (overlays && legacyRooms) {
         for (const auto& r : doc.regions) {
             const bool current = selected == r.id || group.contains(r.id);
             auto b = current && dragging && !shapeHandle && tool == Tool::Select ? regionPreview(r.bounds)
@@ -983,6 +1010,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             }
         }
     }
+    drawBuildingGuides(renderer, camera, view, scale);
     auto highlightOpening = [&](const riot::architecture::RoomOpening& opening) {
         color(renderer, opening.window ? SDL_Color{95, 198, 251, 255} : SDL_Color{72, 255, 158, 255});
         line(opening.a, opening.b);

@@ -16,14 +16,16 @@ struct ToolInfo {
     const char* hint;
     int tool;         ///< LevelEditor::Tool
     SDL_Keycode code; ///< The shortcut, as action() takes it
+    bool shift{};     ///< ... with Shift held
+    bool legacy{};    ///< A tool of the earlier rooms (LevelEditor::showLegacyRooms)
 };
 /// The toolbar, in the order a level is usually made: ground first, then structures.
 constexpr ToolInfo tools[] = {
     {"Select", "V",
-     "Select a deck, mount, reservation edge or functional space. Drag a deck vertex or room edge to "
-     "reshape it. Alt+click a segment to insert a vertex. Ctrl+click groups authored owners for a single "
-     "drag. Shift+click cycles spaces under the "
-     "pointer, including rear rooms. Drag empty space to pan. V",
+     "Select a deck, mount, reservation edge or room. Drag a deck vertex or room edge to reshape it. "
+     "Alt+click a segment to insert a vertex. Ctrl+click groups authored owners for a single drag. With "
+     "the earlier rooms shown, Shift+click cycles spaces under the pointer, including rear rooms. Drag "
+     "empty space to pan. V",
      0, SDLK_V},
     {"Terrain", "T",
      "Draw and shape the rock. Drag a point to move it; Shift+drag (or Draw mode, D) draws a new level from "
@@ -39,10 +41,15 @@ constexpr ToolInfo tools[] = {
      2, SDLK_A},
     {"Reserve", "R", "Drag two opposite corners to protect a rectangular metric area from construction. R", 3,
      SDLK_R},
-    {"Region", "B",
+    {"Building", "B",
+     "Drag opposite corners to draw a room; rooms that share part of an edge are cast as one building. "
+     "Drag a room to move it, its edges and corners to resize it. Snaps to the room grid and to the edges "
+     "and floors nearby; hold Alt to place freely. B",
+     6, SDLK_B},
+    {"Region", "Shift+B",
      "Drag opposite corners to define a functional room in metres. Select its interior to move it or drag "
-     "its edges and corners to resize. B",
-     4, SDLK_B}};
+     "its edges and corners to resize. Shift+B",
+     4, SDLK_B, true, true}};
 } // namespace
 // Verification can request visible item rectangles using F12 while pointer input remains ordinary SDL
 // input. This reads no authored data and performs no editor command.
@@ -101,14 +108,18 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
         terrainInput(camera, point, scale, hovered);
         return;
     }
+    const auto raw = point; // what was pressed, before snapping
+    const double reach = std::min(.75, 12 * scale / camera.pixelsPerMeter(canvasView));
     // Pick against the visible geometry. Snap only placement and displacement after the hit.
     const bool roomGesture =
         (tool == Tool::Region && drawRoomEnvelope) ||
         (tool == Tool::Select && dragging && !shapeHandle && kind == Kind::Region && group.size() <= 1 &&
          std::ranges::any_of(session.document().regions,
                              [&](const auto& r) { return r.id == selected && r.envelope; }));
-    if (roomGesture) {
-        adjustRoomPointer(point, std::min(.75, 12 * scale / camera.pixelsPerMeter(canvasView)), io.KeyAlt);
+    if (buildingGesture()) {
+        followBuildingGesture(point, reach, io.KeyAlt);
+    } else if (roomGesture) {
+        adjustRoomPointer(point, reach, io.KeyAlt);
     } else if (snapGrid && (tool != Tool::Select || dragging) && !shapeHandle) {
         constexpr double stepM = .25;
         const auto base = tool == Tool::Select ? origin : riot::WorldPoint{};
@@ -244,6 +255,25 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
             dragging = true;
             dirtyCanvas = true;
             break;
+        case Tool::Building: {
+            // Press a room to move or resize it, empty space to draw one from a snapped corner.
+            cancelGesture();
+            const auto previous = selected;
+            selected.clear();
+            kind = Kind::None;
+            resizeEdges = 0;
+            group.clear();
+            fieldSelection.clear();
+            selectedVertex.reset();
+            if (!pickBuildingRoom(raw, 9 * scale / camera.pixelsPerMeter(canvasView), previous)) {
+                auto corner = raw;
+                followBuildingGesture(corner, reach, io.KeyAlt);
+                origin = pointer = corner;
+                dragging = true;
+            }
+            dirtyCanvas = true;
+            break;
+        }
         case Tool::Terrain:
             break;
         }
@@ -259,6 +289,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
     }
     if (dragging && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
         // A gesture released over a panel never commits an edit behind the interface.
+        const bool building = buildingGesture();
         dragging = false;
         dirtyCanvas = true;
         if (hovered) {
@@ -274,6 +305,8 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
                     editName = "room-shape";
                     message = "Room shape updated.";
                 }
+            } else if (building) {
+                finishBuildingGesture(point);
             } else if (tool == Tool::Select &&
                        std::hypot(pointer.x - origin.x, pointer.y - origin.y) > 1e-8) {
                 if (group.size() > 1) {
@@ -478,6 +511,9 @@ void LevelEditor::dialogs(riot::Camera& camera, Graphics& graphics) {
     if (ImGui::BeginPopupModal("Foundry help", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 25);
         for (const auto& t : tools) {
+            if (t.legacy && !legacyRooms) {
+                continue;
+            }
             ImGui::TextColored(brass, "%s   %s", t.key, t.name);
             ImGui::TextWrapped("%s", t.hint);
         }
@@ -765,12 +801,17 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
         }
         return clicked;
     };
-    for (size_t i = 0; i < std::size(tools); ++i) {
-        if (i) {
+    bool first = true;
+    for (const auto& t : tools) {
+        if (t.legacy && !legacyRooms) {
+            continue;
+        }
+        if (!first) {
             ImGui::SameLine();
         }
-        if (toggled(int(tool) == tools[i].tool, tools[i].name, tools[i].hint)) {
-            action(tools[i].code, camera);
+        first = false;
+        if (toggled(int(tool) == t.tool, t.name, t.hint)) {
+            action(t.code, camera, t.shift);
         }
     }
     if (ImGui::GetContentRegionAvail().x > 0 && io.DisplaySize.x >= 485 * u) {
@@ -806,7 +847,8 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
         }
         ImGui::SameLine();
     }
-    if (tool == Tool::Region || (tool == Tool::Select && kind == Kind::Region)) {
+    if (tool == Tool::Region || tool == Tool::Building ||
+        (tool == Tool::Select && (kind == Kind::Region || kind == Kind::BuildingRoom))) {
         ImGui::Checkbox("Snap", &roomSnap);
         traceItem("Snap");
         tip("Snap rooms to structural seams and floor levels, then to the grid interval set in Display. Hold "
@@ -880,9 +922,9 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     }
     clampCamera(camera, canvasView);
     const auto& doc = session.document();
-    if (!doc.terrain && doc.authored.paths.empty() && doc.regions.empty() && draft.empty() &&
-        tool == Tool::Select) {
-        const char* hint = "Press T and Shift+drag to draw rock, or P to draw a deck";
+    if (!doc.terrain && doc.authored.paths.empty() && doc.regions.empty() && doc.buildingRooms.empty() &&
+        draft.empty() && tool == Tool::Select) {
+        const char* hint = "Press T and Shift+drag to draw rock, P to draw a deck or B to draw a building";
         const auto size = ImGui::CalcTextSize(hint);
         ImGui::GetWindowDrawList()->AddText({pos.x + (width - size.x) * .5f, pos.y + height * .44f},
                                             IM_COL32(174, 195, 190, 255), hint);

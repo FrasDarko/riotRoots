@@ -72,6 +72,19 @@ std::optional<riot::organic::Bounds> LevelEditor::extent(bool selectedOnly) cons
             includeBounds(r.bounds);
         }
     }
+    for (const auto& r : doc.buildingRooms) {
+        if (wanted(r.id)) {
+            includeBounds(r.bounds);
+        }
+    }
+    if (!selectedOnly) {
+        // The cast buildings, with their backs drawn higher in the level's view.
+        const double rise = doc.perspective.rise * doc.buildingStyle.depthM;
+        for (const auto& building : session.buildings()) {
+            includeBounds(building.bounds);
+            include({building.bounds.left, building.bounds.top - rise});
+        }
+    }
     auto includeSurvey = [&](const auto& owners) {
         for (const auto& owner : owners) {
             if (wanted(owner.id)) {
@@ -240,6 +253,9 @@ bool LevelEditor::minimap(Graphics& graphics, riot::Camera& camera, float left, 
         for (const auto& region : session.document().regions) {
             const auto& b = region.bounds;
             fillBox({b.left, b.top}, {b.right, b.bottom});
+        }
+        for (const auto& building : session.buildings()) {
+            fillSilhouette(renderer, building.outline, mapCamera, mapView);
         }
         checkSdl(SDL_SetRenderTarget(renderer, nullptr), "Restore the editor backbuffer");
         minimapRevision = session.currentRevision();

@@ -61,12 +61,18 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                 };
                 list(doc.authored.paths, Kind::Surface,
                      "Select this authored surface by its stable identifier.");
-                list(doc.regions, Kind::Region,
-                     "Select this authored functional space, including overlapping depths.");
+                list(doc.buildingRooms, Kind::BuildingRoom, "Select this room of a cast building.");
+                if (legacyRooms) {
+                    list(doc.regions, Kind::Region,
+                         "Select this authored functional space, including overlapping depths.");
+                }
                 list(doc.authored.anchors, Kind::Anchor, "Select this explicit physical mounting point.");
                 list(doc.authored.reservations, Kind::Reservation, "Select this protected metric rectangle.");
                 std::vector<riot::architecture::Region> tunnels;
                 for (const auto& [key, site] : session.islands().architectureSites()) {
+                    if (!legacyRooms) {
+                        break;
+                    }
                     for (const auto& r : site.input.regions) {
                         if (r.envelope && r.envelope->tunnel) {
                             tunnels.push_back(r);
@@ -106,6 +112,8 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                 }
             } else if (kind == Kind::Tunnel) {
                 inspectTunnel(selected);
+            } else if (kind == Kind::BuildingRoom) {
+                inspectBuildingRoom(camera);
             } else if (region == doc.regions.end()) {
                 if (hasSelection) {
                     section(surface != doc.authored.paths.end()   ? "GAMEPLAY SURFACE"
@@ -428,10 +436,13 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                     section("DOCUMENT");
                     ImGui::Text("Surfaces   %zu     Mounts   %zu", doc.authored.paths.size(),
                                 doc.authored.anchors.size());
-                    ImGui::Text("Reservations   %zu", doc.authored.reservations.size());
+                    ImGui::Text("Reservations   %zu     Building rooms   %zu",
+                                doc.authored.reservations.size(), doc.buildingRooms.size());
                     ImGui::Spacing();
-                    ImGui::TextWrapped("Select a surface, mount, reservation edge or functional space. "
-                                       "Shift+click cycles overlapping spaces.");
+                    ImGui::TextWrapped(legacyRooms
+                                           ? "Select a surface, mount, reservation edge, building room or "
+                                             "functional space. Shift+click cycles overlapping spaces."
+                                           : "Select a surface, mount, reservation edge or building room.");
                 }
                 section("CONSTRUCTION");
                 size_t rejected = 0, built = 0;
@@ -568,6 +579,15 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
             inspectTerrain();
             ImGui::EndTabItem();
         }
+        const bool buildingsTab =
+            ImGui::BeginTabItem("Buildings", nullptr, focusBuildings ? ImGuiTabItemFlags_SetSelected : 0);
+        traceItem("Buildings");
+        tip("Rooms drawn with the Building tool, and how they are cast into buildings.");
+        if (buildingsTab) {
+            focusBuildings = false;
+            inspectBuildings(camera);
+            ImGui::EndTabItem();
+        }
         bool display = ImGui::BeginTabItem("Display");
         traceItem("Display");
         tip("The level's view angle and sun; inspect materials, preview lights and structural guides.");
@@ -695,7 +715,7 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
             surveyVisible = surveyTab;
             dirtyCanvas = true;
         }
-        if (painter) {
+        if (painter && legacyRooms) {
             const bool showSkins = ImGui::BeginTabItem("Skins");
             traceItem("Skins");
             tip("Choose architectural finishes and reload edited material images.");

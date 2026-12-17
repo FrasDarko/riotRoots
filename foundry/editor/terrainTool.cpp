@@ -818,6 +818,9 @@ const char* LevelEditor::toolHint() const {
         return "Reserve: drag a rectangle to keep construction out of it";
     case Tool::Region:
         return "Region: drag a rectangle to create a room  |  select it to move, drag its edges to resize";
+    case Tool::Building:
+        return "Building: drag a rectangle = new room  |  drag a room = move  |  drag an edge or corner = "
+               "resize  |  Alt = no snapping  |  Delete = remove";
     }
     return "";
 }

@@ -8,10 +8,12 @@
 #include "riot/level/levelDaylight.hpp"
 #include "riot/level/spatialSurvey.hpp"
 #include "riot/procgen/architecture/roomShape.hpp"
+#include "riot/procgen/buildings/extrusion.hpp"
 #include "riot/render/terrainLayer.hpp"
 #include "ui/editorUi.hpp"
 #include "view/organicView.hpp"
 #include <imgui.h>
+#include <span>
 namespace foundry {
 /// @brief Coordinates one window's authored session, transient gestures and disposable canvas texture.
 /// @details The borrowed window and Graphics must outlive the editor. All calls use the video thread.
@@ -38,10 +40,18 @@ public:
     bool busy() const;
     /// @brief Record edit-to-presentation latency from monotonic SDL ticks.
     void presented(double frameMs, bool trace);
+    /// @brief Show the tools of the earlier rooms (riot/procgen/architecture regions and tunnels): the
+    /// Region tool (Shift+B), their selection, inspectors, guides and the Skins tab. Hidden by default;
+    /// the Building tool (B) and the Buildings tab edit the rooms of cast buildings instead. The earlier
+    /// rooms of a level are drawn either way.
+    void showLegacyRooms(bool on) {
+        legacyRooms = on;
+        dirtyCanvas = true;
+    }
 
 private:
-    enum class Tool { Select, Surface, Anchor, Reserve, Region, Terrain };
-    enum class Kind { None, Surface, Anchor, Reservation, Region, Tunnel };
+    enum class Tool { Select, Surface, Anchor, Reserve, Region, Terrain, Building };
+    enum class Kind { None, Surface, Anchor, Reservation, Region, Tunnel, BuildingRoom };
     enum class Prompt { None, Open, Save, Seed, Report, Image };
     EditorUi ui;
     EditSession session;
@@ -62,7 +72,16 @@ private:
     std::optional<double> snapX, snapY;
     std::optional<riot::organic::Bounds> placementBounds;
     std::vector<riot::architecture::RoomOpening> placementOpenings;
+    /// @brief Snap the pointer of a region gesture (snapBoxPointer with the regions around it).
     void adjustRoomPointer(riot::WorldPoint& point, double reach, bool bypass);
+    /// @brief Snap the pointer of a rectangle gesture to the grid, to the edges of `peers` and to floor
+    /// levels nearby, and set snapX and snapY to the lines it snapped to.
+    /// @param moved The rectangle being moved or resized (by resizeEdges, from `origin`); none while a
+    /// new one is drawn from `origin`.
+    /// @param bypass Snap nothing (Alt held); nor does a gesture while the toolbar's Snap is off.
+    void snapBoxPointer(riot::WorldPoint& point, double reach, bool bypass,
+                        std::optional<riot::organic::Bounds> moved,
+                        std::span<const riot::organic::Bounds> peers);
     void previewRoom(riot::organic::Bounds bounds);
     void choosePurpose(std::string& purpose, bool envelope = true);
     void inspectRegion(const riot::architecture::Region& region);
@@ -275,5 +294,45 @@ private:
     std::optional<size_t> activeIndex(const riot::TerrainBrief& brief) const;
     /// @return One-line usage of the current tool, shown under the toolbar.
     const char* toolHint() const;
+
+    // ---- buildings (buildingTool.cpp): the rooms of cast buildings (riot/procgen/buildings)
+    bool legacyRooms{}; ///< See showLegacyRooms().
+    /// The room being drawn, moved or resized, where it would go now; none outside such a gesture.
+    std::optional<riot::organic::Bounds> roomDraft;
+    /// The buildings cast with `roomDraft` in place of the room it changes, while there is one.
+    std::vector<riot::buildings::Building> draftCast;
+    /// The shown buildings in depth, kept until they, the level's view or the style change.
+    riot::buildings::Mesh buildingMesh;
+    struct MeshKey {
+        std::uint64_t revision{};
+        std::optional<riot::organic::Bounds> draft;
+        riot::Perspective view;
+        bool operator==(const MeshKey&) const = default;
+    };
+    std::optional<MeshKey> meshKey;
+    bool focusBuildings{}; ///< Bring the inspector's Buildings tab to the front.
+    /// @return Whether the pointer drives a building room: drawing one with the Building tool, or moving
+    /// or resizing the selected one.
+    bool buildingGesture() const;
+    /// @brief Select the building room under `point`, ready to be dragged: by an edge or a corner
+    /// within `tolerance` to resize it, inside to move it. The `previous` selection wins a shared edge,
+    /// then the smallest room.
+    /// @return Whether there was one.
+    bool pickBuildingRoom(riot::WorldPoint point, double tolerance, const riot::organic::Id& previous);
+    /// @brief Snap the pointer of a building gesture and cast the buildings again where the room
+    /// would go now.
+    void followBuildingGesture(riot::WorldPoint& point, double reach, bool bypass);
+    /// @brief Commit a building gesture released at `point`: the new room, or the moved one.
+    void finishBuildingGesture(riot::WorldPoint point);
+    /// @brief Draw the buildings in depth with the level's sun, over the rock and the earlier rooms.
+    void drawBuildings(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view);
+    /// @brief Draw the rooms' rectangles: the selected one with its corners, the one in a gesture
+    /// where it would go and the lines it snapped to.
+    void drawBuildingGuides(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view,
+                            float scale);
+    /// @brief The inspector's Buildings tab: rooms, the selected room and how buildings are cast.
+    void inspectBuildings(riot::Camera& camera);
+    /// @brief The selected building room's size and position, in metres, editable.
+    void inspectBuildingRoom(riot::Camera& camera);
 };
 } // namespace foundry

@@ -27,6 +27,7 @@ std::pair<float, float> reveal(EditorDriver& d, const std::string& label, const 
 }
 
 void run(EditorDriver& d) {
+    d.editor->showLegacyRooms(true); // the earlier rooms' tools are hidden by default
     d.settle();
     d.measure();
     requireThat(d.scale > 0, "the canvas reports its transform");

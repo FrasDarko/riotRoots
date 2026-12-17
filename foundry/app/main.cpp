@@ -115,7 +115,7 @@ bool handleEvent(const SDL_Event& event, Controls& controls, const riot::Viewpor
 }
 
 int run(const char* capturePath, bool trace, int example, unsigned seed, const char* filename,
-        const CaptureView& captureView, bool hidden) {
+        const CaptureView& captureView, bool hidden, bool legacyRooms) {
     const riot::platform::VideoSession video;
     foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow(
         "RIOT ROOTS Foundry", example == -2 ? 1200 : 960, example == -2 ? 720 : 600,
@@ -129,6 +129,7 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
     std::optional<foundry::LevelEditor> editor;
     if (example == -2) {
         editor.emplace(filename, window.get(), graphics);
+        editor->showLegacyRooms(legacyRooms);
     }
     if (example >= 0) {
         lab.emplace(example, seed);
@@ -238,6 +239,7 @@ int main(int argc, char** argv) {
     const char* filename = nullptr;
     unsigned seed = 37;
     bool hidden = false;
+    bool legacyRooms = false;
     CaptureView captureView;
     for (int i = 1; i < argc; ++i) {
         const std::string_view option = argv[i];
@@ -306,6 +308,8 @@ int main(int argc, char** argv) {
             }
         } else if (option == "--trace") {
             trace = true;
+        } else if (option == "--legacy-rooms") {
+            legacyRooms = true; // the tools of the earlier rooms (LevelEditor::showLegacyRooms)
         } else if (option == "--hidden") {
             hidden = true; // with --capture: render and save a frame without showing a window
         } else if (option == "--metric") {
@@ -325,7 +329,7 @@ int main(int argc, char** argv) {
                        "[--channel lit|silhouette|coverage|albedo|uv|normal|height|roughness] "
                        "[--lamp x y] [--detail quarter|half|full] [--weathering "
                        "stains damage corrosion peel] [--seed uint32] "
-                       "[--trace] "
+                       "[--trace] [--legacy-rooms] "
                        "[--capture image.png] [--hidden]\n",
                        stderr);
             return 2;
@@ -336,7 +340,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     try {
-        return run(capture, trace, example, seed, filename, captureView, hidden);
+        return run(capture, trace, example, seed, filename, captureView, hidden, legacyRooms);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Foundry: %s\n", error.what());
         return 1;
