@@ -48,7 +48,7 @@ public:
     /// @brief Translate an authored mount or reserved area by a finite world-metre displacement.
     void translate(const riot::organic::Id& id, riot::WorldPoint delta);
     /// @brief Delete an authored path, mount, reservation, region, building room or terrain line and its
-    /// interpreted settings.
+    /// interpreted settings (a building room's openings too).
     void erase(const riot::organic::Id& id);
     /// @brief Create a metric functional region and commit its placement as one undoable gesture.
     /// @param spaceFirst Create a physical room envelope instead of a framed region.
@@ -72,10 +72,23 @@ public:
     /// @param amend As for updateRegion.
     /// @throws std::invalid_argument when a value is outside its range (riot::buildings::Style::valid).
     void setBuildingStyle(const riot::buildings::Style& style, bool amend = false);
+    /// @brief Decide an opening of the level's buildings as one undo step: move, resize, close or add
+    /// one (riot::buildings::Opening). Replaces the decision at the same place.
+    /// @throws std::invalid_argument for an opening the level document refuses.
+    void setBuildingOpening(const riot::buildings::Opening& opening);
+    /// @brief Forget the decision at an opening's place as one undo step: a proposal is proposed again,
+    /// an opening the designer added goes. Nothing happens where nothing was decided.
+    void clearBuildingOpening(const riot::buildings::Opening& place);
     /// @return The buildings cast from the published revision's building rooms, generated again only
-    /// when its rooms or style change. Borrowed until the next edit, undo or redo.
+    /// when its rooms, style, openings or walking lines change. Borrowed until the next edit, undo or
+    /// redo.
     const std::vector<riot::buildings::Building>& buildings() const {
         return cast;
+    }
+    /// @return Where characters walk outside the buildings, as the buildings were cast with: the
+    /// terrain's walking lines and the authored paths. Borrowed as buildings() is.
+    const std::vector<riot::Path>& buildingGround() const {
+        return castGround;
     }
     /// @brief Set a generated tunnel's settings (LevelDocument::tunnels); the defaults clear them.
     /// @param amend As for updateRegion.
@@ -192,11 +205,14 @@ private:
     std::shared_ptr<const riot::LevelTerrain> rock, offered;
 
     riot::ConstructionIslands cache;
-    /// @brief Cast the current document's buildings again if their rooms or style changed.
+    /// @brief Cast the current document's buildings again if their rooms, style, openings or walking
+    /// lines changed.
     void refreshBuildings();
     std::vector<riot::buildings::Building> cast;
     std::vector<riot::buildings::Room> castRooms; ///< What `cast` was generated from.
     riot::buildings::Style castStyle{};
+    std::vector<riot::buildings::Opening> castOpenings;
+    std::vector<riot::Path> castGround;
     std::vector<Snapshot> past, future;
     riot::UpdateStats latest;
     std::uint64_t revision{}, savedRevision{}, sequence{};

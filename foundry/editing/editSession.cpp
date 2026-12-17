@@ -308,12 +308,24 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
     refreshBuildings();
 }
 void EditSession::refreshBuildings() {
-    if (current.buildingRooms == castRooms && current.buildingStyle == castStyle) {
+    // Entrances are proposed where these meet a floor.
+    std::vector<riot::Path> ground;
+    if (!current.buildingRooms.empty()) {
+        if (current.terrain) {
+            ground = current.terrain->curves;
+        }
+        ground.insert(ground.end(), current.authored.paths.begin(), current.authored.paths.end());
+    }
+    if (current.buildingRooms == castRooms && current.buildingStyle == castStyle &&
+        current.buildingOpenings == castOpenings && ground == castGround) {
         return;
     }
-    cast = riot::buildings::generate(current.buildingRooms, current.buildingStyle);
+    cast = riot::buildings::generate(current.buildingRooms, current.buildingStyle, current.buildingOpenings,
+                                     ground);
     castRooms = current.buildingRooms;
     castStyle = current.buildingStyle;
+    castOpenings = current.buildingOpenings;
+    castGround = std::move(ground);
 }
 const riot::organic::Ring* EditSession::walkProfile(const riot::organic::Id& id) const {
     for (const auto& [key, assembly] : cache.assemblies()) {
@@ -510,7 +522,13 @@ void EditSession::setReservationLayer(const riot::organic::Id& owner, std::strin
 void EditSession::erase(const riot::organic::Id& id) {
     edit([&](auto& doc) {
         const auto matches = [&](const auto& item) { return item.id == id; };
-        if (std::erase_if(doc.regions, matches) || std::erase_if(doc.buildingRooms, matches)) {
+        if (std::erase_if(doc.regions, matches)) {
+            return;
+        }
+        if (std::erase_if(doc.buildingRooms, matches)) {
+            std::erase_if(doc.buildingOpenings, [&](const riot::buildings::Opening& opening) {
+                return opening.room == id || opening.other == id;
+            });
             return;
         }
         if (doc.terrain && std::erase_if(doc.terrain->curves, matches)) {
@@ -563,6 +581,31 @@ void EditSession::setBuildingStyle(const riot::buildings::Style& style, bool ame
         throw std::invalid_argument("A building style value is outside its range.");
     }
     edit([&](auto& doc) { doc.buildingStyle = style; }, {}, false, amend);
+}
+void EditSession::setBuildingOpening(const riot::buildings::Opening& opening) {
+    const bool between = opening.kind != riot::buildings::OpeningKind::Entrance;
+    if (opening.room.empty() || between == opening.other.empty() ||
+        (opening.at && !(std::isfinite(*opening.at) && *opening.at >= 0)) ||
+        (opening.size && !(std::isfinite(*opening.size) && *opening.size > 0))) {
+        throw std::invalid_argument("An opening needs its rooms, a place along its wall and a size.");
+    }
+    edit([&](auto& doc) {
+        auto& openings = doc.buildingOpenings;
+        const auto same = std::ranges::find_if(openings, [&](const auto& o) { return o.samePlace(opening); });
+        if (same == openings.end()) {
+            openings.push_back(opening);
+        } else {
+            *same = opening;
+        }
+    });
+}
+void EditSession::clearBuildingOpening(const riot::buildings::Opening& place) {
+    if (std::ranges::none_of(current.buildingOpenings, [&](const auto& o) { return o.samePlace(place); })) {
+        return;
+    }
+    edit([&](auto& doc) {
+        std::erase_if(doc.buildingOpenings, [&](const auto& o) { return o.samePlace(place); });
+    });
 }
 riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds, std::string purpose, bool spaceFirst) {
     riot::organic::Id id;
