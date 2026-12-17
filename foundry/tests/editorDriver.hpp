@@ -16,7 +16,7 @@
 /// skipped.
 #pragma once
 #include "editor/levelEditor.hpp"
-#include "riot/platform/window.hpp"
+#include "prkos/platform/window.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -36,15 +36,15 @@ struct EditorDriver {
     SDL_Window* window{};
     Graphics* graphics{};
     LevelEditor* editor{};
-    riot::Camera camera;
+    prkos::Camera camera;
     std::filesystem::path level;
 
     // From the F12 trace: canvas centre (logical pixels), camera centre (metres), logical px per metre.
     double centreX{}, centreY{}, cameraX{}, cameraY{}, scale{};
     std::map<std::string, std::pair<float, float>> controls;
 
-    riot::Viewport viewport() const {
-        riot::Viewport v{};
+    prkos::Viewport viewport() const {
+        prkos::Viewport v{};
         SDL_GetWindowSize(window, &v.windowWidth, &v.windowHeight);
         SDL_GetWindowSizeInPixels(window, &v.pixelWidth, &v.pixelHeight);
         return v;
@@ -197,8 +197,8 @@ inline int runEditorTest(int argc, char** argv, const char* name, const char* co
     d.level = std::filesystem::path(argv[2]) / copyName;
     std::filesystem::copy_file(argv[1], d.level, std::filesystem::copy_options::overwrite_existing);
 
-    std::optional<riot::platform::VideoSession> video;
-    riot::platform::SdlOwner<SDL_Window, SDL_DestroyWindow> window;
+    std::optional<prkos::platform::VideoSession> video;
+    prkos::platform::SdlOwner<SDL_Window, SDL_DestroyWindow> window;
     std::optional<Graphics> graphics;
     try {
         video.emplace();

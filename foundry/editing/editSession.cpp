@@ -1,5 +1,5 @@
 #include "editSession.hpp"
-#include "riot/core/localSeed.hpp"
+#include "prkos/core/localSeed.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -11,11 +11,11 @@ using Clock = std::chrono::steady_clock;
 double elapsed(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
-const riot::GroundSurvey& groundOf(const std::shared_ptr<const riot::LevelTerrain>& terrain) {
-    static const riot::GroundSurvey none;
+const prkos::GroundSurvey& groundOf(const std::shared_ptr<const prkos::LevelTerrain>& terrain) {
+    static const prkos::GroundSurvey none;
     return terrain ? terrain->ground : none;
 }
-auto findSurface(riot::LevelDocument& doc, const riot::organic::Id& id) {
+auto findSurface(prkos::LevelDocument& doc, const prkos::organic::Id& id) {
     auto it = std::find_if(doc.authored.paths.begin(), doc.authored.paths.end(),
                            [&](const auto& path) { return path.id == id; });
     if (it == doc.authored.paths.end()) {
@@ -25,24 +25,24 @@ auto findSurface(riot::LevelDocument& doc, const riot::organic::Id& id) {
 }
 // Only materialize new relationships involving edited rooms. An existing v3 level
 // can be opened or saved without adopting constraints on untouched buildings.
-using Region = riot::architecture::Region;
-using Id = riot::organic::Id;
-const Region* roomIn(const riot::LevelDocument& doc, const Id& id) {
+using Region = prkos::architecture::Region;
+using Id = prkos::organic::Id;
+const Region* roomIn(const prkos::LevelDocument& doc, const Id& id) {
     auto it = std::ranges::find(doc.regions, id, &Region::id);
     return it == doc.regions.end() || !it->envelope ? nullptr : &*it;
 }
 auto openingChoice(const Region& room, const std::string& side) {
-    const riot::architecture::BoundaryEdit automatic;
+    const prkos::architecture::BoundaryEdit automatic;
     const auto& edits = room.envelope->boundaries;
     const auto& e = edits.contains(side) ? edits.at(side) : automatic;
     return std::tuple(e.opening, e.openingSizeM, e.openingOffsetM);
 }
-bool openingEdited(const riot::LevelDocument& before, const Region& after, const std::string& side) {
+bool openingEdited(const prkos::LevelDocument& before, const Region& after, const std::string& side) {
     const auto* old = roomIn(before, after.id);
     return old && openingChoice(*old, side) != openingChoice(after, side);
 }
-bool rememberPassages(riot::LevelDocument& next, const riot::ConstructionIslands& geometry,
-                      const std::set<Id>& changed, const riot::LevelDocument* previous) {
+bool rememberPassages(prkos::LevelDocument& next, const prkos::ConstructionIslands& geometry,
+                      const std::set<Id>& changed, const prkos::LevelDocument* previous) {
     bool added = false;
     for (const auto& [key, site] : geometry.architectureSites()) {
         for (const auto& building : site.plan->buildings) {
@@ -75,7 +75,7 @@ bool rememberPassages(riot::LevelDocument& next, const riot::ConstructionIslands
     }
     return added;
 }
-std::set<Id> changedRooms(const riot::LevelDocument& before, const riot::LevelDocument& next) {
+std::set<Id> changedRooms(const prkos::LevelDocument& before, const prkos::LevelDocument& next) {
     std::set<Id> changed;
     for (const auto& room : next.regions) {
         if (!room.envelope) {
@@ -93,7 +93,7 @@ std::set<Id> changedRooms(const riot::LevelDocument& before, const riot::LevelDo
     }
     return changed;
 }
-void prepareRoomEdit(const riot::LevelDocument& before, riot::LevelDocument& next) {
+void prepareRoomEdit(const prkos::LevelDocument& before, prkos::LevelDocument& next) {
     for (auto& room : next.regions) {
         if (!room.envelope) {
             continue;
@@ -111,7 +111,7 @@ void prepareRoomEdit(const riot::LevelDocument& before, riot::LevelDocument& nex
 }
 // The first fit discovers new connections. Account for the subsequent site-only update
 // that installs the measured constraints as part of the same editor transaction.
-void includeRefit(riot::UpdateStats& first, const riot::UpdateStats& fit) {
+void includeRefit(prkos::UpdateStats& first, const prkos::UpdateStats& fit) {
     first.dependencyMs += fit.dependencyMs;
     first.generationMs += fit.generationMs;
     first.unionMs += fit.unionMs;
@@ -162,7 +162,7 @@ void EditSession::prepareHistory(std::vector<Snapshot>& history) {
         // Atomic creation prevents two processes sharing a session archive.
         std::random_device entropy;
         auto path = std::filesystem::temp_directory_path() /
-                    ("riot-foundry-history-" + std::to_string(entropy()) + "-" + std::to_string(entropy()));
+                    ("prkos-foundry-history-" + std::to_string(entropy()) + "-" + std::to_string(entropy()));
         if (!std::filesystem::create_directory(path)) {
             throw std::runtime_error("Cannot create undo archive");
         }
@@ -186,8 +186,8 @@ void EditSession::prepareHistory(std::vector<Snapshot>& history) {
     cold.archive = std::move(archive);
     cold.document.reset();
 }
-EditSession::RestoreGeometry EditSession::captureGeometry(const riot::LevelDocument& doc,
-                                                          const riot::organic::Id& owner) {
+EditSession::RestoreGeometry EditSession::captureGeometry(const prkos::LevelDocument& doc,
+                                                          const prkos::organic::Id& owner) {
     // Store the exact metric values on both sides of a common drag. Subtracting its delta during undo
     // would not recover the original doubles after rounding. Larger/group edits use the spillable snapshot.
     auto capture = [&](auto collection, auto coordinates) -> RestoreGeometry {
@@ -197,12 +197,12 @@ EditSession::RestoreGeometry EditSession::captureGeometry(const riot::LevelDocum
         if (it == items.end()) {
             return {};
         }
-        if constexpr (std::is_same_v<std::decay_t<decltype((*it).*coordinates)>, riot::organic::Ring>) {
+        if constexpr (std::is_same_v<std::decay_t<decltype((*it).*coordinates)>, prkos::organic::Ring>) {
             if (((*it).*coordinates).size() > 32) {
                 return {};
             }
         }
-        return [collection, coordinates, owner, value = (*it).*coordinates](riot::LevelDocument& target) {
+        return [collection, coordinates, owner, value = (*it).*coordinates](prkos::LevelDocument& target) {
             auto& group = collection(target);
             auto item = std::find_if(group.begin(), group.end(),
                                      [&](const auto& record) { return record.id == owner; });
@@ -213,25 +213,25 @@ EditSession::RestoreGeometry EditSession::captureGeometry(const riot::LevelDocum
         };
     };
     if (auto geometry = capture([](auto& d) -> auto& { return d.authored.reservations; },
-                                &riot::organic::Reservation::bounds)) {
+                                &prkos::organic::Reservation::bounds)) {
         return geometry;
     }
     if (auto geometry =
-            capture([](auto& d) -> auto& { return d.authored.anchors; }, &riot::Mount::position)) {
+            capture([](auto& d) -> auto& { return d.authored.anchors; }, &prkos::Mount::position)) {
         return geometry;
     }
     if (auto geometry =
-            capture([](auto& d) -> auto& { return d.regions; }, &riot::architecture::Region::bounds)) {
+            capture([](auto& d) -> auto& { return d.regions; }, &prkos::architecture::Region::bounds)) {
         return geometry;
     }
     if (auto geometry =
-            capture([](auto& d) -> auto& { return d.buildingRooms; }, &riot::buildings::Room::bounds)) {
+            capture([](auto& d) -> auto& { return d.buildingRooms; }, &prkos::buildings::Room::bounds)) {
         return geometry;
     }
-    return capture([](auto& d) -> auto& { return d.authored.paths; }, &riot::organic::Path::points);
+    return capture([](auto& d) -> auto& { return d.authored.paths; }, &prkos::organic::Path::points);
 }
-void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operation,
-                       const riot::organic::Id& geometryOwner, bool visualOnly, bool amend) {
+void EditSession::edit(const std::function<void(prkos::LevelDocument&)>& operation,
+                       const prkos::organic::Id& geometryOwner, bool visualOnly, bool amend) {
     const auto start = Clock::now();
     auto next = current;
     operation(next);
@@ -251,7 +251,7 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
         }
     }
     if (!snapshot.geometry) {
-        snapshot.document = std::make_unique<riot::LevelDocument>();
+        snapshot.document = std::make_unique<prkos::LevelDocument>();
     }
     modificationMs = elapsed(start);
     snapshot.visualOnly = visualOnly;
@@ -282,7 +282,7 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
         const bool discovered = rememberPassages(next, candidate, affected, nullptr);
         if (retained || discovered) {
             if (snapshot.geometry) {
-                snapshot.document = std::make_unique<riot::LevelDocument>();
+                snapshot.document = std::make_unique<prkos::LevelDocument>();
                 snapshot.geometry.reset();
             }
             includeRefit(stats, candidate.update(next, groundOf(nextTerrain)));
@@ -309,7 +309,7 @@ void EditSession::edit(const std::function<void(riot::LevelDocument&)>& operatio
 }
 void EditSession::refreshBuildings() {
     // Entrances are proposed where these meet a floor.
-    std::vector<riot::Path> ground;
+    std::vector<prkos::Path> ground;
     if (!current.buildingRooms.empty()) {
         if (current.terrain) {
             ground = current.terrain->curves;
@@ -320,51 +320,53 @@ void EditSession::refreshBuildings() {
         current.buildingOpenings == castOpenings && ground == castGround) {
         return;
     }
-    cast = riot::buildings::generate(current.buildingRooms, current.buildingStyle, current.buildingOpenings,
-                                     ground);
+    cast = prkos::buildings::generate(current.buildingRooms, current.buildingStyle, current.buildingOpenings,
+                                      ground);
     castRooms = current.buildingRooms;
     castStyle = current.buildingStyle;
     castOpenings = current.buildingOpenings;
     castGround = std::move(ground);
 }
-const riot::organic::Ring* EditSession::walkProfile(const riot::organic::Id& id) const {
+const prkos::organic::Ring* EditSession::walkProfile(const prkos::organic::Id& id) const {
     for (const auto& [key, assembly] : cache.assemblies()) {
-        const auto it = std::ranges::find(assembly.input.paths, id, &riot::organic::Path::id);
+        const auto it = std::ranges::find(assembly.input.paths, id, &prkos::organic::Path::id);
         if (it != assembly.input.paths.end()) {
             return &it->points;
         }
     }
     return nullptr;
 }
-void EditSession::assignSkin(riot::SkinScope scope, const riot::organic::Id& owner, const std::string& name) {
+void EditSession::assignSkin(prkos::SkinScope scope, const prkos::organic::Id& owner,
+                             const std::string& name) {
     if (current.skins.local(scope, owner) != name) {
         edit([&](auto& doc) { doc.skins.assign(scope, owner, name); }, {}, true);
     }
 }
-std::shared_ptr<const riot::LevelTerrain> EditSession::terrainOf(const riot::LevelDocument& doc) const {
+std::shared_ptr<const prkos::LevelTerrain> EditSession::terrainOf(const prkos::LevelDocument& doc) const {
     if (!doc.terrain) {
         return nullptr;
     }
     // The rest of the level counts through the extent only: an edit inside it keeps the rock.
     const auto content = doc.contentBounds();
-    const auto fits = [&](const riot::LevelTerrain& terrain) {
+    const auto fits = [&](const prkos::LevelTerrain& terrain) {
         return terrain.brief == *doc.terrain && terrain.view == doc.perspective &&
-               terrain.extent == riot::terrainExtent(*doc.terrain, content);
+               terrain.extent == prkos::terrainExtent(*doc.terrain, content);
     };
     if (rock && fits(*rock)) {
         return rock;
     }
-    if (offered && offered->detail == riot::TerrainDetail::Full && fits(*offered)) {
+    if (offered && offered->detail == prkos::TerrainDetail::Full && fits(*offered)) {
         return offered;
     }
-    return riot::generateTerrain(*doc.terrain, riot::TerrainDetail::Full, rock.get(), doc.perspective,
-                                 content);
+    return prkos::generateTerrain(*doc.terrain, prkos::TerrainDetail::Full, rock.get(), doc.perspective,
+                                  content);
 }
-void EditSession::rebuild(const riot::LevelDocument& doc, std::shared_ptr<const riot::LevelTerrain> terrain) {
+void EditSession::rebuild(const prkos::LevelDocument& doc,
+                          std::shared_ptr<const prkos::LevelTerrain> terrain) {
     latest = cache.update(doc, groundOf(terrain));
     rock = std::move(terrain);
 }
-void EditSession::replace(riot::LevelDocument document) {
+void EditSession::replace(prkos::LevelDocument document) {
     rebuild(document, terrainOf(document));
     modificationMs = 0;
     current = std::move(document);
@@ -401,18 +403,18 @@ void EditSession::setFoundationY(double metres) {
     }
     edit([&](auto& doc) { doc.foundationY = metres; });
 }
-void EditSession::useExample(riot::LevelDocument sample) {
+void EditSession::useExample(prkos::LevelDocument sample) {
     edit([&](auto& doc) { doc = std::move(sample); });
 }
-riot::organic::Id EditSession::addSurface(riot::organic::Ring points) {
-    riot::organic::Id id;
+prkos::organic::Id EditSession::addSurface(prkos::organic::Ring points) {
+    prkos::organic::Id id;
     edit([&](auto& doc) {
         id = doc.allocateId("surface");
         doc.authored.paths.push_back({id, std::move(points)});
     });
     return id;
 }
-void EditSession::addAnchor(riot::WorldPoint point, const riot::organic::Id& owner) {
+void EditSession::addAnchor(prkos::WorldPoint point, const prkos::organic::Id& owner) {
     edit([&](auto& doc) {
         const auto id = doc.allocateId("mount");
         doc.authored.anchors.push_back({id, point});
@@ -422,10 +424,10 @@ void EditSession::addAnchor(riot::WorldPoint point, const riot::organic::Id& own
         }
     });
 }
-void EditSession::reserve(riot::organic::Bounds bounds) {
+void EditSession::reserve(prkos::organic::Bounds bounds) {
     edit([&](auto& doc) { doc.authored.reservations.push_back({doc.allocateId("space"), bounds}); });
 }
-void EditSession::reshape(const riot::organic::Id& id, riot::organic::Ring points) {
+void EditSession::reshape(const prkos::organic::Id& id, prkos::organic::Ring points) {
     const bool sameCount = findSurface(current, id)->points.size() == points.size();
     edit(
         [&](auto& doc) {
@@ -440,12 +442,12 @@ void EditSession::reshape(const riot::organic::Id& id, riot::organic::Ring point
             }
             path->points = std::move(points);
         },
-        sameCount ? id : riot::organic::Id{});
+        sameCount ? id : prkos::organic::Id{});
 }
-void EditSession::translate(const riot::organic::Id& id, riot::WorldPoint delta) {
+void EditSession::translate(const prkos::organic::Id& id, prkos::WorldPoint delta) {
     translateMany({id}, delta);
 }
-void EditSession::translateMany(const std::set<riot::organic::Id>& owners, riot::WorldPoint delta) {
+void EditSession::translateMany(const std::set<prkos::organic::Id>& owners, prkos::WorldPoint delta) {
     if (owners.empty()) {
         throw std::invalid_argument("Select authored owners to move");
     }
@@ -498,19 +500,19 @@ void EditSession::translateMany(const std::set<riot::organic::Id>& owners, riot:
                 throw std::invalid_argument("A selected owner no longer exists");
             }
         },
-        owners.size() == 1 ? *owners.begin() : riot::organic::Id{});
+        owners.size() == 1 ? *owners.begin() : prkos::organic::Id{});
 }
-void EditSession::editVertex(const riot::organic::Id& owner, size_t index,
-                             std::optional<riot::WorldPoint> position) {
+void EditSession::editVertex(const prkos::organic::Id& owner, size_t index,
+                             std::optional<prkos::WorldPoint> position) {
     edit([&](auto& doc) { doc.editVertex(owner, index, position); });
 }
-void EditSession::configureSurface(const riot::organic::Id& owner, riot::SurfaceSettings settings) {
+void EditSession::configureSurface(const prkos::organic::Id& owner, prkos::SurfaceSettings settings) {
     edit([&](auto& doc) {
         findSurface(doc, owner);
         doc.settings[owner] = std::move(settings);
     });
 }
-void EditSession::setReservationLayer(const riot::organic::Id& owner, std::string layer) {
+void EditSession::setReservationLayer(const prkos::organic::Id& owner, std::string layer) {
     edit([&](auto& doc) {
         if (layer.empty()) {
             doc.reservationLayers.erase(owner);
@@ -519,14 +521,14 @@ void EditSession::setReservationLayer(const riot::organic::Id& owner, std::strin
         }
     });
 }
-void EditSession::erase(const riot::organic::Id& id) {
+void EditSession::erase(const prkos::organic::Id& id) {
     edit([&](auto& doc) {
         const auto matches = [&](const auto& item) { return item.id == id; };
         if (std::erase_if(doc.regions, matches)) {
             return;
         }
         if (std::erase_if(doc.buildingRooms, matches)) {
-            std::erase_if(doc.buildingOpenings, [&](const riot::buildings::Opening& opening) {
+            std::erase_if(doc.buildingOpenings, [&](const prkos::buildings::Opening& opening) {
                 return opening.room == id || opening.other == id;
             });
             return;
@@ -547,28 +549,28 @@ void EditSession::erase(const riot::organic::Id& id) {
     });
 }
 namespace {
-void requireArea(riot::organic::Bounds b) {
+void requireArea(prkos::organic::Bounds b) {
     if (!(std::isfinite(b.left) && std::isfinite(b.right) && std::isfinite(b.top) &&
-          std::isfinite(b.bottom) && b.right - b.left >= riot::minimumPointSpacingM &&
-          b.bottom - b.top >= riot::minimumPointSpacingM)) {
+          std::isfinite(b.bottom) && b.right - b.left >= prkos::minimumPointSpacingM &&
+          b.bottom - b.top >= prkos::minimumPointSpacingM)) {
         throw std::invalid_argument("A room needs a width and a height.");
     }
 }
 } // namespace
-riot::organic::Id EditSession::addBuildingRoom(riot::organic::Bounds bounds) {
+prkos::organic::Id EditSession::addBuildingRoom(prkos::organic::Bounds bounds) {
     requireArea(bounds);
-    riot::organic::Id id;
+    prkos::organic::Id id;
     edit([&](auto& doc) {
         id = doc.allocateId("room");
         doc.buildingRooms.push_back({id, bounds});
     });
     return id;
 }
-void EditSession::setBuildingRoom(const riot::organic::Id& id, riot::organic::Bounds bounds) {
+void EditSession::setBuildingRoom(const prkos::organic::Id& id, prkos::organic::Bounds bounds) {
     requireArea(bounds);
     edit(
         [&](auto& doc) {
-            const auto room = std::ranges::find(doc.buildingRooms, id, &riot::buildings::Room::id);
+            const auto room = std::ranges::find(doc.buildingRooms, id, &prkos::buildings::Room::id);
             if (room == doc.buildingRooms.end()) {
                 throw std::invalid_argument("Select an existing building room.");
             }
@@ -576,14 +578,14 @@ void EditSession::setBuildingRoom(const riot::organic::Id& id, riot::organic::Bo
         },
         id);
 }
-void EditSession::setBuildingStyle(const riot::buildings::Style& style, bool amend) {
+void EditSession::setBuildingStyle(const prkos::buildings::Style& style, bool amend) {
     if (!style.valid()) {
         throw std::invalid_argument("A building style value is outside its range.");
     }
     edit([&](auto& doc) { doc.buildingStyle = style; }, {}, false, amend);
 }
-void EditSession::setBuildingOpening(const riot::buildings::Opening& opening) {
-    const bool between = opening.kind != riot::buildings::OpeningKind::Entrance;
+void EditSession::setBuildingOpening(const prkos::buildings::Opening& opening) {
+    const bool between = opening.kind != prkos::buildings::OpeningKind::Entrance;
     if (opening.room.empty() || between == opening.other.empty() ||
         (opening.at && !(std::isfinite(*opening.at) && *opening.at >= 0)) ||
         (opening.size && !(std::isfinite(*opening.size) && *opening.size > 0))) {
@@ -599,7 +601,7 @@ void EditSession::setBuildingOpening(const riot::buildings::Opening& opening) {
         }
     });
 }
-void EditSession::clearBuildingOpening(const riot::buildings::Opening& place) {
+void EditSession::clearBuildingOpening(const prkos::buildings::Opening& place) {
     if (std::ranges::none_of(current.buildingOpenings, [&](const auto& o) { return o.samePlace(place); })) {
         return;
     }
@@ -607,13 +609,14 @@ void EditSession::clearBuildingOpening(const riot::buildings::Opening& place) {
         std::erase_if(doc.buildingOpenings, [&](const auto& o) { return o.samePlace(place); });
     });
 }
-riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds, std::string purpose, bool spaceFirst) {
-    riot::organic::Id id;
+prkos::organic::Id EditSession::addRegion(prkos::organic::Bounds bounds, std::string purpose,
+                                          bool spaceFirst) {
+    prkos::organic::Id id;
     edit([&](auto& doc) {
         if (!doc.hasArchitecture()) {
             throw std::invalid_argument("Region editing requires space 3.2 and industrial architecture 1.3.");
         }
-        riot::architecture::Region region;
+        prkos::architecture::Region region;
         region.id = id = doc.allocateId("region");
         region.bounds = bounds;
         if (spaceFirst) {
@@ -624,13 +627,13 @@ riot::organic::Id EditSession::addRegion(riot::organic::Bounds bounds, std::stri
     });
     return id;
 }
-const riot::architecture::Decision* EditSession::roomPlacementIssue(const riot::organic::Id& owner) const {
+const prkos::architecture::Decision* EditSession::roomPlacementIssue(const prkos::organic::Id& owner) const {
     for (const auto& [key, site] : islands().architectureSites()) {
         const auto& plan = *site.plan;
-        const auto space = std::ranges::find(plan.spaces, owner, &riot::architecture::Space::owner);
+        const auto space = std::ranges::find(plan.spaces, owner, &prkos::architecture::Space::owner);
         if (space != plan.spaces.end() && space->conflict) {
             const auto reason =
-                std::ranges::find(plan.decisions, owner, &riot::architecture::Decision::owner);
+                std::ranges::find(plan.decisions, owner, &prkos::architecture::Decision::owner);
             if (reason != plan.decisions.end()) {
                 return &*reason;
             }
@@ -644,7 +647,7 @@ const riot::architecture::Decision* EditSession::roomPlacementIssue(const riot::
     }
     return nullptr;
 }
-void EditSession::updateRegion(riot::architecture::Region region, bool amend) {
+void EditSession::updateRegion(prkos::architecture::Region region, bool amend) {
     edit(
         [&](auto& doc) {
             auto it = std::find_if(doc.regions.begin(), doc.regions.end(),
@@ -656,10 +659,10 @@ void EditSession::updateRegion(riot::architecture::Region region, bool amend) {
         },
         {}, false, amend);
 }
-void EditSession::setTunnel(const riot::organic::Id& tunnel, riot::TunnelEdit settings, bool amend) {
+void EditSession::setTunnel(const prkos::organic::Id& tunnel, prkos::TunnelEdit settings, bool amend) {
     edit(
         [&](auto& doc) {
-            if (settings == riot::TunnelEdit{}) {
+            if (settings == prkos::TunnelEdit{}) {
                 doc.tunnels.erase(tunnel);
             } else {
                 doc.tunnels[tunnel] = std::move(settings);
@@ -667,11 +670,11 @@ void EditSession::setTunnel(const riot::organic::Id& tunnel, riot::TunnelEdit se
         },
         {}, false, amend);
 }
-void EditSession::correctField(const riot::organic::Id& field, std::string role) {
+void EditSession::correctField(const prkos::organic::Id& field, std::string role) {
     setFieldChoice(field, std::move(role), {});
 }
-void EditSession::setFieldChoice(const riot::organic::Id& field, std::string role,
-                                 riot::architecture::FieldChoice choice) {
+void EditSession::setFieldChoice(const prkos::organic::Id& field, std::string role,
+                                 prkos::architecture::FieldChoice choice) {
     edit([&](auto& doc) {
         if (!doc.canEditChoice(field)) {
             throw std::invalid_argument("Unsupported architectural field or correction format.");
@@ -679,7 +682,7 @@ void EditSession::setFieldChoice(const riot::organic::Id& field, std::string rol
         if (!role.empty() && (!choice.lockedRole.empty() || choice.suppressOpening)) {
             throw std::invalid_argument("Choose one field mode: override, lock or suppression.");
         }
-        if (choice == riot::architecture::FieldChoice{}) {
+        if (choice == prkos::architecture::FieldChoice{}) {
             doc.fieldChoices.erase(field);
         } else {
             doc.fieldChoices[field] = std::move(choice);
@@ -697,20 +700,20 @@ void EditSession::setSeed(std::uint32_t seed) {
         // provenance through a level reroll, while preserving an authored route seed.
         for (auto& [id, settings] : doc.settings) {
             if (settings.seed &&
-                *settings.seed == riot::localSeed(doc.authored.seed, {id, u"terrain"}) % 1000000) {
-                settings.seed = riot::localSeed(seed, {id, u"terrain"}) % 1000000;
+                *settings.seed == prkos::localSeed(doc.authored.seed, {id, u"terrain"}) % 1000000) {
+                settings.seed = prkos::localSeed(seed, {id, u"terrain"}) % 1000000;
             }
         }
         doc.authored.seed = seed;
     });
 }
-void EditSession::setPerspective(const riot::Perspective& view) {
+void EditSession::setPerspective(const prkos::Perspective& view) {
     if (!view.valid()) {
         throw std::invalid_argument("The view angle or the sun angle is outside its range");
     }
     edit([&](auto& doc) { doc.perspective = view; });
 }
-void EditSession::setTerrain(std::optional<riot::TerrainBrief> brief) {
+void EditSession::setTerrain(std::optional<prkos::TerrainBrief> brief) {
     if (brief) {
         brief->validate();
     }
@@ -722,19 +725,19 @@ bool EditSession::restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to
     }
     const auto start = Clock::now();
     auto& snapshot = from.back();
-    std::optional<riot::LevelDocument> loaded;
+    std::optional<prkos::LevelDocument> loaded;
     if (snapshot.geometry) {
         loaded = current;
         const auto& restoreGeometry = &from == &past ? snapshot.geometry->before : snapshot.geometry->after;
         restoreGeometry(*loaded);
     } else if (!snapshot.document) {
-        loaded = riot::LevelDocument::load(*snapshot.archive);
+        loaded = prkos::LevelDocument::load(*snapshot.archive);
     }
     auto& restored = snapshot.document ? *snapshot.document : *loaded;
     prepareHistory(to);
     Snapshot inverse{{}, revision, {}, snapshot.geometry};
     if (!inverse.geometry) {
-        inverse.document = std::make_unique<riot::LevelDocument>();
+        inverse.document = std::make_unique<prkos::LevelDocument>();
     }
     modificationMs = elapsed(start);
     inverse.visualOnly = snapshot.visualOnly;

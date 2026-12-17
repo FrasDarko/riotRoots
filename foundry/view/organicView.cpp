@@ -2,15 +2,15 @@
 #include <algorithm>
 #include <cmath>
 namespace foundry {
-using riot::organic::Ring;
+using prkos::organic::Ring;
 void color(SDL_Renderer* renderer, SDL_Color value) {
     checkSdl(SDL_SetRenderDrawColor(renderer, value.r, value.g, value.b, value.a), "Set lab color");
 }
 void label(SDL_Renderer* renderer, float x, float y, const char* text) {
     checkSdl(SDL_RenderDebugText(renderer, x, y, text), "Draw lab label");
 }
-void fillSilhouette(SDL_Renderer* renderer, const std::vector<Ring>& rings, const riot::Camera& camera,
-                    const riot::Viewport& view) {
+void fillSilhouette(SDL_Renderer* renderer, const std::vector<Ring>& rings, const prkos::Camera& camera,
+                    const prkos::Viewport& view) {
     // Sample at pixel centers (row + 0.5). Include the upper endpoint and exclude the lower one
     // in drawable coordinates so a shared vertex contributes once when the contour crosses the row.
     std::vector<std::vector<double>> rows(view.pixelHeight);
@@ -40,8 +40,8 @@ void fillSilhouette(SDL_Renderer* renderer, const std::vector<Ring>& rings, cons
         }
     }
 }
-void drawScaleProxy(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view,
-                    riot::WorldPoint contact) {
+void drawScaleProxy(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view,
+                    prkos::WorldPoint contact) {
     const auto foot = camera.project(contact, view);
     const float ppm = float(camera.pixelsPerMeter(view));
     auto part = [&](float x, float up, float width, float height) {

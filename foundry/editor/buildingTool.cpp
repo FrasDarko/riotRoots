@@ -1,10 +1,10 @@
 /// @file
-/// @brief The Building tool: rooms of cast buildings (riot/procgen/buildings) drawn, moved and resized as
+/// @brief The Building tool: rooms of cast buildings (prkos/procgen/buildings) drawn, moved and resized as
 /// rectangles with the rules of every rectangle tool (editing/boxEditing), their openings moved, resized,
 /// closed and added, the buildings drawn in depth in the level's view, and the inspector's Buildings tab.
 #include "editing/boxEditing.hpp"
 #include "editor/levelEditor.hpp"
-#include "riot/render/painterlyRenderer.hpp"
+#include "prkos/render/painterlyRenderer.hpp"
 #include "ui/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
@@ -14,41 +14,41 @@
 
 namespace foundry {
 namespace {
-using riot::WorldPoint;
-using riot::organic::Bounds;
+using prkos::WorldPoint;
+using prkos::organic::Bounds;
 
 constexpr SDL_Color roomColour{150, 205, 168, 255}, chosenColour{255, 213, 128, 255},
     snapColour{100, 210, 247, 255}, proposedColour{120, 190, 255, 255}, decidedColour{240, 150, 90, 255},
     closedColour{150, 150, 150, 255};
-using riot::buildings::OpeningKind;
-using riot::buildings::Wall;
+using prkos::buildings::OpeningKind;
+using prkos::buildings::Wall;
 
 double area(const Bounds& b) {
     return (b.right - b.left) * (b.bottom - b.top);
 }
 bool hasArea(const Bounds& b) {
-    return b.right - b.left >= riot::minimumPointSpacingM && b.bottom - b.top >= riot::minimumPointSpacingM;
+    return b.right - b.left >= prkos::minimumPointSpacingM && b.bottom - b.top >= prkos::minimumPointSpacingM;
 }
 Bounds spanned(WorldPoint a, WorldPoint b) {
     return {std::min(a.x, b.x), std::max(a.x, b.x), std::min(a.y, b.y), std::max(a.y, b.y)};
 }
 // Whether an opening's track runs up a wall or a partition, rather than along a deck or a roof.
-bool upright(const riot::buildings::Opening& opening) {
+bool upright(const prkos::buildings::Opening& opening) {
     return opening.kind == OpeningKind::Passage ||
            (opening.kind == OpeningKind::Entrance && opening.wall != Wall::Roof);
 }
 // The place of an opening: what it goes through, nothing decided.
-riot::buildings::Opening placeOf(const riot::buildings::Opening& opening) {
+prkos::buildings::Opening placeOf(const prkos::buildings::Opening& opening) {
     return {opening.kind, opening.room, opening.other, opening.wall};
 }
 // What the designer decided at an opening's place, or the bare place.
-riot::buildings::Opening decision(const riot::LevelDocument& doc, const riot::buildings::Opening& place) {
+prkos::buildings::Opening decision(const prkos::LevelDocument& doc, const prkos::buildings::Opening& place) {
     const auto it =
         std::ranges::find_if(doc.buildingOpenings, [&](const auto& o) { return o.samePlace(place); });
     return it == doc.buildingOpenings.end() ? placeOf(place) : *it;
 }
 // Keep `opening` as the designer's decision at its place; one that only restates a proposal is forgotten.
-void decide(foundry::EditSession& session, const riot::buildings::Opening& opening, bool proposed) {
+void decide(foundry::EditSession& session, const prkos::buildings::Opening& opening, bool proposed) {
     if (proposed && opening == placeOf(opening)) {
         session.clearBuildingOpening(opening);
     } else {
@@ -56,8 +56,8 @@ void decide(foundry::EditSession& session, const riot::buildings::Opening& openi
     }
 }
 // The decisions with `opening` in place of the one at its place.
-std::vector<riot::buildings::Opening> decidedWith(const riot::LevelDocument& doc,
-                                                  const riot::buildings::Opening& opening) {
+std::vector<prkos::buildings::Opening> decidedWith(const prkos::LevelDocument& doc,
+                                                   const prkos::buildings::Opening& opening) {
     auto openings = doc.buildingOpenings;
     const auto it = std::ranges::find_if(openings, [&](const auto& o) { return o.samePlace(opening); });
     if (it == openings.end()) {
@@ -80,7 +80,7 @@ bool LevelEditor::buildingGesture() const {
            (tool == Tool::Building || tool == Tool::Select);
 }
 
-const riot::buildings::Cut* LevelEditor::chosenCut() const {
+const prkos::buildings::Cut* LevelEditor::chosenCut() const {
     if (!chosenOpening) {
         return nullptr;
     }
@@ -100,7 +100,7 @@ bool LevelEditor::pickBuildingOpening(WorldPoint point, double tolerance) {
     if (!overlays && tool != Tool::Building) {
         return false; // not shown
     }
-    const riot::buildings::Cut* best = nullptr;
+    const prkos::buildings::Cut* best = nullptr;
     for (const auto& building : session.buildings()) {
         for (const auto& cut : building.openings) {
             const auto& b = cut.box;
@@ -133,8 +133,8 @@ bool LevelEditor::pickBuildingOpening(WorldPoint point, double tolerance) {
 
 bool LevelEditor::addBuildingOpening(WorldPoint point, double tolerance) {
     const auto& doc = session.document();
-    const auto places = riot::buildings::openingPlaces(doc.buildingRooms, doc.buildingStyle);
-    const riot::buildings::Cut* best = nullptr;
+    const auto places = prkos::buildings::openingPlaces(doc.buildingRooms, doc.buildingStyle);
+    const prkos::buildings::Cut* best = nullptr;
     double nearest = tolerance;
     for (const auto& place : places) {
         const auto& t = place.track;
@@ -221,8 +221,8 @@ void LevelEditor::followOpeningGesture(WorldPoint point, bool bypass) {
     openingDraft = next;
     dirtyCanvas = true;
     const auto& doc = session.document();
-    draftCast = riot::buildings::generate(doc.buildingRooms, doc.buildingStyle, decidedWith(doc, next),
-                                          session.buildingGround());
+    draftCast = prkos::buildings::generate(doc.buildingRooms, doc.buildingStyle, decidedWith(doc, next),
+                                           session.buildingGround());
 }
 
 void LevelEditor::finishOpeningGesture() {
@@ -261,11 +261,11 @@ void LevelEditor::deleteBuildingOpening() {
     message = "Opening removed.";
 }
 
-bool LevelEditor::pickBuildingRoom(WorldPoint point, double tolerance, const riot::organic::Id& previous) {
+bool LevelEditor::pickBuildingRoom(WorldPoint point, double tolerance, const prkos::organic::Id& previous) {
     if (pickBuildingOpening(point, tolerance)) {
         return true;
     }
-    const riot::buildings::Room* best = nullptr;
+    const prkos::buildings::Room* best = nullptr;
     for (const auto& room : session.document().buildingRooms) {
         const auto b = room.bounds;
         if (point.x < b.left - tolerance || point.x > b.right + tolerance || point.y < b.top - tolerance ||
@@ -342,7 +342,7 @@ void LevelEditor::followBuildingGesture(WorldPoint& point, double reach, bool by
         rooms.push_back({copy.allocateId("room"), next});
     }
     draftCast =
-        riot::buildings::generate(rooms, doc.buildingStyle, doc.buildingOpenings, session.buildingGround());
+        prkos::buildings::generate(rooms, doc.buildingStyle, doc.buildingOpenings, session.buildingGround());
 }
 
 void LevelEditor::finishBuildingGesture(WorldPoint point) {
@@ -356,7 +356,7 @@ void LevelEditor::finishBuildingGesture(WorldPoint point) {
     dirtyCanvas = true;
     if (kind == Kind::BuildingRoom) {
         const auto& rooms = session.document().buildingRooms;
-        const auto room = std::ranges::find(rooms, selected, &riot::buildings::Room::id);
+        const auto room = std::ranges::find(rooms, selected, &prkos::buildings::Room::id);
         if (room == rooms.end() || !next || *next == room->bounds) {
             return;
         }
@@ -383,32 +383,32 @@ void LevelEditor::finishBuildingGesture(WorldPoint point) {
     message = "Room drawn. Rooms that share an edge are cast as one building.";
 }
 
-void LevelEditor::drawBuildings(SDL_Renderer* renderer, const riot::Camera& camera,
-                                const riot::Viewport& view) {
+void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& camera,
+                                const prkos::Viewport& view) {
     const auto& doc = session.document();
     const MeshKey key{session.currentRevision(), roomDraft, openingDraft, visibleView()};
     if (meshKey != key) {
         const auto& shown = roomDraft || openingDraft ? draftCast : session.buildings();
-        buildingMesh = riot::buildings::extrude(shown, doc.buildingStyle, key.view);
+        buildingMesh = prkos::buildings::extrude(shown, doc.buildingStyle, key.view);
         meshKey = key;
     }
     if (buildingMesh.vertices.empty()) {
         return;
     }
-    const auto sun = riot::paint::sunlight(key.view);
+    const auto sun = prkos::paint::sunlight(key.view);
     std::vector<SDL_Vertex> vertices;
     vertices.reserve(buildingMesh.vertices.size());
     for (const auto& v : buildingMesh.vertices) {
         const auto at = camera.project({v.x, v.y}, view);
-        const auto rgb = riot::buildings::neutralColour(v, sun);
+        const auto rgb = prkos::buildings::neutralColour(v, sun);
         vertices.push_back({{float(at.x), float(at.y)}, {rgb[0], rgb[1], rgb[2], 1}, {0, 0}});
     }
     checkSdl(SDL_RenderGeometry(renderer, nullptr, vertices.data(), int(vertices.size()), nullptr, 0),
              "Draw the buildings");
 }
 
-void LevelEditor::drawBuildingGuides(SDL_Renderer* renderer, const riot::Camera& camera,
-                                     const riot::Viewport& view, float scale) {
+void LevelEditor::drawBuildingGuides(SDL_Renderer* renderer, const prkos::Camera& camera,
+                                     const prkos::Viewport& view, float scale) {
     auto line = [&](WorldPoint a, WorldPoint b) {
         const auto p = camera.project(a, view), q = camera.project(b, view);
         checkSdl(SDL_RenderLine(renderer, float(p.x), float(p.y), float(q.x), float(q.y)), "Draw a room");
@@ -482,14 +482,14 @@ void LevelEditor::drawBuildingGuides(SDL_Renderer* renderer, const riot::Camera&
     }
 }
 
-void LevelEditor::inspectBuildingRoom(riot::Camera& camera) {
+void LevelEditor::inspectBuildingRoom(prkos::Camera& camera) {
     const auto& rooms = session.document().buildingRooms;
-    const auto room = std::ranges::find(rooms, selected, &riot::buildings::Room::id);
+    const auto room = std::ranges::find(rooms, selected, &prkos::buildings::Room::id);
     if (room == rooms.end()) {
         return;
     }
     section("BUILDING ROOM");
-    value("ID", riot::idText(room->id));
+    value("ID", prkos::idText(room->id));
     auto b = room->bounds;
     ImGui::Text("Size   %.2f x %.2f m", b.right - b.left, b.bottom - b.top);
     const auto before = b;
@@ -521,7 +521,7 @@ void LevelEditor::inspectBuildingRoom(riot::Camera& camera) {
     }
 }
 
-void LevelEditor::inspectBuildings(riot::Camera& camera) {
+void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     const auto& doc = session.document();
     const auto& cast = session.buildings();
     section("ROOMS");
@@ -536,7 +536,7 @@ void LevelEditor::inspectBuildings(riot::Camera& camera) {
         const auto& b = room.bounds;
         char label[160];
         std::snprintf(label, sizeof label, "%s   %.1f x %.1f m###%s", doc.ownerName(room.id).c_str(),
-                      b.right - b.left, b.bottom - b.top, riot::idText(room.id).c_str());
+                      b.right - b.left, b.bottom - b.top, prkos::idText(room.id).c_str());
         if (option(label, "Select this room.", room.id == selected)) {
             cancelGesture();
             chosenOpening.reset();
@@ -624,7 +624,7 @@ void LevelEditor::inspectBuildings(riot::Camera& camera) {
            "How far the rounding of an opening's edges runs along them.");
     ImGui::TextDisabled("Double-click a wall, a partition, a deck or a roof to open it.");
     if (button("Restore defaults", "Cast the buildings as a new level does.",
-               style != riot::buildings::Style{}, "The buildings are cast as a new level does.")) {
+               style != prkos::buildings::Style{}, "The buildings are cast as a new level does.")) {
         style = {};
     }
     if (style != doc.buildingStyle) {

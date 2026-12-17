@@ -1,6 +1,6 @@
 {
   "version": "slikarski-c-1",
-  "layers": "riot-roots-v3/manifest.json",
+  "layers": "seed-and-sprocket-v3/manifest.json",
   "materials": [
     {
       "id": "cast-steel",
@@ -387,11 +387,11 @@
       ],
       "reliefM": 0.012,
       "maps": {
-        "albedo": "riot-roots-v2/sprite/plate-splice-bronze-b.albedo.png",
-        "brass-mask": "riot-roots-v2/sprite/plate-splice-bronze-b.brass-mask.png",
-        "height": "riot-roots-v2/sprite/plate-splice-bronze-b.height.png",
-        "normal": "riot-roots-v2/sprite/plate-splice-bronze-b.normal.png",
-        "roughness": "riot-roots-v2/sprite/plate-splice-bronze-b.roughness.png"
+        "albedo": "seed-and-sprocket-v2/sprite/plate-splice-bronze-b.albedo.png",
+        "brass-mask": "seed-and-sprocket-v2/sprite/plate-splice-bronze-b.brass-mask.png",
+        "height": "seed-and-sprocket-v2/sprite/plate-splice-bronze-b.height.png",
+        "normal": "seed-and-sprocket-v2/sprite/plate-splice-bronze-b.normal.png",
+        "roughness": "seed-and-sprocket-v2/sprite/plate-splice-bronze-b.roughness.png"
       }
     },
     {
@@ -422,11 +422,11 @@
       ],
       "reliefM": 0.012,
       "maps": {
-        "albedo": "riot-roots-v2/sprite/plate-cap-bronze-a.albedo.png",
-        "brass-mask": "riot-roots-v2/sprite/plate-cap-bronze-a.brass-mask.png",
-        "height": "riot-roots-v2/sprite/plate-cap-bronze-a.height.png",
-        "normal": "riot-roots-v2/sprite/plate-cap-bronze-a.normal.png",
-        "roughness": "riot-roots-v2/sprite/plate-cap-bronze-a.roughness.png"
+        "albedo": "seed-and-sprocket-v2/sprite/plate-cap-bronze-a.albedo.png",
+        "brass-mask": "seed-and-sprocket-v2/sprite/plate-cap-bronze-a.brass-mask.png",
+        "height": "seed-and-sprocket-v2/sprite/plate-cap-bronze-a.height.png",
+        "normal": "seed-and-sprocket-v2/sprite/plate-cap-bronze-a.normal.png",
+        "roughness": "seed-and-sprocket-v2/sprite/plate-cap-bronze-a.roughness.png"
       }
     },
     {
@@ -473,11 +473,11 @@
       ],
       "reliefM": 0.012,
       "maps": {
-        "albedo": "riot-roots-v2/sprite/plate-splice-long-bronze-a.albedo.png",
-        "brass-mask": "riot-roots-v2/sprite/plate-splice-long-bronze-a.brass-mask.png",
-        "height": "riot-roots-v2/sprite/plate-splice-long-bronze-a.height.png",
-        "normal": "riot-roots-v2/sprite/plate-splice-long-bronze-a.normal.png",
-        "roughness": "riot-roots-v2/sprite/plate-splice-long-bronze-a.roughness.png"
+        "albedo": "seed-and-sprocket-v2/sprite/plate-splice-long-bronze-a.albedo.png",
+        "brass-mask": "seed-and-sprocket-v2/sprite/plate-splice-long-bronze-a.brass-mask.png",
+        "height": "seed-and-sprocket-v2/sprite/plate-splice-long-bronze-a.height.png",
+        "normal": "seed-and-sprocket-v2/sprite/plate-splice-long-bronze-a.normal.png",
+        "roughness": "seed-and-sprocket-v2/sprite/plate-splice-long-bronze-a.roughness.png"
       }
     },
     {
@@ -516,11 +516,11 @@
       ],
       "reliefM": 0.012,
       "maps": {
-        "albedo": "riot-roots-v2/sprite/plate-splice-tall-bronze-a.albedo.png",
-        "brass-mask": "riot-roots-v2/sprite/plate-splice-tall-bronze-a.brass-mask.png",
-        "height": "riot-roots-v2/sprite/plate-splice-tall-bronze-a.height.png",
-        "normal": "riot-roots-v2/sprite/plate-splice-tall-bronze-a.normal.png",
-        "roughness": "riot-roots-v2/sprite/plate-splice-tall-bronze-a.roughness.png"
+        "albedo": "seed-and-sprocket-v2/sprite/plate-splice-tall-bronze-a.albedo.png",
+        "brass-mask": "seed-and-sprocket-v2/sprite/plate-splice-tall-bronze-a.brass-mask.png",
+        "height": "seed-and-sprocket-v2/sprite/plate-splice-tall-bronze-a.height.png",
+        "normal": "seed-and-sprocket-v2/sprite/plate-splice-tall-bronze-a.normal.png",
+        "roughness": "seed-and-sprocket-v2/sprite/plate-splice-tall-bronze-a.roughness.png"
       }
     }
   ]

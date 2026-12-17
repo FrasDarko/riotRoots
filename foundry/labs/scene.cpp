@@ -5,22 +5,22 @@
 namespace foundry {
 namespace {
 // The metric fixture uses the foot plate's bottom-center pivot for both its image and its sockets.
-constexpr riot::WorldPoint plateOriginM{-1, 0};
+constexpr prkos::WorldPoint plateOriginM{-1, 0};
 constexpr float plateWidthM = 2.1f;
 constexpr float plateHeightM = 0.42f;
 } // namespace
 
 Scene::Scene() {
-    const std::array<riot::WorldPoint, 7> controls{
+    const std::array<prkos::WorldPoint, 7> controls{
         {{-7, 1.5}, {-5, 1.5}, {-3, 0}, {-1, 0}, {1, 0}, {3, -1.25}, {7, -1.25}}};
-    profile = riot::mergeCollinear(controls);
+    profile = prkos::mergeCollinear(controls);
     for (int x = -7; x <= 7; ++x) {
-        samples.push_back({double(x), riot::sampleSurface(profile, x).value()});
+        samples.push_back({double(x), prkos::sampleSurface(profile, x).value()});
     }
     // Socket offsets are measured from the same pivot in local meters.
-    const riot::ModulePlacement fixture{
+    const prkos::ModulePlacement fixture{
         u"test fixture", plateOriginM, 0, {{u"left", {-0.798, -0.1512}}, {u"right", {0.798, -0.1512}}}};
-    mounts = riot::placedAnchors({}, std::span{&fixture, 1});
+    mounts = prkos::placedAnchors({}, std::span{&fixture, 1});
 }
 
 namespace {
@@ -28,7 +28,7 @@ void color(SDL_Renderer* renderer, SDL_Color value) {
     checkSdl(SDL_SetRenderDrawColor(renderer, value.r, value.g, value.b, value.a), "Set drawing color");
 }
 
-SDL_FPoint project(const riot::Camera& camera, const riot::Viewport& viewport, riot::WorldPoint point) {
+SDL_FPoint project(const prkos::Camera& camera, const prkos::Viewport& viewport, prkos::WorldPoint point) {
     const auto pixel = camera.project(point, viewport);
     return {static_cast<float>(pixel.x), static_cast<float>(pixel.y)};
 }
@@ -42,8 +42,8 @@ void fill(SDL_Renderer* renderer, SDL_FRect rectangle) {
 }
 } // namespace
 
-void drawScene(const Graphics& graphics, const Scene& scene, const riot::Camera& camera,
-               const riot::Viewport& viewport, bool showHelp, float displayScale) {
+void drawScene(const Graphics& graphics, const Scene& scene, const prkos::Camera& camera,
+               const prkos::Viewport& viewport, bool showHelp, float displayScale) {
     auto* renderer = graphics.drawTarget();
     const float width = static_cast<float>(viewport.pixelWidth);
     const float height = static_cast<float>(viewport.pixelHeight);

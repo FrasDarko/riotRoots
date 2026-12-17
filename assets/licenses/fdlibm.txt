@@ -1,7 +1,7 @@
 fdlibm (Freely Distributable LIBM)
 ==================================
 
-Used in: riotEngine/procgen/terrain/src/fdlibm.cpp (sin, cos, tan, atan, atan2, exp, log2, hypot)
+Used in: prkosEngine/procgen/terrain/src/fdlibm.cpp (sin, cos, tan, atan, atan2, exp, log2, hypot)
 
 Origin: FreeBSD msun, https://github.com/freebsd/freebsd-src/tree/main/lib/msun/src, in the form in
 which Mozilla ships it with the SpiderMonkey JavaScript engine (modules/fdlibm/src, Firefox ESR 140):

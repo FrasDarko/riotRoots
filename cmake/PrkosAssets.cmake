@@ -1,0 +1,44 @@
+# Stage runtime media beside the executables.
+#
+# Source of truth is the repository's assets/ folder. The staged copy keeps the same relative
+# paths, so code written against <executable folder>/assets works unchanged in a packaged build:
+#
+#     assets/shaders/*.spv          compiled from prkosEngine/render/shaders (and foundry/shaders)
+#     assets/materials/...          material catalog, maps and skins
+#     assets/levels/examples/...    levels offered in Foundry's File > Examples menu
+#     assets/sprites/, licenses/    small fixed media
+#
+# assets/history and assets/reference are development media and are never staged.
+include_guard(GLOBAL)
+
+prkos_compile_shaders(prkos_shaders "${PRKOS_STAGED_ASSETS}/shaders")
+
+# prkos_stage_directory(<name> <relative folder>)
+#   Mirror assets/<folder> into the staged tree whenever any file inside it changes.
+function(prkos_stage_directory name folder)
+    file(GLOB_RECURSE inputs CONFIGURE_DEPENDS "${PRKOS_ASSETS_SOURCE}/${folder}/*")
+    set(stamp "${CMAKE_BINARY_DIR}/staging/${name}.stamp")
+    add_custom_command(OUTPUT "${stamp}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${PRKOS_ASSETS_SOURCE}/${folder}"
+            "${PRKOS_STAGED_ASSETS}/${folder}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/staging"
+        COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
+        DEPENDS ${inputs} VERBATIM)
+    set(PRKOS_STAGE_STAMPS ${PRKOS_STAGE_STAMPS} "${stamp}" PARENT_SCOPE)
+endfunction()
+
+set(PRKOS_STAGE_STAMPS)
+prkos_stage_directory(materials materials)
+prkos_stage_directory(examples levels/examples)
+prkos_stage_directory(sprites sprites)
+prkos_stage_directory(licenses licenses)
+
+add_custom_target(prkos_assets ALL DEPENDS ${PRKOS_STAGE_STAMPS})
+add_dependencies(prkos_assets prkos_shaders)
+
+if(PRKOS_SDL3_RUNTIME_DLL)
+    # Windows executables load SDL3.dll from their own folder.
+    add_custom_command(TARGET prkos_assets POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PRKOS_SDL3_RUNTIME_DLL}"
+            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/SDL3.dll" VERBATIM)
+endif()

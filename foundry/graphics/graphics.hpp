@@ -4,14 +4,14 @@
 /// Foundry needs: the lazily created material renderer and the registered foot-plate sprite used by
 /// the metric fixture scene.
 #pragma once
-#include "riot/platform/graphicsDevice.hpp"
-#include "riot/render/painterlyRenderer.hpp"
+#include "prkos/platform/graphicsDevice.hpp"
+#include "prkos/render/painterlyRenderer.hpp"
 #include <memory>
 #include <string>
 namespace foundry {
-using riot::platform::checkSdl;
-using riot::platform::SdlDelete;
-using riot::platform::SdlOwner;
+using prkos::platform::checkSdl;
+using prkos::platform::SdlDelete;
+using prkos::platform::SdlOwner;
 /// @brief Own the device, sprite shader, render state and sprite on the main video thread.
 /// @details Dependents are destroyed first. Draw callers borrow handles only for the current frame.
 class Graphics {
@@ -28,7 +28,7 @@ public:
         return device.gpu();
     }
     /// @return Lazily created shared material pass, or null when using the software preview.
-    riot::paint::PainterlyRenderer* materialRenderer();
+    prkos::paint::PainterlyRenderer* materialRenderer();
     /// @return Name of the selected backend, valid for the lifetime of this instance.
     const std::string& backendName() const {
         return device.backendName();
@@ -48,10 +48,10 @@ private:
         }
     };
     // Declaration order is destruction order in reverse: the device must be released last.
-    riot::platform::GraphicsDevice device;
+    prkos::platform::GraphicsDevice device;
     std::unique_ptr<SDL_GPUShader, ShaderDelete> shader{nullptr, ShaderDelete{}};
     SdlOwner<SDL_GPURenderState, SDL_DestroyGPURenderState> spriteState;
     SdlOwner<SDL_Texture, SDL_DestroyTexture> sprite;
-    std::unique_ptr<riot::paint::PainterlyRenderer> painter;
+    std::unique_ptr<prkos::paint::PainterlyRenderer> painter;
 };
 } // namespace foundry

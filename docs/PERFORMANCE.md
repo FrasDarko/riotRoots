@@ -24,7 +24,7 @@ than "just under 16 ms". Treat a number measured here as a lower bound.
    quads. Frame cost is independent of how detailed the rock is, and an integrated GPU only blits.
 3. **Tiles and meshes are cached and keyed by their inputs.** Moving the camera, resizing the window
    or changing the selection regenerates nothing. An edit invalidates only what it touched: a
-   level's rock is generated in pieces (`riot::TerrainPiece`), and only the pieces an edit reaches
+   level's rock is generated in pieces (`prkos::TerrainPiece`), and only the pieces an edit reaches
    are generated again, side by side on worker threads.
 4. **Only what is visible is drawn or uploaded.** Tiles outside the view are neither painted nor
    kept on the GPU beyond a memory ceiling.
@@ -36,7 +36,7 @@ than "just under 16 ms". Treat a number measured here as a lower bound.
 Frame time of the game, without vertical sync, on a fixed number of frames:
 
 ```sh
-build/release/bin/riot-roots [level.json] --frames 600
+build/release/bin/seed-and-sprocket [level.json] --frames 600
 # frames=600 backend=vulkan first_ms=… median_ms=… p95_ms=… max_ms=…
 ```
 
@@ -49,7 +49,7 @@ The game opens framing the whole level. To measure at the zoom a player sees, po
 default zoom, 80 pixels per metre in a 1280 pixel window):
 
 ```sh
-build/release/bin/riot-roots assets/levels/examples/showcase.json --focus 22 42 16 --frames 600 --hidden
+build/release/bin/seed-and-sprocket assets/levels/examples/showcase.json --focus 22 42 16 --frames 600 --hidden
 ```
 
 These are the CPU's times: the GPU works through a frame while the CPU prepares the next. What the
@@ -78,12 +78,12 @@ Development machine: AMD Ryzen 7 260 (8 cores, 16 threads) with its integrated R
 
 | What | Result |
 | --- | --- |
-| `riot-roots --frames 300`, level `examples/works.json` | level ready in 3.9 ms; first frame 0.09 ms, median 0.02 ms, p95 0.10 ms, max 2.2 ms |
-| `riot-roots --frames 300`, level `examples/rock-gallery.json` (75 × 25 m of rock) | terrain 120 ms (layout 17, description 103); first frame 0.30 ms, median 0.01 ms, p95 0.01 ms, max 0.53 ms |
+| `seed-and-sprocket --frames 300`, level `examples/works.json` | level ready in 3.9 ms; first frame 0.09 ms, median 0.02 ms, p95 0.10 ms, max 2.2 ms |
+| `seed-and-sprocket --frames 300`, level `examples/rock-gallery.json` (75 × 25 m of rock) | terrain 120 ms (layout 17, description 103); first frame 0.30 ms, median 0.01 ms, p95 0.01 ms, max 0.53 ms |
 | terrain generation, full detail, reference scenes (`engine.terrain.pipeline`) | 40–195 ms per scene, layout included; 290 ms for the widest test world |
 | terrain generation, preview detail | 40–90 ms per scene, layout included; 150 ms for the widest test world |
 | terrain painting, one 512 × 512 px tile (`engine.terrain.paint`) | 47 ms on one thread; 9 ms per tile with 16 workers |
-| `riot-roots examples/showcase.json --focus 22 42 16 --frames 600` (80 px/m in 1280 × 720, Full detail) | start to finished picture 2.2 s, 850 MB peak; first frame 11.6 ms, median 0.38 ms, p95 2.3 ms, max 15.4 ms |
+| `seed-and-sprocket examples/showcase.json --focus 22 42 16 --frames 600` (80 px/m in 1280 × 720, Full detail) | start to finished picture 2.2 s, 850 MB peak; first frame 11.6 ms, median 0.38 ms, p95 2.3 ms, max 15.4 ms |
 | the same, 20.5 m across (62 px/m) | 2.1 s, 760 MB; first frame 7.1 ms, median 0.34 ms, p95 2.3 ms, max 7.1 ms |
 | the same, Half detail | 2.0 s, 670 MB; median 0.38–0.44 ms, p95 2.2 ms, max 6–9 ms |
 | shadows on the GPU, 1920 × 1080 (`engine.render.terrain-shading`) | sun 0.6 ms at 16 px/m, 0.8 ms at 64 px/m; with four lamps 0.8 and 1.1 ms; 0.15 ms without shadows |

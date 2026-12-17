@@ -1,6 +1,6 @@
 #include "editing/roomPlacement.hpp"
 #include "levelEditor.hpp"
-#include "riot/procgen/architecture/roomBoundary.hpp"
+#include "prkos/procgen/architecture/roomBoundary.hpp"
 #include "ui/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
@@ -68,12 +68,12 @@ void LevelEditor::inspectField() {
     const auto saved = doc.fieldCorrections.find(fieldSelection);
     std::string role = saved == doc.fieldCorrections.end() ? "" : saved->second;
     const auto local = doc.fieldChoices.find(fieldSelection);
-    riot::architecture::FieldChoice choice;
+    prkos::architecture::FieldChoice choice;
     if (local != doc.fieldChoices.end()) {
         choice = local->second;
     }
-    const riot::architecture::Decision* evidence = nullptr;
-    const riot::architecture::Panel* panel = nullptr;
+    const prkos::architecture::Decision* evidence = nullptr;
+    const prkos::architecture::Panel* panel = nullptr;
     for (const auto& [key, site] : session.islands().architectureSites()) {
         for (const auto& d : site.plan->decisions) {
             if (d.field == fieldSelection && !d.alternatives.empty()) {
@@ -94,7 +94,7 @@ void LevelEditor::inspectField() {
         dirtyCanvas = true;
         return;
     }
-    value("Owner", riot::idText(selected));
+    value("Owner", prkos::idText(selected));
     value("State", choice.suppressOpening       ? "Suppressed opening"
                    : !choice.lockedRole.empty() ? "Locked role"
                    : !role.empty()              ? "Overridden"
@@ -112,7 +112,7 @@ void LevelEditor::inspectField() {
                                : evidence && evidence->reason == "covered-sides" ? "open"
                                                                                  : "";
     if (evidence) {
-        value("Decision", riot::architecture::explanation(evidence->reason));
+        value("Decision", prkos::architecture::explanation(evidence->reason));
         std::string alternatives;
         for (const auto& treatment : evidence->alternatives) {
             if (!alternatives.empty()) {
@@ -191,14 +191,14 @@ void LevelEditor::inspectField() {
         ImGui::TextWrapped("An unsupported source record protects this field from editing.");
     }
     if (panel) {
-        value("Mount", riot::idText(panel->mount));
-        value("Faces", riot::idText(panel->target));
+        value("Mount", prkos::idText(panel->mount));
+        value("Faces", prkos::idText(panel->target));
         ImGui::Text("Plane   %.2f m behind gameplay", panel->depth);
         for (const auto& root : panel->roots) {
-            value("Root", riot::idText(root));
+            value("Root", prkos::idText(root));
         }
     }
-    value("Stable field", riot::idText(fieldSelection));
+    value("Stable field", prkos::idText(fieldSelection));
     if (changed) {
         editStart = SDL_GetTicksNS();
         try {
@@ -209,20 +209,20 @@ void LevelEditor::inspectField() {
         }
     }
 }
-void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
+void LevelEditor::inspectRegion(const prkos::architecture::Region& region) {
     if (why && !fieldSelection.empty()) {
         inspectField();
         return;
     }
     auto next = region;
     section("FUNCTIONAL SPACE");
-    value("ID", riot::idText(region.id));
+    value("ID", prkos::idText(region.id));
     if (why && !region.envelope) {
         if (ImGui::BeginCombo("Inspect bay", "Choose field")) {
             for (const auto& [key, site] : session.islands().architectureSites()) {
                 for (const auto& d : site.plan->decisions) {
                     if (d.owner == region.id && !d.alternatives.empty() &&
-                        option(riot::idText(d.field).c_str(), riot::architecture::explanation(d.reason))) {
+                        option(prkos::idText(d.field).c_str(), prkos::architecture::explanation(d.reason))) {
                         fieldSelection = d.field;
                         dirtyCanvas = true;
                     }
@@ -238,7 +238,7 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
     ImGui::Text("Size   %.2f x %.2f m", b.right - b.left, b.bottom - b.top);
     if (region.envelope) {
         if (const auto* issue = session.roomPlacementIssue(region.id)) {
-            ImGui::TextWrapped("%s", riot::architecture::explanation(issue->reason));
+            ImGui::TextWrapped("%s", prkos::architecture::explanation(issue->reason));
         }
     }
     choosePurpose(next.purpose, next.envelope.has_value());
@@ -290,7 +290,7 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
                  {"rear", "Rear wall", "Adjust the integrated rear window and its glazing."}});
         dirtyCanvas |= previousBoundary != roomBoundary;
         auto saved = design.boundaries.find(roomBoundary);
-        auto edit = saved == design.boundaries.end() ? riot::architecture::BoundaryEdit{} : saved->second;
+        auto edit = saved == design.boundaries.end() ? prkos::architecture::BoundaryEdit{} : saved->second;
         const auto evidence =
             inspectBoundary(session.document(), session.islands(), region, roomBoundary, false);
         value("Boundary role", evidence.role);
@@ -299,7 +299,7 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
             ImGui::TextWrapped("%s", warning.c_str());
         }
         if (ImGui::IsKeyDown(ImGuiKey_F12)) {
-            SDL_Log("room-boundary %s %s %s", riot::idText(region.id).c_str(), roomBoundary.c_str(),
+            SDL_Log("room-boundary %s %s %s", prkos::idText(region.id).c_str(), roomBoundary.c_str(),
                     evidence.connection.c_str());
         }
         auto measured = [&](const char* label, std::optional<double> amount) {
@@ -378,7 +378,7 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
                             if (button("Lock profile",
                                        "Keep these metric boundary samples relative to the room origin.")) {
                                 edit.lockedProfile = building.profiles.at(roomBoundary);
-                                edit.lockOrigin = riot::WorldPoint{region.bounds.left, region.bounds.top};
+                                edit.lockOrigin = prkos::WorldPoint{region.bounds.left, region.bounds.top};
                             }
                         }
                     }
@@ -445,10 +445,10 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
                 value("Effective function", space.profile);
                 value("Effective plane", space.layer);
                 if (!space.parent.empty()) {
-                    value("Enclosing space", riot::idText(space.parent));
+                    value("Enclosing space", prkos::idText(space.parent));
                 }
                 for (const auto& route : space.routes) {
-                    value("Occupied route", riot::idText(route));
+                    value("Occupied route", prkos::idText(route));
                 }
             }
             for (const auto& d : assembly.plan->decisions) {
@@ -456,12 +456,12 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
                     (!fieldSelection.empty() && !d.field.empty() && d.field != fieldSelection)) {
                     continue;
                 }
-                ImGui::TextWrapped("%s", riot::architecture::explanation(d.reason));
+                ImGui::TextWrapped("%s", prkos::architecture::explanation(d.reason));
                 value("Decision", d.reason);
                 if (!d.source.empty()) {
-                    value("Source", riot::idText(d.source));
+                    value("Source", prkos::idText(d.source));
                 }
-                if (!d.field.empty() && button(("Inspect field##" + riot::idText(d.field)).c_str(),
+                if (!d.field.empty() && button(("Inspect field##" + prkos::idText(d.field)).c_str(),
                                                "Select this exact generated field and inspect its roots, "
                                                "sightline and local correction.")) {
                     fieldSelection = d.field;
@@ -470,7 +470,7 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
             }
             for (const auto& building : assembly.plan->buildings) {
                 if (building.owner == region.id) {
-                    value("Assembly", riot::idText(building.id));
+                    value("Assembly", prkos::idText(building.id));
                     if (region.envelope) {
                         ImGui::Text("Rear plane: %.2f m", building.wallDepth);
                         for (const auto& piece : building.shell) {
@@ -483,7 +483,7 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
                                                flags.physical ? "physical section" : "optical plane",
                                                flags.traversable ? ", walking surface" : "");
                             if (!piece.peer.empty()) {
-                                value("Shared with", riot::idText(piece.peer));
+                                value("Shared with", prkos::idText(piece.peer));
                             }
                         }
                     }
@@ -491,17 +491,17 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
                         ImGui::TextWrapped(
                             "%s: %.2f m, %s (%s)", aperture.boundary.c_str(),
                             std::hypot(aperture.b.x - aperture.a.x, aperture.b.y - aperture.a.y),
-                            aperture.glazed ? "glazed" : "open", riot::idText(aperture.peer).c_str());
+                            aperture.glazed ? "glazed" : "open", prkos::idText(aperture.peer).c_str());
                     }
                     for (const auto& contact : building.entrances) {
-                        value("Connecting route", riot::idText(contact.route));
-                        value("Shared physical root", riot::idText(contact.root));
+                        value("Connecting route", prkos::idText(contact.route));
+                        value("Shared physical root", prkos::idText(contact.root));
                         if (!contact.receiver.empty()) {
-                            value("Receiving landing", riot::idText(contact.receiver));
+                            value("Receiving landing", prkos::idText(contact.receiver));
                         }
                     }
                     for (const auto& root : building.roots) {
-                        value("Bearing", riot::idText(root.id));
+                        value("Bearing", prkos::idText(root.id));
                     }
                 }
             }
@@ -529,15 +529,15 @@ void LevelEditor::inspectRegion(const riot::architecture::Region& region) {
         message = error.what();
     }
 }
-void LevelEditor::inspectSkins(riot::paint::PainterlyRenderer& painter) {
+void LevelEditor::inspectSkins(prkos::paint::PainterlyRenderer& painter) {
     const auto& library = painter.skins();
     const auto& doc = session.document();
-    auto select = [&](const char* label, riot::SkinScope scope, const riot::organic::Id& owner,
+    auto select = [&](const char* label, prkos::SkinScope scope, const prkos::organic::Id& owner,
                       const char* helpText) {
         const std::string name(doc.skins.local(scope, owner));
         auto current = library.skins.find(name);
         auto display = name.empty()
-                           ? (scope == riot::SkinScope::Document ? "Foundry steel (default)" : "Inherit")
+                           ? (scope == prkos::SkinScope::Document ? "Foundry steel (default)" : "Inherit")
                        : current == library.skins.end() ? name.c_str()
                                                         : current->second.label.c_str();
         if (ImGui::BeginCombo(label, display)) {
@@ -561,16 +561,16 @@ void LevelEditor::inspectSkins(riot::paint::PainterlyRenderer& painter) {
                                name.c_str());
         }
     };
-    select("Document default", riot::SkinScope::Document, {},
+    select("Document default", prkos::SkinScope::Document, {},
            "Default finish across this level. Local assignments take precedence.");
-    const riot::architecture::Building* room = nullptr;
-    const riot::architecture::Plan* plan = nullptr;
+    const prkos::architecture::Building* room = nullptr;
+    const prkos::architecture::Plan* plan = nullptr;
     if (ImGui::BeginCombo("Room to inspect",
-                          skinRoom.empty() ? "Choose a room" : riot::idText(skinRoom).c_str())) {
+                          skinRoom.empty() ? "Choose a room" : prkos::idText(skinRoom).c_str())) {
         for (const auto& [key, site] : session.islands().architectureSites()) {
             for (const auto& b : site.plan->buildings) {
                 if (!b.shell.empty() &&
-                    option(riot::idText(b.owner).c_str(),
+                    option(prkos::idText(b.owner).c_str(),
                            "Inspect this supported room and its connected building.", skinRoom == b.owner)) {
                     skinRoom = b.owner;
                     skinElement.clear();
@@ -592,13 +592,13 @@ void LevelEditor::inspectSkins(riot::paint::PainterlyRenderer& painter) {
         }
     }
     if (room) {
-        const auto groupOwner = riot::buildingOwners(*plan, doc.regions).at(room->owner);
-        value("Building owner", riot::idText(groupOwner));
-        select("Building finish", riot::SkinScope::Building, groupOwner,
+        const auto groupOwner = prkos::buildingOwners(*plan, doc.regions).at(room->owner);
+        value("Building owner", prkos::idText(groupOwner));
+        select("Building finish", prkos::SkinScope::Building, groupOwner,
                "Applies to physically adjoining rooms with no local finish.");
-        select("Room finish", riot::SkinScope::Room, room->owner,
+        select("Room finish", prkos::SkinScope::Room, room->owner,
                "Override this room while preserving its element assignments.");
-        auto piece = std::ranges::find(room->shell, skinElement, &riot::architecture::RoomPiece::id);
+        auto piece = std::ranges::find(room->shell, skinElement, &prkos::architecture::RoomPiece::id);
         if (ImGui::BeginCombo("Element",
                               piece == room->shell.end() ? "Choose an element" : piece->boundary.c_str())) {
             for (const auto& p : room->shell) {
@@ -614,7 +614,7 @@ void LevelEditor::inspectSkins(riot::paint::PainterlyRenderer& painter) {
             tip("Choose a single generated piece by boundary and section index.");
         }
         if (piece != room->shell.end()) {
-            select("Element finish", riot::SkinScope::Element, piece->id,
+            select("Element finish", prkos::SkinScope::Element, piece->id,
                    "Highest priority. This override follows the stable element ID.");
             value("Effective finish", doc.skins.resolve(groupOwner, room->owner, piece->id));
         }

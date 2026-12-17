@@ -15,7 +15,7 @@
 
 namespace foundry {
 namespace {
-using riot::WorldPoint;
+using prkos::WorldPoint;
 constexpr double panThreshold = 4;  // drawable pixels a press may move and still be a click
 constexpr double maximumZoom = 8;   // 2 m across the canvas
 constexpr double scrollPixels = 40; // one notch of horizontal scroll
@@ -25,7 +25,7 @@ constexpr SDL_Color minimapBackground{30, 30, 30, 255}, minimapAir{58, 58, 58, 2
     minimapGround{44, 44, 44, 255}, minimapRock{201, 122, 51, 255}, minimapStructure{140, 168, 170, 255};
 } // namespace
 
-std::optional<riot::organic::Bounds> LevelEditor::extent(bool selectedOnly) const {
+std::optional<prkos::organic::Bounds> LevelEditor::extent(bool selectedOnly) const {
     double left = std::numeric_limits<double>::infinity(), right = -left, top = left, bottom = right;
     auto include = [&](WorldPoint p) {
         left = std::min(left, p.x);
@@ -33,7 +33,7 @@ std::optional<riot::organic::Bounds> LevelEditor::extent(bool selectedOnly) cons
         top = std::min(top, p.y);
         bottom = std::max(bottom, p.y);
     };
-    auto wanted = [&](const riot::organic::Id& id) {
+    auto wanted = [&](const prkos::organic::Id& id) {
         return !selectedOnly || id == selected || group.contains(id);
     };
     const auto& doc = session.document();
@@ -58,7 +58,7 @@ std::optional<riot::organic::Bounds> LevelEditor::extent(bool selectedOnly) cons
             include({b.right, b.top});
         }
     }
-    auto includeBounds = [&](const riot::organic::Bounds& b) {
+    auto includeBounds = [&](const prkos::organic::Bounds& b) {
         include({b.left, b.top});
         include({b.right, b.bottom});
     };
@@ -96,7 +96,7 @@ std::optional<riot::organic::Bounds> LevelEditor::extent(bool selectedOnly) cons
     includeSurvey(doc.surveyMarks());
     if (doc.terrain) {
         if (!selectedOnly) {
-            includeBounds(riot::terrainExtent(*doc.terrain, doc.contentBounds()));
+            includeBounds(prkos::terrainExtent(*doc.terrain, doc.contentBounds()));
         }
         for (const auto& curve : doc.terrain->curves) {
             if (selectedOnly && curve.id == activeCurve) {
@@ -107,10 +107,10 @@ std::optional<riot::organic::Bounds> LevelEditor::extent(bool selectedOnly) cons
     if (!std::isfinite(left)) {
         return std::nullopt;
     }
-    return riot::organic::Bounds{left, right, top, bottom};
+    return prkos::organic::Bounds{left, right, top, bottom};
 }
 
-void LevelEditor::fit(riot::Camera& camera, const riot::Viewport& view, bool selectedOnly) const {
+void LevelEditor::fit(prkos::Camera& camera, const prkos::Viewport& view, bool selectedOnly) const {
     camera = {{0, 0}, .25};
     if (const auto box = extent(selectedOnly)) {
         camera = {{(box->left + box->right) / 2, (box->top + box->bottom) / 2}, 1};
@@ -120,14 +120,14 @@ void LevelEditor::fit(riot::Camera& camera, const riot::Viewport& view, bool sel
     }
 }
 
-double LevelEditor::minimumZoom(const riot::Viewport& view) const {
+double LevelEditor::minimumZoom(const prkos::Viewport& view) const {
     // Half the fitted size, as in the prototype, but never less able to zoom out than a game camera.
-    riot::Camera fitted;
+    prkos::Camera fitted;
     fit(fitted, view);
     return std::min(.25, fitted.zoom * .5);
 }
 
-void LevelEditor::clampCamera(riot::Camera& camera, const riot::Viewport& view) const {
+void LevelEditor::clampCamera(prkos::Camera& camera, const prkos::Viewport& view) const {
     camera.zoom = std::clamp(camera.zoom, minimumZoom(view), maximumZoom);
     if (const auto box = extent()) {
         // The level may move towards the edge of the canvas but never leave it entirely, so a
@@ -139,21 +139,21 @@ void LevelEditor::clampCamera(riot::Camera& camera, const riot::Viewport& view) 
     }
 }
 
-void LevelEditor::zoomCentre(riot::Camera& camera, double steps) const {
+void LevelEditor::zoomCentre(prkos::Camera& camera, double steps) const {
     camera.zoomAt({canvasView.pixelWidth * .5, canvasView.pixelHeight * .5}, steps, canvasView,
                   minimumZoom(canvasView), maximumZoom);
 }
 
-void LevelEditor::actualSize(riot::Camera& camera) const {
+void LevelEditor::actualSize(prkos::Camera& camera) const {
     camera.zoom = 1;
-    camera.zoom = riot::terrainUnitsPerMetre / camera.pixelsPerMeter(canvasView);
+    camera.zoom = prkos::terrainUnitsPerMetre / camera.pixelsPerMeter(canvasView);
 }
 
 void LevelEditor::panFromClick(WorldPoint point) {
     pan = PanGesture{ImGuiMouseButton_Left, 0, point};
 }
 
-bool LevelEditor::navigate(riot::Camera& camera, riot::PixelPoint cursor, bool hovered) {
+bool LevelEditor::navigate(prkos::Camera& camera, prkos::PixelPoint cursor, bool hovered) {
     const auto& io = ImGui::GetIO();
     panClick.reset();
     bool consumed = false;
@@ -193,7 +193,7 @@ bool LevelEditor::navigate(riot::Camera& camera, riot::PixelPoint cursor, bool h
     return true;
 }
 
-bool LevelEditor::minimap(Graphics& graphics, riot::Camera& camera, float left, float top, float width,
+bool LevelEditor::minimap(Graphics& graphics, prkos::Camera& camera, float left, float top, float width,
                           float height) {
     const auto box = extent();
     if (!showMinimap || !box || width < 200 || height < 140) {
@@ -211,8 +211,8 @@ bool LevelEditor::minimap(Graphics& graphics, riot::Camera& camera, float left, 
     const double density = double(canvasView.pixelWidth) / width;
     const int pixelWidth = std::max(1, int(std::lround(w * density)));
     const int pixelHeight = std::max(1, int(std::lround(h * density)));
-    const riot::Viewport mapView{pixelWidth, pixelHeight, pixelWidth, pixelHeight};
-    riot::Camera mapCamera{{(box->left + box->right) / 2, (box->top + box->bottom) / 2}, 1};
+    const prkos::Viewport mapView{pixelWidth, pixelHeight, pixelWidth, pixelHeight};
+    prkos::Camera mapCamera{{(box->left + box->right) / 2, (box->top + box->bottom) / 2}, 1};
     mapCamera.zoom = fit * density / mapCamera.pixelsPerMeter(mapView);
 
     // The picture changes with the document and the terrain only; redraw it then.

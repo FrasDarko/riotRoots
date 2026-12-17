@@ -11,7 +11,7 @@
 //   green circle                         a line end that joins another line: a ramp between levels
 // The camera controls are shared with every tool (navigation.cpp).
 #include "levelEditor.hpp"
-#include "riot/platform/graphicsDevice.hpp"
+#include "prkos/platform/graphicsDevice.hpp"
 #include "ui/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 
@@ -23,9 +23,9 @@
 
 namespace foundry {
 namespace {
-using riot::PixelPoint;
-using riot::WorldPoint;
-using riot::organic::Ring;
+using prkos::PixelPoint;
+using prkos::WorldPoint;
+using prkos::organic::Ring;
 
 constexpr double pointReach = 12; // drawable pixels (before display scaling), as in the prototype
 constexpr double curveReach = 10;
@@ -113,8 +113,8 @@ void dashed(SDL_Renderer* renderer, PixelPoint a, PixelPoint b, double dash, dou
 }
 
 /// The terrain a new level gets: flat ground under whatever the level holds already.
-riot::TerrainBrief defaultTerrain(const std::optional<riot::organic::Bounds>& content) {
-    riot::TerrainBrief brief;
+prkos::TerrainBrief defaultTerrain(const std::optional<prkos::organic::Bounds>& content) {
+    prkos::TerrainBrief brief;
     if (content) {
         brief.groundY = std::ceil(content->bottom);
     }
@@ -122,7 +122,7 @@ riot::TerrainBrief defaultTerrain(const std::optional<riot::organic::Bounds>& co
 }
 } // namespace
 
-const riot::TerrainBrief* LevelEditor::visibleTerrain() const {
+const prkos::TerrainBrief* LevelEditor::visibleTerrain() const {
     if (terrainDraft) {
         return &*terrainDraft;
     }
@@ -130,12 +130,12 @@ const riot::TerrainBrief* LevelEditor::visibleTerrain() const {
     return terrain ? &*terrain : nullptr;
 }
 
-std::optional<size_t> LevelEditor::activeIndex(const riot::TerrainBrief& brief) const {
-    const auto it = std::ranges::find(brief.curves, activeCurve, &riot::Path::id);
+std::optional<size_t> LevelEditor::activeIndex(const prkos::TerrainBrief& brief) const {
+    const auto it = std::ranges::find(brief.curves, activeCurve, &prkos::Path::id);
     return it == brief.curves.end() ? std::nullopt : std::optional(size_t(it - brief.curves.begin()));
 }
 
-riot::TerrainBrief& LevelEditor::draftTerrain() {
+prkos::TerrainBrief& LevelEditor::draftTerrain() {
     if (!terrainDraft) {
         terrainDraft = session.document().terrain.value_or(defaultTerrain(extent()));
     }
@@ -154,7 +154,7 @@ void LevelEditor::commitTerrain(const char* what) {
     editStart = SDL_GetTicksNS();
     pendingTerrain = what;
     pendingRevision = session.currentRevision();
-    terrainPreview.request(*terrainDraft, riot::TerrainDetail::Full, session.terrain(), visibleView(),
+    terrainPreview.request(*terrainDraft, prkos::TerrainDetail::Full, session.terrain(), visibleView(),
                            session.document().contentBounds());
 }
 
@@ -186,7 +186,7 @@ void LevelEditor::dropTerrainDraft() {
     dirtyCanvas = true;
 }
 
-riot::Perspective LevelEditor::visibleView() const {
+prkos::Perspective LevelEditor::visibleView() const {
     return viewDraft.value_or(session.document().perspective);
 }
 
@@ -207,7 +207,7 @@ void LevelEditor::commitView() {
     }
     pendingView = true;
     pendingRevision = session.currentRevision();
-    terrainPreview.request(*terrain, riot::TerrainDetail::Full, session.terrain(), *viewDraft,
+    terrainPreview.request(*terrain, prkos::TerrainDetail::Full, session.terrain(), *viewDraft,
                            session.document().contentBounds());
 }
 
@@ -260,18 +260,18 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         earthRevision.reset();
     } else if (!terrainLayer) {
         terrainLayer =
-            std::make_unique<riot::paint::TerrainLayer>(graphics.gpuDevice(), riot::platform::assetRoot());
-        earthLayer =
-            std::make_unique<riot::paint::TerrainLayer>(graphics.gpuDevice(), riot::platform::assetRoot(), 2);
+            std::make_unique<prkos::paint::TerrainLayer>(graphics.gpuDevice(), prkos::platform::assetRoot());
+        earthLayer = std::make_unique<prkos::paint::TerrainLayer>(graphics.gpuDevice(),
+                                                                  prkos::platform::assetRoot(), 2);
     }
     if (terrainLayer && terrain.get() != shownTerrain) {
         shownTerrain = terrain.get();
-        std::shared_ptr<const riot::terrain::scene::Scene> picture;
-        riot::paint::TerrainPlacement placement;
+        std::shared_ptr<const prkos::terrain::scene::Scene> picture;
+        prkos::paint::TerrainPlacement placement;
         if (terrain) {
             picture = {terrain, &terrain->scene}; // shares the terrain's lifetime
             placement.origin = {terrain->extent.left, terrain->extent.top};
-            placement.unitsPerMetre = riot::terrainUnitsPerMetre;
+            placement.unitsPerMetre = prkos::terrainUnitsPerMetre;
             placement.frontZ = terrain->frontZ;
         }
         terrainLayer->show(std::move(picture), placement);
@@ -282,22 +282,22 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         // when the plates are not the same as before (an edit far from any room keeps them).
         earthRevision = session.currentRevision();
         earthTerrain = terrain.get();
-        std::shared_ptr<const riot::Earthworks> works;
-        if (terrain && terrain->detail == riot::TerrainDetail::Full) {
-            works = riot::buildEarthworks(*terrain, session.islands());
+        std::shared_ptr<const prkos::Earthworks> works;
+        if (terrain && terrain->detail == prkos::TerrainDetail::Full) {
+            works = prkos::buildEarthworks(*terrain, session.islands());
         }
         const auto plates = [](const auto& w) {
-            return w ? riot::terrain::toJson(w->description) : std::string();
+            return w ? prkos::terrain::toJson(w->description) : std::string();
         };
         if (!earthworks || !works || plates(earthworks) != plates(works)) {
-            riot::paint::TerrainPlacement placement;
+            prkos::paint::TerrainPlacement placement;
             if (terrain) {
                 placement.origin = {terrain->extent.left, terrain->extent.top};
-                placement.unitsPerMetre = riot::terrainUnitsPerMetre;
+                placement.unitsPerMetre = prkos::terrainUnitsPerMetre;
                 placement.frontZ = terrain->frontZ;
             }
             earthworks = std::move(works);
-            earthLayer->show(earthworks ? std::shared_ptr<const riot::terrain::scene::Scene>(
+            earthLayer->show(earthworks ? std::shared_ptr<const prkos::terrain::scene::Scene>(
                                               earthworks, &earthworks->scene)
                                         : nullptr,
                              placement);
@@ -316,12 +316,12 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         message = "The view change was dropped because another edit came first. Please repeat it.";
     }
     if (auto fresh = terrainPreview.take(); fresh && pendingView) {
-        if (fresh->detail == riot::TerrainDetail::Full && fresh->view == *viewDraft) {
+        if (fresh->detail == prkos::TerrainDetail::Full && fresh->view == *viewDraft) {
             session.offerTerrain(std::move(fresh));
             applyView();
         }
     } else if (fresh && terrainDraft) {
-        if (pendingTerrain && fresh->detail == riot::TerrainDetail::Full && fresh->brief == *terrainDraft) {
+        if (pendingTerrain && fresh->detail == prkos::TerrainDetail::Full && fresh->brief == *terrainDraft) {
             session.offerTerrain(std::move(fresh));
             applyTerrain();
         } else {
@@ -348,11 +348,11 @@ bool LevelEditor::busy() const {
            (earthLayer && !earthLayer->complete()) || terrainPreview.busy();
 }
 
-void LevelEditor::terrainInput(riot::Camera& camera, WorldPoint point, float scale, bool hovered) {
+void LevelEditor::terrainInput(prkos::Camera& camera, WorldPoint point, float scale, bool hovered) {
     const auto& io = ImGui::GetIO();
     const double metresPerPixel = 1 / camera.pixelsPerMeter(canvasView);
     const double reach = pointReach * scale * metresPerPixel;
-    const riot::TerrainBrief* brief = visibleTerrain();
+    const prkos::TerrainBrief* brief = visibleTerrain();
     const auto hit =
         brief && hovered ? hitCurvePoint(*brief, point, reach, activeIndex(*brief)) : std::nullopt;
 
@@ -424,7 +424,7 @@ void LevelEditor::terrainInput(riot::Camera& camera, WorldPoint point, float sca
             moveCurvePoint(edited, *curveDrag, point);
             const WorldPoint after = edited.curves[curveDrag->curve].points[curveDrag->index];
             if (before.x != after.x || before.y != after.y) {
-                terrainPreview.request(edited, riot::TerrainDetail::Preview, nullptr, visibleView(),
+                terrainPreview.request(edited, prkos::TerrainDetail::Preview, nullptr, visibleView(),
                                        session.document().contentBounds());
                 dirtyCanvas = true;
             }
@@ -458,8 +458,8 @@ void LevelEditor::terrainInput(riot::Camera& camera, WorldPoint point, float sca
     }
 }
 
-void LevelEditor::drawTerrain(SDL_Renderer* renderer, const riot::Camera& camera, const riot::Viewport& view,
-                              bool lit) {
+void LevelEditor::drawTerrain(SDL_Renderer* renderer, const prkos::Camera& camera,
+                              const prkos::Viewport& view, bool lit) {
     terrainPrepared = false;
     rockUploads = 0;
     if (terrainDraft && previewTerrain) {
@@ -489,7 +489,7 @@ void LevelEditor::drawTerrain(SDL_Renderer* renderer, const riot::Camera& camera
     }
 }
 
-void LevelEditor::drawEarthworks(const riot::Camera& camera, const riot::Viewport& view) {
+void LevelEditor::drawEarthworks(const prkos::Camera& camera, const prkos::Viewport& view) {
     earthPrepared = false;
     if (earthLayer && !(terrainDraft && previewTerrain)) {
         earthLayer->setDetail(appearance.detail);
@@ -498,8 +498,8 @@ void LevelEditor::drawEarthworks(const riot::Camera& camera, const riot::Viewpor
     }
 }
 
-riot::paint::Backdrop LevelEditor::backdrop() const {
-    riot::paint::Backdrop rock;
+prkos::paint::Backdrop LevelEditor::backdrop() const {
+    prkos::paint::Backdrop rock;
     if (terrainPrepared) {
         rock.behind = terrainLayer->quads();
     }
@@ -510,8 +510,8 @@ riot::paint::Backdrop LevelEditor::backdrop() const {
     return rock;
 }
 
-void LevelEditor::drawTerrainGuides(SDL_Renderer* renderer, const riot::Camera& camera,
-                                    const riot::Viewport& view, float scale) {
+void LevelEditor::drawTerrainGuides(SDL_Renderer* renderer, const prkos::Camera& camera,
+                                    const prkos::Viewport& view, float scale) {
     if (tool != Tool::Terrain) {
         return;
     }
@@ -528,10 +528,10 @@ void LevelEditor::drawTerrainGuides(SDL_Renderer* renderer, const riot::Camera& 
         }
         return points;
     };
-    const riot::TerrainBrief* brief = visibleTerrain();
+    const prkos::TerrainBrief* brief = visibleTerrain();
     const auto content = session.document().contentBounds();
     const auto shownBrief = brief ? *brief : defaultTerrain(content);
-    const auto reach = riot::terrainExtent(shownBrief, content); // as far as the ground goes
+    const auto reach = prkos::terrainExtent(shownBrief, content); // as far as the ground goes
     dashed(renderer, project({reach.left, shownBrief.groundY}), project({reach.right, shownBrief.groundY}),
            6 * px, 5 * px, px, groundLine);
 
@@ -578,7 +578,7 @@ void LevelEditor::drawTerrainGuides(SDL_Renderer* renderer, const riot::Camera& 
 void LevelEditor::inspectView() {
     section("VIEW");
     // A slider edits a draft: the rooms follow at once, the rock is built for the view on release.
-    riot::Perspective shown = visibleView();
+    prkos::Perspective shown = visibleView();
     auto changed = [&] {
         viewDraft = shown;
         dirtyCanvas = true;
@@ -591,10 +591,10 @@ void LevelEditor::inspectView() {
     float degrees = float(shown.viewDeg());
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
     if (ImGui::SliderFloat("##view", &degrees,
-                           float(riot::Perspective{.rise = riot::Perspective::minimumRise}.viewDeg()),
-                           float(riot::Perspective{.rise = riot::Perspective::maximumRise}.viewDeg()),
+                           float(prkos::Perspective{.rise = prkos::Perspective::minimumRise}.viewDeg()),
+                           float(prkos::Perspective{.rise = prkos::Perspective::maximumRise}.viewDeg()),
                            "Seen from above: %.1f deg")) {
-        shown.rise = std::round(riot::Perspective::riseOf(degrees) * 1000) / 1000;
+        shown.rise = std::round(prkos::Perspective::riseOf(degrees) * 1000) / 1000;
         changed();
     }
     traceItem("View angle");
@@ -603,8 +603,8 @@ void LevelEditor::inspectView() {
     commitWhenReleased();
     float sun = float(shown.sunDeg);
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-    if (ImGui::SliderFloat("##sun", &sun, float(riot::Perspective::minimumSunDeg),
-                           float(riot::Perspective::maximumSunDeg), "Sun from the vertical: %.0f deg")) {
+    if (ImGui::SliderFloat("##sun", &sun, float(prkos::Perspective::minimumSunDeg),
+                           float(prkos::Perspective::maximumSunDeg), "Sun from the vertical: %.0f deg")) {
         shown.sunDeg = std::round(sun);
         changed();
     }
@@ -613,8 +613,8 @@ void LevelEditor::inspectView() {
         "with the level.");
     commitWhenReleased();
     if (button("Default view", "Seen from 10 degrees, sun 25 degrees from the left.",
-               visibleView() != riot::Perspective{}, "The level already has the default view.")) {
-        viewDraft = riot::Perspective{};
+               visibleView() != prkos::Perspective{}, "The level already has the default view.")) {
+        viewDraft = prkos::Perspective{};
         commitView();
     }
     if (pendingView) {
@@ -640,14 +640,14 @@ void LevelEditor::inspectTerrain() {
     }
     // Every control edits a draft; the draft is generated in the background while a slider moves and
     // committed as one undo step when the control is released.
-    const riot::TerrainBrief shown = *visibleTerrain(); // a copy: a commit below replaces the draft
+    const prkos::TerrainBrief shown = *visibleTerrain(); // a copy: a commit below replaces the draft
     auto commitWhenReleased = [&](const char* what) {
         if (ImGui::IsItemDeactivated()) {
             commitTerrain(what);
         }
     };
     // A slider of one parameter (`id` names it for tests); the snapped value while it moves.
-    auto slider = [&](const riot::TerrainControl& control, double current, const std::string& id,
+    auto slider = [&](const prkos::TerrainControl& control, double current, const std::string& id,
                       const char* suffix) -> std::optional<double> {
         float value = float(current);
         bool changed;
@@ -672,7 +672,7 @@ void LevelEditor::inspectTerrain() {
                           control.minimum, control.maximum);
     };
     auto preview = [&] {
-        terrainPreview.request(*terrainDraft, riot::TerrainDetail::Preview, nullptr, visibleView(),
+        terrainPreview.request(*terrainDraft, prkos::TerrainDetail::Preview, nullptr, visibleView(),
                                session.document().contentBounds());
         dirtyCanvas = true;
     };
@@ -702,7 +702,7 @@ void LevelEditor::inspectTerrain() {
                            ImGuiColorEditFlags_NoTooltip, {12, 12});
         ImGui::SameLine();
         const std::string label =
-            riot::idText(curve.id) + "  (" + std::to_string(curve.points.size()) + " points)";
+            prkos::idText(curve.id) + "  (" + std::to_string(curve.points.size()) + " points)";
         if (ImGui::Selectable(label.c_str(), curve.id == activeCurve)) {
             activeCurve = curve.id;
             tool = Tool::Terrain;
@@ -721,12 +721,12 @@ void LevelEditor::inspectTerrain() {
 
     if (const auto index = activeIndex(shown)) {
         section("SELECTED LINE");
-        const riot::Id& id = shown.curves[*index].id;
+        const prkos::Id& id = shown.curves[*index].id;
         ImGui::TextWrapped("The rock under %s: values of its own change its coves, arches, legs, holes, "
                            "benches and the cave it is the floor of, and leave those of the other lines as "
                            "they are.",
-                           riot::idText(id).c_str());
-        for (const auto& control : riot::terrainCurveControls) {
+                           prkos::idText(id).c_str());
+        for (const auto& control : prkos::terrainCurveControls) {
             const bool own = shown.setsCurveParameter(id, control.name);
             if (const auto value = slider(control, shown.curveParameter(id, control.name),
                                           "line " + std::string(control.name), own ? "" : "  (terrain)")) {
@@ -749,7 +749,7 @@ void LevelEditor::inspectTerrain() {
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .49f);
     if (ImGui::InputInt("##seed", &seed, 1, 100)) {
         draftTerrain().seed = std::uint32_t(seed);
-        terrainPreview.request(*terrainDraft, riot::TerrainDetail::Preview, nullptr, visibleView(),
+        terrainPreview.request(*terrainDraft, prkos::TerrainDetail::Preview, nullptr, visibleView(),
                                session.document().contentBounds());
     }
     tip("The same seed always gives the same rock.");
@@ -761,7 +761,7 @@ void LevelEditor::inspectTerrain() {
     }
 
     section("SHAPE");
-    for (const auto& control : riot::terrainControls) {
+    for (const auto& control : prkos::terrainControls) {
         if (const auto value =
                 slider(control, shown.parameter(control.name), std::string(control.name), "")) {
             draftTerrain().setParameter(control.name, *value);
@@ -779,7 +779,7 @@ void LevelEditor::inspectTerrain() {
     ImGui::TextWrapped(
         "Everything below the ground line is solid, under the lines and under the whole level. "
         "A line may rise at most %.0f m above it.",
-        riot::terrainMaximumRiseM);
+        prkos::terrainMaximumRiseM);
     double ground = shown.groundY;
     if (inputNumber("Ground line", ground)) {
         draftTerrain() = shown;

@@ -1,5 +1,5 @@
 #include "roomPlacement.hpp"
-#include "riot/procgen/architecture/roomBoundary.hpp"
+#include "prkos/procgen/architecture/roomBoundary.hpp"
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -7,8 +7,8 @@
 #include <sstream>
 
 namespace foundry {
-BoundaryInspection inspectBoundary(const riot::LevelDocument& doc, const riot::ConstructionIslands& islands,
-                                   const riot::architecture::Region& region, std::string_view side,
+BoundaryInspection inspectBoundary(const prkos::LevelDocument& doc, const prkos::ConstructionIslands& islands,
+                                   const prkos::architecture::Region& region, std::string_view side,
                                    bool onlyRoomConnections) {
     BoundaryInspection result;
     const auto b = region.bounds;
@@ -27,7 +27,7 @@ BoundaryInspection inspectBoundary(const riot::LevelDocument& doc, const riot::C
         const double overlap = wall ? std::min(b.bottom, p.bottom) - std::max(b.top, p.top)
                                     : std::min(b.right, p.right) - std::max(b.left, p.left);
         if (std::abs(distance) < .025 && overlap >= 0.) {
-            result.connection = "Contact with " + riot::idText(peer.id);
+            result.connection = "Contact with " + prkos::idText(peer.id);
         }
     }
     for (const auto& [key, site] : islands.architectureSites()) {
@@ -52,18 +52,18 @@ BoundaryInspection inspectBoundary(const riot::LevelDocument& doc, const riot::C
                     building.profiles.contains(piece.boundary)) {
                     const auto& line = building.profiles.at(piece.boundary);
                     const auto& owner =
-                        *std::ranges::find(doc.regions, building.owner, &riot::architecture::Region::id);
+                        *std::ranges::find(doc.regions, building.owner, &prkos::architecture::Region::id);
                     const auto& edits = owner.envelope->boundaries;
                     const bool wall = side == "left" || side == "right";
                     const double span =
                         wall ? line.back().y - line.front().y : line.back().x - line.front().x;
-                    result.thickness = riot::architecture::roomThickness(
+                    result.thickness = prkos::architecture::roomThickness(
                         edits.contains(piece.boundary) ? edits.at(piece.boundary).thicknessM : 0., span, wall,
-                        piece.role == riot::architecture::RoomRole::Partition);
+                        piece.role == prkos::architecture::RoomRole::Partition);
                 }
                 if (own && piece.boundary == side) {
-                    result.role = piece.role == riot::architecture::RoomRole::Partition ? "Partition"
-                                  : piece.role == riot::architecture::RoomRole::Bearing
+                    result.role = piece.role == prkos::architecture::RoomRole::Partition ? "Partition"
+                                  : piece.role == prkos::architecture::RoomRole::Bearing
                                       ? "Exterior bearing wall"
                                   : side == "roof"  ? "Roof"
                                   : side == "floor" ? "Floor"
@@ -73,7 +73,7 @@ BoundaryInspection inspectBoundary(const riot::LevelDocument& doc, const riot::C
                     (own || (side != "rear" && piece.peer == region.id))) {
                     result.role = (side == "left" || side == "right") ? "Shared partition" : "Shared slab";
                     result.connection =
-                        "Shared boundary with " + riot::idText(own ? piece.peer : building.owner);
+                        "Shared boundary with " + prkos::idText(own ? piece.peer : building.owner);
                 }
             }
         }
@@ -98,7 +98,7 @@ BoundaryInspection inspectBoundary(const riot::LevelDocument& doc, const riot::C
                     const bool window = o.window;
                     result.connection = std::string(window ? "Window to " : "Passage to ") +
                                         (own && o.peer.empty() ? std::string("exterior")
-                                                               : riot::idText(own ? o.peer : o.owner));
+                                                               : prkos::idText(own ? o.peer : o.owner));
                 }
             }
         }
@@ -124,7 +124,7 @@ BoundaryInspection inspectBoundary(const riot::LevelDocument& doc, const riot::C
             }
             if (clearM + 1e-6 < joint.clearanceM) {
                 std::ostringstream warning;
-                warning << "Passage to " << riot::idText(own ? joint.peer : owner.id) << " needs "
+                warning << "Passage to " << prkos::idText(own ? joint.peer : owner.id) << " needs "
                         << std::fixed << std::setprecision(2) << joint.clearanceM << " m; " << clearM
                         << " m available. Check alignment, footing and shared span.";
                 result.unmet.push_back(warning.str());
@@ -133,9 +133,9 @@ BoundaryInspection inspectBoundary(const riot::LevelDocument& doc, const riot::C
     }
     return result;
 }
-std::string roomClearanceIssue(const riot::LevelDocument& document, const riot::ConstructionIslands& islands,
-                               const riot::organic::Id& id) {
-    auto room = std::ranges::find(document.regions, id, &riot::architecture::Region::id);
+std::string roomClearanceIssue(const prkos::LevelDocument& document,
+                               const prkos::ConstructionIslands& islands, const prkos::organic::Id& id) {
+    auto room = std::ranges::find(document.regions, id, &prkos::architecture::Region::id);
     if (room == document.regions.end() || !room->envelope) {
         return {};
     }
@@ -147,9 +147,9 @@ std::string roomClearanceIssue(const riot::LevelDocument& document, const riot::
     }
     return {};
 }
-riot::organic::Bounds fitBeside(riot::organic::Bounds bounds, const riot::LevelDocument& document,
-                                double minimumM) {
-    using riot::organic::Bounds;
+prkos::organic::Bounds fitBeside(prkos::organic::Bounds bounds, const prkos::LevelDocument& document,
+                                 double minimumM) {
+    using prkos::organic::Bounds;
     auto area = [](Bounds b) { return (b.right - b.left) * (b.bottom - b.top); };
     auto inside = [](Bounds outer, Bounds inner) {
         return outer.left <= inner.left && outer.right >= inner.right && outer.top <= inner.top &&

@@ -1,6 +1,6 @@
 # Coding standards
 
-These rules apply to all first-party code in `riotEngine/`, `foundry/` and `riotRoots/`, tests
+These rules apply to all first-party code in `prkosEngine/`, `foundry/` and `seedAndSprocket/`, tests
 included. The aim is code that a person who has never seen the project can read, change and trust.
 Most of the mechanical rules are enforced by tools, so that reviews can be about design.
 
@@ -55,16 +55,16 @@ when a second real use exists, not before.
 | --- | --- | --- |
 | types, enums, enumerators, concepts, aliases | `UpperCamelCase` | `LevelDocument`, `PlateKind::Cap` |
 | functions, variables, parameters, members, constants | `lowerCamelCase` | `ringArea`, `unitsPerMetre` |
-| namespaces | lowercase or `lowerCamelCase` | `riot::terrain::layout` |
+| namespaces | lowercase or `lowerCamelCase` | `prkos::terrain::layout` |
 | files and folders | `lowerCamelCase` | `levelDocument.hpp`, `procgen/terrainPaint/` |
-| CMake targets | `riot_<module>`, alias `riot::<module>` | `riot::render` |
+| CMake targets | `prkos_<module>`, alias `prkos::<module>` | `prkos::render` |
 | tests | `<product>.<module>.<what>` | `engine.terrain.golden` |
 
 Names say what a thing *is*, with its unit when it has one: `widthMetres`, `rotationRad`,
 `elapsedSeconds`, `WorldPoint`, `PixelPoint`. Short mathematical names (`x`, `y`, `t`, `n`) are fine
 inside a formula that makes their meaning obvious.
 
-One deliberate exception: `riotEngine/procgen/terrain` and `terrainPaint` keep the identifiers of
+One deliberate exception: `prkosEngine/procgen/terrain` and `terrainPaint` keep the identifiers of
 the JavaScript prototype they were ported from (`L`, `NX`, `CAP_BAND`, …). New code there follows
 this document except where it extends a struct or table that uses those names; see that module's
 `DETERMINISM.md`, section 1.

@@ -1,6 +1,6 @@
 # Foundry: user guide
 
-Foundry is the level editor of Riot Roots. You sketch the level roughly: you draw the lines the player
+Foundry is the level editor of Seed & Sprocket. You sketch the level roughly: you draw the lines the player
 walks on and place buildings. The engine generates the rest: rock, decks, supports, rooms and their
 materials. Everything you do is one undoable step, and a level file stores only your decisions. The
 generated parts are rebuilt every time the level is opened.
@@ -258,7 +258,7 @@ Every slider in these sections changes the level while it moves; one drag is one
 
 The **Skins** tab chooses how rooms are finished: for the whole level (**Document default**), for a
 building, a room or one of its elements. Besides Foundry steel and smoked nickel there are five
-painted palettes, **Riot Roots A** to **E** (colourful, bright, warm, blue and exotic industry):
+painted palettes, **Seed & Sprocket A** to **E** (colourful, bright, warm, blue and exotic industry):
 enamelled walls with stains of older paint, cast arches and roofs, metal panel, ceramic or plaster
 rear walls above an enamelled, tiled or panelled wainscot, tiled floors, brass, copper and gunmetal
 frames, and bolted joint plates in contrasting colours. Each palette has four schemes:
@@ -321,9 +321,9 @@ the picture stays until the new one is ready. The game takes the same choice as 
 
 ## Files
 
-A level is one JSON file (see `riotEngine/level/README.md`). The `terrain` block holds the seed, the
+A level is one JSON file (see `prkosEngine/level/README.md`). The `terrain` block holds the seed, the
 area, the ground line, the lines and the shape parameters that differ from their defaults. The game
-opens the same file: `build/release/bin/riot-roots path/to/level.json`.
+opens the same file: `build/release/bin/seed-and-sprocket path/to/level.json`.
 
 Levels saved with the retired rock generator open with their walk lines converted to terrain lines.
 Saving keeps their original records.

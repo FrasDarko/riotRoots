@@ -9,7 +9,7 @@
 // It needs a desktop session and a GPU. Without them it exits with 77, which ctest reports as
 // skipped.
 #include "editorDriver.hpp"
-#include "riot/procgen/buildings/buildings.hpp"
+#include "prkos/procgen/buildings/buildings.hpp"
 
 #include <array>
 #include <cmath>
@@ -30,16 +30,16 @@ std::vector<std::array<double, 4>> rooms(const Json& level) {
     return found;
 }
 size_t buildings(EditorDriver& d) {
-    const auto document = riot::LevelDocument::load(d.level);
-    return riot::buildings::generate(document.buildingRooms, document.buildingStyle).size();
+    const auto document = prkos::LevelDocument::load(d.level);
+    return prkos::buildings::generate(document.buildingRooms, document.buildingStyle).size();
 }
 /// The first passage of the saved level's buildings.
-std::optional<riot::buildings::Cut> passage(EditorDriver& d) {
-    const auto document = riot::LevelDocument::load(d.level);
-    for (const auto& building : riot::buildings::generate(document.buildingRooms, document.buildingStyle,
-                                                          document.buildingOpenings)) {
+std::optional<prkos::buildings::Cut> passage(EditorDriver& d) {
+    const auto document = prkos::LevelDocument::load(d.level);
+    for (const auto& building : prkos::buildings::generate(document.buildingRooms, document.buildingStyle,
+                                                           document.buildingOpenings)) {
         for (const auto& cut : building.openings) {
-            if (cut.opening.kind == riot::buildings::OpeningKind::Passage) {
+            if (cut.opening.kind == prkos::buildings::OpeningKind::Passage) {
                 return cut;
             }
         }

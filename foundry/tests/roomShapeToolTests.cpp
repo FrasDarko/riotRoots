@@ -7,7 +7,7 @@
 // It needs a desktop session and a GPU. Without them it exits with 77, which ctest reports as
 // skipped.
 #include "editorDriver.hpp"
-#include "riot/level/levelDocument.hpp"
+#include "prkos/level/levelDocument.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -39,13 +39,13 @@ void run(EditorDriver& d) {
                 "a slider sets the room's shape");
 
     // Drag the roof's highest control point a metre up: the shape keeps its control points.
-    const auto document = riot::LevelDocument::load(d.level);
+    const auto document = prkos::LevelDocument::load(d.level);
     const auto& room = document.regions.front();
     const auto b = room.bounds;
-    const auto outline = riot::architecture::roomOutline(room, document.authored.seed, {});
-    const auto points = riot::architecture::shapePoints(
-        riot::architecture::effectiveShape(room, document.authored.seed), b, outline.roofSlabM);
-    const auto crown = std::ranges::min_element(points, {}, &riot::architecture::ShapePoint::v);
+    const auto outline = prkos::architecture::roomOutline(room, document.authored.seed, {});
+    const auto points = prkos::architecture::shapePoints(
+        prkos::architecture::effectiveShape(room, document.authored.seed), b, outline.roofSlabM);
+    const auto crown = std::ranges::min_element(points, {}, &prkos::architecture::ShapePoint::v);
     const double x = b.left + crown->u * (b.right - b.left), y = b.top + crown->v * (b.bottom - b.top);
     d.measure();
     d.drag(d.x(x), d.y(y), d.x(x), d.y(y - 1));

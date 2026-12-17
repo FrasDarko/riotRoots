@@ -6,11 +6,11 @@
 namespace foundry {
 void LevelEditor::refreshSurvey() {
     if (surveyRevision != session.currentRevision()) {
-        survey = riot::SpatialSurvey::measure(session.document(), session.islands());
+        survey = prkos::SpatialSurvey::measure(session.document(), session.islands());
         surveyRevision = session.currentRevision();
     }
 }
-void LevelEditor::surveyPanel(riot::Camera& camera) {
+void LevelEditor::surveyPanel(prkos::Camera& camera) {
     refreshSurvey();
     const auto& doc = session.document();
     double datum = doc.foundationY;
@@ -48,7 +48,7 @@ void LevelEditor::surveyPanel(riot::Camera& camera) {
             ImGui::TextWrapped("No authored envelopes in this layer.");
         }
         for (const auto& mark : marks) {
-            value(riot::idText(mark.id).c_str(), mark.kind + " / " + mark.layer);
+            value(prkos::idText(mark.id).c_str(), mark.kind + " / " + mark.layer);
         }
         if (surveyLayer == 3) {
             ImGui::TextWrapped("Tread outlines show the first metre of clearance above built surfaces.");
@@ -57,7 +57,7 @@ void LevelEditor::surveyPanel(riot::Camera& camera) {
                 const auto& c = survey.conflicts[i];
                 ImGui::PushID(int(i));
                 value(c.planned ? "Planned conflict" : "Conflict",
-                      c.effect + " / " + riot::idText(c.object) + " / " + riot::idText(c.reservation));
+                      c.effect + " / " + prkos::idText(c.object) + " / " + prkos::idText(c.reservation));
                 if (button("Inspect reservation",
                            "Select the owning reservation or design region and focus its bounds.")) {
                     selected = c.reservation;
@@ -80,23 +80,24 @@ void LevelEditor::surveyPanel(riot::Camera& camera) {
                 ImGui::PopID();
             }
             for (const auto& [id, reason] : survey.unsupported) {
-                value(riot::idText(id).c_str(), reason);
+                value(prkos::idText(id).c_str(), reason);
             }
         }
         return;
     }
     if (surveyLayer == 5) {
         for (const auto& transition : survey.transitions) {
-            value("Possible transition", riot::idText(transition.from) + " / " + riot::idText(transition.to) +
-                                             " (" + std::to_string(transition.openings.size()) +
-                                             " clear intervals)");
+            value("Possible transition",
+                  prkos::idText(transition.from) + " / " + prkos::idText(transition.to) + " (" +
+                      std::to_string(transition.openings.size()) + " clear intervals)");
         }
         for (const auto& volume : survey.groups) {
             value(volume.kind.c_str(), std::to_string(volume.members.size()) + " connected members");
         }
         for (const auto& [key, site] : session.islands().architectureSites()) {
             for (const auto& decision : site.plan->decisions) {
-                value(riot::idText(decision.owner).c_str(), riot::architecture::explanation(decision.reason));
+                value(prkos::idText(decision.owner).c_str(),
+                      prkos::architecture::explanation(decision.reason));
             }
         }
         return;

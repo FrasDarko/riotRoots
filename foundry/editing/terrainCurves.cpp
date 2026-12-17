@@ -1,22 +1,22 @@
 #include "terrainCurves.hpp"
 
-#include "riot/procgen/terrain/core.hpp"
-#include "riot/procgen/terrain/layout.hpp"
+#include "prkos/procgen/terrain/core.hpp"
+#include "prkos/procgen/terrain/layout.hpp"
 
 #include <algorithm>
 #include <cmath>
 
 namespace foundry {
 namespace {
-using riot::WorldPoint;
-using riot::organic::Ring;
+using prkos::WorldPoint;
+using prkos::organic::Ring;
 
 // The prototype's editor measures in generator units; these are its constants in metres.
-constexpr double unit = 1 / riot::terrainUnitsPerMetre;
+constexpr double unit = 1 / prkos::terrainUnitsPerMetre;
 constexpr double strokeAdvance = 2 * unit; // a trail point counts when it moves this far right
 constexpr double shortestStroke = 30 * unit;
 constexpr size_t mostStrokePoints = 24;
-constexpr double spacing = riot::minimumPointSpacingM;
+constexpr double spacing = prkos::minimumPointSpacingM;
 
 double perpendicular(WorldPoint p, WorldPoint a, WorldPoint b) {
     const double dx = b.x - a.x, dy = b.y - a.y, length = std::hypot(dx, dy);
@@ -48,21 +48,21 @@ Ring simplified(const Ring& points, double epsilon) {
     return out;
 }
 
-riot::terrain::core::MonotoneSampler sampler(const Ring& points) {
-    std::vector<riot::terrain::Point> nodes;
+prkos::terrain::core::MonotoneSampler sampler(const Ring& points) {
+    std::vector<prkos::terrain::Point> nodes;
     nodes.reserve(points.size());
     for (const WorldPoint p : points) {
         nodes.push_back({p.x, p.y});
     }
-    return riot::terrain::core::MonotoneSampler(nodes);
+    return prkos::terrain::core::MonotoneSampler(nodes);
 }
 } // namespace
 
-WorldPoint clampToTerrain(const riot::TerrainBrief& brief, WorldPoint point) {
-    return {point.x, std::clamp(point.y, brief.groundY - riot::terrainMaximumRiseM, brief.groundY)};
+WorldPoint clampToTerrain(const prkos::TerrainBrief& brief, WorldPoint point) {
+    return {point.x, std::clamp(point.y, brief.groundY - prkos::terrainMaximumRiseM, brief.groundY)};
 }
 
-Ring strokeToCurve(const Ring& trail, const riot::TerrainBrief& brief) {
+Ring strokeToCurve(const Ring& trail, const prkos::TerrainBrief& brief) {
     if (trail.size() < 2) {
         return {};
     }
@@ -94,7 +94,7 @@ Ring strokeToCurve(const Ring& trail, const riot::TerrainBrief& brief) {
     return result.size() >= 2 ? result : Ring{};
 }
 
-std::optional<CurvePoint> hitCurvePoint(const riot::TerrainBrief& brief, WorldPoint point, double tolerance,
+std::optional<CurvePoint> hitCurvePoint(const prkos::TerrainBrief& brief, WorldPoint point, double tolerance,
                                         std::optional<size_t> preferred) {
     std::optional<CurvePoint> best;
     double nearest = tolerance;
@@ -112,7 +112,7 @@ std::optional<CurvePoint> hitCurvePoint(const riot::TerrainBrief& brief, WorldPo
     return best;
 }
 
-std::optional<size_t> hitCurve(const riot::TerrainBrief& brief, WorldPoint point, double tolerance) {
+std::optional<size_t> hitCurve(const prkos::TerrainBrief& brief, WorldPoint point, double tolerance) {
     std::optional<size_t> best;
     double nearest = tolerance;
     for (size_t c = 0; c < brief.curves.size(); ++c) {
@@ -129,7 +129,7 @@ std::optional<size_t> hitCurve(const riot::TerrainBrief& brief, WorldPoint point
     return best;
 }
 
-void moveCurvePoint(riot::TerrainBrief& brief, CurvePoint point, WorldPoint position) {
+void moveCurvePoint(prkos::TerrainBrief& brief, CurvePoint point, WorldPoint position) {
     auto& points = brief.curves.at(point.curve).points;
     WorldPoint p = clampToTerrain(brief, position);
     if (point.index > 0) {
@@ -141,7 +141,7 @@ void moveCurvePoint(riot::TerrainBrief& brief, CurvePoint point, WorldPoint posi
     points.at(point.index) = p;
 }
 
-std::optional<size_t> addCurvePoint(riot::TerrainBrief& brief, size_t curve, WorldPoint position) {
+std::optional<size_t> addCurvePoint(prkos::TerrainBrief& brief, size_t curve, WorldPoint position) {
     auto& points = brief.curves.at(curve).points;
     const WorldPoint p = clampToTerrain(brief, position);
     const auto at = std::ranges::upper_bound(points, p.x, {}, &WorldPoint::x);
@@ -154,7 +154,7 @@ std::optional<size_t> addCurvePoint(riot::TerrainBrief& brief, size_t curve, Wor
     return size_t(index);
 }
 
-bool removeCurvePoint(riot::TerrainBrief& brief, CurvePoint point) {
+bool removeCurvePoint(prkos::TerrainBrief& brief, CurvePoint point) {
     auto& points = brief.curves.at(point.curve).points;
     if (points.size() > 2) {
         points.erase(points.begin() + std::ptrdiff_t(point.index));
@@ -165,8 +165,8 @@ bool removeCurvePoint(riot::TerrainBrief& brief, CurvePoint point) {
     return true;
 }
 
-std::vector<WorldPoint> joinedEnds(const riot::TerrainBrief& brief) {
-    std::vector<riot::terrain::core::MonotoneSampler> samplers;
+std::vector<WorldPoint> joinedEnds(const prkos::TerrainBrief& brief) {
+    std::vector<prkos::terrain::core::MonotoneSampler> samplers;
     for (const auto& curve : brief.curves) {
         samplers.push_back(sampler(curve.points));
     }
@@ -179,7 +179,7 @@ std::vector<WorldPoint> joinedEnds(const riot::TerrainBrief& brief) {
                     continue;
                 }
                 const double y = samplers[b](end.x);
-                if (std::abs(y - end.y) < riot::terrain::layout::JOIN * unit) {
+                if (std::abs(y - end.y) < prkos::terrain::layout::JOIN * unit) {
                     joined.push_back({end.x, y});
                 }
             }
@@ -188,7 +188,7 @@ std::vector<WorldPoint> joinedEnds(const riot::TerrainBrief& brief) {
     return joined;
 }
 
-std::vector<Ring> collisionOutline(const riot::LevelTerrain& terrain) {
+std::vector<Ring> collisionOutline(const prkos::LevelTerrain& terrain) {
     std::vector<Ring> rings;
     rings.reserve(terrain.description.collision.rings.size());
     for (const auto& flat : terrain.description.collision.rings) {

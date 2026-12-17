@@ -13,8 +13,8 @@
 #include <thread>
 
 namespace {
-using riot::WorldPoint;
-using riot::organic::Ring;
+using prkos::WorldPoint;
+using prkos::organic::Ring;
 
 void require(bool ok, const char* message) {
     if (!ok) {
@@ -22,7 +22,7 @@ void require(bool ok, const char* message) {
     }
 }
 
-bool valid(const riot::TerrainBrief& brief) {
+bool valid(const prkos::TerrainBrief& brief) {
     try {
         brief.validate();
         return true;
@@ -31,8 +31,8 @@ bool valid(const riot::TerrainBrief& brief) {
     }
 }
 
-riot::TerrainBrief smallBrief() {
-    riot::TerrainBrief brief;
+prkos::TerrainBrief smallBrief() {
+    prkos::TerrainBrief brief;
     brief.groundY = 12;
     brief.curves = {{u"walk-1", {{10, 9}, {20, 7}, {30, 8}, {40, 10}}}};
     return brief;
@@ -50,9 +50,9 @@ void curveRules() {
     require(curve.size() >= 2 && curve.size() <= 24, "a stroke gives 2 to 24 points");
     require(curve.front().x < 9.2 && curve.back().x > 44.8, "a stroke keeps its stretch");
     for (size_t i = 0; i < curve.size(); ++i) {
-        require(i == 0 || curve[i].x >= curve[i - 1].x + riot::minimumPointSpacingM, "a stroke runs right");
+        require(i == 0 || curve[i].x >= curve[i - 1].x + prkos::minimumPointSpacingM, "a stroke runs right");
     }
-    require(foundry::clampToTerrain(brief, {100, -200}) == WorldPoint{100, 12 - riot::terrainMaximumRiseM} &&
+    require(foundry::clampToTerrain(brief, {100, -200}) == WorldPoint{100, 12 - prkos::terrainMaximumRiseM} &&
                 foundry::clampToTerrain(brief, {-50, 20}) == WorldPoint{-50, 12},
             "a curve stays between the ground line and the highest rise above it");
     require(foundry::strokeToCurve({{20, 5}, {20.5, 5}}, brief).empty(), "a short stroke is ignored");
@@ -73,7 +73,7 @@ void curveRules() {
     foundry::moveCurvePoint(edited, {0, 1}, {35, -140});
     require(valid(edited), "a moved point keeps the brief valid");
     require(edited.curves[0].points[1].x < 30 &&
-                edited.curves[0].points[1].y == 12 - riot::terrainMaximumRiseM,
+                edited.curves[0].points[1].y == 12 - prkos::terrainMaximumRiseM,
             "a moved point is held");
     require(foundry::addCurvePoint(edited, 0, {25, 6}) == 1u, "a point is inserted in X order");
     require(!foundry::addCurvePoint(edited, 0, {25.01, 6}), "a point too close to another is refused");
@@ -97,7 +97,7 @@ void curveRules() {
 
 void sessionEdits(const std::filesystem::path& examples) {
     foundry::EditSession session;
-    session.replace(riot::LevelDocument::load(examples / "rock-gallery.json"));
+    session.replace(prkos::LevelDocument::load(examples / "rock-gallery.json"));
     require(session.terrain() && !session.terrain()->ground.solids.empty(), "an opened level has rock");
     const auto opened = session.terrain();
 
@@ -134,14 +134,14 @@ void sessionEdits(const std::filesystem::path& examples) {
     auto offeredBrief = brief;
     offeredBrief.seed = 99;
     const auto generated =
-        riot::generateTerrain(offeredBrief, riot::TerrainDetail::Full, session.terrain().get(),
-                              session.document().perspective, session.document().contentBounds());
+        prkos::generateTerrain(offeredBrief, prkos::TerrainDetail::Full, session.terrain().get(),
+                               session.document().perspective, session.document().contentBounds());
     session.offerTerrain(generated);
     session.setTerrain(offeredBrief);
     require(session.terrain() == generated, "an offered terrain is used, not generated again");
-    session.offerTerrain(riot::generateTerrain(brief, riot::TerrainDetail::Preview));
+    session.offerTerrain(prkos::generateTerrain(brief, prkos::TerrainDetail::Preview));
     session.setTerrain(brief);
-    require(session.terrain()->detail == riot::TerrainDetail::Full, "a preview is never adopted");
+    require(session.terrain()->detail == prkos::TerrainDetail::Full, "a preview is never adopted");
 
     // Removing the terrain removes the ground under the structures.
     session.setTerrain(std::nullopt);
@@ -170,9 +170,9 @@ void preview() {
     auto brief = smallBrief();
     for (int i = 0; i < 5; ++i) { // only the newest of several quick requests matters
         brief.curves[0].points[1].y = 7 - 0.2 * i;
-        worker.request(brief, riot::TerrainDetail::Preview);
+        worker.request(brief, prkos::TerrainDetail::Preview);
     }
-    std::shared_ptr<const riot::LevelTerrain> latest;
+    std::shared_ptr<const prkos::LevelTerrain> latest;
     for (int wait = 0; wait < 400 && worker.busy(); ++wait) {
         if (auto terrain = worker.take()) {
             latest = terrain;
@@ -182,19 +182,19 @@ void preview() {
     if (auto terrain = worker.take()) {
         latest = terrain;
     }
-    require(latest && latest->brief == brief && latest->detail == riot::TerrainDetail::Preview,
+    require(latest && latest->brief == brief && latest->detail == prkos::TerrainDetail::Preview,
             "the newest brief is generated last");
     require(!worker.busy(), "a taken preview leaves the worker idle");
 
     auto invalid = brief;
     invalid.groundY = 200; // the curves would rise more than 120 m above it
-    worker.request(invalid, riot::TerrainDetail::Preview);
+    worker.request(invalid, prkos::TerrainDetail::Preview);
     for (int wait = 0; wait < 400 && worker.busy(); ++wait) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     require(!worker.take() && !worker.error().empty(), "an invalid brief reports an error");
 
-    worker.request(brief, riot::TerrainDetail::Full);
+    worker.request(brief, prkos::TerrainDetail::Full);
     worker.cancel();
     require(!worker.busy() && !worker.take(), "a cancelled request publishes nothing");
 }

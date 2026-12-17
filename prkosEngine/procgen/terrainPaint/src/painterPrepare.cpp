@@ -1,0 +1,334 @@
+// prepare(): the view-independent part of the painter. Follows `paths()` and the per-prism part of
+// `rasterize()` of src/render/gbuffer.js: which faces a prism has, which wall edges are visible, the
+// gradients of depth and normal across a wall, the rings whose edges round a front face.
+#include "painterScene.hpp"
+
+#include "prkos/procgen/terrain/core.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace prkos::terrain::paint {
+namespace {
+using Data = PreparedScene::Data;
+
+// rounding radius of the terraces of stepped holes, world units: 1 = no bevel of their own (a bevel made
+// every terrace a raised ring, a machined counterbore); they still count as front faces, so the volume
+// (step 2b) slopes them into the hole like a funnel
+constexpr int FLOOR_RELIEF = 1;
+
+int reliefCode(double relief) {
+    return relief > 0 ? static_cast<int>(std::max(1.0, std::min(33.0, jsm::round(relief)))) : 0;
+}
+double length(double x, double y) {
+    return std::sqrt(x * x + y * y);
+}
+Ring moved(const Ring& r, double tx, double ty) {
+    Ring out(r.size());
+    for (size_t i = 0; i + 1 < r.size(); i += 2) {
+        out[i] = r[i] + tx;
+        out[i + 1] = r[i + 1] + ty;
+    }
+    return out;
+}
+std::uint32_t addFace(Data& d, const scene::Prism& p, int code, bool wall,
+                      const std::array<double, 3>& normal) {
+    FaceInfo f;
+    f.kind = static_cast<std::uint8_t>(std::clamp(p.kind, 0, 7));
+    f.code = static_cast<std::uint8_t>(code);
+    f.wall = wall;
+    f.tone = static_cast<float>(p.tone.value_or(0.0));
+    f.normal = normal;
+    // the face kind for the material: relief code > 0 = front face, else by the normal (a wall: per pixel)
+    f.material = code > 0                    ? Face::Front
+                 : std::abs(normal[2]) < 0.3 ? (normal[1] < -0.3 ? Face::Top : Face::Side)
+                                             : Face::Floor;
+    d.faces.push_back(f);
+    return static_cast<std::uint32_t>(d.faces.size() - 1);
+}
+void addFlat(Data& d, std::uint32_t face, double z, const Rings& rings, double tx, double ty) {
+    FlatFace f;
+    f.face = face;
+    f.z = static_cast<float>(z);
+    f.ringBegin = static_cast<std::uint32_t>(d.rings.size());
+    for (const Ring& r : rings) {
+        d.rings.push_back(tx == 0 && ty == 0 ? r : moved(r, tx, ty));
+    }
+    f.ringEnd = static_cast<std::uint32_t>(d.rings.size());
+    d.flats.push_back(f);
+}
+// The edges of rings (the solid on their right) for the distance of a point of the solid to them: every
+// edge gets a band of width R on its inner side, every reflex vertex the sector around it (the reference
+// draws a band with a linear gradient and a disc with a radial one, combined by the per-pixel minimum).
+DistanceShape addDistanceShape(Data& d, const Rings& rings, double radius, double tx, double ty) {
+    DistanceShape shape;
+    shape.radius = radius;
+    shape.edgeBegin = static_cast<std::uint32_t>(d.edges.size());
+    shape.bbox = {1e300, 1e300, -1e300, -1e300};
+    for (const Ring& r : rings) {
+        const size_t n = r.size();
+        if (n < 6) {
+            continue;
+        }
+        for (size_t i = 0; i < n; i += 2) {
+            const size_t j = (i + 2) % n, k = (j + 2) % n;
+            DistanceEdge e{};
+            e.x0 = r[i] + tx;
+            e.y0 = r[i + 1] + ty;
+            e.x1 = r[j] + tx;
+            e.y1 = r[j + 1] + ty;
+            const double dx = e.x1 - e.x0, dy = e.y1 - e.y0;
+            e.len = length(dx, dy);
+            if (e.len < 1e-6) {
+                continue;
+            }
+            e.ix = -dy / e.len; // inwards (the solid lies to the right of the edge)
+            e.iy = dx / e.len;
+            // the next edge that has a length; reflex vertex (the solid turns away): the region around it is
+            // nearest to the vertex itself
+            double ex = r[k] - r[j], ey = r[k + 1] - r[j + 1];
+            for (size_t steps = 0; length(ex, ey) < 1e-6 && steps < n; steps += 2) {
+                const size_t k2 = (k + 2 + steps) % n;
+                ex = r[k2] - r[j];
+                ey = r[k2 + 1] - r[j + 1];
+            }
+            const double el = length(ex, ey);
+            e.reflex1 = el >= 1e-6 && dx * ey - dy * ex < 0;
+            if (e.reflex1) {
+                e.wx = -ey / el;
+                e.wy = ex / el;
+            }
+            shape.bbox = {std::min({shape.bbox[0], e.x0, e.x1}), std::min({shape.bbox[1], e.y0, e.y1}),
+                          std::max({shape.bbox[2], e.x0, e.x1}), std::max({shape.bbox[3], e.y0, e.y1})};
+            d.edges.push_back(e);
+        }
+    }
+    shape.edgeEnd = static_cast<std::uint32_t>(d.edges.size());
+    return shape;
+}
+
+void addWalls(Data& d, const scene::Prism& p, std::uint32_t face) {
+    const double px = d.proj.px, py = d.proj.py;
+    for (const scene::Wall& w : p.walls) {
+        // the wall runs from depth F (its edge, shifted by (fx, fy)) to depth D (shifted by (fx + sx, fy +
+        // sy)); a sheared prism shifts every vertex by k(x) * depth / p.depth in x on top of that (see
+        // scene.hpp)
+        const Ring& r = w.ring;
+        const size_t n = r.size();
+        const double F = w.from, fx = px * F, fy = -py * F, sx = px * (w.to - F), sy = -py * (w.to - F);
+        const double fF = p.shear ? F / p.depth : 0, fT = p.shear ? w.to / p.depth : 0;
+        for (size_t i = 0; i + 1 < n; i += 2) {
+            const size_t j = (i + 2) % n;
+            const double x0 = r[i], y0 = r[i + 1], x1 = r[j], y1 = r[j + 1];
+            const double dx = x1 - x0, dy = y1 - y0, len = length(dx, dy);
+            if (len < 1e-6) {
+                continue;
+            }
+            const double nx = dy / len,
+                         ny = -dx / len; // outward normal (solid lies to the right of the edge)
+            // shear: edge points a0 / a1, back points b0 / b1 (x offsets); the mean extrusion of the edge
+            // decides
+            const double k0 = p.shear ? scene::shearAt(*p.shear, x0) : 0,
+                         k1 = p.shear ? scene::shearAt(*p.shear, x1) : 0;
+            const double a0 = k0 * fF, a1 = k1 * fF, b0 = k0 * fT, b1 = k1 * fT,
+                         sxm = sx + (b0 - a0 + b1 - a1) / 2;
+            if (nx * sxm + ny * sy <= 1e-6) {
+                continue;
+            }
+            // (the reference lets the quad overlap its neighbours and reach under the front face, against the
+            // background bleeding of anti-aliased edges; with unblended attributes and a coverage of the
+            // union the exact quad is right)
+            WallQuad q{};
+            q.x[0] = x0 + a0 + fx;
+            q.y[0] = y0 + fy;
+            q.x[1] = x1 + a1 + fx;
+            q.y[1] = y1 + fy;
+            q.x[2] = x1 + b1 + sx + fx;
+            q.y[2] = y1 + sy + fy;
+            q.x[3] = x0 + b0 + sx + fx;
+            q.y[3] = y0 + sy + fy;
+            q.zA = static_cast<float>(p.z + F);
+            q.zB = static_cast<float>(p.z + w.to);
+            // smooth (Gouraud) normals along curved outlines: the normal at each end of the wall is the mean
+            // with the neighbouring edge unless the corner is sharp (> ~50 degrees); the gradient runs along
+            // the edge across the extrusion, so it is constant along the extrusion
+            const size_t pi = (i + n - 2) % n, ni = (j + 2) % n;
+            const double ax = x0 - r[pi], ay = y0 - r[pi + 1], al0 = length(ax, ay), al = al0 != 0 ? al0 : 1;
+            const double bx = r[ni] - x1, by = r[ni + 1] - y1, bl0 = length(bx, by), bl = bl0 != 0 ? bl0 : 1;
+            const auto smooth = [nx, ny](double mx, double my, double& ox, double& oy) {
+                if (mx * nx + my * ny < 0.64) {
+                    ox = nx;
+                    oy = ny;
+                    return;
+                }
+                const double sx2 = mx + nx, sy2 = my + ny, sl2 = length(sx2, sy2);
+                ox = sx2 / sl2;
+                oy = sy2 / sl2;
+            };
+            smooth(ay / al, -ax / al, q.nx0, q.ny0);
+            smooth(by / bl, -bx / bl, q.nx1, q.ny1);
+            {
+                const double el0 = length(sxm, sy), el = el0 != 0 ? el0 : 1, de = (dx * sxm + dy * sy) / el;
+                const double gx = dx - de * sxm / el, gy = dy - de * sy / el, g2 = gx * gx + gy * gy;
+                if ((q.nx0 != q.nx1 || q.ny0 != q.ny1) && g2 > 1e-12) {
+                    q.sx = x0 + fx;
+                    q.sy = y0 + fy;
+                    q.skx = gx / g2;
+                    q.sky = gy / g2;
+                } else {
+                    q.nx0 = q.nx1 = nx;
+                    q.ny0 = q.ny1 = ny;
+                }
+            }
+            {
+                // depth is constant along lines parallel to the edge: the gradient runs across the edge
+                // (the extrusion minus its component along the edge), not simply along the extrusion
+                const double ed = (sxm * dx + sy * dy) / len, gx = sxm - ed * dx / len,
+                             gy = sy - ed * dy / len;
+                const double g2 = gx * gx + gy * gy;
+                q.zx = x0 + a0 + fx;
+                q.zy = y0 + fy;
+                q.zkx = g2 > 0 ? gx / g2 : 0;
+                q.zky = g2 > 0 ? gy / g2 : 0;
+            }
+            d.quads.push_back(q);
+            d.quadFace.push_back(face);
+        }
+    }
+}
+} // namespace
+
+PreparedScene::PreparedScene() = default;
+PreparedScene::PreparedScene(std::shared_ptr<const Data> data) : shared(std::move(data)) {}
+PreparedScene::~PreparedScene() = default;
+PreparedScene::PreparedScene(const PreparedScene&) = default;
+PreparedScene::PreparedScene(PreparedScene&&) noexcept = default;
+PreparedScene& PreparedScene::operator=(const PreparedScene&) = default;
+PreparedScene& PreparedScene::operator=(PreparedScene&&) noexcept = default;
+
+PreparedScene prepare(const scene::Scene& scene, const Material* material) {
+    auto data = std::make_shared<Data>();
+    Data& d = *data;
+    d.material = material;
+    d.proj = scene.proj;
+    d.light = scene.light;
+    d.ambient = scene.ambient;
+    d.diffuse = scene.diffuse;
+    d.shadow = scene.shadow;
+    d.style = scene.style;
+    d.zMin = scene.zMin;
+    d.reliefMax = scene.reliefMax;
+    d.ribAngle = scene.ribAngle;
+    d.toned = scene.toned;
+    d.caves = scene.caves;
+    // the light colours of the scene are set for the reference stone; with a material they turn with its
+    // stone (harmonize, automatic colours); the bounce is light reflected by the stone, its chroma follows
+    // too
+    const auto hm = [material](const Colour& c, bool reflected) {
+        return material ? harmonize(*material, c, reflected) : c;
+    };
+    if (scene.bounce) {
+        d.bounceAmount = scene.bounce->amount;
+        d.bounceColour = hm(scene.bounce->colour, true);
+    }
+    if (scene.sky) {
+        d.skyAmount = scene.sky->amount;
+        d.skyRim = scene.sky->rim;
+        d.skyRimPower = scene.sky->rimPower;
+        d.skyColour = hm(scene.sky->colour, false);
+    }
+    if (scene.toon) {
+        d.toonSteps = scene.toon->steps;
+        d.toonSoft = std::max(0.01, scene.toon->soft);
+    }
+    d.holeColour = scene.style.holeDepth && scene.style.holeDepth->colour
+                       ? hm(*scene.style.holeDepth->colour, false)
+                       : d.skyColour;
+
+    d.faces.push_back(FaceInfo{}); // 0 = no face
+    const double px = d.proj.px, py = d.proj.py;
+    for (const scene::Prism& p : scene.prisms) {
+        PreparedPrism out;
+        out.bbox = p.bbox;
+        const int rc = reliefCode(p.relief);
+        out.flatBegin = static_cast<std::uint32_t>(d.flats.size());
+        out.reliefBegin = static_cast<std::uint32_t>(d.relief.size());
+        // back face
+        addFlat(d, addFace(d, p, 0, false, {0, 0, 1}), p.z + p.depth, p.back, px * p.depth, -py * p.depth);
+        // floors of blind holes, deepest first (the terraces of stepped holes - floors with an inner ring -
+        // count as front faces: they are the weathered front surface, stepped back; see FLOOR_RELIEF)
+        for (const scene::Floor& f : p.floors) {
+            const double tx = px * f.depth, ty = -py * f.depth;
+            const int fr = rc > 0 && f.rings.size() > 1 ? std::min(rc, FLOOR_RELIEF) : 0;
+            const std::uint32_t face = addFace(d, p, fr, false, {0, 0, 1});
+            addFlat(d, face, p.z + f.depth, f.rings, tx, ty);
+            if (fr) {
+                // the floor's edges for its relief: the outer ring of a floor bounds it from outside (a hole
+                // ring: reversed), the inner ring of a terrace from inside (as it is)
+                Rings bounds;
+                for (size_t k = 0; k < f.rings.size(); k++) {
+                    bounds.push_back(k ? f.rings[k] : core::reverseRing(f.rings[k]));
+                }
+                DistanceShape shape = addDistanceShape(d, bounds, fr, tx, ty);
+                shape.face = face;
+                d.relief.push_back(shape);
+            }
+        }
+        out.floorCount = static_cast<std::uint32_t>(p.floors.size());
+        // walls of edges whose outward normal points along the extrusion (top faces, tunnel floors)
+        out.quadBegin = static_cast<std::uint32_t>(d.quads.size());
+        addWalls(d, p, addFace(d, p, 0, true, {0, 0, 0}));
+        out.quadEnd = static_cast<std::uint32_t>(d.quads.size());
+        // front face
+        const std::uint32_t front = addFace(d, p, rc, false, p.normal);
+        addFlat(d, front, p.z, p.front, 0, 0);
+        if (rc > 0) {
+            // rings for the edge distance: densely traced outlines simplified (fewer edges, same shape);
+            // small smooth rings (holes, grooves) are kept as they are (simplifying them facets the rounding)
+            Rings bounds;
+            for (const Ring& r : p.front) {
+                bounds.push_back(r.size() > 200 ? core::simplifyRing(r, 0.4) : r);
+            }
+            DistanceShape shape = addDistanceShape(d, bounds, rc, 0, 0);
+            shape.face = front;
+            d.relief.push_back(shape);
+        }
+        out.reliefEnd = static_cast<std::uint32_t>(d.relief.size());
+        d.prisms.push_back(out);
+    }
+    // VOLUMES (step 2b): the outlines of the rounded masses, nonzero fill
+    if (!scene.style.volume.empty()) {
+        for (const scene::Volume& v : scene.volumes) {
+            PreparedVolume out;
+            out.kind = v.kind;
+            out.ringBegin = static_cast<std::uint32_t>(d.rings.size());
+            out.bbox = {1e300, 1e300, -1e300, -1e300};
+            for (const Ring& r : v.rings) {
+                const auto b = core::ringBBox(r);
+                out.bbox = {std::min(out.bbox[0], b[0]), std::min(out.bbox[1], b[1]),
+                            std::max(out.bbox[2], b[2]), std::max(out.bbox[3], b[3])};
+                d.rings.push_back(r);
+            }
+            out.ringEnd = static_cast<std::uint32_t>(d.rings.size());
+            if (v.kind >= 0 && v.kind < 8) {
+                d.volumeKind[static_cast<size_t>(v.kind)] = true;
+            }
+            d.volumes.push_back(out);
+        }
+    }
+    // HOLES (step 2d): densely traced outlines simplified, as for the relief
+    if (scene.style.holeDepth) {
+        for (const scene::Hole& h : scene.holes) {
+            const Ring ring = h.ring.size() > 120 ? core::simplifyRing(h.ring, 0.3) : h.ring;
+            DistanceShape shape = addDistanceShape(d, {ring}, h.width, 0, 0);
+            shape.kind = h.kind;
+            shape.z = h.z;
+            shape.depth = h.depth;
+            shape.ring = static_cast<std::uint32_t>(d.rings.size());
+            d.rings.push_back(ring);
+            d.holes.push_back(shape);
+        }
+    }
+    return PreparedScene(std::move(data));
+}
+} // namespace prkos::terrain::paint

@@ -4,37 +4,37 @@
 # editing, save and reload. Interface (run by ctest, skipped without a desktop): the Terrain tool and
 # the camera, the Building tool, and an earlier room's shape and tunnel.
 # Probes (built, run by hand): open a real window and measure or capture the GPU renderer.
-set(assets "${RIOT_ASSETS_SOURCE}")
-set(level_fixtures "${RIOT_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
+set(assets "${PRKOS_ASSETS_SOURCE}")
+set(level_fixtures "${PRKOS_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
 
 add_test(NAME foundry.version COMMAND foundry --version)
-set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${RIOT_ENGINE_VERSION}")
+set_tests_properties(foundry.version PROPERTIES PASS_REGULAR_EXPRESSION "^foundry ${PRKOS_ENGINE_VERSION}")
 
 add_executable(level_tests levelEditorTests.cpp)
 target_link_libraries(level_tests PRIVATE foundry_editing nlohmann_json::nlohmann_json)
-riot_warnings(level_tests)
-riot_windows_runtime(level_tests)
+prkos_warnings(level_tests)
+prkos_windows_runtime(level_tests)
 add_test(NAME foundry.editing.level-and-local-edits COMMAND level_tests
     "${level_fixtures}" "${CMAKE_CURRENT_BINARY_DIR}/roundtrip.foundry.json")
 
 add_executable(room_tests roomTests.cpp)
 target_link_libraries(room_tests PRIVATE foundry_editing)
-riot_warnings(room_tests)
-riot_windows_runtime(room_tests)
+prkos_warnings(room_tests)
+prkos_windows_runtime(room_tests)
 add_test(NAME foundry.editing.exterior-passages COMMAND room_tests
     "${assets}/levels/examples" --exterior-passages)
 add_test(NAME foundry.editing.room-envelopes COMMAND room_tests "${assets}/levels/examples")
 
 add_executable(terrain_editing_tests terrainEditingTests.cpp)
 target_link_libraries(terrain_editing_tests PRIVATE foundry_editing)
-riot_warnings(terrain_editing_tests)
-riot_windows_runtime(terrain_editing_tests)
+prkos_warnings(terrain_editing_tests)
+prkos_windows_runtime(terrain_editing_tests)
 add_test(NAME foundry.editing.terrain COMMAND terrain_editing_tests "${assets}/levels/examples")
 
 add_executable(building_editing_tests buildingEditingTests.cpp)
 target_link_libraries(building_editing_tests PRIVATE foundry_editing)
-riot_warnings(building_editing_tests)
-riot_windows_runtime(building_editing_tests)
+prkos_warnings(building_editing_tests)
+prkos_windows_runtime(building_editing_tests)
 add_test(NAME foundry.editing.buildings COMMAND building_editing_tests)
 
 # The Terrain tool and the camera, driven through a hidden window with synthetic input. Skipped
@@ -42,8 +42,8 @@ add_test(NAME foundry.editing.buildings COMMAND building_editing_tests)
 add_executable(terrain_tool_tests terrainToolTests.cpp)
 target_link_libraries(terrain_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
 add_dependencies(terrain_tool_tests foundry_assets)
-riot_warnings(terrain_tool_tests)
-riot_windows_runtime(terrain_tool_tests)
+prkos_warnings(terrain_tool_tests)
+prkos_windows_runtime(terrain_tool_tests)
 add_test(NAME foundry.editor.terrain-tool COMMAND terrain_tool_tests
     "${assets}/levels/examples/rock-gallery.json" "${CMAKE_CURRENT_BINARY_DIR}/terrain-tool")
 # The desktop stack under SDL (D-Bus, GTK window decorations, fontconfig, the GPU driver) keeps
@@ -56,8 +56,8 @@ set_tests_properties(foundry.editor.terrain-tool PROPERTIES SKIP_RETURN_CODE 77 
 add_executable(room_shape_tool_tests roomShapeToolTests.cpp)
 target_link_libraries(room_shape_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
 add_dependencies(room_shape_tool_tests foundry_assets)
-riot_warnings(room_shape_tool_tests)
-riot_windows_runtime(room_shape_tool_tests)
+prkos_warnings(room_shape_tool_tests)
+prkos_windows_runtime(room_shape_tool_tests)
 add_test(NAME foundry.editor.room-shape COMMAND room_shape_tool_tests
     "${assets}/levels/examples/n622-asymmetric.json" "${CMAKE_CURRENT_BINARY_DIR}/room-shape-tool")
 set_tests_properties(foundry.editor.room-shape PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
@@ -67,8 +67,8 @@ set_tests_properties(foundry.editor.room-shape PROPERTIES SKIP_RETURN_CODE 77 LA
 add_executable(building_tool_tests buildingToolTests.cpp)
 target_link_libraries(building_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
 add_dependencies(building_tool_tests foundry_assets)
-riot_warnings(building_tool_tests)
-riot_windows_runtime(building_tool_tests)
+prkos_warnings(building_tool_tests)
+prkos_windows_runtime(building_tool_tests)
 add_test(NAME foundry.editor.building COMMAND building_tool_tests
     "${assets}/levels/examples/yard.json" "${CMAKE_CURRENT_BINARY_DIR}/building-tool")
 set_tests_properties(foundry.editor.building PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
@@ -77,8 +77,8 @@ set_tests_properties(foundry.editor.building PROPERTIES SKIP_RETURN_CODE 77 LABE
 add_executable(tunnel_tool_tests tunnelToolTests.cpp)
 target_link_libraries(tunnel_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
 add_dependencies(tunnel_tool_tests foundry_assets)
-riot_warnings(tunnel_tool_tests)
-riot_windows_runtime(tunnel_tool_tests)
+prkos_warnings(tunnel_tool_tests)
+prkos_windows_runtime(tunnel_tool_tests)
 add_test(NAME foundry.editor.tunnel COMMAND tunnel_tool_tests
     "${assets}/levels/examples/tunnels.json" "${CMAKE_CURRENT_BINARY_DIR}/tunnel-tool")
 set_tests_properties(foundry.editor.tunnel PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
@@ -86,17 +86,17 @@ set_tests_properties(foundry.editor.tunnel PROPERTIES SKIP_RETURN_CODE 77 LABELS
 
 add_executable(history_probe EXCLUDE_FROM_ALL historyProbe.cpp)
 target_link_libraries(history_probe PRIVATE foundry_editing)
-riot_warnings(history_probe)
+prkos_warnings(history_probe)
 
 # ---- interactive GPU probes -------------------------------------------------------------------
 # They use POSIX timing and an X11/Wayland desktop, so they are Linux development tools only.
-if(RIOT_BUILD_PROBES AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(PRKOS_BUILD_PROBES AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     function(foundry_probe name)
         add_executable(${name} ${ARGN})
-        target_include_directories(${name} PRIVATE "${RIOT_ENGINE_SOURCE_DIR}")
+        target_include_directories(${name} PRIVATE "${PRKOS_ENGINE_SOURCE_DIR}")
         target_link_libraries(${name} PRIVATE foundry_graphics foundry_editing nlohmann_json::nlohmann_json)
         add_dependencies(${name} foundry_assets)
-        riot_warnings(${name})
+        prkos_warnings(${name})
     endfunction()
     foundry_probe(painter_probe probes/painterProbe.cpp "${FOUNDRY_SOURCE_DIR}/labs/labCases.cpp")
     foundry_probe(architecture_probe probes/architectureProbe.cpp)
@@ -105,13 +105,13 @@ if(RIOT_BUILD_PROBES AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The OpenGL comparison renderer consumes the same GLSL, mechanically rewritten to core 3.3.
     set(gl_shaders)
     foreach(shader casting.vert casting.frag parity.frag)
-        set(output "${RIOT_STAGED_ASSETS}/shaders/${shader}.330")
+        set(output "${PRKOS_STAGED_ASSETS}/shaders/${shader}.330")
         add_custom_command(OUTPUT "${output}"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${RIOT_STAGED_ASSETS}/shaders"
-            COMMAND "${CMAKE_COMMAND}" "-Dinput=${RIOT_RENDER_SHADER_DIR}/${shader}" "-Doutput=${output}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${PRKOS_STAGED_ASSETS}/shaders"
+            COMMAND "${CMAKE_COMMAND}" "-Dinput=${PRKOS_RENDER_SHADER_DIR}/${shader}" "-Doutput=${output}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/probes/backend/probeShader.cmake"
-            DEPENDS "${RIOT_RENDER_SHADER_DIR}/${shader}" "${RIOT_RENDER_SHADER_DIR}/lamp.glsl"
-                "${RIOT_RENDER_SHADER_DIR}/shadow.glsl" probes/backend/probeShader.cmake VERBATIM)
+            DEPENDS "${PRKOS_RENDER_SHADER_DIR}/${shader}" "${PRKOS_RENDER_SHADER_DIR}/lamp.glsl"
+                "${PRKOS_RENDER_SHADER_DIR}/shadow.glsl" probes/backend/probeShader.cmake VERBATIM)
         list(APPEND gl_shaders "${output}")
     endforeach()
     foundry_probe(backend_probe probes/backend/compare.cpp probes/backend/glPainter.cpp

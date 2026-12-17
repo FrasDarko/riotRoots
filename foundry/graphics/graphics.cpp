@@ -2,7 +2,7 @@
 
 namespace foundry {
 Graphics::Graphics(SDL_Window* window) : device(window) {
-    const auto assets = riot::platform::assetRoot();
+    const auto assets = prkos::platform::assetRoot();
     if (device.gpu()) {
         // SDL consumes the shader bytes during creation. Only the shader and its device survive.
         size_t bytes = 0;
@@ -30,10 +30,10 @@ Graphics::Graphics(SDL_Window* window) : device(window) {
     checkSdl(sprite != nullptr, "Upload foot plate");
     checkSdl(SDL_SetTextureBlendMode(sprite.get(), SDL_BLENDMODE_BLEND), "Set sprite transparency");
 }
-riot::paint::PainterlyRenderer* Graphics::materialRenderer() {
+prkos::paint::PainterlyRenderer* Graphics::materialRenderer() {
     if (device.gpu() && !painter) {
-        painter = std::make_unique<riot::paint::PainterlyRenderer>(device.gpu(), device.renderer(),
-                                                                   riot::platform::assetRoot(), true);
+        painter = std::make_unique<prkos::paint::PainterlyRenderer>(device.gpu(), device.renderer(),
+                                                                    prkos::platform::assetRoot(), true);
     }
     return painter.get();
 }

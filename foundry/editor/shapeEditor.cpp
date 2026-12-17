@@ -9,8 +9,8 @@
 
 namespace foundry {
 namespace {
-using riot::architecture::Region;
-using riot::architecture::RoomShape;
+using prkos::architecture::Region;
+using prkos::architecture::RoomShape;
 struct Preset {
     const char* key;
     const char* label;
@@ -27,7 +27,7 @@ constexpr Preset presets[] = {
     {"composite", "Mixed", "Control points mixing curves and sharp corners."},
     {"custom", "Custom", "Keep the current shape and edit its values or points freely."},
 };
-const Region* findRoom(const riot::LevelDocument& doc, const riot::organic::Id& id) {
+const Region* findRoom(const prkos::LevelDocument& doc, const prkos::organic::Id& id) {
     const auto it = std::ranges::find(doc.regions, id, &Region::id);
     return it == doc.regions.end() || !it->envelope ? nullptr : &*it;
 }
@@ -41,7 +41,7 @@ void LevelEditor::inspectShape(Region& next) {
         shapePreview.reset();
         shapeHandle.reset();
     }
-    const auto effective = riot::architecture::effectiveShape(next, seed);
+    const auto effective = prkos::architecture::effectiveShape(next, seed);
     const auto chosen = std::ranges::find(presets, design.preset, &Preset::key);
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.f);
     if (ImGui::BeginCombo("Preset", chosen == std::end(presets) ? design.preset.c_str() : chosen->label,
@@ -54,7 +54,7 @@ void LevelEditor::inspectShape(Region& next) {
                     design = effective;
                     design.preset = "custom";
                 } else {
-                    design = riot::architecture::presetShape(preset.key, next, seed);
+                    design = prkos::architecture::presetShape(preset.key, next, seed);
                 }
                 design.floorRiseM = floorRise;
                 design.floorBowM = floorBow;
@@ -149,18 +149,18 @@ std::optional<LevelEditor::ShapeOverlay> LevelEditor::shapeOverlay() const {
     }
     const auto seed = doc.authored.seed;
     ShapeOverlay overlay;
-    overlay.outline = riot::architecture::roomOutline(room, seed, {});
+    overlay.outline = prkos::architecture::roomOutline(room, seed, {});
     const auto b = room.bounds;
     const double width = b.right - b.left, height = b.bottom - b.top;
-    const auto shape = riot::architecture::effectiveShape(room, seed);
-    for (const auto& p : riot::architecture::shapePoints(shape, b, overlay.outline.roofSlabM)) {
+    const auto shape = prkos::architecture::effectiveShape(room, seed);
+    for (const auto& p : prkos::architecture::shapePoints(shape, b, overlay.outline.roofSlabM)) {
         overlay.handles.push_back({b.left + p.u * width, b.top + p.v * height});
         overlay.smooth.push_back(p.smooth);
     }
     return overlay;
 }
 
-bool LevelEditor::grabShapeHandle(riot::WorldPoint point, double reach) {
+bool LevelEditor::grabShapeHandle(prkos::WorldPoint point, double reach) {
     const auto overlay = shapeOverlay();
     if (!overlay) {
         return false;
@@ -169,7 +169,7 @@ bool LevelEditor::grabShapeHandle(riot::WorldPoint point, double reach) {
     const auto& room = *findRoom(doc, selected);
     const auto b = room.bounds;
     // A point on a corner of the space is the corner's: dragging there resizes the room.
-    auto corner = [&](riot::WorldPoint p) {
+    auto corner = [&](prkos::WorldPoint p) {
         return (std::abs(p.x - b.left) < 1e-3 || std::abs(p.x - b.right) < 1e-3) &&
                (std::abs(p.y - b.top) < 1e-3 || std::abs(p.y - b.bottom) < 1e-3);
     };
@@ -188,9 +188,9 @@ bool LevelEditor::grabShapeHandle(riot::WorldPoint point, double reach) {
     }
     auto shape = shapePreview && shapeOwner == room.id
                      ? *shapePreview
-                     : riot::architecture::effectiveShape(room, doc.authored.seed);
+                     : prkos::architecture::effectiveShape(room, doc.authored.seed);
     if (shape.points.empty()) {
-        shape.points = riot::architecture::shapePoints(shape, b, overlay->outline.roofSlabM);
+        shape.points = prkos::architecture::shapePoints(shape, b, overlay->outline.roofSlabM);
     }
     shape.preset = "custom";
     shapePreview = shape;

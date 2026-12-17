@@ -10,8 +10,8 @@
 
 namespace {
 using namespace evaluation;
-using namespace riot;
-using namespace riot::paint;
+using namespace prkos;
+using namespace prkos::paint;
 using foundry::SdlOwner;
 using World = std::shared_ptr<const organic::Structure>;
 double elapsed(Uint64 start) {

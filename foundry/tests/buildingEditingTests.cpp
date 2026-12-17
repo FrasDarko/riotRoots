@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace {
-using riot::Bounds;
+using prkos::Bounds;
 
 void require(bool ok, const char* message) {
     if (!ok) {

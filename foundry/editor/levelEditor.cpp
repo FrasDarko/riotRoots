@@ -1,7 +1,7 @@
 #include "levelEditor.hpp"
 #include "editing/boxEditing.hpp"
 #include "editing/roomPlacement.hpp"
-#include "riot/runtime/levelScene.hpp"
+#include "prkos/runtime/levelScene.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -12,8 +12,8 @@
 #include <sstream>
 namespace foundry {
 namespace {
-using riot::WorldPoint;
-using riot::organic::Ring;
+using prkos::WorldPoint;
+using prkos::organic::Ring;
 double distance(WorldPoint a, WorldPoint b) {
     return std::hypot(a.x - b.x, a.y - b.y);
 }
@@ -27,7 +27,7 @@ LevelEditor::LevelEditor(const char* filename, SDL_Window* window, Graphics& gra
     : ui(window, graphics.drawTarget()) {
     if (filename) {
         file = filename;
-        session.replace(riot::LevelDocument::load(file));
+        session.replace(prkos::LevelDocument::load(file));
         message =
             "Opened " + file.filename().string() +
             (session.document().retainedFields().empty() ? "" : "  |  See preserved fields in the inspector");
@@ -176,7 +176,7 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
                     continue;
                 }
                 const auto it = std::ranges::find(assembly.world->decisions, socket.path,
-                                                  &riot::organic::Decision::pathId);
+                                                  &prkos::organic::Decision::pathId);
                 if (it != assembly.world->decisions.end() &&
                     std::ranges::find(it->anchors, socket.root.id) != it->anchors.end()) {
                     best = d;
@@ -231,7 +231,7 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
                         if (d <= best) {
                             const auto& regions = session.document().regions;
                             auto it =
-                                std::ranges::find(regions, building.owner, &riot::architecture::Region::id);
+                                std::ranges::find(regions, building.owner, &prkos::architecture::Region::id);
                             if (it != regions.end()) {
                                 pickRegion(*it);
                                 roomBoundary = piece.boundary.substr(0, piece.boundary.find('-'));
@@ -283,7 +283,7 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
                             const double factor = 1 + p.depth / 27;
                             WorldPoint q{h.eye.x + (point.x - h.eye.x) * factor,
                                          h.eye.y + (point.y - h.eye.y) * factor};
-                            if (riot::insidePolygon(q, p.outline)) {
+                            if (prkos::insidePolygon(q, p.outline)) {
                                 selected = p.room;
                                 fieldSelection = p.id;
                                 nearest = p.depth;
@@ -299,8 +299,8 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
             for (const auto& [key, site] : session.islands().architectureSites()) {
                 for (const auto& building : site.plan->buildings) {
                     const auto rear =
-                        std::ranges::find(building.shell, "rear", &riot::architecture::RoomPiece::boundary);
-                    if (rear != building.shell.end() && riot::insidePolygon(point, rear->outline) &&
+                        std::ranges::find(building.shell, "rear", &prkos::architecture::RoomPiece::boundary);
+                    if (rear != building.shell.end() && prkos::insidePolygon(point, rear->outline) &&
                         findTunnel(building.owner)) {
                         selected = building.owner;
                         kind = Kind::Tunnel;
@@ -333,10 +333,10 @@ Ring LevelEditor::preview() const {
     }
     return points;
 }
-riot::organic::Bounds LevelEditor::regionPreview(riot::organic::Bounds b) const {
+prkos::organic::Bounds LevelEditor::regionPreview(prkos::organic::Bounds b) const {
     return dragBox(b, resizeEdges, {pointer.x - origin.x, pointer.y - origin.y});
 }
-void LevelEditor::accept(riot::Camera& camera, Graphics& graphics) {
+void LevelEditor::accept(prkos::Camera& camera, Graphics& graphics) {
     if (prompt == Prompt::Seed) {
         std::uint32_t seed{};
         auto [end, error] = std::from_chars(input.data(), input.data() + input.size(), seed);
@@ -347,7 +347,7 @@ void LevelEditor::accept(riot::Camera& camera, Graphics& graphics) {
         editName = "seed";
         message = "Seed changed";
     } else if (prompt == Prompt::Open) {
-        auto loaded = riot::LevelDocument::load(input);
+        auto loaded = prkos::LevelDocument::load(input);
         session.replace(std::move(loaded));
         deferredEdit = nullptr;
         file = input;
@@ -386,7 +386,7 @@ void LevelEditor::placeLamp() {
     }
     dirtyCanvas = true;
 }
-void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try {
+void LevelEditor::action(SDL_Keycode key, prkos::Camera& camera, bool saveAs) try {
     settleTerrain(); // a terrain edit still generating applies before any command
     if (!materialAvailable && (key == SDLK_M || key == SDLK_H || key == SDLK_K)) {
         message = "Material inspection requires GPU paint and a supported material set.";
@@ -396,9 +396,9 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
     // Inspection is transient: changing the lamp or a diagnostic during a gesture preserves its draft.
     if (key == SDLK_M) {
         appearance.view =
-            static_cast<riot::paint::View>((int(appearance.view) + 1) % int(riot::paint::View::Count));
+            static_cast<prkos::paint::View>((int(appearance.view) + 1) % int(prkos::paint::View::Count));
         dirtyCanvas = true;
-        message = riot::paint::viewName(appearance.view);
+        message = prkos::paint::viewName(appearance.view);
         return;
     }
     if (key == SDLK_K) {
@@ -414,9 +414,9 @@ void LevelEditor::action(SDL_Keycode key, riot::Camera& camera, bool saveAs) try
         return;
     }
     if (key == SDLK_H) {
-        dirtyCanvas |= appearance.view == riot::paint::View::Lit ||
-                       appearance.view == riot::paint::View::Grayscale ||
-                       appearance.view == riot::paint::View::Normal;
+        dirtyCanvas |= appearance.view == prkos::paint::View::Lit ||
+                       appearance.view == prkos::paint::View::Grayscale ||
+                       appearance.view == prkos::paint::View::Normal;
         appearance.relief = 1 - appearance.relief;
         message = appearance.relief ? "Material relief enabled" : "Material relief disabled";
         return;
@@ -638,7 +638,7 @@ void LevelEditor::presented(double frameMs, bool trace) {
         deferredStart = editStart;
     }
     if (deferredEdit && !renderStats.pending && renderStats.visible &&
-        appearance.view == riot::paint::View::Lit) {
+        appearance.view == prkos::paint::View::Lit) {
         if (trace) {
             SDL_Log("full_edit=%s total_ms=%.4f", deferredEdit,
                     double(SDL_GetTicksNS() - deferredStart) / 1e6);
@@ -667,8 +667,8 @@ void LevelEditor::presented(double frameMs, bool trace) {
     }
     editName = nullptr;
 }
-void LevelEditor::captureCanvas(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view,
-                                double widthM, bool trace, const riot::paint::Appearance& look,
+void LevelEditor::captureCanvas(Graphics& graphics, prkos::Camera& camera, const prkos::Viewport& view,
+                                double widthM, bool trace, const prkos::paint::Appearance& look,
                                 bool diagnostics, bool section) {
     appearance = look;
     camera.zoom = 1.;
@@ -689,7 +689,7 @@ void LevelEditor::captureCanvas(Graphics& graphics, riot::Camera& camera, const 
                 renderStats.pending);
     }
 }
-void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view,
+void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, const prkos::Viewport& view,
                              float scale, bool section) {
     auto* renderer = graphics.drawTarget();
     color(renderer, {18, 27, 33, 255});
@@ -751,7 +751,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     if (lit) {
         drawEarthworks(camera, view); // the rock in front of the rooms where they are dug in
         if (sceneRevision != session.currentRevision() || sectionScene != section) {
-            riot::paint::prepareLevelScene(scene, doc, islands);
+            prkos::paint::prepareLevelScene(scene, doc, islands);
             if (section) {
                 std::erase_if(scene, [](const auto& instance) { return instance.rearEnvelope; });
             }
@@ -826,7 +826,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                 pathLine(edge.points);
             }
             const auto decision =
-                std::ranges::find(world.decisions, selected, &riot::organic::Decision::pathId);
+                std::ranges::find(world.decisions, selected, &prkos::organic::Decision::pathId);
             color(renderer, {255, 191, 83, 255});
             for (const auto& socket : assembly.input.sockets) {
                 if (socket.path == selected &&
@@ -869,7 +869,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                             continue;
                         }
                         for (double height : {.08, .85, 1.72}) {
-                            if (riot::insidePolygon({x, foot - height}, piece.outline)) {
+                            if (prkos::insidePolygon({x, foot - height}, piece.outline)) {
                                 return false;
                             }
                         }
@@ -905,7 +905,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             for (const auto& building : site.plan->buildings) {
                 for (const auto& piece : building.shell) {
                     if (piece.properties.traversable) {
-                        candidate(piece.walk, piece.role == riot::architecture::RoomRole::Roof ? 2.3 : 0.);
+                        candidate(piece.walk, piece.role == prkos::architecture::RoomRole::Roof ? 2.3 : 0.);
                     }
                 }
             }
@@ -989,9 +989,9 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                             continue;
                         }
                         color(renderer, {232, 189, 94, 255});
-                        auto prior = riot::architecture::projectBehind(p.outline.back(), h.eye, p.depth);
+                        auto prior = prkos::architecture::projectBehind(p.outline.back(), h.eye, p.depth);
                         for (auto v : p.outline) {
-                            auto q = riot::architecture::projectBehind(v, h.eye, p.depth);
+                            auto q = prkos::architecture::projectBehind(v, h.eye, p.depth);
                             line(prior, q);
                             prior = q;
                         }
@@ -1003,9 +1003,10 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                         if (h.frame) {
                             for (const auto& e : h.frame->graph.edges) {
                                 for (size_t i = 1; i < e.points.size(); ++i) {
-                                    line(riot::architecture::projectBehind(e.points[i - 1], h.eye,
+                                    line(
+                                        prkos::architecture::projectBehind(e.points[i - 1], h.eye,
                                                                            h.frameDepth),
-                                         riot::architecture::projectBehind(e.points[i], h.eye, h.frameDepth));
+                                        prkos::architecture::projectBehind(e.points[i], h.eye, h.frameDepth));
                                 }
                             }
                         }
@@ -1018,7 +1019,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
         }
     }
     drawBuildingGuides(renderer, camera, view, scale);
-    auto highlightOpening = [&](const riot::architecture::RoomOpening& opening) {
+    auto highlightOpening = [&](const prkos::architecture::RoomOpening& opening) {
         color(renderer, opening.window ? SDL_Color{95, 198, 251, 255} : SDL_Color{72, 255, 158, 255});
         line(opening.a, opening.b);
         mark(opening.a);
@@ -1033,11 +1034,11 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                 }
                 if (roomBoundary == "rear") {
                     for (const auto& piece : room.shell) {
-                        if (piece.role == riot::architecture::RoomRole::Back && !piece.outline.empty()) {
+                        if (piece.role == prkos::architecture::RoomRole::Back && !piece.outline.empty()) {
                             pathLine(piece.outline);
                             line(piece.outline.back(), piece.outline.front());
                             rejectionLabels.emplace_back(camera.project(piece.outline.front(), view),
-                                                         riot::idText(selected) + " rear");
+                                                         prkos::idText(selected) + " rear");
                         }
                     }
                 }
@@ -1045,11 +1046,11 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
                 if (edge != room.profiles.end()) {
                     pathLine(edge->second);
                     rejectionLabels.emplace_back(camera.project(edge->second.front(), view),
-                                                 riot::idText(selected) + " " + roomBoundary);
+                                                 prkos::idText(selected) + " " + roomBoundary);
                 }
             }
         }
-        const auto room = std::ranges::find(doc.regions, selected, &riot::architecture::Region::id);
+        const auto room = std::ranges::find(doc.regions, selected, &prkos::architecture::Region::id);
         if (room != doc.regions.end() && room->envelope) {
             const auto evidence = inspectBoundary(doc, islands, *room, roomBoundary, false);
             for (const auto& opening : evidence.openings) {
@@ -1125,8 +1126,8 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
             }
             const auto it = doc.settings.find(path.id);
             const double radius = it == doc.settings.end() ? 0 : it->second.roundingM;
-            pathLine(riot::roundedSurface(points, path.id == selected && roundingPreview ? *roundingPreview
-                                                                                         : radius));
+            pathLine(prkos::roundedSurface(points, path.id == selected && roundingPreview ? *roundingPreview
+                                                                                          : radius));
             for (auto q : points) {
                 mark(q);
             }
@@ -1192,7 +1193,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const riot::Camera& camera, con
     if (measureScale && !selected.empty()) {
         if (const auto* profile = session.walkProfile(selected)) {
             const double x = std::clamp(pointer.x, profile->front().x, profile->back().x);
-            if (auto y = riot::sampleSurface(*profile, x)) {
+            if (auto y = prkos::sampleSurface(*profile, x)) {
                 drawScaleProxy(renderer, camera, view, {x, *y});
             }
         }

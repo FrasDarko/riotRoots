@@ -3,13 +3,13 @@
 #include <cmath>
 
 namespace foundry {
-unsigned edgesNear(riot::Bounds b, riot::WorldPoint p, double tolerance) {
+unsigned edgesNear(prkos::Bounds b, prkos::WorldPoint p, double tolerance) {
     return (std::abs(p.x - b.left) <= tolerance ? leftEdge : 0u) |
            (std::abs(p.x - b.right) <= tolerance ? rightEdge : 0u) |
            (std::abs(p.y - b.top) <= tolerance ? topEdge : 0u) |
            (std::abs(p.y - b.bottom) <= tolerance ? bottomEdge : 0u);
 }
-riot::Bounds dragBox(riot::Bounds b, unsigned edges, riot::WorldPoint delta) {
+prkos::Bounds dragBox(prkos::Bounds b, unsigned edges, prkos::WorldPoint delta) {
     if (!edges || (edges & leftEdge)) {
         b.left += delta.x;
     }
@@ -50,7 +50,7 @@ AxisSnap snapAxis(double low, double high, bool lowMoves, bool highMoves, std::s
     }
     return snap;
 }
-void peerLines(riot::Bounds box, std::span<const riot::Bounds> peers, bool horizontal, double reachM,
+void peerLines(prkos::Bounds box, std::span<const prkos::Bounds> peers, bool horizontal, double reachM,
                std::vector<SnapLine>& out) {
     const double first = horizontal ? box.top : box.left, last = horizontal ? box.bottom : box.right;
     for (const auto& p : peers) {

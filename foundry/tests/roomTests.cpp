@@ -1,16 +1,16 @@
 /// @file Native room planning through the same document and transaction entry points used by Foundry.
 #include "editing/editSession.hpp"
 #include "editing/roomPlacement.hpp"
-#include "riot/geometry/polygonChecks.hpp"
-#include "riot/level/spatialSurvey.hpp"
+#include "prkos/geometry/polygonChecks.hpp"
+#include "prkos/level/spatialSurvey.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
 namespace {
-using namespace riot;
-using namespace riot::architecture;
+using namespace prkos;
+using namespace prkos::architecture;
 using foundry::EditSession;
 void require(bool condition, std::string_view message) {
     if (!condition) {

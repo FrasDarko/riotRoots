@@ -1,14 +1,14 @@
 #include "editing/editSession.hpp"
 #include "labs/lab.hpp"
-#include "riot/runtime/levelScene.hpp"
+#include "prkos/runtime/levelScene.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <fstream>
 #include <sys/resource.h>
 namespace {
-using namespace riot;
-using namespace riot::paint;
+using namespace prkos;
+using namespace prkos::paint;
 double since(Uint64 start) {
     return double(SDL_GetTicksNS() - start) / 1e6;
 }

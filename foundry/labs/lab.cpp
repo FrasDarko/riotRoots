@@ -7,8 +7,8 @@
 
 namespace foundry {
 namespace {
-using riot::WorldPoint;
-using riot::organic::Ring;
+using prkos::WorldPoint;
+using prkos::organic::Ring;
 constexpr std::array<const char*, 9> names{"Asymmetric fork", "Cantilever column", "Open factory",
                                            "Vertical tower",  "Sloped bridge",     "Offset supports",
                                            "Reserved shaft",  "Unsupported decks", "Industrial hall"};
@@ -29,7 +29,7 @@ constexpr std::array<Control, 7> toolbar{
 constexpr int buttonWidth = 62;
 } // namespace
 OrganicLab::OrganicLab(int example, std::uint32_t seed)
-    : exampleIndex(example), input(exampleInput(example, seed)), world(riot::organic::generate(input)) {}
+    : exampleIndex(example), input(exampleInput(example, seed)), world(prkos::organic::generate(input)) {}
 void OrganicLab::select(int example, std::uint32_t seed) {
     if (example == exampleIndex && input.seed == seed) {
         return;
@@ -37,12 +37,12 @@ void OrganicLab::select(int example, std::uint32_t seed) {
     // Finish generation before replacing the input and its matching result. A failed request
     // leaves the previous selection available for inspection.
     auto next = exampleInput(example, seed);
-    auto structure = riot::organic::generate(next);
+    auto structure = prkos::organic::generate(next);
     exampleIndex = example;
     input = std::move(next);
     world = std::move(structure);
 }
-void OrganicLab::fit(riot::Camera& camera, const riot::Viewport& view) const {
+void OrganicLab::fit(prkos::Camera& camera, const prkos::Viewport& view) const {
     double left = std::numeric_limits<double>::infinity(), right = -left, top = left, bottom = -left;
     auto include = [&](WorldPoint p) {
         left = std::min(left, p.x);
@@ -74,7 +74,7 @@ void OrganicLab::fit(riot::Camera& camera, const riot::Viewport& view) const {
                            view.pixelHeight * .68 / std::max(1., bottom - top)) /
                   camera.pixelsPerMeter(view);
 }
-bool OrganicLab::key(SDL_Keycode shortcut, riot::Camera& camera, const riot::Viewport& view) {
+bool OrganicLab::key(SDL_Keycode shortcut, prkos::Camera& camera, const prkos::Viewport& view) {
     if (shortcut >= SDLK_1 && shortcut <= SDLK_9) {
         select(int(shortcut - SDLK_1), input.seed);
     } else if (shortcut == SDLK_N) {
@@ -108,14 +108,14 @@ bool OrganicLab::key(SDL_Keycode shortcut, riot::Camera& camera, const riot::Vie
     fit(camera, view);
     return true;
 }
-SDL_Keycode OrganicLab::controlAt(riot::PixelPoint pixel, double scale) const {
+SDL_Keycode OrganicLab::controlAt(prkos::PixelPoint pixel, double scale) const {
     const double x = pixel.x / scale - 12, y = pixel.y / scale;
     if (x < 0 || x >= toolbar.size() * buttonWidth || y < 33 || y >= 54) {
         return 0;
     }
     return toolbar[size_t(x / buttonWidth)].shortcut;
 }
-void OrganicLab::draw(const Graphics& graphics, const riot::Camera& camera, const riot::Viewport& view,
+void OrganicLab::draw(const Graphics& graphics, const prkos::Camera& camera, const prkos::Viewport& view,
                       float scale, bool help, SDL_Keycode hover) const {
     auto* renderer = graphics.drawTarget();
     color(renderer, {16, 25, 30, 255});

@@ -13,7 +13,7 @@
 ///   auto snap = foundry::snapAxis(dragged.left, dragged.right, false, true, lines, .5, reach);
 ///   pointer.x += snap.correction;                                            // then drag again
 /// @endcode
-#include "riot/geometry/shapes.hpp"
+#include "prkos/geometry/shapes.hpp"
 #include <optional>
 #include <span>
 #include <vector>
@@ -22,10 +22,10 @@ namespace foundry {
 /// Edges of a box, as bits: which of them follow the pointer in a drag. None moves the whole box.
 enum BoxEdge : unsigned { leftEdge = 1, rightEdge = 2, topEdge = 4, bottomEdge = 8 };
 /// @return The edges of `box` within `tolerance` metres of `point`; 0 when it is near none.
-unsigned edgesNear(riot::Bounds box, riot::WorldPoint point, double tolerance);
+unsigned edgesNear(prkos::Bounds box, prkos::WorldPoint point, double tolerance);
 /// @return `box` with `edges` moved by `delta` (the whole box when `edges` is 0); dragged past each
 /// other, two edges swap, so left stays left of right and top above bottom.
-riot::Bounds dragBox(riot::Bounds box, unsigned edges, riot::WorldPoint delta);
+prkos::Bounds dragBox(prkos::Bounds box, unsigned edges, prkos::WorldPoint delta);
 /// @brief A line on one axis that a dragged edge may snap to: the edge of another box, a floor, a bed.
 struct SnapLine {
     double at;        ///< Its coordinate on the axis, metres.
@@ -46,6 +46,6 @@ AxisSnap snapAxis(double low, double high, bool lowMoves, bool highMoves, std::s
                   double gridM, double reachM);
 /// @brief Append the edges of `peers` on one axis (left and right for `horizontal`, else top and
 /// bottom) that `box` may snap to: those of peers that come within `reachM` of it across the axis.
-void peerLines(riot::Bounds box, std::span<const riot::Bounds> peers, bool horizontal, double reachM,
+void peerLines(prkos::Bounds box, std::span<const prkos::Bounds> peers, bool horizontal, double reachM,
                std::vector<SnapLine>& out);
 } // namespace foundry

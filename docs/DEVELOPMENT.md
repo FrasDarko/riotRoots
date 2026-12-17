@@ -8,7 +8,7 @@ How to build, run, test and change this workspace. For what the code is, read
 ```sh
 cmake --workflow --preset check      # configure + build + run every test (optimised build)
 build/release/bin/foundry            # the level editor
-build/release/bin/riot-roots         # the game
+build/release/bin/seed-and-sprocket  # the game
 ```
 
 If that command is green, the change is good to commit. Everything else on this page is detail.
@@ -29,7 +29,7 @@ Linux is the development platform. You need:
 | MinGW-w64 (`x86_64-w64-mingw32-g++`) | Windows build | optional |
 
 Dear ImGui (used by Foundry only) is downloaded on first configure and verified by hash. To build
-offline, unpack v1.91.9b into `.local/imgui-1.91.9b` or pass `-DRIOT_IMGUI_DIR=<path>`.
+offline, unpack v1.91.9b into `.local/imgui-1.91.9b` or pass `-DPRKOS_IMGUI_DIR=<path>`.
 
 Nothing is installed system-wide by the build, and no third-party source or binary is committed.
 
@@ -56,11 +56,11 @@ Options (all `-D<name>=ON|OFF` at configure time):
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `RIOT_BUILD_FOUNDRY` | ON | build the editor |
-| `RIOT_BUILD_GAME` | ON | build the game |
-| `RIOT_BUILD_PROBES` | ON | build interactive GPU measurement tools |
-| `RIOT_WARNINGS_AS_ERRORS` | OFF (ON in presets) | fail on any first-party warning |
-| `RIOT_ENABLE_LTO` | OFF (ON in `shipping`) | link-time optimisation |
+| `PRKOS_BUILD_FOUNDRY` | ON | build the editor |
+| `PRKOS_BUILD_GAME` | ON | build the game |
+| `PRKOS_BUILD_PROBES` | ON | build interactive GPU measurement tools |
+| `PRKOS_WARNINGS_AS_ERRORS` | OFF (ON in presets) | fail on any first-party warning |
+| `PRKOS_ENABLE_LTO` | OFF (ON in `shipping`) | link-time optimisation |
 
 ## Tests
 
@@ -71,18 +71,18 @@ ctest --preset release -R engine.snapshot --output-on-failure
 ```
 
 Test names say which module they guard: `engine.<module>.<what>`, `foundry.<what>`,
-`riot-roots.<what>` and `workspace.<what>` for rules about the repository itself.
+`seed-and-sprocket.<what>` and `workspace.<what>` for rules about the repository itself.
 
 Three kinds of test carry most of the weight:
 
 - **Golden snapshots** (`engine.snapshot`). The procedural generators are deterministic, so their
-  complete output for a set of levels is stored in `riotEngine/tests/golden/` and compared on every
+  complete output for a set of levels is stored in `prkosEngine/tests/golden/` and compared on every
   run. A refactoring must leave them untouched. When a change of output is *intended*, run
   `cmake --build --preset release --target update-snapshots`, look at the diff, and commit the new
   goldens together with the code that caused them.
 - **Terrain fixtures** (`engine.terrain.*`). The terrain generator must produce the same bytes on
   every platform. The tests compare its output, layer by layer, with fixtures in
-  `riotEngine/tests/fixtures/terrain`. See [terrain determinism](#terrain-determinism).
+  `prkosEngine/tests/fixtures/terrain`. See [terrain determinism](#terrain-determinism).
 - **Repository rules** (`workspace.layers`, `workspace.links`). `tools/checkLayers.py` fails when an
   `#include` breaks the module layering; `tools/checkLinks.py` fails when a Markdown link points at
   a file that does not exist (the frozen `docs/history` and `assets/history` records are exempt).
@@ -95,7 +95,7 @@ Pictures are not compared by any test. Check rendering by running the programs:
 
 ```sh
 build/release/bin/foundry --open assets/levels/examples/works.json --capture /tmp/foundry.png
-build/release/bin/riot-roots --frames 300 --capture /tmp/game.png     # prints frame-time statistics
+build/release/bin/seed-and-sprocket --frames 300 --capture /tmp/game.png  # prints frame-time statistics
 ```
 
 ## Before you commit
@@ -117,61 +117,61 @@ diff does not.
 
 | You are adding | Put it in |
 | --- | --- |
-| something another game could use | a module of `riotEngine/` |
-| anything that *generates* content (shapes, terrain, textures) | `riotEngine/procgen/` — never Foundry |
+| something another game could use | a module of `prkosEngine/` |
+| anything that *generates* content (shapes, terrain, textures) | `prkosEngine/procgen/` — never Foundry |
 | an editing operation on a level (testable without a window) | `foundry/editing/` |
 | an editor panel, tool or shortcut | `foundry/editor/`, `foundry/ui/`, `foundry/view/` |
-| rules of *this* game (player, enemies, progression) | `riotRoots/game/` |
+| rules of *this* game (player, enemies, progression) | `seedAndSprocket/game/` |
 | an image, level, font, material, licence text | `assets/` |
 | a script for developers | `tools/` |
-| a test | next to the module: `riotEngine/tests/`, `foundry/tests/` |
+| a test | next to the module: `prkosEngine/tests/`, `foundry/tests/` |
 
 ### Adding an engine module
 
-1. Create `riotEngine/<name>/` with `include/riot/<name>/` (public headers), `src/` (everything
+1. Create `prkosEngine/<name>/` with `include/prkos/<name>/` (public headers), `src/` (everything
    else) and a `CMakeLists.txt`:
 
    ```cmake
    # What the module is for, in one line.
-   riot_engine_module(<name> DEPENDS riot::geometry PRIVATE_DEPENDS nlohmann_json::nlohmann_json)
+   prkos_engine_module(<name> DEPENDS prkos::geometry PRIVATE_DEPENDS nlohmann_json::nlohmann_json)
    ```
 
    Add `DETERMINISTIC` when its results must be identical on every compiler and platform (all
    generators): the module is then compiled without floating-point contraction.
-2. Add `add_subdirectory(<name>)` to `riotEngine/CMakeLists.txt`, in layer order.
+2. Add `add_subdirectory(<name>)` to `prkosEngine/CMakeLists.txt`, in layer order.
 3. Add the module and the modules it may use to `ENGINE_MODULES` in `tools/checkLayers.py`.
 4. Write a `README.md` in the module folder: what it is for, what it depends on, one usage example.
 
 ### Adding a test
 
-Write `riotEngine/tests/<area>/<name>Tests.cpp` with a plain `main` that returns non-zero on failure
+Write `prkosEngine/tests/<area>/<name>Tests.cpp` with a plain `main` that returns non-zero on failure
 and prints what it expected, then register it in the neighbouring `CMakeLists.txt` with `add_test`.
 There is no test framework to learn. Prefer checking *results* (a hash, a count, an invariant) over
 checking calls.
 
-### Starting a different game on Riot Engine
+### Starting a different game on Prkos Engine
 
-The engine has no knowledge of Foundry or of Riot Roots. A new game needs only:
+The engine has no knowledge of Foundry or of Seed & Sprocket. A new game needs only:
 
 ```cmake
 cmake_minimum_required(VERSION 3.25)
 project(myGame LANGUAGES CXX)
-add_subdirectory(path/to/riotEngine riotEngine)     # the engine builds stand-alone
+add_subdirectory(path/to/prkosEngine prkosEngine)     # the engine builds stand-alone
 add_executable(my-game main.cpp)
-target_link_libraries(my-game PRIVATE riot::engine)  # or single layers: riot::level, riot::render ...
-riot_compile_shaders(my_game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")
+target_link_libraries(my-game PRIVATE prkos::engine)  # or single layers: prkos::level, prkos::render ...
+prkos_compile_shaders(my_game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")
 ```
 
-`riotRoots/` is the worked example: about 600 lines that open a window, load a level, and run a
+`seedAndSprocket/` is the worked example: about 600 lines that open a window, load a level, and run a
 fixed-step loop.
 
 ## Terrain determinism
 
-The rock terrain generator in `riotEngine/procgen/terrain/` began as a port of a JavaScript
+The rock terrain generator in `prkosEngine/procgen/terrain/` began as a port of a JavaScript
 prototype (`terrainGen`, a separate repository). The prototype is no longer used: the terrain is
 developed here, in C++, and must give the same bytes on every platform.
 
-- `riotEngine/procgen/terrain/DETERMINISM.md` has the rules that keep results bit-identical (number
+- `prkosEngine/procgen/terrain/DETERMINISM.md` has the rules that keep results bit-identical (number
   types, rounding, the order of random draws, the math library, sorting) and explains how to find
   the cause of a difference.
 - The terrain fixtures pin what the generator produces today. When a change is meant to alter the

@@ -19,7 +19,7 @@ import re
 import sys
 from pathlib import Path
 
-# Engine module folder (relative to riotEngine/) -> modules it may include, directly or not.
+# Engine module folder (relative to prkosEngine/) -> modules it may include, directly or not.
 ENGINE_MODULES: dict[str, set[str]] = {
     "core": set(),
     "geometry": {"core"},
@@ -57,10 +57,10 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
 
 
 def engine_module_of(include: str) -> str | None:
-    """Map "riot/procgen/structure/organic.hpp" to "procgen/structure"."""
-    if not include.startswith("riot/"):
+    """Map "prkos/procgen/structure/organic.hpp" to "procgen/structure"."""
+    if not include.startswith("prkos/"):
         return None
-    rest = include[len("riot/"):]
+    rest = include[len("prkos/"):]
     for module in sorted(ENGINE_MODULES, key=len, reverse=True):
         if rest.startswith(module + "/"):
             return module
@@ -75,7 +75,7 @@ def includes(path: Path):
 
 
 def check_engine(root: Path, problems: list[str]) -> None:
-    engine = root / "riotEngine"
+    engine = root / "prkosEngine"
     for module, allowed in ENGINE_MODULES.items():
         folder = engine / module
         if not (folder / "CMakeLists.txt").is_file():
@@ -128,9 +128,9 @@ def check_application(root: Path, name: str, folders: dict[str, set[str]] | None
             target = engine_module_of(include)
             if target == "":
                 problems.append(f"{where}:{number}: unknown engine header \"{include}\"")
-            elif target is not None and not (root / "riotEngine" / target / "include" / include).is_file():
+            elif target is not None and not (root / "prkosEngine" / target / "include" / include).is_file():
                 problems.append(f"{where}:{number}: \"{include}\" does not exist")
-            if name == "riotRoots" and (include.startswith("imgui") or include.startswith("foundry/")):
+            if name == "seedAndSprocket" and (include.startswith("imgui") or include.startswith("foundry/")):
                 problems.append(f"{where}:{number}: the game may not depend on the editor or Dear ImGui")
             if name == "foundry" and own == "editing" and (
                     include.startswith("SDL3/") or include.startswith("imgui")):
@@ -146,13 +146,13 @@ def main() -> int:
     problems: list[str] = []
     check_engine(root, problems)
     check_application(root, "foundry", FOUNDRY_FOLDERS, problems)
-    check_application(root, "riotRoots", None, problems)
+    check_application(root, "seedAndSprocket", None, problems)
     for problem in problems:
         print(problem)
     if problems:
         print(f"\n{len(problems)} layering violation(s). The rules are at the top of tools/checkLayers.py.")
         return 1
-    print(f"Layering holds: {len(ENGINE_MODULES)} engine modules, foundry and riotRoots.")
+    print(f"Layering holds: {len(ENGINE_MODULES)} engine modules, foundry and seedAndSprocket.")
     return 0
 
 

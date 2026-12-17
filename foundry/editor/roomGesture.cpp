@@ -4,22 +4,22 @@
 #include "editing/boxEditing.hpp"
 #include "editing/roomPlacement.hpp"
 #include "editor/levelEditor.hpp"
-#include "riot/procgen/architecture/roomBoundary.hpp"
+#include "prkos/procgen/architecture/roomBoundary.hpp"
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <sstream>
 
 namespace foundry {
-void LevelEditor::adjustRoomPointer(riot::WorldPoint& point, double reach, bool bypass) {
-    std::optional<riot::organic::Bounds> moved;
+void LevelEditor::adjustRoomPointer(prkos::WorldPoint& point, double reach, bool bypass) {
+    std::optional<prkos::organic::Bounds> moved;
     if (tool == Tool::Select) {
         const auto& regions = session.document().regions;
-        const auto room = std::ranges::find(regions, selected, &riot::architecture::Region::id);
+        const auto room = std::ranges::find(regions, selected, &prkos::architecture::Region::id);
         moved =
-            room == regions.end() ? riot::organic::Bounds{point.x, point.x, point.y, point.y} : room->bounds;
+            room == regions.end() ? prkos::organic::Bounds{point.x, point.x, point.y, point.y} : room->bounds;
     }
-    std::vector<riot::organic::Bounds> peers;
+    std::vector<prkos::organic::Bounds> peers;
     for (const auto& peer : session.document().regions) {
         // Snap the nominal profile line. The shell builder extrudes the single owned partition from
         // this line; adding wall thickness here would create two walls.
@@ -29,9 +29,9 @@ void LevelEditor::adjustRoomPointer(riot::WorldPoint& point, double reach, bool 
     }
     snapBoxPointer(point, reach, bypass, moved, peers);
 }
-void LevelEditor::snapBoxPointer(riot::WorldPoint& point, double reach, bool bypass,
-                                 std::optional<riot::organic::Bounds> moved,
-                                 std::span<const riot::organic::Bounds> peers) {
+void LevelEditor::snapBoxPointer(prkos::WorldPoint& point, double reach, bool bypass,
+                                 std::optional<prkos::organic::Bounds> moved,
+                                 std::span<const prkos::organic::Bounds> peers) {
     snapX.reset();
     snapY.reset();
     if (!roomSnap || bypass) {
@@ -43,7 +43,7 @@ void LevelEditor::snapBoxPointer(riot::WorldPoint& point, double reach, bool byp
     }
     // The rectangle as dragged; a corner being drawn is a point, and the room it starts reaches the
     // origin across each axis.
-    riot::organic::Bounds b{point.x, point.x, point.y, point.y}, across = b;
+    prkos::organic::Bounds b{point.x, point.x, point.y, point.y}, across = b;
     if (moving) {
         b = across = dragBox(*moved, resizeEdges, {point.x - origin.x, point.y - origin.y});
     } else if (dragging) {
@@ -60,12 +60,12 @@ void LevelEditor::snapBoxPointer(riot::WorldPoint& point, double reach, bool byp
         if (!horizontal) {
             // Room seams above take priority at equal distance. A fitted walking line
             // also provides a local elevation on sloping floors and occupied decks.
-            auto elevation = [&](const riot::organic::Ring& line) {
+            auto elevation = [&](const prkos::organic::Ring& line) {
                 if (line.empty() || b.right + reach < line.front().x || b.left - reach > line.back().x) {
                     return;
                 }
                 const double x = std::clamp(point.x, line.front().x, line.back().x);
-                if (const auto y = riot::sampleSurface(line, x)) {
+                if (const auto y = prkos::sampleSurface(line, x)) {
                     lines.push_back({*y});
                 }
             };
@@ -102,7 +102,7 @@ void LevelEditor::snapBoxPointer(riot::WorldPoint& point, double reach, bool byp
     axis(false, point.y, snapY);
 }
 
-void LevelEditor::previewRoom(riot::organic::Bounds bounds) {
+void LevelEditor::previewRoom(prkos::organic::Bounds bounds) {
     if (placementBounds == bounds) {
         return;
     }
@@ -111,7 +111,7 @@ void LevelEditor::previewRoom(riot::organic::Bounds bounds) {
     auto doc = session.document();
     auto id = selected;
     if (tool == Tool::Region) {
-        riot::architecture::Region region;
+        prkos::architecture::Region region;
         region.id = id = doc.allocateId("region");
         region.bounds = bounds;
         region.purpose = newPurpose;
@@ -129,7 +129,7 @@ void LevelEditor::previewRoom(riot::organic::Bounds bounds) {
         auto trial = session.islands();
         trial.update(doc);
         message = "Placement: no shared passage.";
-        const auto& room = *std::ranges::find(doc.regions, id, &riot::architecture::Region::id);
+        const auto& room = *std::ranges::find(doc.regions, id, &prkos::architecture::Region::id);
         std::string warning;
         for (const auto side : {"left", "right", "floor", "roof"}) {
             auto result = inspectBoundary(doc, trial, room, side, true);

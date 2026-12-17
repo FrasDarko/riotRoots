@@ -15,16 +15,16 @@ TerrainPreview::~TerrainPreview() {
     }
 }
 
-void TerrainPreview::request(const riot::TerrainBrief& brief, riot::TerrainDetail detail,
-                             std::shared_ptr<const riot::LevelTerrain> previous,
-                             const riot::Perspective& view, const std::optional<riot::Bounds>& content) {
+void TerrainPreview::request(const prkos::TerrainBrief& brief, prkos::TerrainDetail detail,
+                             std::shared_ptr<const prkos::LevelTerrain> previous,
+                             const prkos::Perspective& view, const std::optional<prkos::Bounds>& content) {
     {
         std::lock_guard lock(mutex);
         // Content matters only through the extent, which moves in whole blocks.
         if (lastRequested && lastRequested->detail == detail && lastRequested->brief == brief &&
             lastRequested->view == view &&
-            riot::terrainExtent(lastRequested->brief, lastRequested->content) ==
-                riot::terrainExtent(brief, content)) {
+            prkos::terrainExtent(lastRequested->brief, lastRequested->content) ==
+                prkos::terrainExtent(brief, content)) {
             return;
         }
         waiting = Job{brief, view, content, detail, std::move(previous), ++requested};
@@ -36,7 +36,7 @@ void TerrainPreview::request(const riot::TerrainBrief& brief, riot::TerrainDetai
     wake.notify_one();
 }
 
-std::shared_ptr<const riot::LevelTerrain> TerrainPreview::take() {
+std::shared_ptr<const prkos::LevelTerrain> TerrainPreview::take() {
     std::lock_guard lock(mutex);
     return std::move(finished);
 }
@@ -69,10 +69,11 @@ void TerrainPreview::work() {
         Job job = std::move(*waiting);
         waiting.reset();
         lock.unlock();
-        std::shared_ptr<const riot::LevelTerrain> terrain;
+        std::shared_ptr<const prkos::LevelTerrain> terrain;
         std::string problem;
         try {
-            terrain = riot::generateTerrain(job.brief, job.detail, job.previous.get(), job.view, job.content);
+            terrain =
+                prkos::generateTerrain(job.brief, job.detail, job.previous.get(), job.view, job.content);
         } catch (const std::exception& error) {
             problem = error.what();
         }

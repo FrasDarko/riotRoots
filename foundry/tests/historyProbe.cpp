@@ -4,7 +4,7 @@
 #include <iostream>
 int main() {
     foundry::EditSession session;
-    riot::LevelDocument document;
+    prkos::LevelDocument document;
     // Survey-sized intent without derived geometry isolates the cost of retaining authored revisions.
     for (int i = 0; i < 200; ++i) {
         document.authored.reservations.push_back({document.allocateId("space"), {i * 3., i * 3. + 1, 0, 1}});

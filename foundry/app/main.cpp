@@ -1,8 +1,8 @@
 #include "editor/levelEditor.hpp"
 #include "labs/lab.hpp"
 #include "labs/scene.hpp"
-#include "riot/core/buildInfo.hpp"
-#include "riot/platform/window.hpp"
+#include "prkos/core/buildInfo.hpp"
+#include "prkos/platform/window.hpp"
 #include <charconv>
 #include <cmath>
 
@@ -13,11 +13,11 @@
 
 namespace {
 using foundry::checkSdl;
-using riot::platform::drawable;
+using prkos::platform::drawable;
 
 /// @return Current logical and drawable size of a borrowed window, measured together.
-riot::Viewport measure(SDL_Window* window) {
-    riot::Viewport view{};
+prkos::Viewport measure(SDL_Window* window) {
+    prkos::Viewport view{};
     checkSdl(SDL_GetWindowSize(window, &view.windowWidth, &view.windowHeight), "Measure window");
     checkSdl(SDL_GetWindowSizeInPixels(window, &view.pixelWidth, &view.pixelHeight), "Measure drawable");
     return view;
@@ -25,14 +25,14 @@ riot::Viewport measure(SDL_Window* window) {
 
 /// @brief Command-line settings of a clean editor capture.
 struct CaptureView {
-    riot::paint::Appearance appearance;
-    riot::WorldPoint center{};
+    prkos::paint::Appearance appearance;
+    prkos::WorldPoint center{};
     double widthM{};               ///< Positive after `--focus`; zero captures the interactive frame.
     bool diagnostics{}, section{}; ///< Structural guides with Why?, or the physical cross-section.
 };
 
 struct Controls {
-    riot::Camera camera;
+    prkos::Camera camera;
     bool help = false;
     bool focused = false;
     bool dragging = false;
@@ -40,7 +40,7 @@ struct Controls {
     Uint64 lastMotionMs = 0;
 };
 
-bool handleEvent(const SDL_Event& event, Controls& controls, const riot::Viewport& view,
+bool handleEvent(const SDL_Event& event, Controls& controls, const prkos::Viewport& view,
                  foundry::OrganicLab* lab, float scale) {
     switch (event.type) {
     case SDL_EVENT_QUIT:
@@ -116,9 +116,9 @@ bool handleEvent(const SDL_Event& event, Controls& controls, const riot::Viewpor
 
 int run(const char* capturePath, bool trace, int example, unsigned seed, const char* filename,
         const CaptureView& captureView, bool hidden, bool legacyRooms) {
-    const riot::platform::VideoSession video;
+    const prkos::platform::VideoSession video;
     foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow(
-        "RIOT ROOTS Foundry", example == -2 ? 1200 : 960, example == -2 ? 720 : 600,
+        "Seed & Sprocket Foundry", example == -2 ? 1200 : 960, example == -2 ? 720 : 600,
         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (hidden ? SDL_WINDOW_HIDDEN : 0)));
     checkSdl(window != nullptr, "Create Foundry window");
     checkSdl(SDL_SetWindowMinimumSize(window.get(), 480, 300), "Set minimum viewport size");
@@ -145,7 +145,7 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
         float mouseX, mouseY;
         SDL_GetMouseState(&mouseX, &mouseY);
         const float hudScale = uiScale > 0 ? uiScale : 1;
-        const auto cursor = drawable(view) ? view.toPixels(mouseX, mouseY) : riot::PixelPoint{};
+        const auto cursor = drawable(view) ? view.toPixels(mouseX, mouseY) : prkos::PixelPoint{};
         const bool overHint = cursor.x >= view.pixelWidth - 140 * hudScale && cursor.y < 40 * hudScale;
         const bool hoverPending =
             controls.focused && controls.pointerInside && !controls.dragging && !controls.help && overHint;
@@ -231,7 +231,7 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
 
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--version") {
-        return riot::printBuildInfo("foundry");
+        return prkos::printBuildInfo("foundry");
     }
     const char* capture = nullptr;
     bool trace = false;
@@ -255,18 +255,18 @@ int main(int argc, char** argv) {
             if (it == names.end()) {
                 return 2;
             }
-            captureView.appearance.view = static_cast<riot::paint::View>(it - names.begin());
+            captureView.appearance.view = static_cast<prkos::paint::View>(it - names.begin());
         } else if (option == "--detail" && i + 1 < argc) {
             const std::string_view detail = argv[++i];
             int d = 0;
-            while (d < int(riot::paint::Detail::Count) &&
-                   detail != riot::paint::detailName(riot::paint::Detail(d))) {
+            while (d < int(prkos::paint::Detail::Count) &&
+                   detail != prkos::paint::detailName(prkos::paint::Detail(d))) {
                 ++d;
             }
-            if (d == int(riot::paint::Detail::Count)) {
+            if (d == int(prkos::paint::Detail::Count)) {
                 return 2;
             }
-            captureView.appearance.detail = riot::paint::Detail(d);
+            captureView.appearance.detail = prkos::paint::Detail(d);
         } else if (option == "--view" && i + 1 < argc) {
             const std::string_view view = argv[++i];
             captureView.diagnostics = view == "diagnostic";
@@ -275,7 +275,7 @@ int main(int argc, char** argv) {
                 return 2;
             }
         } else if (option == "--lamp" && i + 2 < argc) {
-            riot::paint::Lamp lamp{.strength = 1.5f};
+            prkos::paint::Lamp lamp{.strength = 1.5f};
             for (double* value : {&lamp.position.x, &lamp.position.y}) {
                 std::string_view arg = argv[++i];
                 const auto parsed = std::from_chars(arg.data(), arg.data() + arg.size(), *value);

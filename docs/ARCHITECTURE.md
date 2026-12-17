@@ -4,7 +4,7 @@ The workspace holds three products. Each one only knows the ones below it.
 
 ```
 ┌──────────────────────┐   ┌──────────────────────┐
-│ foundry/             │   │ riotRoots/           │
+│ foundry/             │   │ seedAndSprocket/     │
 │ level editor         │   │ the game             │
 │ "paint" walkable     │   │ plays levels made    │
 │ surfaces & buildings │   │ in Foundry           │
@@ -13,17 +13,17 @@ The workspace holds three products. Each one only knows the ones below it.
            │  (assets/levels/*.json)  │
            ▼                          ▼
 ┌─────────────────────────────────────────────────┐
-│ riotEngine/                                     │
+│ prkosEngine/                                    │
 │ reusable engine: geometry, procedural           │
 │ generation, level format, rendering, platform   │
 └─────────────────────────────────────────────────┘
 ```
 
-- **Riot Engine** knows nothing about Foundry or Riot Roots. Another game can link it as it is.
+- **Prkos Engine** knows nothing about Foundry or Seed & Sprocket. Another game can link it as it is.
 - **Foundry** is an application around the engine. It contains *no generators*: when the designer
   draws a walkable line or the outline of a building, Foundry stores that stroke in the level
   document and asks the engine to generate everything else.
-- **Riot Roots** loads the same level documents, runs the same generators and adds gameplay.
+- **Seed & Sprocket** loads the same level documents, runs the same generators and adds gameplay.
 
 Foundry and the game never include each other. What both need lives in the engine.
 
@@ -51,11 +51,11 @@ Consequences:
 
 Only the last arrow runs every frame, and it does no generation: it draws what was prepared.
 
-## Riot Engine layers
+## Prkos Engine layers
 
-Each layer is a folder with the same shape — `include/riot/<layer>/` for public headers, `src/` for
+Each layer is a folder with the same shape — `include/prkos/<layer>/` for public headers, `src/` for
 everything else, a `CMakeLists.txt` and a `README.md` — and becomes a static library
-`riot::<layer>`. A layer may include only the layers listed for it; `tools/checkLayers.py` enforces
+`prkos::<layer>`. A layer may include only the layers listed for it; `tools/checkLayers.py` enforces
 the table below on every test run.
 
 | Layer | Folder | What it is | May use | SDL |
@@ -81,12 +81,12 @@ Reading the table from the top gives the build order. Three rules explain its sh
 3. **Third-party libraries stay behind one layer.** SDL appears only in `platform` and `render`;
    JSON only in `.cpp` files, never in a public header.
 
-`riot::engine` links all layers at once for programs that want everything.
+`prkos::engine` links all layers at once for programs that want everything.
 
 ### Units and coordinates
 
-- World coordinates are **metres**, `x` to the right, **`y` downwards** (`riot::WorldPoint`).
-- Pixels exist only in `riot::PixelPoint` and `riot::Viewport`; `riot::Camera` converts.
+- World coordinates are **metres**, `x` to the right, **`y` downwards** (`prkos::WorldPoint`).
+- Pixels exist only in `prkos::PixelPoint` and `prkos::Viewport`; `prkos::Camera` converts.
 - The terrain generator works in its own *terrain units* (about 24 per metre, `y` down as well). The
   level's `terrain` block states the scale and origin, and the `level` layer converts at that
   boundary, so nothing outside `procgen/terrain*` ever sees terrain units.
@@ -131,10 +131,10 @@ interface test links the same editor as the program. `foundry/README.md` walks t
 
 Dear ImGui is linked by Foundry only.
 
-## Riot Roots
+## Seed & Sprocket
 
 ```
-riotRoots/
+seedAndSprocket/
   app/        main(): options, error reporting
   game/       the game: world loading, camera, fixed-step loop
 ```

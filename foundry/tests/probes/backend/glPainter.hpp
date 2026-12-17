@@ -1,7 +1,7 @@
 /// @file
 /// @brief Isolated OpenGL 3.3 Core comparison on the SDL video thread.
 #pragma once
-#include "riot/render/painterlyRenderer.hpp"
+#include "prkos/render/painterlyRenderer.hpp"
 #include <SDL3/SDL.h>
 namespace evaluation {
 /// @brief Draw-path ablations for attributing costs. Full, Batch and Chunks use the complete material shader.
@@ -19,7 +19,7 @@ enum class Work {
 };
 /// @brief Wall milliseconds except gpuMs, measured by the device's elapsed-time query when available.
 struct Sample {
-    riot::paint::RenderStats render;
+    prkos::paint::RenderStats render;
     double gpuMs{-1}, compositionMs{}, drainMs{}, indexMs{};
     size_t chunkTests{}, chunkBytes{};
 };
@@ -37,13 +37,13 @@ public:
     /// @param view Pixel dimensions shared by the material and composition targets.
     /// @param look Explicit preview parameters, independent of time.
     /// @param work Instrumented command strategy. Only Full, Batch and Chunks are image comparisons.
-    Sample draw(std::span<const riot::paint::Instance> scene, const riot::Camera& camera,
-                const riot::Viewport& view, const riot::paint::Appearance& look, Work work);
+    Sample draw(std::span<const prkos::paint::Instance> scene, const prkos::Camera& camera,
+                const prkos::Viewport& view, const prkos::paint::Appearance& look, Work work);
     /// @brief Enable sample-passed queries for a single full-material assembly in verification captures.
     /// @return Mask fan and painted samples in the last such frame. Excludes the compositor.
-    std::array<std::uint64_t, 2> countSamples(std::span<const riot::paint::Instance> scene,
-                                              const riot::Camera& camera, const riot::Viewport& view,
-                                              const riot::paint::Appearance& look);
+    std::array<std::uint64_t, 2> countSamples(std::span<const prkos::paint::Instance> scene,
+                                              const prkos::Camera& camera, const prkos::Viewport& view,
+                                              const prkos::paint::Appearance& look);
     /// @brief Save the most recently completed composition. Verification only, outside timed frames.
     void capture(const std::filesystem::path& path) const;
 

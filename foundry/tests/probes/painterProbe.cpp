@@ -1,14 +1,14 @@
 #include "labs/lab.hpp"
-#include "riot/level/constructionIslands.hpp"
-#include "riot/procgen/structure/sections.hpp"
-#include "riot/render/painterlyRenderer.hpp"
+#include "prkos/level/constructionIslands.hpp"
+#include "prkos/procgen/structure/sections.hpp"
+#include "prkos/render/painterlyRenderer.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
 namespace {
-using namespace riot;
-using namespace riot::paint;
+using namespace prkos;
+using namespace prkos::paint;
 using foundry::checkSdl;
 using World = std::shared_ptr<const organic::Structure>;
 World example(char letter) {

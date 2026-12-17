@@ -1,5 +1,5 @@
 #include "graphics/graphics.hpp"
-#include "riot/level/constructionIslands.hpp"
+#include "prkos/level/constructionIslands.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -7,8 +7,8 @@
 #include <sys/resource.h>
 
 namespace {
-using namespace riot;
-using namespace riot::paint;
+using namespace prkos;
+using namespace prkos::paint;
 using foundry::checkSdl;
 using Json = nlohmann::json;
 double milliseconds(Uint64 since) {

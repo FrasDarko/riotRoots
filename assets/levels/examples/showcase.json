@@ -487,26 +487,26 @@
     ]
   },
   "architecturalSkinsV1": {
-    "default": "riot-roots-a",
+    "default": "seed-and-sprocket-a",
     "rooms": {
-      "works-hall": "riot-roots-a",
-      "works-shop": "riot-roots-a",
-      "works-loft": "riot-roots-a",
-      "framed-shed": "riot-roots-a",
-      "tower-shop": "riot-roots-b",
-      "tower-gallery": "riot-roots-b",
-      "tower-loft": "riot-roots-b",
-      "cellar": "riot-roots-c",
-      "cistern": "riot-roots-c",
-      "pump-room": "riot-roots-c",
-      "lookout": "riot-roots-e",
-      "bridge-west": "riot-roots-d",
-      "bridge-east": "riot-roots-d",
-      "bridge-span": "riot-roots-d",
-      "perch": "riot-roots-c",
-      "station": "riot-roots-c",
-      "annex": "riot-roots-c",
-      "stilts": "riot-roots-e"
+      "works-hall": "seed-and-sprocket-a",
+      "works-shop": "seed-and-sprocket-a",
+      "works-loft": "seed-and-sprocket-a",
+      "framed-shed": "seed-and-sprocket-a",
+      "tower-shop": "seed-and-sprocket-b",
+      "tower-gallery": "seed-and-sprocket-b",
+      "tower-loft": "seed-and-sprocket-b",
+      "cellar": "seed-and-sprocket-c",
+      "cistern": "seed-and-sprocket-c",
+      "pump-room": "seed-and-sprocket-c",
+      "lookout": "seed-and-sprocket-e",
+      "bridge-west": "seed-and-sprocket-d",
+      "bridge-east": "seed-and-sprocket-d",
+      "bridge-span": "seed-and-sprocket-d",
+      "perch": "seed-and-sprocket-c",
+      "station": "seed-and-sprocket-c",
+      "annex": "seed-and-sprocket-c",
+      "stilts": "seed-and-sprocket-e"
     }
   }
 }

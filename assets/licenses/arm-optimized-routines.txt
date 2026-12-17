@@ -1,7 +1,7 @@
 ARM Optimized Routines
 ======================
 
-Used in: riotEngine/procgen/terrain/src/libmPow.cpp (pow)
+Used in: prkosEngine/procgen/terrain/src/libmPow.cpp (pow)
 
 Origin: https://github.com/ARM-software/optimized-routines — math/scalar/ha/pow.c,
 math/scalar/ha/pow_log_data.c, math/scalar/exp_data.c and math/pow_common.h. The project is offered

@@ -3,7 +3,7 @@
 #include <stdexcept>
 
 namespace foundry {
-riot::organic::Input exampleInput(int index, std::uint32_t seed) {
+prkos::organic::Input exampleInput(int index, std::uint32_t seed) {
     // Authored 4.2 examples. The UTF-16 identifiers are compatibility data used to derive local seeds.
     switch (index) {
     case 0:

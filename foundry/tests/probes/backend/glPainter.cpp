@@ -1,8 +1,8 @@
 #include "glPainter.hpp"
 #include "glFunctions.hpp"
+#include "prkos/render/terrainLayer.hpp"
 #include "render/src/gpuResources.hpp"
 #include "render/src/paintLayout.hpp"
-#include "riot/render/terrainLayer.hpp"
 #include <algorithm>
 #include <bit>
 #include <fstream>
@@ -10,8 +10,8 @@
 
 namespace evaluation {
 namespace {
-using namespace riot;
-using namespace riot::paint;
+using namespace prkos;
+using namespace prkos::paint;
 double elapsed(Uint64 start) {
     return double(SDL_GetTicksNS() - start) / 1e6;
 }
@@ -116,7 +116,7 @@ struct GlPainter::Impl {
             parameters[index++] = gl.getUniformLocation(paint, name);
         }
         // The level's light as a level without rock has it: no shadows and no lamps here.
-        const auto level = riot::paint::defaultLevelLight();
+        const auto level = prkos::paint::defaultLevelLight();
         gl.uniform4fv(gl.getUniformLocation(paint, "light"), 1, level.data());
         // A single triangle covers the destination without a diagonal seam. Source/destination
         // texel centres coincide and the same straight-alpha operator as SDL composites the canvas.

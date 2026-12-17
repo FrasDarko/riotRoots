@@ -1,12 +1,12 @@
 # Instructions for contributors and coding agents
 
-Riot Roots is a 2D action platformer. This workspace holds three products:
+Seed & Sprocket is a 2D action platformer. This workspace holds three products:
 
 | Folder | Product | Rule of thumb |
 | --- | --- | --- |
-| `riotEngine/` | **Riot Engine** — reusable engine | must make sense for a completely different game |
+| `prkosEngine/` | **Prkos Engine** — reusable engine | must make sense for a completely different game |
 | `foundry/` | **Foundry** — procedural level editor | the designer paints rough surfaces and buildings; the engine generates the rest |
-| `riotRoots/` | **Riot Roots** — the game | uses the engine and levels made in Foundry |
+| `seedAndSprocket/` | **Seed & Sprocket** — the game | uses the engine and levels made in Foundry |
 
 Read first: [STATUS.md](STATUS.md) (what is going on), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 (what is where), [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (how to build, test and add things),
@@ -18,8 +18,8 @@ Read first: [STATUS.md](STATUS.md) (what is going on), [docs/ARCHITECTURE.md](do
 cmake --workflow --preset check                           # configure + build + all tests
 cmake --build --preset release --target check-format      # formatting (use target `format` to fix)
 cmake --preset windows && cmake --build --preset windows  # Windows x64 cross-build
-build/release/bin/foundry                                  # run the editor
-build/release/bin/riot-roots                               # run the game
+build/release/bin/foundry                                 # run the editor
+build/release/bin/seed-and-sprocket                       # run the game
 ```
 
 A change is done when the first two are green, and the third when it could affect Windows.
@@ -30,7 +30,7 @@ A change is done when the first two are green, and the third when it could affec
    other. `tools/checkLayers.py` is the definition and fails the tests on a violation. Do not
    weaken the table to make a change compile — move the code to the layer where it belongs.
 2. **Generation belongs to the engine.** Anything that produces content (geometry, terrain,
-   textures) goes into `riotEngine/procgen/`. Foundry only edits the level document and shows
+   textures) goes into `prkosEngine/procgen/`. Foundry only edits the level document and shows
    results.
 3. **Authored and derived data stay apart.** Level files contain decisions; everything computable
    is recomputed. Generators are pure and deterministic — no clock, no globals, no SDL.
@@ -46,16 +46,17 @@ A change is done when the first two are green, and the third when it could affec
 ## Things to leave alone
 
 - `docs/history/` and `assets/history/` are a frozen record of earlier phases. Do not update them
-  to match new code; do not delete them.
+  to match new code; do not delete them. They keep the names used at the time: Riot Engine is now
+  Prkos Engine, and Riot Roots is now Seed & Sprocket.
 - `assets/history/archives/` and `assets/reference/` are large local files that are intentionally
   not tracked. Never add them to a commit.
 - The terrain began as a JavaScript prototype in a separate repository (`terrainGen`). This
-  workspace no longer uses it: the C++ in `riotEngine/procgen/terrain` and `terrainPaint` is the only
+  workspace no longer uses it: the C++ in `prkosEngine/procgen/terrain` and `terrainPaint` is the only
   implementation. Never edit, commit or switch branches in that repository; its
   `proceduralAnimation` branch (player animation work) is not ours to touch.
-- `riotEngine/tests/fixtures/terrain` pins the terrain bit for bit on every platform. Rewrite it only
+- `prkosEngine/tests/fixtures/terrain` pins the terrain bit for bit on every platform. Rewrite it only
   with `update-terrain-fixtures`, after a change that is meant to alter the terrain, and review the
-  diff (see `riotEngine/procgen/terrain/DETERMINISM.md`). `core-reference.json` and
+  diff (see `prkosEngine/procgen/terrain/DETERMINISM.md`). `core-reference.json` and
   `math-reference.json` are never rewritten.
 
 ## Conventions

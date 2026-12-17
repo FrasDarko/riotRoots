@@ -8,7 +8,7 @@
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/${presetName}",
             "cacheVariables": {
-                "RIOT_WARNINGS_AS_ERRORS": "ON"
+                "PRKOS_WARNINGS_AS_ERRORS": "ON"
             }
         },
         {
@@ -32,8 +32,8 @@
             "inherits": "base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
-                "RIOT_ENABLE_LTO": "ON",
-                "RIOT_BUILD_PROBES": "OFF"
+                "PRKOS_ENABLE_LTO": "ON",
+                "PRKOS_BUILD_PROBES": "OFF"
             }
         },
         {
@@ -45,18 +45,18 @@
                 "CMAKE_BUILD_TYPE": "Debug",
                 "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
                 "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
-                "RIOT_BUILD_PROBES": "OFF"
+                "PRKOS_BUILD_PROBES": "OFF"
             }
         },
         {
             "name": "windows",
             "displayName": "Windows x64 (cross-compiled with MinGW-w64)",
-            "description": "Produces foundry.exe and riot-roots.exe on Linux",
+            "description": "Produces foundry.exe and seed-and-sprocket.exe on Linux",
             "inherits": "base",
             "toolchainFile": "${sourceDir}/cmake/mingw-x64.cmake",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
-                "RIOT_BUILD_PROBES": "OFF"
+                "PRKOS_BUILD_PROBES": "OFF"
             }
         }
     ],

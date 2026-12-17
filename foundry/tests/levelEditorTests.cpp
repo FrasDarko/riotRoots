@@ -1,7 +1,7 @@
 #include "editing/editSession.hpp"
-#include "riot/core/localSeed.hpp"
-#include "riot/geometry/camera.hpp"
-#include "riot/level/spatialSurvey.hpp"
+#include "prkos/core/localSeed.hpp"
+#include "prkos/geometry/camera.hpp"
+#include "prkos/level/spatialSurvey.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -11,7 +11,7 @@
 #include <stdexcept>
 namespace {
 using foundry::EditSession;
-using riot::LevelDocument;
+using prkos::LevelDocument;
 using Json = nlohmann::json;
 void require(bool ok, const char* message) {
     if (!ok) {
@@ -26,14 +26,14 @@ template <class Operation> void rejected(Operation operation) {
     }
     throw std::runtime_error("Invalid document or edit accepted");
 }
-auto result(const EditSession& s, const riot::organic::Id& id) {
+auto result(const EditSession& s, const prkos::organic::Id& id) {
     return s.islands().assemblies().at(id).world;
 }
 void reconstructed(const LevelDocument& doc) {
     const auto bytes = doc.serialize();
     auto reopened = LevelDocument::parse(bytes);
     require(reopened.serialize() == bytes, "Serialized authored intent changed after reopening");
-    riot::ConstructionIslands original, restored;
+    prkos::ConstructionIslands original, restored;
     original.update(doc);
     restored.update(reopened);
     require(original.assemblies().size() == restored.assemblies().size(), "Island count changed");
@@ -89,7 +89,7 @@ void documents(const std::filesystem::path& dir) {
     require(saved["elementOverrides"]["Podest"]["variant"] == 80 &&
                 saved["foundationBeds"][0]["top"] == 5.2 && saved["paths"][0]["rounding"] == .15,
             "Typed settings not persisted");
-    require(doc.moduleMounts().at(0).position == riot::WorldPoint{1, 5}, "Module socket misplaced");
+    require(doc.moduleMounts().at(0).position == prkos::WorldPoint{1, 5}, "Module socket misplaced");
     reconstructed(doc);
     std::reverse(doc.authored.paths.begin(), doc.authored.paths.end());
     reconstructed(doc);
@@ -124,7 +124,7 @@ void retiredGeology() {
     EditSession session;
     session.replace(LevelDocument::parse(raw.dump()));
     const auto& doc = session.document();
-    const riot::organic::Path ledgeWalk{u"ledge", {{-8, 4}, {8, 3}}};
+    const prkos::organic::Path ledgeWalk{u"ledge", {{-8, 4}, {8, 3}}};
     require(doc.retiredGeologicalWalks.size() == 1 && doc.retiredGeologicalWalks.front() == ledgeWalk &&
                 doc.authored.paths.size() == 1 && !doc.settings.contains(u"ledge"),
             "A retired geological walk was not set aside");
@@ -169,7 +169,7 @@ void sharedDependencies() {
     LevelDocument doc;
     doc.authored.paths = {{u"front", {{-2, 0}, {2, 0}}}, {u"rear", {{-2, 0}, {2, 0}}}};
     doc.settings[u"rear"].rear = true;
-    riot::ConstructionIslands islands;
+    prkos::ConstructionIslands islands;
     require(islands.update(doc).generated == 2, "Depth layers merged");
     doc.authored.anchors.push_back({u"shared", {0, 5}});
     require(islands.update(doc).generated == 2, "Shared physical mount missed a plane");
@@ -185,7 +185,7 @@ void bearingIdentity() {
     LevelDocument doc;
     doc.authored.paths = {{u"deck", {{-1, 0}, {1, 0}}}};
     doc.beds = {{u"bed", -2.5, 2.5, 5, 1}};
-    riot::ConstructionIslands islands;
+    prkos::ConstructionIslands islands;
     islands.update(doc);
     const auto id = islands.assemblies().at(u"deck").input.anchors.at(0).id;
     doc.authored.anchors.push_back({id, {200, 5}});
@@ -234,7 +234,7 @@ void edits(const std::filesystem::path& file) {
     const auto spaceId = s.document().authored.reservations.back().id;
     const auto original = s.document().serialize();
     s.translate(mountId, {1, 2});
-    require(s.document().authored.anchors.front().position == riot::WorldPoint{1, 7},
+    require(s.document().authored.anchors.front().position == prkos::WorldPoint{1, 7},
             "Mount translation failed");
     s.translate(spaceId, {2, 3});
     require(s.document().authored.reservations.back().bounds.left == 0, "Reservation translation failed");
@@ -264,8 +264,8 @@ void edits(const std::filesystem::path& file) {
     s.replace(opened);
     require(!s.undo() && !s.redo() && !s.dirty(), "Open retained old history");
     const auto fixed = result(s, right);
-    riot::Viewport view{800, 600, 1600, 1200};
-    riot::Camera camera;
+    prkos::Viewport view{800, 600, 1600, 1200};
+    prkos::Camera camera;
     camera.pan({20, 30}, view);
     camera.zoomAt({180, 90}, -3, view);
     view = {700, 300, 700, 300};
@@ -289,7 +289,7 @@ void roomPassageEdits(bool measure = false) {
     const auto west = session.addRegion({-8, 0, -3, 3}, "hall", true);
     const auto east = session.addRegion({0, 8, -3, 3}, "workshop", true);
     auto room = [&](const auto& id) {
-        return *std::ranges::find(session.document().regions, id, &riot::architecture::Region::id);
+        return *std::ranges::find(session.document().regions, id, &prkos::architecture::Region::id);
     };
     auto clearance = [&](const auto& owner, const auto& peer) {
         for (const auto& [key, site] : session.islands().architectureSites()) {
@@ -347,7 +347,7 @@ void roomPassageEdits(bool measure = false) {
     auto tower = room(west);
     tower.bounds.top = -9.;
     session.updateRegion(tower);
-    std::set<riot::organic::Id> neighbours;
+    std::set<prkos::organic::Id> neighbours;
     for (const auto& [key, site] : session.islands().architectureSites()) {
         for (const auto& building : site.plan->buildings) {
             if (building.owner == west) {
@@ -360,7 +360,7 @@ void roomPassageEdits(bool measure = false) {
         }
     }
     require(neighbours.contains(east) && neighbours.contains(upper) &&
-                neighbours.contains(riot::organic::Id{}),
+                neighbours.contains(prkos::organic::Id{}),
             "Partial-height seam lost an exterior interval or a neighbouring storey");
     session.undo();
     if (measure) {
@@ -423,7 +423,7 @@ void functionalEdits() {
     session.correctField(field, "");
     require(session.document().fieldCorrections.empty(), "Automatic selection retained an override");
     // A role lock follows the historical field key, including the room and both axis owners.
-    auto matching = [&]() -> const riot::architecture::Panel* {
+    auto matching = [&]() -> const prkos::architecture::Panel* {
         for (const auto& [id, site] : sites) {
             for (const auto& building : site.plan->buildings) {
                 for (const auto& panel : building.panels) {
@@ -488,7 +488,7 @@ void functionalEdits() {
                 session.undo() && matching(),
             "Absent field did not survive save or restore");
     auto future = Json::parse(locked);
-    future["nativeFieldChoicesV1"][riot::idText(field)]["future"] = 42;
+    future["nativeFieldChoicesV1"][prkos::idText(field)]["future"] = 42;
     session.replace(LevelDocument::parse(future.dump()));
     rejected([&] { session.correctField(field, ""); });
     require(Json::parse(session.document().serialize())["nativeFieldChoicesV1"] ==
@@ -496,7 +496,7 @@ void functionalEdits() {
             "Unknown field-choice extension changed");
     auto opaque = Json::parse(corrected);
     for (const auto& table :
-         {Json::array({"future-table"}), Json{{riot::idText(field), Json{{"futureRole", "screen"}}}}}) {
+         {Json::array({"future-table"}), Json{{prkos::idText(field), Json{{"futureRole", "screen"}}}}}) {
         opaque["organicFields"] = table;
         session.replace(LevelDocument::parse(opaque.dump()));
         rejected([&] { session.correctField(field, "solid"); });
@@ -539,7 +539,7 @@ void spatialReference(const std::filesystem::path& fixtures) {
     raw["environment"]["reservations"] = reference.at("reservations");
     EditSession session;
     session.replace(LevelDocument::parse(raw.dump()));
-    auto survey = riot::SpatialSurvey::measure(session.document(), session.islands());
+    auto survey = prkos::SpatialSurvey::measure(session.document(), session.islands());
     require(survey.spaces.size() == reference.at("regions").size(),
             "Measured volume count differs from reference");
     for (const auto& expected : reference.at("regions")) {
@@ -557,30 +557,30 @@ void spatialReference(const std::filesystem::path& fixtures) {
     require(!survey.growth.empty() && !survey.faces.empty(), "Missing soil or attachment evidence");
     auto conflicts = Json::array();
     for (const auto& c : survey.conflicts) {
-        conflicts.push_back({riot::idText(c.object), riot::idText(c.reservation), c.effect});
+        conflicts.push_back({prkos::idText(c.object), prkos::idText(c.reservation), c.effect});
     }
     require(conflicts == reference.at("conflicts"),
             "Transverse passages and partial geometric overlaps differ from the integrated survey");
     const auto key = survey.spaces.front().key;
     session.classifySpace(key, "ServiceArea");
     auto reopened = LevelDocument::parse(session.document().serialize());
-    require(riot::SpatialSurvey::measure(reopened, session.islands()).spaces.front().classification ==
+    require(prkos::SpatialSurvey::measure(reopened, session.islands()).spaces.front().classification ==
                 "ServiceArea",
             "Lost manual survey label");
     session.undo();
     require(session.document().spatialOverrides.empty(), "Survey classification was not one undo step");
     session.replace({});
     const auto route = session.addSurface({{0, 2}, {3, 0}, {6, 2}});
-    riot::SurfaceSettings settings;
+    prkos::SurfaceSettings settings;
     settings.roundingM = 3;
-    settings.seed = riot::localSeed(session.document().authored.seed, {route, u"terrain"}) % 1000000;
+    settings.seed = prkos::localSeed(session.document().authored.seed, {route, u"terrain"}) % 1000000;
     session.configureSurface(route, settings);
     const auto& curve = session.islands().assemblies().at(route).input.paths.front().points;
-    require(curve.size() > 3 && *riot::sampleSurface(curve, 3) > .4 &&
-                curve == riot::roundedSurface(session.document().authored.paths.front().points, 3),
+    require(curve.size() > 3 && *prkos::sampleSurface(curve, 3) > .4 &&
+                curve == prkos::roundedSurface(session.document().authored.paths.front().points, 3),
             "Editable and generated rounded tread diverged");
     session.setSeed(89);
-    require(session.document().settings.at(route).seed == riot::localSeed(89, {route, u"terrain"}) % 1000000,
+    require(session.document().settings.at(route).seed == prkos::localSeed(89, {route, u"terrain"}) % 1000000,
             "Imported automatic route seed became a local override");
     session.addAnchor({3, 5}, route);
     require(session.document().settings.at(route).requiredAnchor ==
@@ -613,8 +613,8 @@ int main(int argc, char** argv) {
         EditSession topology;
         topology.replace(LevelDocument::parse(points.dump()));
         const auto route = topology.document().authored.paths.front();
-        topology.editVertex(route.id, 1,
-                            riot::WorldPoint{(route.points[0].x + route.points[1].x) / 2, route.points[0].y});
+        topology.editVertex(
+            route.id, 1, prkos::WorldPoint{(route.points[0].x + route.points[1].x) / 2, route.points[0].y});
         auto split = Json::parse(topology.document().serialize())["paths"][0]["points"];
         require(!split[1].contains("socket") && split[2]["socket"] == "original",
                 "Inserted vertex inherited another vertex's extension");
@@ -638,7 +638,7 @@ int main(int argc, char** argv) {
         for (unsigned seed = 100; seed < 240; ++seed) {
             require(topology.redo() && topology.document().authored.seed == seed, "Cold redo lost revision");
         }
-        const auto key = riot::idText(route.id);
+        const auto key = prkos::idText(route.id);
         for (const auto& overrideTable : {Json::array({"future"}), Json{{key, Json::array({"opaque"})}},
                                           Json{{key, {{"variant", "future-rules"}}}}}) {
             auto foreign = points;

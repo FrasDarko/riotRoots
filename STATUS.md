@@ -4,11 +4,11 @@ One page: what works, what is in progress, what is missing. Update it when that 
 
 ## Works
 
-- The workspace builds as three products — Riot Engine, Foundry, Riot Roots — on Linux and
+- The workspace builds as three products — Prkos Engine, Foundry, Seed & Sprocket — on Linux and
   cross-compiles for Windows x64.
 - `cmake --workflow --preset check` configures, builds and runs every test.
-- Rock terrain comes from the generator in `riotEngine/procgen/terrain`, painted by
-  `riotEngine/procgen/terrainPaint`. It began as a port of the `terrainGen` JavaScript prototype and
+- Rock terrain comes from the generator in `prkosEngine/procgen/terrain`, painted by
+  `prkosEngine/procgen/terrainPaint`. It began as a port of the `terrainGen` JavaScript prototype and
   is developed in C++ only; fixture tests pin its output bit for bit on every platform. The previous
   rock terrain is gone.
 - Foundry edits that terrain the way the prototype does: draw a walkable line with Shift+drag, drag,
@@ -19,26 +19,26 @@ One page: what works, what is in progress, what is missing. Update it when that 
   with walkable benches; two of them facing each other make a canyon. A drop between two cave floors
   under one level opens a shaft between them. Edits show a preview at once and are generated in the
   background; each is one undo step. The terrain has no authored size: it reaches around its lines
-  and under the rest of the level (`riot::terrainExtent`), and a line may rise up to 120 m above the
+  and under the rest of the level (`prkos::terrainExtent`), and a line may rise up to 120 m above the
   ground line. The rock is generated in pieces, one per group of lines whose rock touches, with
   plain ground between them: an edit regenerates only the pieces it changes, they build on several
-  threads at once, and the rest of the level never changes a piece's rock (`riot::TerrainPiece`).
+  threads at once, and the rest of the level never changes a piece's rock (`prkos::TerrainPiece`).
 - Foundry's camera works like the prototype's (wheel zoom around the pointer, drag empty space to
   pan, F to fit) and a minimap in the canvas corner shows the whole level.
 - Structures meet the rock without help: deck columns find the first rock below them, and a room
-  drawn into the rock is dug into it (`riot/level/excavation.hpp`), and a room standing on the ground
+  drawn into the rock is dug into it (`prkos/level/excavation.hpp`), and a room standing on the ground
   is set into it on a floor of its own. Every room gets a way in:
   open doorways where ground meets its sides, and tunnels between rooms in the rock and out to the
   air. Thresholds, tunnel mouths and ramps are walked without a gap or a step: doorways to the
   outside have sloping landings, tunnel floors are rounded and land on the ground at their mouths.
   The terrain is painted as generated and rooms and tunnels are drawn over the cut; then rock is
-  laid over them where they meet it (`riot/level/earthworks.hpp`): broken lips over the outer edge
+  laid over them where they meet it (`prkos/level/earthworks.hpp`): broken lips over the outer edge
   of walls, roofs, floor slabs and props in rock, and earth heaped with stones where a wall or a
   prop trunk comes out of the ground.
 - Rooms are drawn in depth like the terrain: each reaches back by a depth from its purpose and
   width, floors and roofs show their upper faces, the rear wall stands at the room's depth and an
   open doorway shows its floor and the wall behind it. Roofs under rock show no face.
-- One perspective per level (`riot::Perspective`, Foundry's Display tab): the view angle and the
+- One perspective per level (`prkos::Perspective`, Foundry's Display tab): the view angle and the
   sun of the rock and the rooms alike. Characters walk as deep behind the front of a floor as behind
   the front of the rock: rooms are drawn a third of a metre below their gameplay outline, as the
   rock's walkable plates are.
@@ -50,15 +50,15 @@ One page: what works, what is in progress, what is missing. Update it when that 
   are cast on the GPU every frame: rock, rooms and castings shadow each other, each at its real depth
   (every room is 3.8 m deep, as deep as the rock's walkable plates); the rock dug out of a room casts
   none. Painted rooms keep their colour in shadow and are not burnt white by the sun. Inside a room only
-  the light its openings let in reaches it (`riot/geometry/daylight.hpp`): a room whose rear windows see
+  the light its openings let in reaches it (`prkos/geometry/daylight.hpp`): a room whose rear windows see
   the sky is lit as in the open, a room without windows gets light by its doorways and tunnels and is
   dark further in, lit by its lamps; rooms and castings in a dark cave take the cave's light. The
   game does not pass this light to the renderer yet.
-- One level of detail for the rock's tiles and the rooms' surfaces (`riot/render/detail.hpp`, Foundry's
+- One level of detail for the rock's tiles and the rooms' surfaces (`prkos/render/detail.hpp`, Foundry's
   Display tab, the game's `--detail`): Full (the default), Half or Quarter of the screen's
   resolution.
 - A room's drawn rectangle is its functional space and its shell stands around it: one parametric
-  shape generator (`riot/procgen/architecture/roomShape.hpp`) with presets — rectangular,
+  shape generator (`prkos/procgen/architecture/roomShape.hpp`) with presets — rectangular,
   trapezoid, asymmetric, vaulted, leaning, irregular, composite — chosen by purpose and seed unless
   the designer picks one. Neighbours, decks and the rock over a dug room limit how far it reaches.
 - Tunnels have their own geometry (`tunnelShape.hpp`): an eased floor, a ceiling by its own profile
@@ -80,8 +80,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   roofs, bellied floors) while the interior stays as drawn. A room raised over the ground stands on props whose
   trunks fork into limbs like trees, or on a pedestal where the ground is close; the ground under a raised
   floor never cuts it open.
-- Rooms can be finished in five painted palettes (skins `riot-roots-a` to `riot-roots-e`, Foundry's
-  Skins tab) from the layered material pack in `assets/materials/riot-roots-v3`: clean bases (welded,
+- Rooms can be finished in five painted palettes (skins `seed-and-sprocket-a` to `seed-and-sprocket-e`, Foundry's
+  Skins tab) from the layered material pack in `assets/materials/seed-and-sprocket-v3`: clean bases (welded,
   riveted and corrugated sheet, cast panels, boards, tiles, plaster, floors, glass, strips and
   profiles) painted in the palette's colours with visible brush strokes over older coats of other
   colours that show where the paint has flaked off, then stained, damaged through to primer, cement,
@@ -91,7 +91,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   palette has four colour schemes; every room keeps one, so the rooms of a building differ. Slab
   fronts are layered (deck plate or thin roof cladding over a beam), joints carry bolted plates (long
   ones on wide walls, tall ones on slender ribs) and frame ribs stand in shoes.
-- A new building module replaces the rooms above (`riotEngine/procgen/buildings`, in progress). The
+- A new building module replaces the rooms above (`prkosEngine/procgen/buildings`, in progress). The
   designer draws plain rectangles with Foundry's Building tool, snapped to the grid, to the rooms
   around them and to floors nearby, and moves and resizes them. Rooms that share part of an edge are
   cast as one building, like cells of a honeycomb: one smooth outer contour whose every stretch is
@@ -111,7 +111,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
 
 ## Missing
 
-- Gameplay: Riot Roots opens a level and flies a camera through it; there is no player yet.
+- Gameplay: Seed & Sprocket opens a level and flies a camera through it; there is no player yet.
 - Buildings have no stairs, supports, foundations, windows, textures or lighting of their own yet,
   are not drawn with the rock in the GPU pass (Foundry draws them over it) and not in the game.
 - Nothing has been measured on the target hardware (`docs/PERFORMANCE.md`).

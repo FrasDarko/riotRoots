@@ -1,5 +1,5 @@
 #include "levelEditor.hpp"
-#include "riot/core/localSeed.hpp"
+#include "prkos/core/localSeed.hpp"
 #include "ui/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
@@ -18,21 +18,21 @@ constexpr const char* viewHints[] = {"Paint with the registered textures and dir
                                      "Inspect the roughness driving specular highlights.",
                                      "Inspect the exposed brass material mask.",
                                      "Inspect tonal contrast in the lit painterly image without hue."};
-// By riot::paint::Detail.
+// By prkos::paint::Detail.
 constexpr const char* detailNames[] = {"Quarter", "Half", "Full"};
 constexpr const char* detailHints[] = {
     "Paint the rock and load room surfaces at a quarter of the screen's resolution: fastest, softest.",
     "Paint the rock and load room surfaces at half the screen's resolution.",
     "Paint the rock and load room surfaces as finely as the screen shows them: slowest, sharpest."};
 } // namespace
-void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* painter) {
+void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer* painter) {
     ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .49f);
     ImGui::PushFont(ui.title());
     ImGui::TextUnformatted("Inspector");
     ImGui::PopFont();
     ImGui::Spacing();
     bool remove = false;
-    std::optional<riot::organic::Id> clearCorrection;
+    std::optional<prkos::organic::Id> clearCorrection;
     std::function<void()> apply;
     const auto& doc = session.document();
     const auto idMatches = [&](const auto& item) { return item.id == selected; };
@@ -44,10 +44,10 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
         if (selectedTab) {
             focusSelection = false;
             if (ImGui::BeginCombo("Find owner",
-                                  selected.empty() ? "Choose..." : riot::idText(selected).c_str())) {
+                                  selected.empty() ? "Choose..." : prkos::idText(selected).c_str())) {
                 auto list = [&](const auto& items, Kind ownerKind, const char* hint) {
                     for (const auto& item : items) {
-                        if (option((doc.ownerName(item.id) + "###" + riot::idText(item.id)).c_str(), hint,
+                        if (option((doc.ownerName(item.id) + "###" + prkos::idText(item.id)).c_str(), hint,
                                    item.id == selected)) {
                             selected = item.id;
                             kind = ownerKind;
@@ -68,7 +68,7 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                 }
                 list(doc.authored.anchors, Kind::Anchor, "Select this explicit physical mounting point.");
                 list(doc.authored.reservations, Kind::Reservation, "Select this protected metric rectangle.");
-                std::vector<riot::architecture::Region> tunnels;
+                std::vector<prkos::architecture::Region> tunnels;
                 for (const auto& [key, site] : session.islands().architectureSites()) {
                     if (!legacyRooms) {
                         break;
@@ -104,7 +104,7 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                 ImGui::Text("%zu authored owners", group.size());
                 ImGui::TextWrapped("Drag any member to translate the group. Ctrl+click changes membership.");
                 for (const auto& id : group) {
-                    value("Owner", riot::idText(id));
+                    value("Owner", prkos::idText(id));
                 }
                 if (button("Select only current", "Leave group selection and inspect the active owner.")) {
                     group.clear();
@@ -119,7 +119,7 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                     section(surface != doc.authored.paths.end()   ? "GAMEPLAY SURFACE"
                             : mount != doc.authored.anchors.end() ? "STRUCTURAL MOUNT"
                                                                   : "SPATIAL RESERVATION");
-                    value("ID", riot::idText(selected));
+                    value("ID", prkos::idText(selected));
                     if (surface != doc.authored.paths.end()) {
                         const auto& a = surface->points.front();
                         const auto& b = surface->points.back();
@@ -151,15 +151,15 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                                         arc += dx * std::hypot(1., (q.y - p.y) / (q.x - p.x));
                                     }
                                 }
-                                const auto rise = *riot::sampleSurface(*profile, leftX) -
-                                                  *riot::sampleSurface(*profile, rightX);
+                                const auto rise = *prkos::sampleSurface(*profile, leftX) -
+                                                  *prkos::sampleSurface(*profile, rightX);
                                 ImGui::Text("Span %zu   %.2f m long", size_t(right - controls.begin()), arc);
                                 ImGui::Text("Width %.2f m   Rise %+.2f m", rightX - leftX, rise);
                             }
                         }
                         const auto setting = doc.settings.find(selected);
                         auto settings =
-                            setting != doc.settings.end() ? setting->second : riot::SurfaceSettings{};
+                            setting != doc.settings.end() ? setting->second : prkos::SurfaceSettings{};
                         bool changed = ImGui::Checkbox("Rear plane", &settings.rear);
                         tip("Group this route with structural paths in the rear plane. Front routes can "
                             "support occupied spaces.");
@@ -178,7 +178,7 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                             dirtyCanvas = true;
                         }
                         std::uint32_t routeSeed = settings.seed.value_or(
-                            riot::localSeed(doc.authored.seed, {selected, u"terrain"}) % 1000000);
+                            prkos::localSeed(doc.authored.seed, {selected, u"terrain"}) % 1000000);
                         if (inputNumber("Route seed", routeSeed)) {
                             settings.seed = routeSeed;
                             settings.variant.reset();
@@ -205,7 +205,7 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                         if (ImGui::BeginCombo("Bearing",
                                               settings.requiredAnchor.empty()
                                                   ? (settings.columnsOnly ? "Columns only" : "Automatic")
-                                                  : riot::idText(settings.requiredAnchor).c_str())) {
+                                                  : prkos::idText(settings.requiredAnchor).c_str())) {
                             if (option("Automatic",
                                        "Accept the bearing chain chosen by the structural generator.")) {
                                 settings.columnsOnly = false;
@@ -220,21 +220,22 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                                 settings.requiredAnchor.clear();
                                 changed = true;
                             }
-                            std::set<riot::organic::Id> bearings;
-                            std::map<riot::organic::Id, std::string> faceNames;
+                            std::set<prkos::organic::Id> bearings;
+                            std::map<prkos::organic::Id, std::string> faceNames;
                             for (const auto& anchor : doc.authored.anchors) {
                                 bearings.insert(anchor.id);
                             }
                             for (const auto& [key, island] : session.islands().assemblies()) {
                                 if (std::ranges::find(island.input.paths, selected,
-                                                      &riot::organic::Path::id) == island.input.paths.end()) {
+                                                      &prkos::organic::Path::id) ==
+                                    island.input.paths.end()) {
                                     continue;
                                 }
                                 for (const auto& socket : island.input.sockets) {
                                     if (socket.path == selected) {
                                         bearings.insert(socket.root.id);
                                         faceNames[socket.root.id] =
-                                            "Wall: " + riot::idText(socket.owner) +
+                                            "Wall: " + prkos::idText(socket.owner) +
                                             (socket.inward > 0 ? " (left end)" : " (right end)");
                                     }
                                 }
@@ -252,8 +253,8 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                             }
                             for (const auto& root : bearings) {
                                 const auto label = faceNames.contains(root)
-                                                       ? faceNames.at(root) + "###" + riot::idText(root)
-                                                       : riot::idText(root);
+                                                       ? faceNames.at(root) + "###" + prkos::idText(root)
+                                                       : prkos::idText(root);
                                 if (option(label.c_str(),
                                            "Require this mount. Why? explains a missing or unreachable "
                                            "bearing.",
@@ -299,12 +300,12 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                                        rightPoint = surface->points[right];
                             if (button("Insert midpoint",
                                        "Split the adjacent segment at its metric midpoint.",
-                                       rightPoint.x - leftPoint.x >= 2 * riot::minimumPointSpacingM,
+                                       rightPoint.x - leftPoint.x >= 2 * prkos::minimumPointSpacingM,
                                        "The span is shorter than two minimum vertex steps.")) {
                                 apply = [&, right, leftPoint, rightPoint] {
                                     session.editVertex(selected, right,
-                                                       riot::WorldPoint{(leftPoint.x + rightPoint.x) / 2,
-                                                                        (leftPoint.y + rightPoint.y) / 2});
+                                                       prkos::WorldPoint{(leftPoint.x + rightPoint.x) / 2,
+                                                                         (leftPoint.y + rightPoint.y) / 2});
                                     selectedVertex = right;
                                 };
                             }
@@ -380,7 +381,7 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                                             std::ranges::find(d.anchors, socket.root.id) != d.anchors.end();
                                         sideCount += used;
                                         value(used ? "Bearing face" : "Alternative face",
-                                              riot::idText(socket.owner));
+                                              prkos::idText(socket.owner));
                                         if (!used) {
                                             if (island.columnsOnly.contains(selected)) {
                                                 ImGui::TextWrapped("Columns only is enabled for this route.");
@@ -417,14 +418,14 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                                             "clear span with the current bearing choice.");
                                     }
                                     for (const auto& id : d.anchors) {
-                                        value("Mount", riot::idText(id));
+                                        value("Mount", prkos::idText(id));
                                     }
-                                    value("Assembly", riot::idText(key));
+                                    value("Assembly", prkos::idText(key));
                                 }
                             }
                             for (const auto& d : session.islands().openRoutes()) {
                                 if (d.owner == selected) {
-                                    ImGui::TextWrapped("%s", riot::architecture::explanation(d.reason));
+                                    ImGui::TextWrapped("%s", prkos::architecture::explanation(d.reason));
                                 }
                             }
                             if (!found) {
@@ -452,13 +453,13 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                     for (const auto& d : island.world->decisions) {
                         if (mount != doc.authored.anchors.end() && d.rejection.empty() &&
                             std::find(d.anchors.begin(), d.anchors.end(), selected) != d.anchors.end()) {
-                            value("Supports", riot::idText(d.pathId));
+                            value("Supports", prkos::idText(d.pathId));
                             mountInUse = true;
                         }
                         if (!d.rejection.empty()) {
                             ++rejected;
-                            ImGui::PushID(riot::idText(d.pathId).c_str());
-                            if (option(riot::idText(d.pathId).c_str(),
+                            ImGui::PushID(prkos::idText(d.pathId).c_str());
+                            if (option(prkos::idText(d.pathId).c_str(),
                                        "Select the unresolved surface and inspect its actual rejection.")) {
                                 cancelGesture();
                                 selected = d.pathId;
@@ -493,8 +494,8 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                                                                        : records[id];
                         }
                         for (const auto& [id, role] : records) {
-                            ImGui::PushID(riot::idText(id).c_str());
-                            value("Field", riot::idText(id));
+                            ImGui::PushID(prkos::idText(id).c_str());
+                            value("Field", prkos::idText(id));
                             value("Requested", role.empty() ? "Opening variation" : role);
                             const auto local = doc.fieldChoices.find(id);
                             if (local != doc.fieldChoices.end()) {
@@ -518,7 +519,7 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                                     }
                                     if (!d.alternatives.empty()) {
                                         applied |= role == "open" && d.reason == "covered-sides";
-                                        reason = riot::architecture::explanation(d.reason);
+                                        reason = prkos::architecture::explanation(d.reason);
                                     }
                                 }
                                 for (const auto& h : site.plan->buildings) {
@@ -560,12 +561,12 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
                 const auto& stats = session.stats();
                 ImGui::Text("Structures %zu rebuilt, %zu reused", stats.generated, stats.reused);
                 for (const auto& id : stats.changedStructures) {
-                    value("Changed structure", riot::idText(id));
+                    value("Changed structure", prkos::idText(id));
                 }
                 ImGui::Text("Sites %zu rebuilt, %zu reused", stats.architecture.generated,
                             stats.architecture.reused);
                 for (const auto& id : stats.changedSites) {
-                    value("Changed site", riot::idText(id));
+                    value("Changed site", prkos::idText(id));
                 }
             }
             ImGui::EndTabItem();
@@ -600,11 +601,11 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
             section("MATERIAL");
             ImGui::BeginDisabled(!materialAvailable);
             ImGui::SetNextItemWidth(-1);
-            bool opened = ImGui::BeginCombo("##material", riot::paint::viewName(appearance.view));
+            bool opened = ImGui::BeginCombo("##material", prkos::paint::viewName(appearance.view));
             if (opened) {
-                for (int i = 0; i < int(riot::paint::View::Count); ++i) {
-                    auto v = static_cast<riot::paint::View>(i);
-                    if (option(riot::paint::viewName(v), viewHints[i], appearance.view == v) &&
+                for (int i = 0; i < int(prkos::paint::View::Count); ++i) {
+                    auto v = static_cast<prkos::paint::View>(i);
+                    if (option(prkos::paint::viewName(v), viewHints[i], appearance.view == v) &&
                         appearance.view != v) {
                         appearance.view = v;
                         dirtyCanvas = true;
@@ -690,8 +691,8 @@ void LevelEditor::inspect(riot::Camera& camera, riot::paint::PainterlyRenderer* 
             }
             tip("Show authored lines, mounts and protected spaces. Rejections remain visible. G");
             section("DETAIL");
-            for (int i = int(riot::paint::Detail::Count) - 1; i >= 0; --i) {
-                const auto detail = riot::paint::Detail(i);
+            for (int i = int(prkos::paint::Detail::Count) - 1; i >= 0; --i) {
+                const auto detail = prkos::paint::Detail(i);
                 if (ImGui::RadioButton(detailNames[i], appearance.detail == detail) &&
                     appearance.detail != detail) {
                     appearance.detail = detail;

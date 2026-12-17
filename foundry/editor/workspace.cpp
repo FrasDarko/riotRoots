@@ -93,7 +93,7 @@ bool option(const char* label, const char* hint, bool selected) {
     tip(hint);
     return picked;
 }
-void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, float scale, bool hovered) {
+void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, float scale, bool hovered) {
     const auto& io = ImGui::GetIO();
     navigate(camera, cursor, hovered);
     if (pan) {
@@ -122,7 +122,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
         adjustRoomPointer(point, reach, io.KeyAlt);
     } else if (snapGrid && (tool != Tool::Select || dragging) && !shapeHandle) {
         constexpr double stepM = .25;
-        const auto base = tool == Tool::Select ? origin : riot::WorldPoint{};
+        const auto base = tool == Tool::Select ? origin : prkos::WorldPoint{};
         point = {base.x + stepM * std::round((point.x - base.x) / stepM),
                  base.y + stepM * std::round((point.y - base.y) / stepM)};
     }
@@ -134,7 +134,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
         if (shapeHandle && dragging && shapePreview) {
             // The point follows the pointer, relative to the space; the feet stay on the floor.
             const auto room =
-                std::ranges::find(session.document().regions, shapeOwner, &riot::architecture::Region::id);
+                std::ranges::find(session.document().regions, shapeOwner, &prkos::architecture::Region::id);
             auto& points = shapePreview->points;
             if (room != session.document().regions.end() && *shapeHandle < points.size()) {
                 const auto b = room->bounds;
@@ -168,7 +168,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
             refreshSurvey();
             for (const auto& region : survey.spaces) {
                 for (const auto& cell : region.cells) {
-                    if (riot::insidePolygon(point, cell)) {
+                    if (prkos::insidePolygon(point, cell)) {
                         measuredKey = region.key;
                         dirtyCanvas = true;
                         return;
@@ -184,7 +184,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
             }
             cancelGesture();
             {
-                const auto previous = fieldSelection.empty() ? selected : riot::organic::Id{};
+                const auto previous = fieldSelection.empty() ? selected : prkos::organic::Id{};
                 selectAt(point, 9 * scale / camera.pixelsPerMeter(canvasView), io.KeyShift,
                          why && !io.KeyCtrl && group.empty());
                 selectedVertex = vertex;
@@ -195,8 +195,8 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
                                                   [](double x, auto p) { return x < p.x; });
                     if (right != draft.begin() && right != draft.end()) {
                         const auto index = size_t(right - draft.begin());
-                        if (auto y = riot::sampleSurface(draft, point.x)) {
-                            session.editVertex(selected, index, riot::WorldPoint{point.x, *y});
+                        if (auto y = prkos::sampleSurface(draft, point.x)) {
+                            session.editVertex(selected, index, prkos::WorldPoint{point.x, *y});
                             selectedVertex = index;
                             dragging = false;
                             focusSelection = true;
@@ -212,7 +212,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
                     if (!group.erase(selected)) {
                         group.insert(selected);
                     } else {
-                        selected = group.empty() ? riot::organic::Id{} : *group.begin();
+                        selected = group.empty() ? prkos::organic::Id{} : *group.begin();
                     }
                     dragging = false;
                 } else if (!group.contains(selected) || !fieldSelection.empty()) {
@@ -231,7 +231,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
         case Tool::Surface:
             if (draft.empty() ||
                 ((draft.size() == 1 || ((point.x > draft.back().x) == (draft[1].x > draft[0].x))) &&
-                 std::abs(point.x - draft.back().x) >= riot::minimumPointSpacingM)) {
+                 std::abs(point.x - draft.back().x) >= prkos::minimumPointSpacingM)) {
                 firstStroke = draft.empty();
                 draft.push_back(point);
                 dirtyCanvas = true;
@@ -242,7 +242,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
             }
             break;
         case Tool::Anchor:
-            session.addAnchor(point, pinMount && kind == Kind::Surface ? selected : riot::organic::Id{});
+            session.addAnchor(point, pinMount && kind == Kind::Surface ? selected : prkos::organic::Id{});
             pinMount = false;
             selected = session.document().authored.anchors.back().id;
             kind = Kind::Anchor;
@@ -288,7 +288,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
         firstStroke = false;
         if (hovered && tool == Tool::Surface && draft.size() == 1 &&
             ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).x != 0 &&
-            std::abs(point.x - draft.front().x) >= riot::minimumPointSpacingM) {
+            std::abs(point.x - draft.front().x) >= prkos::minimumPointSpacingM) {
             draft.push_back(point);
             action(SDLK_RETURN, camera);
         }
@@ -302,7 +302,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
             editStart = SDL_GetTicksNS();
             if (shapeHandle && shapePreview) {
                 auto room = std::ranges::find(session.document().regions, shapeOwner,
-                                              &riot::architecture::Region::id);
+                                              &prkos::architecture::Region::id);
                 if (room != session.document().regions.end() && room->envelope->shape != *shapePreview &&
                     std::hypot(pointer.x - origin.x, pointer.y - origin.y) > 1e-8) {
                     auto region = *room;
@@ -344,8 +344,8 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
                 }
             } else if (tool == Tool::Region) {
                 // A room drawn over part of another is fitted beside it, so that the two share a wall.
-                const riot::organic::Bounds drawn{std::min(origin.x, point.x), std::max(origin.x, point.x),
-                                                  std::min(origin.y, point.y), std::max(origin.y, point.y)};
+                const prkos::organic::Bounds drawn{std::min(origin.x, point.x), std::max(origin.x, point.x),
+                                                   std::min(origin.y, point.y), std::max(origin.y, point.y)};
                 const auto fitted = drawRoomEnvelope ? fitBeside(drawn, session.document()) : drawn;
                 selected = session.addRegion(fitted, newPurpose, drawRoomEnvelope);
                 kind = Kind::Region;
@@ -356,7 +356,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
                 message = fitted == drawn ? "Functional region created."
                                           : "Room fitted beside its neighbour: the two share a wall.";
                 if (const auto* issue = session.roomPlacementIssue(selected)) {
-                    message = riot::architecture::explanation(issue->reason);
+                    message = prkos::architecture::explanation(issue->reason);
                 }
             } else if (tool == Tool::Reserve) {
                 session.reserve({std::min(origin.x, point.x), std::max(origin.x, point.x),
@@ -370,7 +370,7 @@ void LevelEditor::canvasInput(riot::Camera& camera, riot::PixelPoint cursor, flo
         cancelGesture();
     }
 }
-void LevelEditor::shortcuts(riot::Camera& camera, bool hovered) {
+void LevelEditor::shortcuts(prkos::Camera& camera, bool hovered) {
     // Text and modal navigation belong entirely to ImGui. Tab remains available for keyboard focus.
     if (ImGui::GetIO().WantTextInput || prompt != Prompt::None || help || !confirmation.empty() ||
         ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
@@ -433,7 +433,7 @@ void LevelEditor::shortcuts(riot::Camera& camera, bool hovered) {
         }
     }
 }
-void LevelEditor::dialogs(riot::Camera& camera, Graphics& graphics) {
+void LevelEditor::dialogs(prkos::Camera& camera, Graphics& graphics) {
     if (showConfirmation) {
         ImGui::OpenPopup("Unsaved changes");
         showConfirmation = false;
@@ -544,7 +544,7 @@ void LevelEditor::dialogs(riot::Camera& camera, Graphics& graphics) {
         ImGui::EndPopup();
     }
 }
-void LevelEditor::paintCanvas(Graphics& graphics, const riot::Camera& camera, float scale) {
+void LevelEditor::paintCanvas(Graphics& graphics, const prkos::Camera& camera, float scale) {
     const auto revision = session.currentRevision();
     const bool mapsReady = renderStats.pending && graphics.materialRenderer()->hasReadyMaps();
     repainted = dirtyCanvas || mapsReady || paintedRevision != revision || lastScale != scale ||
@@ -623,7 +623,7 @@ void LevelEditor::gridLabels(ImVec2 pos, float width, float height) const {
     }
 }
 
-void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot::Viewport& view,
+void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prkos::Viewport& view,
                             float scale) {
     auto& io = ImGui::GetIO();
     float u = ui.scale();
@@ -724,7 +724,7 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
                    "Explore the gallery source layout with the native generator."}}) {
                 if (option(item.label, item.hint)) {
                     try {
-                        session.useExample(riot::LevelDocument::load(
+                        session.useExample(prkos::LevelDocument::load(
                             std::filesystem::path(SDL_GetBasePath()) / "assets/levels/examples" /
                             (std::string(item.file) + ".json")));
                         selected.clear();
@@ -886,9 +886,9 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     const float width = std::max(1.f, avail.x - sidebar - (inspector ? ImGui::GetStyle().ItemSpacing.x : 0));
     const float height = std::max(1.f, avail.y - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.y);
     auto pos = ImGui::GetCursorScreenPos();
-    const riot::Viewport next{std::max(1, int(std::lround(width))), std::max(1, int(std::lround(height))),
-                              std::max(1, int(std::lround(width * view.pixelWidth / view.windowWidth))),
-                              std::max(1, int(std::lround(height * view.pixelHeight / view.windowHeight)))};
+    const prkos::Viewport next{std::max(1, int(std::lround(width))), std::max(1, int(std::lround(height))),
+                               std::max(1, int(std::lround(width * view.pixelWidth / view.windowWidth))),
+                               std::max(1, int(std::lround(height * view.pixelHeight / view.windowHeight)))};
     if (!canvas || canvasView.pixelWidth != next.pixelWidth || canvasView.pixelHeight != next.pixelHeight) {
         SdlOwner<SDL_Texture, SDL_DestroyTexture> replacement(
             SDL_CreateTexture(graphics.drawTarget(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET,
@@ -964,7 +964,7 @@ void LevelEditor::workspace(Graphics& graphics, riot::Camera& camera, const riot
     drawList->PopClipRect();
     ImGui::End();
 }
-void LevelEditor::draw(Graphics& graphics, riot::Camera& camera, const riot::Viewport& windowView,
+void LevelEditor::draw(Graphics& graphics, prkos::Camera& camera, const prkos::Viewport& windowView,
                        float displayScale) {
     auto start = SDL_GetTicksNS();
     ui.begin(float(windowView.pixelHeight) / windowView.windowHeight, displayScale);

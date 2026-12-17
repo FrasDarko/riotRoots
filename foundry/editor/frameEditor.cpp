@@ -9,9 +9,9 @@
 
 namespace foundry {
 namespace {
-using riot::architecture::FrameDesign;
-using riot::architecture::InfillDesign;
-using riot::architecture::TunnelDesign;
+using prkos::architecture::FrameDesign;
+using prkos::architecture::InfillDesign;
+using prkos::architecture::TunnelDesign;
 struct Choice {
     const char* key;
     const char* label;
@@ -106,7 +106,7 @@ bool LevelEditor::inspectLayers(FrameDesign& frame, InfillDesign& infill, bool t
     return changed;
 }
 
-const riot::architecture::Region* LevelEditor::findTunnel(const riot::organic::Id& tunnel) const {
+const prkos::architecture::Region* LevelEditor::findTunnel(const prkos::organic::Id& tunnel) const {
     for (const auto& [key, site] : session.islands().architectureSites()) {
         for (const auto& region : site.input.regions) {
             if (region.id == tunnel && region.envelope && region.envelope->tunnel) {
@@ -117,10 +117,10 @@ const riot::architecture::Region* LevelEditor::findTunnel(const riot::organic::I
     return nullptr;
 }
 
-void LevelEditor::inspectTunnel(const riot::organic::Id& id) {
+void LevelEditor::inspectTunnel(const prkos::organic::Id& id) {
     const auto* tunnel = findTunnel(id);
     section("TUNNEL");
-    value("ID", riot::idText(id));
+    value("ID", prkos::idText(id));
     if (!tunnel) {
         ImGui::TextWrapped("This tunnel is not dug at present. Its settings are kept for when it is.");
         return;
@@ -129,7 +129,7 @@ void LevelEditor::inspectTunnel(const riot::organic::Id& id) {
     ImGui::Text("Length   %.2f m", b.right - b.left);
     const auto& doc = session.document();
     const auto saved = doc.tunnels.find(id);
-    const auto current = saved == doc.tunnels.end() ? riot::TunnelEdit{} : saved->second;
+    const auto current = saved == doc.tunnels.end() ? prkos::TunnelEdit{} : saved->second;
     auto next = current;
     if (*tunnel->envelope->tunnel != current.geometry) {
         ImGui::TextWrapped("Dug plain: this geometry would run the tunnel into a room or up through the "
@@ -155,7 +155,7 @@ void LevelEditor::inspectTunnel(const riot::organic::Id& id) {
     traceItem("Auto junction");
     tip("Meet each room with one shared portal rib and keep the tunnel's own ribs clear of its wall.");
     inspectLayers(next.frame, next.infill, true);
-    if (button("Restore automatic tunnel", "Clear this tunnel's settings.", current != riot::TunnelEdit{},
+    if (button("Restore automatic tunnel", "Clear this tunnel's settings.", current != prkos::TunnelEdit{},
                "The tunnel is already automatic.")) {
         next = {};
     }
