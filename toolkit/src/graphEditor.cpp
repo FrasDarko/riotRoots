@@ -100,9 +100,14 @@ GraphEvents graphEditor(const char* id, const Graph& graph, GraphDrag& drag, flo
     const GraphAxis& yAxis = drag.handle ? drag.y : graph.y;
     const PlotMapping& map = layout.mapping;
     const PixelRect& plot = map.plot();
-    const std::optional<std::size_t> under = drag.handle ? drag.handle
-                                             : hovered   ? hitHandle(graph, layout, pointer)
-                                                         : std::nullopt;
+    // (assigned by branches, not one conditional expression: MinGW GCC 13 reports the latter as maybe
+    // uninitialised)
+    std::optional<std::size_t> under;
+    if (drag.handle) {
+        under = drag.handle;
+    } else if (hovered) {
+        under = hitHandle(graph, layout, pointer);
+    }
     if (hovered && under && !drag.handle) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     }
@@ -212,7 +217,7 @@ GraphEvents graphEditor(const char* id, const Graph& graph, GraphDrag& drag, flo
                                 pen.at({px + 2 * scale, r.bottom() + 2 * scale}), c);
             centre = pen.at({px, r.top + r.height / 2});
         }
-        if (under == i) {
+        if (under && *under == i) {
             list->AddCircle(centre, 8 * scale, colourOf(Rgba::hex(0xe8a33a)), 0, 1.5f * scale);
         }
     }
