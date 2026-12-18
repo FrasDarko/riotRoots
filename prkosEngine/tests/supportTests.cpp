@@ -82,6 +82,15 @@ int main() {
         for (size_t k = 0; k < outline.size(); ++k) {
             holes += area(outline[k]) < 0;
         }
+        // Anchors off the face by a hair, or a face leaning a little: the ribs still run on through them.
+        auto shifted = g;
+        shifted.nodes[0].x += 3e-4;
+        shifted.nodes[1].x += 3e-4;
+        shifted.nodes[2].x -= 5e-4;
+        auto leaning = g;
+        leaning.nodes[0].x += .3;
+        expect(supportOutline(shifted).size() == 5 && supportOutline(leaning).size() == 5,
+               "nodes nearly in line keep every opening");
         expect(area(outline[0]) > 0 && holes == 4, "the outline runs clockwise, the openings the other way");
         // Under the span, between the main arches, the background stays open.
         bool open = true;

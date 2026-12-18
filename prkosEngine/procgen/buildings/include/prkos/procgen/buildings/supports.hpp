@@ -142,7 +142,8 @@ struct SurfaceSettings {
         3.14; ///< Its middle plane behind the gameplay plane (Z0): 3.14 / 3.80 of the slab's depth.
     double limitM = .66; ///< Its half thickness levels off softly below this (m): the slab's depth less Z0.
     double cellM = .06;  ///< The grid the depth is solved on.
-    std::vector<SlabBend> bends;
+    std::vector<SlabBend> bends{};
+    bool operator==(const SurfaceSettings&) const = default;
 };
 /// @brief One corner of a triangle of a support's front face.
 struct SurfaceVertex {

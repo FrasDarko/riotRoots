@@ -126,6 +126,8 @@ std::vector<std::vector<Out>> outsOf(const SupportGraph& graph, const std::vecto
     return outs;
 }
 // The curve closing the space from rib `a` to the next rib `b` round node `o`.
+/// Two ribs from a node whose directions' dot product is below this run nearly straight on.
+constexpr double straightOn = -.95;
 Sector sectorOf(WorldPoint o, const Out& a, const Out& b, bool single) {
     Sector s;
     if (single) {
@@ -149,6 +151,11 @@ Sector sectorOf(WorldPoint o, const Out& a, const Out& b, bool single) {
     if (c < 0 && q > -.8) { // the outer side of a bend: a short curve, so that it does not eat the rib
         sa = std::min(sa, 1.3 * a.half);
         tb = std::min(tb, 1.3 * b.half);
+    }
+    // Nearly straight on, ribs of two widths: their offset edges meet far away, or never. The curve steps
+    // from one width to the other as it does where they are exactly opposite.
+    if (q < straightOn && (std::abs(u) >= sa || std::abs(v) >= tb)) {
+        u = v = 0;
     }
     const double k = c > 0 && q > 0 ? .82 : .60;
     s.fits = !(u >= sa || v >= tb);

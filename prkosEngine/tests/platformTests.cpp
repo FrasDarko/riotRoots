@@ -1,0 +1,314 @@
+// Platforms in the buildings generator (prkos/procgen/buildings/buildings.hpp): the slab keeps its drawn
+// line, joins what it reaches without a seam or a threshold, and gets the support its bearings call for.
+#include "prkos/geometry/polygonBooleans.hpp"
+#include "prkos/procgen/buildings/buildings.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+namespace {
+using prkos::Ring;
+using prkos::WorldPoint;
+using namespace prkos::buildings;
+int failures = 0;
+void expect(bool ok, const std::string& what) {
+    if (!ok) {
+        std::printf("FAILED: %s\n", what.c_str());
+        ++failures;
+    }
+}
+bool near(WorldPoint p, WorldPoint q, double tolerance) {
+    return std::hypot(p.x - q.x, p.y - q.y) <= tolerance;
+}
+double nearest(const Building& b, WorldPoint p) {
+    double best = 1e300;
+    for (const auto& part : b.section) {
+        for (const auto q : part.ring) {
+            best = std::min(best, std::hypot(q.x - p.x, q.y - p.y));
+        }
+    }
+    return best;
+}
+bool solidAt(const Building& b, WorldPoint p) {
+    std::vector<prkos::geometry::LabelledRing> region;
+    for (const auto& r : b.solid) {
+        region.push_back(prkos::geometry::labelled(r, 0));
+    }
+    return prkos::geometry::covers(region, p);
+}
+Platform platform(std::u16string id, std::vector<WorldPoint> points, double thickness = .4) {
+    Platform p;
+    p.id = std::move(id);
+    p.points = std::move(points);
+    p.thicknessM = thickness;
+    return p;
+}
+
+void validity() {
+    expect(platform(u"p", {{0, 0}, {10, 0}}).valid(), "a straight slab is valid");
+    expect(platform(u"p", {{10, 0}, {4, -2}, {0, -2}}).valid(), "drawn right to left is valid");
+    expect(!platform(u"p", {{0, 0}}).valid(), "one point is not a platform");
+    expect(!platform(u"p", {{0, 0}, {5, 0}, {3, -1}}).valid(), "a line that turns back is not");
+    expect(!platform(u"p", {{0, 0}, {1, -3}}).valid(), "a segment steeper than 70 degrees is not");
+    auto thick = platform(u"p", {{0, 0}, {10, 0}});
+    thick.thicknessM = 3;
+    expect(!thick.valid(), "a thickness outside the range is not");
+}
+
+void freeSlab() {
+    // Drawn right to left, with a bend: on its own, in the air, no support wanted.
+    auto slab = platform(u"deck", {{12, -1}, {6, 0}, {0, 0}});
+    slab.supports = SupportMode::None;
+    const Style style;
+    const auto built = generate({}, style, {}, {}, {}, std::span{&slab, 1});
+    expect(built.size() == 1, "a platform on its own is a building");
+    if (built.empty()) {
+        return;
+    }
+    const auto& b = built.front();
+    expect(b.platforms == std::vector<prkos::Id>{u"deck"} && b.rooms.empty(), "it holds the platform");
+    expect(!b.masksTerrain, "a platform on its own lies behind the rock");
+    expect(b.floors.size() == 1 && b.floors[0].id == u"deck" &&
+               b.floors[0].points == Ring{{0, 0}, {6, 0}, {12, -1}},
+           "its floor is the drawn line, exactly, left to right");
+    for (const auto p : slab.points) {
+        expect(nearest(b, p) < 1e-9, "every drawn point stays on the cast top");
+    }
+    expect(nearest(b, {0, .4}) > .03, "the lower corner of a free end is round");
+    expect(solidAt(b, {3, .2}) && !solidAt(b, {3, -.05}) && !solidAt(b, {3, .45}), "the solid is the slab");
+    expect(b.supports.empty() && b.unsupported.empty(), "None places no support");
+    expect(!b.section.empty() && b.section[0].depth[0] == style.depthM, "it takes the style's depth");
+}
+
+void onGround() {
+    const auto slab = platform(u"walk", {{0, 0}, {10, 0}});
+    Surroundings around;
+    around.rock = [](WorldPoint p) { return p.y > .5; };
+    const auto built = generate({}, Style{}, {}, {}, {}, std::span{&slab, 1}, around);
+    expect(built.size() == 1 && built[0].supports.empty() && built[0].unsupported.empty(),
+           "a slab lying on the ground all along needs no support");
+}
+
+void bridge() {
+    // A canyon 96 m wide between straight cliffs, its floor deeper on the left.
+    const auto slab = platform(u"bridge", {{-5, -.4}, {101, -.4}});
+    Surroundings around;
+    around.rock = [](WorldPoint p) {
+        return p.y > 0 && (p.x < 0 || p.x > 96 || p.y > (p.x < 48 ? 40 : 12.5));
+    };
+    const auto start = std::chrono::steady_clock::now();
+    const auto built = generate({}, Style{}, {}, {}, {}, std::span{&slab, 1}, around);
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    std::printf("  96 m bridge with its surface: %.2f s\n", seconds);
+    expect(built.size() == 1 && built[0].supports.size() == 1, "a span held at both ends gets one support");
+    if (built.size() != 1 || built[0].supports.size() != 1) {
+        return;
+    }
+    const auto& s = built[0].supports[0];
+    expect(s.layout == SupportLayout::Bridge && s.platform == u"bridge", "a bridge");
+    const auto& n = s.graph.nodes;
+    expect(n.size() == 14, "seven nodes a side");
+    if (n.size() == 14) {
+        expect(near(n[0], {0, 14.4}, .1), "the left lower anchor on the face, 0.15 L down");
+        expect(near(n[7], {96, 10}, .1), "the right one at 0.8 of the face exposed");
+        expect(near(n[2], {0, 0}, .05) && near(n[9], {96, 0}, .05), "the span's ends at the cliffs' edges");
+        expect(std::abs(n[4].y) < 1e-6 && std::abs(n[11].y) < 1e-6, "contacts on the underside");
+        expect(n[4].x > 30 && n[4].x < 45 && n[11].x > 55 && n[11].x < 70, "the main ribs' contacts");
+    }
+    expect(s.outline.size() == 5, "the outline and its four openings");
+    expect(!s.surface.empty(), "its surface is made");
+    expect(s.depth.middleM > 3.13 && s.depth.middleM < 3.15, "its middle plane 3.14 m back");
+    expect(!s.depth.bends.empty(), "its ribs bend where they come up to the slab");
+    expect(built[0].unsupported.empty(), "nothing left free");
+    expect(built[0].bounds.bottom > 14, "the bounds take in the support");
+
+    // A draft keeps the outline and leaves out the surface; with the previous one the surface comes back.
+    Surroundings draft = around;
+    draft.draft = true;
+    const auto sketched = generate({}, Style{}, {}, {}, {}, std::span{&slab, 1}, draft);
+    expect(sketched[0].supports.size() == 1 && sketched[0].supports[0].surface.empty() &&
+               sketched[0].supports[0].outline == s.outline,
+           "a draft has the outline, no surface");
+    Surroundings again = around;
+    again.previous = built;
+    const auto reused = generate({}, Style{}, {}, {}, {}, std::span{&slab, 1}, again);
+    expect(reused[0].supports.size() == 1 && reused[0].supports[0].surface == s.surface,
+           "the surface is reused");
+    again.rockRevision = 1;
+    const auto changed = generate({}, Style{}, {}, {}, {}, std::span{&slab, 1}, again);
+    expect(changed[0].supports[0].surface == s.surface,
+           "solved again for another rock, the same rock gives the same");
+}
+
+void cantilever() {
+    // A cliff face at x = 0; the slab reaches 20 m out of it.
+    const auto slab = platform(u"ledge", {{-3, -2}, {20, -2}});
+    Surroundings around;
+    around.rock = [](WorldPoint p) { return p.x < 0 && p.y > -10; };
+    auto built = generate({}, Style{}, {}, {}, {}, std::span{&slab, 1}, around);
+    expect(built.size() == 1 && built[0].supports.size() == 1 &&
+               built[0].supports[0].layout == SupportLayout::Cantilever,
+           "a slab held at one end gets a cantilever");
+    if (built.size() == 1 && built[0].supports.size() == 1) {
+        const auto& n = built[0].supports[0].graph.nodes;
+        expect(near(n[0], {0, -1.6 + 9.6}, .1), "its lower anchor on the face, 0.48 L down");
+        expect(near(n[5], {.92 * 20, -1.6}, .05), "its last contact short of the free end");
+    }
+    // Mirrored: the cliff on the right.
+    const auto mirrored = platform(u"ledge", {{-20, -2}, {3, -2}});
+    around.rock = [](WorldPoint p) { return p.x > 0 && p.y > -10; };
+    built = generate({}, Style{}, {}, {}, {}, std::span{&mirrored, 1}, around);
+    expect(built.size() == 1 && built[0].supports.size() == 1 &&
+               built[0].supports[0].layout == SupportLayout::Cantilever &&
+               near(built[0].supports[0].graph.nodes[5], {-.92 * 20, -1.6}, .05),
+           "a cantilever reaching left is mirrored");
+    // Nothing deep enough under it to anchor a support: left free and marked.
+    around.rock = [](WorldPoint p) { return p.x < 0 && p.y > -10 && p.y < -1.2; };
+    const auto shallow = platform(u"ledge", {{-3, -2}, {20, -2}});
+    built = generate({}, Style{}, {}, {}, {}, std::span{&shallow, 1}, around);
+    expect(built.size() == 1 && built[0].supports.empty() && built[0].unsupported.size() == 1 &&
+               built[0].unsupported[0].platform == u"ledge",
+           "no anchor: the slab is kept and the support marked unresolved");
+}
+
+void column() {
+    // Two rooms standing on a slab high above the ground, nothing else near: one column carries both.
+    const std::vector<Room> rooms{{u"left", {-13.4, -3.6, -8, 0}}, {u"right", {1.6, 9.8, -6.25, 0}}};
+    const auto slab = platform(u"deck", {{-14.8, 0}, {17, 0}}, .5);
+    Surroundings around;
+    around.rock = [](WorldPoint p) { return p.y > 13; };
+    const auto built = generate(rooms, Style{}, {}, {}, {}, std::span{&slab, 1}, around);
+    expect(built.size() == 1, "the rooms and the slab are one building");
+    if (built.size() != 1) {
+        return;
+    }
+    const auto& b = built[0];
+    expect(b.rooms.size() == 2 && b.platforms.size() == 1 && b.masksTerrain,
+           "with its rooms, in front of the rock");
+    expect(b.supports.size() == 1 && b.supports[0].layout == SupportLayout::Column, "one column");
+    if (b.supports.size() == 1) {
+        const auto& g = b.supports[0].graph;
+        expect(std::abs(g.nodes[0].y - 13) < .01, "standing on the ground straight below");
+        expect(g.contacts.size() == 8, "two contacts and two ends of the slab rib under each room");
+        for (const auto c : g.contacts) {
+            expect(std::abs(g.nodes[c].y - .42) < 1e-6, "contacts 0.08 m into the slab");
+        }
+        double right = -1e300;
+        for (const auto& node : g.nodes) {
+            right = std::max(right, node.x);
+        }
+        expect(right < 10.5, "no column under the slab reaching on past the right room");
+    }
+    // The floors: the rooms' own, and the slab where no room stands.
+    bool outside = false, underRoom = false;
+    for (const auto& f : b.floors) {
+        if (f.id == u"deck") {
+            outside = outside || (f.points.front().x <= -14.8 + 1e-9);
+            for (const auto p : f.points) {
+                underRoom = underRoom || (p.x > -13 && p.x < -4);
+            }
+        }
+    }
+    expect(outside && !underRoom, "the slab is a floor outside the rooms, the rooms' floors inside them");
+}
+
+void roomJoint() {
+    // A slab out of a room's right wall at its floor, the room on rock: a cantilever, and no entrance.
+    const std::vector<Room> rooms{{u"hall", {0, 10, -5, 0}}};
+    const auto slab = platform(u"balcony", {{10.25, 0}, {20, 0}});
+    Surroundings around;
+    around.rock = [](WorldPoint p) { return p.x < 10.25 && p.y > .5; };
+    const auto built = generate(rooms, Style{}, {}, {}, {}, std::span{&slab, 1}, around);
+    expect(built.size() == 1 && built[0].platforms.size() == 1, "the slab joins the room's building");
+    if (built.size() != 1) {
+        return;
+    }
+    const auto& b = built[0];
+    expect(std::ranges::none_of(
+               b.openings, [](const Cut& c) { return c.opening.wall == Wall::Right && !c.opening.closed; }),
+           "touching a closed wall opens no entrance");
+    // The room's cast foot curves in under its wall: the top meets it sharp, on the drawn line.
+    bool corner = false;
+    for (const auto& part : b.section) {
+        for (const auto p : part.ring) {
+            corner = corner || (p.y == 0 && p.x > 9.8 && p.x < 10.3);
+        }
+    }
+    expect(corner && nearest(b, {20, 0}) < 1e-9, "the top meets the wall on the drawn line");
+    for (double x = 10.4; x < 19.8; x += .5) {
+        expect(solidAt(b, {x, .02}) && !solidAt(b, {x, -.02}), "the top stays as drawn");
+    }
+    expect(nearest(b, {10.05, .4}) > .1, "the underside blends into the wall");
+    expect(solidAt(b, {10.2, .3}) && solidAt(b, {10.3, .3}), "no seam: the slab and the wall are one solid");
+    expect(b.supports.size() == 1 && b.supports[0].layout == SupportLayout::Cantilever,
+           "a cantilever under it");
+}
+
+void tunnelMouth() {
+    // A ramp up to a tunnel's open end, its top level with the tunnel's floor.
+    Tunnel tunnel{u"bore", {{{0, 0}}, {{10, 0}}}};
+    const auto ramp = platform(u"ramp", {{10, 0}, {20, 2}});
+    Surroundings around;
+    around.rock = [](WorldPoint p) { return p.y > 2.5; };
+    auto shaped = ramp;
+    shaped.supports = SupportMode::None;
+    const auto built = generate({}, Style{}, {}, {}, std::span{&tunnel, 1}, std::span{&shaped, 1}, around);
+    expect(built.size() == 1 && built[0].tunnels.size() == 1 && built[0].platforms.size() == 1,
+           "the ramp joins the tunnel");
+    if (built.size() != 1) {
+        return;
+    }
+    const auto& b = built[0];
+    for (double x = 9.2; x <= 10.8; x += .2) {
+        const double y = x < 10 ? 0. : (x - 10) * .2;
+        expect(solidAt(b, {x, y + .02}) && !solidAt(b, {x, y - .02}),
+               "one floor through the mouth, no threshold");
+    }
+    bool ramped = false, bored = false;
+    for (const auto& f : b.floors) {
+        ramped = ramped || (f.id == u"ramp" && f.points.front() == WorldPoint{10, 0} &&
+                            f.points.back() == WorldPoint{20, 2});
+        bored = bored || (f.id == u"bore" && std::abs(f.points.back().x - 10) < 1e-6);
+    }
+    expect(ramped && bored, "the tunnel's floor runs to its end and the ramp's from there");
+}
+
+void windows() {
+    Room hall{u"hall", {0, 10, -5, 0}};
+    hall.windows.push_back({{2, 5, -4, -1}, .5});
+    hall.windows.push_back({{-3, -1, -4, -1}, .5}); // outside the room: nothing
+    const auto built = generate(std::span{&hall, 1}, Style{});
+    expect(built.size() == 1 && built[0].windows.size() == 1, "a window inside its room's rear wall");
+    if (built.size() == 1 && built[0].windows.size() == 1) {
+        const auto& w = built[0].windows[0];
+        double left = 1e300, right = -1e300;
+        for (const auto p : w) {
+            left = std::min(left, p.x);
+            right = std::max(right, p.x);
+        }
+        expect(std::abs(left - 2) < 1e-9 && std::abs(right - 5) < 1e-9, "as wide as drawn");
+        expect(std::ranges::none_of(w, [](WorldPoint p) { return near(p, {2, -4}, .1); }),
+               "its corners round");
+    }
+}
+} // namespace
+
+int main() {
+    validity();
+    freeSlab();
+    onGround();
+    bridge();
+    cantilever();
+    column();
+    roomJoint();
+    tunnelMouth();
+    windows();
+    if (failures) {
+        std::printf("platforms: %d checks failed\n", failures);
+        return 1;
+    }
+    std::printf("platforms: all checks passed\n");
+    return 0;
+}

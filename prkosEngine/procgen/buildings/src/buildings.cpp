@@ -1,5 +1,6 @@
 #include "prkos/procgen/buildings/buildings.hpp"
 #include "casting.hpp"
+#include "platforms.hpp"
 #include "prkos/core/localSeed.hpp"
 #include "prkos/geometry/contours.hpp"
 #include "tunnels.hpp"
@@ -24,6 +25,7 @@ using detail::labelledAll;
 using detail::levelM;
 using detail::minus;
 using detail::outward;
+using detail::PlatformShape;
 using detail::Region;
 using detail::ringControls;
 using detail::TunnelGroup;
@@ -1139,8 +1141,9 @@ Bounds ringsBounds(std::span<const Ring> rings) {
 }
 /// Rooms that touch, and the tunnels that reach them or each other: one building.
 struct Cluster {
-    std::vector<size_t> groups;  ///< Into the level's groups, ascending.
-    std::vector<size_t> tunnels; ///< Tunnel indices, ascending.
+    std::vector<size_t> groups;    ///< Into the level's groups, ascending.
+    std::vector<size_t> tunnels;   ///< Tunnel indices, ascending.
+    std::vector<size_t> platforms; ///< Platform indices, ascending.
 };
 /// The level as its buildings are cast from it.
 struct Level {
@@ -1150,15 +1153,20 @@ struct Level {
     std::vector<Ring> everyRing;               ///< Every footprint ring.
     std::vector<Ring> walks;                   ///< Where characters walk outside: the ground and every roof.
     std::vector<TunnelShape> shapes;           ///< By tunnel.
+    std::vector<PlatformShape> slabs;          ///< By platform.
     std::vector<Cluster> clusters;             ///< In the order of the buildings.
 };
 Level levelOf(std::span<const Room> drawn, const Style& style, std::span<const Path> ground,
-              std::span<const Tunnel> tunnels) {
+              std::span<const Tunnel> tunnels, std::span<const Platform> platforms = {},
+              const std::function<bool(WorldPoint)>& rock = {}) {
     if (!style.valid()) {
         throw std::invalid_argument("A building style value is outside its range");
     }
     if (!std::ranges::all_of(tunnels, [](const Tunnel& t) { return t.valid(); })) {
         throw std::invalid_argument("A tunnel has fewer than two points or a value outside its range");
+    }
+    if (!std::ranges::all_of(platforms, [](const Platform& p) { return p.valid(); })) {
+        throw std::invalid_argument("A platform's line or a value of it is outside its range");
     }
     Level level;
     level.rooms = usable(drawn);
@@ -1190,11 +1198,40 @@ Level levelOf(std::span<const Room> drawn, const Style& style, std::span<const P
             }
         }
     }
-    for (size_t t = 0; t < tunnels.size(); ++t) {
-        level.shapes.push_back(detail::tunnelShape(tunnels, t, style, everyCell, level.walks));
+    // Platforms are ground for the open ends of tunnels, not for the rooms' entrances.
+    std::vector<Ring> tops;
+    for (const auto& platform : platforms) {
+        tops.push_back(detail::platformLine(platform));
     }
-    // A tunnel joins the rooms whose structure it reaches, and the tunnels whose structure it meets.
-    const size_t groupCount = level.grouped.size(), count = groupCount + tunnels.size();
+    auto tunnelWalks = level.walks;
+    tunnelWalks.insert(tunnelWalks.end(), tops.begin(), tops.end());
+    for (size_t t = 0; t < tunnels.size(); ++t) {
+        level.shapes.push_back(detail::tunnelShape(tunnels, t, style, everyCell, tunnelWalks));
+    }
+    // A platform's end joins what it reaches: a room's structure, a tunnel's, another slab or the rock.
+    std::vector<Region> drawnSlabs;
+    for (size_t p = 0; p < platforms.size(); ++p) {
+        drawnSlabs.push_back(detail::slabUnder(tops[p], platforms[p].thicknessM));
+    }
+    for (size_t p = 0; p < platforms.size(); ++p) {
+        const auto reaches = [&](WorldPoint q) {
+            return std::ranges::any_of(everyCell, [&](const Bounds& c) { return contains(c, q); }) ||
+                   std::ranges::any_of(level.shapes,
+                                       [&](const TunnelShape& t) {
+                                           return contains(t.box, q) && geometry::covers(t.outer, q);
+                                       }) ||
+                   std::ranges::any_of(drawnSlabs,
+                                       [&](const Region& slab) {
+                                           return &slab != &drawnSlabs[p] && geometry::covers(slab, q);
+                                       }) ||
+                   (rock && rock(q));
+        };
+        level.slabs.push_back(detail::platformShape(platforms[p], tunnels.size() + 1 + p, reaches));
+    }
+    // A tunnel joins the rooms whose structure it reaches, and the tunnels whose structure it meets; a
+    // platform the rooms, tunnels and platforms its slab reaches.
+    const size_t groupCount = level.grouped.size(), firstPlatform = groupCount + tunnels.size(),
+                 count = firstPlatform + platforms.size();
     std::vector<size_t> parent(count);
     std::iota(parent.begin(), parent.end(), size_t{0});
     auto root = [&](size_t i) {
@@ -1226,6 +1263,33 @@ Level levelOf(std::span<const Room> drawn, const Style& style, std::span<const P
             }
         }
     }
+    const auto near = [](const Bounds& a, const Bounds& b) {
+        return overlap(a.left, a.right, b.left, b.right) > 0 && overlap(a.top, a.bottom, b.top, b.bottom) > 0;
+    };
+    for (size_t p = 0; p < platforms.size(); ++p) {
+        const auto& slab = level.slabs[p];
+        if (slab.slab.empty()) {
+            continue;
+        }
+        for (size_t g = 0; g < groupCount; ++g) {
+            if (std::ranges::any_of(level.grouped[g].members, [&](size_t i) {
+                    const auto c = cell(rooms[i].bounds, style.wallM);
+                    return near(c, slab.box) && detail::overlaps(slab.slab, Region{boxRing(c, 0)});
+                })) {
+                unite(g, firstPlatform + p);
+            }
+        }
+        for (size_t t = 0; t < tunnels.size(); ++t) {
+            if (near(level.shapes[t].box, slab.box) && detail::overlaps(level.shapes[t].outer, slab.slab)) {
+                unite(groupCount + t, firstPlatform + p);
+            }
+        }
+        for (size_t q = 0; q < p; ++q) {
+            if (near(level.slabs[q].box, slab.box) && detail::overlaps(level.slabs[q].slab, slab.slab)) {
+                unite(firstPlatform + q, firstPlatform + p);
+            }
+        }
+    }
     // Each set's root is its first member: groups (in the order of their first rooms) come before tunnels.
     std::vector<size_t> slot(count, SIZE_MAX);
     for (size_t i = 0; i < count; ++i) {
@@ -1235,7 +1299,13 @@ Level levelOf(std::span<const Room> drawn, const Style& style, std::span<const P
             level.clusters.emplace_back();
         }
         auto& cluster = level.clusters[slot[r]];
-        (i < groupCount ? cluster.groups : cluster.tunnels).push_back(i < groupCount ? i : i - groupCount);
+        if (i < groupCount) {
+            cluster.groups.push_back(i);
+        } else if (i < firstPlatform) {
+            cluster.tunnels.push_back(i - groupCount);
+        } else {
+            cluster.platforms.push_back(i - firstPlatform);
+        }
     }
     return level;
 }
@@ -1281,12 +1351,13 @@ std::vector<TunnelGroup> spacesOf(const Level& level, const Cluster& cluster,
     }
     return found;
 }
-SectionRing sectionOf(const detail::LabelledRing& r, std::span<const Tunnel> tunnels, const Style& style) {
+// `depths`: by the owner of a section label (detail::sectionTunnel()): the rooms', then each tunnel's, then
+// each platform's.
+SectionRing sectionOf(const detail::LabelledRing& r, std::span<const double> depths) {
     SectionRing part{r.ring, {}, {}};
     for (const auto label : r.labels) {
         part.inner.push_back((label & detail::innerBit) != 0);
-        const auto t = detail::sectionTunnel(label);
-        part.depth.push_back(t ? tunnels[t - 1].depth(style) : style.depthM);
+        part.depth.push_back(depths[std::min(detail::sectionTunnel(label), depths.size() - 1)]);
     }
     return part;
 }
@@ -1296,11 +1367,13 @@ struct RoomCast {
     std::vector<Ring> interior;         ///< Cast, hole-like.
     std::vector<Bounds> cells, hollows; ///< By room index.
     std::vector<Bounds> doors;          ///< The open entrances from tunnels.
+    std::vector<Bounds> open;           ///< Every open opening.
 };
-// Cast the building's tunnels and join them to its rooms: the exact solid, the tunnels' spaces and
-// floors, the section and the inside.
-void addTunnels(Building& building, const Level& level, const Cluster& cluster, const Group& group,
-                std::span<const Tunnel> tunnels, const Style& style, const RoomCast& rooms) {
+// Cast the building's tunnels and platforms and join them to its rooms: the exact solid (and, in `base`,
+// the solid without the platforms), the tunnels' spaces, the floors, the section and the inside.
+void addTunnels(Building& building, Region& base, const Level& level, const Cluster& cluster,
+                const Group& group, std::span<const Tunnel> tunnels, std::span<const Platform> platforms,
+                std::span<const double> depths, const Style& style, const RoomCast& rooms) {
     auto spaces = spacesOf(level, cluster, tunnels);
     Region structure;
     for (auto& space : spaces) {
@@ -1314,6 +1387,11 @@ void addTunnels(Building& building, const Level& level, const Cluster& cluster, 
             building.outline.push_back(r.ring);
         }
     }
+    for (const auto p : cluster.platforms) {
+        for (const auto& r : level.slabs[p].cast) {
+            building.outline.push_back(r.ring);
+        }
+    }
     // Exact: the rooms' solid with the tunnels' structure, less the rooms' hollows and the entrances.
     std::vector<Bounds> clear;
     for (const auto i : group.members) {
@@ -1324,7 +1402,22 @@ void addTunnels(Building& building, const Level& level, const Cluster& cluster, 
     clear.insert(clear.end(), rooms.doors.begin(), rooms.doors.end());
     const auto hollowRegion = labelledAll(geometry::boxOutlines(clear), 0);
     structure = combine(structure, hollowRegion, BooleanOp::Difference);
-    const auto solid = combine(labelledAll(rooms.solid, 0), structure, BooleanOp::Union);
+    auto solid = combine(labelledAll(rooms.solid, 0), structure, BooleanOp::Union);
+    base = solid;
+    // The platforms' slabs join it, leaving the tunnels' spaces and the open openings free.
+    auto keepOpen = labelledAll(building.tunnelSpace, 0);
+    for (const auto& r : labelledAll(geometry::boxOutlines(rooms.open), 0)) {
+        keepOpen.push_back(r);
+    }
+    if (!cluster.platforms.empty()) {
+        Region slabs;
+        for (const auto p : cluster.platforms) {
+            slabs.insert(slabs.end(), level.slabs[p].slab.begin(), level.slabs[p].slab.end());
+        }
+        slabs = keepOpen.empty() ? combine(slabs, {}, BooleanOp::Union)
+                                 : combine(slabs, keepOpen, BooleanOp::Difference);
+        solid = combine(solid, slabs, BooleanOp::Union);
+    }
     building.solid = detail::plain(solid);
     // The tunnels' floors where nothing stands on them and no room's floor takes over.
     Region cutters = solid;
@@ -1332,23 +1425,56 @@ void addTunnels(Building& building, const Level& level, const Cluster& cluster, 
     for (const auto i : group.members) {
         cutters.push_back(boxRing(rooms.cells[i], 0));
     }
+    const auto roomFloor = [&](WorldPoint m) {
+        return std::ranges::any_of(group.members, [&](size_t i) {
+            return contains(rooms.cells[i], m) && std::abs(m.y - level.rooms[i].bounds.bottom) < touchM;
+        });
+    };
     const auto keep = [&](WorldPoint m) {
         const WorldPoint above{m.x, m.y - probeM};
         if (geometry::covers(solid, above)) {
             return false;
         }
-        return std::ranges::none_of(group.members, [&](size_t i) {
-            return strictlyInside(rooms.hollows[i], above) ||
-                   (contains(rooms.cells[i], m) && std::abs(m.y - level.rooms[i].bounds.bottom) < touchM);
-        });
+        return std::ranges::none_of(group.members,
+                                    [&](size_t i) { return strictlyInside(rooms.hollows[i], above); }) &&
+               !roomFloor(m);
     };
     for (const auto& space : spaces) {
         auto floors = detail::tunnelFloors(space.space, tunnels, cutters, keep);
         building.floors.insert(building.floors.end(), floors.begin(), floors.end());
     }
-    // Cast: the tunnels' structure, joined where tunnels that do not share their space cross.
+    // The platforms' tops, exactly as drawn, where nothing stands on them and no room's floor takes over.
+    for (const auto p : cluster.platforms) {
+        const auto& top = level.slabs[p].top;
+        for (auto& piece : geometry::trimPath(top, cutters, [&](WorldPoint m, bool) {
+                 return !geometry::covers(solid, {m.x, m.y - probeM}) && !roomFloor(m);
+             })) {
+            if (piece.size() >= 2) {
+                building.floors.push_back({platforms[p].id, std::move(piece)});
+            }
+        }
+    }
+    // Cast: the tunnels' structure, joined where tunnels that do not share their space cross; a platform's
+    // joints by its joint radius.
     const auto reach = [&](std::uint32_t in, std::uint32_t out, double turn) {
-        return detail::junctionReach(tunnels, style, in, out, turn);
+        double joint = std::numeric_limits<double>::infinity();
+        for (const auto label : {in, out}) {
+            const auto owner = detail::sectionTunnel(label);
+            if (owner > tunnels.size()) {
+                const auto& platform = platforms[owner - tunnels.size() - 1];
+                const auto& top = level.slabs[owner - tunnels.size() - 1].top;
+                double shortest = std::numeric_limits<double>::infinity();
+                for (size_t k = 0; k + 1 < top.size(); ++k) {
+                    shortest =
+                        std::min(shortest, std::hypot(top[k + 1].x - top[k].x, top[k + 1].y - top[k].y));
+                }
+                joint = std::min({joint, platform.jointRadiusM, shortest / 2});
+            }
+        }
+        if (!std::isfinite(joint)) {
+            return detail::junctionReach(tunnels, style, in, out, turn);
+        }
+        return (in | out) & detail::floorBit ? 0. : joint;
     };
     Region cast;
     for (const auto& space : spaces) {
@@ -1398,13 +1524,30 @@ void addTunnels(Building& building, const Level& level, const Cluster& cluster, 
         cast = combine(section, cast, BooleanOp::Union);
         detail::fillet(cast, reach, &patches);
     }
+    if (!cluster.platforms.empty()) {
+        // The slabs, cast, leave the tunnels' insides and the open openings free and join the rest.
+        Region slabs, free;
+        for (const auto p : cluster.platforms) {
+            slabs.insert(slabs.end(), level.slabs[p].cast.begin(), level.slabs[p].cast.end());
+        }
+        for (const auto& [depth, region] : insides) {
+            free.insert(free.end(), region.begin(), region.end());
+        }
+        for (const auto& r : labelledAll(geometry::boxOutlines(rooms.open), 0)) {
+            free.push_back(r);
+        }
+        slabs =
+            free.empty() ? combine(slabs, {}, BooleanOp::Union) : combine(slabs, free, BooleanOp::Difference);
+        cast = cast.empty() ? slabs : combine(cast, slabs, BooleanOp::Union);
+        detail::fillet(cast, reach);
+    }
     if (!patches.empty() && !insides.empty()) {
         auto& deepest = *std::ranges::max_element(insides, {}, [](const auto& d) { return d.first; });
         deepest.second = combine(deepest.second, patches, BooleanOp::Union);
     }
     building.section.clear();
     for (const auto& r : cast) {
-        building.section.push_back(sectionOf(r, tunnels, style));
+        building.section.push_back(sectionOf(r, depths));
     }
     std::ranges::stable_sort(insides, std::greater{}, [](const auto& d) { return d.first; });
     for (const auto& [depth, region] : insides) {
@@ -1416,6 +1559,44 @@ void addTunnels(Building& building, const Level& level, const Cluster& cluster, 
         return tunnels[t].terrainMasking;
     });
 }
+// A window, inside the hollow of its room, its corners round: the window's side on the right.
+Ring windowRing(const Window& window, const Bounds& hollow) {
+    const Bounds b{std::max(window.bounds.left, hollow.left), std::min(window.bounds.right, hollow.right),
+                   std::max(window.bounds.top, hollow.top), std::min(window.bounds.bottom, hollow.bottom)};
+    if (width(b) < .05 || height(b) < .05) {
+        return {};
+    }
+    const double r = std::clamp(window.radiusM, 0., std::min(width(b), height(b)) / 2 - 1e-6);
+    const std::array<WorldPoint, 4> centres{{{b.right - r, b.top + r},
+                                             {b.right - r, b.bottom - r},
+                                             {b.left + r, b.bottom - r},
+                                             {b.left + r, b.top + r}}};
+    const int pieces = r > 1e-6 ? std::max(2, int(std::ceil(r * std::numbers::pi / 2 / chordM))) : 0;
+    Ring ring;
+    for (size_t c = 0; c < 4; ++c) {
+        // Clockwise on screen: from the top right corner round.
+        const double from = -std::numbers::pi / 2 + double(c) * std::numbers::pi / 2;
+        for (int k = 0; k <= pieces; ++k) {
+            const double a = from + std::numbers::pi / 2 * k / std::max(pieces, 1);
+            ring.push_back({centres[c].x + r * std::cos(a), centres[c].y + r * std::sin(a)});
+            if (pieces == 0) {
+                break;
+            }
+        }
+    }
+    return ring;
+}
+double lineY(std::span<const WorldPoint> line, double x) {
+    if (x <= line.front().x) {
+        return line.front().y;
+    }
+    for (size_t k = 0; k + 1 < line.size(); ++k) {
+        if (x <= line[k + 1].x) {
+            return line[k].y + (line[k + 1].y - line[k].y) * (x - line[k].x) / (line[k + 1].x - line[k].x);
+        }
+    }
+    return line.back().y;
+}
 } // namespace
 
 bool Style::valid() const {
@@ -1426,15 +1607,19 @@ bool Style::valid() const {
            in(maxSwellM, 0, 2) && in(cellDefinition, 0, 1) && in(jointPinch, 0, 1) && in(asymmetry, 0, 1) &&
            in(cornerThickening, 0, 1) && in(coveM, 0, 2) && in(vault, 0, .5) && in(depthM, .5, 20) &&
            in(bevelM, 0, .3) && in(partitionM, .1, 2) && in(passageHeightM, .5, 6) &&
-           in(passageWidthM, .3, 6) && in(openingRadiusM, 0, 1);
+           in(passageWidthM, .3, 6) && in(openingRadiusM, 0, 1) && in(rearCoveM, 0, 2) && in(jambM, 0, 10) &&
+           in(windowEdgeM, 0, 1) && in(ribM, .1, 2);
 }
 
 std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
                                std::span<const Opening> openings, std::span<const Path> ground,
-                               std::span<const Tunnel> tunnels) {
-    const auto level = levelOf(drawn, style, ground, tunnels);
+                               std::span<const Tunnel> tunnels, std::span<const Platform> platforms,
+                               const Surroundings& around) {
+    const auto level = levelOf(drawn, style, ground, tunnels, platforms, around.rock);
     const auto& rooms = level.rooms;
     std::vector<Building> built;
+    std::vector<Region> bases; // by building: its solid without its platforms
+    std::vector<double> slabDepths(platforms.size(), style.depthM);
     for (const auto& cluster : level.clusters) {
         const auto group = membersOf(level, cluster);
         Building building;
@@ -1443,6 +1628,26 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
         }
         for (const auto t : cluster.tunnels) {
             building.tunnels.push_back(tunnels[t].id);
+        }
+        // Each edge's depth by its owner: the rooms', each tunnel's, each platform's (what it joins, unless
+        // it decides its own).
+        std::vector<double> depths{style.depthM};
+        for (const auto& tunnel : tunnels) {
+            depths.push_back(tunnel.depth(style));
+        }
+        double joined = style.depthM;
+        if (group.members.empty() && !cluster.tunnels.empty()) {
+            joined = 0;
+            for (const auto t : cluster.tunnels) {
+                joined = std::max(joined, tunnels[t].depth(style));
+            }
+        }
+        for (size_t p = 0; p < platforms.size(); ++p) {
+            depths.push_back(platforms[p].inherit ? joined : platforms[p].depthM);
+        }
+        for (const auto p : cluster.platforms) {
+            building.platforms.push_back(platforms[p].id);
+            slabDepths[p] = depths[tunnels.size() + 1 + p];
         }
         for (const auto g : cluster.groups) {
             building.footprint.insert(building.footprint.end(), level.footprints[g].begin(),
@@ -1492,6 +1697,7 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
                 if (!c.opening.closed) {
                     cutOut.push_back(c.box);
                     open.push_back(c.box);
+                    cast.open.push_back(c.box);
                     if (c.opening.kind != OpeningKind::Entrance) {
                         inside.push_back(c.box);
                     } else if (!c.opening.other.empty()) {
@@ -1564,15 +1770,81 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
             if (!cast.interior.empty()) {
                 building.interior.push_back({cast.interior, style.depthM});
             }
+            for (const auto i : group.members) {
+                for (const auto& window : rooms[i].windows) {
+                    if (auto ring = windowRing(window, hollows[i]); ring.size() >= 3) {
+                        building.windows.push_back(std::move(ring));
+                    }
+                }
+            }
         }
-        if (cluster.tunnels.empty()) {
+        Region base;
+        if (cluster.tunnels.empty() && cluster.platforms.empty()) {
             building.solid = cast.solid;
             building.masksTerrain = true;
+            base = labelledAll(cast.solid, 0);
         } else {
-            addTunnels(building, level, cluster, group, tunnels, style, cast);
+            addTunnels(building, base, level, cluster, group, tunnels, platforms, depths, style, cast);
         }
-        building.bounds = ringsBounds(building.outline);
         built.push_back(std::move(building));
+        bases.push_back(std::move(base));
+    }
+    // The supports, once every building stands: what carries a slab may be another building.
+    std::vector<Bounds> baseBoxes;
+    for (const auto& b : bases) {
+        baseBoxes.push_back(detail::boundsOf(b));
+    }
+    for (size_t b = 0; b < built.size(); ++b) {
+        for (const auto p : level.clusters[b].platforms) {
+            const auto& shape = level.slabs[p];
+            if (platforms[p].supports != SupportMode::Auto || shape.top.size() < 2) {
+                continue;
+            }
+            // The rooms that stand on the slab: their floors on it, wider than a wall.
+            std::vector<Bounds> standing;
+            for (const auto& room : rooms) {
+                const auto c = cell(room.bounds, style.wallM);
+                const double from = std::max(c.left, shape.top.front().x),
+                             to = std::min(c.right, shape.top.back().x);
+                if (to - from <= style.wallM + .5) {
+                    continue;
+                }
+                const double y = lineY(shape.top, (from + to) / 2);
+                if (room.bounds.bottom >= y - .05 &&
+                    room.bounds.bottom <= y + platforms[p].thicknessM + .05) {
+                    standing.push_back(c);
+                }
+            }
+            const auto carries = [&](WorldPoint q) {
+                if (around.rock && around.rock(q)) {
+                    return true;
+                }
+                const bool under =
+                    std::ranges::any_of(standing, [&](const Bounds& c) { return contains(c, q); });
+                for (size_t o = 0; o < bases.size() && !under; ++o) {
+                    if (contains(baseBoxes[o], q) && geometry::covers(bases[o], q)) {
+                        return true;
+                    }
+                }
+                for (size_t o = 0; o < level.slabs.size(); ++o) {
+                    if (o != p && contains(level.slabs[o].box, q) &&
+                        geometry::covers(level.slabs[o].slab, q)) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            const detail::SupportSite site{&platforms[p], &shape,  slabDepths[p], platforms[p].rib(style),
+                                           standing,      carries, &around};
+            detail::placeSupports(site, built[b].supports, built[b].unsupported);
+        }
+    }
+    for (auto& building : built) {
+        auto rings = building.outline;
+        for (const auto& support : building.supports) {
+            rings.insert(rings.end(), support.outline.begin(), support.outline.end());
+        }
+        building.bounds = ringsBounds(rings);
     }
     return built;
 }

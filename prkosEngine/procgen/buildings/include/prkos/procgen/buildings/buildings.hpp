@@ -75,7 +75,9 @@
 /// @endcode
 #pragma once
 #include "prkos/geometry/shapes.hpp"
+#include "prkos/procgen/buildings/supports.hpp"
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <vector>
@@ -85,10 +87,17 @@ namespace prkos::buildings {
 /// of the architecture generator and the rock's walkable plates in the default view.
 inline constexpr double defaultDepthM = 3.8;
 
+/// @brief A window through a room's rear wall: authored with its room, and moved with it.
+struct Window {
+    Bounds bounds{};    ///< Where it lies in the level; only what lies inside the room's rear wall is cut.
+    double radiusM = 1; ///< How round its corners are, in the level's plane.
+    bool operator==(const Window&) const = default;
+};
 /// @brief One room as the designer drew it: authored.
 struct Room {
     Id id;
-    Bounds bounds{}; ///< Its place in the level; `bottom` is its floor.
+    Bounds bounds{};               ///< Its place in the level; `bottom` is its floor.
+    std::vector<Window> windows{}; ///< Through its rear wall: the background shows through them.
     bool operator==(const Room&) const = default;
 };
 
@@ -136,8 +145,23 @@ struct Style {
     /// Propose entrances where ground outside meets a room's floor (see generate()).
     bool autoEntrances = true;
     double depthM = defaultDepthM; ///< How far back from the gameplay plane the building reaches.
-    double bevelM = .06;           ///< Width of the bevel along the edges of the front cross-section.
-    std::uint32_t seed{};          ///< Varies how far each side swells and where.
+    /// Width of the bevel along the edges of the front cross-section, where the edges are not `rounded`.
+    double bevelM = .06;
+    /// Round every edge of the cast section in depth (profile E): the front curves back into the faces
+    /// running back over about 0.436 of the structure's local thickness (less than half of it and of the
+    /// depth), the back likewise, and the rear wall meets floors and ceilings in a cove. Off: a flat front
+    /// with a bevel. Supports are always rounded.
+    bool rounded = true;
+    double rearCoveM =
+        .4; ///< With `rounded`: how far the cove where the rear wall meets a floor runs along them.
+    /// How far forward from the rear wall the side wall returns at a doorway (a passage, or an entrance
+    /// through a side wall): a jamb in the back of the depth; in front of it the passage stays free.
+    double jambM = 1.42;
+    double windowEdgeM = .26; ///< How wide the soft edge round a window through the rear wall is.
+    /// How wide the end ribs of supports are: the scale of the support material. Bridges and columns
+    /// scale their ribs by it, cantilevers are drawn in it.
+    double ribM = .36;
+    std::uint32_t seed{}; ///< Varies how far each side swells and where.
     /// @return Whether every value is finite and inside the range Foundry offers.
     bool valid() const;
     bool operator==(const Style&) const = default;
@@ -197,6 +221,65 @@ struct Tunnel {
     bool operator==(const Tunnel&) const = default;
 };
 
+/// A segment of a platform may be no steeper than this, degrees from the horizontal.
+inline constexpr double platformSlopeDeg = 70;
+/// @brief Whether a platform is carried by supports the generator places.
+enum class SupportMode {
+    Auto, ///< Supports where nothing carries it: a bridge, a cantilever or a column (see generate()).
+    None, ///< None: the slab hangs free, its joints with what it reaches kept.
+};
+/// @brief A platform as the designer drew it: authored. A slab whose top is its drawn line, where
+/// characters walk; from a building or a cliff it is a cantilever, between two a bridge, between two
+/// heights a ramp.
+struct Platform {
+    Id id;
+    /// The top of the slab, at least two points, in the order drawn (either way along); x strictly
+    /// monotonic, no segment steeper than platformSlopeDeg. Every point stays where it is drawn.
+    std::vector<WorldPoint> points;
+    double thicknessM = .4;    ///< Square to each segment; the same however far it spans.
+    double endRoundingM = .15; ///< How round the lower corner of a free end is.
+    /// How far its underside blends into the wall or the structure it joins, along the joint.
+    double jointRadiusM = .8;
+    SupportMode supports = SupportMode::Auto;
+    double depthM = defaultDepthM; ///< How far back it reaches; what it joins decides when `inherit`.
+    double ribM = .36;             ///< The width of its supports' end ribs; the style's when `inherit`.
+    /// Take the depth from the building it joins (the style's for rooms, the deepest tunnel's for
+    /// tunnels alone, else the style's) and the rib width from the style.
+    bool inherit = true;
+    /// @return The width of its supports' end ribs, as cast with `style`.
+    double rib(const Style& style) const {
+        return inherit ? style.ribM : ribM;
+    }
+    /// @return Whether it has two points apart, x strictly monotonic, no segment too steep, and every
+    /// value finite and inside the range Foundry offers.
+    bool valid() const;
+    bool operator==(const Platform&) const = default;
+};
+/// @brief Which layout a support has.
+enum class SupportLayout {
+    Bridge,     ///< bridgeGraph(): a free span between two bearings.
+    Cantilever, ///< cantileverGraph(): a span from one bearing, its end free.
+    Column,     ///< treeGraph(): a column from the ground under a slab nothing else carries.
+};
+/// @brief A support the generator placed under a platform. Derived, for the eye only: it adds no walk
+/// surfaces and no solid; characters walk on the slab.
+struct Support {
+    Id platform;
+    SupportLayout layout{};
+    SupportGraph graph;        ///< In the level's frame.
+    std::vector<Ring> outline; ///< supportOutline() of the graph.
+    SurfaceSettings depth;     ///< Its depth, as supportSurface() takes it.
+    /// supportSurface() of the outline with `depth`, rock left out; empty in a draft (Surroundings::draft).
+    std::vector<SurfaceVertex> surface;
+    std::uint64_t rockRevision{}; ///< Of the rock the surface was made with.
+    bool operator==(const Support&) const = default;
+};
+/// @brief Where a platform needs a support and nothing could anchor one: shown to the designer.
+struct Unsupported {
+    Id platform;
+    WorldPoint at; ///< The middle of the stretch left free, on the slab's underside.
+    bool operator==(const Unsupported&) const = default;
+};
 /// @brief What an opening goes through.
 enum class OpeningKind {
     Passage,  ///< The partition between two rooms side by side.
@@ -326,10 +409,31 @@ struct Building {
     /// outside them, deepest first. Behind each lies its rear wall; an entrance or a tunnel's open end
     /// opens to the outside, the rear wall ending on the inner edge of the entrance. For the eye only.
     std::vector<Interior> interior;
+    std::vector<Id> platforms;            ///< In document order.
+    std::vector<Support> supports;        ///< By platform, along each from left to right.
+    std::vector<Unsupported> unsupported; ///< By platform, along each from left to right.
+    /// The windows through the rear walls of its rooms: the rooms' windows inside their hollows, their
+    /// corners round, solid on the right as a hollow's box is. For the eye only.
+    std::vector<Ring> windows;
     /// It cuts the terrain where it lies in it: it has rooms, or a tunnel that does (Tunnel::terrainMasking).
+    /// Platforms on their own lie behind the rock, which keeps its cliffs.
     bool masksTerrain{};
-    Bounds bounds{}; ///< Of the cast outline.
+    Bounds bounds{}; ///< Of the cast outline and the supports.
     bool operator==(const Building&) const = default;
+};
+
+/// @brief What the buildings stand in: the rock, and what an editor already has.
+struct Surroundings {
+    /// Whether a point lies in the rock: supports anchor in it and stand on it, and what of them lies
+    /// in it is left out. None: no rock. Must be pure (the same point, the same answer).
+    std::function<bool(WorldPoint)> rock;
+    /// Changes whenever `rock` does: supports cast with another revision are not reused.
+    std::uint64_t rockRevision{};
+    /// Leave out the supports' surfaces (an editor shows the outline while a gesture lasts).
+    bool draft = false;
+    /// Buildings generated before: a support with the same outline, depth and rock revision keeps its
+    /// surface instead of solving it again.
+    std::span<const Building> previous;
 };
 
 /// @brief Cast the buildings and tunnels of a level.
@@ -344,14 +448,28 @@ struct Building {
 /// tunnel is open where ground meets its floor as it does an entrance's.
 /// @param tunnels Authored tunnels; an entrance is proposed where one passes through a room's outer wall,
 /// roof or floor slab, unless an opening there already lets it through.
-/// @return One building per group of touching rooms, joined by the tunnels that reach them, in the order
-/// of each group's first room; then the tunnels on their own, in the order of their first tunnel. Pure
-/// and deterministic: the same input gives the same bytes on every platform. Linear in the number of
+/// @param platforms Authored platforms. A platform that reaches a room's structure, a tunnel's or
+/// another platform's is cast with it in one piece: the seam goes, the openings stay open (a platform
+/// never fills a tunnel's space or an open opening), and its underside blends into what it joins by
+/// Platform::jointRadiusM. Touching a closed wall opens no entrance, but its top is ground for the open
+/// end of a tunnel: level with the tunnel's floor, the two are one floor. A free end is rounded from
+/// below by Platform::endRoundingM, its top kept to the drawn point. With SupportMode::Auto, where
+/// nothing lies under the slab (within 0.3 m of its underside: the rock, other buildings and
+/// platforms, not rooms that stand on it), a stretch held at both ends is a bridge, one held at one end
+/// a cantilever, and a platform held nowhere a column from the first ground straight below; short
+/// stretches the slab spans alone. A stretch with nothing to anchor its support is left free and listed
+/// in Building::unsupported.
+/// @param around The rock and what an editor already has (see Surroundings).
+/// @return One building per group of touching rooms, joined by the tunnels and platforms that reach
+/// them, in the order of each group's first room; then the tunnels on their own, joined by the platforms
+/// that reach them, in the order of their first tunnel; then the platforms on their own. Pure and
+/// deterministic: the same input gives the same bytes on every platform. Linear in the number of
 /// points it makes, quadratic in the rooms of one building.
-/// @throws std::invalid_argument when the style or a tunnel is not valid().
+/// @throws std::invalid_argument when the style, a tunnel or a platform is not valid().
 std::vector<Building> generate(std::span<const Room> rooms, const Style& style,
                                std::span<const Opening> openings = {}, std::span<const Path> ground = {},
-                               std::span<const Tunnel> tunnels = {});
+                               std::span<const Tunnel> tunnels = {}, std::span<const Platform> platforms = {},
+                               const Surroundings& around = {});
 /// @brief Every place an opening can go through the buildings of `rooms`, open or not: for an editor that
 /// adds openings.
 /// @return Building by building, in the order of Building::openings: each with its track and where a new
