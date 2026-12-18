@@ -15,6 +15,7 @@ build/release/bin/seed-and-sprocket --skin protagonistica-b                  # a
 build/release/bin/seed-and-sprocket --demo --frames 75 --hidden --capture a.png   # a scripted player: a pitch, a swing, a run, a jump
 build/release/bin/seed-and-sprocket --day 30 --day-start .75                 # a day and a night in 30 s, starting at midnight
 build/release/bin/seed-and-sprocket --day 0 --no-lamps                       # the level's own sun, standing still, and no lamps
+build/release/bin/seed-and-sprocket --demo --frames 300 --hidden --sync      # frame timings with the GPU's work in them
 ```
 
 You play a batter and a Crawler standing on the level's ground. The camera follows the one the keyboard
@@ -23,7 +24,7 @@ drives. Characters start at `--spawn`, otherwise at the start of the level's fir
 A day and a night pass every minute (`--day`): the sun rises on the left, crosses the sky and sets on the
 right, then the moon does, and the light, its colour and the sky behind the level follow them. Six
 lanterns hang along the ground around where play starts, and the batter carries one in her left hand
-(`--no-lamps` takes them away).
+(`--no-lamps` takes them away). On a weak GPU both are expensive; see `docs/PERFORMANCE.md`.
 
 | Keys | |
 | --- | --- |

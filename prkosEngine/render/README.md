@@ -87,8 +87,9 @@ lamp (its depth changing in a straight line on the way), with the sun's skipping
 channel, and `shadowSoften.frag` softens them. A shadow takes as much of a lamp's light as of the sun's.
 A lamp a model carries (`Lamp::carrier`) casts no shadow of that model: the hand that holds it does not
 darken its light. Four lamps add about 0.25 ms to a 1920 x 1080 view on the development machine's
-integrated GPU; the test above checks that a room's roof shadows its rear wall from a lamp above it. A tile
-painted for `draw` shows its picture until its replacement is ready.
+integrated GPU, and about 20 ms to the game's 1280 x 720 on a GeForce GT 710 (`docs/PERFORMANCE.md`); the
+test above checks that a room's roof shadows its rear wall from a lamp above it. A tile painted for `draw`
+shows its picture until its replacement is ready.
 
 The sky's light (`Appearance::sky`, `SkyLight`) stands for the level's sun and ambient light when a day
 passes: a sun or a moon whose direction lights the rock (each tile's `TerrainShading` is pushed with it
@@ -96,7 +97,9 @@ instead of the direction it was painted in), the rooms, the castings and the mod
 and whose strengths and colours scale and tint the ambient light and the sun's (`skyLight` and `sunLight`
 in `terrain.frag` and `surfaceLight.glsl`); the lamps' light stays as it is. The rock keeps the small
 shadows of its own detail as they were painted in the level's sun, and the daylight lets the sun into the
-rooms where it let the level's in. Without it the picture is the level's own to the pixel.
+rooms where it let the level's in. Without it the picture is the level's own to the pixel. A light that
+turns from frame to frame makes the lattice cast everything again in every frame: about 33 ms of a frame on
+a GeForce GT 710 (`docs/PERFORMANCE.md`).
 
 Daylight (`Backdrop::daylight`, `prkos/geometry/daylight.hpp`; for a level `prkos::LevelDaylight`) says how
 much of the sky and the sun reaches each point: inside a room only what its openings and windows let in,

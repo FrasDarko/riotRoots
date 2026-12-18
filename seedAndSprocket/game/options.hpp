@@ -13,6 +13,7 @@
 ///   seed-and-sprocket --focus 22 42 12             start on (22, 42) m, 12 m across (play: 16 m)
 ///   seed-and-sprocket --day 0 --no-lamps           the level's own sun, standing still; no lamps
 ///   seed-and-sprocket --day-start .75              start at midnight
+///   seed-and-sprocket --demo --frames 300 --hidden --sync   frame times with the GPU's work in them
 ///   seed-and-sprocket --version
 /// @endcode
 #pragma once
@@ -46,7 +47,9 @@ struct Options {
     double daySeconds = 60;
     /// The hour play starts at, as a share of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight.
     double dayStart = .1;
-    bool lamps = true;    ///< Lanterns hang along the ground and the batter carries one (Lanterns).
+    bool lamps = true; ///< Lanterns hang along the ground and the batter carries one (Lanterns).
+    /// Wait for the GPU to finish each frame, so that the frame timings hold its work (a measurement).
+    bool synchronize = false;
     bool version = false; ///< Print the version and exit.
     bool help = false;    ///< Print usage() and exit.
 };

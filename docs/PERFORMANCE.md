@@ -52,8 +52,16 @@ default zoom, 80 pixels per metre in a 1280 pixel window):
 build/release/bin/seed-and-sprocket assets/levels/examples/showcase.json --focus 22 42 16 --frames 600 --hidden
 ```
 
-These are the CPU's times: the GPU works through a frame while the CPU prepares the next. What the
-shadows cost the GPU, which waits for each frame, is printed by the shading test:
+These are the CPU's times: the GPU works through a frame while the CPU prepares the next. With a
+hidden window nothing holds the CPU back, so when the GPU is the slower one its work piles up unseen
+(the run then takes far longer than its frames add up to). `--sync` waits for the GPU at the end of
+every frame, so the times hold its work; measure the GPU's cost with it:
+
+```sh
+build/release/bin/seed-and-sprocket --demo --frames 300 --hidden --sync
+```
+
+What the shadows cost the GPU is also printed by the shading test:
 
 ```sh
 ctest --test-dir build/release -R terrain-shading --verbose | grep "px per metre"
@@ -92,6 +100,64 @@ Frame cost does not grow with rock detail because the rock is painted once into 
 The ~120 ms of full generation stays out of Foundry's frame loop: an edit shows a flat preview
 silhouette at once and the full terrain is generated on a worker thread, then committed.
 
+## Day, night and lamps on a weak GPU
+
+Intel i7-7700K with a GeForce GT 710 (driver 456.71, Vulkan), `release` preset, December 2026. The game's
+demo on `examples/rock-gallery.json`, 1280 × 720, Full detail, 300 frames with `--sync`; the median of two
+runs (p95 in brackets, frames in ms). At the follow camera's zoom the shadow lattice holds 144 texels per
+metre: 2240 × 2256 texels, of which the sun's rays start in 1664 × 1152, each up to 1200 texels long.
+
+| Run | Median | p95 |
+| --- | --- | --- |
+| `--day 0 --no-lamps`: the level's own sun, as before | 9.3 | (16) |
+| `--day 0`: four lamps (the carried one and three hung) | 30.0 | (41) |
+| `--no-lamps`: the day passing | 45.6 | (64) |
+| default: both | 66.4 | (87) |
+
+Where it goes, found by leaving out one pass at a time (temporary switches, not in the code):
+
+| Cost | ms |
+| --- | --- |
+| the sun's rays cast again (`shadowMarch.frag`, `shadowSoften.frag`) because the light turned since the last frame | 24 |
+| the depth of the rock and the rooms cast again with them, which does not depend on the light at all | 9 |
+| the lamps' rays (`lampMarch.frag`): one lamp; four lamps | 6.8; 9.5 |
+| the lamps' light where the rock, the rooms and the models are drawn, four lamps (one: 3.5) | 6 |
+| the models' capsule shadows in the sun; the four lamps' on top of them | 1.8; 4.4 |
+| softening the lamps' shadows | < 0.5 |
+
+`Appearance::shadowDetail` (not an option of the game yet) takes the lattice to half or a quarter of the
+resolution in each direction: both features cost 27.6 ms at Half and 18 ms at Quarter (Half: 6.7 ms for the
+level's own sun, 20 ms with the day passing, 15 ms with the lamps).
+
+What to do about it, the most for the least first; the gains marked measured come from the switches above,
+the others are estimates:
+
+1. **Keep the depth when only the light turns.** `castShadows` casts the lattice's depth again whenever the
+   ray changes, though the depth is the same for any light; only the rays need casting. −9 ms with the day
+   passing (measured: 45.6 → 36.9, both features 66.4 → 56.8). A few lines in `castShadows`.
+2. **Move the sky's light in steps and cast the new shadows over several frames.** In a 60 s day the light
+   turns 0.1° a frame. Turned in steps of about 1° (every ten frames), the rays of the next step could be
+   cast a band of the core at a time into the lattice's second set, while the frame shows the first, and
+   the two swapped (or blended) once it is done: about a tenth of 24 ms a frame. The bigger change, and
+   the one that makes a moving sun about as cheap as a still one.
+3. **Cast the shadows at a lower resolution where the GPU is weak.** Half: 66 → 27.6 ms (measured), without
+   any other change; softer edges. This is what the planned level-of-detail module should choose by the
+   hardware; for now it could be a `--shadow-detail` option of the game.
+4. **Cast the lamps' shadows at half the lattice's resolution, and only within each lamp's reach.** They are
+   soft anyway, and one lamp alone costs 6.8 ms because the carried one reaches over most of the view:
+   −5 ms or so of the 9.5.
+5. **Give each rock tile only the lamps that reach it.** `terrain.frag` and the rooms loop over every lamp of
+   the frame in every pixel, two layers of rock deep; most pixels are within reach of one lamp or none:
+   about −4 of the 6 ms.
+6. **Lay the lamps' model shadows only where they can fall** (within a lamp's reach around the models'
+   boxes, as the sun's are laid over the boxes swept away from it), instead of over the whole view: about
+   −3 of the 4.4 ms.
+7. **Lamps without shadows.** Small decorative lamps (the hung lanterns) could skip theirs
+   (`Lamp::shadows`): about 1 ms each in the rays, and their model shadows.
+
+With 1 and 2 the day passing would cost a few ms over the still sun, and with 4 to 6 four lamps about
+9 ms on this GPU: the default game at 20–25 ms a frame, and about 15 ms with 3 as well.
+
 ## Known costs and open items
 
 - The architecture renderer issues one render pass per casting. It is cheap for today's levels;
@@ -99,5 +165,6 @@ silhouette at once and the full terrain is generated on a worker thread, then co
 - Full terrain generation (~120 ms for a 75 × 25 m level) is above the 100 ms preview budget. It
   runs off the frame loop, so it costs latency, not frames; the description stage is where the
   time goes and the first place to look.
-- The target hardware has not been measured yet. Before tuning anything further, run the two
-  commands above on the weakest machine the game should support and record the result here.
+- The target hardware has not been chosen yet. A GeForce GT 710 is measured above: the shadow lattice
+  is what costs on it — cast anew every frame while the day's light turns, and the lamps' rays over the
+  whole view.

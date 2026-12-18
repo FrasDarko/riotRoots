@@ -158,7 +158,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - Buildings have no stairs, supports, platforms, equipment, foundations, windows, textures or lighting
   of their own yet, are not drawn with the rock in the GPU pass (Foundry draws them over it, or behind
   it for tunnels that leave the rock whole), have no navigation and are not in the game.
-- Nothing has been measured on the target hardware (`docs/PERFORMANCE.md`).
+- The target hardware is not chosen yet. On a GeForce GT 710 the game's demo takes about 9 ms a frame
+  with the level's own sun, 30 ms with four lamps, 46 ms with the day passing and 66 ms with both
+  (`docs/PERFORMANCE.md`, which proposes what to do about it).
 - The rock's tiles bake the shadow of their own detail (shingles, tunnel walls) for the level's sun, and
   keep it as the day's sun moves; a lamp casts none at that scale. The daylight inside rooms lets the
   day's sun in where it let the level's. Without a GPU, Foundry shows rock and rooms as flat silhouettes.

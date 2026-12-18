@@ -10,7 +10,7 @@ std::string usage() {
     return "usage: seed-and-sprocket [level.json] [--detail quarter|half|full] [--focus x y widthM] "
            "[--frames N] "
            "[--capture file.png] [--hidden] [--spawn x y] [--batters N] [--crawlers N] [--skin id] "
-           "[--demo] [--day S] [--day-start F] [--no-lamps] [--version] [--help]\n"
+           "[--demo] [--day S] [--day-start F] [--no-lamps] [--sync] [--version] [--help]\n"
            "\n"
            "  level.json    a level saved from Foundry (default: the staged example level)\n"
            "  --frames N    stop after N frames and print frame timings (no frame limit; play is held\n"
@@ -30,6 +30,7 @@ std::string usage() {
            ".1)\n"
            "  --no-lamps    no lanterns along the ground and none in the batter's hand\n"
            "  --hidden      do not show the window\n"
+           "  --sync        wait for the GPU every frame, so that --frames times its work too\n"
            "\n"
            "  A D / arrows run, W / up / Z / K / Space jump, J / X swing, B throw, C aerial, Shift walk,\n"
            "  R respawn, Tab switches batter and Crawler; a gamepad plays as well.\n"
@@ -133,6 +134,8 @@ Options parseOptions(int argc, char** argv) {
             }
         } else if (argument == "--no-lamps") {
             options.lamps = false;
+        } else if (argument == "--sync") {
+            options.synchronize = true;
         } else if (argument == "--capture") {
             if (i + 1 >= argc) {
                 throw std::invalid_argument("--capture needs a file name");

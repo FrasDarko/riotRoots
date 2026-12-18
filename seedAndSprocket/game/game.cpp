@@ -302,7 +302,7 @@ bool Game::draw(double alpha) {
                          view.center, look.lamps);
     }
     const auto stats =
-        painter.draw(world.scene(), view, viewport, look, false,
+        painter.draw(world.scene(), view, viewport, look, options.synchronize,
                      {terrainLayer.quads(), earthLayer.quads(), world.daylight()}, cast.instances());
     Lanterns::drawGlows(renderer, view, viewport, look.lamps);
     const bool finished =
