@@ -475,6 +475,29 @@ void sessionPlatforms() {
     require(session.undo() && doc.buildingPlatforms.size() == 1, "undo restores a deleted platform");
 }
 
+void sessionSupportUndo() {
+    // A ledge out of a tall room over a lower one, whose roof takes the lower rib: the lower room moved
+    // away and Undo derive the support again as it was, with nothing left from where the room stood.
+    foundry::EditSession session;
+    session.addBuildingRoom({-10, 0, -9, 0});
+    const auto low = session.addBuildingRoom({0, 7, -3.6, 0});
+    prkos::buildings::Platform drawn;
+    drawn.points = {{.25, -9}, {6.25, -9}, {13.25, -10}};
+    session.addBuildingPlatform(drawn);
+    const auto supports = [&] {
+        std::vector<prkos::buildings::Support> all;
+        for (const auto& building : session.buildings()) {
+            all.insert(all.end(), building.supports.begin(), building.supports.end());
+        }
+        return all;
+    };
+    const auto before = supports();
+    require(before.size() == 1, "the ledge has its support");
+    session.setBuildingRoom(low, {12, 19, -3.6, 0});
+    require(supports() != before, "the lower room moved away, the support is derived again");
+    require(session.undo() && supports() == before, "undo derives the support as it was");
+}
+
 void sessionWindows() {
     foundry::EditSession session;
     const auto hall = session.addBuildingRoom({0, 10, -6, 0});
@@ -515,6 +538,7 @@ int main() {
         sessionCommands();
         sessionTunnels();
         sessionPlatforms();
+        sessionSupportUndo();
         sessionWindows();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "building editing: %s\n", error.what());
