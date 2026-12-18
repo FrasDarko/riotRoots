@@ -18,6 +18,10 @@ body adds to forward kinematics, and what its hands hold.
 | `prkos/motion/biped/gait.hpp` | `gait`: walking and running - starts, stops, turns, the walk-run switch, the crouched walk, uneven ground; `gaitStart` (from standing feet or a landing), `gaitCycle` (the walk's rhythm at a speed), `gaitParams` (the stride) |
 | `prkos/motion/biped/air.hpp` | `air`: the jump's take-off, flight and reach for the landing, a fall, a wall jump, the double jump's salto; `airStart`, `airDouble`, `spinOf` |
 | `prkos/motion/biped/landing.hpp` | `landing` (an impact's depth from its speed), `landAt` (its `Absorption` over time) |
+| `prkos/motion/biped/swing.hpp`, `swingTuning.hpp` | the swing, an overlay of what the right hand holds on any pose: `swingUpdate` (the key's state machine and its events), `swingPose`, `swingBat` (the hit segment), `swingStrikePlan` / `swingReleasePlan` / `swingPlanBat` (the strike before it happens), `SwingTuning` |
+| `prkos/motion/biped/look.hpp` | `lookAt`: the head turned toward a world point, followed in time (`LookTuning`, `LookState`) |
+| `prkos/motion/biped/style.hpp` | `applyStyle`: springs on the upper body (follow-through, succession, exaggeration, hair) over a generator's pose (`StyleTuning`) |
+| `prkos/motion/biped/quality.hpp` | `sparc`, `ldlj` (smoothness of a speed profile), `gaitScenario` (the gait over a speed ramp: drift, penetration, pops), `terrainHeightCm` |
 
 Depends on: `math`, `collision`, `rig`. Target: `prkos::biped`.
 
