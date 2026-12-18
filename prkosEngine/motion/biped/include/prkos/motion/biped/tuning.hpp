@@ -823,7 +823,7 @@ struct Tuning {
         std::array<std::array<double, 2>, 3> bob{{{0.6, 2.5}, {4.5, 4}, {9.6, 6}}};
         /// The whole body in the climb, deg x the speed's share [D, the shapes as in walking and stair
         /// ascent]: a relaxed climb, the trunk moving.
-        struct Body {
+        struct WholeBody {
             /// deg: the trunk pumps once a step: flexed over the foot that touched down, upright in the push
             /// (the rhythm's push).
             double sag = 12;
@@ -847,7 +847,7 @@ struct Tuning {
             /// reach).
             double stab = 14;
         };
-        Body body{};
+        WholeBody body{};
         /// [deg, deg]: shoulder flexion's mean by the angle, until the hands take holds [D].
         std::array<std::array<double, 2>, 4> arm{{{0, -3}, {30, 8}, {50, 12}, {70, 15}}};
         /// [deg, deg]: shoulder flexion's swing by the angle [D].
@@ -921,18 +921,19 @@ struct Tuning {
         /// the palm's middle ~5.5 cm from the wrist - the hand's centre of mass at 5.9, de Leva [M]), its
         /// elbow toward `pole` [back along the slope, out of it] and out to her side by `elbowOut`
         /// (`armToWrist`'s ladder), and `keep` toward where it was; the wrist no nearer the shoulder than
-        /// `near[0]` of the arm's length, eased in from `near[0] + near[1]` (the elbow's 150 deg folds it to
-        /// ~0.3); the fingers' curl down to `curl` while it stands, from `curlU` of its swing on [D].
+        /// `minReachShare[0]` of the arm's length, eased in from `minReachShare[0] + minReachShare[1]` (the
+        /// elbow's 150 deg folds it to ~0.3); the fingers' curl down to `curl` while it stands, from `curlU`
+        /// of its swing on [D].
         struct Palm {
-            double up = 2.2;                       ///< cm
-            double back = 5.5;                     ///< cm
-            std::array<double, 2> pole{-1, 0.15};  ///< [back along the slope, out of it]
-            std::array<double, 1> elbowOut{1.2};   ///< The elbow's turn-outs tried.
-            double keep = 1;                       ///< The pull toward the elbow's last place.
-            std::array<double, 2> near{0.33, 0.1}; ///< [floor, band], shares of the arm's length.
-            double curl = 0.15;                    ///< Share of the rest curl.
-            double curlU = 0.6;                    ///< Share of the swing.
-            double rate = 900;                     ///< deg/s: the arm's bones' fastest turn.
+            double up = 2.2;                                ///< cm
+            double back = 5.5;                              ///< cm
+            std::array<double, 2> pole{-1, 0.15};           ///< [back along the slope, out of it]
+            std::array<double, 1> elbowOut{1.2};            ///< The elbow's turn-outs tried.
+            double keep = 1;                                ///< The pull toward the elbow's last place.
+            std::array<double, 2> minReachShare{0.33, 0.1}; ///< [floor, band], shares of the arm's length.
+            double curl = 0.15;                             ///< Share of the rest curl.
+            double curlU = 0.6;                             ///< Share of the swing.
+            double rate = 900;                              ///< deg/s: the arm's bones' fastest turn.
         };
         Palm palm{};
         /// [m/s, deg/s]: the arm's bones' fastest turn by the speed.

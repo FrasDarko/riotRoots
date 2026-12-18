@@ -813,8 +813,8 @@ template <typename F> void visitTuning(const prkos::biped::Tuning& t, F&& f) {
     f("slope.palm.pole[1]", t.slope.palm.pole[1]);
     f("slope.palm.elbowOut[0]", t.slope.palm.elbowOut[0]);
     f("slope.palm.keep", t.slope.palm.keep);
-    f("slope.palm.near[0]", t.slope.palm.near[0]);
-    f("slope.palm.near[1]", t.slope.palm.near[1]);
+    f("slope.palm.near[0]", t.slope.palm.minReachShare[0]);
+    f("slope.palm.near[1]", t.slope.palm.minReachShare[1]);
     f("slope.palm.curl", t.slope.palm.curl);
     f("slope.palm.curlU", t.slope.palm.curlU);
     f("slope.palm.rate", t.slope.palm.rate);

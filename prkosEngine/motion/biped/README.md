@@ -98,5 +98,45 @@ are `.local/player-port/traces/biped*.js`.
 
 The prototype's quirks are kept and named where they are: `SLOPE.carry` is given twice in its table
 and the number wins (`Tuning::slope.carry`). The gait assumes the bat: for a body without one it skips
-the bat's grip and clearance (the prototype throws there). The roll, the wall slide, the slope and
-climb, the slide and the cartwheel are not ported yet; their tables are already in `Tuning`.
+the bat's grip and clearance (the prototype throws there).
+
+## The wall slide, the slide, the roll and the aerial
+
+Ported from the same prototype and within 1e-9 of it.
+
+| Header | Gives you |
+| --- | --- |
+| `prkos/motion/biped/wall.hpp` | `wall`: hanging on a wall - the shoe tips on it, the nearer hand planted (an empty one's palm), the other arm out; `wallStart` (entering from the last pose, a turn left undone); `WallQuery` (a wall's surface x by height) |
+| `prkos/motion/biped/slide.hpp` | `slide`: down steep ground on the heels, the arms waving for balance; `slideStart` (from the last pose) |
+| `prkos/motion/biped/roll.hpp` | `roll`: a hard landing turned into a forward roll, the feet pinned and set down again; `rollStart` |
+| `prkos/motion/biped/cartwheel.hpp` | `cartwheel`: the front aerial, and backward off a wall jump with a half twist, a wall across or ahead; `cartStart` |
+
+The caller starts each on its event and steps it every frame with the box's position (and speed), the
+level as callbacks (`GroundQuery`, `WallQuery`) and the dt: `wallStart` on catching a wall, `slideStart`
+when the ground under a running body is too steep to stand on, `rollStart` on a landing harder than
+`Tuning::roll.h` / `.v`, `cartStart` at the aerial's take-off. The roll and the aerial say when they are
+done (`RollState::done`, `CartwheelState::done`), and all four leave the ankles in `feet` for the
+generator that follows.
+
+| Private header | Gives the generators |
+| --- | --- |
+| `src/hermite.hpp` | `hermiteThrough`, `hermiteVec`: a curve through keys of any number of values (the roll's keys; `hermiteKeys` is built on it) |
+| `src/wallProps.hpp` | `clearPropsOfObstacle`: what the hands hold kept out of a wall or a slope and, in the picture, off the face |
+
+Tests: `engine.biped.wall.*`, `engine.biped.slide.*`, `engine.biped.roll.*`, `engine.biped.cartwheel.*`
+(traces `.local/player-port/traces/biped{Wall,Slide,Roll,Cartwheel}.js`), with the prototype's rules for
+the wall slide, the slide and the roll. One difference is kept: a joint a starting pose does not list is
+blended from zero here, where the prototype leaves it out of the blend (as in the air).
+
+## The slope
+
+`slope.hpp` ports the prototype's climb on a steep slope: `slopeStart` on entering it from any ground generator
+(pass the last pose, `&GaitState` when coming from the gait) and `slope` every frame (`SlopeInput`: box bottom,
+side, `GroundQuery`, dt, `SlopeCycle` from the platformer's climb rhythm). `SlopeResult` carries the pose, the
+climb share, the ground angle, the leg room for `reportClimbPose` and the ankles for the next generator.
+The code is the class `detail::SlopeFrame` in `src/slope.cpp`, `src/slopeFeet.cpp`, `src/slopeArms.cpp`
+(declared in `src/slopeInternal.hpp`). Differences kept: a bottle in the left hand above 30 degrees uses the
+intended carry table (the prototype throws), a body without a bat has no stab (the prototype throws), and
+crouch is not read. Tests: `engine.biped.slope.*` (trace `.local/player-port/traces/bipedSlope.js`); two
+sequences (`a5right`, `a12left`) are compared at 5e-7 because the prototype itself moves that much for a
+1e-13 change of its input.

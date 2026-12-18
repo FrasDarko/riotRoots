@@ -2,6 +2,7 @@
 
 #include "common.hpp"
 #include "follow.hpp"
+#include "hermite.hpp"
 #include "prkos/math/easing.hpp"
 #include "prkos/motion/biped/crouch.hpp"
 #include "prkos/motion/biped/gait.hpp"
@@ -331,36 +332,9 @@ ModeSetup mixSetup(const ModeSetup& a, const ModeSetup& b, double k) {
 }
 
 std::array<double, 2> hermiteKeys(std::span<const HermiteKey> keys, double u) {
-    const std::size_t n = keys.size();
-    if (u <= keys[0][0]) {
-        return {keys[0][1], keys[0][2]};
-    }
-    if (u >= keys[n - 1][0]) {
-        return {keys[n - 1][1], keys[n - 1][2]};
-    }
-    std::size_t i = 0;
-    while (i < n - 2 && u > keys[i + 1][0]) {
-        ++i;
-    }
-    const double t0 = keys[i][0];
-    const double t1 = keys[i + 1][0];
-    const double h = t1 - t0;
-    const double t = (u - t0) / h;
-    const auto tangent = [&](std::size_t j, std::size_t c) {
-        const HermiteKey& a = keys[j > 0 ? j - 1 : 0];
-        const HermiteKey& b = keys[std::min(n - 1, j + 1)];
-        return (b[c] - a[c]) / std::max(1e-6, b[0] - a[0]);
-    };
-    const double h00 = 2 * t * t * t - 3 * t * t + 1;
-    const double h10 = t * t * t - 2 * t * t + t;
-    const double h01 = -2 * t * t * t + 3 * t * t;
-    const double h11 = t * t * t - t * t;
-    std::array<double, 2> out{};
-    for (std::size_t c = 1; c <= 2; ++c) {
-        out[c - 1] =
-            h00 * keys[i][c] + h10 * h * tangent(i, c) + h01 * keys[i + 1][c] + h11 * h * tangent(i + 1, c);
-    }
-    return out;
+    return hermiteThrough<2>(
+        keys.size(), [&](std::size_t i) { return keys[i][0]; },
+        [&](std::size_t i, std::size_t c) { return keys[i][c + 1]; }, u);
 }
 
 } // namespace detail
