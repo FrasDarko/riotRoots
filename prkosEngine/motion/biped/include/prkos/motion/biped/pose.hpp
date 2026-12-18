@@ -38,6 +38,10 @@ struct Pose : rig::Pose {
     std::array<std::optional<double>, 2> curl{};
     double breath = 0;   ///< The chest's breathing expansion, 0 and up; for drawing.
     double hairBend = 0; ///< How far the hair's crest is swept back; for drawing.
+    /// How far the bat is turned in the fingers toward its aimed grip (`batGrip`), 0..1; unset when the
+    /// generator that made the pose does not handle the grip. The caller hands it to the next frame's
+    /// generator, which turns it on from there (`gripStep`).
+    std::optional<double> gripK{};
 };
 
 /// @brief Degrees by which parts of the body are turned toward the viewer.
