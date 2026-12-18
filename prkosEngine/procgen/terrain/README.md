@@ -111,6 +111,28 @@ large grid loops (erosion, field sampling, the strut frame, body plate bedding) 
 cores with `src/parallel.hpp`; every cell is written by one thread only and nothing random is drawn
 there, so the result is the same on any number of cores.
 
+## The OchreV1 look
+
+`BuildOptions::visual` (`VisualParamsV2`, `visual.hpp`) selects the look of the rock. The default is Legacy,
+bit for bit the terrain of the fixtures. OchreV1 (visual version 2) is active only with rib gaps and Voronoi
+ribs (`visualV2Active`); then `build` replaces the body's openings by `ribs::voronoiOchre` and records the
+look, the level origin and the persistent identity of every curve in `Description::visual`. Collision, walk
+lines, layout, arches, galleries and talus do not change.
+
+- **World anchored.** Candidate cells lie on a lattice in the level's world (`ribsOchre.cpp`), the noise is
+  evaluated at level metres (`visual::WorldFrame`), the layers of the rock come from the curves
+  (`visual::Bedding`). A candidate has the same direction, shape, decision and class in every piece, at every
+  resolution and in a preview.
+- **One decision per cell.** A candidate is kept with a probability from the compactness of the rock at its
+  centre (`visual::compactnessAt`) times `OCHRE_GAIN`; closed candidates still bound their neighbours. The
+  gain is calibrated on the seeds 0..19 so the openings cover 0.60 of the Legacy area.
+- **See-through or blind.** Each kept opening draws once for through (`throughRatio`) and, if blind, for one of
+  three depth classes (`Hole::cavity`, `CAVITY_CLASSES`). Raising the ratio changes classes only; raising the
+  density keeps the candidates it kept.
+
+`engine.terrain.ochre` checks the area ratio, the see-through share, the controls and that collision and walk
+lines match Legacy; `engine.terrain.visual` the noise, bedding, compactness and the description.
+
 ## Tests
 
 `ctest -R engine.terrain` runs every layer against fixtures in `prkosEngine/tests/fixtures/terrain`:
@@ -125,6 +147,7 @@ there, so the result is the same on any number of cores.
 | `engine.terrain.scale` | rock 25 to 120 m tall keeps coves, arches, legs and galleries of the tuned size and tafoni near open space (SCALE in `layout.hpp`) |
 | `engine.terrain.curve-params` | a curve's own parameters shape only the rock under it; the other curves keep theirs exactly (CurveParams in `layout.hpp`) |
 | `engine.terrain.caves` | a drop between two cave floors opens a shaft; a floor curve's passage, ceiling and back wall are its own and leave the other galleries as they are; `dark` makes a closed cave, rock behind its back wall, darker away from its mouths, and changes no rock |
+| `engine.terrain.visual`, `.ochre` | the OchreV1 foundation and its openings (see above) |
 | `engine.terrain.merge` | terrains side by side join into one: their parts moved, their curves numbered across them, one ground outline and one walkable line over every seam |
 | `engine.terrain.tiers` | a wall above `TIERS.minDrop` is a staircase with flat, walkable benches within its room, its top edge on the curve, never over another curve; a canyon keeps its floor (TIERS in `layout.hpp`) |
 
