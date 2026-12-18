@@ -145,6 +145,8 @@ struct TerrainLayer::Impl {
     bool wasComplete = true; // nothing has been asked for yet
 
     void work(std::stop_token stop) {
+        // Painting must never take the processor from the thread that draws the frames.
+        SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
         tp::PaintContext context;
         tp::Surface surface;
         std::unique_lock lock(mutex);

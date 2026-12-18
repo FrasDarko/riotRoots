@@ -7,10 +7,11 @@
 /// does not depend on the light) and keeps it on the GPU device. Every frame it
 /// lists the finished tiles that cover the view in quads(), with the constants
 /// that light them, and asks the workers for the missing ones, nearest to the
-/// centre of the view first. PainterlyRenderer::draw lights them (terrain.frag)
-/// with the level's sun and lamps, in the shadows rock and rooms cast. Until a
-/// tile is ready the previous tiles stay listed: zooming, panning and replacing
-/// the terrain never show a hole.
+/// centre of the view first. They paint at low priority, so that they never hold
+/// up the frames. PainterlyRenderer::draw lights the tiles (terrain.frag) with the
+/// level's sun and lamps, in the shadows rock and rooms cast. Until a tile is
+/// ready the previous tiles stay listed: zooming, panning and replacing the
+/// terrain never show a hole.
 ///
 /// Tiles are 256 pixels square at one of seven resolutions (1/8 .. 8 pixels per
 /// generator unit), chosen from the camera zoom and the detail (prkos/render/detail.hpp:
