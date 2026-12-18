@@ -1,5 +1,7 @@
 #include "prkos/motion/crawler/rig.hpp"
 
+#include "prkos/motion/crawler/pose.hpp"
+
 #include "frames.hpp"
 
 #include "prkos/math/easing.hpp"
@@ -86,6 +88,35 @@ Rig build(const Dimensions& dimensions, const Tuning& tuning) {
     rig.radii = {6.4 * s, {5.6 * s, 4.4 * s}, 6.6 * s, 2.8 * s, {4.6 * s, 4 * s}, {3.2 * s, 2.4 * s},
                  3.4 * s, {1.7 * s, 0.8 * s}, 8 * s};
     return rig;
+}
+
+Pose neutralPose(const Rig& rig) {
+    const double af = rig.tuning.stance.femurDeg * degToRad;
+    const double at = rig.tuning.stance.tibiaDeg * degToRad;
+    const Vec3 up{0, 1, 0};
+    Pose pose;
+    pose.rotation = bodyRotation(0);
+    pose.seat = toWorld(pose.position, pose.rotation, rig.cradle.centreCm);
+    for (std::size_t i = 0; i < legCount; ++i) {
+        // Out along the splay by the coxa, up the femur to the knee, down the tibia to the ankle; the
+        // contact below it (as `build` puts the neutral foot).
+        const LegRig& leg = rig.legs[i];
+        const Vec3 base = math::madd(leg.hip, leg.direction, rig.coxaCm);
+        const Vec3 knee =
+            base + leg.direction * (rig.femurCm * std::cos(af)) + up * (rig.femurCm * std::sin(af));
+        const Vec3 ankle =
+            knee + leg.direction * (rig.tibiaCm * std::cos(at)) - up * (rig.tibiaCm * std::sin(at));
+        LegPose& out = pose.legs[i];
+        out.hip = toWorld(pose.position, pose.rotation, leg.hip);
+        out.base = toWorld(pose.position, pose.rotation, base);
+        out.knee = toWorld(pose.position, pose.rotation, knee);
+        out.ankle = toWorld(pose.position, pose.rotation, ankle);
+        out.foot = toWorld(pose.position, pose.rotation, leg.neutral);
+        out.grip = 1;
+        out.contactNormal = {0, -1};
+        out.mode = FootMode::Stance;
+    }
+    return pose;
 }
 
 GaitParams gaitParams(const Rig& rig, double speedMps, const GaitOptions& options) {

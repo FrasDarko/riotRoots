@@ -2,7 +2,7 @@
 /// @brief A biped wearing a skin: the model bound to the body, its fingers curled and its crest swept
 /// as the pose says, and the items in its hands placed.
 /// @details Skins of bipeds are modelled in one bind pose, the **A-pose**: arms 45 degrees out to the
-/// sides, everything else straight (`bipedBindPose`). Besides the 22 bones a skin may have 30 finger
+/// sides, everything else straight (`biped::bindPose`). Besides the 22 bones a skin may have 30 finger
 /// joints (`thumb1_R` ... `pinky3_L`, each under the one before, the first under the hand, modelled
 /// straight) and crest joints (`crest1`, `crest2`, ... under the head). `BipedSkin` drives those from
 /// the pose: an empty hand's fingers by `biped::Pose::curl`, a hand that holds something closed round
@@ -28,9 +28,6 @@
 #include <vector>
 
 namespace prkos::character {
-
-/// @brief The pose biped skins are modelled in, solved: the A-pose at the origin, facing +x.
-rig::Solved bipedBindPose(const biped::Body& body);
 
 /// @brief How far the joints of a finger bend (degrees, knuckle to tip).
 struct FingerTuning {

@@ -32,7 +32,9 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "motion/ballistics": {"math", "collision"},
     "input": set(),
     "model": {"math"},
-    "character": {"math", "collision", "model", "motion/rig", "motion/biped"},
+    "procgen/figures": {"math", "model", "motion/rig", "motion/biped", "motion/crawler"},
+    "character": {"math", "collision", "model", "motion/rig", "motion/biped", "motion/crawler",
+                  "procgen/figures"},
     "geometry": {"core"},
     "procgen/structure": {"core", "geometry"},
     "procgen/terrain": set(),                     # standard library only: a faithful port

@@ -1,9 +1,10 @@
 // Characters (prkos/character): a skin made on the body's skeleton stands undeformed in its bind pose and
 // follows the rig in any other; a model in another stance is turned into the rig's; fingers curl and the
-// crest sweeps; an item lies along its attachment; skins are found on disk by their folders.
+// crest sweeps; an item lies along its attachment; skins are found on disk by their folders, and their models
+// read from files or made by the generators they name pass the same checks.
 #include "prkos/character/bipedSkin.hpp"
+#include "prkos/character/skinModel.hpp"
 #include "prkos/character/skins.hpp"
-#include "prkos/model/gltf.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -62,7 +63,7 @@ model::Model hangingArm() {
 
 int main(int argc, char** argv) try {
     const biped::Body body(biped::defaultBodySpec());
-    const rig::Solved bind = character::bipedBindPose(body);
+    const rig::Solved bind = biped::bindPose(body);
     const double unitsPerMetre = body.unitsPerCm() * 100;
 
     // A model in another stance: its bones are turned onto the rig's, its joints put on the rig's.
@@ -124,7 +125,8 @@ int main(int argc, char** argv) try {
         require(character::listSkins(assets / "characters/nobody/skins").empty(),
                 "a missing folder has no skins");
         for (const character::SkinInfo& info : skins) {
-            const auto model = std::make_shared<const model::Model>(model::loadGlb(info.modelFile()));
+            const auto model =
+                std::make_shared<const model::Model>(character::skinModel(info, {.body = &body}));
             const character::BipedSkin skin(model, body,
                                             {.jointOfBone = info.jointOfBone, .fitDirections = true});
             require(skin.binding().unmatchedBones().empty(), info.id + ": every bone has a joint");
@@ -226,7 +228,7 @@ int main(int argc, char** argv) try {
                 skin.crestJoints(), worst * 1000);
         }
         for (const character::SkinInfo& info : character::listSkins(assets / "items/bat/skins")) {
-            const model::Model bat = model::loadGlb(info.modelFile());
+            const model::Model bat = character::skinModel(info, {.body = &body});
             require(bat.joints.size() == 1 && std::abs(bat.highest.y - 0.84) < 0.02 &&
                         std::abs(bat.lowest.y) < 0.01,
                     "bat skin " + info.id + ": 84 cm along +Y from the knob");

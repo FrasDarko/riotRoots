@@ -112,6 +112,12 @@ Joints namedPose(std::string_view name) {
     throw std::runtime_error("biped: no pose named '" + std::string(name) + "'");
 }
 
+rig::Solved bindPose(const Body& body) {
+    rig::Pose pose;
+    both(pose.joints, UpperarmR, {0, 45, 0});
+    return rig::solve(body.skeleton(), pose, false);
+}
+
 std::vector<std::string> poseNames() {
     std::vector<std::string> names;
     for (const NamedPose& p : namedPoses) {

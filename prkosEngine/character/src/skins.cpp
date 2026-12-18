@@ -23,7 +23,8 @@ SkinInfo readSkinInfo(const std::filesystem::path& folder) {
             throw std::runtime_error("skin: " + file.string() + " is not format 1");
         }
         info.label = doc.value("label", info.id);
-        info.model = doc.value("model", info.model);
+        info.generator = doc.value("generator", std::string{});
+        info.model = doc.value("model", info.generator.empty() ? info.model : std::string{});
         if (doc.contains("bones")) {
             info.jointOfBone = doc.at("bones").get<std::map<std::string, std::string>>();
         }

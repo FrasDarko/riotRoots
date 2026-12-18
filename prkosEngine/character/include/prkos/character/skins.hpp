@@ -7,8 +7,9 @@
 ///
 /// `skin.json`: `{"format": 1, "label": "Design B", "model": "model.glb", "bones": {"shank_R": "calf_r"},
 /// "items": {"bat": "design-b"}}`. `bones` renames joints of a model that was not made on the engine's
-/// skeleton; `items` says which skin of each item goes with a character's skin. Adding a skin is adding
-/// a folder: nothing is registered in code.
+/// skeleton; `items` says which skin of each item goes with a character's skin. Instead of a model file a
+/// skin may name a generator that makes its model (`"generator": "batter"`; see skinModel.hpp), and then
+/// the folder holds no model. Adding a skin is adding a folder: nothing is registered in code.
 ///
 /// @code
 ///   namespace ch = prkos::character;
@@ -16,7 +17,7 @@
 ///       std::printf("%s (%s)\n", skin.id.c_str(), skin.label.c_str());
 ///   }
 ///   ch::SkinInfo chosen = ch::readSkinInfo(assets / "characters/batter/skins/design-b");
-///   prkos::model::Model model = prkos::model::loadGlb(chosen.modelFile());
+///   prkos::model::Model model = ch::skinModel(chosen, {.body = &body});   // read or generated
 /// @endcode
 #pragma once
 #include <filesystem>
@@ -31,7 +32,8 @@ struct SkinInfo {
     std::string id;    ///< The folder's name.
     std::string label; ///< For people; the id when the descriptor has none.
     std::filesystem::path folder;
-    std::string model = "model.glb";                ///< File name inside the folder.
+    std::string model = "model.glb";                ///< File name inside the folder; empty: generated.
+    std::string generator;                          ///< The generator that makes the model, if any.
     std::map<std::string, std::string> jointOfBone; ///< Bone id to the model's joint name.
     std::map<std::string, std::string> items;       ///< Item to the id of its skin that goes with this one.
 

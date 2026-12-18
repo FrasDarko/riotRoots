@@ -14,17 +14,9 @@ constexpr double d2r = std::numbers::pi / 180;
 constexpr std::array<const char*, 5> fingerNames{"thumb", "index", "middle", "ring", "pinky"};
 } // namespace
 
-rig::Solved bipedBindPose(const biped::Body& body) {
-    rig::Pose pose;
-    pose.joints[biped::UpperarmR] = {0, 45, 0};
-    pose.joints[biped::UpperarmL] = {0, 45, 0};
-    // The plain rig: no shoulder rhythm, no turn toward the viewer, no limits.
-    return rig::solve(body.skeleton(), pose, false);
-}
-
 BipedSkin::BipedSkin(std::shared_ptr<const model::Model> model, const biped::Body& body,
                      const BindingOptions& options)
-    : model_(std::move(model)), binding_(*model_, body.skeleton(), bipedBindPose(body), options) {
+    : model_(std::move(model)), binding_(*model_, body.skeleton(), biped::bindPose(body), options) {
     if (binding_.unmatchedBones().size() == static_cast<std::size_t>(biped::boneCount)) {
         throw std::runtime_error("character: the model '" + model_->name + "' has none of the body's joints");
     }

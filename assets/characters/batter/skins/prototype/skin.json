@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "character": "batter",
+  "label": "Prototype",
+  "generator": "batter",
+  "items": {
+    "bat": "prototype"
+  }
+}

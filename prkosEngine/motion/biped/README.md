@@ -6,7 +6,7 @@ body adds to forward kinematics, and what its hands hold.
 | Header | Gives you |
 | --- | --- |
 | `prkos/motion/biped/body.hpp` | `Bone`, `Point`, `Side`; `BodySpec` (lengths, masses, joint ranges, shape sections) and the built `Body`; `defaultBodySpec()`; items: `hold`, `release`, `Body::held`; `fingerTip` |
-| `prkos/motion/biped/pose.hpp` | `Pose`, `solve` (shoulder rhythm, cheat toward the viewer, fingertips), `grounded`, the named test poses |
+| `prkos/motion/biped/pose.hpp` | `Pose`, `solve` (shoulder rhythm, cheat toward the viewer, fingertips), `grounded`, the named test poses, `bindPose` (the A-pose skins are modelled in) |
 | `prkos/motion/biped/selfTest.hpp` | `selfTest()`: checks of proportions, handedness, symmetry and limits, as text a tool can show |
 | `prkos/motion/biped/tuning.hpp` | `Tuning`: every number the motion generators are tuned by, with its source; `Keyed`, `KeyedRows` |
 | `prkos/motion/biped/functionRef.hpp` | `FunctionRef`, a non-owning callback; `GroundQuery`, `PenetrationQuery`, `DepthQuery` |

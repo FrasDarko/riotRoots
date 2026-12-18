@@ -10,7 +10,7 @@ and where the joints of each leg are. It draws nothing and knows no keyboard, so
 | `prkos/motion/crawler/tuning.hpp` | `Dimensions` (what makes another machine) and `Tuning` (how any of them moves): plain data, one commented member per number |
 | `prkos/motion/crawler/rig.hpp` | `build`: the immutable `Rig` of a machine; `gaitParams`: the gait it walks at a speed |
 | `prkos/motion/crawler/state.hpp` | `State`: what a machine remembers between steps, a copyable value; `place` |
-| `prkos/motion/crawler/pose.hpp` | `Pose` and `LegPose`: the body, the four legs' joints, the gear clock, the way ahead |
+| `prkos/motion/crawler/pose.hpp` | `Pose` and `LegPose`: the body, the four legs' joints, the gear clock, the way ahead; `neutralPose` (the stance its 3D models are made in) |
 | `prkos/motion/crawler/crawler.hpp` | `StepInput` and `step`: one step of the machine |
 
 Depends on: `prkos::math`, `prkos::collision`. Target: `prkos::crawler`.

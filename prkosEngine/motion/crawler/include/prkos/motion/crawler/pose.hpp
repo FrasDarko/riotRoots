@@ -77,6 +77,12 @@ struct Pose {
     std::array<WayPoint, maxWayPoints> way; ///< The first `wayCount` are valid.
 };
 
+/// @brief The machine standing in its neutral stance on level ground: its body's centre at the world's
+/// origin, upright, its +x end toward +x, every foot on its neutral contact with the claws spread, the
+/// clock at zero. The stance its 3D models are made in (`prkos::figures::crawlerModel`, the skin contract
+/// in `prkos/character/README.md`).
+Pose neutralPose(const Rig& rig);
+
 /// @brief The body's axes in the picture plane at a roll.
 struct BodyFrame {
     math::Vec2 up;      ///< The body's up.

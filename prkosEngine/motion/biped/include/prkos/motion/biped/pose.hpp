@@ -74,6 +74,12 @@ Solved solve(const Body& body, const Pose& pose, const SolveOptions& options = {
 /// at `x` and depth 0.
 Pose grounded(const Body& body, const Pose& pose, double x, double y, const SolveOptions& options = {});
 
+/// @brief The bind pose a biped's skins are modelled in, solved: the A-pose (arms 45 degrees out to the
+/// sides, everything else straight) with the root at the origin, facing +x, on the plain rig - no shoulder
+/// rhythm, no turn toward the viewer, no limits. Skins loaded from files and generated ones
+/// (`prkos::figures`) both stand in it.
+rig::Solved bindPose(const Body& body);
+
 /// @brief Joint parameters of a named test pose: "zero", "stand", "tpose", "raiseRight", "stride",
 /// "tuck". @throws std::runtime_error for an unknown name.
 std::array<rig::JointParams, rig::maxBones> namedPose(std::string_view name);

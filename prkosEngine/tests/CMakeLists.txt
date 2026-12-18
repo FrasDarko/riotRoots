@@ -36,6 +36,8 @@ prkos_engine_test_program(daylight_tests daylightTests.cpp LIBS prkos::geometry)
 prkos_engine_test_program(input_tests inputTests.cpp LIBS prkos::input)
 prkos_engine_test_program(model_tests modelTests.cpp LIBS prkos::model nlohmann_json::nlohmann_json)
 prkos_engine_test_program(character_tests characterTests.cpp LIBS prkos::character)
+prkos_engine_test_program(figures_tests figuresTests.cpp LIBS prkos::figures)
+prkos_engine_test_program(figure_skin_tests figureSkinTests.cpp LIBS prkos::character)
 prkos_engine_test_program(contour_tests contourTests.cpp LIBS prkos::geometry)
 prkos_engine_test_program(building_tests buildingTests.cpp LIBS prkos::buildings)
 prkos_engine_test_program(organic_tests organicTests.cpp LIBS prkos::structure)
@@ -56,6 +58,12 @@ add_test(NAME engine.geometry.daylight COMMAND daylight_tests)
 add_test(NAME engine.input.controls COMMAND input_tests)
 add_test(NAME engine.model.gltf COMMAND model_tests "${assets}/characters/batter/skins/design-b/model.glb")
 add_test(NAME engine.character.skins COMMAND character_tests "${assets}")
+foreach(figure batter bat crawler)
+    add_test(NAME engine.figures.${figure} COMMAND figures_tests ${figure})
+endforeach()
+foreach(figure batter crawler)
+    add_test(NAME engine.character.${figure}-prototype COMMAND figure_skin_tests "${assets}" ${figure})
+endforeach()
 add_test(NAME engine.geometry.contours COMMAND contour_tests)
 add_test(NAME engine.buildings.shapes COMMAND building_tests)
 add_test(NAME engine.structure.invariants COMMAND organic_tests)
@@ -95,6 +103,19 @@ add_test(NAME engine.render.models COMMAND model_probe "${PRKOS_STAGED_ASSETS}" 
     --check "${CMAKE_CURRENT_SOURCE_DIR}/golden/render.models.txt")
 set_tests_properties(engine.render.models PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
+# The generated figures (the prototype skins: the batter, her bat, the Crawler) posed and drawn by the model pass
+# in plain light, as PNG pictures to compare with the animation prototype's drawings (figures_probe <staged
+# assets> <asset sources> <output folder>). Needs an SDL GPU device (no window); skipped (exit code 77) without
+# one.
+if(PRKOS_BUILD_PROBES)
+    prkos_engine_test_program(figures_probe figuresProbe.cpp LIBS prkos::render prkos::character)
+    add_dependencies(figures_probe prkos_assets)
+    add_test(NAME engine.render.figures COMMAND figures_probe "${PRKOS_STAGED_ASSETS}" "${assets}"
+        "${CMAKE_CURRENT_BINARY_DIR}/figures")
+    set_tests_properties(engine.render.figures PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+        ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+endif()
 
 add_subdirectory(terrain)
 add_subdirectory(motion)
