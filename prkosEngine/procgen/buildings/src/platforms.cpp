@@ -192,6 +192,7 @@ std::optional<Cliff> cliffAt(WorldPoint origin, WorldPoint towards, WorldPoint d
         return (x0 + x1) / 2;
     };
     std::vector<double> depths, faces;
+    bool reachedBottom = false;
     for (double h = dh; h <= deepest + 1e-9; h += dh) {
         std::optional<double> face;
         bool bottom = false;
@@ -221,7 +222,17 @@ std::optional<Cliff> cliffAt(WorldPoint origin, WorldPoint towards, WorldPoint d
         depths.push_back(h);
         faces.push_back(*face);
         if (bottom) {
+            reachedBottom = true;
             break;
+        }
+    }
+    // A face that runs more across than down is ground the slab lands on, not a cliff or a wall to anchor
+    // in: the ribs would lie along it.
+    if (const size_t sides = depths.size() - (reachedBottom ? 1 : 0); sides >= 2) {
+        const auto at = [&](size_t k) { return plus(times(towards, faces[k]), times(down, depths[k])); };
+        const auto run = minus(at(sides - 1), at(0));
+        if (std::abs(run.y) < std::abs(run.x)) {
+            return std::nullopt;
         }
     }
     const double exposed = depths.empty() ? 0. : depths.back();

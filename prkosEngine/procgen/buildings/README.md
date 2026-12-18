@@ -93,7 +93,8 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     slab hangs free (sampled along its underside against the rock and the buildings): a slab lying on
     the ground all along needs none. A free run held at both ends, 12 m or longer, is a bridge
     (`bridgeGraph`); held at one end, a cantilever (`cantileverGraph`), anchored in the exposed rock
-    face or wall under that end; held nowhere, a column (`treeGraph`) from the first ground straight
+    face or wall under that end (ground a slab lands on is no face: a span that lands on it hangs
+    from its other end); held nowhere, a column (`treeGraph`) from the first ground straight
     below, its crown reaching the slab under the rooms that stand on it. Where nothing can anchor one
     the slab stays and the place is reported (`Building::unsupported`). A support's outline is
     `supportOutline` of its graph, its depth `supportSurface` (profile E, about 0.30 m deep for a

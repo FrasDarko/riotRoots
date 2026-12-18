@@ -172,6 +172,14 @@ void cantilever() {
     expect(built.size() == 1 && built[0].supports.empty() && built[0].unsupported.size() == 1 &&
                built[0].unsupported[0].platform == u"ledge",
            "no anchor: the slab is kept and the support marked unresolved");
+    // A ramp from the cliff's top down onto flat ground: held at both ends, but the ground it lands on
+    // is no face to anchor a bridge's side in; the cliff carries it as a cantilever.
+    around.rock = [](WorldPoint p) { return (p.x < 0 && p.y > .45) || p.y > 5; };
+    const auto ramp = platform(u"ramp", {{-3, 0}, {8, 0}, {20, 5}});
+    built = generate({}, Style{}, {}, {}, {}, std::span{&ramp, 1}, around);
+    expect(built.size() == 1 && built[0].supports.size() == 1 &&
+               built[0].supports[0].layout == SupportLayout::Cantilever && built[0].unsupported.empty(),
+           "a ramp landing on flat ground hangs from the cliff, with no ribs along the ground");
 }
 
 void column() {
