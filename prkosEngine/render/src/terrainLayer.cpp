@@ -516,13 +516,13 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
         const auto cell = [&](double metres, double origin) { return (metres - origin) * upm / size; };
         const double cx = (cell(a.x, g->placement.origin.x) + cell(b.x, g->placement.origin.x)) / 2;
         const double cy = (cell(a.y, g->placement.origin.y) + cell(b.y, g->placement.origin.y)) / 2;
-        // the rock that casts shadows into the view, on the side of the light (as the painter)
+        // the rock that casts shadows into the view: as far towards the light as the rays go (as the painter)
         const auto ray = g->shading->shadowRay();
         const double reach = g->shading->shadowLimits()[2] / upm;
-        a.x -= ray[0] < -0.05f ? reach : 0;
-        b.x += ray[0] > 0.05f ? reach : 0;
-        a.y -= ray[1] < -0.05f ? reach : 0;
-        b.y += ray[1] > 0.05f ? reach : 0;
+        a.x += std::min(0.0, ray[0] * reach);
+        b.x += std::max(0.0, ray[0] * reach);
+        a.y += std::min(0.0, ray[1] * reach);
+        b.y += std::max(0.0, ray[1] * reach);
         const int columns = static_cast<int>(std::ceil(g->width / size)),
                   rows = static_cast<int>(std::ceil(g->height / size));
         const auto cells = [&](WorldPoint from, WorldPoint to) {
@@ -604,6 +604,7 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
     }
     if (g) {
         std::ranges::for_each(visible, show);
+        std::ranges::for_each(ahead, show); // out of view: for the depth of the shadows cast into it
     }
     std::set<TileKey> keep(visible.begin(), visible.end());
     keep.insert(ahead.begin(), ahead.end());

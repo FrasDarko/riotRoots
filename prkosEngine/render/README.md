@@ -44,15 +44,16 @@ SDL_RenderPresent(renderer);
 `prkosEngine/runtime/README.md`).
 
 The terrain layer paints every tile of the rock as its surface, not as the painter's lit picture
-(`prkos::terrain::paint::Surface`: normal, depth and value factor in an RGBA16 texture; occlusion,
-the shadow of its own detail, hole sky and coverage; the colour rule's terms) and uploads the three
-textures to the GPU device at once, with the terrain's shading constants (`TerrainShading`: the light,
-the sky, the holes, the shadow rays, the material's ramp and tints, one uniform block under SDL's 4 KiB).
-It also paints the rock up to 200 units (about 8 m) beyond the view on the side of the light, whose
-shadows fall into the view. `PainterlyRenderer::draw` draws the tiles of `Backdrop::behind` before the
-rooms and those of `Backdrop::front` (rock the rooms are dug into) after them and lights them in
-`shaders/terrain.frag`: the painter's shading and colour rule, so the tile looks as painted
-(`engine.render.terrain-shading` compares the two: 99.9 % of the pixels within 3 of 255).
+(`prkos::terrain::paint::Surface`: normal, depth and value factor in an RGBA16 texture; occlusion, the
+shadow of its own detail, hole sky and coverage; the colour rule's terms) and uploads the three textures to
+the GPU device at once, with the terrain's shading constants (`TerrainShading`: the light, the sky, the
+holes, the shadow rays, the material's ramp and tints, one uniform block under SDL's 4 KiB). It also paints
+the rock as far beyond the view towards the light as the shadow rays reach (200 units, about 8 m, along the
+ray), whose shadows fall into the view, and lists the tiles it paints ahead of the view, so that the shadows
+the renderer keeps have their depth before they come into view. `PainterlyRenderer::draw` draws the tiles of
+`Backdrop::behind` before the rooms and those of `Backdrop::front` (rock the rooms are dug into) after them
+and lights them in `shaders/terrain.frag`: the painter's shading and colour rule, so the tile looks as
+painted (`engine.render.terrain-shading` compares the two: 99.9 % of the pixels within 3 of 255).
 
 One light, the level's, lights the rock, the rooms and the castings, and the sun's shadows are cast every frame
 (`Appearance::shadows`) for all of them together, as the painter casts the rock's (its step 4) but on a

@@ -139,7 +139,9 @@ public:
     /// its shadows into the view; the uploads of finished tiles are submitted together.
     TerrainLayerStats prepare(const Camera& camera, const Viewport& viewport);
     /// @return The tiles the last prepare() chose, to be drawn in this order (the
-    /// last complete set underneath while tiles are missing).
+    /// last complete set underneath while tiles are missing), and those painted ahead
+    /// of the view, so that the shadows the renderer keeps have their depth before
+    /// they come into view.
     std::span<const TerrainQuad> quads() const;
     /// @return Whether the last prepare() listed what the last show() asked for: every tile of that
     /// terrain at full resolution, or nothing after show(nullptr) (also before the first show).
