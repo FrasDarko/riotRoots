@@ -415,10 +415,10 @@ void sessionRun(reference::Check& check, const Json& run, int& hits, int& predic
                     m = &q;
                 }
             }
-            const std::optional<int> lv = m ? m->levels : std::nullopt;
-            check.require(lv.has_value() == !e[14].is_null(), sat + " levels kept");
-            if (lv && !e[14].is_null()) {
-                check.equal(*lv, e[14].get<int>(), sat + " levels kept");
+            const bool levelsKept = m && m->levels.has_value();
+            check.require(levelsKept == !e[14].is_null(), sat + " levels kept");
+            if (levelsKept && !e[14].is_null()) {
+                check.equal(*m->levels, e[14].get<int>(), sat + " levels kept");
             }
             nearOptional(check, m ? m->waitSeconds : std::nullopt, e[15], sat + " wait kept");
             nearOptional(check, m ? m->aimDeg : std::nullopt, e[16], sat + " aim kept");

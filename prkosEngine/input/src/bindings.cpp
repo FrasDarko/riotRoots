@@ -77,6 +77,10 @@ Source sourceNamed(std::string_view text) {
     return fail();
 }
 
+void Bindings::bind(ActionId action, Source source) {
+    entries.push_back({action, source});
+}
+
 void Bindings::clear(ActionId action) {
     std::erase_if(entries, [&](const Entry& e) { return e.action == action; });
 }

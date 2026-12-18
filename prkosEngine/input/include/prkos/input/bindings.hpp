@@ -65,9 +65,9 @@ struct Bindings {
     double deadZone = 0.25;      ///< Stick deflection below this is nothing; above it is rescaled to 0..1.
     double pressThreshold = 0.5; ///< An action is held when its value reaches this.
 
-    void bind(ActionId action, Source source) {
-        entries.push_back({action, source});
-    }
+    /// @brief Add a source to an action. (Out of line: inlined into a run of calls, MinGW GCC 13 reports a
+    /// false -Wstringop-overflow.)
+    void bind(ActionId action, Source source);
     /// @brief Remove every source of an action.
     void clear(ActionId action);
     /// @brief The sources of an action, in the order they were bound.
