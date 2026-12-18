@@ -28,6 +28,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "motion/biped": {"math", "collision", "motion/rig"},
     "input": set(),
     "model": {"math"},
+    "character": {"math", "collision", "model", "motion/rig", "motion/biped"},
     "geometry": {"core"},
     "procgen/structure": {"core", "geometry"},
     "procgen/terrain": set(),                     # standard library only: a faithful port

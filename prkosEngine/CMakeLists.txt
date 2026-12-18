@@ -15,6 +15,7 @@
 #     biped          a two-legged body and its motion on the rig    -> math, collision, rig
 #     input          actions, bindings, a player's controls         -> (nothing)
 #     model          3D models as data, read from glTF binary       -> math
+#     character      models that follow a rig's pose; skins on disk -> math, model, rig, biped
 #     geometry       metric shapes, curves, camera projection       -> core
 #     structure      procedural cast structures                     -> geometry
 #     terrain        procedural rock terrain from walk curves       -> (nothing)
@@ -47,6 +48,7 @@ add_subdirectory(motion/rig)
 add_subdirectory(motion/biped)
 add_subdirectory(input)
 add_subdirectory(model)
+add_subdirectory(character)
 add_subdirectory(geometry)
 add_subdirectory(procgen/structure)
 add_subdirectory(procgen/terrain)
@@ -62,7 +64,7 @@ add_subdirectory(platform)
 add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
     prkos::core prkos::math prkos::collision prkos::rig prkos::biped
-    prkos::input prkos::model prkos::geometry prkos::structure prkos::terrain prkos::terrainPaint prkos::architecture
+    prkos::input prkos::model prkos::character prkos::geometry prkos::structure prkos::terrain prkos::terrainPaint prkos::architecture
     prkos::buildings prkos::level prkos::render prkos::runtime prkos::platform)
 add_library(prkos::engine ALIAS prkos_engine)
 

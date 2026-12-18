@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "character": "batter",
+  "label": "Design B",
+  "model": "model.glb",
+  "bones": {},
+  "items": {
+    "bat": "design-b"
+  }
+}
