@@ -1,5 +1,5 @@
 #include "levelEditor.hpp"
-#include "ui/numericInput.hpp"
+#include "toolkit/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
 #include <imgui.h>
@@ -14,7 +14,7 @@ void LevelEditor::surveyPanel(prkos::Camera& camera) {
     refreshSurvey();
     const auto& doc = session.document();
     double datum = doc.foundationY;
-    if (inputNumber("Datum (m)", datum)) {
+    if (toolkit::inputNumber("Datum (m)", datum)) {
         try {
             session.setFoundationY(datum);
         } catch (const std::exception& error) {

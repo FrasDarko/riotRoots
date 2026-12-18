@@ -1,22 +1,23 @@
 # Architecture
 
-The workspace holds three products. Each one only knows the ones below it.
+The workspace holds four products. Each one only knows what is below it.
 
 ```
-┌──────────────────────┐   ┌──────────────────────┐
-│ foundry/             │   │ seedAndSprocket/     │
-│ level editor         │   │ the game             │
-│ "paint" walkable     │   │ plays levels made    │
-│ surfaces & buildings │   │ in Foundry           │
-└──────────┬───────────┘   └──────────┬───────────┘
-           │        level files       │
-           │  (assets/levels/*.json)  │
-           ▼                          ▼
-┌─────────────────────────────────────────────────┐
-│ prkosEngine/                                    │
-│ reusable engine: geometry, procedural           │
-│ generation, level format, rendering, platform   │
-└─────────────────────────────────────────────────┘
+┌──────────────────┐  ┌───────────────────┐  ┌───────────────────────┐
+│ foundry/         │  │ puppetworks/      │  │ seedAndSprocket/      │
+│ level editor:    │  │ character         │  │ the game: its rules   │
+│ "paint" walkable │  │ workbench: try    │─▶│ of play (play/), what │
+│ surfaces and     │  │ and tune movement │  │ shows them (stage/)   │
+│ buildings        │  │ and animation     │  │ and the program       │
+└────────┬─────────┘  └─────────┬─────────┘  └───────────┬───────────┘
+         │   toolkit/ (shared   │                        │
+         │   UI of the tools)   │      level files       │
+         ▼                      ▼ (assets/levels/*.json) ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│ prkosEngine/                                                        │
+│ reusable engine: maths, collision, motion and animation, input,     │
+│ models and skins, procedural generation, level format, rendering    │
+└─────────────────────────────────────────────────────────────────────┘
 ```
 
 - **Prkos Engine** knows nothing about Foundry or Seed & Sprocket. Another game can link it as it is.
@@ -24,8 +25,11 @@ The workspace holds three products. Each one only knows the ones below it.
   draws a walkable line or the outline of a building, Foundry stores that stroke in the level
   document and asks the engine to generate everything else.
 - **Seed & Sprocket** loads the same level documents, runs the same generators and adds gameplay.
+- **Puppetworks** is the workbench for characters. It links the game's play rules and shows them;
+  it adds none.
 
-Foundry and the game never include each other. What both need lives in the engine.
+Foundry and the game never include each other; nothing includes Puppetworks. What all need lives in
+the engine, and what only the two tools need (Dear ImGui and widgets) in `toolkit/`.
 
 ## One idea carries the whole design
 
@@ -61,6 +65,19 @@ the table below on every test run.
 | Layer | Folder | What it is | May use | SDL |
 | --- | --- | --- | --- | --- |
 | core | `core/` | identifiers, deterministic seeds, build information | — | no |
+| math | `math/` | vectors, quaternions, easing, springs, two-bone reach, unit curves, the oblique projection | — | no |
+| collision | `collision/` | where the world is solid: solid queries, surface probes, the occupancy map | math | no |
+| rig | `motion/rig/` | skeletons: bones, joint limits, forward kinematics, inverse kinematics | math | no |
+| biped | `motion/biped/` | a two-legged body and its motion generators: idle, gait, flight, landing, wall, slide, roll, climb, swing, look, style | math, collision, rig | no |
+| crawler | `motion/crawler/` | a four-legged walking machine that clings to surfaces | math, collision | no |
+| platformer | `motion/platformer/` | a character's body physics from editable curves: running, jumping, walls, slopes | math, collision | no |
+| animator | `motion/animator/` | picks and joins a biped's generators from its platformer body, in fixed steps | math, collision, rig, biped, platformer | no |
+| ballistics | `motion/ballistics/` | thrown and struck things: flight, bounces, rolling, predicted paths | math, collision | no |
+| strike | `strike/` | a swept striker against round and capsule targets | math | no |
+| input | `input/` | actions, bindings and device states: nothing reads keys directly | — | no |
+| model | `model/` | skinned 3D models and the GLB loader | math | no |
+| figures | `procgen/figures/` | generated character models: the batter, her bat, the Crawler, a seed | math, model, rig, biped, crawler | no |
+| character | `character/` | a body and a skin together: models that follow a pose, skins on disk | math, collision, model, rig, biped, crawler, figures | no |
 | geometry | `geometry/` | metric points, curves, polygons, camera maths | core | no |
 | structure | `procgen/structure/` | organic load-bearing castings | core, geometry | no |
 | terrain | `procgen/terrain/` | rock terrain from walkable curves: geometry, collision, walk lines | — (standard library only) | no |
@@ -70,7 +87,7 @@ the table below on every test run.
 | level | `level/` | the level document (load, save, validate) and what is generated from it | all of the above except terrainPaint | no |
 | render | `render/` | GPU renderer: meshes, materials, terrain tiles, 3D models | all `procgen` layers, model (and math), geometry, core | yes |
 | runtime | `runtime/` | glue: from a generated level to a drawable scene | level, render and what they use | no |
-| platform | `platform/` | window, GPU device, asset folder (thin SDL wrappers) | core, geometry | yes |
+| platform | `platform/` | window, GPU device, input devices, asset folder (thin SDL wrappers) | core, geometry, input | yes |
 
 Reading the table from the top gives the build order. Three rules explain its shape:
 
@@ -90,6 +107,9 @@ Reading the table from the top gives the build order. Three rules explain its sh
 - The terrain generator works in its own *terrain units* (about 24 per metre, `y` down as well). The
   level's `terrain` block states the scale and origin, and the `level` layer converts at that
   boundary, so nothing outside `procgen/terrain*` ever sees terrain units.
+- The motion modules (`motion/*`, `collision`, `strike`) work in *game units*: 1 unit = 4 cm, 25 per
+  metre, `y` down, body dimensions in centimetres. They came from a prototype recorded in those
+  units; the caller converts (`platformer::unitsPerMetre`), and a skin's pose comes out in metres.
 
 ### Determinism
 
@@ -114,7 +134,7 @@ foundry/
   editor/     the level editor: workspace, tools (terrainTool.cpp), camera and minimap
               (navigation.cpp), inspector panels, menus, shortcuts
   view/       drawing of level content on the canvas
-  ui/         reusable widgets on top of Dear ImGui
+  ui/         Foundry's own widgets (shared ones are in toolkit/)
   graphics/   Foundry's own 2D drawing helpers
   labs/       inspection views of single generators (organic castings)
   editing/    edit session: document + undo history + commands      ← head-less, unit-tested
@@ -129,19 +149,47 @@ tested without opening a window. Everything else is presentation and may be rewo
 touching it. `editor/`, `view/`, `ui/` and `graphics/` build into the `foundry_editor` library, so the
 interface test links the same editor as the program. `foundry/README.md` walks through a frame.
 
-Dear ImGui is linked by Foundry only.
+Dear ImGui is linked by the tools only (Foundry and Puppetworks, through `toolkit/`).
 
 ## Seed & Sprocket
 
 ```
 seedAndSprocket/
   app/        main(): options, error reporting
-  game/       the game: world loading, camera, fixed-step loop
+  play/       the rules of play: courses, batters, Crawlers, seed kinds, strikeable things,
+              the batting help, controls, sessions of any number of players   ← head-less, unit-tested
+  arena/      a loaded level as the arena a session plays in                   ← head-less, unit-tested
+  stage/      what shows a session: skins, models, the instances of a frame
+  game/       the program: world loading, camera, fixed-step loop, drawing
+  tests/      play against recordings of the prototype, rules, the arena
 ```
 
 The loop simulates at a fixed 120 Hz and interpolates for display, so game speed never depends on
-frame rate. Game-specific rules (player, enemies, progression) are added under `game/`; anything a
-second game would also want goes into the engine.
+frame rate. `play/` knows no window and no renderer: it is stepped with input frames
+(`prkos::input`) and says what happened, so the game, Puppetworks and the tests run the same rules
+and a session replays exactly. A seed kind is data (`assets/seeds/kinds.json`), anything can be made
+strikeable, and a player is a character plus a control source. `play/` keeps the motion modules'
+game units and converts at its boundary; `arena/` rasterises a level's ground once at load.
+Anything a second game would also want goes into the engine.
+
+## Puppetworks and the toolkit
+
+```
+puppetworks/
+  app/        main(): options, window, pages
+  workbench/  the state and logic of every page: course editing, charts, the reaction test,
+              the shared tuning                                                ← head-less, unit-tested
+  pages/      Course (the playground), Rig (the rig viewer), Curves (movement graphs)
+  view/       drawing: the models of a session through the renderer, overlays
+  tests/      workbench tests and interface smoke tests
+toolkit/      Dear ImGui lifetime, numeric input, the graph editor, parameter panels
+```
+
+Puppetworks runs the game's `play` library on a course that can be edited while playing, shows every
+tuning as a slider or a graph (the tables come from the modules themselves, so a new number appears
+without UI code) and views a rig pose by pose. It has no rules of its own: what is tuned there is
+what the game plays. `toolkit/` is shared with Foundry; its logic (`prkos_toolkit_core`) is
+head-less and tested.
 
 ## Assets
 
@@ -151,6 +199,10 @@ All media lives in `assets/`; code never embeds it.
 assets/
   levels/       level documents (examples/ is what the programs offer by default)
   materials/    material catalog, texture maps, terrain material packs
+  characters/   characters' skins: <character>/skins/<skin>/ with a model or a generator's name
+  items/        skins of things characters hold (the bat)
+  seeds/        seed kinds (data)
+  courses/      Puppetworks' test courses
   sprites/      small fixed images
   licenses/     licence texts of bundled third-party material
   history/      screenshots and studies of earlier phases          (not shipped)

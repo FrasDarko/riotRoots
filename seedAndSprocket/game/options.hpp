@@ -6,6 +6,9 @@
 ///   seed-and-sprocket levels/quay.foundry.json     play a level saved from Foundry
 ///   seed-and-sprocket --frames 600 --hidden        run 600 frames without showing a window, print timings
 ///   seed-and-sprocket --frames 120 --capture a.png save the last frame as a picture (for automated checks)
+///   seed-and-sprocket --spawn 12 30 --batters 2     start at (12, 30) m with two batters
+///   seed-and-sprocket --skin protagonistica-b       play another skin of the batter
+///   seed-and-sprocket --demo --frames 220 --hidden  the scripted player: a pitch, a swing, a run, a jump
 ///   seed-and-sprocket --detail half                paint the rock and room surfaces at half the screen's
 ///   resolution seed-and-sprocket --focus 22 42 12             start centred on (22, 42) m, 12 m across (play
 ///   is 16 m) seed-and-sprocket --version
@@ -27,9 +30,16 @@ struct Options {
     bool hidden = false; ///< Do not show the window (automated runs and benchmarks).
     std::filesystem::path capture; ///< Save the last presented frame here as PNG. Needs `frames`.
     prkos::paint::Detail detail = prkos::paint::Detail::Full; ///< How finely images are made.
-    /// Start centred on this point, level metres, `focusWidthM` across; empty frames the whole level.
+    /// Start with the free camera centred on this point, level metres, `focusWidthM` across; empty follows
+    /// the batter.
     std::optional<prkos::WorldPoint> focus;
     double focusWidthM = 16;
+    /// Where the characters start, level metres (dropped onto the ground); empty: the first walkable line.
+    std::optional<prkos::WorldPoint> spawn;
+    int batters = 1;               ///< Batters in the session (the first is driven by the keyboard).
+    int crawlers = 1;              ///< Crawlers in the session.
+    std::string skin = "design-b"; ///< The batter's skin (a folder of assets/characters/batter/skins).
+    bool demo = false;    ///< A script plays the first source instead of the keys, at 60 frames a second.
     bool version = false; ///< Print the version and exit.
     bool help = false;    ///< Print usage() and exit.
 };

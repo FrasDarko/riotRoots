@@ -1,0 +1,361 @@
+#include "play/session.hpp"
+
+#include "prkos/motion/platformer/step.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+namespace seedAndSprocket::play {
+namespace {
+using prkos::math::Vec2;
+namespace biped = prkos::biped;
+constexpr double STEP = prkos::platformer::fixedStepSeconds;
+
+std::uint64_t signatureOf(const Batter& b) {
+    // (the look-ahead is kept while the keys stay: what the intent is made of, and the jump's buffer)
+    const CharacterButtons& k = b.buttons;
+    std::uint64_t s = 0;
+    const bool bits[] = {k.left,
+                         k.right,
+                         k.up,
+                         k.down,
+                         k.jumpHeld,
+                         k.letGo,
+                         k.walk,
+                         k.swing,
+                         b.pendingJump,
+                         b.pendingAerial,
+                         b.body.jumpBufferSeconds > 0,
+                         b.body.aerialBufferSeconds > 0};
+    for (const bool bit : bits) {
+        s = (s << 1) | (bit ? 1 : 0);
+    }
+    return s;
+}
+} // namespace
+
+Session::Session(const Arena& arena, const SessionTuning& tuning, const SeedKinds& kinds,
+                 const SeedBehaviours& behaviours, SessionSetup setup)
+    : arena_(&arena), tuning_(&tuning), kinds_(&kinds),
+      level_{arena.solid, {0, 0, arena.width, arena.height}}, rig_(biped::defaultBodySpec()),
+      seeds_(kinds, behaviours), lastTiming_(tuning.timing) {
+    for (int i = 0; i < setup.batters; ++i) {
+        addBatter();
+    }
+    for (int i = 0; i < setup.crawlers; ++i) {
+        addCrawler();
+    }
+    // (source n: batter n and Crawler n, its switch toggling them - the prototype's Tab)
+    for (int s = 0; s < setup.sources; ++s) {
+        std::vector<CharacterRef> owned;
+        if (s < setup.batters) {
+            owned.push_back({CharacterKind::Batter, s});
+        }
+        if (s < setup.crawlers) {
+            owned.push_back({CharacterKind::Crawler, s});
+        }
+        controls_.assign(s, owned);
+    }
+    for (const SeedSpawn& s : arena.spawns.seeds) {
+        const int kind = kinds.find(s.kind);
+        if (kind < 0) {
+            throw std::runtime_error("the course's seed of kind '" + s.kind + "': no such kind");
+        }
+        seeds_.spawn(kind, s.position, {0, 0}, -1, SeedOrigin::Spawned);
+    }
+}
+
+int Session::addBatter(std::optional<Vec2> spawn) {
+    const auto& list = arena_->spawns.batters;
+    const Vec2 at = spawn          ? *spawn
+                    : list.empty() ? Vec2{60, arena_->height - 141}
+                                   : list[static_cast<std::size_t>(batterCount()) % list.size()];
+    batters_.push_back(std::make_unique<Batter>(rig_, tuning_->batter, *arena_, at));
+    return batterCount() - 1;
+}
+
+int Session::addCrawler(std::optional<Vec2> spawn) {
+    const auto& list = arena_->spawns.crawlers;
+    const Vec2 at = spawn          ? *spawn
+                    : list.empty() ? Vec2{130, arena_->height - 141}
+                                   : list[static_cast<std::size_t>(crawlerCount()) % list.size()];
+    CrawlerBot& bot = crawlers_.emplace_back(tuning_->crawlerDimensions);
+    bot.spawn = at;
+    bot.place(*arena_, at);
+    crawlerButtons_.emplace_back();
+    return crawlerCount() - 1;
+}
+
+void Session::rebuildCrawlers() {
+    for (CrawlerBot& c : crawlers_) {
+        c.rebuild(tuning_->crawlerDimensions);
+    }
+}
+
+std::uint32_t Session::throwSeed(int c, int b) {
+    // (the prototype's throwBall: from the top of the Crawler's body to a point ahead of her)
+    const ThrowTuning& T = tuning_->throwing;
+    const int kind = std::max(0, kinds_->find(T.kind));
+    const auto& P = kinds_->ball(kind);
+    const CrawlerBot& bot = crawler(c);
+    const ThrowAim aim = bot.aimThrow(T, batter(b).body, P.gravity);
+    if (!aim.inReach) {
+        events_.push_back({PlayEvent::Kind::ThrowRefused, c, 0, 0, aim.from, 0, aim.distanceMetres});
+        return 0;
+    }
+    const double spin = (aim.velocity.x < 0 ? -1 : 1) * T.spinRadPerSecond;
+    const std::uint32_t id = seeds_.spawn(kind, aim.from, aim.velocity, c, SeedOrigin::Thrown, spin);
+    Seed* s = seeds_.find(id);
+    s->path = prkos::ballistics::predictPath(s->ball, T.pathSeconds, STEP, arena_->solid, P, T.pathBounces);
+    s->pathStartSeconds = 0;
+    events_.push_back({PlayEvent::Kind::Thrown, c, id, 0, aim.from,
+                       std::hypot(aim.velocity.x, aim.velocity.y) / unitsPerMetre, 0});
+    return id;
+}
+
+MeetWorld Session::meetWorld(const Batter& b) const {
+    const SessionTuning& T = *tuning_;
+    return MeetWorld{rig_,
+                     T.batter.swing,
+                     T.meet,
+                     T.timing,
+                     T.shot,
+                     T.batter.projection,
+                     b.body.onGround,
+                     seeds_.all(),
+                     *kinds_,
+                     arena_->solid,
+                     STEP,
+                     T.batter.swingSettings.speed};
+}
+
+void Session::animateBatter(int index, double dt, double a) {
+    Batter& b = batter(index);
+    const SessionTuning& T = *tuning_;
+    // (drawn between its last two steps: the place and the speed)
+    b.blend.alpha = a;
+    const Vec2 p0 = b.blend.previousPosition;
+    const Vec2 v0 = b.blend.previousVelocity;
+    b.drawnPosition = {p0.x + (b.body.position.x - p0.x) * a, p0.y + (b.body.position.y - p0.y) * a};
+    b.drawnVelocity = {v0.x + (b.body.velocity.x - v0.x) * a, v0.y + (b.body.velocity.y - v0.y) * a};
+    b.frameSeconds = dt;
+    // (the look-ahead: a copy of her stepped with the intent as it is - the edges still to be stepped)
+    HerSource her{b.body, p0, v0, b.intent, &level_, &T.batter.model, &b.animator()};
+    her.intent.jumpPressed = b.pendingJump;
+    her.intent.aerialPressed = b.pendingAerial;
+    b.help.lookAhead.prepare(stepCount_, signatureOf(b), a, her, seeds_, arena_->solid, STEP);
+
+    const biped::SwingInput si = b.swingInput(b.buttons, T.timing);
+    b.keyAimDeg = si.aim;
+    const MeetWorld world = meetWorld(b);
+    // (the aim: the keys', or with a seed in reach the meet's - asked as the animator has decided the move,
+    // from the swing as the last frame left it and the body's frame of the last frame moved with her)
+    const auto help = [&](const biped::SwingState& before, const biped::SwingInput& in, double cdt) {
+        const double h = cdt > 0 ? cdt : STEP;
+        const Vec2 R0 = b.frameAt ? *b.frameAt : b.drawnPosition;
+        MeetOptions o;
+        o.keep = true;
+        b.meet = b.help.meet(
+            world, {before, b.keyAimDeg, in, h, before.bodyFrame ? &*before.bodyFrame : nullptr, R0, 0}, o);
+        b.swingIn = in;
+        b.swingIn.aim = b.meet.aimDeg;
+        b.swingIn.delaySeconds = b.meet.delaySeconds;
+        return prkos::animator::SwingAim{b.meet.aimDeg, b.meet.delaySeconds};
+    };
+    prkos::animator::Overlay ov;
+    ov.projection = T.batter.projection;
+    ov.styleLevel = T.batter.styleLevel;
+    ov.swing = si;
+    ov.swingAimHelp.emplace(help);
+    ov.strikeFrameWanted = !seeds_.all().empty();
+    // (her head on the seed in the air nearest her)
+    double best = T.batter.lookRangeUnits;
+    for (const Seed& s : seeds_.all()) {
+        if (!s.ball.atRest && !s.ball.rolling) {
+            const double dd =
+                std::hypot(s.drawnPosition.x - b.drawnPosition.x, s.drawnPosition.y - b.drawnPosition.y);
+            if (dd < best) {
+                best = dd;
+                ov.lookTarget = prkos::math::Vec3{s.drawnPosition.x, s.drawnPosition.y, 0};
+            }
+        }
+    }
+    const prkos::animator::Input in{
+        b.body, b.blend, T.batter.model, arena_->solid, dt, b.intent.move, arena_->solidCellsPerUnit, ov};
+    b.frame = &b.animator().update(in);
+    bool struckNow = false;
+    for (const biped::SwingEvent& e : b.frame->swingEvents) {
+        if (e.kind == biped::SwingEvent::Kind::Strike) {
+            struckNow = true;
+            ++b.strikes;
+        }
+    }
+    // (a strike's shot level: the meet's at its release, for the seed it met)
+    if (struckNow) {
+        if (b.meet.k > 0 && b.meet.level) {
+            b.strikeLevel = std::pair{b.meet.seed, *b.meet.level};
+        } else {
+            b.strikeLevel.reset();
+        }
+    }
+    if (b.animator().swingState().bodyFrame) {
+        b.frameAt = b.drawnPosition;
+    }
+    // (events of the body for the game)
+    if (b.frame->landed) {
+        events_.push_back({PlayEvent::Kind::BatterLanded, index, 0, 0, b.body.position, 0,
+                           b.frame->landed->rolled ? 1.0 : 0.0});
+    }
+    if (b.frame->tookOff) {
+        events_.push_back({PlayEvent::Kind::TookOff, index, 0, 0, b.body.position, 0, 0});
+    }
+    for (const biped::SwingEvent& e : b.frame->swingEvents) {
+        switch (e.kind) {
+        case biped::SwingEvent::Kind::Strike:
+            events_.push_back({PlayEvent::Kind::SwingStrike, index, 0, 0, b.drawnPosition, 0, e.c});
+            break;
+        case biped::SwingEvent::Kind::Contact:
+            events_.push_back({PlayEvent::Kind::SwingContact, index, 0, 0, b.drawnPosition,
+                               b.frame->swingContact ? b.frame->swingContact->speed : 0, e.c});
+            break;
+        case biped::SwingEvent::Kind::End:
+            events_.push_back(
+                {PlayEvent::Kind::SwingEnd, index, 0, 0, b.drawnPosition, 0, e.cut ? 1.0 : 0.0});
+            break;
+        }
+    }
+}
+
+void Session::step(double frameSeconds, std::span<const prkos::input::ActionFrame> sources) {
+    if (recording) {
+        recording->push_back({frameSeconds, {sources.begin(), sources.end()}});
+    }
+    events_.clear();
+    const SessionTuning& T = *tuning_;
+    const double real = std::clamp(frameSeconds, 0.0, 0.05);
+    const double dt = paused ? 0 : real * timeScale;
+    realMs_ += real * 1000;
+    // (a change of the timing: every seed's levels planned again)
+    if (T.timing != lastTiming_) {
+        for (auto& b : batters_) {
+            b->help.forgetAllLevels();
+        }
+        lastTiming_ = T.timing;
+    }
+
+    // The sources' presses, before the frame (the prototype's key handlers): switching, respawning,
+    // throwing; then what each driven character is asked.
+    for (auto& b : batters_) {
+        b->buttons = {};
+    }
+    std::fill(crawlerButtons_.begin(), crawlerButtons_.end(), CharacterButtons{});
+    if (readers_.size() < sources.size()) {
+        readers_.resize(sources.size());
+    }
+    for (std::size_t s = 0; s < sources.size(); ++s) {
+        const prkos::input::ActionFrame& f = sources[s];
+        const int source = static_cast<int>(s);
+        if (f.pressed(actions_.switchCharacter)) {
+            controls_.switchNext(source);
+        }
+        const std::optional<CharacterRef> who = controls_.driven(source);
+        const CharacterButtons k = readers_[s].read(f, actions_, who && who->kind == CharacterKind::Batter);
+        if (readers_[s].throwPressed) {
+            for (const CharacterRef& c : controls_.owned(source)) {
+                if (c.kind != CharacterKind::Crawler || c.index >= crawlerCount() || batters_.empty()) {
+                    continue;
+                }
+                // (to the nearest batter)
+                const auto& at = crawler(c.index).pose().position;
+                int target = 0;
+                double nearest = 1e300;
+                for (int i = 0; i < batterCount(); ++i) {
+                    const Vec2 p = batter(i).body.position;
+                    const double d = std::hypot(p.x - at.x, p.y - at.y);
+                    if (d < nearest) {
+                        nearest = d;
+                        target = i;
+                    }
+                }
+                throwSeed(c.index, target);
+            }
+        }
+        if (!who) {
+            continue;
+        }
+        if (who->kind == CharacterKind::Batter && who->index < batterCount()) {
+            Batter& b = batter(who->index);
+            if (readers_[s].respawnPressed) {
+                b.respawn(*arena_, b.spawn);
+            }
+            b.buttons = k;
+        } else if (who->kind == CharacterKind::Crawler && who->index < crawlerCount()) {
+            if (readers_[s].respawnPressed) {
+                crawler(who->index).place(*arena_, crawler(who->index).spawn);
+            }
+            crawlerButtons_[static_cast<std::size_t>(who->index)] = k;
+        }
+    }
+    for (auto& b : batters_) {
+        b->intent = b->intentFor(b->buttons);
+    }
+
+    // The fixed steps: every batter's body, then the seeds.
+    accumulator_ += dt;
+    while (accumulator_ >= STEP) {
+        for (auto& b : batters_) {
+            b->fixedStep(b->intent, level_, *arena_, STEP);
+        }
+        seeds_.step(STEP, *arena_, events_);
+        accumulator_ -= STEP;
+        ++stepCount_;
+    }
+    simSeconds_ += dt;
+    const double alpha = accumulator_ / STEP;
+    seeds_.interpolate(alpha);
+
+    // The batters animated, the Crawlers stepped.
+    for (int i = 0; i < batterCount(); ++i) {
+        animateBatter(i, dt, alpha);
+    }
+    const auto& params = T.batter.model.params;
+    for (std::size_t c = 0; c < crawlers_.size(); ++c) {
+        crawlers_[c].animate(dt, crawlerButtons_[c], *arena_, T.crawler, params.gravity, params.maxFallSpeed,
+                             T.batter.projection, STEP);
+    }
+
+    // The hits: the plan's barrel since the last frame against the seeds' and the things' ways.
+    for (int i = 0; i < batterCount(); ++i) {
+        Batter& b = batter(i);
+        const StrikeWorld world{T.batter.swing,      T.shot,        T.timing, T.batter.swingSettings.speed,
+                                T.batter.projection, arena_->solid, dt,       simSeconds_};
+        struck_.clear();
+        strikeFrame(b, i, seeds_, things_, world, events_, struck_);
+        for (const std::uint32_t id : struck_) {
+            for (auto& other : batters_) {
+                other->help.lookAhead.invalidate();
+                other->help.forgetLevels(id);
+            }
+        }
+    }
+    seeds_.removeGone(events_);
+    seeds_.endFrame();
+
+    // What a release now would do.
+    for (int i = 0; i < batterCount(); ++i) {
+        Batter& b = batter(i);
+        b.help.dropGone(seeds_);
+        b.help.predict(meetWorld(b), b.animator().swingState(), b.swingIn, b.meet, b.keyAimDeg,
+                       b.frameSeconds, b.drawnPosition, timeScale, realMs_, i, events_);
+    }
+    things_.endFrame();
+}
+
+void replay(Session& session, std::span<const RecordedFrame> frames) {
+    for (const RecordedFrame& f : frames) {
+        session.step(f.frameSeconds, f.sources);
+    }
+}
+
+} // namespace seedAndSprocket::play

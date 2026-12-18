@@ -7,9 +7,14 @@
 ///
 /// `skin.json`: `{"format": 1, "label": "Design B", "model": "model.glb", "bones": {"shank_R": "calf_r"},
 /// "items": {"bat": "design-b"}}`. `bones` renames joints of a model that was not made on the engine's
-/// skeleton; `items` says which skin of each item goes with a character's skin. Instead of a model file a
-/// skin may name a generator that makes its model (`"generator": "batter"`; see skinModel.hpp), and then
-/// the folder holds no model. Adding a skin is adding a folder: nothing is registered in code.
+/// skeleton: a bone's id (`shank_R`), or a finger joint (`index1_R` ... `pinky3_L`, `thumb1_R`: finger and
+/// joint from the knuckle) or a crest joint (`crest1`, `crest2` ...) that `BipedSkin` drives, to the
+/// model's name for it. `hide` lists parts of the model to leave out, by the name of the mesh they came
+/// from (`"hide": ["Boca.L*", "Palica.R*"]`; `*` stands for any run of characters, `?` for one): props
+/// that were modelled into a character's file but belong to the game as items of their own. `items` says
+/// which skin of each item goes with a character's skin. Instead of a model file a skin may name a generator
+/// that makes its model (`"generator": "batter"`; see skinModel.hpp), and then the folder holds no model.
+/// Adding a skin is adding a folder: nothing is registered in code.
 ///
 /// @code
 ///   namespace ch = prkos::character;
@@ -35,6 +40,7 @@ struct SkinInfo {
     std::string model = "model.glb";                ///< File name inside the folder; empty: generated.
     std::string generator;                          ///< The generator that makes the model, if any.
     std::map<std::string, std::string> jointOfBone; ///< Bone id to the model's joint name.
+    std::vector<std::string> hide;                  ///< Patterns of the names of parts left out of the model.
     std::map<std::string, std::string> items;       ///< Item to the id of its skin that goes with this one.
 
     std::filesystem::path modelFile() const {

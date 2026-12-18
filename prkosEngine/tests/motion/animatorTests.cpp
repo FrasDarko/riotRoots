@@ -126,10 +126,14 @@ void compareFull(reference::Check& check, const biped::Pose& pose, int bat, cons
     }
 }
 
-// Runs where a decision the arms' search takes goes the other way in the two languages (see the README of the
-// module): the frame from which only the move, the box and the yaw are compared. hill: at frame 72 the
-// prototype's right elbow takes the next rung of its turn-out ladder (0.4 -> 1) and ours stays on the first,
-// with every input of the climb (box, cycle, stance, stab share) equal to 1e-13.
+// Runs where a decision of the arms' search goes the other way in the two languages (see the README of the
+// module): the frame from which only the move, the box and the yaw are compared. hill: at frame 72 no rung of
+// the right elbow's turn-out ladder (0.4, 1) reaches the knob's wrist (both miss it by 0.886 cm: the arm is
+// at its limit, and the pole does not change the miss), and armToWrist takes the rung with the least cost.
+// The two costs are the same number to rounding: the prototype's are 0.886257271942972 (0.4) and
+// 0.8862572719429507 (1), so it takes 1; ours are 0.8862572719449533 and 0.88625727194498238, so it stays on
+// 0.4 - a tie decided by the last digits of an IK, with every input of the climb equal to 1e-13. Not a port
+// error.
 const std::map<std::string, std::size_t> knownDivergence = {{"hill", 72}};
 
 void replay(reference::Check& check, const Json& run) {

@@ -1,0 +1,195 @@
+/// @file
+/// @brief A play session: a course, any number of batters and Crawlers, the seeds, the hits - stepped
+/// frame by frame from the control sources' actions, headless and exactly replayable.
+/// @details `Session::step(frameSeconds, sources)` is the prototype's frame: the sources' presses first
+/// (switching characters, respawns, throws - its key handlers), then the fixed steps of 1/120 s the
+/// frame's time asks for (every batter's body, then every seed), the seeds and the batters drawn between
+/// the last two steps, each batter animated (its swing aimed and timed by the meet), each Crawler stepped,
+/// each batter's hits, and each batter's prediction of what a release now would do. A frame is at most
+/// 0.05 s of real time, times `timeScale` (slow motion), none while `paused`.
+///
+/// Who drives whom is `controls()` (controls.hpp): by default source n owns batter n and Crawler n, and
+/// its switch action toggles between the two (the prototype's Tab). The same frames given to a session
+/// made the same way give the same state (`replay`).
+///
+/// What is drawn is read off the session: each batter's `frame` (its pose, `Batter::frame`), each
+/// Crawler's pose, each seed's drawn place and turn (`Seed::drawnPosition`, `drawnRotationRad`) and its
+/// predicted path, each batter's prediction (`Batter::help.prediction`) and the frame's events.
+///
+/// @code
+///   using namespace seedAndSprocket::play;
+///   const CourseMap map(loadCourse("assets/courses/test-level.json"));
+///   const Arena arena = map.arena();               // borrowed by the session, like the three below
+///   const SeedBehaviours behaviours;
+///   const SeedKinds kinds = loadSeedKinds("assets/seeds/kinds.json", behaviours);
+///   SessionTuning tuning;
+///   Session session(arena, tuning, kinds, behaviours, {.batters = 2, .crawlers = 1, .sources = 2});
+///   const PlayActions& actions = session.actions();
+///   prkos::input::Controls one(actions.set), two(actions.set);
+///   one.bindings = defaultBindings(actions, 0);  two.bindings = defaultBindings(actions, 1);
+///   // each frame:
+///   std::array frames{one.update(devices), two.update(devices)};
+///   session.step(frameSeconds, frames);
+///   for (const PlayEvent& e : session.events()) { ... }
+/// @endcode
+#pragma once
+#include "play/batter.hpp"
+#include "play/battingHelp.hpp"
+#include "play/controls.hpp"
+#include "play/course.hpp"
+#include "play/crawlerBot.hpp"
+#include "play/events.hpp"
+#include "play/seeds.hpp"
+#include "play/shot.hpp"
+#include "play/strikes.hpp"
+#include "prkos/input/actions.hpp"
+#include "prkos/motion/biped/body.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace seedAndSprocket::play {
+
+/// @brief Every tuning of a session, shared by its characters of a kind (a tool edits them live).
+struct SessionTuning {
+    BatterTuning batter;
+    CrawlerTuning crawler;
+    prkos::crawler::Dimensions
+        crawlerDimensions; ///< Read when a Crawler is made (`Session::rebuildCrawlers`).
+    ThrowTuning throwing;
+    ShotTuning shot;
+    TimingTuning timing;
+    MeetTuning meet;
+};
+
+/// @brief Who plays at the start.
+struct SessionSetup {
+    int batters = 1;
+    int crawlers = 1;
+    /// Control sources: source n owns batter n and Crawler n (when they exist), its switch toggling them.
+    int sources = 1;
+};
+
+/// @brief One frame as given to a session: enough to replay it.
+struct RecordedFrame {
+    double frameSeconds = 0;
+    std::vector<prkos::input::ActionFrame> sources;
+};
+
+class Session {
+public:
+    /// @param arena,tuning,kinds,behaviours Borrowed: must outlive the session. The course's seeds are
+    /// spawned (`Spawns::seeds`, by kind name).
+    Session(const Arena& arena, const SessionTuning& tuning, const SeedKinds& kinds,
+            const SeedBehaviours& behaviours, SessionSetup setup = {});
+    /// A temporary arena would not outlive the session.
+    Session(const Arena&& arena, const SessionTuning& tuning, const SeedKinds& kinds,
+            const SeedBehaviours& behaviours, SessionSetup setup = {}) = delete;
+    Session(const Session&) = delete;
+    Session& operator=(const Session&) = delete;
+
+    /// @brief One drawn frame. `sources[n]` is control source n's actions this frame (fewer: the rest
+    /// do nothing).
+    void step(double frameSeconds, std::span<const prkos::input::ActionFrame> sources);
+
+    double timeScale = 1; ///< Slow motion: the simulated time per real second.
+    bool paused = false;
+    /// If set, every `step` is appended (for `replay`).
+    std::vector<RecordedFrame>* recording = nullptr;
+
+    // ---- characters
+    /// @return Its index. It starts at `spawn`, or the arena's n-th batter spawn.
+    int addBatter(std::optional<prkos::math::Vec2> spawn = std::nullopt);
+    int addCrawler(std::optional<prkos::math::Vec2> spawn = std::nullopt);
+    int batterCount() const {
+        return static_cast<int>(batters_.size());
+    }
+    int crawlerCount() const {
+        return static_cast<int>(crawlers_.size());
+    }
+    Batter& batter(int i) {
+        return *batters_[static_cast<std::size_t>(i)];
+    }
+    const Batter& batter(int i) const {
+        return *batters_[static_cast<std::size_t>(i)];
+    }
+    CrawlerBot& crawler(int i) {
+        return crawlers_[static_cast<std::size_t>(i)];
+    }
+    const CrawlerBot& crawler(int i) const {
+        return crawlers_[static_cast<std::size_t>(i)];
+    }
+    /// @brief Every Crawler built anew from `SessionTuning::crawlerDimensions`.
+    void rebuildCrawlers();
+
+    ControlAssignment& controls() {
+        return controls_;
+    }
+    const PlayActions& actions() const {
+        return actions_;
+    }
+
+    // ---- seeds and things
+    Seeds& seeds() {
+        return seeds_;
+    }
+    const Seeds& seeds() const {
+        return seeds_;
+    }
+    Strikeables& strikeables() {
+        return things_;
+    }
+    /// @brief A Crawler throws a seed to a batter (the throw action does this for the source's Crawlers,
+    /// to the nearest batter). @return The seed's id, or 0 when the batter is too far.
+    std::uint32_t throwSeed(int crawler, int batter);
+
+    // ---- the frame's results
+    std::span<const PlayEvent> events() const {
+        return events_;
+    }
+    std::uint64_t fixedSteps() const {
+        return stepCount_;
+    }
+    double simulatedSeconds() const {
+        return simSeconds_;
+    }
+    const Arena& arena() const {
+        return *arena_;
+    }
+    const SessionTuning& tuning() const {
+        return *tuning_;
+    }
+
+private:
+    void animateBatter(int index, double dt, double alpha);
+    MeetWorld meetWorld(const Batter& b) const;
+
+    const Arena* arena_;
+    const SessionTuning* tuning_;
+    const SeedKinds* kinds_;
+    prkos::platformer::Level level_;
+    prkos::biped::Body rig_;
+    PlayActions actions_;
+    ControlAssignment controls_;
+    std::vector<ControlReader> readers_;
+    std::vector<std::unique_ptr<Batter>> batters_;
+    std::vector<CrawlerBot> crawlers_;
+    std::vector<CharacterButtons> crawlerButtons_;
+    Seeds seeds_;
+    Strikeables things_;
+    std::vector<PlayEvent> events_;
+    std::vector<std::uint32_t> struck_;
+    double accumulator_ = 0;
+    std::uint64_t stepCount_ = 0;
+    double simSeconds_ = 0;
+    double realMs_ = 0;
+    TimingTuning lastTiming_;
+};
+
+/// @brief Step a session through recorded frames.
+void replay(Session& session, std::span<const RecordedFrame> frames);
+
+} // namespace seedAndSprocket::play

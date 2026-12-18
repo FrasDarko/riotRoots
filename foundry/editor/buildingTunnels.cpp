@@ -3,7 +3,7 @@
 /// with the rules of editing/tunnelEditing, branched from other tunnels, their points, segments and widths
 /// dragged with the cast buildings following live, and the inspector's tunnel sections.
 #include "editor/levelEditor.hpp"
-#include "ui/numericInput.hpp"
+#include "toolkit/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
 #include <cmath>
@@ -575,10 +575,10 @@ void LevelEditor::inspectBuildingTunnel(prkos::Camera& camera) {
         char title[48];
         std::snprintf(title, sizeof title, "POINT %zu", *tunnelPoint + 1);
         section(title);
-        inputNumber("X (m)", p.at.x);
+        toolkit::inputNumber("X (m)", p.at.x);
         traceItem("X (m)");
         tip("Enter applies it.");
-        inputNumber("Y (m)", p.at.y);
+        toolkit::inputNumber("Y (m)", p.at.y);
         traceItem("Y (m)");
         tip("Enter applies it. Y grows downwards.");
         bool own = p.widthM.has_value();

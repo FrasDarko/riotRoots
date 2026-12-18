@@ -69,6 +69,11 @@ the JavaScript prototype they were ported from (`L`, `NX`, `CAP_BAND`, …). New
 this document except where it extends a struct or table that uses those names; see that module's
 `DETERMINISM.md`, section 1.
 
+A second one: the tuning tables of `prkosEngine/motion/biped` (`tuning.hpp`) keep the nesting and the
+key names of the tables of the JavaScript prototype they were ported from (`GAIT.batLow.regrip` is
+`tuning.gait.batLow.regrip`), so that a number can be traced to its source. Only names that collide
+with macros of `windows.h` (`near`, `far`) differ.
+
 ## 3. Layout
 
 Formatting is not a matter of taste here: `.clang-format` decides.

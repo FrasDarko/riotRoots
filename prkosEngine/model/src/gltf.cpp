@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -436,6 +437,40 @@ Model build(const Json& doc, std::span<const std::uint8_t> bin, std::string name
             part.material = primitive.value("material", -1);
             if (part.material >= static_cast<int>(model.materials.size())) {
                 fail("mesh '" + meshName + "' names a material the file does not have");
+            }
+            // Vertex colours: a vertex has no colour here, so their mean multiplies the material's base
+            // colour (a copy of the material, for this primitive only). A gradient flattens to its average.
+            if (attributes.contains("COLOR_0")) {
+                const auto colours =
+                    reader.numbers(attributes.at("COLOR_0").get<int>(),
+                                   componentsOf(doc.at("accessors")
+                                                    .at(attributes.at("COLOR_0").get<std::size_t>())
+                                                    .at("type")
+                                                    .get<std::string>()),
+                                   true);
+                const std::size_t width = count > 0 ? colours.size() / count : 0;
+                if (width >= 3) {
+                    std::array<double, 4> mean{0, 0, 0, 0};
+                    for (std::size_t i = 0; i < count; ++i) {
+                        for (std::size_t k = 0; k < width; ++k) {
+                            mean[k] += colours[i * width + k] / static_cast<double>(count);
+                        }
+                    }
+                    mean[3] = width == 4 ? mean[3] : 1;
+                    if (std::abs(mean[0] - 1) + std::abs(mean[1] - 1) + std::abs(mean[2] - 1) +
+                            std::abs(mean[3] - 1) >
+                        1e-3) {
+                        Material tinted = part.material >= 0
+                                              ? model.materials[static_cast<std::size_t>(part.material)]
+                                              : Material{};
+                        for (std::size_t k = 0; k < 4; ++k) {
+                            tinted.baseColour[k] *= static_cast<float>(mean[k]);
+                        }
+                        tinted.name += " (vertex colour)";
+                        model.materials.push_back(std::move(tinted));
+                        part.material = static_cast<int>(model.materials.size()) - 1;
+                    }
+                }
             }
             if (primitive.contains("indices")) {
                 for (const double index : reader.numbers(primitive.at("indices").get<int>(), 1, false)) {

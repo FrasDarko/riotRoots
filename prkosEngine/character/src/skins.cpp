@@ -28,6 +28,9 @@ SkinInfo readSkinInfo(const std::filesystem::path& folder) {
         if (doc.contains("bones")) {
             info.jointOfBone = doc.at("bones").get<std::map<std::string, std::string>>();
         }
+        if (doc.contains("hide")) {
+            info.hide = doc.at("hide").get<std::vector<std::string>>();
+        }
         if (doc.contains("items")) {
             info.items = doc.at("items").get<std::map<std::string, std::string>>();
         }

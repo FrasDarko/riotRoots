@@ -6,6 +6,8 @@
 /// in the file's scene becomes one `Model`: meshes that are not skinned are placed by their nodes and
 /// follow the joint they hang from, or a joint `root` when they hang from none.
 ///
+/// Vertex colours are averaged into a copy of the primitive's material base colour (a vertex has none).
+///
 /// Not supported, and refused with a message that says so: files with external buffers or images,
 /// sparse accessors, primitives that are not triangle lists, required extensions, more than 255
 /// joints. Morph targets, animations, cameras and lights are ignored.

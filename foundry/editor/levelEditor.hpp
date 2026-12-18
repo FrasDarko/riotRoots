@@ -5,13 +5,14 @@
 #include "editing/terrainCurves.hpp"
 #include "editing/terrainPreview.hpp"
 #include "editing/tunnelEditing.hpp"
+#include "graphics/graphics.hpp"
 #include "prkos/level/earthworks.hpp"
 #include "prkos/level/levelDaylight.hpp"
 #include "prkos/level/spatialSurvey.hpp"
 #include "prkos/procgen/architecture/roomShape.hpp"
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/render/terrainLayer.hpp"
-#include "ui/editorUi.hpp"
+#include "toolkit/uiContext.hpp"
 #include "view/organicView.hpp"
 #include <imgui.h>
 #include <span>
@@ -58,7 +59,7 @@ private:
     /// What the Building tool draws: rooms (and their openings, by a double click), openings, or tunnels.
     enum class BuildingMode { Room, Opening, Tunnel };
     enum class Prompt { None, Open, Save, Seed, Report, Image };
-    EditorUi ui;
+    toolkit::UiContext ui;
     EditSession session;
     Tool tool = Tool::Select;
     Kind kind = Kind::None;

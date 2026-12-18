@@ -9,18 +9,49 @@ namespace seedAndSprocket {
 std::string usage() {
     return "usage: seed-and-sprocket [level.json] [--detail quarter|half|full] [--focus x y widthM] "
            "[--frames N] "
-           "[--capture file.png] [--hidden] [--version] [--help]\n"
+           "[--capture file.png] [--hidden] [--spawn x y] [--batters N] [--crawlers N] [--skin id] "
+           "[--demo] [--version] [--help]\n"
            "\n"
            "  level.json    a level saved from Foundry (default: the staged example level)\n"
            "  --frames N    stop after N frames and print frame timings (vertical sync off)\n"
            "  --capture F   with --frames: save the last frame as a PNG picture\n"
            "  --detail D    paint the rock and load room surfaces at a quarter, half or the full\n"
            "                (default) resolution of the screen\n"
-           "  --focus X Y W start centred on (X, Y) level metres, W metres across (play shows 16)\n"
+           "  --focus X Y W start with the free camera on (X, Y) level metres, W metres across\n"
+           "  --spawn X Y   the characters start at (X, Y) level metres, dropped onto the ground\n"
+           "                (default: the start of the first walkable line)\n"
+           "  --batters N   batters in the session (default 1); the second is driven by the first gamepad\n"
+           "  --crawlers N  Crawlers in the session (default 1)\n"
+           "  --skin ID     the batter's skin (default design-b)\n"
+           "  --demo        a script plays the keyboard's part (a pitch, a swing, a run, a jump)\n"
            "  --hidden      do not show the window\n"
            "\n"
-           "  arrows / WASD move the camera, mouse wheel or Q / E zoom, F frames the level, Esc quits\n";
+           "  A D / arrows run, W / up / Z / K / Space jump, J / X swing, B throw, C aerial, Shift walk,\n"
+           "  R respawn, Tab switches batter and Crawler; a gamepad plays as well.\n"
+           "  V free camera (arrows / WASD fly it), F frames the level, mouse wheel or Q / E zoom, Esc "
+           "quits\n";
 }
+
+namespace {
+double numberAfter(const char* option, int argc, char** argv, int& i) {
+    const std::string_view text = i + 1 < argc ? argv[++i] : "";
+    double value = 0;
+    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (text.empty() || parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() ||
+        !std::isfinite(value)) {
+        throw std::invalid_argument(std::string(option) + " needs a number, got '" + std::string(text) + "'");
+    }
+    return value;
+}
+
+int countAfter(const char* option, int argc, char** argv, int& i) {
+    const double value = numberAfter(option, argc, argv, i);
+    if (value < 0 || value > 8 || value != std::floor(value)) {
+        throw std::invalid_argument(std::string(option) + " needs a whole number from 0 to 8");
+    }
+    return static_cast<int>(value);
+}
+} // namespace
 
 Options parseOptions(int argc, char** argv) {
     Options options;
@@ -71,6 +102,20 @@ Options parseOptions(int argc, char** argv) {
             }
             options.focus = prkos::WorldPoint{values[0], values[1]};
             options.focusWidthM = values[2];
+        } else if (argument == "--spawn") {
+            const double x = numberAfter("--spawn", argc, argv, i);
+            options.spawn = prkos::WorldPoint{x, numberAfter("--spawn", argc, argv, i)};
+        } else if (argument == "--batters") {
+            options.batters = countAfter("--batters", argc, argv, i);
+        } else if (argument == "--crawlers") {
+            options.crawlers = countAfter("--crawlers", argc, argv, i);
+        } else if (argument == "--skin") {
+            if (i + 1 >= argc) {
+                throw std::invalid_argument("--skin needs a skin's name");
+            }
+            options.skin = argv[++i];
+        } else if (argument == "--demo") {
+            options.demo = true;
         } else if (argument == "--capture") {
             if (i + 1 >= argc) {
                 throw std::invalid_argument("--capture needs a file name");
@@ -84,6 +129,9 @@ Options parseOptions(int argc, char** argv) {
             throw std::invalid_argument("only one level can be given, got a second: '" +
                                         std::string(argument) + "'");
         }
+    }
+    if (options.batters == 0 && options.crawlers == 0) {
+        throw std::invalid_argument("--batters 0 --crawlers 0: nobody plays");
     }
     if (!options.capture.empty() && options.frames == 0) {
         throw std::invalid_argument("--capture needs --frames, so the game knows which frame to save");

@@ -15,6 +15,7 @@
 /// @endcode
 #pragma once
 #include "prkos/level/earthworks.hpp"
+#include "prkos/level/levelDaylight.hpp"
 #include "prkos/runtime/levelScene.hpp"
 
 #include <filesystem>
@@ -47,6 +48,11 @@ public:
     const prkos::GroundSurvey& ground() const {
         return islands.ground();
     }
+    /// @return How much of the sky and the sun reaches each point of the level: rooms, tunnels and caves.
+    /// Given to the renderer with the rock, so that rooms, rock and models are lit alike.
+    const std::shared_ptr<const prkos::geometry::Daylight>& daylight() const {
+        return daylightMap;
+    }
     /// @return How the level is seen: the view angle and sun of the rock and the rooms.
     const prkos::Perspective& perspective() const {
         return document.perspective;
@@ -65,6 +71,8 @@ private:
     std::shared_ptr<const prkos::LevelTerrain> generatedTerrain;
     std::shared_ptr<const prkos::Earthworks> generatedEarthworks;
     prkos::ConstructionIslands islands;
+    prkos::LevelDaylight daylightCache;
+    std::shared_ptr<const prkos::geometry::Daylight> daylightMap;
     std::vector<prkos::paint::Instance> instances;
     prkos::Bounds extent{};
     double loadMilliseconds{};

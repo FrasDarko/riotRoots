@@ -1,6 +1,6 @@
 #include "levelEditor.hpp"
 #include "prkos/core/localSeed.hpp"
-#include "ui/numericInput.hpp"
+#include "toolkit/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
 #include <cmath>
@@ -182,7 +182,7 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
                         }
                         std::uint32_t routeSeed = settings.seed.value_or(
                             prkos::localSeed(doc.authored.seed, {selected, u"terrain"}) % 1000000);
-                        if (inputNumber("Route seed", routeSeed)) {
+                        if (toolkit::inputNumber("Route seed", routeSeed)) {
                             settings.seed = routeSeed;
                             settings.variant.reset();
                             changed = true;
@@ -286,9 +286,9 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
                             ImGui::Text("Vertex %zu of %zu", index + 1, surface->points.size());
                             const auto position = surface->points[index];
                             auto coordinate = position;
-                            bool moved = inputNumber("Vertex X (m)", coordinate.x);
+                            bool moved = toolkit::inputNumber("Vertex X (m)", coordinate.x);
                             tip("Set the horizontal metric coordinate. Enter commits.");
-                            moved |= inputNumber("Vertex Y (m)", coordinate.y);
+                            moved |= toolkit::inputNumber("Vertex Y (m)", coordinate.y);
                             if (moved) {
                                 auto points = surface->points;
                                 points[index] = coordinate;
@@ -680,7 +680,7 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
             tip("Use a quarter-metre grid for other tools and group drags. Individual rooms use the toolbar "
                 "Snap control. Numeric edits retain full precision.");
             auto interval = roomGridM;
-            if (inputNumber("Room grid (m)", interval)) {
+            if (toolkit::inputNumber("Room grid (m)", interval)) {
                 if (std::isfinite(interval) && interval >= .025 && interval <= 100.) {
                     roomGridM = interval;
                 } else {

@@ -20,7 +20,8 @@ foundry/
                 inspector.cpp, surveyPanel.cpp, roomGesture.cpp (snapping of room rectangles)
                 regionInspector.cpp, frameEditor.cpp, shapeEditor.cpp: the earlier rooms, whose
                 tools are hidden unless showLegacyRooms() (--legacy-rooms)
-  ui/         Dear ImGui lifetime and shared widgets (tooltips, buttons, numeric fields)
+  ui/         Foundry's shared widgets (tooltips, buttons); the Dear ImGui lifetime and the numeric
+              field come from ../toolkit
   view/       drawing helpers shared by the editor and the labs
   graphics/   window, GPU device and the material renderer
   labs/       stand-alone studies of single generators (--case, --metric)

@@ -18,15 +18,29 @@ Lowest first. A layer may include only layers above it in this list (the exact t
 | Target | Folder | Purpose |
 | --- | --- | --- |
 | `prkos::core` | [core/](core/) | identifiers, deterministic seeds, version |
+| `prkos::math` | [math/](math/) | vectors, quaternions, easing, springs, two-bone reach, unit curves |
+| `prkos::collision` | [collision/](collision/) | where the world is solid: queries, surface probes, the occupancy map |
+| `prkos::rig` | [motion/rig/](motion/rig/) | skeletons, joint limits, forward and inverse kinematics |
+| `prkos::biped` | [motion/biped/](motion/biped/) | a two-legged body and its motion generators |
+| `prkos::crawler` | [motion/crawler/](motion/crawler/) | a four-legged walking machine that clings to surfaces |
+| `prkos::platformer` | [motion/platformer/](motion/platformer/) | a character's body physics from editable curves |
+| `prkos::animator` | [motion/animator/](motion/animator/) | a biped's generators driven by its platformer body |
+| `prkos::ballistics` | [motion/ballistics/](motion/ballistics/) | thrown and struck things: flight, bounces, paths |
+| `prkos::strike` | [strike/](strike/) | a swept striker against round and capsule targets |
+| `prkos::input` | [input/](input/) | actions, bindings and device states |
+| `prkos::model` | [model/](model/) | skinned 3D models and the GLB loader |
+| `prkos::figures` | [procgen/figures/](procgen/figures/) | generated character models |
+| `prkos::character` | [character/](character/) | models that follow a pose; skins on disk |
 | `prkos::geometry` | [geometry/](geometry/) | metric points, curves, polygons, camera |
 | `prkos::structure` | [procgen/structure/](procgen/structure/) | organic load-bearing castings |
 | `prkos::terrain` | [procgen/terrain/](procgen/terrain/) | rock terrain: geometry, collision, walk lines |
 | `prkos::terrainPaint` | [procgen/terrainPaint/](procgen/terrainPaint/) | terrain painted into image tiles on the CPU |
 | `prkos::architecture` | [procgen/architecture/](procgen/architecture/) | buildings around authored rooms |
+| `prkos::buildings` | [procgen/buildings/](procgen/buildings/) | buildings cast in one piece from drawn rectangles |
 | `prkos::level` | [level/](level/) | level document and what is generated from it |
 | `prkos::render` | [render/](render/) | GPU renderer |
 | `prkos::runtime` | [runtime/](runtime/) | from a generated level to a drawable scene |
-| `prkos::platform` | [platform/](platform/) | window, GPU device, asset folder |
+| `prkos::platform` | [platform/](platform/) | window, GPU device, input devices, asset folder |
 
 Every folder has the same shape:
 

@@ -49,7 +49,10 @@ its left at +X), its lowest point on Y = 0, flat colours or textures as it likes
 
 **A biped** stands in the **A-pose** (`biped::bindPose`): arms 45° out to the sides, everything else
 straight. Its joints carry the names of the body's bones (`pelvis`, `spine1` ... `toes_L`); `skin.json`
-can rename them (`"bones": {"shank_R": "calf_r"}`) for a model made elsewhere.
+can rename them (`"bones": {"shank_R": "calf_r"}`) for a model made elsewhere. The same `bones` map names
+the finger joints (`"index1_R": "index_01_r"`) and crest joints (`"crest1": "Hair.Crown"`) that `BipedSkin` drives,
+and `"hide": ["Boca.L*"]` leaves parts of a file's model out by mesh name (props modelled into the character).
+A vertex colour is averaged into its material's base colour by the loader.
 
 How a model that does not match exactly is made to fit:
 

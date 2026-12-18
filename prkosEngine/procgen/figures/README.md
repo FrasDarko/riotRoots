@@ -9,6 +9,7 @@ folder asks for one with `"generator": "batter"` (`character::skinModel`).
 | Header | Gives you |
 | --- | --- |
 | `prkos/procgen/figures/batter.hpp` | `BatterLook` (the prototype's palette), `batterModel` (the batter of a `biped::Body`), `batModel` (her bat, from the body's bat attachment) |
+| `prkos/procgen/figures/seed.hpp` | `SeedLook`, `seedModel` (a seed pod of a given length: a husk and its stem, one joint) |
 | `prkos/procgen/figures/crawler.hpp` | `CrawlerLook` (palette, case, core, gears, eyes), `crawlerModel` (the Crawler of a `crawler::Rig`), `crawlerSpinners` (how its gears and rings turn) |
 
 Depends on: `math`, `model`, `rig`, `biped`, `crawler`. Target: `prkos::figures`. Pure and deterministic:

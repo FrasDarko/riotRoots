@@ -11,6 +11,9 @@
 /// | `bat` | her bat, as long as the body's bat attachment (`figures::batModel`) | `body` |
 /// | `crawler` | the Crawler (`figures::crawlerModel`) | `crawler` |
 ///
+/// A model read from a file has the parts the descriptor's `hide` patterns match taken out (and the
+/// vertices only they used), so nothing of them reaches the renderer.
+///
 /// Generating takes a few milliseconds: do it once, when the character loads.
 ///
 /// @code

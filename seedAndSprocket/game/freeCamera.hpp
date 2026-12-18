@@ -1,5 +1,5 @@
 /// @file
-/// @brief A camera the player flies with the keyboard, until there is a character to follow.
+/// @brief The game's camera: flown with the keyboard, or following a character with the same smoothing.
 /// @details Movement is simulated in fixed time steps so it behaves the same at every frame rate;
 /// the renderer blends the last two simulated states for smooth motion between steps.
 ///
@@ -8,6 +8,7 @@
 ///   camera.frame(world.bounds());                      // show the whole level
 ///   camera.focus({20, 42}, 16);                         // or 16 m across around a point
 ///   camera.step(1.0 / 120, {.moveX = 1});              // one simulation step, moving right
+///   camera.lookAt({20, 41});                            // or follow something: the view eases toward it
 ///   prkos::Camera view = camera.interpolated(0.5);      // halfway to the next step
 /// @endcode
 #pragma once
@@ -41,6 +42,14 @@ public:
         target.center = centre;
         target.zoom = std::clamp(16 / std::max(widthM, .1), minimumZoom, maximumZoom);
         previous = current = target;
+    }
+    /// @brief Aim at a point: the view eases toward it over the next steps (`focus` jumps).
+    void lookAt(prkos::WorldPoint centre) {
+        target.center = centre;
+    }
+    /// @return Where the view is aimed.
+    prkos::WorldPoint aimedAt() const {
+        return target.center;
     }
     /// @brief Advance by `seconds` of simulated time.
     void step(double seconds, const CameraInput& input) {

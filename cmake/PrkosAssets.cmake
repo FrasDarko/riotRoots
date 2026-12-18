@@ -6,6 +6,7 @@
 #     assets/shaders/*.spv          compiled from prkosEngine/render/shaders (and foundry/shaders)
 #     assets/materials/...          material catalog, maps and skins
 #     assets/levels/examples/...    levels offered in Foundry's File > Examples menu
+#     assets/characters/, items/, seeds/   the skins of characters and what they hold, the seed kinds
 #     assets/sprites/, licenses/    small fixed media
 #
 # assets/history and assets/reference are development media and are never staged.
@@ -32,6 +33,9 @@ prkos_stage_directory(materials materials)
 prkos_stage_directory(examples levels/examples)
 prkos_stage_directory(sprites sprites)
 prkos_stage_directory(licenses licenses)
+prkos_stage_directory(characters characters) # the batters' and Crawlers' skins (the game, Puppetworks)
+prkos_stage_directory(items items)
+prkos_stage_directory(seeds seeds)
 
 add_custom_target(prkos_assets ALL DEPENDS ${PRKOS_STAGE_STAMPS})
 add_dependencies(prkos_assets prkos_shaders)

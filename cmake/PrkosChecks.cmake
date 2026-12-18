@@ -9,7 +9,9 @@ include_guard(GLOBAL)
 file(GLOB_RECURSE prkos_sources CONFIGURE_DEPENDS
     "${CMAKE_SOURCE_DIR}/prkosEngine/*.cpp" "${CMAKE_SOURCE_DIR}/prkosEngine/*.hpp"
     "${CMAKE_SOURCE_DIR}/foundry/*.cpp" "${CMAKE_SOURCE_DIR}/foundry/*.hpp"
-    "${CMAKE_SOURCE_DIR}/seedAndSprocket/*.cpp" "${CMAKE_SOURCE_DIR}/seedAndSprocket/*.hpp")
+    "${CMAKE_SOURCE_DIR}/seedAndSprocket/*.cpp" "${CMAKE_SOURCE_DIR}/seedAndSprocket/*.hpp"
+    "${CMAKE_SOURCE_DIR}/toolkit/*.cpp" "${CMAKE_SOURCE_DIR}/toolkit/*.hpp"
+    "${CMAKE_SOURCE_DIR}/puppetworks/*.cpp" "${CMAKE_SOURCE_DIR}/puppetworks/*.hpp")
 
 find_program(CLANG_FORMAT NAMES clang-format)
 if(CLANG_FORMAT)
@@ -37,7 +39,8 @@ find_program(CLANG_TIDY NAMES clang-tidy)
 if(CLANG_TIDY AND NOT CMAKE_CROSSCOMPILING)
     file(GLOB_RECURSE prkos_translation_units CONFIGURE_DEPENDS
         "${CMAKE_SOURCE_DIR}/prkosEngine/*.cpp" "${CMAKE_SOURCE_DIR}/foundry/*.cpp"
-        "${CMAKE_SOURCE_DIR}/seedAndSprocket/*.cpp")
+        "${CMAKE_SOURCE_DIR}/seedAndSprocket/*.cpp" "${CMAKE_SOURCE_DIR}/toolkit/*.cpp"
+        "${CMAKE_SOURCE_DIR}/puppetworks/*.cpp")
     # One process per translation unit keeps each diagnostic attached to its own file.
     set(tidy_commands)
     foreach(source IN LISTS prkos_translation_units)

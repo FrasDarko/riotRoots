@@ -1,4 +1,4 @@
-# Dear ImGui is used by Foundry only; the engine and the game never link it.
+# Dear ImGui is used by the desktop tools (toolkit, Foundry, Puppetworks); the engine and the game never do.
 include_guard(GLOBAL)
 include(FetchContent)
 

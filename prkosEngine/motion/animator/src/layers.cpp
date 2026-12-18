@@ -302,6 +302,12 @@ biped::Pose overlays(Context& c, const biped::Pose& styled) {
     const bool swingOk = S.mode == Move::Idle || S.mode == Move::Gait || S.mode == Move::Air;
     biped::SwingInput si = ov.swing;
     si.allowed = swingOk;
+    if (ov.swingAimHelp) {
+        // (the game's aim help: from the swing as the last frame left it and this frame's move)
+        const SwingAim aim = (*ov.swingAimHelp)(S.swing, si, c.dt);
+        si.aim = aim.aimDeg;
+        si.delaySeconds = aim.delaySeconds;
+    }
     c.out.swingEvents = biped::swingUpdate(c.tn.swing, S.swing, si, c.dt);
     biped::SwingPoseInput pi;
     pi.solve = c.opts;

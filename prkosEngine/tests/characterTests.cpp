@@ -2,13 +2,16 @@
 // follows the rig in any other; a model in another stance is turned into the rig's; fingers curl and the
 // crest sweeps; an item lies along its attachment; skins are found on disk by their folders, and their models
 // read from files or made by the generators they name pass the same checks.
+#include "figurePoses.hpp"
 #include "prkos/character/bipedSkin.hpp"
 #include "prkos/character/skinModel.hpp"
+
 #include "prkos/character/skins.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 
@@ -130,6 +133,21 @@ int main(int argc, char** argv) try {
             const character::BipedSkin skin(model, body,
                                             {.jointOfBone = info.jointOfBone, .fitDirections = true});
             require(skin.binding().unmatchedBones().empty(), info.id + ": every bone has a joint");
+            // The model's joint for a name the body uses, as the descriptor renames it.
+            const auto jointNamed = [&](const std::string& name) {
+                const auto renamed = info.jointOfBone.find(name);
+                const int j = model->findJoint(renamed != info.jointOfBone.end() ? renamed->second : name);
+                require(j >= 0, info.id + ": no joint for " + name);
+                return j;
+            };
+            // What the descriptor hides is not in the model.
+            for (const model::Part& part : model->parts) {
+                for (const std::string& pattern : info.hide) {
+                    require(pattern.back() != '*' ||
+                                part.name.rfind(pattern.substr(0, pattern.size() - 1), 0) != 0,
+                            info.id + ": the part " + part.name + " is hidden by " + pattern);
+                }
+            }
 
             // In the bind pose the skin stands as modelled, pelvis on the rig's root.
             biped::Pose aPose;
@@ -146,8 +164,10 @@ int main(int argc, char** argv) try {
                 worst = std::max(worst, math::length(model::skinned(*model, placed.palette, i) -
                                                      worldOfModel(vertex(*model, i) - pelvis)));
             }
-            require(worst < 2e-3, info.id + ": the bind pose leaves the skin as modelled (worst " +
-                                      std::to_string(worst * 1000) + " mm)");
+            // (a model made on the rig; one made elsewhere is fitted to it, and moves)
+            require(!info.jointOfBone.empty() || worst < 2e-3,
+                    info.id + ": the bind pose leaves the skin as modelled (worst " +
+                        std::to_string(worst * 1000) + " mm)");
 
             // In any pose every joint is on its bone, and the skin stays in one piece around it.
             biped::Pose stride;
@@ -158,17 +178,37 @@ int main(int argc, char** argv) try {
             skin.pose(body, moving, placed);
             require(math::length(placed.originM - Vec3{40, 16, 0.2}) < 1e-9,
                     info.id + ": the origin is the root, in metres");
-            for (int b = 0; b < biped::boneCount; ++b) {
-                const auto joint = static_cast<std::size_t>(skin.binding().jointOf(b));
-                const auto& row = placed.palette[joint];
-                const Vec3 at = model->joints[joint].bind.t;
-                const Vec3 now{row[0] * at.x + row[1] * at.y + row[2] * at.z + row[3],
-                               row[4] * at.x + row[5] * at.y + row[6] * at.z + row[7],
-                               row[8] * at.x + row[9] * at.y + row[10] * at.z + row[11]};
-                require(math::length(placed.originM + now -
-                                     moving.bones[static_cast<std::size_t>(b)].start * (1 / unitsPerMetre)) <
-                            1e-5,
-                        info.id + ": the joint of " + body.skeleton().bone(b).id + " is on its bone");
+            // In a spread of poses (the bind pose, standing, a frame of her gait, her swing, crouched)
+            // every joint of a bone is on it.
+            const biped::Solved spread[] = {atBind,
+                                            figurePoses::standing(body, "stand"),
+                                            figurePoses::walking(body, 0.9, 35),
+                                            figurePoses::swinging(body, 0.38),
+                                            figurePoses::crouched(body),
+                                            moving};
+            const char* const spreadNames[] = {"bind", "stand", "gait", "swing", "crouch", "stride"};
+            double worstOnBone = 0;
+            for (std::size_t p = 0; p < std::size(spread); ++p) {
+                const biped::Body& who = p == 0 ? emptyHanded : body;
+                character::SkinPose posed;
+                skin.pose(who, spread[p], posed);
+                double worstHere = 0;
+                for (int b = 0; b < biped::boneCount; ++b) {
+                    const auto joint = static_cast<std::size_t>(skin.binding().jointOf(b));
+                    const auto& row = posed.palette[joint];
+                    const Vec3 at = model->joints[joint].bind.t;
+                    const Vec3 now{row[0] * at.x + row[1] * at.y + row[2] * at.z + row[3],
+                                   row[4] * at.x + row[5] * at.y + row[6] * at.z + row[7],
+                                   row[8] * at.x + row[9] * at.y + row[10] * at.z + row[11]};
+                    worstHere =
+                        std::max(worstHere, math::length(posed.originM + now -
+                                                         spread[p].bones[static_cast<std::size_t>(b)].start *
+                                                             (1 / unitsPerMetre)));
+                }
+                require(worstHere < 1e-5, info.id + ": in the " + spreadNames[p] +
+                                              " pose every joint is on its bone (worst " +
+                                              std::to_string(worstHere * 1000) + " mm)");
+                worstOnBone = std::max(worstOnBone, worstHere);
             }
             Vec3 lo{1e9, 1e9, 1e9};
             Vec3 hi{-1e9, -1e9, -1e9};
@@ -187,7 +227,7 @@ int main(int argc, char** argv) try {
                 const auto tipOf = [&](const biped::Body& who, const biped::Pose& pose, const char* joint) {
                     character::SkinPose p;
                     skin.pose(who, biped::solve(who, pose), p);
-                    const auto j = static_cast<std::size_t>(model->findJoint(joint));
+                    const auto j = static_cast<std::size_t>(jointNamed(joint));
                     const auto& row = p.palette[j];
                     const Vec3 at = model->joints[j].bind.t;
                     return Vec3{row[0] * at.x + row[1] * at.y + row[2] * at.z + row[3],
@@ -216,16 +256,18 @@ int main(int argc, char** argv) try {
                 character::SkinPose b;
                 skin.pose(body, moving, a);
                 skin.pose(body, biped::solve(body, swept), b);
-                const auto j = static_cast<std::size_t>(model->findJoint("crest1"));
+                const auto j = static_cast<std::size_t>(jointNamed("crest1"));
                 require(a.palette[j] != b.palette[j] &&
-                            a.palette[static_cast<std::size_t>(model->findJoint("head"))] ==
-                                b.palette[static_cast<std::size_t>(model->findJoint("head"))],
+                            a.palette[static_cast<std::size_t>(jointNamed("head"))] ==
+                                b.palette[static_cast<std::size_t>(jointNamed("head"))],
                         info.id + ": the crest sweeps and the head does not");
             }
             std::printf(
                 "  skin %s (%s): %zu triangles, fingers %s, crest joints %d, bind pose within %.2f mm\n",
                 info.id.c_str(), info.label.c_str(), model->triangleCount(), skin.hasFingers() ? "yes" : "no",
                 skin.crestJoints(), worst * 1000);
+            std::printf("    %zu joints, %zu parts, joints within %.4f mm of their bones in all poses\n",
+                        model->joints.size(), model->parts.size(), worstOnBone * 1000);
         }
         for (const character::SkinInfo& info : character::listSkins(assets / "items/bat/skins")) {
             const model::Model bat = character::skinModel(info, {.body = &body});
