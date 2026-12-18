@@ -6,6 +6,7 @@
 // and daylightMap, and a uniform block at set 3, binding 0 with `lightMode`: the direction towards the sun in
 // xyz (x right, y down, z towards the viewer), the view (prkos::paint::View) in w. It includes lamp.glsl and
 // shadow.glsl after this file, which uses them through the declarations below (includes stay one level deep).
+// A shader given the shadows on its surface (model.frag, from model.vert) takes the light through receiveCast.
 layout(set = 3, binding = 1, std140) uniform Sun {
     // The sun's shadow lattice: its corner in the mesh's metres, texels per metre, 1 when cast.
     vec4 lattice;
@@ -46,18 +47,23 @@ vec3 displayColor(vec3 linearColor) {
 vec3 lampReceived[4], lampTowards[4];
 vec4 lampLit;
 // The light that reaches a surface drawn at `positionM` (the mesh's metres), `z` deep (the terrain's units),
-// where the daylight lets `daySun` of the sun in: what the shadows rock, rooms and models cast leave of the
-// sun's (returned) and of each lamp's (lampLit), and what the lamps send (lampReceived, lampTowards).
-float receiveLight(vec2 positionM, float z, float daySun) {
-    float sunCast;
-    vec4 lampCast;
-    latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
-                   latticeSize.z != 0., sunCast, lampCast);
+// where the daylight lets `daySun` of the sun in and the shadows on it are `sunCast` of the sun's and
+// `lampCast` of each lamp's (0 to 1): what those leave of the sun's light (returned) and of each lamp's
+// (lampLit), and what the lamps send (lampReceived, lampTowards).
+float receiveCast(vec2 positionM, float z, float daySun, float sunCast, vec4 lampCast) {
     lampLit = 1. - light.z * lampCast;
     for (int i = 0; i < int(lampFrame.z); i++) {
         lampReceived[i] = lampLight(i, positionM, z, lampTowards[i]);
     }
     return (1. - light.z * sunCast) * daySun;
+}
+// receiveCast in the shadows rock, rooms and models cast there, as the lattice holds them.
+float receiveLight(vec2 positionM, float z, float daySun) {
+    float sunCast;
+    vec4 lampCast;
+    latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
+                   latticeSize.z != 0., sunCast, lampCast);
+    return receiveCast(positionM, z, daySun, sunCast, lampCast);
 }
 // The level's light on a surface of normal `n` reached by `visibility` of the ambient light and `sunLit` of
 // the sun's, and the lamps' light (receiveLight): the rock's shading value, lifted as the rock's ramp lifts it

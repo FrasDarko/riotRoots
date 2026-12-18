@@ -1,7 +1,7 @@
 /// @file
 /// @brief Internal: the models PainterlyRenderer draws (prkos/render/models.hpp) on the GPU. What is uploaded
-/// for each model, and the pipelines that draw its instances into the sun's shadow lattice (modelDepth.frag)
-/// and into the picture (model.frag), both placed by model.vert.
+/// for each model, the capsules its shadow is cast from (capsules.glsl), and the pipelines that draw its
+/// instances into the picture (model.vert, model.frag).
 #pragma once
 #include "gpuResources.hpp"
 #include "prkos/render/models.hpp"
@@ -9,6 +9,7 @@
 #include <array>
 #include <map>
 #include <optional>
+#include <vector>
 
 namespace prkos::paint {
 /// @brief How one pass places models: its target's view and the depths of the level.
@@ -21,14 +22,22 @@ struct ModelFrame {
     double unitsPerMetre{24}; ///< The terrain's units per metre.
     double zLo{}, zSpan{1};   ///< The depth drawn at 0, and how many depths lie between 0 and 1.
 };
-/// @brief The shadow lattice and the daylight a colour pass lights models with (model.frag, bindings 5 to 8):
-/// the softened sun's shadow, the lattice's depth, the lamps' shadows, the daylight.
-using ModelLightMaps = std::array<SDL_GPUTextureSamplerBinding, 4>;
+/// @brief The shadow lattice and the daylight a colour pass lights models with: the softened shadow the rock
+/// and the rooms cast in the sun, the lattice's depth, the lamps' shadows, the daylight (model.frag, bindings
+/// 5 to 8), and the shadows the rock and the rooms cast at the ends of the models' capsules (model.vert).
+using ModelLightMaps = std::array<SDL_GPUTextureSamplerBinding, 5>;
+/// @brief A part of a model's shadow (ModelPass::capsules): the points within `radius` of the segment from
+/// `a` to `b`, in level metres as the model lies, not as it is drawn: x right, y down, z behind the gameplay
+/// plane.
+struct Capsule {
+    std::array<double, 3> a{}, b{};
+    double radius{};
+};
 
 /// @brief The uploaded models of one device and the pipelines that draw them. Belongs to the graphics thread.
 class ModelPass {
 public:
-    /// @param shaders The folder with model.vert.spv, model.frag.spv and modelDepth.frag.spv.
+    /// @param shaders The folder with model.vert.spv and model.frag.spv.
     /// @param depthStencil The format of the depth and stencil targets it draws with.
     /// @throws std::runtime_error when the shaders cannot be read or the pipelines not created.
     ModelPass(SDL_GPUDevice* device, const std::filesystem::path& shaders, SDL_GPUTextureFormat depthStencil);
@@ -36,33 +45,28 @@ public:
     ModelHandle upload(const model::Model& model);
     void release(ModelHandle handle);
 
-    /// @brief What an instance covers: a box around everything drawn of it (level metres, in the view's
-    /// oblique projection), and the depths of its nearest and farthest points (metres behind the gameplay
-    /// plane, at most and at least).
-    struct Reach {
-        Bounds drawn;
-        double nearestM, farthestM;
-    };
-    /// @return Where an instance can reach, or nothing when it cannot be drawn: its handle is not live, or
-    /// its palette has fewer matrices than the model has joints.
-    std::optional<Reach> reach(const ModelInstance& instance, double rise) const;
-
-    /// @brief Record the depth of `instances` into the active pass of the shadow lattice. The nearest faces
-    /// into its depth (whose test keeps the nearest of rock, rooms and models), marking stencil bit 2 where a
-    /// model is nearest; or with `backFaces` the farthest back faces where it is marked, into the lattice's
-    /// `back` (R16 float). Blended surfaces cast no shadow; masked ones as if opaque.
-    /// @pre The pass's stencil reference is 2.
-    void drawDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
-                   std::span<const ModelInstance* const> instances, const ModelFrame& frame, bool backFaces,
-                   RenderStats& stats) const;
+    /// @return A box around everything drawn of an instance (level metres, in the view's oblique projection),
+    /// or nothing when it cannot be drawn: its handle is not live, or its palette has fewer matrices than the
+    /// model has joints.
+    std::optional<Bounds> reach(const ModelInstance& instance, double rise) const;
+    /// @brief The most capsules a model's shadow is cast from.
+    static constexpr std::size_t capsulesPerModel = 32;
+    /// @brief Append the capsules an instance casts its shadow from: one along each of its joints that moves
+    /// the most of it (the largest capsulesPerModel, none thinner than a sixth of the thickest), as the
+    /// joint's matrix moves it. Nothing for an instance reach() refuses.
+    void capsules(const ModelInstance& instance, std::vector<Capsule>& out) const;
     /// @brief Record the colour of `instances` into the active pass (its depth target cleared), opaque and
     /// masked surfaces first, blended ones after them without writing depth.
+    /// @param casters For each of `instances` its index among the models whose capsules `shadows` holds (it
+    /// casts no shadow on itself), or -1.
     /// @param sun The level's light in the frame centred on `frame.centre` (casting.frag's Sun block).
+    /// @param shadows The shadows' block in the same frame (model.vert's Shadows).
     /// @param lightMode Towards the sun (x right, y down, z towards the viewer) and the view.
     void drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
-                    std::span<const ModelInstance* const> instances, const ModelFrame& frame,
-                    const std::array<float, 56>& sun, const std::array<float, 4>& lightMode,
-                    const ModelLightMaps& light, RenderStats& stats) const;
+                    std::span<const ModelInstance* const> instances, std::span<const int> casters,
+                    const ModelFrame& frame, const std::array<float, 56>& sun, std::span<const float> shadows,
+                    const std::array<float, 4>& lightMode, const ModelLightMaps& light,
+                    RenderStats& stats) const;
     /// @return The bytes of the uploaded textures, and of the vertex and index buffers.
     size_t textureBytes() const;
     size_t meshBytes() const;
@@ -92,15 +96,21 @@ private:
             double radius{-1};
         };
         std::vector<Sphere> spheres;
+        /// The capsules of its shadow, as modelled: around the vertices each of its larger joints moves most.
+        struct Bone {
+            std::uint32_t joint{};
+            Capsule capsule;
+        };
+        std::vector<Bone> bones;
         size_t textureBytes{}, meshBytes{};
     };
     const GpuModel* find(const ModelInstance& instance) const;
-    /// Push an instance's placement and palette (model.vert) and bind its buffers.
+    /// Push an instance's placement and palette (model.vert), with its index among the models casting
+    /// shadows (or -1), and bind its buffers.
     void place(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const ModelInstance& instance,
-               const GpuModel& model, const ModelFrame& frame) const;
+               const GpuModel& model, const ModelFrame& frame, int caster) const;
 
     SDL_GPUDevice* device;
-    Pipeline depth, back; ///< Into the shadow lattice: the nearest faces, and the back faces behind them.
     /// Colour: one-sided and two-sided, opaque (writing depth) and blended (not writing it).
     std::array<Pipeline, 4> colour;
     Sampler sampler;

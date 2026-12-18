@@ -14,8 +14,8 @@
 ///
 /// **Light.** Models are lit as rooms and castings are, by the same shader code: the level's sun and ambient
 /// light, its daylight and lamps; they receive the shadows of rock, rooms and other models and cast their
-/// own on everything, including themselves (PainterlyRenderer::draw). Without a level, PainterlyRenderer::
-/// drawModels lights them with a plain light and no shadows.
+/// own on everything but themselves, from a few capsules that follow their joints (PainterlyRenderer::draw).
+/// Without a level, PainterlyRenderer::drawModels lights them with a plain light and no shadows.
 ///
 /// @code
 ///   using namespace prkos;

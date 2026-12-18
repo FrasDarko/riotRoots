@@ -72,7 +72,7 @@ struct Appearance {
     std::array<float, 4> weathering{.5f, .5f, .5f, .5f};
     /// The shadows that rock, rooms, castings and models cast on each other in the sun's and the lamps'
     /// light, cast on the GPU (Backdrop): those of the rock and the rooms once and kept while they stay as
-    /// they are, those of the models every frame around them; off: none.
+    /// they are, those of the models every frame from a few capsules each; off: none.
     bool shadows = true;
     /// The resolution of the shadows: Full at about the screen's, Half at half that in each direction (a
     /// quarter of the texels to cast, softer edges), Quarter at a quarter.
@@ -164,7 +164,8 @@ public:
     /// @param rock Terrain tiles to draw behind and in front of the structures, lit as they are.
     /// @param models Models standing in the level (prkos/render/models.hpp), drawn after everything else
     /// (the rock in front of the rooms included, as the earthworks ask), in front of all of it and depth
-    /// tested among themselves, lit by the same light. They cast their shadows with the rock and the rooms.
+    /// tested among themselves, lit by the same light. They cast their shadows on the rock, the rooms and
+    /// each other, from a few capsules that follow their joints.
     /// Instances whose handle is not live or whose palette does not have a matrix for every joint are not
     /// drawn. Borrowed for the call.
     /// @return Stage timings and resource counts. Normal drawing performs no readback or fence wait.

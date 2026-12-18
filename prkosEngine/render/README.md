@@ -67,7 +67,8 @@ within their parity mask (those up to 8 m beyond the view on the side of the sun
 A room dug into the rock first clears the rock's depth within its mask (`castingCut.frag`): the rock dug out
 of it casts no shadows, while the rock laid over its edges (`Backdrop::front`) still does. `shadowMin.frag`
 keeps the nearest depth of its 4 x 4 and 16 x 16 blocks (`fullscreen.vert`), so that `shadowMarch.frag`
-skips what cannot shadow a ray, and `shadowSoften.frag` softens the edges, along the rows and then the
+skips what cannot shadow a ray (the march is `shaders/latticeMarch.glsl`, shared with the lamps and the
+models), and `shadowSoften.frag` softens the edges, along the rows and then the
 columns, as softly on the screen as the painter at half its resolution; `terrain.frag` and `casting.frag`
 sample them depth-aware (`shadow.glsl`), as the painter does. Without rock the sun's ray is the one the
 painter would cast with (`prkos::terrain::paint::shadowRay`). In a 1920 x 1080 view the shadows cost about
@@ -155,8 +156,8 @@ tint. Nothing is allocated or uploaded for them but uniforms; `releaseModel` fre
 metres behind the gameplay plane is drawn at `(x, y - rise × dz)` and lies at depth `lampDepth + dz ×
 unitsPerMetre`, the depth the rooms and the rock use for the shadows (the gameplay plane is
 `Perspective::gameplayDepthM` behind the rock's front). `shaders/model.frag` lights the model with the same
-code as `casting.frag`, shared through `shaders/surfaceLight.glsl` (the `Sun` block, daylight, the sun's and
-the lamps' shadows from the lattice, the diffuse and specular light, the paint's colour in shadow): base
+code as `casting.frag`, shared through `shaders/surfaceLight.glsl` (the `Sun` block, daylight, the diffuse
+and specular light, the paint's colour in shadow), in the shadows `model.vert` finds for each vertex: base
 colour, normal map, roughness and metal, occlusion and emission, and alpha masked or blended as the
 material says. Daylight is looked up where the fragment lies in the level's plane, as for rooms.
 
@@ -166,20 +167,27 @@ rooms and rock that bound the plane it walks in. They are drawn in one more pass
 with a depth buffer of their own, so that models in front of others hide them and a model's own limbs
 are sorted (opaque parts first, blended ones after).
 
-They cast their shadows into the same lattice as the rock and the rooms, every frame and around them only:
-their depth is drawn into it (`castingDepth.frag` built as `modelDepth.frag`) within the box around each
-(`ModelPass::reach`: the joints' images of the spheres round the vertices each moves), over the rock's and
-the rooms', and the rays of the texels in the view that their shadows can reach look only where they cross
-those boxes as deep as the models lie, on top of the shadow the rock and the rooms cast there (kept before
-softening); what they change is set aside and put back in the next frame. So the sun's and the lamps'
-marches find them like anything else. The lattice holds only the nearest depth and treats everything as
-solid behind it, as rock is; a figure is thin, and its shadow would run back as far as the ray can see. So
-where a model is the nearest thing (stencil bit 2) a second pass keeps the depth of its farthest back faces
-in `back` (R16F, made with the first model that casts), and the marches stop a ray there only between the
-front and the back. With no model casting this pass, the texture and the test are skipped. A model shadows
-itself through the same march: its fragment looks the lattice up at its own depth, and the march's bias (1.6
-units, about 7 cm, larger than a texel's depth slope at the lattice's resolution) keeps a surface from
-shadowing itself; a face turned from the sun gets no direct light anyway, so the terminator shows no acne.
+Their shadows are an approximation, found where they fall instead of drawn into the lattice: a figure is
+thin and moves by less than a texel from frame to frame, and the shadow of every polygon it has, cast on
+the lattice, flickered at its fingers, hair and edges. `ModelPass::upload` fits a capsule round the
+vertices each joint moves most (along the direction they spread most in, as thick as their root mean
+square distance from it), keeps the 32 largest and drops those thinner than a sixth of the thickest (a
+figure's fingers): the batter has 25, her bat one. Each frame `ModelPass::capsules` moves them by their
+joints' matrices, for at most 16 models and 96 capsules (`shaders/capsules.glsl`, a uniform block under
+SDL's 4 KiB). A capsule's shadow is found analytically for any point and any light: where the ray towards
+the light passes nearest to the capsule's segment, it takes all of the light within the capsule and less
+over a soft edge as wide as the lattice's softening where it leaves the capsule, and three centimetres
+wider per metre on. `modelShadow.frag` lays them over the shadow the rock and the rooms cast, into a copy
+of it over the view (only where the boxes round the models can shadow, swept away from the sun as far as
+its rays go, are the capsules looked at), and `lampModelShadow.frag` over the lamps'; the rock and the
+rooms are drawn in those. A model takes the other models' shadows from their capsules too (not its own: a
+face turned from the light gets none of it anyway). What the rock and the rooms cast on a model is found
+at both ends of each of its capsules (`modelSamples.frag`): an end takes what the lattice holds where its
+ray, followed on away from the light, comes to lie behind the rock (it is the same ray, so softened as the
+lattice is), or where that leaves the lattice first, whether the ray towards the light meets anything.
+`model.vert` spreads them over the model along each capsule, mixed by how near each lies. On a GeForce
+GT 710 the game's demo (1280 x 720) draws a frame in about 9 ms with the models' shadows and 7 ms without
+them; drawn into the lattice they took it to about 14.5 ms.
 
 `drawModels` draws models alone in a `PlainLight` (a sun, an ambient light, lamps; no rock, rooms,
 shadows or daylight), through the same pipelines and shaders: a tool's test course or an inventory.
