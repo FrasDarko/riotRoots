@@ -7,6 +7,7 @@ only; every function is pure.
 | --- | --- |
 | `prkos/math/vector.hpp` | `Vec2`, `Vec3` and their operations |
 | `prkos/math/quaternion.hpp` | `Quat`: composition, interpolation, exponential map, swing-twist split |
+| `prkos/math/affine.hpp` | `Affine`: rotation, scale and shift in one transform, composed and inverted |
 | `prkos/math/easing.hpp` | clamps and easing shapes: smoothstep, minimum jerk, bell, step carry and hump |
 | `prkos/math/spring.hpp` | `springStep`: one damped spring step, stable for any frame length |
 | `prkos/math/rigidFit.hpp` | `fitRigid2`: the rotation and translation that best take points onto points |
