@@ -186,7 +186,8 @@ into the wall, and touching a closed wall opens no entrance.
 With **Auto supports** (the default) the slab gets what it needs: nothing where it lies on the ground
 or between two bearings closer than 12 m; a bridge between two; a cantilever from one, anchored in the
 rock face or the wall under it (under a short wall its lower rib reaches down to the roof below, and its
-ribs are seated in the wall, blending into it, never into a room or an opening); a branching column
+ribs are seated in the wall, blending into it in the plane and in depth, never into a room or an opening;
+a building less deep than the slab holds none, the support passing behind it); a branching column
 from the ground below where nothing holds it. Where
 nothing can carry it, the slab stays and the place is marked with a red cross, **no support**.
 **No supports** keeps the slab and its joints alone.

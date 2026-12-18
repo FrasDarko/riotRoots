@@ -163,18 +163,50 @@ std::vector<SurfaceVertex> supportSurface(std::span<const Ring> outline, const S
                             ? std::vector<float>{}
                             : distanceField(settings.joined, g, int(std::ceil(widest / g.cell)) + 2);
     auto hiddenByJoined = [&](size_t k) { return !joined.empty() && joined[k] < 0; };
+    // How far the front comes forward round the joints at `p`, `distance` from what it is joined to, and
+    // how steeply it does there (the blend's slope away from the solid, −de/dw, taken no nearer the
+    // solid than half a cell): of the joint that brings it furthest forward.
+    struct Blend {
+        double forward = 0, steep = 0;
+    };
+    const double nearest = .5 * g.cell;
     auto blendAt = [&](WorldPoint p, double distance) {
-        double forward = 0;
+        Blend blend;
         for (const auto& joint : settings.joints) {
             const double t = std::clamp((std::hypot(p.x - joint.at.x, p.y - joint.at.y) - joint.aroundM) /
                                             std::max(joint.fadeM, 1e-9),
                                         0., 1.);
-            forward =
-                std::max(forward, supportBlend(distance, joint.blendM * (1 - 3 * t * t + 2 * t * t * t)));
+            const double k = joint.blendM * (1 - 3 * t * t + 2 * t * t * t);
+            const double forward = supportBlend(distance, k);
+            if (forward > blend.forward) {
+                const double w = std::max(distance, nearest);
+                blend = {forward, w < k ? (std::sqrt(k) - std::sqrt(w)) / std::sqrt(w) : 0.};
+            }
         }
-        return forward;
+        return blend;
     };
-    auto forwardAt = [&](WorldPoint p) { return joined.empty() ? 0. : blendAt(p, g.sample(joined, p)); };
+    // At `p`: the blend there, and the direction away from what the support is joined to.
+    struct JointSide {
+        Blend blend;
+        WorldPoint away;
+    };
+    auto jointSide = [&](WorldPoint p) {
+        if (joined.empty()) {
+            return JointSide{};
+        }
+        const double h = g.cell;
+        const WorldPoint gradient{g.sample(joined, {p.x + h, p.y}) - g.sample(joined, {p.x - h, p.y}),
+                                  g.sample(joined, {p.x, p.y + h}) - g.sample(joined, {p.x, p.y - h})};
+        const double l = std::hypot(gradient.x, gradient.y);
+        return JointSide{blendAt(p, g.sample(joined, p)),
+                         l > 0 ? WorldPoint{gradient.x / l, gradient.y / l} : WorldPoint{0, 0}};
+    };
+    // The normal of the front, from the slope of the support's own face and the blend's.
+    auto normalOf = [](double slopeX, double slopeY, const JointSide& side) {
+        const double x = slopeX + side.blend.steep * side.away.x, y = slopeY + side.blend.steep * side.away.y;
+        const double l = std::sqrt(x * x + y * y + 1);
+        return std::array<float, 3>{float(x / l), float(y / l), float(1 / l)};
+    };
     // The share of a cell from node p to neighbour q at which the rim lies.
     auto share = [&](size_t p, size_t q) {
         const double a = -field[p], b = field[q];
@@ -240,22 +272,26 @@ std::vector<SurfaceVertex> supportSurface(std::span<const Ring> outline, const S
         }
     }
 
-    // The front face at every node inside, and the rim where it meets the back.
+    // The front face at every node inside, and the rim where it meets the back: the support's own (`own`),
+    // then brought forward round its joints.
     const double z0 = settings.middleM;
-    std::vector<float> depth(count, 0.f);
+    std::vector<float> own(count, 0.f), depth(count, 0.f);
+    std::vector<JointSide> sides(count);
     std::vector<bool> blocked(count, false); // hidden by what it is joined to or by the rock
     for (const auto& node : nodes) {
         const auto k = node.k;
         const int i = int(k % size_t(g.nx)), j = int(k / size_t(g.nx));
         const auto p = g.point(i, j);
         const double r = std::sqrt(std::max(0., 2 * u[k]));
-        const double forward = joined.empty() ? 0. : blendAt(p, joined[k]);
-        depth[k] =
-            float(z0 - supportShift(p, settings.bends) - supportHalfThickness(r, settings.limitM) - forward);
+        own[k] = float(z0 - supportShift(p, settings.bends) - supportHalfThickness(r, settings.limitM));
+        sides[k] = jointSide(p);
+        depth[k] = float(own[k] - sides[k].blend.forward);
         blocked[k] = hiddenByJoined(k) || (rock && rock(p));
     }
-    auto rimDepth = [&](WorldPoint p) { return float(z0 - supportShift(p, settings.bends) - forwardAt(p)); };
-    // The normal at a node from the slope of the face, towards the rim where a neighbour is outside.
+    auto ownRim = [&](WorldPoint p) { return z0 - supportShift(p, settings.bends); };
+    // The normal at a node from the slope of the support's own face, towards the rim where a neighbour is
+    // outside, and from the blend's.
+    std::vector<std::array<float, 2>> slopes(count, {0.f, 0.f});
     std::vector<std::array<float, 3>> normals(count, {0.f, 0.f, 1.f});
     for (const auto& node : nodes) {
         const auto k = node.k;
@@ -268,21 +304,21 @@ std::vector<SurfaceVertex> supportSurface(std::span<const Ring> outline, const S
                 const int s = 2 * axis + side;
                 const double sign = side == 0 ? 1 : -1;
                 if (node.n[s] != SIZE_MAX) {
-                    z[side] = depth[node.n[s]];
+                    z[side] = own[node.n[s]];
                     at[side] = sign * g.cell;
                 } else {
                     const size_t q = axis == 0 ? g.at(i + int(sign), j) : g.at(i, j + int(sign));
                     const double t = share(k, q) * g.cell;
                     const WorldPoint rim =
                         axis == 0 ? WorldPoint{p.x + sign * t, p.y} : WorldPoint{p.x, p.y + sign * t};
-                    z[side] = rimDepth(rim);
+                    z[side] = ownRim(rim);
                     at[side] = sign * t;
                 }
             }
             slope[axis] = (z[0] - z[1]) / (at[0] - at[1]);
         }
-        const double l = std::sqrt(slope[0] * slope[0] + slope[1] * slope[1] + 1);
-        normals[k] = {float(slope[0] / l), float(slope[1] / l), float(1 / l)};
+        slopes[k] = {float(slope[0]), float(slope[1])};
+        normals[k] = normalOf(slope[0], slope[1], sides[k]);
     }
 
     // Marching squares over the cells: the parts inside the outline and outside the rock.
@@ -314,15 +350,30 @@ std::vector<SurfaceVertex> supportSurface(std::span<const Ring> outline, const S
                 n = {double(qi - pi), double(qj - pj)};
                 l = 1;
             }
-            return SurfaceVertex{
-                float(at.x), float(at.y), rimDepth(at), {float(n.x / l), float(n.y / l), 0.f}};
+            // Where the rim runs along what the support is joined to and is blended into it, the face there
+            // is the blend's, as where the solid cuts it.
+            const auto side = jointSide(at);
+            if (side.blend.forward > 0 && g.sample(joined, at) < g.cell) {
+                return SurfaceVertex{float(at.x), float(at.y), float(ownRim(at) - side.blend.forward),
+                                     normalOf(slopes[p][0], slopes[p][1], side)};
+            }
+            return SurfaceVertex{float(at.x),
+                                 float(at.y),
+                                 float(ownRim(at) - side.blend.forward),
+                                 {float(n.x / l), float(n.y / l), 0.f}};
         }
-        // What it is joined to, by its distance field; else the rock: halve the edge until its rim is
-        // found. The face there is taken between the two nodes.
-        double t = 0;
+        // What it is joined to, by its distance field: the face there is the support's own between the two
+        // nodes, turned by the blend into the solid's.
         if (hiddenByJoined(q) && !hiddenByJoined(p)) {
-            t = std::clamp(joined[p] / (joined[p] - joined[q]), 0.f, 1.f);
-        } else {
+            const double t = std::clamp(joined[p] / (joined[p] - joined[q]), 0.f, 1.f);
+            const WorldPoint at{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
+            return SurfaceVertex{float(at.x), float(at.y), float(depth[p] + (depth[q] - depth[p]) * t),
+                                 normalOf(slopes[p][0] + (slopes[q][0] - slopes[p][0]) * t,
+                                          slopes[p][1] + (slopes[q][1] - slopes[p][1]) * t, jointSide(at))};
+        }
+        // The rock: halve the edge until its rim is found, and take the face there between the two nodes.
+        double t = 0;
+        {
             double lo = 0, hi = 1;
             for (int step = 0; step < 8; ++step) {
                 const double mid = (lo + hi) / 2;
