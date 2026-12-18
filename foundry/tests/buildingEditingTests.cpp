@@ -1,15 +1,18 @@
 // Building rooms without a window: the shared rectangle rules (edges near the pointer, dragging,
 // snapping), the rules of drawing tunnels (snapping, 15 degree steps, width handles, parts under the
-// pointer) and the building commands of an EditSession (rooms and tunnels drawn, moved, changed and
-// deleted, the style, undo).
+// pointer) and platforms (snapping, the slope and the run across kept, parts under the pointer), and the
+// building commands of an EditSession (rooms, windows, tunnels and platforms drawn, moved, changed and
+// deleted, the style, a draft cast, undo).
 //
 //   building_editing_tests
 #include "editing/boxEditing.hpp"
 #include "editing/editSession.hpp"
+#include "editing/platformEditing.hpp"
 #include "editing/tunnelEditing.hpp"
 
 #include <cmath>
 #include <cstdio>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -303,14 +306,216 @@ void sessionTunnels() {
                 session.document().buildingOpenings.size() == 1,
             "undo restores a deleted tunnel");
 }
+
+void platformRules() {
+    using foundry::PlatformTarget;
+    using prkos::WorldPoint;
+    prkos::buildings::Platform deck;
+    deck.id = u"platform-1";
+    deck.points = {{10, -2}, {16, -2}};
+    prkos::buildings::Tunnel corridor;
+    corridor.id = u"tunnel-1";
+    corridor.points = {{{-10, 4}}, {{-2, 4}}};
+    prkos::buildings::Tunnel tube;
+    tube.id = u"tunnel-2";
+    tube.line = prkos::buildings::TunnelLine::Centre;
+    tube.clearWidthM = 2;
+    tube.points = {{{30, 3}}, {{40, 3}}};
+    const std::vector<prkos::buildings::Platform> platforms{deck};
+    const std::vector<prkos::buildings::Tunnel> tunnels{corridor, tube};
+    const std::vector<prkos::buildings::Room> rooms{{u"room-1", {0, 8, 0, 4}}};
+    const std::vector<prkos::Path> ground{{u"rock", {{-20, 10}, {20, 10}}}};
+    auto snap = [&](WorldPoint p, const prkos::organic::Id& skip = {}) {
+        return foundry::snapPlatformPoint(p, .4, .5, platforms, tunnels, rooms, ground, skip);
+    };
+    auto found = snap({16.1, -1.8});
+    require(found.target == PlatformTarget::PlatformEnd && found.at == WorldPoint{16, -2} &&
+                found.owner == deck.id,
+            "a platform's end is the strongest target");
+    found = snap({-2.2, 3.9});
+    require(found.target == PlatformTarget::TunnelFloor && found.at == WorldPoint{-2, 4},
+            "a floor line tunnel's end is its floor");
+    found = snap({40.1, 4.1});
+    require(found.target == PlatformTarget::TunnelFloor && found.at == WorldPoint{40, 4},
+            "under a centre line tunnel's end lies its floor");
+    found = snap({13.1, -1.85});
+    require(found.target == PlatformTarget::Platform && near(found.at.x, 13) && near(found.at.y, -2),
+            "a platform's top, at the grid along it");
+    require(snap({13.1, -1.85}, deck.id).target == PlatformTarget::Grid,
+            "the platform being edited is skipped");
+    found = snap({3.1, 4.2});
+    require(found.target == PlatformTarget::RoomFloor && found.at == WorldPoint{3, 4}, "a room's floor");
+    found = snap({5.2, 9.9});
+    require(found.target == PlatformTarget::Ground && near(found.at.x, 5) && near(found.at.y, 10),
+            "a walking line of the ground");
+    found = snap({-30.2, -7.1});
+    require(found.target == PlatformTarget::Grid && found.at == WorldPoint{-30, -7}, "else the grid");
+
+    // The slope and the run across are kept while a point is placed or moved.
+    const double steepest = std::tan(prkos::buildings::platformSlopeDeg * std::numbers::pi / 180);
+    prkos::buildings::Platform drawing;
+    drawing.points = {{0, 0}};
+    auto kept = foundry::keepPlatformPoint(drawing, 1, {.5, -5});
+    require(near(kept.x, .5) && near(kept.y, -.5 * steepest), "a first segment is no steeper than allowed");
+    kept = foundry::keepPlatformPoint(drawing, 1, {-2, 1});
+    require(kept == WorldPoint{-2, 1}, "a first segment may run either way");
+    kept = foundry::keepPlatformPoint(drawing, 1, {0, -3});
+    require(near(kept.x, prkos::minimumPointSpacingM), "one straight up leans right");
+    drawing.points = {{0, 0}, {4, 0}};
+    kept = foundry::keepPlatformPoint(drawing, 2, {3, 0});
+    require(near(kept.x, 4 + prkos::minimumPointSpacingM), "a new point goes on the way it runs");
+    prkos::buildings::Platform three;
+    three.points = {{8, 0}, {4, 0}, {0, 0}};
+    kept = foundry::keepPlatformPoint(three, 1, {-1, 0});
+    require(near(kept.x, prkos::minimumPointSpacingM), "a moved point stays between its neighbours");
+    kept = foundry::keepPlatformPoint(three, 1, {4, -20});
+    require(near(kept.y, -4 * steepest), "and no segment to them is too steep");
+    auto moved = three;
+    moved.points[1] = foundry::keepPlatformPoint(three, 1, {9, 30});
+    require(moved.valid(), "a kept point leaves a platform the generator casts");
+
+    // Parts under the pointer, and a point inserted.
+    auto part = foundry::platformPartAt(deck, {10.1, -2.1}, .2);
+    require(part && part->kind == foundry::PlatformPart::Point && part->index == 0, "a point");
+    part = foundry::platformPartAt(deck, {13, -2.1}, .2);
+    require(part && part->kind == foundry::PlatformPart::Segment && near(part->at.x, 13), "its top");
+    part = foundry::platformPartAt(deck, {13, -1.7}, .2);
+    require(part && part->kind == foundry::PlatformPart::Segment, "the slab under its top");
+    require(!foundry::platformPartAt(deck, {13, -1}, .2), "nothing below the slab");
+    const auto inserted = foundry::withPlatformPoint(deck, 0, {13, -2});
+    require(inserted.points.size() == 3 && inserted.points[1] == WorldPoint{13, -2} && inserted.valid(),
+            "a point inserted on a segment");
+}
+
+// The supports and unsupported places cast for `platform`.
+std::pair<size_t, size_t> supportsOf(const std::vector<prkos::buildings::Building>& cast,
+                                     const prkos::organic::Id& platform) {
+    size_t supports = 0, missing = 0;
+    for (const auto& building : cast) {
+        for (const auto& s : building.supports) {
+            supports += s.platform == platform;
+        }
+        for (const auto& u : building.unsupported) {
+            missing += u.platform == platform;
+        }
+    }
+    return {supports, missing};
+}
+
+void sessionPlatforms() {
+    foundry::EditSession session;
+    const auto hall = session.addBuildingRoom({0, 8, -4, 0});
+    // A slab in the air, far from the hall: nothing to stand on.
+    prkos::buildings::Platform drawn;
+    drawn.points = {{30, -2}, {40, -2}};
+    const auto platform = session.addBuildingPlatform(drawn);
+    const auto& doc = session.document();
+    require(doc.buildingPlatforms.size() == 1 && doc.buildingPlatforms[0].id == platform && platform != hall,
+            "drawing adds a platform with an identifier of its own");
+    require(session.buildings().size() == 2, "a platform on its own is a building of its own");
+    require(supportsOf(session.buildings(), platform).second > 0,
+            "a platform nothing carries is marked where it needs a support");
+
+    bool refused = false;
+    try {
+        auto steep = drawn;
+        steep.points = {{0, 0}, {1, -5}};
+        session.addBuildingPlatform(steep);
+    } catch (const std::invalid_argument&) {
+        refused = true;
+    }
+    require(refused && doc.buildingPlatforms.size() == 1, "a segment steeper than allowed is refused");
+
+    // Its supports switched off in one undo step; a gesture amended stays one step.
+    auto none = doc.buildingPlatforms[0];
+    none.supports = prkos::buildings::SupportMode::None;
+    session.setBuildingPlatform(none);
+    require(supportsOf(session.buildings(), platform) == std::pair<size_t, size_t>{0, 0},
+            "None places no supports and marks nothing");
+    auto thick = none;
+    thick.thicknessM = .6;
+    session.setBuildingPlatform(thick);
+    thick.thicknessM = .8;
+    session.setBuildingPlatform(thick, true);
+    require(session.undo() && doc.buildingPlatforms[0].thicknessM == .4,
+            "an amended gesture undoes in one step");
+    require(session.undo() && doc.buildingPlatforms[0].supports == prkos::buildings::SupportMode::Auto,
+            "undo restores the supports");
+    refused = false;
+    try {
+        auto unknown = none;
+        unknown.id = u"platform-99";
+        session.setBuildingPlatform(unknown);
+    } catch (const std::invalid_argument&) {
+        refused = true;
+    }
+    require(refused, "an unknown platform is refused");
+
+    // Out of the hall's wall, it is cast with the hall.
+    auto joined = doc.buildingPlatforms[0];
+    joined.points = {{8, -2}, {14, -2}};
+    session.setBuildingPlatform(joined);
+    require(session.buildings().size() == 1 && session.buildings()[0].platforms.size() == 1,
+            "a platform out of a room joins its building");
+    require(supportsOf(session.buildings(), platform) == std::pair<size_t, size_t>{1, 0} &&
+                session.buildings()[0].supports[0].layout == prkos::buildings::SupportLayout::Cantilever &&
+                !session.buildings()[0].supports[0].surface.empty(),
+            "out of a room's wall it is a cantilever, its support in depth");
+    const auto draft = session.draftBuildings(doc.buildingRooms, doc.buildingOpenings, doc.buildingTunnels,
+                                              doc.buildingPlatforms);
+    require(draft.size() == 1 && draft[0].supports.size() == 1 && draft[0].supports[0].surface.empty() &&
+                draft[0].supports[0].outline == session.buildings()[0].supports[0].outline,
+            "a draft has the same supports, in outline");
+    session.translate(platform, {0, -1});
+    require(doc.buildingPlatforms[0].points[1] == prkos::WorldPoint{14, -3}, "a platform moves by a delta");
+    session.erase(platform);
+    require(doc.buildingPlatforms.empty() && session.buildings().size() == 1 &&
+                session.buildings()[0].platforms.empty(),
+            "a deleted platform leaves the room");
+    require(session.undo() && doc.buildingPlatforms.size() == 1, "undo restores a deleted platform");
+}
+
+void sessionWindows() {
+    foundry::EditSession session;
+    const auto hall = session.addBuildingRoom({0, 10, -6, 0});
+    session.setBuildingWindows(hall, {{{2, 5, -5, -2}, .8}});
+    const auto& doc = session.document();
+    require(doc.buildingRooms[0].windows.size() == 1 && session.buildings()[0].windows.size() == 1,
+            "a window is authored with its room and cast with its building");
+    session.setBuildingRoom(hall, {10, 20, -6, 0});
+    require(doc.buildingRooms[0].windows[0].bounds == prkos::Bounds{12, 15, -5, -2},
+            "a moved room takes its windows with it");
+    session.setBuildingRoom(hall, {10, 22, -6, 0});
+    require(doc.buildingRooms[0].windows[0].bounds == prkos::Bounds{12, 15, -5, -2},
+            "a resized room leaves its windows where they are");
+    session.translate(hall, {-10, 0});
+    require(doc.buildingRooms[0].windows[0].bounds == prkos::Bounds{2, 5, -5, -2},
+            "a room moved by a delta takes its windows with it");
+    require(session.undo() && doc.buildingRooms[0].windows[0].bounds == prkos::Bounds{12, 15, -5, -2},
+            "undo moves the windows back with the room");
+    bool refused = false;
+    try {
+        session.setBuildingWindows(hall, {{{2, 2, -5, -2}, .8}});
+    } catch (const std::invalid_argument&) {
+        refused = true;
+    }
+    require(refused && doc.buildingRooms[0].windows.size() == 1, "a window without width is refused");
+    session.setBuildingWindows(hall, {});
+    require(doc.buildingRooms[0].windows.empty() && session.undo() &&
+                doc.buildingRooms[0].windows.size() == 1,
+            "windows removed, and back with undo");
+}
 } // namespace
 
 int main() {
     try {
         boxRules();
         tunnelRules();
+        platformRules();
         sessionCommands();
         sessionTunnels();
+        sessionPlatforms();
+        sessionWindows();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "building editing: %s\n", error.what());
         return 1;

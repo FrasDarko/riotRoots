@@ -23,6 +23,11 @@ auto findSurface(prkos::LevelDocument& doc, const prkos::organic::Id& id) {
     }
     return it;
 }
+// Whether a room has windows, which follow it and so are not kept by a step that keeps only its bounds.
+bool hasWindows(const prkos::LevelDocument& doc, const prkos::organic::Id& room) {
+    const auto it = std::ranges::find(doc.buildingRooms, room, &prkos::buildings::Room::id);
+    return it != doc.buildingRooms.end() && !it->windows.empty();
+}
 // A tunnel's path changed: the entrances decided for it go where it passes now.
 void followTunnel(prkos::LevelDocument& doc, const prkos::organic::Id& tunnel) {
     for (auto& opening : doc.buildingOpenings) {
@@ -323,18 +328,46 @@ void EditSession::refreshBuildings() {
         ground = current.terrain->curves;
     }
     ground.insert(ground.end(), current.authored.paths.begin(), current.authored.paths.end());
+    // Supports stand on the rock: a new one is another revision.
+    if (rock != castRock) {
+        castRock = rock;
+        ++castRockRevision;
+    }
     if (current.buildingRooms == castRooms && current.buildingTunnels == castTunnels &&
-        current.buildingStyle == castStyle && current.buildingOpenings == castOpenings &&
-        ground == castGround) {
+        current.buildingPlatforms == castPlatforms && current.buildingStyle == castStyle &&
+        current.buildingOpenings == castOpenings && ground == castGround &&
+        (current.buildingPlatforms.empty() || castWith == castRockRevision)) {
         return;
     }
     cast = prkos::buildings::generate(current.buildingRooms, current.buildingStyle, current.buildingOpenings,
-                                      ground, current.buildingTunnels);
+                                      ground, current.buildingTunnels, current.buildingPlatforms,
+                                      surroundings(false));
     castRooms = current.buildingRooms;
     castTunnels = current.buildingTunnels;
+    castPlatforms = current.buildingPlatforms;
+    castWith = castRockRevision;
     castStyle = current.buildingStyle;
     castOpenings = current.buildingOpenings;
     castGround = std::move(ground);
+}
+prkos::buildings::Surroundings EditSession::surroundings(bool draft) const {
+    prkos::buildings::Surroundings around;
+    if (rock) {
+        // The rock lives as long as the session's terrain; the cast keeps the one it was made with.
+        around.rock = [terrain = rock](prkos::WorldPoint p) { return terrain->solid(p); };
+    }
+    around.rockRevision = castRockRevision;
+    around.draft = draft;
+    around.previous = cast;
+    return around;
+}
+std::vector<prkos::buildings::Building>
+EditSession::draftBuildings(std::span<const prkos::buildings::Room> rooms,
+                            std::span<const prkos::buildings::Opening> openings,
+                            std::span<const prkos::buildings::Tunnel> tunnels,
+                            std::span<const prkos::buildings::Platform> platforms) const {
+    return prkos::buildings::generate(rooms, current.buildingStyle, openings, castGround, tunnels, platforms,
+                                      surroundings(true));
 }
 const prkos::organic::Ring* EditSession::walkProfile(const prkos::organic::Id& id) const {
     for (const auto& [key, assembly] : cache.assemblies()) {
@@ -502,6 +535,17 @@ void EditSession::translateMany(const std::set<prkos::organic::Id>& owners, prko
             for (auto& room : doc.buildingRooms) {
                 if (owners.contains(room.id)) {
                     moveBounds(room.bounds);
+                    for (auto& window : room.windows) {
+                        moveBounds(window.bounds);
+                    }
+                    ++moved;
+                }
+            }
+            for (auto& platform : doc.buildingPlatforms) {
+                if (owners.contains(platform.id)) {
+                    for (auto& point : platform.points) {
+                        movePoint(point);
+                    }
                     ++moved;
                 }
             }
@@ -518,7 +562,8 @@ void EditSession::translateMany(const std::set<prkos::organic::Id>& owners, prko
                 throw std::invalid_argument("A selected owner no longer exists");
             }
         },
-        owners.size() == 1 ? *owners.begin() : prkos::organic::Id{});
+        // A room's windows move with it: a step that keeps its bounds alone would lose them.
+        owners.size() == 1 && !hasWindows(current, *owners.begin()) ? *owners.begin() : prkos::organic::Id{});
 }
 void EditSession::editVertex(const prkos::organic::Id& owner, size_t index,
                              std::optional<prkos::WorldPoint> position) {
@@ -549,6 +594,9 @@ void EditSession::erase(const prkos::organic::Id& id) {
             std::erase_if(doc.buildingOpenings, [&](const prkos::buildings::Opening& opening) {
                 return opening.room == id || opening.other == id;
             });
+            return;
+        }
+        if (std::erase_if(doc.buildingPlatforms, matches)) {
             return;
         }
         if (doc.terrain && std::erase_if(doc.terrain->curves, matches)) {
@@ -592,9 +640,59 @@ void EditSession::setBuildingRoom(const prkos::organic::Id& id, prkos::organic::
             if (room == doc.buildingRooms.end()) {
                 throw std::invalid_argument("Select an existing building room.");
             }
+            const auto& was = room->bounds;
+            if (bounds.right - bounds.left == was.right - was.left &&
+                bounds.bottom - bounds.top == was.bottom - was.top) {
+                for (auto& window : room->windows) {
+                    window.bounds.left += bounds.left - was.left;
+                    window.bounds.right += bounds.left - was.left;
+                    window.bounds.top += bounds.top - was.top;
+                    window.bounds.bottom += bounds.top - was.top;
+                }
+            }
             room->bounds = bounds;
         },
-        id);
+        hasWindows(current, id) ? prkos::organic::Id{} : id);
+}
+void EditSession::setBuildingWindows(const prkos::organic::Id& id,
+                                     std::vector<prkos::buildings::Window> windows, bool amend) {
+    edit(
+        [&](auto& doc) {
+            const auto room = std::ranges::find(doc.buildingRooms, id, &prkos::buildings::Room::id);
+            if (room == doc.buildingRooms.end()) {
+                throw std::invalid_argument("Select an existing building room.");
+            }
+            room->windows = std::move(windows);
+            doc.validate();
+        },
+        {}, false, amend);
+}
+prkos::organic::Id EditSession::addBuildingPlatform(prkos::buildings::Platform platform) {
+    if (!platform.valid()) {
+        throw std::invalid_argument(
+            "A platform needs two points apart, running one way across, no segment steeper than 70 degrees.");
+    }
+    edit([&](auto& doc) {
+        platform.id = doc.allocateId("platform");
+        doc.buildingPlatforms.push_back(platform);
+    });
+    return platform.id;
+}
+void EditSession::setBuildingPlatform(const prkos::buildings::Platform& platform, bool amend) {
+    if (!platform.valid()) {
+        throw std::invalid_argument(
+            "A platform needs two points apart, running one way across, no segment steeper than 70 degrees.");
+    }
+    edit(
+        [&](auto& doc) {
+            const auto it =
+                std::ranges::find(doc.buildingPlatforms, platform.id, &prkos::buildings::Platform::id);
+            if (it == doc.buildingPlatforms.end()) {
+                throw std::invalid_argument("Select an existing platform.");
+            }
+            *it = platform;
+        },
+        {}, false, amend);
 }
 prkos::organic::Id EditSession::addBuildingTunnel(prkos::buildings::Tunnel tunnel) {
     if (!tunnel.valid()) {

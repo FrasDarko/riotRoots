@@ -268,6 +268,10 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
                 pressTunnel(raw, point, tolerance);
                 break;
             }
+            if (buildingMode == BuildingMode::Platform) {
+                pressPlatform(raw, point, tolerance);
+                break;
+            }
             if (buildingMode == BuildingMode::Opening) {
                 // Press an opening to move or resize it; click any other structure to open it.
                 cancelGesture();
@@ -437,11 +441,11 @@ void LevelEditor::shortcuts(prkos::Camera& camera, bool hovered) {
             return;
         }
     }
-    if (hovered && !io.NavVisible && (tool == Tool::Surface || tunnelDraft) &&
+    if (hovered && !io.NavVisible && (tool == Tool::Surface || tunnelDraft || platformDraft) &&
         ImGui::IsKeyPressed(ImGuiKey_Enter, false)) {
         action(SDLK_RETURN, camera);
     }
-    if (tunnelDraft && ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) {
+    if ((tunnelDraft || platformDraft) && ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) {
         action(SDLK_BACKSPACE, camera);
     }
     // + and - zoom around the centre of the canvas, held keys repeat.
@@ -891,12 +895,15 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
              "end to resize it. B cycles the modes."},
             {BuildingMode::Tunnel, "Tunnel",
              "Draw tunnels: corridors, slopes and shafts, one point per click; a click on a tunnel starts a "
-             "branch. B cycles the modes."}};
+             "branch. B cycles the modes."},
+            {BuildingMode::Platform, "Platform",
+             "Draw platforms along their top, one point per click: a bridge, a cantilever or a ramp; the "
+             "supports are placed for them. B cycles the modes."}};
         for (const auto& [mode, label, hint] : modes) {
             if (toggled(buildingMode == mode, label, hint)) {
                 chooseBuildingMode(mode);
             }
-            ImGui::SameLine(0, mode == BuildingMode::Tunnel ? -1.f : 2 * u);
+            ImGui::SameLine(0, mode == BuildingMode::Platform ? -1.f : 2 * u);
         }
         if (buildingMode == BuildingMode::Tunnel) {
             if (toggled(
@@ -915,8 +922,8 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
         }
     }
     if (tool == Tool::Region || tool == Tool::Building ||
-        (tool == Tool::Select &&
-         (kind == Kind::Region || kind == Kind::BuildingRoom || kind == Kind::BuildingTunnel))) {
+        (tool == Tool::Select && (kind == Kind::Region || kind == Kind::BuildingRoom ||
+                                  kind == Kind::BuildingTunnel || kind == Kind::BuildingPlatform))) {
         ImGui::Checkbox("Snap", &roomSnap);
         traceItem("Snap");
         tip("Snap rooms to structural seams and floor levels, then to the grid interval set in Display. Hold "
@@ -991,7 +998,8 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
     clampCamera(camera, canvasView);
     const auto& doc = session.document();
     if (!doc.terrain && doc.authored.paths.empty() && doc.regions.empty() && doc.buildingRooms.empty() &&
-        doc.buildingTunnels.empty() && draft.empty() && tool == Tool::Select) {
+        doc.buildingTunnels.empty() && doc.buildingPlatforms.empty() && draft.empty() &&
+        tool == Tool::Select) {
         const char* hint = "Press T and Shift+drag to draw rock, P to draw a deck or B to draw a building";
         const auto size = ImGui::CalcTextSize(hint);
         ImGui::GetWindowDrawList()->AddText({pos.x + (width - size.x) * .5f, pos.y + height * .44f},

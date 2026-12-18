@@ -2,6 +2,7 @@
 /// @brief Native Foundry workspace for metric authoring, contextual inspection and cached scene composition.
 #pragma once
 #include "editing/editSession.hpp"
+#include "editing/platformEditing.hpp"
 #include "editing/terrainCurves.hpp"
 #include "editing/terrainPreview.hpp"
 #include "editing/tunnelEditing.hpp"
@@ -55,9 +56,20 @@ public:
 private:
     enum class Tool { Select, Surface, Anchor, Reserve, Region, Terrain, Building };
     /// `Tunnel` is a generated tunnel of the earlier rooms; `BuildingTunnel` one drawn with the buildings.
-    enum class Kind { None, Surface, Anchor, Reservation, Region, Tunnel, BuildingRoom, BuildingTunnel };
-    /// What the Building tool draws: rooms (and their openings, by a double click), openings, or tunnels.
-    enum class BuildingMode { Room, Opening, Tunnel };
+    enum class Kind {
+        None,
+        Surface,
+        Anchor,
+        Reservation,
+        Region,
+        Tunnel,
+        BuildingRoom,
+        BuildingTunnel,
+        BuildingPlatform
+    };
+    /// What the Building tool draws: rooms (and their openings, by a double click), openings, tunnels or
+    /// platforms.
+    enum class BuildingMode { Room, Opening, Tunnel, Platform };
     enum class Prompt { None, Open, Save, Seed, Report, Image };
     toolkit::UiContext ui;
     EditSession session;
@@ -315,6 +327,7 @@ private:
         std::optional<prkos::organic::Bounds> draft;
         std::optional<prkos::buildings::Opening> opening, preview;
         std::optional<prkos::buildings::Tunnel> tunnel;
+        std::optional<prkos::buildings::Platform> platform;
         prkos::Perspective view;
         bool operator==(const MeshKey&) const = default;
     };
@@ -323,12 +336,14 @@ private:
     BuildingMode buildingMode = BuildingMode::Room;
     /// @brief Switch the Building tool to `mode`, dropping a gesture in progress.
     void chooseBuildingMode(BuildingMode mode);
-    /// @return Whether the pointer drives a building room, opening or tunnel: drawing with the Building
-    /// tool, or moving or resizing the selected room, the chosen opening or a part of the selected tunnel.
+    /// @return Whether the pointer drives a building room, opening, tunnel or platform: drawing with the
+    /// Building tool, or moving or resizing the selected room, the chosen opening or a part of the selected
+    /// tunnel or platform.
     bool buildingGesture() const;
     /// @return Whether the buildings are shown as a gesture would leave them (draftCast).
     bool castingDraft() const {
-        return roomDraft || openingDraft || tunnelPreview || (openingPreview && openingPreview->decision);
+        return roomDraft || openingDraft || tunnelPreview || platformPreview ||
+               (openingPreview && openingPreview->decision);
     }
     /// @brief Select the building opening under `point` (pickBuildingOpening), else the building room,
     /// ready to be dragged: by an edge or a corner within `tolerance` to resize it, inside to move it.
@@ -453,5 +468,45 @@ private:
                           float scale);
     /// @brief The selected building tunnel's settings and its chosen point, editable.
     void inspectBuildingTunnel(prkos::Camera& camera);
+
+    // ---- building platforms (buildingPlatforms.cpp): the Building tool's Platform mode and platform editing
+    /// The platform being drawn: its points placed so far; none outside drawing.
+    std::optional<prkos::buildings::Platform> platformDraft;
+    PlatformSnap platformSnap; ///< What the pointer snapped to in the Platform mode or a point's drag, shown.
+    /// The platform being drawn (to the pointer) or edited, as it would be; draftCast is cast with it.
+    std::optional<prkos::buildings::Platform> platformPreview;
+    std::optional<PlatformPart> platformGrab; ///< The part of the selected platform being dragged.
+    std::optional<size_t> platformPoint;      ///< The selected platform's chosen point: Delete removes it.
+    /// @return The selected building platform, if one is.
+    const prkos::buildings::Platform* selectedPlatform() const;
+    /// @brief Show `next` as the platform being drawn or edited, casting the buildings with it (its
+    /// supports in outline); none ends it.
+    void previewPlatform(std::optional<prkos::buildings::Platform> next);
+    /// @brief A press of the Platform mode: a point of the platform being drawn (a double click finishes
+    /// it), a point of the selected platform grabbed, or a new platform from the snapped point.
+    void pressPlatform(prkos::WorldPoint raw, prkos::WorldPoint snapped, double tolerance);
+    /// @brief Snap the pointer of the Platform mode or of a dragged part, keep the platform one the
+    /// generator casts (keepPlatformPoint), and cast the buildings again as it would be.
+    void followPlatformGesture(prkos::WorldPoint& point, double reach, bool bypass);
+    /// @brief Commit a drag of a part of the selected platform: one undo step, its supports with it.
+    void finishPlatformGesture();
+    /// @brief Commit the platform being drawn at its last placed point (Enter, a double click).
+    void finishPlatformDraft();
+    /// @brief Take back the last placed point of the platform being drawn (Backspace).
+    void retractPlatformPoint();
+    /// @brief Select the building platform under `point`, ready to drag the part pressed: the points and
+    /// tops of every platform, or with `space` the slab under them. A double click on the selected
+    /// platform's top inserts a point there.
+    /// @return Whether there was one.
+    bool pickBuildingPlatform(prkos::WorldPoint point, double tolerance, const prkos::organic::Id& previous,
+                              bool space);
+    /// @brief Delete the selected platform's chosen point, or the platform.
+    void deleteBuildingPlatform();
+    /// @brief Draw the platforms' tops, the selected one's points, the snap target, the active segment's
+    /// length and slope and the places where a support found nothing to stand on.
+    void drawPlatformGuides(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view,
+                            float scale);
+    /// @brief The selected building platform's settings and its chosen point, editable.
+    void inspectBuildingPlatform(prkos::Camera& camera);
 };
 } // namespace foundry

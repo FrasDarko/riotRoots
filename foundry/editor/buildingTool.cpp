@@ -71,14 +71,14 @@ std::vector<prkos::buildings::Opening> decidedWith(const prkos::LevelDocument& d
 } // namespace
 
 bool LevelEditor::buildingGesture() const {
-    if (tunnelGrab) {
+    if (tunnelGrab || platformGrab) {
         return dragging && (tool == Tool::Building || tool == Tool::Select);
     }
     if (chosenOpening) {
         return tool == Tool::Building || (dragging && tool == Tool::Select);
     }
     if (tool == Tool::Building && buildingMode != BuildingMode::Room) {
-        return true; // a tunnel's point snaps before the click, an opening shows before it
+        return true; // a tunnel's or a platform's point snaps before the click, an opening shows before it
     }
     if (tool == Tool::Building && kind != Kind::BuildingRoom) {
         return true; // a room is drawn, or about to be: its first corner snaps too
@@ -199,9 +199,8 @@ void LevelEditor::previewOpening(WorldPoint point, double tolerance) {
     draftCast.clear();
     if (openingPreview && openingPreview->decision) {
         const auto& doc = session.document();
-        draftCast = prkos::buildings::generate(doc.buildingRooms, doc.buildingStyle,
-                                               decidedWith(doc, *openingPreview->decision),
-                                               session.buildingGround(), doc.buildingTunnels);
+        draftCast = session.draftBuildings(doc.buildingRooms, decidedWith(doc, *openingPreview->decision),
+                                           doc.buildingTunnels, doc.buildingPlatforms);
     }
 }
 
@@ -271,8 +270,8 @@ void LevelEditor::followOpeningGesture(WorldPoint point, bool bypass) {
     openingDraft = next;
     dirtyCanvas = true;
     const auto& doc = session.document();
-    draftCast = prkos::buildings::generate(doc.buildingRooms, doc.buildingStyle, decidedWith(doc, next),
-                                           session.buildingGround(), doc.buildingTunnels);
+    draftCast = session.draftBuildings(doc.buildingRooms, decidedWith(doc, next), doc.buildingTunnels,
+                                       doc.buildingPlatforms);
 }
 
 void LevelEditor::finishOpeningGesture() {
@@ -349,6 +348,10 @@ void LevelEditor::followBuildingGesture(WorldPoint& point, double reach, double 
         followTunnelGesture(point, reach, bypass);
         return;
     }
+    if (platformGrab || (tool == Tool::Building && buildingMode == BuildingMode::Platform)) {
+        followPlatformGesture(point, reach, bypass);
+        return;
+    }
     if (chosenOpening && dragging) {
         followOpeningGesture(point, bypass);
         return;
@@ -400,13 +403,17 @@ void LevelEditor::followBuildingGesture(WorldPoint& point, double reach, double 
         auto copy = doc;
         rooms.push_back({copy.allocateId("room"), next});
     }
-    draftCast = prkos::buildings::generate(rooms, doc.buildingStyle, doc.buildingOpenings,
-                                           session.buildingGround(), doc.buildingTunnels);
+    draftCast =
+        session.draftBuildings(rooms, doc.buildingOpenings, doc.buildingTunnels, doc.buildingPlatforms);
 }
 
 void LevelEditor::finishBuildingGesture(WorldPoint point) {
     if (tunnelGrab) {
         finishTunnelGesture();
+        return;
+    }
+    if (platformGrab) {
+        finishPlatformGesture();
         return;
     }
     if (chosenOpening) {
@@ -454,6 +461,7 @@ void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& cam
                       openingDraft,
                       openingPreview ? openingPreview->decision : std::nullopt,
                       tunnelPreview,
+                      platformPreview,
                       visibleView()};
     if (meshKey != key) {
         const auto& shown = castingDraft() ? draftCast : session.buildings();
@@ -583,6 +591,7 @@ void LevelEditor::drawBuildingGuides(SDL_Renderer* renderer, const prkos::Camera
         }
     }
     drawTunnelGuides(renderer, camera, view, scale);
+    drawPlatformGuides(renderer, camera, view, scale);
 }
 
 void LevelEditor::inspectBuildingRoom(prkos::Camera& camera) {
@@ -615,6 +624,59 @@ void LevelEditor::inspectBuildingRoom(prkos::Camera& camera) {
             message = error.what();
         }
     }
+    // Windows through the rear wall: where it shows, and only there.
+    section("WINDOWS");
+    auto windows = room->windows;
+    for (size_t k = 0; k < windows.size(); ++k) {
+        auto& w = windows[k];
+        ImGui::PushID(int(k));
+        ImGui::Text("Window %zu   %.2f x %.2f m", k + 1, w.bounds.right - w.bounds.left,
+                    w.bounds.bottom - w.bounds.top);
+        const std::pair<const char*, double*> sides[] = {{"Left (m)##window", &w.bounds.left},
+                                                         {"Right (m)##window", &w.bounds.right},
+                                                         {"Top (m)##window", &w.bounds.top},
+                                                         {"Bottom (m)##window", &w.bounds.bottom}};
+        for (const auto& [label, field] : sides) {
+            toolkit::inputNumber(label, *field);
+            traceItem(label);
+            tip("Enter applies the value. A window shows only where the rear wall of the room is.");
+        }
+        float radius = float(w.radiusM);
+        if (ImGui::SliderFloat("Corner radius (m)##window", &radius, 0.f, 5.f, "%.2f")) {
+            w.radiusM = radius;
+        }
+        traceItem("Corner radius (m)##window");
+        tip("How round the window's corners are; no more than half its smaller side.");
+        if (button("Remove window", "Close this window in the rear wall.")) {
+            windows.erase(windows.begin() + std::ptrdiff_t(k));
+            ImGui::PopID();
+            break;
+        }
+        ImGui::PopID();
+    }
+    if (button("Add window", "Open a window through the room's rear wall, in its upper middle.")) {
+        const double width = b.right - b.left, height = b.bottom - b.top;
+        const double half = std::min(2., width * .2);
+        const double middle = (b.left + b.right) / 2;
+        windows.push_back({{middle - half, middle + half, b.top + height * .2,
+                            b.top + height * .2 + std::min(2.5, height * .4)},
+                           std::min(1., half * .4)});
+    }
+    if (windows != room->windows) {
+        try {
+            editStart = SDL_GetTicksNS();
+            const auto id = room->id;
+            session.setBuildingWindows(id, std::move(windows), amending);
+            editName = "building room";
+            message = "Windows updated.";
+            dirtyCanvas = true;
+        } catch (const std::exception& error) {
+            message = error.what();
+        }
+        amending = ImGui::IsAnyItemActive();
+    } else {
+        amending = amending && ImGui::IsAnyItemActive();
+    }
     if (button("Focus room", "Fit this room in the canvas.")) {
         fit(camera, canvasView, true);
     }
@@ -628,13 +690,14 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     const auto& doc = session.document();
     const auto& cast = session.buildings();
     section("ROOMS");
-    if (doc.buildingRooms.empty() && doc.buildingTunnels.empty()) {
+    if (doc.buildingRooms.empty() && doc.buildingTunnels.empty() && doc.buildingPlatforms.empty()) {
         ImGui::TextWrapped(
             "Choose the Building tool (B) and drag a rectangle to draw a room. Rooms that share "
-            "part of an edge are cast as one building. Press B again for openings, and again for tunnels.");
+            "part of an edge are cast as one building. Press B again for openings, again for "
+            "tunnels and again for platforms.");
     } else {
-        ImGui::Text("%zu rooms and %zu tunnels in %zu buildings", doc.buildingRooms.size(),
-                    doc.buildingTunnels.size(), cast.size());
+        ImGui::Text("%zu rooms, %zu tunnels and %zu platforms in %zu buildings", doc.buildingRooms.size(),
+                    doc.buildingTunnels.size(), doc.buildingPlatforms.size(), cast.size());
     }
     for (const auto& room : doc.buildingRooms) {
         const auto& b = room.bounds;
@@ -682,6 +745,33 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     if (kind == Kind::BuildingTunnel) {
         inspectBuildingTunnel(camera);
     }
+    if (!doc.buildingPlatforms.empty()) {
+        section("PLATFORMS");
+    }
+    for (const auto& platform : doc.buildingPlatforms) {
+        double length = 0;
+        for (size_t k = 1; k < platform.points.size(); ++k) {
+            const auto a = platform.points[k - 1], b = platform.points[k];
+            length += std::hypot(b.x - a.x, b.y - a.y);
+        }
+        char label[160];
+        std::snprintf(label, sizeof label, "%s   %.1f m long###%s", doc.ownerName(platform.id).c_str(),
+                      length, prkos::idText(platform.id).c_str());
+        if (option(label, "Select this platform.", platform.id == selected)) {
+            cancelGesture();
+            chosenOpening.reset();
+            selected = platform.id;
+            kind = Kind::BuildingPlatform;
+            platformPoint.reset();
+            group.clear();
+            fieldSelection.clear();
+            selectedVertex.reset();
+            dirtyCanvas = true;
+        }
+    }
+    if (kind == Kind::BuildingPlatform) {
+        inspectBuildingPlatform(camera);
+    }
     if (chosenOpening) {
         inspectBuildingOpening();
     }
@@ -724,7 +814,25 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     slider("Vault", style.vault, 0.f, .5f,
            "How round the upper corners inside a room are, as a share of its smaller side.");
     slider("Depth (m)", style.depthM, .5f, 20.f, "How far back from the front the buildings reach.");
+    ImGui::Checkbox("Rounded edges (profile E)", &style.rounded);
+    traceItem("Rounded edges (profile E)");
+    tip("Round the edges of the front cross-section into the depth, with a cove where the rear wall meets a "
+        "floor or a ceiling, jambs in side openings and soft edges round windows. Off: flat faces with a "
+        "bevel.");
+    ImGui::BeginDisabled(style.rounded);
     slider("Bevel (m)", style.bevelM, 0.f, .3f, "The bevel along the edges of the front cross-section.");
+    ImGui::EndDisabled();
+    ImGui::BeginDisabled(!style.rounded);
+    slider("Rear cove (m)", style.rearCoveM, 0.f, 2.f,
+           "How far the cove where the rear wall meets a floor or a ceiling runs along them.");
+    slider("Jamb depth (m)", style.jambM, 0.f, 5.f,
+           "How far into the depth from the back a side opening's jamb reaches; in front of it the passage "
+           "stays free.");
+    slider("Window edge (m)", style.windowEdgeM, 0.f, 1.f,
+           "How wide the soft edge round a window through the rear wall is.");
+    ImGui::EndDisabled();
+    slider("Rib width (m)", style.ribM, .1f, 2.f,
+           "How wide the end ribs of the platforms' supports are; the others scale with it.");
     auto seed = style.seed;
     if (toolkit::inputNumber("Seed", seed)) {
         style.seed = seed;

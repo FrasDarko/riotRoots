@@ -84,6 +84,13 @@ std::optional<prkos::organic::Bounds> LevelEditor::extent(bool selectedOnly) con
             }
         }
     }
+    for (const auto& p : doc.buildingPlatforms) {
+        if (wanted(p.id)) {
+            for (const auto& at : p.points) {
+                include(at);
+            }
+        }
+    }
     if (!selectedOnly) {
         // The cast buildings, with their backs drawn higher in the level's view.
         const double rise = doc.perspective.rise * doc.buildingStyle.depthM;

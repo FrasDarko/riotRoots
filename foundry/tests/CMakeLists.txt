@@ -1,8 +1,9 @@
 # Foundry tests.
 #
-# Headless (run by ctest): editing sessions, undo history, room placement, building rooms and tunnels,
-# terrain editing, save and reload. Interface (run by ctest, skipped without a desktop): the Terrain tool
-# and the camera, the Building tool and its Tunnel mode, and an earlier room's shape and tunnel.
+# Headless (run by ctest): editing sessions, undo history, room placement, building rooms, windows, tunnels
+# and platforms, terrain editing, save and reload. Interface (run by ctest, skipped without a desktop): the
+# Terrain tool and the camera, the Building tool and its Tunnel and Platform modes, and an earlier room's
+# shape and tunnel.
 # Probes (built, run by hand): open a real window and measure or capture the GPU renderer.
 set(assets "${PRKOS_ASSETS_SOURCE}")
 set(level_fixtures "${PRKOS_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
@@ -83,6 +84,17 @@ prkos_windows_runtime(building_tunnel_tool_tests)
 add_test(NAME foundry.editor.building-tunnel COMMAND building_tunnel_tool_tests
     "${assets}/levels/examples/yard.json" "${CMAKE_CURRENT_BINARY_DIR}/building-tunnel-tool")
 set_tests_properties(foundry.editor.building-tunnel PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
+# The Building tool's Platform mode: platforms drawn, snapped, edited, deleted and their supports switched.
+add_executable(building_platform_tool_tests buildingPlatformToolTests.cpp)
+target_link_libraries(building_platform_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
+add_dependencies(building_platform_tool_tests foundry_assets)
+prkos_warnings(building_platform_tool_tests)
+prkos_windows_runtime(building_platform_tool_tests)
+add_test(NAME foundry.editor.building-platform COMMAND building_platform_tool_tests
+    "${assets}/levels/examples/yard.json" "${CMAKE_CURRENT_BINARY_DIR}/building-platform-tool")
+set_tests_properties(foundry.editor.building-platform PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
 add_executable(tunnel_tool_tests tunnelToolTests.cpp)

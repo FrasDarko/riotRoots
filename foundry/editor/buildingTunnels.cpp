@@ -56,8 +56,11 @@ void LevelEditor::chooseBuildingMode(BuildingMode mode) {
                   ? "Drag a rectangle to draw a room. Drag a room to move it, its edges to resize it."
               : mode == BuildingMode::Opening
                   ? "Click a wall, a partition, a deck or a roof to open it; drag an opening to move it."
-                  : "Click to place the points of a tunnel; double-click or Enter finishes it. A click on a "
-                    "tunnel starts a branch.";
+              : mode == BuildingMode::Tunnel
+                  ? "Click to place the points of a tunnel; double-click or Enter finishes it. A click on a "
+                    "tunnel starts a branch."
+                  : "Click to place the points of a platform's top; double-click or Enter finishes it. Its "
+                    "supports are placed as it is drawn.";
 }
 
 void LevelEditor::previewTunnel(std::optional<Tunnel> next) {
@@ -90,8 +93,7 @@ void LevelEditor::previewTunnel(std::optional<Tunnel> next) {
         }
         *it = *tunnelPreview;
     }
-    draftCast = prkos::buildings::generate(doc.buildingRooms, doc.buildingStyle, openings,
-                                           session.buildingGround(), tunnels);
+    draftCast = session.draftBuildings(doc.buildingRooms, openings, tunnels, doc.buildingPlatforms);
 }
 
 void LevelEditor::pressTunnel(WorldPoint raw, WorldPoint snapped, double tolerance) {

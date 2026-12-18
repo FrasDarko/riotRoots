@@ -34,7 +34,8 @@ LevelEditor::LevelEditor(const char* filename, SDL_Window* window, Graphics& gra
         const auto& doc = session.document();
         // A level that is only rock, or only buildings, so far: start where the work is.
         if (doc.authored.paths.empty() && doc.regions.empty()) {
-            const bool buildings = !doc.buildingRooms.empty() || !doc.buildingTunnels.empty();
+            const bool buildings =
+                !doc.buildingRooms.empty() || !doc.buildingTunnels.empty() || !doc.buildingPlatforms.empty();
             if (doc.terrain && !buildings) {
                 tool = Tool::Terrain;
                 focusTerrain = true;
@@ -47,16 +48,20 @@ LevelEditor::LevelEditor(const char* filename, SDL_Window* window, Graphics& gra
 }
 void LevelEditor::cancelGesture() {
     dirtyCanvas |= dragging || !draft.empty() || curveDrag || trail || terrainDraft || roomDraft ||
-                   openingDraft || tunnelDraft || tunnelPreview;
+                   openingDraft || tunnelDraft || tunnelPreview || platformDraft || platformPreview;
     draft.clear();
     roomDraft.reset();
     openingDraft.reset();
     tunnelDraft.reset();
     tunnelPreview.reset();
+    platformDraft.reset();
+    platformPreview.reset();
     dirtyCanvas |= openingPreview.has_value();
     openingPreview.reset();
     tunnelGrab.reset();
     tunnelSnap = {};
+    platformGrab.reset();
+    platformSnap = {};
     draftCast.clear();
     // A terrain gesture or slider in progress is dropped with its preview; nothing was committed yet.
     curveDrag.reset();
@@ -84,6 +89,7 @@ bool LevelEditor::confirm(std::string requested) {
 void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces, bool inspectFields) {
     chosenOpening.reset();
     tunnelPoint.reset();
+    platformPoint.reset();
     auto previous = std::move(selected);
     selected.clear();
     fieldSelection.clear();
@@ -219,10 +225,13 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
             return;
         }
     }
-    // A tunnel's line and handles before the rooms and openings it reaches; its clear space after them.
+    // A tunnel's line and handles and a platform's top before the rooms and openings they reach; a
+    // tunnel's clear space and a platform's slab after them.
     if (selected.empty() && (pickBuildingTunnel(point, tolerance, previous, false) ||
+                             pickBuildingPlatform(point, tolerance, previous, false) ||
                              pickBuildingRoom(point, tolerance, previous) ||
-                             pickBuildingTunnel(point, tolerance, previous, true))) {
+                             pickBuildingTunnel(point, tolerance, previous, true) ||
+                             pickBuildingPlatform(point, tolerance, previous, true))) {
         return;
     }
     if (selected.empty() && !legacyRooms) {
@@ -448,8 +457,13 @@ void LevelEditor::action(SDL_Keycode key, prkos::Camera& camera, bool saveAs) tr
         finishTunnelDraft();
         return;
     }
+    if (key == SDLK_RETURN && platformDraft) {
+        finishPlatformDraft();
+        return;
+    }
     if (key == SDLK_BACKSPACE) {
         retractTunnelPoint();
+        retractPlatformPoint();
         return;
     }
     if (key == SDLK_ESCAPE) {
@@ -502,10 +516,11 @@ void LevelEditor::action(SDL_Keycode key, prkos::Camera& camera, bool saveAs) tr
         break;
     case SDLK_B:
         if (!saveAs || !legacyRooms) {
-            // Pressed again, the Building tool goes on to its next mode: rooms, openings, tunnels.
+            // Pressed again, the Building tool goes on to its next mode: rooms, openings, tunnels, platforms.
             chooseBuildingMode(tool != Tool::Building                  ? buildingMode
                                : buildingMode == BuildingMode::Room    ? BuildingMode::Opening
                                : buildingMode == BuildingMode::Opening ? BuildingMode::Tunnel
+                               : buildingMode == BuildingMode::Tunnel  ? BuildingMode::Platform
                                                                        : BuildingMode::Room);
             break;
         }
@@ -567,6 +582,10 @@ void LevelEditor::action(SDL_Keycode key, prkos::Camera& camera, bool saveAs) tr
         }
         if (kind == Kind::BuildingTunnel) {
             deleteBuildingTunnel();
+            break;
+        }
+        if (kind == Kind::BuildingPlatform) {
+            deleteBuildingPlatform();
             break;
         }
         if (selected.empty()) {

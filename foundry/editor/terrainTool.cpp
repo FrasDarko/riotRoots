@@ -833,6 +833,11 @@ const char* LevelEditor::toolHint() const {
                    "point  "
                    "|  Esc = cancel  |  Shift = 15 deg steps  |  Alt = no snapping  |  click a tunnel = "
                    "branch";
+        case BuildingMode::Platform:
+            return "Platform: click = point of the top  |  double-click or Enter = finish  |  Backspace = "
+                   "take "
+                   "back a point  |  Esc = cancel  |  Shift = 15 deg steps  |  Alt = no snapping  |  drag a "
+                   "point = move it, the supports follow";
         }
         return "";
     }

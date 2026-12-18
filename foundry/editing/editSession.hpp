@@ -47,8 +47,8 @@ public:
     void reshape(const prkos::organic::Id& id, prkos::organic::Ring points);
     /// @brief Translate an authored mount or reserved area by a finite world-metre displacement.
     void translate(const prkos::organic::Id& id, prkos::WorldPoint delta);
-    /// @brief Delete an authored path, mount, reservation, region, building room or tunnel, or terrain line
-    /// and its interpreted settings (the openings decided for a building room or tunnel too).
+    /// @brief Delete an authored path, mount, reservation, region, building room, tunnel or platform, or
+    /// terrain line and its interpreted settings (the openings decided for a building room or tunnel too).
     void erase(const prkos::organic::Id& id);
     /// @brief Create a metric functional region and commit its placement as one undoable gesture.
     /// @param spaceFirst Create a physical room envelope instead of a framed region.
@@ -65,9 +65,14 @@ public:
     /// @return Its new identifier.
     /// @throws std::invalid_argument for a rectangle without width or height.
     prkos::organic::Id addBuildingRoom(prkos::organic::Bounds bounds);
-    /// @brief Move or resize a building room as one undo step.
+    /// @brief Move or resize a building room as one undo step. Moved (its size kept), its windows go with it.
     /// @throws std::invalid_argument for an unknown room or a rectangle without width or height.
     void setBuildingRoom(const prkos::organic::Id& id, prkos::organic::Bounds bounds);
+    /// @brief Set a building room's windows as one undo step.
+    /// @param amend As for updateRegion.
+    /// @throws std::invalid_argument for an unknown room or a window the level document refuses.
+    void setBuildingWindows(const prkos::organic::Id& id, std::vector<prkos::buildings::Window> windows,
+                            bool amend = false);
     /// @brief Draw a tunnel of the level's buildings as one undo step. Its identifier is replaced by a
     /// new one.
     /// @return Its new identifier.
@@ -79,6 +84,16 @@ public:
     /// @param amend As for updateRegion.
     /// @throws std::invalid_argument for an unknown tunnel, or one outside the ranges Foundry offers.
     void setBuildingTunnel(const prkos::buildings::Tunnel& tunnel, bool amend = false);
+    /// @brief Draw a platform of the level's buildings as one undo step: its slab, its joints and its
+    /// supports are cast with them. Its identifier is replaced by a new one.
+    /// @return Its new identifier.
+    /// @throws std::invalid_argument for a platform outside the ranges Foundry offers (Platform::valid).
+    prkos::organic::Id addBuildingPlatform(prkos::buildings::Platform platform);
+    /// @brief Change a building platform (the one with its identifier): its line or settings, its supports
+    /// with them, in one undo step.
+    /// @param amend As for updateRegion.
+    /// @throws std::invalid_argument for an unknown platform, or one outside the ranges Foundry offers.
+    void setBuildingPlatform(const prkos::buildings::Platform& platform, bool amend = false);
     /// @brief Change how the level's buildings are cast.
     /// @param amend As for updateRegion.
     /// @throws std::invalid_argument when a value is outside its range (prkos::buildings::Style::valid).
@@ -90,12 +105,20 @@ public:
     /// @brief Forget the decision at an opening's place as one undo step: a proposal is proposed again,
     /// an opening the designer added goes. Nothing happens where nothing was decided.
     void clearBuildingOpening(const prkos::buildings::Opening& place);
-    /// @return The buildings cast from the published revision's building rooms and tunnels, generated
-    /// again only when its rooms, tunnels, style, openings or walking lines change. Borrowed until the next
-    /// edit, undo or redo.
+    /// @return The buildings cast from the published revision's building rooms, tunnels and platforms,
+    /// generated again only when its rooms, tunnels, platforms, style, openings, walking lines or rock
+    /// change; supports whose outline stays keep their surface. Borrowed until the next edit, undo or redo.
     const std::vector<prkos::buildings::Building>& buildings() const {
         return cast;
     }
+    /// @return The buildings as they would be cast from these parts with the published style, walking
+    /// lines and rock, quickly: supports in outline (prkos::buildings::Surroundings::draft). What an editor
+    /// shows while a gesture lasts.
+    std::vector<prkos::buildings::Building>
+    draftBuildings(std::span<const prkos::buildings::Room> rooms,
+                   std::span<const prkos::buildings::Opening> openings,
+                   std::span<const prkos::buildings::Tunnel> tunnels,
+                   std::span<const prkos::buildings::Platform> platforms) const;
     /// @return Where characters walk outside the buildings, as the buildings were cast with: the
     /// terrain's walking lines and the authored paths. Borrowed as buildings() is.
     const std::vector<prkos::Path>& buildingGround() const {
@@ -223,6 +246,11 @@ private:
     std::vector<prkos::buildings::Building> cast;
     std::vector<prkos::buildings::Room> castRooms; ///< What `cast` was generated from.
     std::vector<prkos::buildings::Tunnel> castTunnels;
+    std::vector<prkos::buildings::Platform> castPlatforms;
+    std::shared_ptr<const prkos::LevelTerrain> castRock; ///< Kept, so that its address is not reused.
+    std::uint64_t castRockRevision{}, castWith{}; ///< The rock's revision, and the one `cast` was made with.
+    /// @return The rock and what was cast before, for prkos::buildings::generate.
+    prkos::buildings::Surroundings surroundings(bool draft) const;
     prkos::buildings::Style castStyle{};
     std::vector<prkos::buildings::Opening> castOpenings;
     std::vector<prkos::Path> castGround;
