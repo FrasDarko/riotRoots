@@ -6,6 +6,7 @@
 #include "gpuResources.hpp"
 #include "prkos/render/models.hpp"
 
+#include <array>
 #include <map>
 #include <optional>
 
@@ -36,10 +37,11 @@ public:
     void release(ModelHandle handle);
 
     /// @brief What an instance covers: a box around everything drawn of it (level metres, in the view's
-    /// oblique projection), and the depth of its nearest point (metres behind the gameplay plane, at most).
+    /// oblique projection), and the depths of its nearest and farthest points (metres behind the gameplay
+    /// plane, at most and at least).
     struct Reach {
         Bounds drawn;
-        double nearestM;
+        double nearestM, farthestM;
     };
     /// @return Where an instance can reach, or nothing when it cannot be drawn: its handle is not live, or
     /// its palette has fewer matrices than the model has joints.
@@ -83,7 +85,13 @@ private:
         std::vector<Surface> surfaces;
         std::vector<Part> parts;
         std::size_t joints{};
-        double radius{}; ///< The farthest vertex from the model's origin, as modelled.
+        /// Around the vertices each joint moves, as modelled: their centre, and how far the farthest lies
+        /// from it (negative for a joint that moves none).
+        struct Sphere {
+            std::array<double, 3> centre{};
+            double radius{-1};
+        };
+        std::vector<Sphere> spheres;
         size_t textureBytes{}, meshBytes{};
     };
     const GpuModel* find(const ModelInstance& instance) const;

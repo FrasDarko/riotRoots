@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -120,14 +121,38 @@ ModelHandle ModelPass::upload(const model::Model& m) {
     }
     GpuModel g;
     g.joints = m.joints.size();
+    // the box around the vertices each joint moves, then the sphere round its centre (reach)
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    std::vector<std::array<double, 6>> boxes(g.joints, {inf, inf, inf, -inf, -inf, -inf});
+    const auto moved = [](const model::Vertex& v, size_t k) { return v.weights[k] > 0; };
     for (const auto& v : m.vertices) {
         for (size_t k = 0; k < 4; ++k) {
             if (v.joints[k] >= m.joints.size()) {
                 refuse("a vertex follows joint " + std::to_string(v.joints[k]) + " of " +
                        std::to_string(m.joints.size()));
             }
+            if (moved(v, k)) {
+                auto& box = boxes[v.joints[k]];
+                for (size_t i = 0; i < 3; ++i) {
+                    box[i] = std::min(box[i], double(v.position[i]));
+                    box[i + 3] = std::max(box[i + 3], double(v.position[i]));
+                }
+            }
         }
-        g.radius = std::max(g.radius, double(length3(v.position[0], v.position[1], v.position[2])));
+    }
+    g.spheres.resize(g.joints);
+    for (size_t j = 0; j < g.joints; ++j) {
+        const auto& box = boxes[j];
+        g.spheres[j].centre = {(box[0] + box[3]) / 2, (box[1] + box[4]) / 2, (box[2] + box[5]) / 2};
+    }
+    for (const auto& v : m.vertices) {
+        for (size_t k = 0; k < 4; ++k) {
+            if (moved(v, k)) {
+                auto& [centre, radius] = g.spheres[v.joints[k]];
+                radius = std::max(radius, std::hypot(v.position[0] - centre[0], v.position[1] - centre[1],
+                                                     v.position[2] - centre[2]));
+            }
+        }
     }
 
     // Each image once per way it is sampled: colour (base colour, emission) as sRGB, data linear.
@@ -229,19 +254,34 @@ std::optional<ModelPass::Reach> ModelPass::reach(const ModelInstance& instance, 
     if (!g) {
         return std::nullopt;
     }
-    // Every vertex lies within the joints' images of the sphere round the model's origin that holds it: at
-    // most a joint's translation plus the radius stretched by its matrix (bounded by its Frobenius norm).
-    double r = 0;
-    for (const auto& m : instance.palette.first(g->joints)) {
-        double frobenius = 0;
-        for (const size_t k : {0, 1, 2, 4, 5, 6, 8, 9, 10}) {
-            frobenius += double(m[k]) * m[k];
+    // A vertex is moved by its joints' matrices, blended by weights that add up to 1: it lies within the box
+    // around the images of the spheres round the vertices each joint moves. Along an axis a matrix stretches
+    // a sphere by the length of its row there.
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    std::array<double, 3> lo{inf, inf, inf}, hi{-inf, -inf, -inf};
+    const auto palette = instance.palette.first(g->joints);
+    for (size_t j = 0; j < g->joints; ++j) {
+        const auto& [c, radius] = g->spheres[j];
+        if (radius < 0) {
+            continue;
         }
-        r = std::max(r, double(length3(m[3], m[7], m[11])) + std::sqrt(frobenius) * g->radius);
+        const auto& m = palette[j];
+        for (size_t i = 0; i < 3; ++i) {
+            const float* row = &m[4 * i];
+            const double centre = row[0] * c[0] + row[1] * c[1] + row[2] * c[2] + row[3];
+            const double extent = radius * length3(row[0], row[1], row[2]);
+            lo[i] = std::min(lo[i], centre - extent);
+            hi[i] = std::max(hi[i], centre + extent);
+        }
     }
     const auto [x, y] = instance.origin;
     const double d = instance.depthM;
-    return Reach{{x - r, x + r, y - r - rise * (d + r), y + r - rise * (d - r)}, d - r};
+    // drawn rise x its depth higher (model.vert)
+    const double nearer = rise * (d + lo[2]), farther = rise * (d + hi[2]);
+    return Reach{
+        {x + lo[0], x + hi[0], y + lo[1] - std::max(nearer, farther), y + hi[1] - std::min(nearer, farther)},
+        d + lo[2],
+        d + hi[2]};
 }
 
 void ModelPass::place(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const ModelInstance& instance,
