@@ -1,9 +1,8 @@
-// engine.ballistics.reference: a ball's flight, bounces, rolling and rest, its path ahead, the pitch, its
-// speed off a striker and the swept hit against values recorded from the animation prototype on analytic
-// levels, and the rules that tie them together (a path is the stepping; a pitch arrives).
-#include "prkos/math/oblique.hpp"
+// engine.ballistics.reference: a ball's flight, bounces, rolling and rest, its path ahead, the pitch and its
+// speed off a striker against values recorded from the animation prototype on analytic levels, and the rules
+// that tie them together (a path is the stepping; a pitch arrives). The fixture's swept hits are checked by
+// engine.strike.reference (prkos::strike).
 #include "prkos/motion/ballistics/ball.hpp"
-#include "prkos/motion/ballistics/sweptHit.hpp"
 #include "reference.hpp"
 
 #include <array>
@@ -17,7 +16,6 @@ using prkos::math::Vec2;
 using reference::Json;
 using reference::number;
 using reference::vec2;
-using reference::vec3;
 
 namespace {
 // The trace script's analytic level: walls beside it, open above and below, boxes, and solid under a
@@ -216,23 +214,6 @@ void checkThrows(reference::Check& check, const Json& doc) {
     }
 }
 
-void checkSweeps(reference::Check& check, const Json& doc) {
-    const prkos::math::ObliqueProjection view{number(doc["proj"]["px"]), number(doc["proj"]["py"]), 0};
-    int hits = 0;
-    for (const auto& s : doc["sweeps"]) {
-        const std::string name = "sweep '" + s["name"].get<std::string>() + "'";
-        const Segment before{view.project(vec3(s["e0"]["a"])), view.project(vec3(s["e0"]["b"]))};
-        const Segment now{view.project(vec3(s["e1"]["a"])), view.project(vec3(s["e1"]["b"]))};
-        const auto hit = sweptSegmentHit(before, now, vec2(s["p0"]), vec2(s["p1"]), number(s["rad"]));
-        check.equal(hit.has_value(), !s["hit"].is_null(), name + " hits");
-        if (hit && !s["hit"].is_null()) {
-            check.near(*hit, s["hit"], name + " point");
-            ++hits;
-        }
-    }
-    check.require(hits >= 10 && hits + 10 <= static_cast<int>(doc["sweeps"].size()),
-                  "sweeps: hits and misses both");
-}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -254,6 +235,5 @@ int main(int argc, char** argv) {
     }
     checkRest(check, doc, levels.at("floor"));
     checkThrows(check, doc);
-    checkSweeps(check, doc);
     return check.finish("engine.ballistics.reference");
 }

@@ -23,7 +23,14 @@ seedAndSprocket/
   game/world.*        a loaded level: document → terrain → structures → drawable scene
   game/freeCamera.hpp camera movement with interpolation between simulation steps
   game/game.*         window, renderer, the frame loop
+  play/               the play rules, headless: batters, Crawlers, seeds, hits, the batting help,
+                      the session that steps them (see play/README.md)
+  tests/              game.play.* - the play rules against the prototype's recorded runs and their own rules
 ```
+
+`play/` is a library of its own (`seedAndSprocket::play`) so that the game, tools and tests can run
+the same rules; it may use the engine but not SDL or drawing, and `game/` may use it (the layering
+check, `tools/checkLayers.py`, holds both).
 
 ## The frame loop
 
@@ -44,7 +51,11 @@ and captures always describe the finished picture.
 
 ## Where new code goes
 
-- Rules of this game — the player, enemies, pickups, progression, menus — go into `game/`.
+- Rules of play — characters, what they throw and hit, scoring — go into `play/`, headless and
+  deterministic, with a test in `tests/`. Their tunings are plain structs with defaults and slider
+  tables, so tools can edit them.
+- What only the running game needs — the window, drawing play's state, menus, progression — goes
+  into `game/`.
 - Anything a different game would need too (collision queries, animation playback, audio, input
   mapping) goes into the engine, in the layer it belongs to. See
   [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).

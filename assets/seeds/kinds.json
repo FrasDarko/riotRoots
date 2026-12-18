@@ -1,0 +1,45 @@
+{
+  "about": "Seed kinds of Seed & Sprocket (seedAndSprocket/play, seeds.hpp): sizes in cm, masses in kg, speeds in m/s, accelerations in m/s^2, times in s; the behaviours by name (struck: launch, burst; landed: bounce, stick; rest: expire, stay). The pod is the animation prototype's (playerMagic b108712, THE BALL); the puff is a design value [D]: a light, fluffy seed that drifts down under its drag, takes little from the bat and sticks where it lands.",
+  "kinds": [
+    {
+      "name": "pod",
+      "sizeCm": 12,
+      "massKg": 0.05,
+      "gravity": 9.81,
+      "restitution": 0.55,
+      "surfaceLoss": 0.15,
+      "rollBelow": 0.48,
+      "rollDeceleration": 1.6,
+      "stopBelow": 0.12,
+      "dragPerSecond": 0,
+      "batEfficiency": 0.2,
+      "spinPerSpeed": 2,
+      "maxSpin": 31,
+      "restSeconds": 4,
+      "lifeSeconds": 30,
+      "struck": "launch",
+      "landed": "bounce",
+      "rest": "expire"
+    },
+    {
+      "name": "puff",
+      "sizeCm": 16,
+      "massKg": 0.005,
+      "gravity": 3,
+      "restitution": 0.2,
+      "surfaceLoss": 0.5,
+      "rollBelow": 0.48,
+      "rollDeceleration": 3,
+      "stopBelow": 0.2,
+      "dragPerSecond": 1.2,
+      "batEfficiency": 0.1,
+      "spinPerSpeed": 1,
+      "maxSpin": 12,
+      "restSeconds": 2,
+      "lifeSeconds": 20,
+      "struck": "launch",
+      "landed": "stick",
+      "rest": "expire"
+    }
+  ]
+}

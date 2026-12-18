@@ -38,6 +38,7 @@
 #include "prkos/motion/biped/air.hpp"
 #include "prkos/motion/biped/brake.hpp"
 #include "prkos/motion/biped/cartwheel.hpp"
+#include "prkos/motion/biped/functionRef.hpp"
 #include "prkos/motion/biped/gait.hpp"
 #include "prkos/motion/biped/idle.hpp"
 #include "prkos/motion/biped/landing.hpp"
@@ -76,6 +77,20 @@ struct StepBlend {
     double alpha = 0;
 };
 
+/// @brief What a game's aim help answers: the swing's aim and the strike's release delay for this frame.
+struct SwingAim {
+    double aimDeg = 0;       ///< Replaces `SwingInput::aim`.
+    double delaySeconds = 0; ///< Replaces `SwingInput::delaySeconds`.
+};
+
+/// @brief A borrowed callable a game's aim help is asked through: `SwingAim(const biped::SwingState&
+/// before, const biped::SwingInput& input, double dtSeconds)`. `update` calls it once, after it has chosen
+/// the generator and before it steps the swing: `before` is the swing as the last frame left it (its
+/// body's frame included), `input` the overlay's swing with `allowed` set for this frame's move.
+/// @warning The callable must outlive the `update` it is given to.
+using SwingAimHelp = biped::FunctionRef<SwingAim(const biped::SwingState& before,
+                                                 const biped::SwingInput& input, double dtSeconds)>;
+
 /// @brief The requests laid over the generator's pose; plain values a game fills from its keys, aim
 /// logic and targets.
 struct Overlay {
@@ -86,6 +101,10 @@ struct Overlay {
     /// The swing: key held, aim (deg), mode, charge time, speed, release delay and the longest wait.
     /// `allowed` is set by the animator (idle, gait and air can swing, the other moves cut it off).
     biped::SwingInput swing{};
+    /// A game that aims the swing at something (a thrown thing to meet) and times its release from the
+    /// swing's own state: asked for the aim and the delay once the frame's move is known. Unset: `swing`'s
+    /// aim and delay as given.
+    std::optional<SwingAimHelp> swingAimHelp{};
     /// A game that works out the strike a tap would make (`biped::swingStrikePlan`) wants the body's
     /// frame computed while the swing is out (`SwingPoseInput::wantFrame`).
     bool strikeFrameWanted = false;
@@ -120,7 +139,7 @@ struct SwingContact {
 
 /// @brief The striker's barrel as drawn over the last two strike frames: a segment (`start` -> `tip`)
 /// at each, in world coordinates with the depth in z. Sweep a shape between them (e.g.
-/// `ballistics::sweptSegmentHit`); a game tests it only while `active`.
+/// `prkos::strike::firstContact`); a game tests it only while `active`.
 struct StrikerSweep {
     bool valid = false;  ///< Two strike frames exist and the hitting part is on (`swingActive`).
     bool active = false; ///< The strike's hitting part.
@@ -173,6 +192,11 @@ public:
 
     /// @return The current generator.
     Move move() const;
+
+    /// @return The swing's state as the last `update` left it: its phase, weight, strike plan and the body's
+    /// frame (`SwingState::bodyFrame`), for a game that plans or tests the strike itself
+    /// (`biped::swingPlanBat`).
+    const biped::SwingState& swingState() const;
 
     BipedAnimator(BipedAnimator&&) noexcept;
     BipedAnimator& operator=(BipedAnimator&&) = delete;

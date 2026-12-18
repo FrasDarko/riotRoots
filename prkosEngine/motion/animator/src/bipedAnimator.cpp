@@ -209,6 +209,10 @@ Move BipedAnimator::move() const {
     return state_->mode;
 }
 
+const biped::SwingState& BipedAnimator::swingState() const {
+    return state_->swing;
+}
+
 platformer::WalkCycle BipedAnimator::walkCycle(double metresPerSecond) const {
     const biped::GaitCycle g = biped::gaitCycle(body_, tunings_.motion, metresPerSecond);
     return {g.frequencyHz, g.lengthCm, g.duty};

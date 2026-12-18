@@ -61,10 +61,13 @@ The swing is an overlay: it runs while the move is `Idle`, `Gait` or `Air`; in a
 
 The body, a `platformer::Level` (solid query and bounds), the model, the tunings, an `Intent` per frame,
 and an `Overlay`: the swing's key and aim (an angle: it decides the keys), the strike's release delay
-(from the game's timing of a thrown thing), the look target and the style level. It reads from the
+(from the game's timing of a thrown thing), the look target and the style level. Instead of a fixed aim
+and delay a game may give `Overlay::swingAimHelp`: called in the update once the move is decided, with
+the swing as the last frame left it and this frame's swing input, it returns the aim and the delay (the
+game's own aiming at a thing in reach; `swingState()` shows the swing to it between frames). It reads from the
 `Frame`: the pose to draw, the move, the swing's events and contact (where, which way, how fast: a hit
 test against a thing), the striker's sweep (`StrikerSweep`: the barrel's two segments over the last two
-strike frames, to test with `ballistics::sweptSegmentHit` while `active`), and `landed` and `tookOff` for
+strike frames, to test with `prkos::strike` while `active`), and `landed` and `tookOff` for
 sounds.
 
 ## Tests

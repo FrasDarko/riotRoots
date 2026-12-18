@@ -30,6 +30,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "motion/platformer": {"math", "collision"},
     "motion/animator": {"math", "collision", "motion/rig", "motion/biped", "motion/platformer"},
     "motion/ballistics": {"math", "collision"},
+    "strike": {"math"},
     "input": set(),
     "model": {"math"},
     "procgen/figures": {"math", "model", "motion/rig", "motion/biped", "motion/crawler"},
@@ -64,6 +65,14 @@ FOUNDRY_FOLDERS: dict[str, set[str]] = {
     "labs": {"editing", "graphics", "ui", "view"},
     "app": {"editing", "graphics", "ui", "view", "editor", "labs"},
     "tests": {"editing", "graphics", "ui", "view", "editor", "labs"},
+}
+
+# Seed & Sprocket folder -> game folders it may include. "play" is the headless, unit-tested rules.
+GAME_FOLDERS: dict[str, set[str]] = {
+    "play": set(),
+    "game": {"play"},
+    "app": {"game", "play"},
+    "tests": {"play"},
 }
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
@@ -148,10 +157,13 @@ def check_application(root: Path, name: str, folders: dict[str, set[str]] | None
             if name == "foundry" and own == "editing" and (
                     include.startswith("SDL3/") or include.startswith("imgui")):
                 problems.append(f"{where}:{number}: foundry/editing must stay headless (no SDL, no ImGui)")
+            if name == "seedAndSprocket" and own == "play" and (
+                    include.startswith("SDL3/") or target in ("render", "platform")):
+                problems.append(f"{where}:{number}: seedAndSprocket/play must stay headless (no SDL, no drawing)")
             if folders and not system and target is None:
                 first = include.split("/")[0]
                 if first in folders and first != own and first not in folders.get(own, set()):
-                    problems.append(f"{where}:{number}: foundry/{own} may not include foundry/{first}")
+                    problems.append(f"{where}:{number}: {name}/{own} may not include {name}/{first}")
 
 
 def main() -> int:
@@ -159,7 +171,7 @@ def main() -> int:
     problems: list[str] = []
     check_engine(root, problems)
     check_application(root, "foundry", FOUNDRY_FOLDERS, problems)
-    check_application(root, "seedAndSprocket", None, problems)
+    check_application(root, "seedAndSprocket", GAME_FOLDERS, problems)
     for problem in problems:
         print(problem)
     if problems:
