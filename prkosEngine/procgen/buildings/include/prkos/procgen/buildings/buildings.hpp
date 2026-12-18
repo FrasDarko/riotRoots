@@ -41,6 +41,16 @@
 /// The cast shapes are for the eye only: the footprint, the openings' boxes, the floors and the solid
 /// they give are exact and do not depend on how buildings are cast.
 ///
+/// Tunnels (`Tunnel`) are drawn as lines of points: corridors, slopes and shafts in one line. A tunnel is
+/// the band of its clear width along its line, measured square to each segment: above the line where
+/// it is the floor (`TunnelLine::Floor`, the line is where characters walk), on both sides where it is
+/// the centre; a segment steeper than `shaftDeg` is a shaft round its axis. Its structure is a wall's
+/// thickness round that band, thicker round its bends (`Style::cornerThickening`), its bends and
+/// junctions round, its floors exactly as drawn. Tunnels that cross join into one space
+/// (`Tunnel::autoConnect`). A tunnel that reaches a room is cast with its building in one piece: an
+/// entrance is proposed where it passes through the room's wall, roof or floor slab, from the room's
+/// floor up where the two floors meet. An end of a tunnel where ground meets its floor stays open.
+///
 /// @code
 ///   std::vector<prkos::buildings::Room> rooms{{u"hall", {0, 12, -5, 0}}, {u"store", {12, 18, -3, 0}}};
 ///   prkos::buildings::Style style;                         // 0.5 m walls, 0.4 m partitions
@@ -56,6 +66,12 @@
 ///   prkos::buildings::Opening raised{prkos::buildings::OpeningKind::Passage, u"hall", u"store"};
 ///   raised.at = .5;
 ///   built = prkos::buildings::generate(rooms, style, std::span{&raised, 1});
+///
+///   // A tunnel from the hall's floor out to the left, down a slope and into a shaft:
+///   prkos::buildings::Tunnel tunnel{u"tunnel", {{{-12, 0}}, {{-6, 2}}, {{-3, 2}}, {{-3, 9}}}};
+///   built = prkos::buildings::generate(rooms, style, {}, {}, std::span{&tunnel, 1});
+///   built.front().tunnels;  // {u"tunnel"}: cast with the hall
+///   built.front().openings; // ... and an entrance through the hall's left wall, from its floor
 /// @endcode
 #pragma once
 #include "prkos/geometry/shapes.hpp"
@@ -127,26 +143,82 @@ struct Style {
     bool operator==(const Style&) const = default;
 };
 
+/// @brief Where a tunnel's drawn line lies across it.
+enum class TunnelLine {
+    Floor,  ///< The line is the floor, where characters walk: the tunnel's space lies above it.
+    Centre, ///< The line runs through the middle of the space: a wider tunnel widens to both sides.
+};
+/// A segment of a tunnel steeper than this, degrees from the horizontal, is a shaft: its line is the
+/// shaft's axis, whatever the tunnel's line.
+inline constexpr double shaftDeg = 70;
+/// @return Whether the segment from `a` to `b` is a shaft.
+bool isShaft(WorldPoint a, WorldPoint b);
+/// @brief A point of a tunnel's line: authored.
+struct TunnelPoint {
+    WorldPoint at;
+    /// The clear width here, metres; none: the tunnel's. Between two points the width changes evenly.
+    std::optional<double> widthM{};
+    bool operator==(const TunnelPoint&) const = default;
+};
+/// @brief A tunnel as the designer drew it: authored. Corridors, slopes and shafts are one tunnel.
+struct Tunnel {
+    Id id;
+    std::vector<TunnelPoint> points; ///< At least two, in the order drawn; either way along.
+    TunnelLine line = TunnelLine::Floor;
+    /// The free space across it, metres, square to each segment and without the walls: the clear height
+    /// of a corridor, the clear width of a shaft.
+    double clearWidthM = 2.4;
+    double wallM = .5;             ///< Thickness of its structure; the style's when `inherit`.
+    double depthM = defaultDepthM; ///< How far back it reaches; the style's when `inherit`.
+    double cornerRadiusM = 1;      ///< How round its bends are inside, metres.
+    double junctionRadiusM = .5;   ///< How round its junctions with other tunnels and with rooms are.
+    /// Join its space with the tunnels it crosses (that allow it too): no walls inside a junction. Off:
+    /// each keeps its walls, and the designer joins them.
+    bool autoConnect = true;
+    /// Cut the terrain where it lies in it, so the passage shows: an editor draws it in front of the rock,
+    /// otherwise behind.
+    bool terrainMasking = true;
+    bool inherit = true; ///< Take the wall thickness and the depth from the buildings' style.
+    /// @return Its wall thickness, as cast with `style`.
+    double wall(const Style& style) const {
+        return inherit ? style.wallM : wallM;
+    }
+    /// @return How far back it reaches, as cast with `style`.
+    double depth(const Style& style) const {
+        return inherit ? style.depthM : depthM;
+    }
+    /// @return The clear width at point `k`.
+    double widthAt(size_t k) const {
+        return points[k].widthM.value_or(clearWidthM);
+    }
+    /// @return Whether it has two points apart, and every value is finite and inside the range Foundry
+    /// offers.
+    bool valid() const;
+    bool operator==(const Tunnel&) const = default;
+};
+
 /// @brief What an opening goes through.
 enum class OpeningKind {
     Passage,  ///< The partition between two rooms side by side.
     Hatch,    ///< The deck between two rooms one above the other.
     Entrance, ///< The outer structure of one room: a side wall or its roof.
 };
-/// @brief Which of its room's walls an entrance goes through.
-enum class Wall { Left, Right, Roof };
+/// @brief Which of its room's walls an entrance goes through. Only a tunnel goes through a floor slab.
+enum class Wall { Left, Right, Roof, Floor };
 /// @brief An opening as the designer decided it: authored. One opening at most goes through one place
 /// (its kind, rooms and wall); an authored opening overrides the opening proposed there, or adds one
 /// where none is.
 struct Opening {
     OpeningKind kind{};
-    Id room;     ///< Passage: the room on the left. Hatch: the room above. Entrance: the room it leads into.
-    Id other;    ///< Passage: the room on the right. Hatch: the room below. Entrance: none.
-    Wall wall{}; ///< Entrance: which wall of its room. Left for the others.
+    Id room; ///< Passage: the room on the left. Hatch: the room above. Entrance: the room it leads into.
+    /// Passage: the room on the right. Hatch: the room below. Entrance: the tunnel it leads to, or none.
+    Id other;
+    Wall wall{};   ///< Entrance: which wall of its room. Left for the others.
     bool closed{}; ///< Shut: the structure stays whole there.
     /// Where it starts along its track (Cut::track), metres: up from the track's foot for a passage or a
-    /// side entrance, right from its left end for a hatch or a roof entrance. None: where proposed (a
-    /// passage or a side entrance at its foot, the others in the middle).
+    /// side entrance, right from its left end for a hatch or an entrance through a roof or a floor. None:
+    /// where proposed (a passage or a side entrance at its foot, an entrance from a tunnel where the
+    /// tunnel passes, the others in the middle).
     std::optional<double> at{};
     /// Its length along the track: the height of a passage or a side entrance, the width of a hatch or a
     /// roof entrance. None: the style's.
@@ -201,18 +273,30 @@ struct Hollow {
 struct SectionRing {
     Ring ring; ///< Solid on the right. For the eye only.
     /// For each edge (from point k to point k + 1): whether it faces into the building (a room, an
-    /// opening) rather than out of it.
+    /// opening, a tunnel) rather than out of it.
     std::vector<bool> inner;
+    /// For each edge: how far back the face running back from it reaches, metres: the style's depth on a
+    /// room, its tunnel's on a tunnel.
+    std::vector<double> depth;
     bool operator==(const SectionRing&) const = default;
 };
-/// @brief One building: rooms that touch, cast as one piece.
+/// @brief The part of a building's inside that a rear wall closes at one depth.
+struct Interior {
+    /// Solid on the right, as holes of the section are; filled even-odd (one may lie in another). For the
+    /// eye only.
+    std::vector<Ring> rings;
+    double depthM{}; ///< Where the rear wall stands.
+    bool operator==(const Interior&) const = default;
+};
+/// @brief One building: rooms that touch, and the tunnels that reach them or each other, cast as one piece.
 struct Building {
-    std::vector<Id> rooms; ///< In document order.
+    std::vector<Id> rooms;   ///< In document order; none for tunnels on their own.
+    std::vector<Id> tunnels; ///< In document order.
     /// The outline of the rooms with their structure, exact: the outline first (clockwise on screen),
     /// then any court enclosed by rooms (counter-clockwise). Solid on the right of each ring.
     std::vector<Ring> footprint;
-    /// The footprint cast, ring for ring: the silhouette of the building, its openings left out. For
-    /// the eye only.
+    /// The footprint cast, ring for ring, then the cast outer faces of its tunnels: the silhouette of the
+    /// building, its openings left out. For the eye only.
     std::vector<Ring> outline;
     std::vector<Hollow> hollows;      ///< Top to bottom, then left to right.
     std::vector<Boundary> boundaries; ///< Every shared stretch of edge, in the order of the room pairs.
@@ -220,44 +304,59 @@ struct Building {
     /// Where two sides of different rooms meet in one line, a boundary between them reaches the outline.
     std::vector<Side> sides;
     /// Every opening at a place that exists, open or closed: passages in the order of the boundaries,
-    /// then hatches, then entrances by room (left, right, roof).
+    /// then hatches, then entrances by room (left, right, roof), then entrances from tunnels by room and
+    /// tunnel (left, right, roof, floor).
     std::vector<Cut> openings;
     /// Where characters walk inside: the top of every floor and deck, through open passages and
     /// entrances to the outer face, as straight lines from left to right, each with the room it lies
-    /// in; by room, then left to right. Exact. Gameplay.
+    /// in; by room, then left to right. Then the floors of the tunnels, as lines from left to right with
+    /// the tunnel's identifier, exactly on its drawn line where that is the floor, cut where a shaft, a
+    /// junction or a room's hollow takes over. Exact. Gameplay.
     std::vector<Path> floors;
-    /// The solid in the gameplay plane, exact: the footprint less the hollows and the open openings
-    /// (solid on the right of each ring: the outer rings clockwise on screen, holes counter-clockwise).
-    /// Gameplay: the cast shapes never change it.
+    /// The solid in the gameplay plane, exact: the footprint less the hollows and the open openings, with
+    /// the tunnels' structure (solid on the right of each ring: the outer rings clockwise on screen,
+    /// holes counter-clockwise). Gameplay: the cast shapes never change it.
     std::vector<Ring> solid;
+    /// The free space of its tunnels, exact: the band of each one's clear width along its line, tunnels
+    /// that join as one; solid on the right as a hollow's box is. Gameplay.
+    std::vector<Ring> tunnelSpace;
     std::vector<SectionRing> section; ///< The solid cast, ring for ring: what is drawn.
     /// The inside of the building cast as the section is: its hollows with the open passages and hatches
-    /// between them, solid on the right as holes of the section are. Behind it lies the rear wall; an
-    /// entrance opens to the outside. For the eye only.
-    std::vector<Ring> interior;
+    /// between them (and the entrances into tunnels) at the style's depth, then the space of its tunnels
+    /// outside them, deepest first. Behind each lies its rear wall; an entrance or a tunnel's open end
+    /// opens to the outside. For the eye only.
+    std::vector<Interior> interior;
+    /// It cuts the terrain where it lies in it: it has rooms, or a tunnel that does (Tunnel::terrainMasking).
+    bool masksTerrain{};
     Bounds bounds{}; ///< Of the cast outline.
     bool operator==(const Building&) const = default;
 };
 
-/// @brief Cast the buildings of a level.
+/// @brief Cast the buildings and tunnels of a level.
 /// @param rooms Authored rooms; one with no width or height is left out.
-/// @param openings Authored openings; one at a place that does not exist (rooms that no longer touch) is
-/// left out.
+/// @param openings Authored openings; one at a place that does not exist (rooms that no longer touch, a
+/// tunnel that no longer passes) is left out.
 /// @param ground Where characters walk outside the buildings, such as the terrain's walking lines;
 /// every building's roofs are ground too. With `Style::autoEntrances` an entrance is proposed through
 /// every side wall whose room's floor ground meets: ground within 0.3 m of the floor, at most 1.5 m
 /// outside the wall. A group of rooms that open into each other with no such entrance gets one where
-/// ground lies at most 1.2 m below a floor, the nearest; one with no ground near gets none.
-/// @return One building per group of touching rooms, in the order of each group's first room. Pure and
-/// deterministic: the same input gives the same bytes on every platform. Linear in the number of points
-/// it makes, quadratic in the rooms of one building.
-/// @throws std::invalid_argument when the style is not valid().
+/// ground lies at most 1.2 m below a floor, the nearest; one with no ground near gets none. An end of a
+/// tunnel is open where ground meets its floor as it does an entrance's.
+/// @param tunnels Authored tunnels; an entrance is proposed where one passes through a room's outer wall,
+/// roof or floor slab, unless an opening there already lets it through.
+/// @return One building per group of touching rooms, joined by the tunnels that reach them, in the order
+/// of each group's first room; then the tunnels on their own, in the order of their first tunnel. Pure
+/// and deterministic: the same input gives the same bytes on every platform. Linear in the number of
+/// points it makes, quadratic in the rooms of one building.
+/// @throws std::invalid_argument when the style or a tunnel is not valid().
 std::vector<Building> generate(std::span<const Room> rooms, const Style& style,
-                               std::span<const Opening> openings = {}, std::span<const Path> ground = {});
+                               std::span<const Opening> openings = {}, std::span<const Path> ground = {},
+                               std::span<const Tunnel> tunnels = {});
 /// @brief Every place an opening can go through the buildings of `rooms`, open or not: for an editor that
 /// adds openings.
 /// @return Building by building, in the order of Building::openings: each with its track and where a new
 /// opening there lies; `proposed` and `authored` are false.
-/// @throws std::invalid_argument when the style is not valid().
-std::vector<Cut> openingPlaces(std::span<const Room> rooms, const Style& style);
+/// @throws std::invalid_argument when the style or a tunnel is not valid().
+std::vector<Cut> openingPlaces(std::span<const Room> rooms, const Style& style,
+                               std::span<const Tunnel> tunnels = {});
 } // namespace prkos::buildings

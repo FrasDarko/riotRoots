@@ -1,13 +1,14 @@
 /// @file
 /// @brief Buildings drawn in depth: the cast section extruded back from the gameplay plane in the level's
 /// oblique view, as triangles in the order they are drawn, with a neutral material and plain shading.
-/// @details The front and the back of a building have one shape; the back lies `Style::depthM` behind
-/// the front and is drawn `Perspective::rise` metres higher per metre of depth, as the rock and the
-/// rooms are. No perspective: what is horizontal or vertical in the level stays so on screen. Drawn:
+/// @details The front and the back of a building have one shape; the back of a room lies `Style::depthM`
+/// behind the front, the back of a tunnel its own depth (SectionRing::depth, Interior::depthM), drawn
+/// `Perspective::rise` metres higher per metre of depth, as the rock and the rooms are. No perspective:
+/// what is horizontal or vertical in the level stays so on screen. Drawn:
 ///
-/// - the rear wall of the building's inside, at its depth: behind its rooms and the passages and
+/// - the rear walls of the buildings' insides, the deepest first: behind its rooms and the passages and
 ///   hatches between them alike, so an opening between rooms never shows as a hole in it; an entrance
-///   opens to what lies behind the building;
+///   or the open end of a tunnel opens to what lies behind the building;
 /// - every face running back from an edge that faces the viewer: tops of roofs, floors and decks, the
 ///   sills of openings and the rounded parts of the section between them;
 /// - the front cross-section of the mass (there is no front wall: the hollows stay open), partitions,

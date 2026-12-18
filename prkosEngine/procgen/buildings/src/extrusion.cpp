@@ -32,7 +32,6 @@ RingNormals normalsOf(const Ring& ring) {
 }
 struct Builder {
     double rise;
-    double depth;
     std::vector<MeshVertex> rear, front, bevel;
     struct Band {
         double height; ///< Mean y of its front edge: the lower bands are further away.
@@ -71,6 +70,7 @@ struct Builder {
             if (n.edges[k].y < -1e-9) {
                 const Face face = part.inner[k] ? Face::Inner : Face::Side;
                 const Normal na{float(ma.x), float(ma.y), 0}, nb{float(mb.x), float(mb.y), 0};
+                const double depth = part.depth[k];
                 const auto a0 = at(a, 0, na, face), b0 = at(b, 0, nb, face), b1 = at(b, depth, nb, face),
                            a1 = at(a, depth, na, face);
                 sides.push_back({(a.y + b.y) / 2, {a0, b0, b1, a0, b1, a1}});
@@ -88,14 +88,25 @@ struct Builder {
 } // namespace
 
 Mesh extrude(std::span<const Building> buildings, const Style& style, const Perspective& view) {
-    Builder builder{view.rise, style.depthM, {}, {}, {}, {}};
+    Builder builder{view.rise, {}, {}, {}, {}};
+    // The rear walls close the insides at their depths, behind the passages and hatches too: the deepest
+    // first, so a nearer one hides it.
+    std::vector<const Interior*> insides;
     for (const auto& building : buildings) {
-        // The rear wall closes the inside at the building's depth, behind the passages and hatches too.
-        std::vector<const Ring*> back, section;
-        for (const auto& ring : building.interior) {
+        for (const auto& inside : building.interior) {
+            insides.push_back(&inside);
+        }
+    }
+    std::ranges::stable_sort(insides, std::greater{}, &Interior::depthM);
+    for (const auto* inside : insides) {
+        std::vector<const Ring*> back;
+        for (const auto& ring : inside->rings) {
             back.push_back(&ring);
         }
-        builder.fill(back, style.depthM, Face::Rear, builder.rear);
+        builder.fill(back, inside->depthM, Face::Rear, builder.rear);
+    }
+    for (const auto& building : buildings) {
+        std::vector<const Ring*> section;
         for (const auto& part : building.section) {
             section.push_back(&part.ring);
             builder.edges(part, style.bevelM);

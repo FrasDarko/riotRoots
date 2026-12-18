@@ -9,6 +9,7 @@
 #include <limits>
 #include <numbers>
 #include <span>
+#include <stdexcept>
 #include <string>
 
 namespace {
@@ -117,6 +118,61 @@ void checkCast(const std::vector<Room>& rooms, const prkos::buildings::Style& st
             expect(floor.points.front().y == room->bounds.bottom &&
                        floor.points.back().y == room->bounds.bottom,
                    std::string(name) + ": a floor lies where it was drawn");
+        }
+    }
+}
+// Whether a point lies in a building's exact solid (its rings, holes included, even-odd).
+bool inSolid(const prkos::buildings::Building& b, WorldPoint p) {
+    int count = 0;
+    for (const auto& ring : b.solid) {
+        count += prkos::insidePolygon(p, ring) ? 1 : 0;
+    }
+    return count % 2 == 1;
+}
+// Whether a point lies in the exact space of a building's tunnels.
+bool inTunnel(const prkos::buildings::Building& b, WorldPoint p) {
+    return std::ranges::any_of(b.tunnelSpace, [&](const Ring& r) { return prkos::insidePolygon(p, r); });
+}
+// How far a point lies from a tunnel's drawn line.
+double offLine(const prkos::buildings::Tunnel& t, WorldPoint p) {
+    double best = std::numeric_limits<double>::infinity();
+    for (size_t k = 0; k + 1 < t.points.size(); ++k) {
+        best = std::min(best, segmentDistance(p, t.points[k].at, t.points[k + 1].at));
+    }
+    return best;
+}
+// Every cast ring is simple and every edge says where it faces and how deep it runs; the floors of a
+// tunnel drawn as its floor lie on its line, with free space above them.
+void checkTunnels(const std::vector<Room>& rooms, std::span<const prkos::buildings::Tunnel> tunnels,
+                  const char* name, std::span<const prkos::Path> ground = {}) {
+    const prkos::buildings::Style style;
+    const auto built = prkos::buildings::generate(rooms, style, {}, ground, tunnels);
+    expect(built == prkos::buildings::generate(rooms, style, {}, ground, tunnels),
+           std::string(name) + ": the same input casts the same buildings");
+    for (const auto& b : built) {
+        for (const auto& part : b.section) {
+            expect(prkos::geometry::simple(part.ring), std::string(name) + ": the cast section is simple");
+            expect(part.inner.size() == part.ring.size() && part.depth.size() == part.ring.size(),
+                   std::string(name) + ": every edge says where it faces and how deep it runs");
+        }
+        for (const auto& floor : b.floors) {
+            const auto tunnel = std::ranges::find(tunnels, floor.id, &prkos::buildings::Tunnel::id);
+            if (tunnel == tunnels.end()) {
+                continue;
+            }
+            for (size_t k = 0; k + 1 < floor.points.size(); ++k) {
+                const auto a = floor.points[k], c = floor.points[k + 1];
+                expect(c.x > a.x, std::string(name) + ": a tunnel's floor runs left to right");
+                const WorldPoint middle{(a.x + c.x) / 2, (a.y + c.y) / 2};
+                expect(!inSolid(b, {middle.x, middle.y - .01}) && inSolid(b, {middle.x, middle.y + .01}),
+                       std::string(name) + ": a floor has free space above it and structure under it");
+                if (tunnel->line == prkos::buildings::TunnelLine::Floor &&
+                    !prkos::buildings::isShaft(tunnel->points.front().at, tunnel->points.back().at)) {
+                    expect(offLine(*tunnel, a) < 1e-9 || offLine(*tunnel, c) < 1e-9 ||
+                               std::abs(a.y - c.y) < 1e-9,
+                           std::string(name) + ": a tunnel's floor is its drawn line");
+                }
+            }
         }
     }
 }
@@ -433,7 +489,8 @@ int main() {
                    passage->box == Bounds{6 - p / 2, 6 + p / 2, -style.passageHeightM, 0} &&
                    passage->track == Bounds{6 - p / 2, 6 + p / 2, -4 + wall, 0},
                "rooms side by side open into each other through a passage from their floor up");
-        expect(b.solid.size() == 2 && holes(b).size() == 1 && b.interior.size() == 1,
+        expect(b.solid.size() == 2 && holes(b).size() == 1 && b.interior.size() == 1 &&
+                   b.interior[0].rings.size() == 1 && b.interior[0].depthM == style.depthM,
                "the two rooms are one hole of the solid, with one rear wall behind");
         expect(b.floors.size() == 2 && b.floors[0].points.front().x == wall / 2 &&
                    b.floors[0].points.back().x == 6 && b.floors[1].points.front().x == 6 &&
@@ -525,7 +582,8 @@ int main() {
                "ground level with a floor outside a wall leads in through an entrance at the floor");
         expect(b.solid.size() == 1 && b.floors.size() == 1 && b.floors[0].points.front().x == -wall / 2,
                "the room opens to the outside, its floor out to the outer face");
-        expect(b.interior.size() == 1 && b.section.size() == 1, "the room keeps its rear wall");
+        expect(b.interior.size() == 1 && b.interior[0].rings.size() == 1 && b.section.size() == 1,
+               "the room keeps its rear wall");
         checkCast(rooms, style, "entrance", level);
         const std::vector<prkos::Path> step{{u"path", {{7, 1}, {12, 1}}}}, drop{{u"path", {{7, 2}, {12, 2}}}};
         b = generate(rooms, style, {}, step).front();
@@ -612,6 +670,181 @@ int main() {
         const std::array<float, 3> sun{-.39f, -.84f, .37f};
         expect(prkos::buildings::lightness(up, sun) > prkos::buildings::lightness(down, sun),
                "a roof is lighter than an underside");
+    }
+    // Tunnels. A tunnel drawn along its floor: the line is where characters walk, the space above it
+    // whichever way it was drawn.
+    using prkos::buildings::Tunnel;
+    using prkos::buildings::TunnelLine;
+    {
+        const Tunnel right{u"t", {{{-10, 0}}, {{10, 0}}}}, left{u"t", {{{10, 0}}, {{-10, 0}}}};
+        for (const auto* t : {&right, &left}) {
+            const auto built = generate({}, style, {}, {}, std::span{t, 1});
+            expect(built.size() == 1 && built[0].rooms.empty() &&
+                       built[0].tunnels == std::vector<prkos::Id>{u"t"},
+                   "a tunnel on its own is a building of its own");
+            const auto& b = built[0];
+            expect(inTunnel(b, {0, -.1}) && inTunnel(b, {0, -2.3}) && !inTunnel(b, {0, .1}) &&
+                       !inTunnel(b, {0, -2.5}),
+                   "the space lies above the floor line, its clear width high, whichever way it is drawn");
+            expect(inSolid(b, {0, .3}) && inSolid(b, {0, -2.7}) && !inSolid(b, {0, .6}) &&
+                       !inSolid(b, {0, -3}),
+                   "a wall's thickness of structure round it");
+            expect(b.floors.size() == 1 && b.floors[0].id == u"t" &&
+                       b.floors[0].points == Ring{{-10, 0}, {10, 0}},
+                   "its floor is the drawn line, from end to end");
+            expect(b.masksTerrain && b.interior.size() == 1 && b.interior[0].depthM == style.depthM,
+                   "it cuts the terrain and closes its inside at the style's depth");
+        }
+        checkTunnels({}, std::span{&right, 1}, "corridor");
+    }
+    // A slope keeps its floor on the drawn line; a centre line widens to both sides.
+    {
+        const Tunnel slope{u"s", {{{-12, 0}}, {{-6, 2}}, {{0, 2}}}};
+        const auto b = generate({}, style, {}, {}, std::span{&slope, 1}).front();
+        expect(b.floors.size() == 1 && b.floors[0].points == Ring{{-12, 0}, {-6, 2}, {0, 2}},
+               "a sloping floor is the drawn line");
+        checkTunnels({}, std::span{&slope, 1}, "slope");
+        Tunnel centre{u"c", {{{-10, 0}}, {{10, 0}}}};
+        centre.line = TunnelLine::Centre;
+        centre.clearWidthM = 3;
+        const auto c = generate({}, style, {}, {}, std::span{&centre, 1}).front();
+        expect(inTunnel(c, {0, -1.4}) && inTunnel(c, {0, 1.4}) && !inTunnel(c, {0, -1.6}) &&
+                   !inTunnel(c, {0, 1.6}),
+               "a centre line lies in the middle of the space");
+        expect(c.floors.size() == 1 && c.floors[0].points == Ring{{-10, 1.5}, {10, 1.5}},
+               "its floor lies half its width under the line");
+        Tunnel wider = centre;
+        wider.points[1].widthM = 5;
+        const auto w = generate({}, style, {}, {}, std::span{&wider, 1}).front();
+        expect(inTunnel(w, {9.9, -2.4}) && inTunnel(w, {9.9, 2.4}) && !inTunnel(w, {-9.9, -2.4}),
+               "a point's own width widens the tunnel towards it, evenly");
+    }
+    // A corridor that turns into a shaft: the floor keeps its height up to the shaft, which is centred on
+    // its line; where the shaft ends, the corridor goes on along its floor.
+    {
+        const Tunnel bend{u"b", {{{-12, 0}}, {{-6, 2}}, {{-3, 2}}, {{-3, 9}}, {{4, 9}}}};
+        const auto b = generate({}, style, {}, {}, std::span{&bend, 1}).front();
+        const double half = 2.4 / 2;
+        expect(b.floors.size() == 2 && b.floors[0].points == Ring{{-12, 0}, {-6, 2}, {-3 - half, 2}} &&
+                   b.floors[1].points == Ring{{-3 - half, 9}, {4, 9}},
+               "the floor runs to the shaft, and on from its foot");
+        expect(inTunnel(b, {-3 - half + .05, 5}) && inTunnel(b, {-3 + half - .05, 5}) &&
+                   !inTunnel(b, {-3 + half + .05, 5}),
+               "the shaft is its clear width round its axis");
+        expect(inTunnel(b, {-3, 2 - 2.3}) && inTunnel(b, {-3 + half - .05, 2 - 2.3}),
+               "the joint is open towards the shaft above the floor");
+        checkTunnels({}, std::span{&bend, 1}, "corridor into a shaft");
+    }
+    // Tunnels that cross join their spaces: no wall inside the junction. With Auto connect off each keeps
+    // its walls.
+    {
+        std::vector<Tunnel> crossing{{u"a", {{{-10, 0}}, {{10, 0}}}}, {u"b", {{{0, -8}}, {{0, 8}}}}};
+        const auto joined = generate({}, style, {}, {}, crossing);
+        expect(joined.size() == 1 && joined[0].tunnels.size() == 2 && joined[0].tunnelSpace.size() == 1,
+               "crossing tunnels are one building with one space");
+        expect(!inSolid(joined[0], {1.3, -1}) && !inSolid(joined[0], {0, -2.6}),
+               "no wall stands inside the junction");
+        checkTunnels({}, crossing, "junction");
+        crossing[1].autoConnect = false;
+        const auto apart = generate({}, style, {}, {}, crossing);
+        expect(apart.size() == 1 && apart[0].tunnelSpace.size() == 2 && inSolid(apart[0], {1.4, -1}),
+               "with Auto connect off the walls stay");
+        checkTunnels({}, crossing, "crossing apart");
+        const std::vector<Tunnel> branch{{u"a", {{{-10, 0}}, {{10, 0}}}},
+                                         {u"b", {{{0, 0}}, {{6, 5}}, {{12, 5}}}}};
+        const auto split = generate({}, style, {}, {}, branch).front();
+        expect(split.tunnelSpace.size() == 1 && !inSolid(split, {3, 1.5}),
+               "a branch opens from the tunnel it starts on");
+        checkTunnels({}, branch, "branch");
+    }
+    // A tunnel that reaches a room is cast with it: an entrance where it passes the wall, from the floor
+    // up where the floors meet, and one walking line through.
+    {
+        const std::vector<Room> rooms{{u"hall", {0, 12, -5, 0}}};
+        const Tunnel tunnel{u"t", {{{-12, 0}}, {{2, 0}}}};
+        const auto built = generate(rooms, style, {}, {}, std::span{&tunnel, 1});
+        expect(built.size() == 1 && built[0].rooms.size() == 1 && built[0].tunnels.size() == 1,
+               "a tunnel reaching a room is one building with it");
+        const auto& b = built[0];
+        const auto* door = find(b, OpeningKind::Entrance, u"hall", Wall::Left);
+        expect(b.openings.size() == 1 && door && door->proposed && door->opening.other == u"t" &&
+                   door->box == Bounds{-wall / 2, wall / 2, -2.4, 0},
+               "an entrance from the tunnel, through the wall where it passes, without a sill");
+        expect(!inSolid(b, {0, -1}) && inSolid(b, {0, -2.6}) && inSolid(b, {0, .2}),
+               "the wall is open where the tunnel passes, closed above it");
+        expect(b.floors.size() == 2 && b.floors[0].id == u"hall" &&
+                   b.floors[0].points.front().x == -wall / 2 && b.floors[1].id == u"t" &&
+                   b.floors[1].points == Ring{{-12, 0}, {-wall / 2, 0}},
+               "the tunnel's floor runs on into the room's, without a step");
+        checkTunnels(rooms, std::span{&tunnel, 1}, "tunnel into a room");
+        // The designer closes it: the tunnel ends at the wall.
+        prkos::buildings::Opening closed{OpeningKind::Entrance, u"hall", u"t", Wall::Left};
+        closed.closed = true;
+        const auto shut = generate(rooms, style, std::span{&closed, 1}, {}, std::span{&tunnel, 1}).front();
+        expect(inSolid(shut, {0, -1}), "a closed entrance keeps the wall");
+        // An entrance already open there lets the tunnel in: no second one.
+        prkos::buildings::Opening door2{OpeningKind::Entrance, u"hall", {}, Wall::Left};
+        const auto shared = generate(rooms, style, std::span{&door2, 1}, {}, std::span{&tunnel, 1}).front();
+        const auto* own = find(shared, OpeningKind::Entrance, u"hall", Wall::Left);
+        expect(own && own->opening.other.empty() && !own->opening.closed &&
+                   std::ranges::none_of(shared.openings,
+                                        [](const auto& c) { return c.proposed && !c.opening.other.empty(); }),
+               "a tunnel uses the entrance already open where it passes");
+        // A raised tunnel gets a sill; one through the floor slab, an opening in the floor.
+        const Tunnel raised{u"r", {{{-12, -2}}, {{2, -2}}}};
+        const auto sill = generate(rooms, style, {}, {}, std::span{&raised, 1}).front();
+        const auto* high = find(sill, OpeningKind::Entrance, u"hall", Wall::Left);
+        expect(high && high->opening.other == u"r" && high->box.bottom == -2 && high->box.top <= -4.4,
+               "a raised tunnel enters over a sill at its own floor");
+        const Tunnel down{u"d", {{{6, 0}}, {{6, 8}}, {{14, 8}}}};
+        const auto shaft = generate(rooms, style, {}, {}, std::span{&down, 1}).front();
+        const auto* hole = find(shaft, OpeningKind::Entrance, u"hall", Wall::Floor);
+        expect(hole && hole->opening.other == u"d" && hole->box == Bounds{4.8, 7.2, 0, wall},
+               "a shaft down from a room opens its floor slab");
+        expect(shaft.floors.size() == 3 && shaft.floors[0].points.back().x == 4.8 &&
+                   shaft.floors[1].points.front().x == 7.2,
+               "the room's floor stops at the shaft");
+        checkTunnels(rooms, std::span{&down, 1}, "shaft from a room");
+        const auto places = prkos::buildings::openingPlaces(rooms, style, std::span{&down, 1});
+        expect(std::ranges::any_of(
+                   places,
+                   [](const auto& c) { return c.opening.other == u"d" && c.opening.wall == Wall::Floor; }),
+               "the designer can open where a tunnel passes");
+    }
+    // An end where ground meets its floor stays open; one deep in the ground is closed.
+    {
+        const Tunnel tunnel{u"t", {{{-10, 0}}, {{10, 0}}}};
+        const std::vector<prkos::Path> ground{{u"g", {{-20, 0}, {-10, 0}}}};
+        const auto b = generate({}, style, {}, ground, std::span{&tunnel, 1}).front();
+        expect(!inSolid(b, {-10.2, -1}) && inSolid(b, {10.2, -1}),
+               "open where ground meets it, closed at the other end");
+        expect(inSolid(b, {-9.9, .2}) && !inSolid(b, {-10.1, .2}), "the open end is cut off square");
+        checkTunnels({}, std::span{&tunnel, 1}, "open end", ground);
+    }
+    // A tunnel that does not cut the terrain, and one deeper than the style.
+    {
+        Tunnel tunnel{u"t", {{{-10, 0}}, {{10, 0}}}};
+        tunnel.terrainMasking = false;
+        tunnel.inherit = false;
+        tunnel.depthM = 6;
+        tunnel.wallM = .8;
+        const auto built = generate({}, style, {}, {}, std::span{&tunnel, 1});
+        const auto& b = built.front();
+        expect(!b.masksTerrain && b.interior.size() == 1 && b.interior[0].depthM == 6,
+               "a tunnel may leave the terrain whole and reach deeper");
+        expect(inSolid(b, {0, .7}) && !inSolid(b, {0, .9}), "it takes its own wall thickness");
+        const auto mesh = prkos::buildings::extrude(built, style, prkos::Perspective{});
+        expect(std::ranges::any_of(mesh.vertices, [](const auto& v) { return std::abs(v.depth - 6) < 1e-6; }),
+               "its rear wall and faces run back to its own depth");
+        Tunnel bad = tunnel;
+        bad.points.pop_back();
+        bool threw = false;
+        try {
+            generate({}, style, {}, {}, std::span{&bad, 1});
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        expect(threw && !bad.valid() && tunnel.valid(), "a tunnel needs two points");
     }
     if (failures == 0) {
         std::puts("buildings: all checks passed");
