@@ -13,6 +13,7 @@ All coordinates are `double` **metres**, `x` to the right, **`y` downwards**.
 | `prkos/geometry/solidCuts.hpp` | cutting a box out of a solid region (`overlaps`, `cutBox`), for rooms dug into rock |
 | `prkos/geometry/contours.hpp` | the outline of joined boxes less boxes cut out of them (`boxOutlines`), rounded corners (`cornerCurve`, `roundCorners`) and the smooth curve of a control polygon (`smoothRing`), shared by the room and building generators |
 | `prkos/geometry/polygonSlabs.hpp` | decomposition of polygons with holes into trapezoids |
+| `prkos/geometry/polygonBooleans.hpp` | union, difference and intersection of polygons of any angle with a label kept on every edge (`combine`), point-in-region (`covers`), and a polyline trimmed by a region (`trimPath`), for the tunnels of the building generator |
 | `prkos/geometry/daylight.hpp` | `daylight`: how much of the sky and the sun reaches the inside of rooms, tunnels and caves, through the gaps in what encloses them and their rear windows, on a lattice in the level's plane |
 
 Depends on: `core`. Target: `prkos::geometry`. No SDL: the camera is pure arithmetic.
