@@ -1,6 +1,7 @@
 # platform
 
-The engine's door to the operating system: a window, a GPU device and the folder the media is in.
+The engine's door to the operating system: a window, a GPU device, the input devices and the folder
+the media is in.
 Thin, scope-bound wrappers over SDL3 — this layer and `render` are the only ones that include SDL.
 
 | Header | Gives you |
@@ -8,8 +9,9 @@ Thin, scope-bound wrappers over SDL3 — this layer and `render` are the only on
 | `prkos/platform/sdl.hpp` | `SdlOwner` (RAII for SDL resources), `checkSdl` (SDL failure → exception) |
 | `prkos/platform/window.hpp` | `VideoSession`, `Window`, `WindowOptions`, `drawable` |
 | `prkos/platform/graphicsDevice.hpp` | `GraphicsDevice` (GPU device + 2D compositor), `assetRoot` |
+| `prkos/platform/inputDevices.hpp` | `InputDevices` (SDL keyboard and gamepad events → `prkos::input::Devices`), `keyOf` |
 
-Depends on: `core`, `geometry`. Target: `prkos::platform`.
+Depends on: `core`, `geometry`, `input`. Target: `prkos::platform`.
 
 ## Example
 

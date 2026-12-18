@@ -13,6 +13,7 @@
 #     collision      a level's solid and its surface, by probing    -> math
 #     rig            skeletons, poses, forward and inverse kinematics -> math
 #     biped          a two-legged body and its motion on the rig    -> math, collision, rig
+#     input          actions, bindings, a player's controls         -> (nothing)
 #     geometry       metric shapes, curves, camera projection       -> core
 #     structure      procedural cast structures                     -> geometry
 #     terrain        procedural rock terrain from walk curves       -> (nothing)
@@ -22,7 +23,7 @@
 #     level          level document, terrain, generation cache      -> architecture, terrain
 #     render         paint meshes, terrain tiles, SDL GPU renderer  -> architecture, terrainPaint
 #     runtime        level -> render scene assembly                 -> level, render
-#     platform       window, GPU device and frame loop (SDL)        -> geometry
+#     platform       window, GPU device, input devices (SDL)        -> geometry, input
 cmake_minimum_required(VERSION 3.25)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -43,6 +44,7 @@ add_subdirectory(math)
 add_subdirectory(collision)
 add_subdirectory(motion/rig)
 add_subdirectory(motion/biped)
+add_subdirectory(input)
 add_subdirectory(geometry)
 add_subdirectory(procgen/structure)
 add_subdirectory(procgen/terrain)
@@ -58,7 +60,7 @@ add_subdirectory(platform)
 add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
     prkos::core prkos::math prkos::collision prkos::rig prkos::biped
-    prkos::geometry prkos::structure prkos::terrain prkos::terrainPaint prkos::architecture
+    prkos::input prkos::geometry prkos::structure prkos::terrain prkos::terrainPaint prkos::architecture
     prkos::buildings prkos::level prkos::render prkos::runtime prkos::platform)
 add_library(prkos::engine ALIAS prkos_engine)
 

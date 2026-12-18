@@ -26,6 +26,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "collision": {"math"},
     "motion/rig": {"math"},
     "motion/biped": {"math", "collision", "motion/rig"},
+    "input": set(),
     "geometry": {"core"},
     "procgen/structure": {"core", "geometry"},
     "procgen/terrain": set(),                     # standard library only: a faithful port
@@ -38,7 +39,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
                "procgen/architecture", "procgen/buildings"},
     "runtime": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/terrainPaint",
                 "procgen/architecture", "procgen/buildings", "level", "render"},
-    "platform": {"core", "geometry"},
+    "platform": {"core", "geometry", "input"},
 }
 
 # Third-party headers are confined to the layers that exist to wrap them.
