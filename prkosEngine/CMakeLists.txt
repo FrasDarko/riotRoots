@@ -11,6 +11,8 @@
 #     core           identity, deterministic seeds, build info      -> (nothing)
 #     math           3D vectors, quaternions, easing, springs       -> (nothing)
 #     collision      a level's solid and its surface, by probing    -> math
+#     rig            skeletons, poses, forward and inverse kinematics -> math
+#     biped          a two-legged body and its motion on the rig    -> math, collision, rig
 #     geometry       metric shapes, curves, camera projection       -> core
 #     structure      procedural cast structures                     -> geometry
 #     terrain        procedural rock terrain from walk curves       -> (nothing)
@@ -39,6 +41,8 @@ include(PrkosEngineDependencies)
 add_subdirectory(core)
 add_subdirectory(math)
 add_subdirectory(collision)
+add_subdirectory(motion/rig)
+add_subdirectory(motion/biped)
 add_subdirectory(geometry)
 add_subdirectory(procgen/structure)
 add_subdirectory(procgen/terrain)
@@ -53,7 +57,8 @@ add_subdirectory(platform)
 # One name for games that want the whole engine.
 add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
-    prkos::core prkos::math prkos::collision prkos::geometry prkos::structure prkos::terrain prkos::terrainPaint prkos::architecture
+    prkos::core prkos::math prkos::collision prkos::rig prkos::biped
+    prkos::geometry prkos::structure prkos::terrain prkos::terrainPaint prkos::architecture
     prkos::buildings prkos::level prkos::render prkos::runtime prkos::platform)
 add_library(prkos::engine ALIAS prkos_engine)
 

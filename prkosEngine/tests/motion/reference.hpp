@@ -100,6 +100,12 @@ public:
         near(actual.z, expected[2], what + ".z");
         near(actual.w, expected[3], what + ".w");
     }
+    void equal(int actual, int expected, const std::string& what) {
+        ++compared_;
+        if (actual != expected) {
+            fail(actual, expected, what);
+        }
+    }
     void equal(bool actual, bool expected, const std::string& what) {
         ++compared_;
         if (actual != expected) {

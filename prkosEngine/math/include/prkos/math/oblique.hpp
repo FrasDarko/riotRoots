@@ -42,7 +42,7 @@ struct ObliqueProjection {
     }
     /// @brief Unit direction from the scene toward the viewer.
     Vec3 toViewer() const {
-        return normalized({shearX, -shearY, -1});
+        return normalized(Vec3{shearX, -shearY, -1});
     }
     /// @brief The ellipse a sphere of the given centre and radius is drawn as.
     ProjectedSphere sphere(Vec3 centre, double radius) const {

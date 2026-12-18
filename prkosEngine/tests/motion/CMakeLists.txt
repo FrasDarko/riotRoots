@@ -19,3 +19,6 @@ endfunction()
 
 motion_test(math_reference_tests mathTests.cpp engine.math.reference math-reference.json LIBS prkos::math)
 motion_test(surface_tests surfaceTests.cpp engine.collision.surface surface-reference.json LIBS prkos::collision)
+
+# Each module's tests are listed in a file of its own.
+include(rig.cmake)
