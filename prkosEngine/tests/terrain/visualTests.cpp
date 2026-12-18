@@ -12,6 +12,7 @@
 #include "prkos/procgen/terrain/merge.hpp"
 #include "prkos/procgen/terrain/palette.hpp"
 #include "prkos/procgen/terrain/visual.hpp"
+#include "prkos/procgen/terrain/visualField.hpp"
 
 #include <array>
 #include <cmath>
@@ -264,6 +265,158 @@ void palettes() {
     check(!roleByName("Body") && !roleByName("walk"), "role names are exact");
 }
 
+// ------------------------------------------------------------------------------------------- the fields
+visual::Bedding flatBedding(std::uint32_t world, std::uint64_t id, double y = 0) {
+    const std::vector<std::vector<Point>> curves{{{0, y}, {24 * 400, y}}};
+    const std::vector<std::uint64_t> ids{id};
+    return visual::Bedding(curves, ids, visual::noiseSeed(world));
+}
+
+void bedding() {
+    const visual::Bedding flat = flatBedding(37, 0xabcdef0123456789ull, 240);
+    // coordinates: metres along and below a flat datum
+    const visual::BedSample a = flat.at(24 * 100, 240 + 24 * 3), b = flat.at(24 * 150, 240 + 24 * 7.5);
+    check(a.surface == 0 && std::abs(a.t - 3) < 1e-9 && std::abs(b.t - 7.5) < 1e-9,
+          "t is metres below the datum");
+    check(std::abs((b.s - a.s) - 50) < 1e-6 && std::abs(a.slopeDeg) < 1e-9,
+          "s runs along a flat datum, level layers");
+    check(flat.at(24 * 100, 240 - 24 * 2).t == 0, "above the datum is on it");
+    check(visual::Bedding().at(0, 0).surface == -1 && visual::Bedding().empty(), "no curves, no layers");
+
+    // layers: primary ones 2 to 6 m (thinner or thicker by the wander of their boundaries), the layer index
+    // never falls as the depth grows, the hardness is smooth and in 0..1
+    for (const std::uint32_t world : {0u, 5u, 37u}) {
+        const visual::Bedding bed = flatBedding(world, 0x1111000000000000ull + world);
+        double thinnest = 1e9, thickest = 0, jump = 0;
+        for (double s = 5; s < 380; s += 7.3) {
+            int layer = 0;
+            double previousHard = -1;
+            for (double t = 0; t < 60; t += 0.02) {
+                const visual::BedSample at = bed.at(24 * s, 24 * t);
+                check(at.layer >= layer, "the layer index never falls with depth");
+                check(at.bedHardness >= 0 && at.bedHardness <= 1, "hardness lies in 0..1");
+                check(at.t >= at.layerTop - 1e-9 && at.t < at.layerTop + at.layerThickness + 1e-9,
+                      "a point lies inside its layer");
+                layer = at.layer;
+                if (previousHard >= 0) {
+                    jump = std::fmax(jump, std::abs(at.bedHardness - previousHard));
+                }
+                previousHard = at.bedHardness;
+                if (at.layer > 0) {
+                    thinnest = std::fmin(thinnest, at.layerThickness);
+                    thickest = std::fmax(thickest, at.layerThickness);
+                }
+            }
+        }
+        // (2 to 6 m, and each boundary wanders by at most 0.28 of its thinner neighbour: 0.88 m to 9.36 m)
+        check(thinnest > 0.88 && thickest < 9.36,
+              "layers are 2 to 6 m thick, give or take their wander: " + std::to_string(thinnest) + ".." +
+                  std::to_string(thickest));
+        check(jump < 0.25, "hardness changes over 0.15 m and more, not in a step: " + std::to_string(jump));
+    }
+    // the identity of the curve, not its place in the list, makes its layers
+    const std::vector<std::vector<Point>> two{{{0, 0}, {9600, 0}}, {{0, 24 * 40}, {9600, 24 * 40}}};
+    const std::vector<std::vector<Point>> swapped{{{0, 24 * 40}, {9600, 24 * 40}}, {{0, 0}, {9600, 0}}};
+    const std::vector<std::uint64_t> ids{111, 222}, idsSwapped{222, 111};
+    const visual::Bedding first(two, ids, visual::noiseSeed(37)),
+        second(swapped, idsSwapped, visual::noiseSeed(37));
+    bool same = true;
+    for (double t = 0.5; t < 30; t += 1.7) {
+        const visual::BedSample x = first.at(24 * 123, 24 * (40 + t)), y = second.at(24 * 123, 24 * (40 + t));
+        same =
+            same && x.bedHardness == y.bedHardness && x.layer == y.layer && x.surface == 1 && y.surface == 0;
+    }
+    check(same, "the layers of a curve follow its identity");
+    check(first.at(24 * 123, 24 * 30).surface == 0 && first.at(24 * 123, 24 * 50).surface == 1 &&
+              std::abs(first.at(24 * 123, 24 * 50).t - 10) < 1e-9,
+          "a point belongs to the surface nearest above it");
+    check(flatBedding(37, 1).at(24 * 100, 24 * 20).bedHardness !=
+                  flatBedding(37, 2).at(24 * 100, 24 * 20).bedHardness ||
+              flatBedding(37, 1).at(24 * 100, 24 * 30).bedHardness !=
+                  flatBedding(37, 2).at(24 * 100, 24 * 30).bedHardness,
+          "another curve has other layers");
+    // the datum smooths the curve: a step of 3 m becomes a slope, and beyond the end of the curve the layers
+    // go on
+    const std::vector<std::vector<Point>> step{
+        {{0, 0}, {24 * 50, 0}, {24 * 50.5, 24 * 3}, {24 * 100, 24 * 3}}};
+    const std::vector<std::uint64_t> stepId{7};
+    const visual::Bedding stepped(step, stepId, visual::noiseSeed(1));
+    const visual::BedSample onStep = stepped.at(24 * 50, 24 * 8);
+    check(onStep.slopeDeg > 5 && std::abs(onStep.t - 6.5) < 1.2,
+          "layers bend smoothly over a step in the curve");
+    check(stepped.at(24 * 100 + 24 * 12, 24 * 9).surface == 0 &&
+              std::abs(stepped.at(24 * 112, 24 * 9).t - 6) < 1e-6,
+          "past its end the curve's layers go on, level");
+}
+
+void compactness() {
+    const std::uint32_t seed = visual::noiseSeed(37);
+    VisualParamsV2 p;
+    check(visual::compactnessAt(p, seed, 3.5, 9.25, 0.5).C ==
+              visual::compactnessAt(p, seed, 3.5, 9.25, 0.5).C,
+          "compactness is a function of the place");
+    p.variation = 0;
+    check(visual::compactnessAt(p, seed, 3.5, 9.25, 0.3).C == p.compactness,
+          "without variation it is the mean");
+    p.variation = 0.7;
+    // harder rock is more compact, a higher mean compacts everything, a zone is as large as asked
+    double harder = 0, denser = 0, total = 0;
+    for (double x = -50; x < 50; x += 1.9) {
+        for (double y = -30; y < 30; y += 2.3) {
+            const double soft = visual::compactnessAt(p, seed, x, y, 0).C,
+                         hard = visual::compactnessAt(p, seed, x, y, 1).C;
+            VisualParamsV2 more = p;
+            more.compactness = 0.8;
+            const double higher = visual::compactnessAt(more, seed, x, y, 0.5).C;
+            check(hard >= soft && higher >= visual::compactnessAt(p, seed, x, y, 0.5).C,
+                  "hardness and the mean raise the compactness");
+            harder += hard - soft;
+            denser += higher - visual::compactnessAt(p, seed, x, y, 0.5).C;
+            total++;
+            const visual::Compactness c = visual::compactnessAt(p, seed, x, y, 0.5);
+            check(c.C >= 0 && c.C <= 1 && c.zone >= 0 && c.zone <= 1 && c.hard >= 0 && c.hard <= 1,
+                  "compactness, zone and hardness lie in 0..1");
+        }
+    }
+    check(harder / total > 0.05 && denser / total > 0.03, "and measurably so");
+    VisualParamsV2 small = p, large = p;
+    small.zoneM = 8;
+    large.zoneM = 30;
+    double changeSmall = 0, changeLarge = 0;
+    for (double x = 0; x < 200; x += 0.25) {
+        changeSmall += std::abs(visual::compactnessAt(small, seed, x + 0.25, 4, 0.5).zone -
+                                visual::compactnessAt(small, seed, x, 4, 0.5).zone);
+        changeLarge += std::abs(visual::compactnessAt(large, seed, x + 0.25, 4, 0.5).zone -
+                                visual::compactnessAt(large, seed, x, 4, 0.5).zone);
+    }
+    check(changeSmall > 2 * changeLarge, "a larger zone varies more slowly");
+
+    // The zones of the rock at the default parameters take 35, 30, 25 and 10 per cent of it: 20 worlds, each
+    // sampled under a flat surface 400 m long and 60 m deep, the layers of every one in the hardness
+    std::array<int, 4> zones{};
+    int samples = 0;
+    for (std::uint32_t world = 0; world < 20; world++) {
+        const std::uint32_t levelSeed = visual::noiseSeed(world);
+        const visual::Bedding bed = flatBedding(world, 0x1234567800000000ull + world);
+        for (double xm = 0; xm < 400; xm += 1.1) {
+            for (double ym = 0.2; ym < 60; ym += 0.9) {
+                const visual::BedSample at = bed.at(xm * 24, ym * 24);
+                const double c = visual::compactnessAt(VisualParamsV2{}, levelSeed, xm + 1000.0 * world,
+                                                       ym - 25, at.bedHardness)
+                                     .C;
+                zones[static_cast<std::size_t>(visual::zoneOf(c))]++;
+                samples++;
+            }
+        }
+    }
+    const std::array<double, 4> want{35, 30, 25, 10};
+    for (std::size_t i = 0; i < 4; i++) {
+        const double share = 100.0 * zones[i] / samples;
+        check(std::abs(share - want[i]) < 1.5, "zone " + std::to_string(i) + " is " + std::to_string(share) +
+                                                   " per cent of the rock, not " + std::to_string(want[i]));
+    }
+}
+
 // ------------------------------------------------------------------------------------ built description
 std::string withoutVisual(const Description& d) {
     Description copy = d;
@@ -413,6 +566,8 @@ int main() {
     activation();
     parameters();
     palettes();
+    bedding();
+    compactness();
     description();
     merging();
     if (failures > 0) {
