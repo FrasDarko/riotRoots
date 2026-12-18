@@ -1,17 +1,20 @@
 # procgen/buildings
 
 Buildings cast in one piece. The designer draws plain rectangles, one per room, and lines of points,
-one per tunnel; this module turns every group of touching rectangles, with the tunnels that reach
-them, into one monolithic mass with the rooms and passages hollowed out of it, partitions and decks
-between them and openings through them, and draws it in depth in the level's oblique view.
+one per tunnel and one per platform; this module turns every group of touching rectangles, with the
+tunnels and platforms that reach them, into one monolithic mass with the rooms and passages hollowed
+out of it, partitions and decks between them and openings through them, places supports under the
+platforms that need them, and draws it all in depth in the level's oblique view.
 
 | Header | Gives you |
 | --- | --- |
-| `prkos/procgen/buildings/buildings.hpp` | `Room`, `Tunnel` and `Opening` (authored), `Style` (how buildings are cast), `generate` and its `Building`: the exact footprint, the cast outline, the hollows, the partitions and decks rooms share, the tunnels' space, the openings (`Cut`), the floors, the gameplay solid and its cast section |
-| `prkos/procgen/buildings/extrusion.hpp` | `extrude`: a building as triangles in draw order (the rear wall, faces running back, the front cross-section and its bevel), and the neutral material's shading |
+| `prkos/procgen/buildings/buildings.hpp` | `Room` (with its `Window`s), `Tunnel`, `Platform` and `Opening` (authored), `Style` (how buildings are cast), `Surroundings` (the rock, and the previous cast to reuse), `generate` and its `Building`: the exact footprint, the cast outline, the hollows, the partitions and decks rooms share, the tunnels' space, the openings (`Cut`), the floors, the gameplay solid, its cast section, the supports and the places left `Unsupported` |
+| `prkos/procgen/buildings/supports.hpp` | The geometry of supports: `bridgeGraph`, `cantileverGraph` and `treeGraph` (layouts as graphs of ribs), `supportOutline` (the rings a graph casts) and `supportSurface` (its rounded face in depth) |
+| `prkos/procgen/buildings/extrusion.hpp` | `extrude`: a building as triangles in draw order (the rear wall with its windows, the supports, faces running back, the front cross-section with its rounded or bevelled edge), and the neutral material's shading |
 
-Internal: `src/casting.hpp` (the control polygon of a cast ring, shared by rooms and tunnels) and
-`src/tunnels.hpp` (a tunnel's exact space and structure, and their casting).
+Internal: `src/casting.hpp` (the control polygon of a cast ring, shared by rooms, tunnels and
+platforms), `src/tunnels.hpp` (a tunnel's exact space and structure, and their casting) and
+`src/platforms.hpp` (a platform's slab and cast shape, and where its supports go).
 
 Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prkos::buildings`. Metres,
 +X right, +Y down.
@@ -79,11 +82,34 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
    where an open entrance already lets half of it through), from the room's floor up where the
    floors meet, and every corner where tunnel and room cross is rounded. Its floors, cut where a
    room's floor or a junction takes over, are gameplay like the rooms'.
-9. **Depth** (`extrude`). The cast section is extruded back, drawn higher by the view's rise: the
-   rear walls behind the building's inside (its rooms and the passages and hatches between them, so
-   an opening between rooms never shows as a hole in it, at `Style::depthM`; its tunnels at their
-   own depth), the faces running back that the eye sees from above (each as deep as the room or the
-   tunnel it belongs to), the front cross-section (no front wall) and a bevel along its edges.
+9. **Platforms** (`Platform`). A line of points is the top of a slab, exactly where characters walk,
+   running one way across and no segment steeper than 70°; every drawn point stays where it is. The
+   slab hangs `thicknessM` under it, square to each segment, its underside joined in mitres. A slab
+   that reaches a room, a tunnel or another slab is cast with it in one piece: its top meets a tunnel
+   mouth's floor with no threshold and a room's wall without opening it, and its underside blends into
+   what it joins over `jointRadiusM`. A free end keeps its full top and is rounded below by
+   `endRoundingM`. Its floor is gameplay like the rooms'.
+10. **Supports** (`Building::supports`), placed for platforms on `SupportMode::Auto`, only where a
+    slab hangs free (sampled along its underside against the rock and the buildings): a slab lying on
+    the ground all along needs none. A free run held at both ends, 12 m or longer, is a bridge
+    (`bridgeGraph`); held at one end, a cantilever (`cantileverGraph`), anchored in the exposed rock
+    face or wall under that end; held nowhere, a column (`treeGraph`) from the first ground straight
+    below, its crown reaching the slab under the rooms that stand on it. Where nothing can anchor one
+    the slab stays and the place is reported (`Building::unsupported`). A support's outline is
+    `supportOutline` of its graph, its depth `supportSurface` (profile E, about 0.30 m deep for a
+    0.36 m rib, bent towards the viewer where it meets the slab), skipped in a draft
+    (`Surroundings::draft`) and reused from the previous cast while its outline, depth and rock stay.
+    Supports add no walk surface and no solid.
+11. **Depth** (`extrude`). The cast section is extruded back, drawn higher by the view's rise: the
+    rear walls behind the building's inside (its rooms and the passages and hatches between them, so
+    an opening between rooms never shows as a hole in it, at `Style::depthM`; its tunnels and
+    platforms at their own depth), the windows through it with a soft edge (`windowEdgeM`), the
+    supports behind the slab, the faces running back that the eye sees from above (each as deep as
+    the room, tunnel or platform it belongs to) and the front cross-section (no front wall). With
+    `Style::rounded` (profile E, the default) the edge where the section turns back is a quarter of
+    a superellipse whose radius follows the local thickness, the rear wall meets floors and ceilings
+    in a cove (`rearCoveM`) and a side opening's wall returns as a jamb in the back of the depth
+    (`jambM`); without it, the faces are flat with a bevel (`bevelM`).
 
 What a player collides with is exact and does not depend on the casting: `Building::floors`,
 `Building::solid`, `Building::tunnelSpace` and the openings' boxes.
@@ -106,4 +132,11 @@ auto mesh = prkos::buildings::extrude(built, style, prkos::Perspective{});
 for (const auto& v : mesh.vertices) {                          // three per triangle, back to front
     auto rgb = prkos::buildings::neutralColour(v, {-.39f, -.84f, .37f});
 }
+
+// A balcony out of the store's right wall, over rock that ends at the wall: a cantilever under it.
+prkos::buildings::Platform balcony{.id = u"balcony", .points = {{18.25, -2}, {26, -2}}};
+prkos::buildings::Surroundings around;
+around.rock = [](prkos::WorldPoint p) { return p.x < 18.25 && p.y > .5; };
+built = prkos::buildings::generate(rooms, style, {}, ground, {}, std::span{&balcony, 1}, around);
+built.front().supports;                                        // one Cantilever, in depth
 ```

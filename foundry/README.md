@@ -8,14 +8,16 @@ foundry/
   app/        main(): command line, window, event loop (waits for input unless something is busy)
   editing/    headless and unit-tested: EditSession (document, undo, generated terrain, islands and
               buildings), terrainCurves (rules of the Terrain tool), terrainPreview (background
-              generation), boxEditing (rules of every rectangle tool), tunnelEditing (rules of
-              drawing and editing building tunnels), roomPlacement
+              generation), boxEditing (rules of every rectangle tool), tunnelEditing and
+              platformEditing (rules of drawing and editing building tunnels and platforms),
+              roomPlacement
   editor/     LevelEditor, the workspace: one file per concern
                 workspace.cpp     layout, toolbar, canvas input, shortcuts, dialogs
                 navigation.cpp    camera controls, fitting, the minimap
                 terrainTool.cpp   the Terrain tool and the inspector's Terrain tab
                 buildingTool.cpp  the Building tool, the buildings drawn in depth, the Buildings tab
                 buildingTunnels.cpp  the Building tool's Tunnel mode and tunnel editing
+                buildingPlatforms.cpp  the Building tool's Platform mode and platform editing
                 levelEditor.cpp   commands (action), selection, canvas drawing
                 inspector.cpp, surveyPanel.cpp, roomGesture.cpp (snapping of room rectangles)
                 regionInspector.cpp, frameEditor.cpp, shapeEditor.cpp: the earlier rooms, whose

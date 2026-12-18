@@ -65,12 +65,12 @@ canvas. Foundry stops you there, so the level is never lost.
 
 | Tool | Key | Use |
 | --- | --- | --- |
-| Select | V | click an element to inspect it, drag it to move it. Drag a deck vertex or a room edge to reshape it. **Alt+click** inserts a vertex; a double click on a tunnel inserts a point. **Ctrl+click** groups elements. |
+| Select | V | click an element to inspect it, drag it to move it. Drag a deck vertex or a room edge to reshape it. **Alt+click** inserts a vertex; a double click on a tunnel or a platform inserts a point. **Ctrl+click** groups elements. |
 | Terrain | T | draw and shape the rock (below) |
 | Surface | P | drag once for a straight deck, or click its vertices one by one. **Enter** finishes, **Esc** cancels. |
 | Mount | A | click below a deck to place a bearing that can carry it |
 | Reserve | R | drag a rectangle that construction must keep free |
-| Building | B | three modes; **B** again goes on to the next. **Room**: drag a rectangle to draw a room; drag a room to move it, its edges and corners to resize it; double-click a wall, deck or roof to open it. **Opening**: click a wall, deck or roof to open it; before the click, the opening it would add is outlined in green with what it does, and the buildings are shown as it would leave them. **Tunnel**: click the points of a tunnel (below). |
+| Building | B | four modes; **B** again goes on to the next. **Room**: drag a rectangle to draw a room; drag a room to move it, its edges and corners to resize it; double-click a wall, deck or roof to open it. **Opening**: click a wall, deck or roof to open it; before the click, the opening it would add is outlined in green with what it does, and the buildings are shown as it would leave them. **Tunnel**: click the points of a tunnel (below). **Platform**: click the points of a platform's top (below). |
 
 ### Buildings
 
@@ -117,10 +117,18 @@ round corners are inside and out, how far sides
 swell, how much each room shows as a cell of its own (**Cell definition**), how deep the waists where
 rooms meet are (**Joint pinch**), how unlike one room's sides are (**Asymmetry**), how much the
 structure thickens round corners and where rooms join (**Corner thickening**), how deep the
-buildings reach back, the bevel along the front, and a seed that varies the swelling. **Openings**
+buildings reach back, and a seed that varies the swelling. **Rounded edges (profile E)**, on by
+default, rounds the front's edges back into the depth by the local thickness, with a cove where the
+rear wall meets a floor or a ceiling (**Rear cove**), a jamb in the back of each side opening
+(**Jamb depth**) and a soft edge round windows (**Window edge**); off, the faces are flat with a
+**Bevel** along the front. **Rib width** sets the width of the platforms' supports. **Openings**
 turns automatic passages, hatches and entrances on and off and sets the passages' height, the width of
 hatches and roof openings and how far their edges are rounded. Each slider is one undo step. Buildings are drawn in the level's view: the front shows the cut through the mass,
 every room shows its rear wall, and the tops of roofs and floors run back.
+
+A room's **Windows** (in its section of the tab) go through its rear wall: **Add window** opens one in
+its upper middle, and its sides and corner radius are set in metres. A window shows only where the rear
+wall is, and moves with its room.
 
 #### Tunnels
 
@@ -158,6 +166,36 @@ round its bends and junctions are, **Auto connect**, **Terrain masking** (a tunn
 so that the passage shows; without it the rock covers it) and **Inherit building settings** (the
 buildings' wall thickness and depth); for the chosen point its position and its own width. Every
 change is one undo step.
+
+#### Platforms
+
+A platform is drawn as the top of a slab, where characters walk: out of a wall or a cliff it is a
+cantilever, between two a bridge, between two heights a ramp. In the Building tool's **Platform** mode,
+click its points one by one, as for a tunnel: double-click or **Enter** finishes, **Backspace** takes
+a point back, **Esc** drops it, **Shift** keeps 15 degree steps and **Alt** places freely. A platform
+runs one way across, and no segment is steeper than 70 degrees: a point the pointer would put further
+stays at the steepest it may. Every point stays where it is placed, the ends too.
+
+Points snap, in this order, to the ends of platforms, the floor at the end of a tunnel (its mouth, with
+no threshold), the top of a platform, the floors of rooms, the walking lines of the terrain and paths,
+and the room grid; the target is marked and named before you click. While you draw or drag, the slab
+is shown as it would be cast with its supports in outline; on release they are placed in depth. A slab
+that reaches a room, a tunnel or another platform is cast with it in one piece: its underside blends
+into the wall, and touching a closed wall opens no entrance.
+
+With **Auto supports** (the default) the slab gets what it needs: nothing where it lies on the ground
+or between two bearings closer than 12 m; a bridge between two; a cantilever from one, anchored in the
+rock face or the wall under it; a branching column from the ground below where nothing holds it. Where
+nothing can carry it, the slab stays and the place is marked with a red cross, **no support**.
+**No supports** keeps the slab and its joints alone.
+
+The **Select** tool (or the Platform mode, for the selected platform's points) edits a platform: drag
+a point to move it (its supports follow), a segment to move both its ends; a double click on its top
+inserts a point, **Delete** removes the chosen point, or the platform when it is selected as a whole.
+The inspector sets its thickness (the same however far it spans), how round a free end is below, how
+far its underside blends into what it joins (**Joint radius**), its supports and, with **Inherit
+building settings** off, its own depth and rib width; for the chosen point its position. Every change,
+the supports with it, is one undo step.
 
 The rooms of earlier levels (regions and tunnels) are still drawn. Their tools are hidden while the
 building module replaces them; `--legacy-rooms` shows them again (the **Region** tool, **Shift+B**,

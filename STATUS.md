@@ -103,8 +103,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   meets a floor (or lies a step below, so every group of joined rooms near ground gets one) and, on
   request, hatches through decks. The designer moves, resizes, closes and adds them in Foundry; the
   level keeps only those decisions. Buildings are drawn in the level's view: the
-  front cross-section, every room's rear wall, the tops of roofs and floors, a bevel along the front,
-  in a neutral material. The cast outline never changes the rooms' floors or their solid. The earlier
+  front cross-section, every room's rear wall with its windows, the tops of roofs and floors, and the
+  front's edges rounded back into the depth (profile E: by the local thickness, with coves at the rear
+  wall, jambs in side openings and soft window edges; or flat with a bevel), in a neutral material. The cast outline never changes the rooms' floors or their solid. The earlier
   rooms are still drawn; their tools are hidden unless Foundry runs with `--legacy-rooms`.
 - Buildings also have tunnels: the designer clicks their points in the Building tool's Tunnel mode,
   with snapping (tunnel ends, openings, tunnel lines, room floors, the grid), 15 degree steps and a
@@ -114,8 +115,16 @@ One page: what works, what is in progress, what is missing. Update it when that 
   designer keeps them apart), entrances through walls, roofs and floor slabs where they enter a room,
   open mouths where they reach ground. Their points, segments and widths are edited on the canvas,
   their settings in the inspector; a tunnel in the rock cuts it unless asked not to.
+- Buildings also have platforms: the designer clicks the points of a slab's top in the Platform mode
+  (snapping to platform ends, tunnel floors, platform tops, room floors, the ground, the grid; never
+  steeper than 70 degrees). A slab is cast in one piece with the rooms, tunnels and platforms it
+  reaches, its underside blending into them, its top on tunnel floors with no threshold. Supports are
+  placed by themselves where a slab hangs free: a bridge between two bearings, a cantilever from one
+  (anchored in the exposed rock or a wall), a branching column from the ground below, all one rounded
+  piece in depth; a slab nothing can carry is marked. They are shown in outline while the designer
+  drags and in depth after, and are for the eye only.
 - Interface tests (label `gui`) drive the real editor window with synthetic input: the Terrain tool,
-  the Building tool and its Tunnel mode, and an earlier room's shape and tunnel.
+  the Building tool and its Tunnel and Platform modes, and an earlier room's shape and tunnel.
 
 - Characters move and are animated by the engine's motion modules, ported from the `playerMagic`
   JavaScript prototype and checked against recordings of it (most values to 1e-9): body physics from
@@ -153,9 +162,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
   (`gait.cpp`, `slopeFeet.cpp`, `slopeArms.cpp`), one shared layer for foot placement, bat handling
   and transitions, one callable-reference type instead of three, the bat grip for any held item,
   smaller motion fixtures (21 MB).
-- Buildings have no stairs, supports, platforms, equipment, foundations, windows, textures or lighting
-  of their own yet, are not drawn with the rock in the GPU pass (Foundry draws them over it, or behind
-  it for tunnels that leave the rock whole), have no navigation and are not in the game.
+- Buildings have no stairs, equipment, foundations, textures or lighting of their own yet, are not
+  drawn with the rock in the GPU pass (Foundry draws them over it, or behind it for tunnels that leave
+  the rock whole), have no navigation and are not in the game. Supports: free slabs are not grouped
+  across buildings under one column, one column carries each free run, the rib between a bridge's two
+  sides runs straight under a curved slab, and a support's surface is made on the editing thread
+  (reused while its outline stays). Jambs are drawn only in side openings.
 - Nothing has been measured on the target hardware (`docs/PERFORMANCE.md`).
 - The rock's tiles bake the shadow of their own detail (shingles, tunnel walls) for the level's sun; a lamp
   casts none at that scale. Without a GPU, Foundry shows rock and rooms as flat silhouettes.

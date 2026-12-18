@@ -51,6 +51,15 @@
 /// entrance is proposed where it passes through the room's wall, roof or floor slab, from the room's
 /// floor up where the two floors meet. An end of a tunnel where ground meets its floor stays open.
 ///
+/// Platforms (`Platform`) are drawn as lines of points too: the top of a slab, exactly where characters
+/// walk; out of a wall or a cliff a cantilever, between two a bridge, between two heights a ramp. A
+/// platform that reaches a room, a tunnel or another platform is cast with it in one piece: its top meets
+/// a tunnel mouth's floor with no threshold and a closed wall without opening it, its underside blends
+/// into what it joins. Under a slab that hangs free the generator places a support (`Support`): a bridge,
+/// a cantilever or a branching column, anchored in the rock the caller describes (`Surroundings`) or in
+/// the buildings; where nothing can anchor one, the place is reported (`Unsupported`). Supports are for
+/// the eye only, like the casting. A room's windows (`Window`) go through its rear wall.
+///
 /// @code
 ///   std::vector<prkos::buildings::Room> rooms{{u"hall", {0, 12, -5, 0}}, {u"store", {12, 18, -3, 0}}};
 ///   prkos::buildings::Style style;                         // 0.5 m walls, 0.4 m partitions
@@ -72,6 +81,13 @@
 ///   built = prkos::buildings::generate(rooms, style, {}, {}, std::span{&tunnel, 1});
 ///   built.front().tunnels;  // {u"tunnel"}: cast with the hall
 ///   built.front().openings; // ... and an entrance through the hall's left wall, from its floor
+///
+///   // A balcony out of the store's right wall, halfway up, over rock that ends at the wall:
+///   prkos::buildings::Platform balcony{.id = u"balcony", .points = {{18.25, -2}, {26, -2}}};
+///   prkos::buildings::Surroundings around;
+///   around.rock = [](prkos::WorldPoint p) { return p.x < 18.25 && p.y > .5; };
+///   built = prkos::buildings::generate(rooms, style, {}, {}, {}, std::span{&balcony, 1}, around);
+///   built.front().supports; // one SupportLayout::Cantilever, anchored in the wall under the balcony
 /// @endcode
 #pragma once
 #include "prkos/geometry/shapes.hpp"
