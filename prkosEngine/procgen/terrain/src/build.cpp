@@ -318,7 +318,26 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         o.ny = F.ny;
         o.g = g;
         o.y0 = F.y0;
-        ST = ribStyle == 1 ? ribs::ribFrame(L, o) : ribStyle == 2 ? ribs::voronoi(L, o) : ribs::struts(L, o);
+        if (visualV2Active(L.P, opts.visual)) {
+            std::vector<std::uint64_t> ids;
+            for (const layout::Surface& S : L.surfs) {
+                const std::size_t in = static_cast<std::size_t>(S.inputIndex);
+                ids.push_back(in < opts.surfaceIds.size() ? opts.surfaceIds[in] : 0);
+            }
+            const std::uint32_t noise = visual::noiseSeed(jsm::toUint32(L.seed));
+            const visual::Bedding bedding(L.curves, ids, noise);
+            ribs::OchreOptions ochre;
+            ochre.look = opts.visual.forBuild();
+            ochre.seed = noise;
+            ochre.frame = {opts.worldOriginM[0], opts.worldOriginM[1]};
+            ochre.bedding = &bedding;
+            ochre.partDepth = BODY.depth;
+            ST = ribs::voronoiOchre(L, o, ochre);
+        } else {
+            ST = ribStyle == 1   ? ribs::ribFrame(L, o)
+                 : ribStyle == 2 ? ribs::voronoi(L, o)
+                                 : ribs::struts(L, o);
+        }
     }
     const bool framed = ST && ST->count; // the frame has openings
     constexpr double STRUT_KEEP = 6;

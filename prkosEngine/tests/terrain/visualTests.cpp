@@ -418,12 +418,6 @@ void compactness() {
 }
 
 // ------------------------------------------------------------------------------------ built description
-std::string withoutVisual(const Description& d) {
-    Description copy = d;
-    copy.visual = VisualInfo{};
-    return toJson(copy);
-}
-
 void description() {
     const layout::Layout L = layoutOf(1, 2);
     const Description legacy = build(L);
@@ -448,8 +442,8 @@ void description() {
     check(toJson(v2).find("\"visual\":{\"version\":2,") != std::string::npos, "an OchreV1 terrain writes it");
 
     // what is not the look is what it was: the foundation changes no geometry, no collision, no walk line
-    check(withoutVisual(v2) == withoutVisual(legacy),
-          "the foundation alone changes nothing but the visual block");
+    check(v2.collision.rings == legacy.collision.rings && v2.walkable.lines == legacy.walkable.lines,
+          "the look changes neither the collision nor the walk lines");
     check(toJson(v2) == toJson(fromJson(toJson(v2))), "the JSON round trip of an OchreV1 terrain");
     const Description back = fromJson(toJson(v2));
     check(back.visual == v2.visual, "the visual block reads back");

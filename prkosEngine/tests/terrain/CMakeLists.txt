@@ -70,6 +70,7 @@ terrain_test(terrain_merge_tests mergeTests.cpp engine.terrain.merge)
 # The OchreV1 look (visual.hpp, palette.hpp): noise and hash against independent values, the world frame,
 # when the look is on, the palettes, and what it adds to a description and to its merge.
 terrain_test(terrain_visual_tests visualTests.cpp engine.terrain.visual)
+terrain_test(terrain_ochre_tests ochreTests.cpp engine.terrain.ochre)
 
 # ---- terrain painter (prkosEngine/procgen/terrainPaint) ------------------------------------------
 if(TARGET prkos::terrainPaint)
