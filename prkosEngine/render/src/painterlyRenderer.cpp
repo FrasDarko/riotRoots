@@ -631,7 +631,8 @@ struct PainterlyRenderer::Impl {
     /// Plan this frame's sun shadows (Appearance::shadows): how the sun casts them, as the terrain painter
     /// does (its step 4: TerrainShading, or without rock prkos::terrain::paint::shadowRay in the level's
     /// view), and where their lattice lies: at the screen's resolution (at most Lattice::finest texels per
-    /// unit), fixed in the level, around the view with Lattice::step texels or more to spare (where the last frame's lay, while the view stays well within it), and as far beyond
+    /// unit) times Appearance::shadowDetail, fixed in the level, around the view with Lattice::step texels
+    /// or more to spare (where the last frame's lay, while the view stays well within it), and as far beyond
     /// that towards the light as their rays go (TerrainLayer::prepare paints the rock there).
     /// @return The part of the level whose rock, rooms and castings cast shadows into the lattice.
     organic::Bounds planShadows(const Backdrop& backdrop, const Camera& camera, const Viewport& viewport,
@@ -664,7 +665,7 @@ struct PainterlyRenderer::Impl {
         // Nothing in the rooms lies in front of their fronts.
         l.nearest = l.keptNearest = std::min(nearest, l.frontZ);
         const double ppm = camera.pixelsPerMeter(viewport);
-        l.perMetre = std::min(ppm, Lattice::finest * l.unitsPerMetre);
+        l.perMetre = std::min(ppm, Lattice::finest * l.unitsPerMetre) * detailScale(look.shadowDetail);
         const auto a = camera.unproject({0, 0}, viewport);
         const auto b =
             camera.unproject({double(viewport.pixelWidth), double(viewport.pixelHeight)}, viewport);

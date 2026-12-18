@@ -74,6 +74,9 @@ struct Appearance {
     /// light, cast on the GPU (Backdrop): those of the rock and the rooms once and kept while they stay as
     /// they are, those of the models every frame around them; off: none.
     bool shadows = true;
+    /// The resolution of the shadows: Full at about the screen's, Half at half that in each direction (a
+    /// quarter of the texels to cast, softer edges), Quarter at a quarter.
+    Detail shadowDetail = Detail::Full;
     bool operator==(const Appearance&) const = default;
 };
 /// @brief The light of PainterlyRenderer::drawModels, for models drawn without a level (a tool's test

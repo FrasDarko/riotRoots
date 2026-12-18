@@ -57,22 +57,23 @@ painted (`engine.render.terrain-shading` compares the two: 99.9 % of the pixels 
 
 One light, the level's, lights the rock, the rooms and the castings, and the sun's shadows are cast on the
 GPU (`Appearance::shadows`) for all of them together, as the painter casts the rock's (its step 4) but on a
-lattice at the screen's resolution (at most eight texels per unit), fixed in the level and reaching as far
-beyond the view as the rock painted for it. The lattice keeps what the rock and the rooms cast from frame to
-frame: it casts them again only where a tile or a room comes or goes, where it comes to lie anew as the view
-moves (in steps of 128 texels, with as many to spare around the view), or all over when the light, the
-resolution or the depths change. `shaders/rockDepth.frag` draws the rock's depth and `castingDepth.frag`
-that of the rooms and castings within their parity mask (those up to 8 m beyond the view on the side of the
-sun too), the nearest staying. A room dug into the rock first clears the rock's depth within its mask
-(`castingCut.frag`): the rock dug out of it casts no shadows, while the rock laid over its edges
-(`Backdrop::front`) still does. `shadowMin.frag` keeps the nearest depth of its 4 x 4 and 16 x 16 blocks
-(`fullscreen.vert`), so that `shadowMarch.frag` skips what cannot shadow a ray, and `shadowSoften.frag`
-softens the edges, along the rows and then the columns, as softly on the screen as the painter at half its
-resolution; `terrain.frag` and `casting.frag` sample them depth-aware (`shadow.glsl`), as the painter does.
-Without rock the sun's ray is the one the painter would cast with (`prkos::terrain::paint::shadowRay`). In a
-1920 x 1080 view the shadows cost about 0.6 ms on the development machine's integrated GPU with the level
-seen from afar (16 pixels per metre) and 0.8 ms as a player sees it (64); the test above prints both, and
-checks that they fall where the painter's do and that a room and the rock shadow each other.
+lattice at the screen's resolution (at most eight texels per unit; `Appearance::shadowDetail` takes half or
+a quarter of that), fixed in the level and reaching as far beyond the view as the rock painted for it. The
+lattice keeps what the rock and the rooms cast from frame to frame: it casts them again only where a tile or
+a room comes or goes, where it comes to lie anew as the view moves (in steps of 128 texels, with as many to
+spare around the view), or all over when the light, the resolution or the depths change.
+`shaders/rockDepth.frag` draws the rock's depth and `castingDepth.frag` that of the rooms and castings
+within their parity mask (those up to 8 m beyond the view on the side of the sun too), the nearest staying.
+A room dug into the rock first clears the rock's depth within its mask (`castingCut.frag`): the rock dug out
+of it casts no shadows, while the rock laid over its edges (`Backdrop::front`) still does. `shadowMin.frag`
+keeps the nearest depth of its 4 x 4 and 16 x 16 blocks (`fullscreen.vert`), so that `shadowMarch.frag`
+skips what cannot shadow a ray, and `shadowSoften.frag` softens the edges, along the rows and then the
+columns, as softly on the screen as the painter at half its resolution; `terrain.frag` and `casting.frag`
+sample them depth-aware (`shadow.glsl`), as the painter does. Without rock the sun's ray is the one the
+painter would cast with (`prkos::terrain::paint::shadowRay`). In a 1920 x 1080 view the shadows cost about
+0.6 ms on the development machine's integrated GPU with the level seen from afar (16 pixels per metre) and
+0.8 ms as a player sees it (64); the test above prints both, and checks that they fall where the painter's
+do and that a room and the rock shadow each other.
 
 Lamps (`Appearance::lamps`, at most `maxLamps` a frame: the first that are on and reach the view) are
 point lights hanging where they are drawn in the plane characters move in, as if one of them carried
