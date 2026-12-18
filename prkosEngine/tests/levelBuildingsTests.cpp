@@ -1,5 +1,5 @@
-// The level document keeps the rooms and tunnels of cast buildings, their style and the designer's
-// openings (buildingsV1).
+// The level document keeps the rooms, tunnels and platforms of cast buildings, their style and the
+// designer's openings (buildingsV1).
 #include "prkos/level/levelDocument.hpp"
 #include <cstdio>
 #include <stdexcept>
@@ -29,10 +29,11 @@ int main() {
                        "architecture": "industrija-1.3"},
         "nextObjectId": 4,)";
     const auto doc = prkos::LevelDocument::parse(head + R"("buildingsV1": {
-        "rooms": [{"id": "room-1", "left": 0, "right": 8, "top": -4, "bottom": 0},
+        "rooms": [{"id": "room-1", "left": 0, "right": 8, "top": -4, "bottom": 0,
+                   "windows": [{"left": 1, "right": 3, "top": -3, "bottom": -1, "radiusM": 0.4}]},
                   {"id": "room-2", "left": 8, "right": 12, "top": -3, "bottom": 0}],
         "style": {"wallM": 0.6, "jointPinch": 0.8, "seed": 7, "partitionM": 0.3, "autoHatches": true,
-                  "autoEntrances": false},
+                  "autoEntrances": false, "rounded": false, "ribM": 0.4},
         "openings": [{"kind": "passage", "room": "room-1", "other": "room-2", "at": 0.5, "size": 1.8},
                      {"kind": "entrance", "room": "room-1", "wall": "roof"},
                      {"kind": "entrance", "room": "room-2", "wall": "right", "closed": true},
@@ -40,16 +41,24 @@ int main() {
         "tunnels": [{"id": "tunnel-3", "points": [{"x": 4, "y": 0}, {"x": 4, "y": 6, "widthM": 3},
                                                   {"x": 14, "y": 6}],
                      "line": "centre", "clearWidthM": 2, "autoConnect": false, "inherit": false,
-                     "depthM": 5}]}})");
+                     "depthM": 5}],
+        "platforms": [{"id": "deck-1", "points": [{"x": 12, "y": 0}, {"x": 20, "y": -1}],
+                       "thicknessM": 0.5, "supports": "none"}]}})");
     expect(doc.buildingRooms.size() == 2 && doc.buildingRooms[1].id == u"room-2" &&
                doc.buildingRooms[1].bounds == prkos::Bounds{8, 12, -3, 0},
            "building rooms are read");
+    expect(doc.buildingRooms[0].windows.size() == 1 &&
+               doc.buildingRooms[0].windows[0].bounds == prkos::Bounds{1, 3, -3, -1} &&
+               doc.buildingRooms[0].windows[0].radiusM == .4 && doc.buildingRooms[1].windows.empty(),
+           "a room keeps its windows");
     const prkos::buildings::Style defaults;
     expect(doc.buildingStyle.wallM == .6 && doc.buildingStyle.jointPinch == .8 &&
                doc.buildingStyle.seed == 7 && doc.buildingStyle.coveM == defaults.coveM &&
                doc.buildingStyle.cellDefinition == defaults.cellDefinition &&
                doc.buildingStyle.partitionM == .3 && doc.buildingStyle.autoHatches &&
-               !doc.buildingStyle.autoEntrances && doc.buildingStyle.autoPassages,
+               !doc.buildingStyle.autoEntrances && doc.buildingStyle.autoPassages &&
+               !doc.buildingStyle.rounded && doc.buildingStyle.ribM == .4 &&
+               doc.buildingStyle.jambM == defaults.jambM,
            "a style keeps its defaults where the file says nothing");
     using prkos::buildings::OpeningKind;
     using prkos::buildings::Wall;
@@ -68,19 +77,31 @@ int main() {
                !doc.buildingTunnels[0].inherit && doc.buildingTunnels[0].depthM == 5 &&
                doc.buildingTunnels[0].wallM == tunnelDefaults.wallM && doc.buildingTunnels[0].terrainMasking,
            "a tunnel keeps its points, its own widths and the settings the file gives");
+    const prkos::buildings::Platform platformDefaults;
+    expect(doc.buildingPlatforms.size() == 1 && doc.buildingPlatforms[0].id == u"deck-1" &&
+               doc.buildingPlatforms[0].points == std::vector<prkos::WorldPoint>{{12, 0}, {20, -1}} &&
+               doc.buildingPlatforms[0].thicknessM == .5 &&
+               doc.buildingPlatforms[0].supports == prkos::buildings::SupportMode::None &&
+               doc.buildingPlatforms[0].jointRadiusM == platformDefaults.jointRadiusM &&
+               doc.buildingPlatforms[0].inherit,
+           "a platform keeps its points and the settings the file gives");
     const auto again = prkos::LevelDocument::parse(doc.serialize());
     expect(again.buildingRooms == doc.buildingRooms && again.buildingStyle == doc.buildingStyle &&
-               again.buildingOpenings == doc.buildingOpenings && again.buildingTunnels == doc.buildingTunnels,
-           "building rooms, tunnels, style and openings survive saving");
-    expect(doc.contentBounds() == prkos::Bounds{0, 14, -4, 6},
-           "building rooms and tunnels count in the level's content");
+               again.buildingOpenings == doc.buildingOpenings &&
+               again.buildingTunnels == doc.buildingTunnels &&
+               again.buildingPlatforms == doc.buildingPlatforms,
+           "building rooms, tunnels, platforms, style and openings survive saving");
+    expect(doc.contentBounds() == prkos::Bounds{0, 20, -4, 6},
+           "building rooms, tunnels and platforms count in the level's content");
 
     auto edited = doc;
     const auto id = edited.allocateId("room");
     expect(id != u"room-1" && id != u"room-2", "a new identifier never repeats a building room's");
     expect(edited.allocateId("tunnel") != u"tunnel-3", "nor a tunnel's");
+    expect(edited.allocateId("deck") != u"deck-1", "nor a platform's");
     edited.buildingRooms.clear();
     edited.buildingTunnels.clear();
+    edited.buildingPlatforms.clear();
     edited.buildingStyle = {};
     edited.buildingOpenings.clear();
     expect(edited.serialize().find("buildingsV1") == std::string::npos, "no buildings, no record");
@@ -114,6 +135,18 @@ int main() {
                     R"("buildingsV1": {"rooms": [{"id": "t", "left": 0, "right": 4, "top": -3, "bottom": 0}],
         "tunnels": [{"id": "t", "points": [{"x": 0, "y": 0}, {"x": 4, "y": 0}]}]}})"),
            "a tunnel and a room may not share an identifier");
+    expect(rejected(head +
+                    R"("buildingsV1": {"rooms": [], "platforms": [{"id": "p", "points": [{"x": 0, "y": 0},
+        {"x": 4, "y": 0}, {"x": 2, "y": -1}]}]}})"),
+           "a platform's line may not turn back");
+    expect(rejected(head +
+                    R"("buildingsV1": {"rooms": [], "platforms": [{"id": "p", "points": [{"x": 0, "y": 0},
+        {"x": 4, "y": 0}], "supports": "some"}]}})"),
+           "a platform's supports are auto or none");
+    expect(rejected(head +
+                    R"("buildingsV1": {"rooms": [{"id": "a", "left": 0, "right": 4, "top": -3, "bottom": 0,
+        "windows": [{"left": 1, "right": 1, "top": -2, "bottom": -1}]}]}})"),
+           "a window needs a width");
     if (failures == 0) {
         std::puts("level buildings: all checks passed");
     }

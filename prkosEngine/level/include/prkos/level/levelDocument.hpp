@@ -81,13 +81,16 @@ struct LevelDocument {
     /// Settings of generated tunnels by the tunnel's identifier, saved as `tunnelsV1`. An entry outlives
     /// its tunnel, so a tunnel that comes back keeps its settings.
     std::map<organic::Id, TunnelEdit> tunnels;
-    /// Rooms of the buildings cast in one piece (prkos/procgen/buildings), as drawn; saved with
-    /// `buildingStyle`, `buildingOpenings` and `buildingTunnels` as `buildingsV1`. Separate from
-    /// `regions`: the two generators share nothing.
+    /// Rooms of the buildings cast in one piece (prkos/procgen/buildings), as drawn, with their windows;
+    /// saved with `buildingStyle`, `buildingOpenings`, `buildingTunnels` and `buildingPlatforms` as
+    /// `buildingsV1`. Separate from `regions`: the two generators share nothing.
     std::vector<buildings::Room> buildingRooms;
     /// Tunnels cast with the buildings, as drawn: their lines of points and settings. Not the generated
     /// tunnels of `tunnels`.
     std::vector<buildings::Tunnel> buildingTunnels;
+    /// Platforms cast with the buildings, as drawn: the top lines of their slabs and their settings. Their
+    /// supports are derived.
+    std::vector<buildings::Platform> buildingPlatforms;
     buildings::Style buildingStyle{}; ///< How the level's buildings are cast.
     /// What the designer decided about the buildings' openings: proposals moved, resized or closed,
     /// and openings added. At most one per place (buildings::Opening::samePlace).

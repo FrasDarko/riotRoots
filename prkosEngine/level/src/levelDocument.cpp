@@ -295,11 +295,16 @@ constexpr std::pair<const char*, double buildings::Style::*> styleFields[] = {
     {"passageWidthM", &buildings::Style::passageWidthM},
     {"openingRadiusM", &buildings::Style::openingRadiusM},
     {"depthM", &buildings::Style::depthM},
-    {"bevelM", &buildings::Style::bevelM}};
+    {"bevelM", &buildings::Style::bevelM},
+    {"rearCoveM", &buildings::Style::rearCoveM},
+    {"jambM", &buildings::Style::jambM},
+    {"windowEdgeM", &buildings::Style::windowEdgeM},
+    {"ribM", &buildings::Style::ribM}};
 constexpr std::pair<const char*, bool buildings::Style::*> styleSwitches[] = {
     {"autoPassages", &buildings::Style::autoPassages},
     {"autoHatches", &buildings::Style::autoHatches},
-    {"autoEntrances", &buildings::Style::autoEntrances}};
+    {"autoEntrances", &buildings::Style::autoEntrances},
+    {"rounded", &buildings::Style::rounded}};
 constexpr std::pair<buildings::OpeningKind, const char*> openingKinds[] = {
     {buildings::OpeningKind::Passage, "passage"},
     {buildings::OpeningKind::Hatch, "hatch"},
@@ -319,6 +324,13 @@ constexpr std::pair<const char*, bool buildings::Tunnel::*> tunnelSwitches[] = {
     {"autoConnect", &buildings::Tunnel::autoConnect},
     {"terrainMasking", &buildings::Tunnel::terrainMasking},
     {"inherit", &buildings::Tunnel::inherit}};
+// Platforms likewise: their points and the settings that differ from the defaults.
+constexpr std::pair<const char*, double buildings::Platform::*> platformFields[] = {
+    {"thicknessM", &buildings::Platform::thicknessM},
+    {"endRoundingM", &buildings::Platform::endRoundingM},
+    {"jointRadiusM", &buildings::Platform::jointRadiusM},
+    {"depthM", &buildings::Platform::depthM},
+    {"ribM", &buildings::Platform::ribM}};
 template <class Value, size_t N>
 const char* nameOf(const std::pair<Value, const char*> (&names)[N], Value value) {
     return std::ranges::find(names, value, &std::pair<Value, const char*>::first)->second;
@@ -439,18 +451,81 @@ buildings::Tunnel buildingTunnelFrom(const Json& record) {
     }
     return tunnel;
 }
+Json buildingPlatformJson(const buildings::Platform& platform) {
+    Json record{{"id", idText(platform.id)}};
+    auto points = Json::array();
+    for (const auto& p : platform.points) {
+        points.push_back({{"x", p.x}, {"y", p.y}});
+    }
+    record["points"] = std::move(points);
+    const buildings::Platform defaults;
+    for (const auto& [name, field] : platformFields) {
+        if (platform.*field != defaults.*field) {
+            record[name] = platform.*field;
+        }
+    }
+    if (platform.supports == buildings::SupportMode::None) {
+        record["supports"] = "none";
+    }
+    if (platform.inherit != defaults.inherit) {
+        record["inherit"] = platform.inherit;
+    }
+    return record;
+}
+buildings::Platform buildingPlatformFrom(const Json& record) {
+    ensure(record.is_object(), "Expected a building platform object");
+    buildings::Platform platform;
+    platform.id = owner(record);
+    for (const auto& item : array(record, "points")) {
+        ensure(item.is_object() && item.contains("x") && item.contains("y") && item.at("x").is_number() &&
+                   item.at("y").is_number(),
+               "A platform point must have a numeric x and y");
+        platform.points.push_back({item.at("x").get<double>(), item.at("y").get<double>()});
+    }
+    for (const auto& [name, field] : platformFields) {
+        if (record.contains(name)) {
+            ensure(record.at(name).is_number(), std::string("Platform ") + name + " must be a number");
+            platform.*field = record.at(name).get<double>();
+        }
+    }
+    if (record.contains("supports")) {
+        ensure(record.at("supports").is_string(), "A platform's supports must be a string");
+        const auto mode = record.at("supports").get<std::string>();
+        ensure(mode == "auto" || mode == "none", "A platform's supports are auto or none");
+        platform.supports = mode == "none" ? buildings::SupportMode::None : buildings::SupportMode::Auto;
+    }
+    if (record.contains("inherit")) {
+        ensure(record.at("inherit").is_boolean(), "Platform inherit must be true or false");
+        platform.inherit = record.at("inherit").get<bool>();
+    }
+    return platform;
+}
 Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::Style& style,
                    const std::vector<buildings::Opening>& openings,
-                   const std::vector<buildings::Tunnel>& tunnels) {
+                   const std::vector<buildings::Tunnel>& tunnels,
+                   const std::vector<buildings::Platform>& platforms) {
     Json record = Json::object();
     auto list = Json::array();
     for (const auto& room : rooms) {
         const auto& b = room.bounds;
-        list.push_back({{"id", idText(room.id)},
-                        {"left", b.left},
-                        {"right", b.right},
-                        {"top", b.top},
-                        {"bottom", b.bottom}});
+        Json saved{{"id", idText(room.id)},
+                   {"left", b.left},
+                   {"right", b.right},
+                   {"top", b.top},
+                   {"bottom", b.bottom}};
+        if (!room.windows.empty()) {
+            auto windows = Json::array();
+            for (const auto& window : room.windows) {
+                const auto& w = window.bounds;
+                windows.push_back({{"left", w.left},
+                                   {"right", w.right},
+                                   {"top", w.top},
+                                   {"bottom", w.bottom},
+                                   {"radiusM", window.radiusM}});
+            }
+            saved["windows"] = std::move(windows);
+        }
+        list.push_back(std::move(saved));
     }
     record["rooms"] = std::move(list);
     const buildings::Style defaults;
@@ -485,14 +560,34 @@ Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::S
         }
         record["tunnels"] = std::move(saved);
     }
+    if (!platforms.empty()) {
+        auto saved = Json::array();
+        for (const auto& platform : platforms) {
+            saved.push_back(buildingPlatformJson(platform));
+        }
+        record["platforms"] = std::move(saved);
+    }
     return record;
 }
 void buildingsFrom(const Json& record, std::vector<buildings::Room>& rooms, buildings::Style& style,
-                   std::vector<buildings::Opening>& openings, std::vector<buildings::Tunnel>& tunnels) {
+                   std::vector<buildings::Opening>& openings, std::vector<buildings::Tunnel>& tunnels,
+                   std::vector<buildings::Platform>& platforms) {
     ensure(record.is_object(), "The buildings must be an object");
     for (const auto& item : array(record, "rooms")) {
         ensure(item.is_object(), "Expected a building room object");
-        rooms.push_back({owner(item), bounds(item)});
+        buildings::Room room{owner(item), bounds(item)};
+        if (item.contains("windows")) {
+            for (const auto& window : array(item, "windows")) {
+                ensure(window.is_object(), "Expected a window object");
+                buildings::Window w{bounds(window)};
+                if (window.contains("radiusM")) {
+                    ensure(window.at("radiusM").is_number(), "A window's radius must be a number");
+                    w.radiusM = window.at("radiusM").get<double>();
+                }
+                room.windows.push_back(w);
+            }
+        }
+        rooms.push_back(std::move(room));
     }
     if (record.contains("style")) {
         const auto& values = record.at("style");
@@ -523,6 +618,11 @@ void buildingsFrom(const Json& record, std::vector<buildings::Room>& rooms, buil
     if (record.contains("tunnels")) {
         for (const auto& item : array(record, "tunnels")) {
             tunnels.push_back(buildingTunnelFrom(item));
+        }
+    }
+    if (record.contains("platforms")) {
+        for (const auto& item : array(record, "platforms")) {
+            platforms.push_back(buildingPlatformFrom(item));
         }
     }
 }
@@ -578,6 +678,11 @@ std::optional<organic::Bounds> LevelDocument::contentBounds() const {
             include(point.at);
         }
     }
+    for (const auto& platform : buildingPlatforms) {
+        for (const auto& point : platform.points) {
+            include(point);
+        }
+    }
     for (const auto& bed : beds) {
         include({bed.left, bed.top});
         include({bed.right, bed.top + bed.depth});
@@ -591,7 +696,7 @@ organic::Id LevelDocument::allocateId(std::string_view prefix) {
         };
         return retainedIds.contains(id) || has(authored.paths) || has(authored.anchors) ||
                has(authored.reservations) || has(regions) || has(buildingRooms) || has(buildingTunnels) ||
-               has(beds) || has(placedMounts) || (terrain && has(terrain->curves));
+               has(buildingPlatforms) || has(beds) || has(placedMounts) || (terrain && has(terrain->curves));
     };
     for (;;) {
         ensure(nextId < UINT64_MAX, "Object ID range exhausted");
@@ -697,10 +802,22 @@ void LevelDocument::validate() const {
                    std::isfinite(b.right) && std::isfinite(b.top) && std::isfinite(b.bottom) &&
                    b.right - b.left >= minimumPointSpacingM && b.bottom - b.top >= minimumPointSpacingM,
                "Invalid or duplicate building room");
+        for (const auto& window : room.windows) {
+            const auto& w = window.bounds;
+            ensure(std::isfinite(w.left) && std::isfinite(w.right) && std::isfinite(w.top) &&
+                       std::isfinite(w.bottom) && w.right - w.left >= minimumPointSpacingM &&
+                       w.bottom - w.top >= minimumPointSpacingM && std::isfinite(window.radiusM) &&
+                       window.radiusM >= 0 && window.radiusM <= 10,
+                   "Invalid building window");
+        }
     }
     for (const auto& tunnel : buildingTunnels) {
         ensure(!tunnel.id.empty() && ids.insert(tunnel.id).second && tunnel.valid(),
                "Invalid or duplicate building tunnel");
+    }
+    for (const auto& platform : buildingPlatforms) {
+        ensure(!platform.id.empty() && ids.insert(platform.id).second && platform.valid(),
+               "Invalid or duplicate building platform");
     }
     ensure(buildingStyle.valid(), "A building style value is outside its range");
     for (size_t k = 0; k < buildingOpenings.size(); ++k) {
@@ -1216,7 +1333,7 @@ LevelDocument LevelDocument::parse(std::string_view json) {
     }
     if (raw.contains("buildingsV1")) {
         buildingsFrom(raw.at("buildingsV1"), doc.buildingRooms, doc.buildingStyle, doc.buildingOpenings,
-                      doc.buildingTunnels);
+                      doc.buildingTunnels, doc.buildingPlatforms);
     }
     if (raw.contains("terrain")) {
         doc.terrain = terrainFromJson(raw.at("terrain"));
@@ -1294,8 +1411,9 @@ std::string LevelDocument::serialize() const {
         raw.erase("view");
     }
     if (!buildingRooms.empty() || buildingStyle != buildings::Style{} || !buildingOpenings.empty() ||
-        !buildingTunnels.empty()) {
-        raw["buildingsV1"] = buildingsJson(buildingRooms, buildingStyle, buildingOpenings, buildingTunnels);
+        !buildingTunnels.empty() || !buildingPlatforms.empty()) {
+        raw["buildingsV1"] =
+            buildingsJson(buildingRooms, buildingStyle, buildingOpenings, buildingTunnels, buildingPlatforms);
     } else {
         raw.erase("buildingsV1");
     }
