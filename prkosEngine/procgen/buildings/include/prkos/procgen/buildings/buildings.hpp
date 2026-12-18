@@ -254,7 +254,8 @@ struct Platform {
     std::vector<WorldPoint> points;
     double thicknessM = .4;    ///< Square to each segment; the same however far it spans.
     double endRoundingM = .15; ///< How round the lower corner of a free end is.
-    /// How far its underside blends into the wall or the structure it joins, along the joint.
+    /// How far it blends into the wall or the structure it joins, along the joint: its underside, and its
+    /// top where a face rises from it. Two slabs that cross blend their tops by half of it.
     double jointRadiusM = .8;
     SupportMode supports = SupportMode::Auto;
     double depthM = defaultDepthM; ///< How far back it reaches; what it joins decides when `inherit`.
@@ -275,12 +276,12 @@ struct Platform {
 enum class SupportLayout {
     Bridge,     ///< bridgeGraph(): a free span between two bearings.
     Cantilever, ///< cantileverGraph(): a span from one bearing, its end free.
-    Column,     ///< treeGraph(): a column from the ground under a slab nothing else carries.
+    Column,     ///< treeGraph(): a column under what no face holds, from what lies straight below it.
 };
-/// @brief A support the generator placed under a platform. Derived, for the eye only: it adds no walk
-/// surfaces and no solid; characters walk on the slab.
+/// @brief A support the generator placed under a platform or under a building that hangs over the open.
+/// Derived, for the eye only: it adds no walk surfaces and no solid; characters walk on the slab.
 struct Support {
-    Id platform;
+    Id platform; ///< The platform it carries; none for a support of the building's own underside.
     SupportLayout layout{};
     SupportGraph graph; ///< In the level's frame.
     /// supportOutline() of the graph, its joints with the buildings it is seated in rounded.
@@ -291,6 +292,10 @@ struct Support {
     /// draft (Surroundings::draft).
     std::vector<SurfaceVertex> surface;
     std::uint64_t rockRevision{}; ///< Of the rock the surface was made with.
+    /// A column whose foot stands on the top of a building (a slab, a deck, a roof) rather than on the
+    /// ground: that building, into generate()'s result. SupportGraph::feet holds the foot and the stretch
+    /// of that top it covers. None for a column on the ground and for the other layouts.
+    std::optional<size_t> standsOn{};
     bool operator==(const Support&) const = default;
 };
 /// @brief Where a platform needs a support and nothing could anchor one: shown to the designer.
@@ -428,9 +433,11 @@ struct Building {
     /// outside them, deepest first. Behind each lies its rear wall; an entrance or a tunnel's open end
     /// opens to the outside, the rear wall ending on the inner edge of the entrance. For the eye only.
     std::vector<Interior> interior;
-    std::vector<Id> platforms;            ///< In document order.
-    std::vector<Support> supports;        ///< By platform, along each from left to right.
-    std::vector<Unsupported> unsupported; ///< By platform, along each from left to right.
+    std::vector<Id> platforms; ///< In document order.
+    /// By platform in document order, along each from left to right; then the building's own, under
+    /// its rooms (Support::platform empty).
+    std::vector<Support> supports;
+    std::vector<Unsupported> unsupported; ///< In the order of `supports`.
     /// The windows through the rear walls of its rooms: the rooms' windows inside their hollows, their
     /// corners round, solid on the right as a hollow's box is. For the eye only.
     std::vector<Ring> windows;
@@ -473,17 +480,28 @@ struct Surroundings {
 /// @param tunnels Authored tunnels; an entrance is proposed where one passes through a room's outer wall,
 /// roof or floor slab, unless an opening there already lets it through.
 /// @param platforms Authored platforms. A platform that reaches a room's structure, a tunnel's or
-/// another platform's is cast with it in one piece: the seam goes, the openings stay open (a platform
-/// never fills a tunnel's space or an open opening), and its underside blends into what it joins by
-/// Platform::jointRadiusM; where what it joins is cast rounded away at the joint, the slab's cast runs on
-/// into it and fills the notch under the drawn end, so only the joint is rounded. Touching a closed wall
-/// opens no entrance, but its top is ground for the open end of a tunnel: level with the tunnel's floor, the
-/// two are one floor. A free end is rounded from below by Platform::endRoundingM, its top kept to the drawn
-/// point. With SupportMode::Auto, where nothing lies under the slab (within 0.3 m of its underside: the rock,
-/// other buildings and platforms, not rooms that stand on it), a stretch held at both ends is a bridge, one
-/// held at one end a cantilever, and a platform held nowhere a column from the first ground straight below;
-/// short stretches the slab spans alone. A stretch with nothing to anchor its support is left free and listed
-/// in Building::unsupported.
+/// another platform's, or lies on one, is cast with it in one piece: the seam goes, the openings stay open
+/// (a platform never fills a tunnel's space or an open opening), and it blends into what it joins by
+/// Platform::jointRadiusM, under the slab and above it, where a wall rises from its top in a cove; the tops
+/// of two slabs that cross blend by half as much. The floors stay the drawn lines: the coves are cast, not
+/// walked on. Where what it joins is cast rounded away at the joint, the slab's cast runs on into it and
+/// fills the notch under the drawn end, so only the joint is rounded; where the wall it joins is cast
+/// thinner than drawn, the slab ends inside the wall and never shows in the room behind. Touching a closed
+/// wall opens no entrance, but its top is ground for the open end of a tunnel: level with the tunnel's floor,
+/// the two are one floor. A free end is rounded from below by Platform::endRoundingM, its top kept to the
+/// drawn point. With SupportMode::Auto, where nothing lies under the slab (within 0.3 m of its underside: the
+/// rock, other buildings and platforms, not rooms that stand on it), a stretch held at both ends is a bridge,
+/// one held at one end a cantilever, and what no face holds stands on columns, each from what lies straight
+/// below it: as many as the stretch's height asks for (a crown is about one and a half times as wide as
+/// its column is tall), chosen for the least height in all. On the ground a column's foot spreads in ribs
+/// the rock buries; on the top of another slab, a deck or a roof that reaches as far back, the trunk widens
+/// into that top with no ribs along it (Support::standsOn, SupportFoot), its foot moved along the top where
+/// the axis leaves the footprint no room. The slabs are taken from the highest down and each puts a column
+/// under those it carries, so a load runs straight down from slab to slab; no column crosses another
+/// structure or another support. With rock given, a building that hangs over the open is carried the same
+/// way under its own underside (Support::platform empty), its columns 1.8 times as wide and under what
+/// stands on its roofs. Short stretches the slab spans alone. A stretch that nothing under it can carry is
+/// left free and listed in Building::unsupported.
 /// @param around The rock and what an editor already has (see Surroundings).
 /// @return One building per group of touching rooms, joined by the tunnels and platforms that reach
 /// them, in the order of each group's first room; then the tunnels on their own, joined by the platforms

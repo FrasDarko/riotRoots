@@ -530,6 +530,48 @@ void sessionWindows() {
 }
 } // namespace
 
+void sessionFootUndo() {
+    // A slab standing on another beside that one's free end: its column widens into the lower slab's top,
+    // with no ribs along it. The lower slab drawn shorter moves the foot in with its end; Undo and Redo
+    // derive each foot again as it was.
+    foundry::EditSession session;
+    session.addBuildingRoom({0, 8, -34, 0});
+    prkos::buildings::Platform lower, upper;
+    lower.points = {{8, -13.5}, {25, -15}};
+    upper.points = {{14, -18.5}, {35.5, -20.5}};
+    session.addBuildingPlatform(lower);
+    const auto carried = session.addBuildingPlatform(upper);
+    const auto column = [&] {
+        for (const auto& building : session.buildings()) {
+            for (const auto& support : building.supports) {
+                if (support.platform == carried) {
+                    return support;
+                }
+            }
+        }
+        throw std::runtime_error("the upper slab has no support");
+    };
+    const auto onlyTrunk = [](const prkos::buildings::Support& support) {
+        size_t fromFoot = 0;
+        for (const auto& rib : support.graph.edges) {
+            fromFoot += rib.from == 0;
+        }
+        return support.layout == prkos::buildings::SupportLayout::Column && support.standsOn &&
+               support.graph.feet.size() == 1 && fromFoot == 1;
+    };
+    const auto before = column();
+    require(onlyTrunk(before), "a slab over another stands on it, with no ribs along the lower slab");
+    auto shorter = session.document().buildingPlatforms[0];
+    shorter.points = {{8, -13.5}, {24.8, -13.5 - 1.5 * 16.8 / 17}};
+    session.setBuildingPlatform(shorter);
+    const auto after = column();
+    require(onlyTrunk(after) && after.graph.nodes[0].x < before.graph.nodes[0].x - .05 &&
+                after.graph.feet[0].surface.back().x < 24.8,
+            "the lower slab drawn shorter, the foot moves in with its end");
+    require(session.undo() && column() == before, "undo derives the foot as it was");
+    require(session.redo() && column() == after, "redo derives the shorter slab's foot again");
+}
+
 int main() {
     try {
         boxRules();
@@ -539,6 +581,7 @@ int main() {
         sessionTunnels();
         sessionPlatforms();
         sessionSupportUndo();
+        sessionFootUndo();
         sessionWindows();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "building editing: %s\n", error.what());

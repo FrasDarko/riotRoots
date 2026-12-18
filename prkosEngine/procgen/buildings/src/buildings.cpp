@@ -58,6 +58,10 @@ constexpr double shortestOpeningM = .5;
 constexpr double passageShare = .75;
 /// How far outside a wall it is probed for other rooms' structure.
 constexpr double probeM = 1e-3;
+/// A slab rests on what lies this near under its underside: the two are cast in one piece.
+constexpr double restM = .05;
+/// Where the tops of two slabs meet, they are rounded by this share of the joint radius.
+constexpr double topJoint = .5;
 
 double width(const Bounds& b) {
     return b.right - b.left;
@@ -1266,6 +1270,26 @@ Level levelOf(std::span<const Room> drawn, const Style& style, std::span<const P
     const auto near = [](const Bounds& a, const Bounds& b) {
         return overlap(a.left, a.right, b.left, b.right) > 0 && overlap(a.top, a.bottom, b.top, b.bottom) > 0;
     };
+    // A slab that lies on something (its underside on a roof, on another slab) reaches it too: taken a
+    // little lower, it shares area with what it rests on.
+    std::vector<Region> resting(platforms.size());
+    std::vector<Bounds> restingBoxes(platforms.size());
+    for (size_t p = 0; p < platforms.size(); ++p) {
+        resting[p] = level.slabs[p].slab;
+        for (auto& part : level.slabs[p].slab) {
+            auto lower = part;
+            for (auto& q : lower.ring) {
+                q.y += restM;
+            }
+            resting[p].push_back(std::move(lower));
+        }
+        restingBoxes[p] = level.slabs[p].box;
+        restingBoxes[p].bottom += restM;
+    }
+    const auto rests = [&](size_t p, const Region& on) {
+        return std::ranges::any_of(
+            resting[p], [&](const detail::LabelledRing& part) { return detail::overlaps(Region{part}, on); });
+    };
     for (size_t p = 0; p < platforms.size(); ++p) {
         const auto& slab = level.slabs[p];
         if (slab.slab.empty()) {
@@ -1274,18 +1298,19 @@ Level levelOf(std::span<const Room> drawn, const Style& style, std::span<const P
         for (size_t g = 0; g < groupCount; ++g) {
             if (std::ranges::any_of(level.grouped[g].members, [&](size_t i) {
                     const auto c = cell(rooms[i].bounds, style.wallM);
-                    return near(c, slab.box) && detail::overlaps(slab.slab, Region{boxRing(c, 0)});
+                    return near(c, restingBoxes[p]) && rests(p, Region{boxRing(c, 0)});
                 })) {
                 unite(g, firstPlatform + p);
             }
         }
         for (size_t t = 0; t < tunnels.size(); ++t) {
-            if (near(level.shapes[t].box, slab.box) && detail::overlaps(level.shapes[t].outer, slab.slab)) {
+            if (near(level.shapes[t].box, restingBoxes[p]) && rests(p, level.shapes[t].outer)) {
                 unite(groupCount + t, firstPlatform + p);
             }
         }
         for (size_t q = 0; q < p; ++q) {
-            if (near(level.slabs[q].box, slab.box) && detail::overlaps(level.slabs[q].slab, slab.slab)) {
+            if ((near(level.slabs[q].box, restingBoxes[p]) && rests(p, level.slabs[q].slab)) ||
+                (near(restingBoxes[q], slab.box) && rests(q, slab.slab))) {
                 unite(firstPlatform + q, firstPlatform + p);
             }
         }
@@ -1340,7 +1365,9 @@ std::vector<TunnelGroup> spacesOf(const Level& level, const Cluster& cluster,
         }
     }
     std::vector<TunnelGroup> found;
-    std::vector<size_t> slot(members.size(), SIZE_MAX);
+    // Filled after it is made: MinGW GCC 13 reports a false -Wfree-nonheap-object on the filling constructor.
+    std::vector<size_t> slot(members.size());
+    std::ranges::fill(slot, SIZE_MAX);
     for (size_t i = 0; i < members.size(); ++i) {
         const auto r = root(i);
         if (slot[r] == SIZE_MAX) {
@@ -1450,12 +1477,17 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
         }
     }
     // Cast: the tunnels' structure, joined where tunnels that do not share their space cross; a platform's
-    // joints by its joint radius.
+    // joints by its joint radius, from below and from above: where its top runs into a wall or under
+    // another slab, the two meet in a cove. The tops of two slabs that cross or meet at an angle are
+    // rounded a little (`topJoint` of the joint radius): where characters walk stays as drawn. A slab's
+    // top meets a tunnel's or a room's floor as drawn.
     const auto reach = [&](std::uint32_t in, std::uint32_t out, double turn) {
         double joint = std::numeric_limits<double>::infinity();
+        int slabTops = 0; // how many of the two are a slab's top
         for (const auto label : {in, out}) {
             const auto owner = detail::sectionTunnel(label);
             if (owner > tunnels.size()) {
+                slabTops += (label & detail::floorBit) != 0;
                 const auto& platform = platforms[owner - tunnels.size() - 1];
                 const auto& top = level.slabs[owner - tunnels.size() - 1].top;
                 double shortest = std::numeric_limits<double>::infinity();
@@ -1469,7 +1501,13 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
         if (!std::isfinite(joint)) {
             return detail::junctionReach(tunnels, style, in, out, turn);
         }
-        return (in | out) & detail::floorBit ? 0. : joint;
+        if (in & out & detail::floorBit) {
+            return slabTops == 2 ? topJoint * joint : 0.;
+        }
+        if (((in | out) & detail::floorBit) && slabTops == 0) {
+            return 0.;
+        }
+        return joint;
     };
     Region cast;
     for (const auto& space : spaces) {
@@ -1858,12 +1896,20 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
     };
     // What lies at a point for a support reaching `back` behind the gameplay plane: a structure holds it
     // only where it reaches as far back (it passes behind a shallower one).
-    const auto massFor = [&](double back) {
-        return [&, back](WorldPoint q) {
+    const auto holderFor = [&](double back) {
+        return [&, back](WorldPoint q) -> std::optional<size_t> {
             for (size_t o = 0; o < built.size(); ++o) {
                 if (contains(sectionBoxes[o], q) && geometry::covers(sections[o], q) && reaches(o, q, back)) {
-                    return detail::Mass::Structure;
+                    return o;
                 }
+            }
+            return std::nullopt;
+        };
+    };
+    const auto massFor = [&](double back) {
+        return [&, back, holder = holderFor(back)](WorldPoint q) {
+            if (holder(q)) {
+                return detail::Mass::Structure;
             }
             for (size_t o = 0; o < built.size(); ++o) {
                 if (!contains(sectionBoxes[o], q)) {
@@ -1883,15 +1929,24 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
     };
     // The sections over a box, cut to it, of the buildings that reach `back` somewhere (one of several
     // depths is taken whole).
-    const auto structureFor = [&](double back) {
+    const auto sectionsFor = [&](double back) {
         return [&, back](const Bounds& box) {
-            detail::Region near;
+            std::vector<const detail::Region*> near;
             for (size_t o = 0; o < built.size(); ++o) {
                 if (deepest[o] >= back && sectionBoxes[o].left < box.right &&
                     box.left < sectionBoxes[o].right && sectionBoxes[o].top < box.bottom &&
                     box.top < sectionBoxes[o].bottom) {
-                    near.insert(near.end(), sections[o].begin(), sections[o].end());
+                    near.push_back(&sections[o]);
                 }
+            }
+            return near;
+        };
+    };
+    const auto structureFor = [&](double back) {
+        return [&, whole = sectionsFor(back)](const Bounds& box) {
+            detail::Region near;
+            for (const auto* section : whole(box)) {
+                near.insert(near.end(), section->begin(), section->end());
             }
             if (near.empty()) {
                 return near;
@@ -1900,52 +1955,211 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
             return geometry::combine(near, cut, geometry::BooleanOp::Intersection);
         };
     };
+    // A building that hangs over the open is carried like a slab: every stretch of its underside is one,
+    // as thick as the floor slab over it, between the corners its cast rounds away. Without rock nobody
+    // knows where the ground lies, and every building is taken to stand on it.
+    struct Underside {
+        size_t building{};
+        Platform platform;
+        detail::PlatformShape shape;
+    };
+    std::vector<Underside> undersides;
+    const double buildingBack = detail::supportBackM(style.depthM, detail::buildingRibs * style.ribM);
+    for (size_t b = 0; b < built.size(); ++b) {
+        if (!around.rock || built[b].rooms.empty() || built[b].footprint.empty()) {
+            continue;
+        }
+        struct Run {
+            double left{}, right{}, y{};
+        };
+        std::vector<Run> runs;
+        const auto& ring = built[b].footprint.front();
+        for (size_t k = 0; k < ring.size(); ++k) {
+            const auto from = ring[k], to = ring[(k + 1) % ring.size()];
+            const WorldPoint middle{(from.x + to.x) / 2, from.y};
+            if (std::abs(from.y - to.y) > 1e-9 || std::abs(from.x - to.x) < 1e-9 ||
+                !geometry::covers(bases[b], {middle.x, middle.y - .05}) ||
+                geometry::covers(bases[b], {middle.x, middle.y + .05})) {
+                continue; // not an edge that faces down
+            }
+            runs.push_back({std::min(from.x, to.x), std::max(from.x, to.x), from.y});
+        }
+        std::ranges::sort(
+            runs, [](const Run& u, const Run& v) { return u.y != v.y ? u.y < v.y : u.left < v.left; });
+        const auto mass = massFor(buildingBack);
+        for (size_t k = 0; k < runs.size(); ++k) {
+            auto run = runs[k];
+            while (k + 1 < runs.size() && runs[k + 1].y == run.y && runs[k + 1].left <= run.right + 1e-9) {
+                run.right = std::max(run.right, runs[++k].right);
+            }
+            // As far as the cast keeps the underside: not where a corner is rounded away.
+            const auto kept = [&](double x) {
+                return mass({x, run.y - detail::undersideProbeM}) == detail::Mass::Structure;
+            };
+            while (run.left < run.right && !kept(run.left)) {
+                run.left += detail::undersideProbeM;
+            }
+            while (run.right > run.left && !kept(run.right)) {
+                run.right -= detail::undersideProbeM;
+            }
+            if (run.right - run.left < detail::shortestUndersideM) {
+                continue;
+            }
+            Underside under{b, {}, {}};
+            under.platform.thicknessM = style.wallM;
+            under.platform.depthM = style.depthM;
+            under.platform.ribM = detail::buildingRibs * style.ribM;
+            under.platform.inherit = false;
+            under.platform.points = {{run.left, run.y - style.wallM}, {run.right, run.y - style.wallM}};
+            under.shape.top = under.platform.points;
+            under.shape.joined = under.platform.points;
+            under.shape.bottom = {{run.left, run.y}, {run.right, run.y}};
+            under.shape.box = {run.left, run.right, run.y - style.wallM, run.y};
+            undersides.push_back(std::move(under));
+        }
+    }
+    // Slabs and buildings get their supports from the highest down, so that each knows what stands on it
+    // before its own columns are placed: one goes under each column it carries where it can, and a load
+    // runs straight down from slab to slab into a building or the ground.
+    constexpr size_t none = std::numeric_limits<size_t>::max();
+    struct Turn {
+        size_t building{};
+        size_t platform = none;  ///< Into `platforms`, or
+        size_t underside = none; ///< into `undersides`.
+        double height{};         ///< Of its underside, on average.
+    };
+    std::vector<Turn> turns;
     for (size_t b = 0; b < built.size(); ++b) {
         for (const auto p : level.clusters[b].platforms) {
             const auto& shape = level.slabs[p];
             if (platforms[p].supports != SupportMode::Auto || shape.top.size() < 2) {
                 continue;
             }
-            // The rooms that stand on the slab: their floors on it, wider than a wall.
-            std::vector<Bounds> standing;
-            for (const auto& room : rooms) {
-                const auto c = cell(room.bounds, style.wallM);
-                const double from = std::max(c.left, shape.top.front().x),
-                             to = std::min(c.right, shape.top.back().x);
-                if (to - from <= style.wallM + .5) {
-                    continue;
-                }
-                const double y = lineY(shape.top, (from + to) / 2);
-                if (room.bounds.bottom >= y - .05 &&
-                    room.bounds.bottom <= y + platforms[p].thicknessM + .05) {
-                    standing.push_back(c);
-                }
+            double height = 0;
+            for (const auto q : shape.bottom) {
+                height += q.y / double(shape.bottom.size());
             }
-            const auto carries = [&](WorldPoint q) {
-                if (around.rock && around.rock(q)) {
+            turns.push_back({b, p, none, height});
+        }
+    }
+    for (size_t u = 0; u < undersides.size(); ++u) {
+        turns.push_back({undersides[u].building, none, u, undersides[u].shape.bottom.front().y});
+    }
+    std::ranges::stable_sort(turns, {}, &Turn::height);
+    for (const auto& turn : turns) {
+        const size_t b = turn.building, p = turn.platform;
+        const bool slab = p != none;
+        const auto& shape = slab ? level.slabs[p] : undersides[turn.underside].shape;
+        const auto& platform = slab ? platforms[p] : undersides[turn.underside].platform;
+        const double depth = slab ? slabDepths[p] : style.depthM;
+        const double rib = slab ? platforms[p].rib(style) : platform.ribM;
+        // The rooms that stand on a slab: their floors on it, wider than a wall.
+        std::vector<Bounds> standing;
+        for (const auto& room : rooms) {
+            if (!slab) {
+                break;
+            }
+            const auto c = cell(room.bounds, style.wallM);
+            const double from = std::max(c.left, shape.top.front().x),
+                         to = std::min(c.right, shape.top.back().x);
+            if (to - from <= style.wallM + .5) {
+                continue;
+            }
+            const double y = lineY(shape.top, (from + to) / 2);
+            if (room.bounds.bottom >= y - .05 && room.bounds.bottom <= y + platform.thicknessM + .05) {
+                standing.push_back(c);
+            }
+        }
+        // What carries it: the rock, the other buildings and the other slabs.
+        const auto carries = [&](WorldPoint q) {
+            if (around.rock && around.rock(q)) {
+                return true;
+            }
+            const bool under = std::ranges::any_of(standing, [&](const Bounds& c) { return contains(c, q); });
+            for (size_t o = 0; o < bases.size() && !under; ++o) {
+                if ((slab || o != b) && contains(baseBoxes[o], q) && geometry::covers(bases[o], q)) {
                     return true;
                 }
-                const bool under =
-                    std::ranges::any_of(standing, [&](const Bounds& c) { return contains(c, q); });
-                for (size_t o = 0; o < bases.size() && !under; ++o) {
-                    if (contains(baseBoxes[o], q) && geometry::covers(bases[o], q)) {
-                        return true;
-                    }
+            }
+            for (size_t o = 0; o < level.slabs.size(); ++o) {
+                const bool own = slab && o == p;
+                if (!own && contains(level.slabs[o].box, q) && geometry::covers(level.slabs[o].slab, q)) {
+                    return true;
                 }
-                for (size_t o = 0; o < level.slabs.size(); ++o) {
-                    if (o != p && contains(level.slabs[o].box, q) &&
-                        geometry::covers(level.slabs[o].slab, q)) {
-                        return true;
-                    }
+            }
+            return false;
+        };
+        // Where the columns placed so far stand on it (on a slab's top, anywhere on a building), and what
+        // the other supports placed so far take up, rib by rib: a new one keeps clear of them. Those that
+        // stand on it lie above it, and never in the way of what carries it.
+        std::vector<double> loads;
+        struct Member {
+            Bounds box;
+            WorldPoint from, to;
+            double reach{}; ///< Half its width and the clearance kept from it.
+        };
+        std::vector<Member> placed;
+        for (const auto& building : built) {
+            for (const auto& support : building.supports) {
+                const auto& nodes = support.graph.nodes;
+                const auto foot = nodes.empty() ? WorldPoint{} : nodes.front();
+                if (support.layout == SupportLayout::Column && !nodes.empty() &&
+                    foot.x > shape.top.front().x && foot.x < shape.top.back().x &&
+                    (slab ? std::abs(foot.y - lineY(shape.top, foot.x)) < detail::loadNearM
+                          : support.standsOn == b)) {
+                    loads.push_back(foot.x);
+                    continue;
                 }
-                return false;
-            };
-            const double back = detail::supportBackM(slabDepths[p], platforms[p].rib(style));
-            const detail::SupportSite site{&platforms[p], &shape,  slabDepths[p], platforms[p].rib(style),
-                                           standing,      carries, massFor(back), structureFor(back),
-                                           &around};
-            detail::placeSupports(site, built[b].supports, built[b].unsupported);
+                for (const auto& edge : support.graph.edges) {
+                    const auto from = nodes[edge.from], to = nodes[edge.to];
+                    const double reach = edge.widthM / 2 + detail::supportClearM;
+                    placed.push_back({{std::min(from.x, to.x) - reach, std::max(from.x, to.x) + reach,
+                                       std::min(from.y, to.y) - reach, std::max(from.y, to.y) + reach},
+                                      from,
+                                      to,
+                                      reach});
+                }
+            }
         }
+        const auto occupied = [&](WorldPoint q) {
+            return std::ranges::any_of(placed, [&](const Member& member) {
+                if (!contains(member.box, q)) {
+                    return false;
+                }
+                const auto e = detail::minus(member.to, member.from);
+                const double t = std::clamp(detail::dot(detail::minus(q, member.from), e) /
+                                                std::max(detail::dot(e, e), 1e-18),
+                                            0., 1.);
+                return detail::length(detail::minus(q, detail::plus(member.from, detail::times(e, t)))) <=
+                       member.reach;
+            });
+        };
+        const double back = detail::supportBackM(depth, rib);
+        const detail::SupportSite site{&platform,
+                                       &shape,
+                                       depth,
+                                       rib,
+                                       standing,
+                                       carries,
+                                       massFor(back),
+                                       holderFor(back),
+                                       structureFor(back),
+                                       sectionsFor(back),
+                                       &around,
+                                       loads,
+                                       occupied,
+                                       slab ? detail::bearingM : detail::buildingHeldWithinM};
+        detail::placeSupports(site, built[b].supports, built[b].unsupported);
+    }
+    // By platform in document order, along each from left to right, as they are listed.
+    for (auto& building : built) {
+        const auto order = [&](const Id& id) {
+            return std::ranges::find(building.platforms, id) - building.platforms.begin();
+        };
+        std::ranges::stable_sort(building.supports, {},
+                                 [&](const Support& support) { return order(support.platform); });
+        std::ranges::stable_sort(building.unsupported, {},
+                                 [&](const Unsupported& missing) { return order(missing.platform); });
     }
     for (auto& building : built) {
         auto rings = building.outline;

@@ -576,10 +576,12 @@ void fillet(Region& rings, const std::function<double(std::uint32_t, std::uint32
         std::vector<int> insertAfter(n, -1);
         for (size_t q = 0; q < rounds.size(); ++q) {
             auto& round = rounds[q];
-            // Half way to the next crossing either way, and never onto a floor.
+            // Half way to the next crossing either way, and never onto a floor but the one the crossing
+            // itself lies on (`reach` decides whether that one is rounded at all).
+            const auto leaves = r.labels[(round.at + n - 1) % n], meets = r.labels[round.at];
             double ahead = 0, behind = 0, limitAhead = perimeter / 4, limitBehind = perimeter / 4;
             for (size_t k = 0, j = round.at; k < n && ahead < limitAhead; ++k, j = (j + 1) % n) {
-                if (r.labels[j] & floorBit) {
+                if ((r.labels[j] & floorBit) && r.labels[j] != meets) {
                     limitAhead = ahead;
                     break;
                 }
@@ -590,7 +592,7 @@ void fillet(Region& rings, const std::function<double(std::uint32_t, std::uint32
             }
             for (size_t k = 0, j = round.at; k < n && behind < limitBehind; ++k, j = (j + n - 1) % n) {
                 const size_t e = (j + n - 1) % n;
-                if (r.labels[e] & floorBit) {
+                if ((r.labels[e] & floorBit) && r.labels[e] != leaves) {
                     limitBehind = behind;
                     break;
                 }
@@ -656,8 +658,28 @@ void fillet(Region& rings, const std::function<double(std::uint32_t, std::uint32
                 continue;
             }
             const auto& round = rounds[size_t(insertAfter[v])];
-            const auto p = r.ring[round.at];
-            const int pieces = std::max(2, int(std::ceil(std::abs(round.turn) / arcStep)));
+            // The curve leaves the ring along it and meets it along it: its control point is where those
+            // two lines cross. Between two straight sides that is the crossing itself; where a side bends
+            // within the curve's reach (a cast face, the corner of a slab's end) it is not, and the curve
+            // would meet the ring at an angle.
+            auto p = r.ring[round.at];
+            if (round.fromEdge != (round.at + n - 1) % n || round.toEdge != round.at) {
+                const auto u = minus(r.ring[(round.fromEdge + 1) % n], r.ring[round.fromEdge]),
+                           w = minus(r.ring[(round.toEdge + 1) % n], r.ring[round.toEdge]);
+                const double den = cross(u, w), most = 2 * round.reach;
+                if (std::abs(den) > 1e-9 * length(u) * length(w)) {
+                    const auto across = minus(round.to, round.from);
+                    const double a = cross(across, w) / den * length(u),
+                                 b = -cross(across, u) / den * length(w);
+                    if (a > 0 && b > 0 && a <= most && b <= most) {
+                        p = plus(round.from, times(u, a / length(u)));
+                    }
+                }
+            }
+            // As many pieces as the curve turns by: more than the ring turns at the crossing where a side
+            // bends within the curve's reach.
+            const double swept = std::max(std::abs(round.turn), std::abs(turnAt(round.from, p, round.to)));
+            const int pieces = std::max(2, int(std::ceil(swept / arcStep)));
             const auto in = r.labels[round.fromEdge], outLabel = r.labels[round.toEdge];
             Ring curve{round.from};
             for (int k = 1; k < pieces; ++k) {

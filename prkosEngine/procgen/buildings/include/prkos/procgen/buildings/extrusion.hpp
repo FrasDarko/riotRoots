@@ -17,12 +17,19 @@
 /// - the front cross-section of the mass (there is no front wall: the hollows stay open), partitions,
 ///   decks and the edges of openings with it in one piece.
 ///
+/// There is no depth buffer: the order is the depth. The faces running back and the supports are drawn
+/// lower first, a sloping face in pieces that each rise 3 cm at most and take their place by their lower
+/// end, so that the top of a long ramp covers a support hanging under its upper part and is covered by a
+/// column standing on its lower part. A face is shaded with its own normal up to a corner where the
+/// outline turns more than 30 degrees, and with the curve's normal where it turns less.
+///
 /// With Style::rounded (profile E) every edge of the cross-section curves back into the face running
 /// back from it, over 0.436 of the structure's local thickness (a superellipse of power 2.8 in depth),
 /// and inside, where a rear wall stands behind, the faces meet it in a cove (Style::rearCoveM).
 /// Otherwise the faces run straight back and a bevel runs along the cross-section's edges. Supports are
-/// always rounded: their surface comes with them (Support::surface); in a draft their outline is drawn
-/// flat at their middle plane.
+/// always rounded: their surface comes with them (Support::surface), drawn as far as it is turned towards
+/// the eye and ending there in a smooth line (taken on the curve of the surface between its points, not
+/// on the edges of its triangles); in a draft their outline is drawn flat at their middle plane.
 ///
 /// Like the rooms and the rock's walkable plates, everything is drawn `walkFrontM` below the gameplay
 /// outline, so characters walk a third of a metre behind the front of a floor. Positions are drawn
@@ -84,6 +91,13 @@ struct Mesh {
 /// rings (the cross-section is cut into columns at every point) and with the triangles of its supports.
 /// @param view The level's view: only its rise is used.
 Mesh extrude(std::span<const Building> buildings, const Style& style, const Perspective& view);
+/// @brief Which buildings are drawn in front of the rock, for a caller that draws the others behind it.
+/// @details A building that cuts the terrain is (Building::masksTerrain); so is one with a column that
+/// stands on such a building (Support::standsOn), and one standing on that in turn: a column is drawn
+/// with what it stands on, or the top it stands on would be drawn over its foot. Draw each of the two
+/// groups with one extrude() call, so that their faces are ordered among themselves.
+/// @return One flag per building, in their order.
+std::vector<bool> drawnInFront(std::span<const Building> buildings);
 /// @return How brightly a surface of the neutral material is lit, 0..1: an ambient part and the light
 /// it faces. `towardsLight` need not be unit length; inside a hollow a surface gets less of both.
 float lightness(const MeshVertex& vertex, const std::array<float, 3>& towardsLight);

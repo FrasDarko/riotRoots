@@ -1,6 +1,7 @@
 #include "prkos/procgen/buildings/supports.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 namespace prkos::buildings {
@@ -367,9 +368,18 @@ std::vector<SurfaceVertex> supportSurface(std::span<const Ring> outline, const S
         if (hiddenByJoined(q) && !hiddenByJoined(p)) {
             const double t = std::clamp(joined[p] / (joined[p] - joined[q]), 0.f, 1.f);
             const WorldPoint at{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
+            const auto side = jointSide(at);
+            // Where it is blended into the solid, the face ends in the solid's own: it looks the way the
+            // solid's face does there, so that no edge shows between the two.
+            if (side.blend.forward > 0 && (side.away.x != 0 || side.away.y != 0)) {
+                return SurfaceVertex{float(at.x),
+                                     float(at.y),
+                                     float(depth[p] + (depth[q] - depth[p]) * t),
+                                     {float(side.away.x), float(side.away.y), 0.f}};
+            }
             return SurfaceVertex{float(at.x), float(at.y), float(depth[p] + (depth[q] - depth[p]) * t),
                                  normalOf(slopes[p][0] + (slopes[q][0] - slopes[p][0]) * t,
-                                          slopes[p][1] + (slopes[q][1] - slopes[p][1]) * t, jointSide(at))};
+                                          slopes[p][1] + (slopes[q][1] - slopes[p][1]) * t, side)};
         }
         // The rock: halve the edge until its rim is found, and take the face there between the two nodes.
         double t = 0;

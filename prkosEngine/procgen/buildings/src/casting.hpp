@@ -1,7 +1,8 @@
 /// @file
 /// @brief Internal to the buildings module: plane vector helpers and the control polygon of a cast ring,
 /// shared by the rooms' casting (buildings.cpp), the tunnels' (tunnels.cpp), the platforms'
-/// (platforms.cpp) and the supports' placement (supportPlacement.cpp).
+/// (platforms.cpp) and the supports' placement (supportPlacement.cpp); and how round profile E is, shared
+/// with the extrusion (extrusion.cpp).
 #pragma once
 #include "prkos/geometry/shapes.hpp"
 #include <algorithm>
@@ -17,6 +18,9 @@ inline constexpr double arcStep = std::numbers::pi / 24;
 inline constexpr double chordM = .1;
 /// A corner's curve takes at most this share of either edge it leaves.
 inline constexpr double edgeShare = .45;
+/// Profile E: how round an edge of the cast section is in depth, as a share of the structure's local
+/// thickness there; no more than `roundLimit` of the thickness or of the depth, nor than `roundestM`.
+inline constexpr double roundShare = .436, roundLimit = .49, roundestM = .35;
 
 inline double cross(WorldPoint a, WorldPoint b) {
     return a.x * b.y - a.y * b.x;

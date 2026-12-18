@@ -85,20 +85,51 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
 9. **Platforms** (`Platform`). A line of points is the top of a slab, exactly where characters walk,
    running one way across and no segment steeper than 70°; every drawn point stays where it is. The
    slab hangs `thicknessM` under it, square to each segment, its underside joined in mitres. A slab
-   that reaches a room, a tunnel or another slab is cast with it in one piece: its top meets a tunnel
-   mouth's floor with no threshold and a room's wall without opening it, and its underside blends into
-   what it joins over `jointRadiusM`. The slab joins that structure before either is rounded: where
+   that reaches a room, a tunnel or another slab, or lies on one, is cast with it in one piece: its
+   top meets a tunnel mouth's floor with no threshold and a room's wall without opening it, and it
+   blends into what it joins over `jointRadiusM`, under the slab and above it: a wall rises from its
+   top in a cove, and the tops of two slabs that cross blend over half as much (the floors stay the
+   drawn lines; a cove is cast, not walked on). Every such curve leaves and meets the faces along
+   them, also where a face bends within its reach. The slab joins that structure before either is rounded: where
    the structure's cast is rounded away at a joined end (a slab leaving a rounded corner), the slab's
    cast runs on into it and the notch under the drawn end is filled, so no end face and no second
-   rounding show at the joint. A free end keeps its full top and is rounded below by
+   rounding show at the joint; where the wall is cast thinner than drawn, the slab ends inside it and
+   never shows in the room behind, and an end is drawn on into what it joins only as far as its whole
+   section lies in it. A free end keeps its full top and is rounded below by
    `endRoundingM`. Its floor is gameplay like the rooms'.
 10. **Supports** (`Building::supports`), placed for platforms on `SupportMode::Auto`, only where a
     slab hangs free (sampled along its underside against the rock and the buildings): a slab lying on
     the ground all along needs none. A free run held at both ends, 12 m or longer, is a bridge
     (`bridgeGraph`); held at one end, a cantilever (`cantileverGraph`), anchored in the exposed rock
     face or wall under that end (ground a slab lands on is no face: a span that lands on it hangs
-    from its other end); held nowhere, a column (`treeGraph`) from the first ground straight
-    below, its crown reaching the slab under the rooms that stand on it. The face is found as the
+    from its other end); what no face holds stands on columns (`treeGraph`), each from what lies
+    straight below its own axis, its crown reaching the slab under the rooms that stand on it. A crown
+    is about one and a half times as wide as its column is tall, so a slab close over a roof stands on
+    many short columns and one high over the ground on few tall ones, and no rib runs much flatter than
+    40 degrees; of all rows of columns that carry the whole stretch (the slab spans 6 m alone between
+    two crowns, 2.5 m at a free end) the one with the least height in all is taken, a column near the
+    edge of what it would stand on counting taller. The slabs are taken from the highest down, and
+    each puts a column under those that stand on it where it can, so that a load runs straight down
+    from slab to slab into a building or the ground; a column keeps clear of every other structure and
+    of the supports placed before (0.2 m from their ribs, `supportClearM`), so that none cross, and a
+    bridge or a cantilever whose ribs would run through one of them gives way to columns. A column
+    taller than 16 m is cast wider. With
+    rock given, a building that hangs over the open is carried the same way under its underside
+    (`Support::platform` empty): columns 1.8 times as wide, under what stands on its roofs. Where no
+    row of columns reaches the whole stretch, one column carries it with a crown as wide as the
+    stretch. On the ground the column's foot
+    spreads in two ribs along it, each kept only as long as the rock buries its end (shortened by
+    half a metre at a time, left out under a metre). On the top of a structure that reaches as far
+    back as the column (another slab, a deck, a roof; `Support::standsOn`) it has no such ribs: the
+    trunk widens into the top (`SupportFoot`), over its footprint r / |v · n| and a flank either
+    side that leaves the trunk along its own direction and lands along the top, `jointRadiusM` long
+    where the top has room and as long as it has otherwise, each side by itself. The top is followed
+    from the axis as it is cast, up to a corner, a wall or the rounding of a free end; where the
+    footprint has no room at the axis, the foot alone moves along the top by the least that fits and
+    the trunk leans from it to the first fork, the crown and its contacts staying; where it fits
+    nowhere the slab is reported unsupported. The foot's outline closes inside what it stands on (0.4
+    of its thickness, 0.2 m at most), never through its underside or its end, and is blended into it
+    in depth over the footprint. The face is found as the
     buildings are cast, and ends where it turns into ground (a lower roof), meets an opening or a
     room, or stops. On rock the ribs stay astride it, and the end G only where its cap stays in the
     rock. On a building each rib is followed from the slab until it enters the structure (under a
@@ -116,7 +147,8 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     seated in hide what lies in them, and round each joint the support is blended into them in depth
     too, as one cast (a local smooth union: k 0.30 m at the slab, 0.40 m at a wall, 0.35 m at a roof,
     never more than the structure is thick there). The surface is skipped in a draft
-    (`Surroundings::draft`) and reused from the previous cast while its outline, depth (with the
+    (`Surroundings::draft`), as is the rounding of a column's joints with what it stands on, which
+    only the surface shows, and reused from the previous cast while its outline, depth (with the
     structure it is joined to) and rock stay. The placement is `src/supportPlacement.cpp`.
     Supports add no walk surface and no solid.
 11. **Depth** (`extrude`). The cast section is extruded back, drawn higher by the view's rise: the
@@ -124,7 +156,17 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     an opening between rooms never shows as a hole in it, at `Style::depthM`; its tunnels and
     platforms at their own depth), the windows through it with a soft edge (`windowEdgeM`), the
     supports behind the slab, the faces running back that the eye sees from above (each as deep as
-    the room, tunnel or platform it belongs to) and the front cross-section (no front wall). With
+    the room, tunnel or platform it belongs to) and the front cross-section (no front wall). Faces
+    and supports are drawn lower first; a sloping face is drawn in pieces that each rise 3 cm at
+    most, placed by their lower end, so that a long ramp covers what hangs under its upper part and
+    carries what stands on its lower part. A support's surface is drawn as far as it is turned
+    towards the eye; the triangles its outline runs through are cut there, at the point where the
+    curve of the surface between two of their corners (a parabola leaving each corner in its tangent
+    plane) turns away, so the underside of a rib ends in a smooth line and not in the steps of the
+    grid the surface was solved on. A caller that draws some buildings behind the rock and
+    some in front keeps a column with what it stands on (`drawnInFront`). A face is shaded with its
+    own normal up to a corner sharper than 30 degrees and with the curve's where the outline turns
+    less, so a flat top is lit evenly from end to end. With
     `Style::rounded` (profile E, the default) the edge where the section turns back is a quarter of
     a superellipse whose radius follows the local thickness, the rear wall meets floors and ceilings
     in a cove (`rearCoveM`) and a side opening's wall returns as a jamb in the back of the depth

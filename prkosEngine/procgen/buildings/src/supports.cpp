@@ -2,6 +2,7 @@
 #include "prkos/geometry/polygonBooleans.hpp"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <optional>
 
@@ -18,6 +19,17 @@ WorldPoint times(WorldPoint a, double s) {
 }
 double length(WorldPoint v) {
     return std::hypot(v.x, v.y);
+}
+double dot(WorldPoint a, WorldPoint b) {
+    return a.x * b.x + a.y * b.y;
+}
+double cross(WorldPoint a, WorldPoint b) {
+    return a.x * b.y - a.y * b.x;
+}
+/// The direction of `v`; to the right for no length.
+WorldPoint unit(WorldPoint v) {
+    const double l = length(v);
+    return l > 0 ? times(v, 1 / l) : WorldPoint{1, 0};
 }
 // The widths of the ribs of a bridge with anchors 15 and 10 m down on a span of 96 m (the left and the
 // right side), for a rib width of 0.36 m.
@@ -88,6 +100,92 @@ void growTree(SupportGraph& graph, size_t from, std::span<const SupportArea> are
     }
 }
 
+// A column's trunk and crown from `base`: the base, then forks and contacts in the order made.
+SupportGraph crownFrom(WorldPoint base, std::span<const SupportArea> areas, double ribM) {
+    SupportGraph graph;
+    std::vector<SupportArea> sorted(areas.begin(), areas.end());
+    std::ranges::stable_sort(sorted, {}, [](const SupportArea& a) { return a.left + a.right; });
+    growTree(graph, add(graph, base), sorted, ribM, true);
+    return graph;
+}
+
+// --- A foot on a surface (treeGraph() on a StandingSurface, SupportFoot) ---
+
+/// A trunk meets the surface it stands on at least this squarely: |v · n|, 30 degrees between them.
+constexpr double squarest = .5;
+/// Where the axis leaves the footprint no room, the foot is looked for along the surface in steps this long.
+constexpr double standStepM = .02;
+/// A flank's inner control points lie this share of its lengths from its ends.
+constexpr double flankK = .6;
+
+/// A line of points by the distance along it.
+class Along {
+public:
+    explicit Along(std::span<const WorldPoint> line) : line_(line) {
+        at_.push_back(0);
+        for (size_t k = 1; k < line.size(); ++k) {
+            at_.push_back(at_.back() + length(minus(line[k], line[k - 1])));
+        }
+    }
+    double total() const {
+        return at_.back();
+    }
+    double at(size_t k) const {
+        return at_[k];
+    }
+    size_t segment(double s) const {
+        const auto k = size_t(std::upper_bound(at_.begin(), at_.end(), s) - at_.begin());
+        return std::clamp<size_t>(k, 1, line_.size() - 1) - 1;
+    }
+    WorldPoint direction(double s) const {
+        const auto k = segment(s);
+        return unit(minus(line_[k + 1], line_[k]));
+    }
+    WorldPoint point(double s) const {
+        const auto k = segment(s);
+        const double t = std::clamp((s - at_[k]) / std::max(at_[k + 1] - at_[k], 1e-12), 0., 1.);
+        return plus(line_[k], times(minus(line_[k + 1], line_[k]), t));
+    }
+    /// How far along it the point nearest `p` lies.
+    double nearest(WorldPoint p) const {
+        double best = 0, least = std::numeric_limits<double>::infinity();
+        for (size_t k = 0; k + 1 < line_.size(); ++k) {
+            const auto e = minus(line_[k + 1], line_[k]);
+            const double squared = dot(e, e);
+            const double t = squared > 0 ? std::clamp(dot(minus(p, line_[k]), e) / squared, 0., 1.) : 0.;
+            const double d = length(minus(p, plus(line_[k], times(e, t))));
+            if (d < least) {
+                least = d;
+                best = at_[k] + t * (at_[k + 1] - at_[k]);
+            }
+        }
+        return best;
+    }
+
+private:
+    std::span<const WorldPoint> line_;
+    std::vector<double> at_;
+};
+// How far along `dir` from `p` the line through them meets `line`, its first and last segment drawn on:
+// the meeting nearest `p`; none where they run alongside.
+std::optional<double> meets(std::span<const WorldPoint> line, WorldPoint p, WorldPoint dir) {
+    std::optional<double> best;
+    for (size_t k = 0; k + 1 < line.size(); ++k) {
+        const auto e = minus(line[k + 1], line[k]);
+        const double den = cross(dir, e);
+        if (std::abs(den) < 1e-12) {
+            continue;
+        }
+        const auto w = minus(line[k], p);
+        const double lambda = cross(w, e) / den, mu = cross(w, dir) / den;
+        if ((k == 0 || mu >= -1e-9) && (k + 2 == line.size() || mu <= 1 + 1e-9) &&
+            (!best || std::abs(lambda) < std::abs(*best))) {
+            best = lambda;
+        }
+    }
+    return best;
+}
+
 // --- The outline (supportOutline) ---
 
 WorldPoint normalOf(WorldPoint v) {
@@ -103,6 +201,7 @@ struct Sector {
     WorldPoint p1, p2; ///< The inner control points of its curve; P0 and P3 below.
     WorldPoint p0, p3;
     bool fits = true; ///< Whether the curve has room (u < s and v < t).
+    Ring path{}; ///< A foot: its outline from the rib's A side round to its B side, in place of the curve.
 };
 std::vector<std::vector<Out>> outsOf(const SupportGraph& graph, const std::vector<bool>& removed) {
     std::vector<std::vector<Out>> outs(graph.nodes.size());
@@ -166,6 +265,14 @@ Sector sectorOf(WorldPoint o, const Out& a, const Out& b, bool single) {
     return s;
 }
 void sampleCurve(const Sector& s, Ring& out) {
+    if (!s.path.empty()) {
+        for (const auto p : s.path) {
+            if (out.empty() || length(minus(out.back(), p)) > 1e-7) {
+                out.push_back(p);
+            }
+        }
+        return;
+    }
     const double around = length(minus(s.p1, s.p0)) + length(minus(s.p2, s.p1)) + length(minus(s.p3, s.p2));
     const int pieces = std::clamp(int(std::ceil(around / .08)), 4, 240);
     for (int i = 0; i <= pieces; ++i) {
@@ -177,6 +284,49 @@ void sampleCurve(const Sector& s, Ring& out) {
             out.push_back(p);
         }
     }
+}
+// The outline of a foot at `o`, the end of `rib`: from up the rib's A side, down its flank to the surface,
+// under the surface to the other end of the foot's stretch, and up the other flank to the rib's B side.
+Ring footPath(WorldPoint o, const Out& rib, const SupportFoot& foot) {
+    const std::span<const WorldPoint> top(foot.surface);
+    const Along along(top);
+    const auto a = rib.direction, side = normalOf(a);
+    // The rib's A side looks towards the end of the stretch that `side` points to.
+    const bool aLast = dot(side, minus(top.back(), top.front())) > 0;
+    const auto flank = [&](WorldPoint origin, bool last) {
+        const auto lambda = meets(top, origin, a);
+        const auto f = lambda ? plus(origin, times(a, *lambda)) : origin;
+        const double at = along.nearest(f), l = last ? along.total() - at : at;
+        if (!(l > 1e-6) || length(minus(f, along.point(at))) > 1e-6) {
+            return Ring{f}; // no room on this side: the rib's side runs straight into the surface
+        }
+        const double h = std::min(l, .48 * rib.length);
+        const auto away = last ? along.direction(along.total()) : times(along.direction(0), -1);
+        Sector curve;
+        curve.p0 = plus(f, times(a, h));
+        curve.p1 = plus(f, times(a, h * (1 - flankK)));
+        curve.p3 = last ? top.back() : top.front();
+        curve.p2 = minus(curve.p3, times(away, flankK * l));
+        Ring points;
+        sampleCurve(curve, points);
+        return points;
+    };
+    // Into what the foot stands on: square to the stretch, away from the rib.
+    const double into = dot(normalOf(along.direction(0)), a) < 0 ? 1 : -1;
+    const auto sunk = [&](size_t k) {
+        // Square to the segments before and after the point; at an end, to its one segment.
+        const auto before = normalOf(unit(k > 0 ? minus(top[k], top[k - 1]) : minus(top[1], top[0])));
+        const auto after = k + 1 < top.size() ? normalOf(unit(minus(top[k + 1], top[k]))) : before;
+        const auto mitre = unit(plus(before, after));
+        return plus(top[k], times(mitre, into * foot.sinkM / std::max(dot(mitre, before), .5)));
+    };
+    Ring path = flank(plus(o, times(side, rib.half)), aLast);
+    for (size_t i = 0; i < top.size(); ++i) {
+        path.push_back(sunk(aLast ? top.size() - 1 - i : i));
+    }
+    const auto back = flank(minus(o, times(side, rib.half)), !aLast);
+    path.insert(path.end(), back.rbegin(), back.rend());
+    return path;
 }
 double signedArea(const Ring& ring) {
     double sum = 0;
@@ -279,14 +429,11 @@ SupportGraph cantileverGraph(double reachM, const Cliff& anchor, double ribM) {
 }
 
 SupportGraph treeGraph(const ColumnBase& base, std::span<const SupportArea> areas, double ribM) {
-    SupportGraph graph;
     if (areas.empty()) {
-        return graph;
+        return {};
     }
-    std::vector<SupportArea> sorted(areas.begin(), areas.end());
-    std::ranges::stable_sort(sorted, {}, [](const SupportArea& a) { return a.left + a.right; });
-    const size_t root = add(graph, base.at);
-    growTree(graph, root, sorted, ribM, true);
+    SupportGraph graph = crownFrom(base.at, areas, ribM);
+    const size_t root = 0;
     // The foot along the ground, a little into it.
     const double l = length(base.along);
     WorldPoint along = l > 0 ? times(base.along, 1 / l) : WorldPoint{1, 0};
@@ -296,10 +443,80 @@ SupportGraph treeGraph(const ColumnBase& base, std::span<const SupportArea> area
     }
     for (const double reach : {-base.leftM, base.rightM}) {
         if (std::abs(reach) >= .3) {
-            const size_t foot = add(graph, plus(plus(base.at, times(along, reach)), times(down, .6)));
+            // Deep enough for the ground to bury the rib's end: half its width and a little more.
+            const double deep = std::max(.6, .75 * ribM + .3);
+            const size_t foot = add(graph, plus(plus(base.at, times(along, reach)), times(down, deep)));
             rib(graph, root, foot, 1.5 * ribM);
         }
     }
+    return graph;
+}
+
+std::optional<SupportGraph> treeGraph(WorldPoint axis, const StandingSurface& on,
+                                      std::span<const SupportArea> areas, double ribM) {
+    Ring line;
+    for (const auto p : on.line) {
+        if (line.empty() || length(minus(p, line.back())) > 1e-9) {
+            line.push_back(p);
+        }
+    }
+    if (areas.empty() || line.size() < 2) {
+        return std::nullopt;
+    }
+    SupportGraph graph = crownFrom(axis, areas, ribM);
+    const Along top(line);
+    // The trunk: the rib from the base to the first fork.
+    const double r = graph.edges.front().widthM / 2, joint = std::min(on.flareM, r / 2);
+    const auto fork = graph.nodes[graph.edges.front().to];
+    // Half the trunk's footprint along the top with its foot `s` along it; none where the trunk would
+    // meet the top too flatly, or has no length.
+    const auto footprint = [&](double s) -> std::optional<double> {
+        const auto up = minus(fork, top.point(s));
+        const double l = length(up), square = l > 0 ? std::abs(cross(top.direction(s), up)) / l : 0.;
+        if (!(l > 2 * r) || square < squarest) {
+            return std::nullopt;
+        }
+        return r / square;
+    };
+    const auto stands = [&](double s) {
+        const auto w = footprint(s);
+        return w && s - *w - joint >= -1e-9 && s + *w + joint <= top.total() + 1e-9;
+    };
+    // Where the axis meets the top, or the nearest place along it where the footprint has room.
+    const double wanted = top.nearest(axis);
+    std::optional<double> stand;
+    if (stands(wanted)) {
+        stand = wanted;
+    }
+    for (double d = standStepM; !stand && d <= top.total(); d += standStepM) {
+        for (const double way : {-1., 1.}) {
+            const double s = wanted + way * d;
+            if (s < 0 || s > top.total() || !stands(s)) {
+                continue;
+            }
+            double near = d - standStepM, far = d; // no room at `near`, room at `far`
+            for (int k = 0; k < 10; ++k) {
+                const double middle = (near + far) / 2;
+                (stands(wanted + way * middle) ? far : near) = middle;
+            }
+            stand = wanted + way * far;
+            break;
+        }
+    }
+    if (!stand) {
+        return std::nullopt;
+    }
+    const double s = *stand, w = *footprint(s);
+    const double from = std::max(0., s - w - on.flareM), to = std::min(top.total(), s + w + on.flareM);
+    graph.nodes.front() = top.point(s);
+    SupportFoot foot{0, {top.point(from)}, on.sinkM};
+    for (size_t k = 0; k < line.size(); ++k) {
+        if (top.at(k) > from + 1e-9 && top.at(k) < to - 1e-9) {
+            foot.surface.push_back(line[k]);
+        }
+    }
+    foot.surface.push_back(top.point(to));
+    graph.feet.push_back(std::move(foot));
     return graph;
 }
 
@@ -337,6 +554,11 @@ std::vector<Ring> supportOutline(const SupportGraph& graph) {
                 const auto& a = list[i];
                 const auto& b = list[(i + 1) % list.size()];
                 auto s = sectorOf(graph.nodes[n], a, b, list.size() == 1);
+                // The one rib of a foot ends in its flanks, not in a cap.
+                const auto foot = std::ranges::find(graph.feet, n, &SupportFoot::node);
+                if (list.size() == 1 && foot != graph.feet.end() && foot->surface.size() >= 2) {
+                    s.path = footPath(graph.nodes[n], a, *foot);
+                }
                 if (!s.fits && !drop) {
                     const size_t shorter = a.length <= b.length ? a.edge : b.edge;
                     auto without = removed;

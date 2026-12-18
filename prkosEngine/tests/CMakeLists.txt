@@ -124,6 +124,9 @@ if(PRKOS_BUILD_PROBES)
         "${CMAKE_CURRENT_BINARY_DIR}/figures")
     set_tests_properties(engine.render.figures PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
         ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    # How the buildings of a level hold each other up, as JSON for a drawing script (structure_probe
+    # level.json [--ground x y ...] [--surfaces]): every support's graph, outline and what it stands on.
+    prkos_engine_test_program(structure_probe structureProbe.cpp LIBS prkos::level)
 endif()
 
 add_subdirectory(terrain)

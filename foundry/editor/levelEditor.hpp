@@ -319,8 +319,9 @@ private:
     std::optional<prkos::organic::Bounds> roomDraft;
     /// The buildings cast with `roomDraft` in place of the room it changes, while there is one.
     std::vector<prkos::buildings::Building> draftCast;
-    /// The shown buildings in depth, kept until they, the level's view or the style change: those that
-    /// cut the terrain (Building::masksTerrain), drawn in front of the rock, and the others, behind it.
+    /// The shown buildings in depth, kept until they, the level's view or the style change: those drawn
+    /// in front of the rock (prkos::buildings::drawnInFront(): they cut the terrain, or stand on one that
+    /// does), and the others, behind it.
     prkos::buildings::Mesh buildingMesh, hiddenMesh;
     struct MeshKey {
         std::uint64_t revision{};

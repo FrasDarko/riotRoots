@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <imgui.h>
 
 namespace foundry {
@@ -465,14 +466,16 @@ void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& cam
                       visibleView()};
     if (meshKey != key) {
         const auto& shown = castingDraft() ? draftCast : session.buildings();
-        if (std::ranges::all_of(shown, &prkos::buildings::Building::masksTerrain)) {
+        const auto inFront = prkos::buildings::drawnInFront(shown);
+        if (std::ranges::all_of(inFront, std::identity{})) {
             buildingMesh = prkos::buildings::extrude(shown, doc.buildingStyle, key.view);
             hiddenMesh = {};
         } else {
-            // Tunnels that leave the terrain whole lie behind the rock.
+            // Tunnels that leave the terrain whole and platforms on their own lie behind the rock, unless
+            // a column of theirs stands on a building in front of it.
             std::vector<prkos::buildings::Building> front, back;
-            for (const auto& building : shown) {
-                (building.masksTerrain ? front : back).push_back(building);
+            for (size_t b = 0; b < shown.size(); ++b) {
+                (inFront[b] ? front : back).push_back(shown[b]);
             }
             buildingMesh = prkos::buildings::extrude(front, doc.buildingStyle, key.view);
             hiddenMesh = prkos::buildings::extrude(back, doc.buildingStyle, key.view);

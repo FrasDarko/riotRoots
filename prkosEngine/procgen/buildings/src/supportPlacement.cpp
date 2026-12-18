@@ -11,8 +11,6 @@
 namespace prkos::buildings::detail {
 namespace {
 using geometry::BooleanOp;
-/// A slab is carried where something lies this close under its underside.
-constexpr double bearingM = .3;
 /// The underside is probed for what carries it this often along the slab.
 constexpr double sampleM = .25;
 /// Shorter stretches the slab spans alone.
@@ -52,8 +50,53 @@ constexpr double joinedMarginM = 1;
 constexpr double areaM = 14, areaGapM = 2;
 /// A column's ribs meet the slab this far inside its underside.
 constexpr double contactInM = .08;
+/// A column's crown reaches this share of its height either way along the slab, between these bounds: a
+/// short column carries a short stretch and a tall one a long stretch, so that no rib of a crown runs
+/// much flatter than 40 degrees.
+constexpr double crownShare = .75, narrowestCrownM = .9, widestCrownM = 14;
+/// The slab spans this far alone between two crowns, and from a held end to the nearest crown.
+constexpr double slabSpanM = 6;
+/// Where a column may stand is tried this often along the slab (less often on a long one: in at most
+/// `mostColumnPlaces` places); two columns stand no closer than `closestColumnsM`.
+constexpr double columnStepM = .5, closestColumnsM = 2;
+constexpr int mostColumnPlaces = 64;
+/// How the columns of a stretch are chosen: the sum of their heights is the least, each column counted
+/// `columnCostM` taller than it is (few columns), a column under a load (the foot of a column that stands
+/// on this slab) `underLoadM` shorter (a load goes straight down), and uneven spacing by `evenness` per
+/// square metre of the stretch each column carries. Every load stands over a crown where that can be.
+constexpr double columnCostM = 8, underLoadM = 5, evenness = .08;
+/// A column that would stand nearer than `edgeClearM` to where the top of a structure ends (the free end of
+/// a slab, the edge of a roof) counts `edgeCostM` taller: it stands further in where it can. Nearer than
+/// `edgeLeastM` none of a row stands.
+constexpr double edgeClearM = 2.5, edgeLeastM = 1, edgeCostM = 12;
+/// A column taller than `tallFromM` is cast wider, by (height / tallFromM)^tallPower, `tallMost` at most.
+constexpr double tallFromM = 16, tallPower = .4, tallMost = 1.8;
+/// A column is at least this tall.
+constexpr double shortestColumnM = .9;
+/// The crowns of two columns that would meet keep this far apart; a crown opens no window narrower than
+/// `narrowestAreaM`.
+constexpr double crownGapM = 1, narrowestAreaM = 1.2;
+/// A crown forks about this share of its column's height under the slab (treeGraph()); a rib is checked
+/// against the structures round it this far from its ends, which lie in what it joins.
+constexpr double forkShare = .45, ribEndClearM = .35;
 /// A column stands on ground at most this far below its slab.
 constexpr double deepestColumnM = 300;
+/// What carries a column is cast at most this far above or below its exact shape (a swollen roof, a
+/// rounded corner): where its cast face is looked for along the column's axis.
+constexpr double castSlackM = .75;
+/// The ribs of a column's foot on the ground are shortened in steps this long until their ends lie buried
+/// in the rock, and left out below this length.
+constexpr double footStepM = .5, shortestFootM = 1;
+/// The top a column stands on is followed this far either way from its axis, from the edge of the cast
+/// section nearer than `topNearM` that faces up at least this much (the cosine of its slope).
+constexpr double topReachM = 5, topNearM = .05, flattestTop = .2;
+/// The top ends at a corner sharper than `sharpTurn` (radians), where it turns as much within `curlM` (the
+/// rounding of an end or of a joint begins), or once it has turned `mostTurn` from where the column stands.
+constexpr double sharpTurn = 40 * std::numbers::pi / 180, mostTurn = 30 * std::numbers::pi / 180, curlM = .75;
+/// A foot's outline closes this share of the structure's thickness below its top, at most `deepestSinkM`.
+constexpr double sinkShare = .4, deepestSinkM = .2;
+/// The thickness of what a column stands on is sounded this far down.
+constexpr double thickestTopM = 3;
 /// A rib steeper than this against the slab (sine of the angle) bends towards the viewer where it meets it.
 constexpr double bendingSine = .2588; // 15 degrees
 /// The C bend, metres, for a rib at least `bendHeightM` long and a slab `defaultDepthM` deep.
@@ -373,6 +416,9 @@ struct Joint {
     WorldPoint at;
     WorldPoint outward; ///< The face's normal there, into the open.
     double room{};      ///< How deep the structure is there, as far as a seat needs.
+    /// A foot: its blend in depth is whole this far from `at` and dies away over `fadeM` (SupportJoint), so
+    /// that it ends with the foot's flanks. None: as far as any joint's.
+    std::optional<double> aroundM{}, fadeM{};
 };
 size_t edgeBetween(const SupportGraph& graph, size_t u, size_t v) {
     const auto it = std::ranges::find_if(graph.edges, [&](const SupportEdge& e) {
@@ -549,7 +595,13 @@ void compact(SupportGraph& graph, const std::vector<bool>& dropped) {
             contacts.push_back(index[c]);
         }
     }
-    graph = {std::move(nodes), std::move(edges), std::move(contacts)};
+    std::vector<SupportFoot> feet;
+    for (auto& foot : graph.feet) {
+        if (used[foot.node]) {
+            feet.push_back({index[foot.node], std::move(foot.surface), foot.sinkM});
+        }
+    }
+    graph = {std::move(nodes), std::move(edges), std::move(contacts), std::move(feet)};
 }
 // Whether an outline keeps out of every space that must stay free, but where the rock hides it.
 bool keepsFree(std::span<const Ring> outline, const SupportSite& site) {
@@ -574,11 +626,13 @@ double segmentDistance(WorldPoint p, WorldPoint a, WorldPoint b) {
     const double t = squared > 0 ? std::clamp(dot(minus(p, a), e) / squared, 0., 1.) : 0.;
     return length(minus(p, plus(a, times(e, t))));
 }
-// An outline blended into the structure round it (`local`) where its ribs are seated in it: every joint
-// between a rib and the face it enters rounded `joint` metres along both, by what that adds in the open
-// near the faces the ribs enter (each side's joints, from the slab down, as a line along its face).
+// An outline blended into the structure round it (`local`) where its ribs are seated in it and where they
+// come up under its slab: every joint between a rib and the face it enters rounded `joint` metres along
+// both, by what that adds in the open near the faces the ribs enter (each side's joints, from the slab
+// down, as a line along its face) and under the slab (`under`, its underside), where a rib that meets it
+// at a slant would leave a sliver of air between them.
 std::vector<Ring> blended(std::vector<Ring> outline, std::span<const std::vector<Joint>> seated, double joint,
-                          const Region& local, const SupportSite& site) {
+                          const Region& local, const SupportSite& site, std::span<const WorldPoint> under) {
     const bool any = std::ranges::any_of(seated, [](const auto& side) { return !side.empty(); });
     if (!any || joint <= 0 || local.empty() || outline.empty()) {
         return outline;
@@ -599,7 +653,7 @@ std::vector<Ring> blended(std::vector<Ring> outline, std::span<const std::vector
         }
         const auto a = r[longest], b = r[(longest + 1) % r.size()];
         const auto inside = plus(times(plus(a, b), .5), times(downward(unit(minus(b, a))), 1e-4));
-        const bool near = std::ranges::any_of(seated, [&](const std::vector<Joint>& face) {
+        bool near = std::ranges::any_of(seated, [&](const std::vector<Joint>& face) {
             for (size_t k = 0; k < face.size(); ++k) {
                 if (segmentDistance(inside, face[k].at, face[std::min(k + 1, face.size() - 1)].at) <=
                     joint + nearFaceM) {
@@ -608,6 +662,9 @@ std::vector<Ring> blended(std::vector<Ring> outline, std::span<const std::vector
             }
             return false;
         });
+        for (size_t k = 0; k + 1 < under.size() && !near; ++k) {
+            near = segmentDistance(inside, under[k], under[k + 1]) <= joint;
+        }
         if (near && site.mass(inside) == Mass::Air) {
             kept.push_back(std::move(patch));
         }
@@ -616,6 +673,80 @@ std::vector<Ring> blended(std::vector<Ring> outline, std::span<const std::vector
         return outline;
     }
     return plain(geometry::combine(support, kept, BooleanOp::Union));
+}
+
+double turnBetween(WorldPoint from, WorldPoint to) {
+    return std::atan2(cross(from, to), dot(from, to));
+}
+/// The top of a cast ring followed one way from a point on it.
+struct TopRun {
+    Ring points;        ///< After the point it starts from.
+    bool ended = false; ///< The top ends at the last point: at a corner, or where a rounding begins.
+};
+// The top of `ring` followed from `p` on its edge `edge`, with the ring (`way` 1: to the right along a
+// top) or against it (-1), `reach` at most.
+TopRun topFrom(const Ring& ring, size_t edge, WorldPoint p, int way, double reach) {
+    const size_t n = ring.size();
+    const auto step = [&](size_t i) { return way > 0 ? (i + 1) % n : (i + n - 1) % n; };
+    const auto first = times(unit(minus(ring[(edge + 1) % n], ring[edge])), way);
+    // How far the ring turns from point `from` on, over `curlM` of it, coming in along `heading`.
+    const auto curl = [&](size_t from, WorldPoint heading) {
+        double turned = 0, ahead = 0;
+        auto here = ring[from];
+        for (size_t k = step(from); ahead < curlM && k != from; k = step(k)) {
+            const double l = length(minus(ring[k], here));
+            if (l > 1e-9) {
+                const auto out = unit(minus(ring[k], here));
+                turned += turnBetween(heading, out);
+                heading = out;
+                ahead += l;
+                here = ring[k];
+            }
+        }
+        return turned;
+    };
+    TopRun run;
+    auto here = p, heading = first;
+    double walked = 0;
+    size_t at = way > 0 ? (edge + 1) % n : edge;
+    for (size_t count = 0; count < n; ++count, at = step(at)) {
+        const double l = length(minus(ring[at], here));
+        if (l > 1e-9) {
+            heading = unit(minus(ring[at], here));
+        }
+        if (walked + l >= reach) {
+            run.points.push_back(plus(here, times(heading, reach - walked)));
+            return run;
+        }
+        if (l > 1e-9) {
+            run.points.push_back(ring[at]);
+        }
+        walked += l;
+        here = ring[at];
+        const auto next = minus(ring[step(at)], here);
+        if (length(next) < 1e-9) {
+            continue;
+        }
+        if (std::abs(turnBetween(heading, unit(next))) > sharpTurn ||
+            std::abs(turnBetween(first, unit(next))) > mostTurn || std::abs(curl(at, heading)) > sharpTurn) {
+            run.ended = true;
+            return run;
+        }
+    }
+    return run;
+}
+// A run from `start` without the last `room` of it; nothing where it is no longer.
+void shorten(TopRun& run, WorldPoint start, double room) {
+    while (!run.points.empty() && room > 0) {
+        const auto before = run.points.size() > 1 ? run.points[run.points.size() - 2] : start;
+        const double l = length(minus(run.points.back(), before));
+        if (l > room) {
+            run.points.back() = plus(before, times(minus(run.points.back(), before), 1 - room / l));
+            return;
+        }
+        room -= l;
+        run.points.pop_back();
+    }
 }
 
 // Bends where the graph's ribs come up steeply to the slab.
@@ -663,7 +794,10 @@ std::vector<SupportJoint> jointsOf(const SupportGraph& graph, std::span<const Jo
     }
     for (const auto& joint : seated) {
         const bool roof = -joint.outward.y > std::abs(joint.outward.x);
-        joints.push_back({joint.at, std::min({roof ? roofBlendM : wallBlendM, joint.room, limit}), around});
+        SupportJoint blend{joint.at, std::min({roof ? roofBlendM : wallBlendM, joint.room, limit}),
+                           joint.aroundM.value_or(around)};
+        blend.fadeM = joint.fadeM.value_or(blend.fadeM);
+        joints.push_back(blend);
     }
     return joints;
 }
@@ -707,15 +841,25 @@ void finish(Support& support, const SupportSite& site, const Line& line, const R
 ///
 /// 1. stretches(): where the slab is carried (something lies under its underside, or its end abuts
 ///    something) and the stretches between, each with whether its ends are held;
-/// 2. a stretch held at both ends is bridged, at one end cantilevered from it, at neither carried by a
-///    column from the ground; a bridge that finds no seat falls back on a cantilever from either end, and
-///    what finds none is listed as unsupported;
+/// 2. a stretch held at both ends is bridged, at one end cantilevered from it, at neither carried by
+///    columns; a bridge that finds no seat falls back on a cantilever from either end, what finds none on
+///    columns, and what nothing under it can carry is listed as unsupported;
 /// 3. for a bridge or a cantilever, endAt() finds the face under each held end, as the buildings are cast,
 ///    and the depths its lower anchor is tried at;
 /// 4. place() maps the layout's graph into the level and seats each side in its face (seatSide()), leaves
 ///    out what was dropped (compact()), casts the outline (supportOutline()), checks that it keeps out of
 ///    every space that must stay free (keepsFree()), blends its joints into the structure in the plane
-///    (blended()), and gives it its depth, blended into the structure in depth too (finish()).
+///    (blended()), and gives it its depth, blended into the structure in depth too (finish());
+/// 5. what no face holds stands on columns(): every place along the stretch where one may stand
+///    (columnPlaces(): what its axis meets first going down, standing(); how tall it is; how far its crown
+///    may reach, three quarters of its height either way and clear of what else stands there) and the row
+///    of them that carries all of the stretch for the least height in all (chosenColumns()), under the
+///    loads other columns put on the slab; where no row reaches all of it, one column with a crown as wide
+///    as the stretch;
+/// 6. a column() stands on the ground with the ribs of its foot as long as the rock buries them
+///    (onGround()), or on the top of a structure, followed either way as it is cast (topUnder()), with its
+///    trunk widened into that top and no ribs along it; its ribs keep clear of every other structure and
+///    of the supports placed before.
 class Placement {
 public:
     Placement(const SupportSite& site, std::vector<Support>& supports, std::vector<Unsupported>& unsupported)
@@ -724,6 +868,7 @@ public:
 
     void run() {
         for (const auto& stretch : stretches()) {
+            bool placed = true;
             if (stretch.left && stretch.right) {
                 if (stretch.span < shortestBridgeM) {
                     continue;
@@ -731,15 +876,18 @@ public:
                 const auto l = endAt(stretch, stretch.a, stretch.along, bridgeRise, bridgeExposure);
                 const auto r =
                     endAt(stretch, stretch.b, times(stretch.along, -1), bridgeRise, bridgeExposure);
-                if (!(l && r && bridge(stretch, *l, *r)) && !(l && cantilever(stretch, true)) &&
-                    !(r && cantilever(stretch, false))) {
-                    unsupported_.push_back({platform_.id, stretch.middle});
-                }
+                placed = (l && r && bridge(stretch, *l, *r)) || (l && cantilever(stretch, true)) ||
+                         (r && cantilever(stretch, false));
             } else if (stretch.left || stretch.right) {
-                if (stretch.span >= shortestCantileverM && !cantilever(stretch, stretch.left)) {
-                    unsupported_.push_back({platform_.id, stretch.middle});
+                if (stretch.span < shortestCantileverM) {
+                    continue;
                 }
-            } else if (!column()) {
+                placed = cantilever(stretch, stretch.left);
+            } else {
+                placed = false;
+            }
+            // What no face holds stands on columns, from whatever lies under it.
+            if (!placed && !columns(stretch)) {
                 unsupported_.push_back({platform_.id, stretch.middle});
             }
         }
@@ -763,6 +911,11 @@ private:
     // Whether something carries the slab at `s` along its line, or abuts its end at `s` towards `out`.
     bool held(double s) const {
         const auto under = line_.under(s), down = downward(line_.along(s));
+        for (double h = bearingM + sampleM; h <= site_.heldWithinM; h += sampleM) {
+            if (site_.carries(plus(under, times(down, h)))) {
+                return true;
+            }
+        }
         return std::ranges::any_of(std::array{.02, .1, .2, bearingM},
                                    [&](double h) { return site_.carries(plus(under, times(down, h))); });
     }
@@ -899,12 +1052,31 @@ private:
             seated.push_back(std::move(*joints));
         }
         compact(graph, dropped);
+        // It keeps clear of the supports placed before, as a column does: where one stands in its way, the
+        // stretch is carried some other way.
+        const auto isContact = [&](size_t node) { return std::ranges::binary_search(graph.contacts, node); };
+        for (const auto& rib : graph.edges) {
+            const auto a = graph.nodes[rib.from], b = graph.nodes[rib.to];
+            const double l = length(minus(b, a));
+            if (!site_.occupied || (isContact(rib.from) && isContact(rib.to)) ||
+                l <= 2 * ribEndClearM + checkStepM) {
+                continue;
+            }
+            const auto along = times(minus(b, a), 1 / l);
+            const int steps = int(std::ceil((l - 2 * ribEndClearM) / (3 * checkStepM)));
+            for (int i = 0; i <= steps; ++i) {
+                if (site_.occupied(
+                        plus(a, times(along, ribEndClearM + (l - 2 * ribEndClearM) * i / steps)))) {
+                    return false;
+                }
+            }
+        }
         auto outline = supportOutline(graph);
         if (!keepsFree(outline, site_)) {
             return false;
         }
         const auto local = structureRound(outline);
-        outline = blended(std::move(outline), seated, platform_.jointRadiusM, local, site_);
+        outline = blended(std::move(outline), seated, platform_.jointRadiusM, local, site_, shape_.bottom);
         std::vector<Joint> joints;
         for (const auto& side : seated) {
             joints.insert(joints.end(), side.begin(), side.end());
@@ -913,83 +1085,527 @@ private:
         return true;
     }
 
-    // Held nowhere: a column under the rooms that stand on the slab, or under the whole slab.
-    bool column() {
-        std::vector<std::pair<double, double>> extents;
-        const double slabLeft = shape_.top.front().x, slabRight = shape_.top.back().x;
-        for (const auto& cell : site_.standing) {
-            extents.emplace_back(std::max(cell.left, slabLeft), std::min(cell.right, slabRight));
+    /// What a column comes to stand on, and where its axis meets it.
+    struct Standing {
+        WorldPoint at;
+        Mass kind; ///< Rock: the ground. Structure: the top of a building or of another slab.
+    };
+    // The first thing that carries at `x` from `y0` down to `y1`, exactly: its y.
+    std::optional<double> firstCarrying(double x, double y0, double y1) const {
+        double y = y0;
+        while (y <= y1 && !site_.carries({x, y})) {
+            y += sampleM;
         }
-        std::ranges::sort(extents);
-        std::vector<std::pair<double, double>> merged;
-        for (const auto& e : extents) {
-            if (!merged.empty() && e.first <= merged.back().second + 1e-6) {
-                merged.back().second = std::max(merged.back().second, e.second);
-            } else if (e.second > e.first) {
-                merged.push_back(e);
-            }
+        if (y > y1) {
+            return std::nullopt;
         }
-        if (merged.empty()) {
-            merged.emplace_back(slabLeft, slabRight);
+        double above = y - sampleM;
+        for (int k = 0; k < 8; ++k) {
+            const double m = (above + y) / 2;
+            (site_.carries({x, m}) ? y : above) = m;
         }
-        std::vector<SupportArea> areas;
-        for (const auto& [l, r] : merged) {
-            const int pieces = std::max(1, int(std::ceil((r - l) / areaM)));
-            const double gap = pieces > 1 ? areaGapM : 0., w = (r - l - gap * (pieces - 1)) / pieces;
-            for (int k = 0; k < pieces; ++k) {
-                const double x0 = l + k * (w + gap), mid = x0 + w / 2;
-                areas.push_back({x0, x0 + w, underY(shape_.bottom, mid) - contactInM, slabLeft, slabRight});
-            }
-        }
-        double centre = 0;
-        for (const auto& area : areas) {
-            centre += (area.left + area.right) / 2 / double(areas.size());
-        }
-        const double startY = underY(shape_.bottom, centre) + bearingM;
-        const auto ground = [&](double x, double y0, double y1) -> std::optional<double> {
-            double y = y0;
-            while (y <= y1 && !site_.carries({x, y})) {
-                y += sampleM;
-            }
-            if (y > y1) {
+        return y;
+    }
+    // What a column whose axis runs straight down from (`x`, `from`) comes to stand on: the first thing
+    // that carries it and, as the buildings are cast, reaches as far back as it does; a structure that
+    // does not, it passes behind. None where nothing does, or a space that must stay free comes first.
+    std::optional<Standing> standing(double x, double from) const {
+        const double deepest = from + deepestColumnM;
+        for (double y = from; y <= deepest;) {
+            const auto exact = firstCarrying(x, y, deepest);
+            if (!exact) {
                 return std::nullopt;
             }
-            double above = y - sampleM;
-            for (int k = 0; k < 8; ++k) {
-                const double m = (above + y) / 2;
-                (site_.carries({x, m}) ? y : above) = m;
+            // Its face as it is cast: above its exact shape where it swells, below where it is rounded.
+            double above = std::max(from, *exact - castSlackM), at = above;
+            Mass kind = site_.mass({x, at});
+            while (kind == Mass::Air && at < *exact + castSlackM) {
+                above = at;
+                at += traceStepM;
+                kind = site_.mass({x, at});
             }
-            return y;
-        };
-        const auto baseY = ground(centre, startY, startY + deepestColumnM);
-        if (!baseY) {
-            return false;
+            if (kind == Mass::Cavity) {
+                return std::nullopt;
+            }
+            if (kind == Mass::Rock && site_.mass({x, *exact}) == Mass::Rock) {
+                return Standing{{x, *exact}, kind}; // the ground is not cast: it carries where it lies
+            }
+            if (solid(kind)) {
+                for (int k = 0; k < 8; ++k) {
+                    const double m = (above + at) / 2;
+                    (solid(site_.mass({x, m})) ? at : above) = m;
+                }
+                return Standing{{x, at}, kind};
+            }
+            for (y = *exact; y <= deepest && site_.carries({x, y});) {
+                y += sampleM;
+            }
         }
-        ColumnBase base{{centre, *baseY}, {1, 0}};
-        const auto lowLeft = ground(centre - 1, *baseY - 3, *baseY + 3),
-                   lowRight = ground(centre + 1, *baseY - 3, *baseY + 3);
+        return std::nullopt;
+    }
+
+    // A column standing on the ground at `at`: the ribs of its foot follow the ground, each as far as its
+    // end lies buried in the rock, or left out.
+    SupportGraph onGround(WorldPoint at, std::span<const SupportArea> areas, double ribM) const {
+        ColumnBase base{at, {1, 0}};
+        const auto lowLeft = firstCarrying(at.x - 1, at.y - 3, at.y + 3),
+                   lowRight = firstCarrying(at.x + 1, at.y - 3, at.y + 3);
         if (lowLeft && lowRight) {
             base.along = unit({2, *lowRight - *lowLeft});
         }
-        auto graph = treeGraph(base, areas, site_.ribM);
-        for (const auto c : graph.contacts) {
-            graph.nodes[c].y = underY(shape_.bottom, graph.nodes[c].x) - contactInM;
+        const auto buried = [&](WorldPoint p, double half) {
+            for (int k = 0; k < 12; ++k) {
+                const double a = 2 * std::numbers::pi * k / 12;
+                if (site_.mass(plus(p, times({std::cos(a), std::sin(a)}, half + seatGapM))) != Mass::Rock) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        for (;;) {
+            auto graph = treeGraph(base, areas, ribM);
+            // The foot's ribs leave the base after the trunk, which is the first rib.
+            bool shortened = false;
+            for (size_t e = 1; e < graph.edges.size(); ++e) {
+                const auto& rib = graph.edges[e];
+                if (rib.from != 0 || buried(graph.nodes[rib.to], rib.widthM / 2)) {
+                    continue;
+                }
+                auto& reach = dot(minus(graph.nodes[rib.to], at), base.along) < 0 ? base.leftM : base.rightM;
+                reach = reach - footStepM >= shortestFootM ? reach - footStepM : 0.;
+                shortened = true;
+            }
+            if (!shortened) {
+                return graph;
+            }
         }
-        auto outline = supportOutline(graph);
-        if (!keepsFree(outline, site_)) {
+    }
+
+    /// The top of the structure a column stands on.
+    struct Top {
+        StandingSurface surface;
+        WorldPoint outward; ///< Its normal where the column's axis meets it.
+        double thick{};     ///< How thick the structure is under it, as cast: the least found.
+    };
+    // The top of the structure under `p`, as it is cast: the edge of the cast section `p` lies on, followed
+    // either way to where the top ends (topFrom()), less the room the rounding of an end takes in depth
+    // (profile E), so that a foot keeps clear of it.
+    std::optional<Top> topUnder(WorldPoint p) const {
+        if (!site_.sections) {
+            return std::nullopt;
+        }
+        const Ring* ring = nullptr;
+        size_t edge = 0;
+        double least = topNearM;
+        for (const auto* section : site_.sections({p.x - 1, p.x + 1, p.y - 1, p.y + 1})) {
+            for (const auto& part : *section) {
+                const auto& r = part.ring;
+                for (size_t k = 0; k < r.size(); ++k) {
+                    const auto a = r[k], b = r[(k + 1) % r.size()];
+                    if (length(minus(b, a)) < 1e-9 || -outward(a, b).y < flattestTop) {
+                        continue;
+                    }
+                    const double d = segmentDistance(p, a, b);
+                    if (d < least) {
+                        least = d;
+                        ring = &r;
+                        edge = k;
+                    }
+                }
+            }
+        }
+        if (!ring) {
+            return std::nullopt;
+        }
+        const auto a = (*ring)[edge], b = (*ring)[(edge + 1) % ring->size()];
+        Top top;
+        top.outward = outward(a, b);
+        const auto inward = times(top.outward, -1);
+        top.thick = roomIn(p, inward, thickestTopM, site_.mass);
+        auto left = topFrom(*ring, edge, p, -1, topReachM), right = topFrom(*ring, edge, p, 1, topReachM);
+        const double endRoom = std::min(roundShare * top.thick, roundestM);
+        for (auto* run : {&left, &right}) {
+            if (run->ended) {
+                shorten(*run, p, endRoom);
+            }
+            if (!run->points.empty()) {
+                top.thick = std::min(top.thick, roomIn(run->points.back(), inward, thickestTopM, site_.mass));
+            }
+        }
+        // Appended one by one: MinGW GCC 13 reports a false -Wstringop-overflow on the range insert.
+        auto& line = top.surface.line;
+        line.reserve(left.points.size() + right.points.size() + 1);
+        for (auto q = left.points.rbegin(); q != left.points.rend(); ++q) {
+            line.push_back(*q);
+        }
+        line.push_back(p);
+        for (const auto q : right.points) {
+            line.push_back(q);
+        }
+        if (line.size() < 2) {
+            return std::nullopt;
+        }
+        top.surface.flareM = platform_.jointRadiusM;
+        top.surface.sinkM = std::min(sinkShare * top.thick, deepestSinkM);
+        return top;
+    }
+
+    /// A place where a column may stand under the slab.
+    struct ColumnPlace {
+        double x{}, under{};    ///< Its axis, and the underside's height there.
+        Standing on;            ///< What its axis meets first going down.
+        double drop{};          ///< How tall it is.
+        double left{}, right{}; ///< How far its crown may reach along the slab either way.
+        bool load{};            ///< A column that stands on this slab bears on it here.
+        bool edge{};            ///< It would stand near where the top of a structure ends.
+        bool usable = true;     ///< Until a column made here turns out not to fit.
+    };
+    /// A column made, not yet added.
+    struct MadeColumn {
+        SupportGraph graph;
+        std::vector<Ring> outline;
+        std::vector<Joint> joints;
+        std::optional<size_t> holder;
+    };
+
+    // Whether the line from `a` to `b` runs clear of every structure, every space kept free and every
+    // support placed before; the rock may hide it.
+    bool clear(WorldPoint a, WorldPoint b, double step) const {
+        const int steps = std::max(1, int(std::ceil(length(minus(b, a)) / step)));
+        for (int i = 0; i <= steps; ++i) {
+            const auto p = plus(a, times(minus(b, a), double(i) / steps));
+            const auto kind = site_.mass(p);
+            if (kind == Mass::Structure || kind == Mass::Cavity || (site_.occupied && site_.occupied(p))) {
+                return false;
+            }
+        }
+        return true;
+    }
+    // How far the crown of a column at `place` may reach along the slab one way (`way` -1: left), `most` at
+    // most: as far as a rib from its fork to the slab runs clear of what else stands there.
+    double crownReach(const ColumnPlace& place, int way, double most) const {
+        const WorldPoint fork{place.x, place.under + forkShare * place.drop};
+        const auto free = [&](double reach) {
+            const double x = place.x + way * reach;
+            return clear(fork, {x, underY(shape_.bottom, x) + ribEndClearM}, 3 * checkStepM);
+        };
+        if (most <= 0 || free(most)) {
+            return std::max(most, 0.);
+        }
+        double open = 0, blocked = most;
+        for (int k = 0; k < 6; ++k) {
+            const double middle = (open + blocked) / 2;
+            (free(middle) ? open : blocked) = middle;
+        }
+        return open;
+    }
+
+    // The places a column may stand between `from` and `to` along the slab: evenly, at the middle, and
+    // under every load.
+    std::vector<ColumnPlace> columnPlaces(double from, double to) const {
+        const double slabLeft = shape_.top.front().x, slabRight = shape_.top.back().x;
+        const int count = std::clamp(int(std::round((to - from) / columnStepM)), 1, mostColumnPlaces);
+        std::vector<std::pair<double, bool>> at{{(from + to) / 2, false}};
+        for (int k = 0; k < count; ++k) {
+            at.emplace_back(from + (k + .5) * (to - from) / count, false);
+        }
+        for (const double x : site_.loads) {
+            if (x > from && x < to) {
+                at.emplace_back(x, true);
+            }
+        }
+        std::ranges::sort(at, [](const auto& a, const auto& b) {
+            return a.first != b.first ? a.first < b.first : a.second > b.second;
+        });
+        std::vector<ColumnPlace> places;
+        for (const auto& [x, load] : at) {
+            if (!places.empty() && x - places.back().x < 1e-6) {
+                continue;
+            }
+            ColumnPlace place;
+            place.x = x;
+            place.under = underY(shape_.bottom, x);
+            const auto on = standing(x, place.under + bearingM);
+            if (!on || on->at.y - place.under < shortestColumnM) {
+                continue;
+            }
+            place.on = *on;
+            place.drop = on->at.y - place.under;
+            place.load = load;
+            if (site_.occupied && place.drop > 2 * ribEndClearM &&
+                !clear({x, place.under + ribEndClearM}, {x, on->at.y - ribEndClearM}, 3 * checkStepM)) {
+                continue; // another support stands in its way
+            }
+            if (on->kind != Mass::Rock) {
+                // The top goes on either way where the structure, as it is cast, lies about as high there.
+                const auto goesOn = [&](double side) {
+                    return std::ranges::any_of(std::array{.1, .3, .6}, [&](double below) {
+                        return solid(site_.mass({x + side, on->at.y + below}));
+                    });
+                };
+                if (!goesOn(-edgeLeastM) || !goesOn(edgeLeastM)) {
+                    continue;
+                }
+                place.edge = !goesOn(-edgeClearM) || !goesOn(edgeClearM);
+            }
+            const double most = std::clamp(crownShare * place.drop, narrowestCrownM, widestCrownM);
+            place.left = crownReach(place, -1, std::min(most, x - slabLeft));
+            place.right = crownReach(place, 1, std::min(most, slabRight - x));
+            if (place.left + place.right >= narrowestAreaM) {
+                places.push_back(place);
+            }
+        }
+        return places;
+    }
+
+    // The columns that carry the slab from `from` to `to` for the least height (see columnCostM): which
+    // of `places`, left to right; none where no row of them reaches all of it.
+    // With `loads`, only rows in which every load stands over a crown.
+    static std::vector<size_t> chosenColumns(std::span<const ColumnPlace> places, double from, double to,
+                                             bool heldLeft, bool heldRight, std::span<const double> loads) {
+        // Whether a load lies between `a` and `b` that neither reaches.
+        const auto uncovered = [&](double a, double b) {
+            return std::ranges::any_of(loads, [&](double x) { return x > a + 1e-6 && x < b - 1e-6; });
+        };
+        const double none = std::numeric_limits<double>::infinity();
+        const double startMost = heldLeft ? slabSpanM : shortestCantileverM,
+                     endMost = heldRight ? slabSpanM : shortestCantileverM;
+        const size_t n = places.size();
+        std::vector<double> cost(n, none);
+        std::vector<size_t> before(n, n);
+        double best = none;
+        size_t last = n;
+        for (size_t i = 0; i < n; ++i) {
+            const auto& p = places[i];
+            if (!p.usable) {
+                continue;
+            }
+            const double own = p.drop + columnCostM - (p.load ? underLoadM : 0.) + (p.edge ? edgeCostM : 0.);
+            if (p.x - p.left - from <= startMost + 1e-9 && !uncovered(from - 1, p.x - p.left)) {
+                const double s = p.x - from;
+                cost[i] = own + evenness * s * s * (heldLeft ? .5 : 1.);
+            }
+            for (size_t j = 0; j < i; ++j) {
+                const auto& q = places[j];
+                const double d = p.x - q.x;
+                if (cost[j] == none || d < closestColumnsM ||
+                    (p.x - p.left) - (q.x + q.right) > slabSpanM + 1e-9 ||
+                    uncovered(q.x + q.right, p.x - p.left)) {
+                    continue;
+                }
+                const double through = cost[j] + own + evenness * d * d / 2;
+                if (through < cost[i] - 1e-12) {
+                    cost[i] = through;
+                    before[i] = j;
+                }
+            }
+            if (cost[i] != none && to - (p.x + p.right) <= endMost + 1e-9 &&
+                !uncovered(p.x + p.right, to + 1)) {
+                const double t = to - p.x, whole = cost[i] + evenness * t * t * (heldRight ? .5 : 1.);
+                if (whole < best - 1e-12) {
+                    best = whole;
+                    last = i;
+                }
+            }
+        }
+        std::vector<size_t> chosen;
+        for (size_t i = last; i < n; i = before[i]) {
+            chosen.push_back(i);
+        }
+        std::ranges::reverse(chosen);
+        return chosen;
+    }
+
+    // A column at `place` carrying `areas`: on the ground with the ribs of its foot as long as the rock
+    // buries them; on the top of a structure (a slab, a deck, a roof) with its trunk widened into that top
+    // and joined to it in depth. None where what it would stand on has no room for its foot, or it would
+    // reach into a space kept free or through another structure.
+    std::optional<MadeColumn> column(const ColumnPlace& place, std::span<const SupportArea> areas) const {
+        MadeColumn made;
+        std::optional<SupportGraph> graph;
+        const double ribM =
+            site_.ribM * std::clamp(std::pow(place.drop / tallFromM, tallPower), 1., tallMost);
+        if (place.on.kind == Mass::Rock) {
+            graph = onGround(place.on.at, areas, ribM);
+        } else if (const auto top = topUnder(place.on.at)) {
+            graph = treeGraph(place.on.at, top->surface, areas, ribM);
+            if (graph) {
+                // Blended into the top in depth over the trunk's footprint, dying away along the flanks.
+                const auto& trunk = graph->edges.front();
+                const auto foot = graph->nodes[trunk.from];
+                const double square = std::abs(dot(unit(minus(graph->nodes[trunk.to], foot)), top->outward));
+                made.joints.push_back({foot, top->outward, top->thick,
+                                       trunk.widthM / 2 / std::max(square, .5), top->surface.flareM});
+                made.holder = site_.holder(minus(place.on.at, times(top->outward, materialStepM)));
+            }
+        }
+        if (!graph) {
+            return std::nullopt;
+        }
+        for (const auto c : graph->contacts) {
+            graph->nodes[c].y = underY(shape_.bottom, graph->nodes[c].x) - contactInM;
+        }
+        // Its ribs keep clear of what else stands there: all but those along the slab and, on the
+        // ground, those of its foot, which the rock buries.
+        const auto isContact = [&](size_t node) { return std::ranges::binary_search(graph->contacts, node); };
+        for (size_t e = 0; e < graph->edges.size(); ++e) {
+            const auto& rib = graph->edges[e];
+            if ((isContact(rib.from) && isContact(rib.to)) ||
+                (place.on.kind == Mass::Rock && e > 0 && rib.from == 0)) {
+                continue;
+            }
+            const auto a = graph->nodes[rib.from], b = graph->nodes[rib.to];
+            const double l = length(minus(b, a));
+            if (l <= 2 * ribEndClearM + checkStepM) {
+                continue;
+            }
+            const auto along = times(minus(b, a), 1 / l);
+            if (!clear(plus(a, times(along, ribEndClearM)), minus(b, times(along, ribEndClearM)),
+                       checkStepM)) {
+                return std::nullopt;
+            }
+        }
+        made.outline = supportOutline(*graph);
+        if (!keepsFree(made.outline, site_)) {
+            return std::nullopt;
+        }
+        made.graph = std::move(*graph);
+        return made;
+    }
+
+    // Columns under a stretch that no face holds, or under the rooms that stand on it: as many as its
+    // height above what lies under it asks for (a crown is as wide as its column is tall, crownShare), each
+    // on what its own axis meets first going down, and under the loads other columns put on the slab.
+    bool columns(const Stretch& stretch) {
+        // A free end is the slab's own, as drawn; a held one lies where the stretch begins.
+        const double slabLeft = shape_.top.front().x, slabRight = shape_.top.back().x;
+        double from = stretch.left ? std::min(stretch.a.x, stretch.b.x) : slabLeft,
+               to = stretch.right ? std::max(stretch.a.x, stretch.b.x) : slabRight;
+        bool heldLeft = stretch.left, heldRight = stretch.right;
+        // What the crowns reach: the slab under the rooms that stand on it, or all of the stretch.
+        std::vector<std::pair<double, double>> extents, targets;
+        for (const auto& cell : site_.standing) {
+            extents.emplace_back(std::max(cell.left, from), std::min(cell.right, to));
+        }
+        std::ranges::sort(extents);
+        for (const auto& e : extents) {
+            if (!targets.empty() && e.first <= targets.back().second + 1e-6) {
+                targets.back().second = std::max(targets.back().second, e.second);
+            } else if (e.second > e.first) {
+                targets.push_back(e);
+            }
+        }
+        if (targets.empty()) {
+            targets.emplace_back(from, to);
+        } else {
+            heldLeft = heldLeft && targets.front().first <= from + 1e-6;
+            heldRight = heldRight && targets.back().second >= to - 1e-6;
+            from = targets.front().first;
+            to = targets.back().second;
+        }
+        if (!(to - from > narrowestAreaM)) {
             return false;
         }
-        // A column standing on a building is joined to its roof.
-        std::vector<Joint> joints;
-        const auto down = downward(base.along);
-        if (site_.mass(plus(base.at, times(down, seatGapM))) == Mass::Structure) {
-            joints.push_back({base.at, times(down, -1), roomIn(base.at, down, wallBlendM, site_.mass)});
+        // The areas of a crown from `lo` to `hi`: one window under each stretch of what it reaches.
+        const auto areasBetween = [&](double lo, double hi) {
+            std::vector<SupportArea> areas;
+            for (const auto& [l, r] : targets) {
+                const double a = std::max(l, lo), b = std::min(r, hi);
+                if (b - a < narrowestAreaM) {
+                    continue;
+                }
+                const int pieces = std::max(1, int(std::ceil((b - a) / areaM)));
+                const double gap = pieces > 1 ? areaGapM : 0., w = (b - a - gap * (pieces - 1)) / pieces;
+                for (int i = 0; i < pieces; ++i) {
+                    const double x0 = a + i * (w + gap), mid = x0 + w / 2;
+                    areas.push_back(
+                        {x0, x0 + w, underY(shape_.bottom, mid) - contactInM, slabLeft, slabRight});
+                }
+            }
+            return areas;
+        };
+        auto places = columnPlaces(from, to);
+        std::vector<double> loads;
+        for (const double x : site_.loads) {
+            if (x > from && x < to) {
+                loads.push_back(x);
+            }
         }
-        const auto local = structureRound(outline);
-        add(SupportLayout::Column, std::move(graph), std::move(outline), local, joints);
+        for (int attempt = 0; attempt < 16; ++attempt) {
+            auto chosen = chosenColumns(places, from, to, heldLeft, heldRight, loads);
+            if (chosen.empty()) {
+                chosen = chosenColumns(places, from, to, heldLeft, heldRight, {});
+            }
+            if (chosen.empty()) {
+                break;
+            }
+            std::vector<MadeColumn> made;
+            for (size_t k = 0; k < chosen.size() && made.size() == k; ++k) {
+                auto& place = places[chosen[k]];
+                // Its crown, as far as its reach and the crowns beside it let it go.
+                double lo = std::max(from, place.x - place.left), hi = std::min(to, place.x + place.right);
+                if (k > 0) {
+                    const auto& q = places[chosen[k - 1]];
+                    if (q.x + q.right + crownGapM > place.x - place.left) {
+                        const double share = q.right / std::max(q.right + place.left, 1e-9);
+                        lo = std::max(lo, q.x + (place.x - q.x) * share + crownGapM / 2);
+                    }
+                }
+                if (k + 1 < chosen.size()) {
+                    const auto& q = places[chosen[k + 1]];
+                    if (place.x + place.right + crownGapM > q.x - q.left) {
+                        const double share = place.right / std::max(place.right + q.left, 1e-9);
+                        hi = std::min(hi, place.x + (q.x - place.x) * share - crownGapM / 2);
+                    }
+                }
+                const auto areas = areasBetween(lo, hi);
+                auto one = areas.empty() ? std::nullopt : column(place, areas);
+                if (one) {
+                    made.push_back(std::move(*one));
+                } else {
+                    place.usable = false; // and the row is chosen again without it
+                }
+            }
+            if (made.size() == chosen.size()) {
+                for (size_t k = 0; k < made.size(); ++k) {
+                    const auto local = joinedTo(made[k].outline);
+                    add(SupportLayout::Column, std::move(made[k].graph), std::move(made[k].outline), local,
+                        made[k].joints, made[k].holder);
+                }
+                return true;
+            }
+        }
+        // No row of columns reaches all of it (nothing lies under most of it): one column under its
+        // middle, its crown as wide as the stretch, from whatever lies there.
+        const auto areas = areasBetween(from, to);
+        if (areas.empty()) {
+            return false;
+        }
+        ColumnPlace place;
+        for (const auto& area : areas) {
+            place.x += (area.left + area.right) / 2 / double(areas.size());
+        }
+        place.under = underY(shape_.bottom, place.x);
+        const auto on = standing(place.x, place.under + bearingM);
+        if (!on) {
+            return false;
+        }
+        place.on = *on;
+        place.drop = on->at.y - place.under;
+        auto one = column(place, areas);
+        if (!one) {
+            return false;
+        }
+        const auto local = joinedTo(one->outline);
+        add(SupportLayout::Column, std::move(one->graph), std::move(one->outline), local, one->joints,
+            one->holder);
         return true;
     }
 
+    // What a column's surface is joined to: the structure round its outline. A draft has no surface.
+    Region joinedTo(std::span<const Ring> outline) const {
+        return site_.around->draft ? Region{} : structureRound(outline);
+    }
     // The structure round an outline: its slab and the buildings near it, as far as a blend may reach.
     Region structureRound(std::span<const Ring> outline) const {
         if (!site_.structure || outline.empty()) {
@@ -998,8 +1614,8 @@ private:
         return site_.structure(grown(boundsOf(labelledAll(outline, 0)), platform_.jointRadiusM + 1));
     }
     void add(SupportLayout layout, SupportGraph graph, std::vector<Ring> outline, const Region& local,
-             std::span<const Joint> joints) {
-        Support support{platform_.id, layout, std::move(graph), std::move(outline), {}, {}, {}};
+             std::span<const Joint> joints, std::optional<size_t> standsOn = {}) {
+        Support support{platform_.id, layout, std::move(graph), std::move(outline), {}, {}, {}, standsOn};
         finish(support, site_, line_, local, joints);
         supports_.push_back(std::move(support));
     }

@@ -105,8 +105,9 @@ void castGroup(TunnelGroup& group, std::span<const Tunnel> tunnels, std::span<co
 std::vector<Path> tunnelFloors(const Region& space, std::span<const Tunnel> tunnels, const Region& cutters,
                                const std::function<bool(WorldPoint)>& keep);
 /// @brief Round every crossing point of the rings (LabelledRing::crossings) by a curve tangent to both
-/// sides, running `reach(in, out, turn)` metres along them (less where another crossing or a floor is
-/// nearer). `patches`, when given, receives what is cut off at the convex corners.
+/// sides, running `reach(in, out, turn)` metres along them (less where another crossing is nearer, or a
+/// floor other than one the crossing lies on). `patches`, when given, receives what is cut off at the
+/// convex corners.
 void fillet(Region& rings, const std::function<double(std::uint32_t, std::uint32_t, double)>& reach,
             Region* patches = nullptr);
 /// @return The reach of a junction's fillet in a cast section (labels from sectionLabel()): none at a

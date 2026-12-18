@@ -118,10 +118,13 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - Buildings also have platforms: the designer clicks the points of a slab's top in the Platform mode
   (snapping to platform ends, tunnel floors, platform tops, room floors, the ground, the grid; never
   steeper than 70 degrees). A slab is cast in one piece with the rooms, tunnels and platforms it
-  reaches, its underside blending into them, its top on tunnel floors with no threshold. Supports are
+  reaches or lies on, blending into them below and above (a wall rises from its top in a cove, two
+  crossing tops blend lightly), its top on tunnel floors with no threshold. Supports are
   placed by themselves where a slab hangs free: a bridge between two bearings, a cantilever from one
-  (anchored in the exposed rock or a wall), a branching column from the ground below, all one rounded
-  piece in depth; a slab nothing can carry is marked. They are shown in outline while the designer
+  (anchored in the exposed rock or a wall), a branching column from what lies below, all one rounded
+  piece in depth: on the ground the column's foot spreads in ribs the rock buries, on another slab, a
+  deck or a roof its trunk widens into that top and stops short of a free end. A slab nothing can
+  carry is marked. They are shown in outline while the designer
   drags and in depth after, and are for the eye only.
 - Interface tests (label `gui`) drive the real editor window with synthetic input: the Terrain tool,
   the Building tool and its Tunnel and Platform modes, and an earlier room's shape and tunnel.
@@ -164,9 +167,11 @@ One page: what works, what is in progress, what is missing. Update it when that 
   smaller motion fixtures (21 MB).
 - Buildings have no stairs, equipment, foundations, textures or lighting of their own yet, are not
   drawn with the rock in the GPU pass (Foundry draws them over it, or behind it for tunnels that leave
-  the rock whole), have no navigation and are not in the game. Supports: free slabs are not grouped
-  across buildings under one column, one column carries each free run, the rib between a bridge's two
-  sides runs straight under a curved slab, and a support's surface is made on the editing thread
+  the rock whole), have no navigation and are not in the game. Supports: slabs and buildings hold
+  each other up (a row of columns under each free run, as many as its height asks for, placed from the
+  highest slab down so that loads run straight down; a building in the air stands on columns of its
+  own), but two supports are never joined into one trunk, the rib between a bridge's two sides runs
+  straight under a curved slab, and a support's surface is made on the editing thread
   (reused while its outline stays). Jambs are drawn only in side openings.
 - Nothing has been measured on the target hardware (`docs/PERFORMANCE.md`).
 - The rock's tiles bake the shadow of their own detail (shingles, tunnel walls) for the level's sun; a lamp

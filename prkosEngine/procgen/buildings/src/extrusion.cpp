@@ -1,4 +1,5 @@
 #include "prkos/procgen/buildings/extrusion.hpp"
+#include "casting.hpp"
 #include "prkos/geometry/polygonSlabs.hpp"
 #include <algorithm>
 #include <cmath>
@@ -9,11 +10,18 @@ namespace prkos::buildings {
 namespace {
 using Normal = std::array<float, 3>;
 constexpr Normal towardsViewer{0, 0, 1};
-/// Profile E: how round an edge is, as a share of the structure's local thickness there; no more than
-/// `roundLimit` of the thickness or of the depth, nor than `roundestM`.
-constexpr double roundShare = .436, roundLimit = .49, roundestM = .35;
+using detail::roundestM;
+using detail::roundLimit;
+using detail::roundShare;
 /// The exponent of the rounding's superellipse in depth.
 constexpr double roundPower = 2.8;
+/// A face running back from a sloping edge is drawn in pieces that each rise no more than this, at most
+/// `mostPieces` of them: each takes its place among the other faces and the supports by its own height.
+constexpr double pieceRiseM = .03;
+constexpr int mostPieces = 4096;
+/// Where a ring turns less than this between two edges (the cosine), the two are one curve drawn in chords
+/// and are shaded as one; a sharper corner is an edge, and each face keeps its own normal up to it.
+constexpr double smoothCorner = .866; // 30 degrees
 /// Inside a hollow a surface as deep as a room's rear wall (defaultDepthM) or deeper gets this much less
 /// light; nearer the front, in proportion.
 constexpr float hollowShade = .38f;
@@ -202,11 +210,16 @@ struct Builder {
                 round[k] = std::min(round[k], roundLimit * thick[k]);
             }
         }
+        // The normal in the plane with which the face running back from edge `e` is shaded at its end `v`.
+        const auto shade = [&](size_t v, size_t e) {
+            const auto before = n.edges[(v + count - 1) % count], after = n.edges[v];
+            return before.x * after.x + before.y * after.y >= smoothCorner ? n.corners[v] : n.edges[e];
+        };
         const double cove = std::max(0., style.rounded ? style.rearCoveM : 0.);
         for (size_t k = 0; k < count; ++k) {
             const size_t j = (k + 1) % count;
             const auto a = ring[k], b = ring[j];
-            const auto ma = n.corners[k], mb = n.corners[j];
+            const auto ma = shade(k, k), mb = shade(j, k);
             const double depth = part.depth[k];
             // A rear wall behind an inner edge: the face ends in a cove into it.
             bool rearBehind = false;
@@ -220,10 +233,24 @@ struct Builder {
             const Face face = part.inner[k] ? Face::Inner : Face::Side;
             // The back lies higher on screen: an edge whose outward normal points up shows its face.
             if (n.edges[k].y < -1e-9) {
-                const Normal na{float(ma.x), float(ma.y), 0}, nb{float(mb.x), float(mb.y), 0};
-                const auto a0 = at(a, round[k], na, face), b0 = at(b, round[j], nb, face),
-                           b1 = at(b, depth - c, nb, face), a1 = at(a, depth - c, na, face);
-                band((a.y + b.y) / 2, {a0, b0, b1, a0, b1, a1});
+                // In pieces along a slope: the faces are ordered by height, and one height for the whole of
+                // a long ramp would draw it over a support that hangs under its upper half, and a foot that
+                // stands on its lower half under it.
+                const int pieces =
+                    std::clamp(int(std::ceil(std::abs(b.y - a.y) / pieceRiseM)), 1, mostPieces);
+                const auto corner = [&](double t, double back) {
+                    const auto normal = unit({ma.x + (mb.x - ma.x) * t, ma.y + (mb.y - ma.y) * t});
+                    return at({a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t}, back,
+                              Normal{float(normal.x), float(normal.y), 0}, face);
+                };
+                for (int piece = 0; piece < pieces; ++piece) {
+                    const double t0 = double(piece) / pieces, t1 = double(piece + 1) / pieces;
+                    const auto a0 = corner(t0, round[k] + (round[j] - round[k]) * t0),
+                               b0 = corner(t1, round[k] + (round[j] - round[k]) * t1),
+                               b1 = corner(t1, depth - c), a1 = corner(t0, depth - c);
+                    // By its lower end: whatever stands on it there is higher, and is drawn after it.
+                    band(std::max(a.y + (b.y - a.y) * t0, a.y + (b.y - a.y) * t1), {a0, b0, b1, a0, b1, a1});
+                }
             }
             if (c > 0) {
                 // From the face at depth - c to the rear wall, c out into the inside.
@@ -232,7 +259,7 @@ struct Builder {
                 for (int s = 1; s <= coveSteps; ++s) {
                     const double theta = std::numbers::pi / 2 * s / coveSteps;
                     const double out = c * (1 - std::cos(theta)), back = depth - c + c * std::sin(theta);
-                    Line to{{along(a, ma, out), along(b, mb, out)},
+                    Line to{{along(a, n.corners[k], out), along(b, n.corners[j], out)},
                             {back, back},
                             {normalOf(times(ma, std::cos(theta)), std::sin(theta)),
                              normalOf(times(mb, std::cos(theta)), std::sin(theta))}};
@@ -244,27 +271,32 @@ struct Builder {
             }
         }
         if (style.rounded) {
-            // The rounding: from the face running back (depth = round) to the cross-section (inset = round).
-            Line from;
-            for (size_t k = 0; k < count; ++k) {
-                from.at.push_back(ring[k]);
-                from.back.push_back(round[k]);
-                from.normal.push_back(normalOf(n.corners[k], 0));
-            }
+            // The rounding: from the face running back (depth = round) to the cross-section (inset = round),
+            // in strips; along each line between two strips the normal leans `towards` the viewer.
+            struct Rim {
+                std::vector<WorldPoint> at;
+                std::vector<double> back;
+                double inPlane, towards;
+            };
+            Rim from{ring, round, 1, 0};
             for (int s = 1; s <= roundSteps; ++s) {
                 const double theta = std::numbers::pi / 2 * s / roundSteps;
                 const double ca = std::pow(std::cos(theta), 2 / roundPower),
                              sb = std::pow(std::sin(theta), 2 / roundPower);
-                Line to;
+                Rim to{{}, {}, std::pow(ca, roundPower - 1), std::pow(sb, roundPower - 1)};
                 for (size_t k = 0; k < count; ++k) {
-                    const double a = round[k] * ca, b = round[k] * sb;
-                    to.at.push_back(along(ring[k], n.corners[k], -(round[k] - a)));
-                    to.back.push_back(round[k] - b);
-                    const double wa = std::pow(ca, roundPower - 1), wb = std::pow(sb, roundPower - 1);
-                    to.normal.push_back(normalOf(times(n.corners[k], wa), wb));
+                    to.at.push_back(along(ring[k], n.corners[k], -(round[k] - round[k] * ca)));
+                    to.back.push_back(round[k] - round[k] * sb);
                 }
                 for (size_t k = 0; k < count; ++k) {
-                    quad(from, to, k, (k + 1) % count, Face::Bevel, edge);
+                    const size_t j = (k + 1) % count;
+                    const auto corner = [&](const Rim& rim, size_t v) {
+                        return at(rim.at[v], rim.back[v],
+                                  normalOf(times(shade(v, k), rim.inPlane), rim.towards), Face::Bevel);
+                    };
+                    const auto a0 = corner(from, k), a1 = corner(from, j), b1 = corner(to, j),
+                               b0 = corner(to, k);
+                    edge.insert(edge.end(), {a0, a1, b1, a0, b1, b0});
                 }
                 from = std::move(to);
             }
@@ -272,12 +304,12 @@ struct Builder {
             constexpr float tilt = .70710678f; // the bevel is cut at 45 degrees
             for (size_t k = 0; k < count; ++k) {
                 const size_t j = (k + 1) % count;
-                const auto ma = n.corners[k], mb = n.corners[j];
+                const auto ma = shade(k, k), mb = shade(j, k);
                 const Normal na{float(ma.x) * tilt, float(ma.y) * tilt, tilt},
                     nb{float(mb.x) * tilt, float(mb.y) * tilt, tilt};
                 const auto a0 = at(ring[k], 0, na, Face::Bevel), b0 = at(ring[j], 0, nb, Face::Bevel),
-                           b1 = at(along(ring[j], mb, -style.bevelM), 0, nb, Face::Bevel),
-                           a1 = at(along(ring[k], ma, -style.bevelM), 0, na, Face::Bevel);
+                           b1 = at(along(ring[j], n.corners[j], -style.bevelM), 0, nb, Face::Bevel),
+                           a1 = at(along(ring[k], n.corners[k], -style.bevelM), 0, na, Face::Bevel);
                 edge.insert(edge.end(), {a0, b0, b1, a0, b1, a1});
             }
         }
@@ -377,20 +409,90 @@ struct Builder {
             });
             return;
         }
+        const auto vertex = [&](const SurfaceVertex& v) {
+            return at({v.x, v.y}, v.depth, v.normal, Face::Support);
+        };
+        // Seen from the eye, which looks down by the rise: how far a point of the face is turned towards
+        // it. A face turned away lies behind the support.
+        const auto towards = [&](const SurfaceVertex& v) { return v.normal[2] - float(rise) * v.normal[1]; };
+        // Where the outline of the support, as the eye sees it, crosses the edge from a corner turned
+        // towards the eye (`a`) to one turned away (`b`). Between two corners the face is not flat: over
+        // the edge it follows the curve that leaves each corner in that corner's tangent plane, a parabola
+        // whose control point is where the two tangents meet. Near the rim, where the face turns steeply,
+        // that curve lies well in front of the straight edge, and an outline taken on the edge would step
+        // from cell to cell. `ta` and `tb` are how far the two corners are turned towards the eye.
+        const auto outlineOn = [](const SurfaceVertex& a, const SurfaceVertex& b, double ta, double tb) {
+            const double ex = double(b.x) - a.x, ey = double(b.y) - a.y, dz = double(b.depth) - a.depth;
+            // By the share of the edge and the depth: the face leaves a along (a.normal[2], ga) and
+            // reaches b along (b.normal[2], gb).
+            const double ga = a.normal[0] * ex + a.normal[1] * ey, gb = b.normal[0] * ex + b.normal[1] * ey;
+            const double na = a.normal[2], nb = b.normal[2];
+            const double cross = na * gb - ga * nb;
+            // Flat, or bent both ways between the corners: the straight edge.
+            double fromA = 1, toB = 1, controlShare = .5, controlDepth = a.depth + dz / 2;
+            if (std::abs(cross) > 1e-9) {
+                const double l = (gb - dz * nb) / cross, m = (na * dz - ga) / cross;
+                if (l > 0 && m > 0 && std::abs(l * ga - dz / 2) <= std::abs(dz) + std::hypot(ex, ey)) {
+                    fromA = l;
+                    toB = m;
+                    controlShare = l * na;
+                    controlDepth = a.depth + l * ga;
+                }
+            }
+            // Along the curve the normal runs from a's to b's by those two lengths; the outline is where
+            // it turns away from the eye.
+            const double wa = fromA * ta, wb = toB * tb;
+            const double t = wa / (wa - wb), back = 1 - t;
+            const double share = 2 * t * back * controlShare + t * t;
+            SurfaceVertex cut{float(a.x + ex * share),
+                              float(a.y + ey * share),
+                              float(back * back * a.depth + 2 * t * back * controlDepth + t * t * b.depth),
+                              {}};
+            double l = 0;
+            for (size_t axis = 0; axis < 3; ++axis) {
+                const double n = back * fromA * a.normal[axis] + t * toB * b.normal[axis];
+                cut.normal[axis] = float(n);
+                l += n * n;
+            }
+            l = std::sqrt(l);
+            for (auto& n : cut.normal) {
+                n = l > 0 ? float(n / l) : n;
+            }
+            return cut;
+        };
         for (size_t t = 0; t + 2 < s.surface.size(); t += 3) {
-            const auto& a = s.surface[t];
-            const auto& b = s.surface[t + 1];
-            const auto& c = s.surface[t + 2];
-            // Seen from the eye, which looks down by the rise: a face turned away lies behind the support.
-            const float ny = (a.normal[1] + b.normal[1] + c.normal[1]) / 3,
-                        nz = (a.normal[2] + b.normal[2] + c.normal[2]) / 3;
-            if (nz <= float(rise) * ny) {
+            const SurfaceVertex* corner[3]{&s.surface[t], &s.surface[t + 1], &s.surface[t + 2]};
+            const float turned[3]{towards(*corner[0]), towards(*corner[1]), towards(*corner[2])};
+            const int seen = (turned[0] > 0) + (turned[1] > 0) + (turned[2] > 0);
+            if (seen == 0) {
                 continue;
             }
-            const auto vertex = [&](const SurfaceVertex& v) {
-                return at({v.x, v.y}, v.depth, v.normal, Face::Support);
-            };
-            band((a.y + b.y + c.y) / 3., {vertex(a), vertex(b), vertex(c)});
+            if (seen == 3) {
+                band((corner[0]->y + corner[1]->y + corner[2]->y) / 3.,
+                     {vertex(*corner[0]), vertex(*corner[1]), vertex(*corner[2])});
+                continue;
+            }
+            // The outline of the support as the eye sees it runs through this triangle: the part turned
+            // towards the eye is drawn, cut where the face turns away, so that the outline is a line and
+            // not the edges of whole triangles.
+            SurfaceVertex kept[4];
+            size_t count = 0;
+            for (int i = 0; i < 3; ++i) {
+                const int j = (i + 1) % 3;
+                if (turned[i] > 0) {
+                    kept[count++] = *corner[i];
+                }
+                if ((turned[i] > 0) != (turned[j] > 0)) {
+                    // From the corner that is seen, whichever way round the triangle the edge runs, so
+                    // that both triangles on an edge cut it at the same point.
+                    const int a = turned[i] > 0 ? i : j, b = turned[i] > 0 ? j : i;
+                    kept[count++] = outlineOn(*corner[a], *corner[b], turned[a], turned[b]);
+                }
+            }
+            for (size_t k = 1; k + 1 < count; ++k) {
+                band((kept[0].y + kept[k].y + kept[k + 1].y) / 3.,
+                     {vertex(kept[0]), vertex(kept[k]), vertex(kept[k + 1])});
+            }
         }
     }
 };
@@ -475,6 +577,24 @@ Mesh extrude(std::span<const Building> buildings, const Style& style, const Pers
         mesh.bounds = {left->x, right->x, top->y, bottom->y};
     }
     return mesh;
+}
+
+std::vector<bool> drawnInFront(std::span<const Building> buildings) {
+    std::vector<bool> front;
+    for (const auto& building : buildings) {
+        front.push_back(building.masksTerrain);
+    }
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (size_t b = 0; b < buildings.size(); ++b) {
+            if (!front[b] && std::ranges::any_of(buildings[b].supports, [&](const Support& s) {
+                    return s.standsOn && *s.standsOn < front.size() && front[*s.standsOn];
+                })) {
+                front[b] = changed = true;
+            }
+        }
+    }
+    return front;
 }
 
 float lightness(const MeshVertex& vertex, const std::array<float, 3>& towardsLight) {

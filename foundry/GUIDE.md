@@ -180,15 +180,22 @@ Points snap, in this order, to the ends of platforms, the floor at the end of a 
 no threshold), the top of a platform, the floors of rooms, the walking lines of the terrain and paths,
 and the room grid; the target is marked and named before you click. While you draw or drag, the slab
 is shown as it would be cast with its supports in outline; on release they are placed in depth. A slab
-that reaches a room, a tunnel or another platform is cast with it in one piece: its underside blends
-into the wall, and touching a closed wall opens no entrance.
+that reaches a room, a tunnel or another platform, or lies on one, is cast with it in one piece: it
+blends into the wall under the slab and above it, where the wall rises from its top in a cove, the tops
+of two platforms that cross blend lightly, and touching a closed wall opens no entrance. Characters walk
+on the drawn line all the same.
 
 With **Auto supports** (the default) the slab gets what it needs: nothing where it lies on the ground
 or between two bearings closer than 12 m; a bridge between two; a cantilever from one, anchored in the
 rock face or the wall under it (under a short wall its lower rib reaches down to the roof below, and its
 ribs are seated in the wall, blending into it in the plane and in depth, never into a room or an opening;
-a building less deep than the slab holds none, the support passing behind it); a branching column
-from the ground below where nothing holds it. Where
+a building less deep than the slab holds none, the support passing behind it); branching columns
+from what lies below where nothing holds it: many short ones where the slab runs close over a roof or
+another platform, few tall ones high over the ground, each straight under a column that stands on the
+slab where it can. A building drawn in the air gets such columns under it too. On the ground a column's
+foot spreads under the surface;
+on another platform, a deck or a roof it widens into that top and keeps clear of a free end, moving in
+from the end by itself when the lower platform is drawn shorter. Where
 nothing can carry it, the slab stays and the place is marked with a red cross, **no support**.
 **No supports** keeps the slab and its joints alone.
 
@@ -196,7 +203,7 @@ The **Select** tool (or the Platform mode, for the selected platform's points) e
 a point to move it (its supports follow), a segment to move both its ends; a double click on its top
 inserts a point, **Delete** removes the chosen point, or the platform when it is selected as a whole.
 The inspector sets its thickness (the same however far it spans), how round a free end is below, how
-far its underside blends into what it joins (**Joint radius**), its supports and, with **Inherit
+far it blends into what it joins, below and above (**Joint radius**), its supports and, with **Inherit
 building settings** off, its own depth and rib width; for the chosen point its position. Every change,
 the supports with it, is one undo step.
 
