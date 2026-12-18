@@ -1,6 +1,7 @@
 /// @file
-/// @brief Internal to the buildings module: the control polygon of a cast ring, shared by the rooms'
-/// casting (buildings.cpp) and the tunnels' (tunnels.cpp).
+/// @brief Internal to the buildings module: plane vector helpers and the control polygon of a cast ring,
+/// shared by the rooms' casting (buildings.cpp), the tunnels' (tunnels.cpp), the platforms'
+/// (platforms.cpp) and the supports' placement (supportPlacement.cpp).
 #pragma once
 #include "prkos/geometry/shapes.hpp"
 #include <algorithm>
@@ -25,6 +26,24 @@ inline double dot(WorldPoint a, WorldPoint b) {
 }
 inline WorldPoint minus(WorldPoint a, WorldPoint b) {
     return {a.x - b.x, a.y - b.y};
+}
+inline WorldPoint plus(WorldPoint a, WorldPoint b) {
+    return {a.x + b.x, a.y + b.y};
+}
+inline WorldPoint times(WorldPoint v, double s) {
+    return {v.x * s, v.y * s};
+}
+inline double length(WorldPoint v) {
+    return std::hypot(v.x, v.y);
+}
+/// The direction of `v`; to the right for no length.
+inline WorldPoint unit(WorldPoint v) {
+    const double l = length(v);
+    return l > 0 ? WorldPoint{v.x / l, v.y / l} : WorldPoint{1, 0};
+}
+/// Square to a direction to the right: downwards.
+inline WorldPoint downward(WorldPoint along) {
+    return {-along.y, along.x};
 }
 /// The outward normal of an edge whose solid lies on its right.
 inline WorldPoint outward(WorldPoint a, WorldPoint b) {

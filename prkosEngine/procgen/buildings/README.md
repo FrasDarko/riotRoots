@@ -105,13 +105,19 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     short wall the lower rib finds the roof below, aimed up the face where the roof is too thin to
     bury its end) and is seated in the middle of what the structure leaves before a room, never
     narrowed; the ribs along the face stay hidden in it, narrowed to fit, or are left out, G with
-    them, and the joints between ribs and face are rounded by `jointRadiusM`. No part of a support
-    may reach into a room, a tunnel or an open opening. Where nothing can anchor one
+    them, and the joints between ribs and face are rounded by `jointRadiusM`. A building holds a
+    support only where it reaches as far back as the support does (it passes behind a shallower
+    one). No part of a support may reach into a room, a tunnel or an open opening. Where nothing can
+    anchor one
     the slab stays and the place is reported (`Building::unsupported`). A support's outline is
     `supportOutline` of its graph, blended into the buildings it is seated in, its depth
     `supportSurface` (profile E, about 0.30 m deep for a
-    0.36 m rib, bent towards the viewer where it meets the slab), skipped in a draft
-    (`Surroundings::draft`) and reused from the previous cast while its outline, depth and rock stay.
+    0.36 m rib, bent towards the viewer where it meets the slab). Its slab and the buildings it is
+    seated in hide what lies in them, and round each joint the support is blended into them in depth
+    too, as one cast (a local smooth union: k 0.30 m at the slab, 0.40 m at a wall, 0.35 m at a roof,
+    never more than the structure is thick there). The surface is skipped in a draft
+    (`Surroundings::draft`) and reused from the previous cast while its outline, depth (with the
+    structure it is joined to) and rock stay. The placement is `src/supportPlacement.cpp`.
     Supports add no walk surface and no solid.
 11. **Depth** (`extrude`). The cast section is extruded back, drawn higher by the view's rise: the
     rear walls behind the building's inside (its rooms and the passages and hatches between them, so

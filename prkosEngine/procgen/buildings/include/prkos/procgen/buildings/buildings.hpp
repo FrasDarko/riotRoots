@@ -286,7 +286,9 @@ struct Support {
     /// supportOutline() of the graph, its joints with the buildings it is seated in rounded.
     std::vector<Ring> outline;
     SurfaceSettings depth;     ///< Its depth, as supportSurface() takes it.
-    /// supportSurface() of the outline with `depth`, rock left out; empty in a draft (Surroundings::draft).
+    /// supportSurface() of the outline with `depth`: what the rock and the structure it is joined to
+    /// (SurfaceSettings::joined) hide left out, blended into that structure at its joints; empty in a
+    /// draft (Surroundings::draft).
     std::vector<SurfaceVertex> surface;
     std::uint64_t rockRevision{}; ///< Of the rock the surface was made with.
     bool operator==(const Support&) const = default;

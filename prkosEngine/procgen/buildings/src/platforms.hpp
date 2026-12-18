@@ -15,6 +15,8 @@
 #include <functional>
 
 namespace prkos::buildings::detail {
+/// An end of a slab is probed this far beyond it for what it joins or what carries it.
+inline constexpr double endProbeM = .15;
 /// @brief One platform, exact and cast.
 struct PlatformShape {
     Ring top;    ///< The drawn line, left to right; empty for a platform with no length.
@@ -68,6 +70,9 @@ struct SupportSite {
     std::function<Region(const Bounds&)> structure;
     const Surroundings* around{};
 };
+/// @return How far behind the gameplay plane a support under a slab `slabDepthM` deep reaches at its ribs
+/// (`ribM` wide): what it is seated in must reach as far back, or the support passes behind it.
+double supportBackM(double slabDepthM, double ribM);
 /// @brief Place the supports of a platform (SupportMode::Auto) and list what it could not anchor.
 /// @details A side of a bridge or a cantilever finds its face going down from where the slab leaves it,
 /// as the buildings are cast, and stops where that face turns into ground, an opening or nothing. On rock
@@ -75,7 +80,10 @@ struct SupportSite {
 /// each rib is followed from the slab until it enters the structure (a lower roof under a short wall
 /// takes the lower rib), never into a space that must stay free, and is seated a rib width in, so that
 /// nothing shows beyond the face but the rib; what runs along the face stays hidden in it or is left
-/// out, and the joints are blended into the face by Platform::jointRadiusM.
+/// out, and the joints are blended into the face by Platform::jointRadiusM in the plane and by the
+/// joints' smooth union in depth (SurfaceSettings::joints). `mass` and `structure` count a building
+/// only where it reaches as far back as the support (supportBackM()). The steps are described with the
+/// placement, in supportPlacement.cpp.
 void placeSupports(const SupportSite& site, std::vector<Support>& supports,
                    std::vector<Unsupported>& unsupported);
 } // namespace prkos::buildings::detail

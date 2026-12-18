@@ -1800,15 +1800,21 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
     for (const auto& b : bases) {
         baseBoxes.push_back(detail::boundsOf(b));
     }
-    // What lies where as the buildings are cast: their sections, the spaces they keep free (their insides
-    // and open openings), the rock.
+    // What lies where as the buildings are cast: their sections, how far back each reaches, the spaces
+    // they keep free (their insides and open openings), the rock.
     std::vector<detail::Region> sections(built.size());
     std::vector<Bounds> sectionBoxes(built.size());
+    std::vector<double> shallowest(built.size(), 0.), deepest(built.size(), 0.);
     std::vector<std::vector<Ring>> insides(built.size());
     std::vector<std::vector<Bounds>> openBoxes(built.size());
     for (size_t o = 0; o < built.size(); ++o) {
+        shallowest[o] = std::numeric_limits<double>::infinity();
         for (const auto& part : built[o].section) {
             sections[o].push_back(geometry::labelled(part.ring, 0));
+            for (const double d : part.depth) {
+                shallowest[o] = std::min(shallowest[o], d);
+                deepest[o] = std::max(deepest[o], d);
+            }
         }
         sectionBoxes[o] = detail::boundsOf(sections[o]);
         for (const auto& inside : built[o].interior) {
@@ -1820,40 +1826,71 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
             }
         }
     }
-    const auto mass = [&](WorldPoint q) {
-        for (size_t o = 0; o < built.size(); ++o) {
-            if (contains(sectionBoxes[o], q) && geometry::covers(sections[o], q)) {
-                return detail::Mass::Structure;
+    // Whether a building's structure at a point reaches `back` behind the gameplay plane: how far its
+    // nearest face runs back.
+    const auto reaches = [&](size_t o, WorldPoint q, double back) {
+        if (shallowest[o] >= back || deepest[o] < back) {
+            return shallowest[o] >= back;
+        }
+        double nearest = std::numeric_limits<double>::infinity(), depth = 0;
+        for (const auto& part : built[o].section) {
+            for (size_t k = 0; k < part.ring.size(); ++k) {
+                const auto a = part.ring[k], b = part.ring[(k + 1) % part.ring.size()];
+                const auto e = detail::minus(b, a);
+                const double t = std::clamp(
+                    detail::dot(detail::minus(q, a), e) / std::max(detail::dot(e, e), 1e-18), 0., 1.);
+                const double d = detail::length(detail::minus(q, detail::plus(a, detail::times(e, t))));
+                if (d < nearest) {
+                    nearest = d;
+                    depth = part.depth[k];
+                }
             }
         }
-        for (size_t o = 0; o < built.size(); ++o) {
-            if (!contains(sectionBoxes[o], q)) {
-                continue;
-            }
-            bool inside =
-                std::ranges::any_of(openBoxes[o], [&](const Bounds& box) { return contains(box, q); });
-            for (const auto& ring : insides[o]) {
-                inside = inside != (ring.size() >= 3 && insidePolygon(q, ring));
-            }
-            if (inside) {
-                return detail::Mass::Cavity;
-            }
-        }
-        return around.rock && around.rock(q) ? detail::Mass::Rock : detail::Mass::Air;
+        return depth >= back;
     };
-    const auto structure = [&](const Bounds& box) {
-        detail::Region near;
-        for (size_t o = 0; o < built.size(); ++o) {
-            if (sectionBoxes[o].left < box.right && box.left < sectionBoxes[o].right &&
-                sectionBoxes[o].top < box.bottom && box.top < sectionBoxes[o].bottom) {
-                near.insert(near.end(), sections[o].begin(), sections[o].end());
+    // What lies at a point for a support reaching `back` behind the gameplay plane: a structure holds it
+    // only where it reaches as far back (it passes behind a shallower one).
+    const auto massFor = [&](double back) {
+        return [&, back](WorldPoint q) {
+            for (size_t o = 0; o < built.size(); ++o) {
+                if (contains(sectionBoxes[o], q) && geometry::covers(sections[o], q) && reaches(o, q, back)) {
+                    return detail::Mass::Structure;
+                }
             }
-        }
-        if (near.empty()) {
-            return near;
-        }
-        const detail::Region cut{detail::boxRing(box, 0)};
-        return geometry::combine(near, cut, geometry::BooleanOp::Intersection);
+            for (size_t o = 0; o < built.size(); ++o) {
+                if (!contains(sectionBoxes[o], q)) {
+                    continue;
+                }
+                bool inside =
+                    std::ranges::any_of(openBoxes[o], [&](const Bounds& box) { return contains(box, q); });
+                for (const auto& ring : insides[o]) {
+                    inside = inside != (ring.size() >= 3 && insidePolygon(q, ring));
+                }
+                if (inside) {
+                    return detail::Mass::Cavity;
+                }
+            }
+            return around.rock && around.rock(q) ? detail::Mass::Rock : detail::Mass::Air;
+        };
+    };
+    // The sections over a box, cut to it, of the buildings that reach `back` somewhere (one of several
+    // depths is taken whole).
+    const auto structureFor = [&](double back) {
+        return [&, back](const Bounds& box) {
+            detail::Region near;
+            for (size_t o = 0; o < built.size(); ++o) {
+                if (deepest[o] >= back && sectionBoxes[o].left < box.right &&
+                    box.left < sectionBoxes[o].right && sectionBoxes[o].top < box.bottom &&
+                    box.top < sectionBoxes[o].bottom) {
+                    near.insert(near.end(), sections[o].begin(), sections[o].end());
+                }
+            }
+            if (near.empty()) {
+                return near;
+            }
+            const detail::Region cut{detail::boxRing(box, 0)};
+            return geometry::combine(near, cut, geometry::BooleanOp::Intersection);
+        };
     };
     for (size_t b = 0; b < built.size(); ++b) {
         for (const auto p : level.clusters[b].platforms) {
@@ -1895,8 +1932,9 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
                 }
                 return false;
             };
+            const double back = detail::supportBackM(slabDepths[p], platforms[p].rib(style));
             const detail::SupportSite site{&platforms[p], &shape,  slabDepths[p], platforms[p].rib(style),
-                                           standing,      carries, mass,          structure,
+                                           standing,      carries, massFor(back), structureFor(back),
                                            &around};
             detail::placeSupports(site, built[b].supports, built[b].unsupported);
         }

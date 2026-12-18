@@ -351,6 +351,30 @@ void roundedCornerJoint() {
     }
 }
 
+// Whether any of a support's triangles lies in its building's cast section, more than 3 cm in (the
+// surface ends where the section begins to within a cell of its grid).
+bool surfaceInSection(const Building& b) {
+    std::vector<prkos::geometry::LabelledRing> region;
+    for (const auto& part : b.section) {
+        region.push_back(prkos::geometry::labelled(part.ring, 0));
+    }
+    for (const auto& s : b.supports) {
+        for (size_t t = 0; t + 2 < s.surface.size(); t += 3) {
+            const WorldPoint c{(s.surface[t].x + s.surface[t + 1].x + s.surface[t + 2].x) / 3,
+                               (s.surface[t].y + s.surface[t + 1].y + s.surface[t + 2].y) / 3};
+            int inside = 0;
+            for (int k = 0; k < 8; ++k) {
+                const double a = k * 3.14159265 / 4;
+                inside += prkos::geometry::covers(region, {c.x + .03 * std::cos(a), c.y + .03 * std::sin(a)});
+            }
+            if (inside == 8) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void wallAnchor() {
     // A slab 27.5 m out of a tall room's outer wall, 20 m above the ground: the cantilever is seated in the
     // wall as it is cast, which leaves 0.5 m of it between the face and the room.
@@ -403,6 +427,13 @@ void lowerRoofAnchor() {
     const auto& s = b.supports[0];
     expect(std::ranges::none_of(supportPoints(b), [&](WorldPoint p) { return inCavity(b, p); }),
            "nothing of the support reaches into the rooms");
+    expect(!s.surface.empty() && !surfaceInSection(b), "what the building hides of the support is left out");
+    const auto blends = [&](double k) {
+        return std::ranges::any_of(s.depth.joints,
+                                   [&](const SupportJoint& j) { return std::abs(j.blendM - k) < 1e-9; });
+    };
+    expect(blends(.30) && blends(.40) && blends(.35),
+           "the support is blended in depth into its slab, the wall and the lower roof");
     const auto lowest = *std::ranges::max_element(s.graph.nodes, {}, &WorldPoint::y);
     expect(lowest.y > -4 && lowest.y < -3.2 && lowest.x > 1 && lowest.x < 3.5 && castAt(b, lowest),
            "the lower rib is seated where the cove meets the roof");
@@ -421,6 +452,20 @@ void lowerRoofAnchor() {
     again.previous = away;
     const auto back = generate(rooms, Style{}, {}, {}, {}, std::span{&slab, 1}, again);
     expect(back.size() == 1 && back[0].supports == b.supports, "moved away and back, the same support");
+}
+
+void depthContact() {
+    // A slab reaching 6 m back from a room only 3.8 m deep: its support would stand behind the room, so the
+    // room's wall holds none; a tunnel of the slab's own depth would.
+    const Room tall{u"tall", {-10, 0, -26, 0}};
+    auto slab = platform(u"ledge", {{.25, -20}, {27.75, -20}});
+    slab.inherit = false;
+    slab.depthM = 6;
+    Surroundings around;
+    around.rock = [](WorldPoint p) { return p.y > 0; };
+    const auto built = generate(std::span{&tall, 1}, Style{}, {}, {}, {}, std::span{&slab, 1}, around);
+    expect(built.size() == 1 && built[0].supports.empty() && !built[0].unsupported.empty(),
+           "a support behind the room is not seated in its wall");
 }
 
 void thinRock() {
@@ -554,6 +599,7 @@ int main() {
     roundedCornerJoint();
     wallAnchor();
     lowerRoofAnchor();
+    depthContact();
     thinRock();
     tunnelMouth();
     windows();

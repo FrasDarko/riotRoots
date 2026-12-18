@@ -7,7 +7,8 @@ namespace prkos::buildings {
 namespace {
 /// The most grid nodes one support's surface is solved on; a larger support takes a coarser grid.
 constexpr size_t mostNodes = 4'000'000;
-/// The distance field is kept exact this many cells from the rim; further in only its sign matters.
+/// The outline's distance field is kept exact this many cells from the rim; further in only its sign
+/// matters. The joined solid's is kept exact as far as its widest blend reaches.
 constexpr int bandCells = 3;
 
 struct Grid {
@@ -19,6 +20,15 @@ struct Grid {
     WorldPoint point(int i, int j) const {
         return {left + i * cell, top + j * cell};
     }
+    /// A field at any point inside the grid, linear between its nodes.
+    double sample(std::span<const float> field, WorldPoint p) const {
+        const double fx = std::clamp((p.x - left) / cell, 0., nx - 1.001),
+                     fy = std::clamp((p.y - top) / cell, 0., ny - 1.001);
+        const int i = int(fx), j = int(fy);
+        const double u = fx - i, v = fy - j;
+        return (1 - v) * ((1 - u) * field[at(i, j)] + u * field[at(i + 1, j)]) +
+               v * ((1 - u) * field[at(i, j + 1)] + u * field[at(i + 1, j + 1)]);
+    }
 };
 double segmentDistance(WorldPoint p, WorldPoint a, WorldPoint b) {
     const double dx = b.x - a.x, dy = b.y - a.y, squared = dx * dx + dy * dy;
@@ -26,10 +36,10 @@ double segmentDistance(WorldPoint p, WorldPoint a, WorldPoint b) {
     t = std::clamp(t, 0., 1.);
     return std::hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
 }
-// The signed distance to the outline at every node: negative inside (non-zero winding), exact within the
-// band and ± the band beyond.
-std::vector<float> distanceField(std::span<const Ring> rings, const Grid& g) {
-    const double band = bandCells * g.cell;
+// The signed distance to rings at every node: negative inside (non-zero winding), exact within `band`
+// cells and ± the band beyond.
+std::vector<float> distanceField(std::span<const Ring> rings, const Grid& g, int cells) {
+    const double band = cells * g.cell;
     std::vector<float> field(size_t(g.nx) * size_t(g.ny), float(band));
     for (const auto& ring : rings) {
         for (size_t k = 0; k < ring.size(); ++k) {
@@ -85,6 +95,14 @@ double supportHalfThickness(double r, double limitM) {
     return limitM > 0 ? d0 / std::pow(1 + std::pow(d0 / limitM, 6), 1 / 6.) : d0;
 }
 
+double supportBlend(double distanceM, double blendM) {
+    if (!(blendM > 0) || !(distanceM < blendM)) {
+        return 0;
+    }
+    const double root = std::sqrt(blendM) - std::sqrt(std::max(0., distanceM));
+    return root * root;
+}
+
 double supportShift(WorldPoint point, std::span<const SlabBend> bends) {
     double shift = 0;
     for (const auto& bend : bends) {
@@ -133,9 +151,30 @@ std::vector<SurfaceVertex> supportSurface(std::span<const Ring> outline, const S
     g.top = top - 2 * g.cell;
     g.nx = int(std::ceil((right - left) / g.cell)) + 5;
     g.ny = int(std::ceil((bottom - top) / g.cell)) + 5;
-    const auto field = distanceField(outline, g);
+    const auto field = distanceField(outline, g, bandCells);
     const size_t count = field.size();
     auto inside = [&](size_t k) { return field[k] < 0; };
+    // What the support is joined to, and how far its front comes forward round the joints.
+    double widest = 0;
+    for (const auto& joint : settings.joints) {
+        widest = std::max(widest, joint.blendM);
+    }
+    const auto joined = settings.joined.empty()
+                            ? std::vector<float>{}
+                            : distanceField(settings.joined, g, int(std::ceil(widest / g.cell)) + 2);
+    auto hiddenByJoined = [&](size_t k) { return !joined.empty() && joined[k] < 0; };
+    auto blendAt = [&](WorldPoint p, double distance) {
+        double forward = 0;
+        for (const auto& joint : settings.joints) {
+            const double t = std::clamp((std::hypot(p.x - joint.at.x, p.y - joint.at.y) - joint.aroundM) /
+                                            std::max(joint.fadeM, 1e-9),
+                                        0., 1.);
+            forward =
+                std::max(forward, supportBlend(distance, joint.blendM * (1 - 3 * t * t + 2 * t * t * t)));
+        }
+        return forward;
+    };
+    auto forwardAt = [&](WorldPoint p) { return joined.empty() ? 0. : blendAt(p, g.sample(joined, p)); };
     // The share of a cell from node p to neighbour q at which the rim lies.
     auto share = [&](size_t p, size_t q) {
         const double a = -field[p], b = field[q];
@@ -204,16 +243,18 @@ std::vector<SurfaceVertex> supportSurface(std::span<const Ring> outline, const S
     // The front face at every node inside, and the rim where it meets the back.
     const double z0 = settings.middleM;
     std::vector<float> depth(count, 0.f);
-    std::vector<bool> blocked(count, false); // in the rock
+    std::vector<bool> blocked(count, false); // hidden by what it is joined to or by the rock
     for (const auto& node : nodes) {
         const auto k = node.k;
         const int i = int(k % size_t(g.nx)), j = int(k / size_t(g.nx));
         const auto p = g.point(i, j);
         const double r = std::sqrt(std::max(0., 2 * u[k]));
-        depth[k] = float(z0 - supportShift(p, settings.bends) - supportHalfThickness(r, settings.limitM));
-        blocked[k] = rock && rock(p);
+        const double forward = joined.empty() ? 0. : blendAt(p, joined[k]);
+        depth[k] =
+            float(z0 - supportShift(p, settings.bends) - supportHalfThickness(r, settings.limitM) - forward);
+        blocked[k] = hiddenByJoined(k) || (rock && rock(p));
     }
-    auto rimDepth = [&](WorldPoint p) { return float(z0 - supportShift(p, settings.bends)); };
+    auto rimDepth = [&](WorldPoint p) { return float(z0 - supportShift(p, settings.bends) - forwardAt(p)); };
     // The normal at a node from the slope of the face, towards the rim where a neighbour is outside.
     std::vector<std::array<float, 3>> normals(count, {0.f, 0.f, 1.f});
     for (const auto& node : nodes) {
@@ -276,13 +317,19 @@ std::vector<SurfaceVertex> supportSurface(std::span<const Ring> outline, const S
             return SurfaceVertex{
                 float(at.x), float(at.y), rimDepth(at), {float(n.x / l), float(n.y / l), 0.f}};
         }
-        // The rock: halve the edge until its rim is found, and take the face there.
-        double lo = 0, hi = 1;
-        for (int step = 0; step < 8; ++step) {
-            const double mid = (lo + hi) / 2;
-            (rock({a.x + (b.x - a.x) * mid, a.y + (b.y - a.y) * mid}) ? hi : lo) = mid;
+        // What it is joined to, by its distance field; else the rock: halve the edge until its rim is
+        // found. The face there is taken between the two nodes.
+        double t = 0;
+        if (hiddenByJoined(q) && !hiddenByJoined(p)) {
+            t = std::clamp(joined[p] / (joined[p] - joined[q]), 0.f, 1.f);
+        } else {
+            double lo = 0, hi = 1;
+            for (int step = 0; step < 8; ++step) {
+                const double mid = (lo + hi) / 2;
+                (rock && rock({a.x + (b.x - a.x) * mid, a.y + (b.y - a.y) * mid}) ? hi : lo) = mid;
+            }
+            t = (lo + hi) / 2;
         }
-        const double t = (lo + hi) / 2;
         const auto& np = normals[p];
         const auto& nq = normals[q];
         std::array<float, 3> n{};

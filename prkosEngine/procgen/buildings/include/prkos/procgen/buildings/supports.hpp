@@ -24,7 +24,9 @@
 /// one), a free end by a round cap, and the straight stretches between. supportSurface gives the outline
 /// its depth: the half thickness grows from nothing at the rim with the distance field of the whole outline
 /// (one field for the whole tree, so a fork swells without a ridge), and near the slab the support bends
-/// towards the viewer (the C bend), so that it seems to grow out of the slab.
+/// towards the viewer (the C bend), so that it seems to grow out of the slab. Where it is joined to its slab
+/// or to the building it is seated in, what that hides is left out, and round each joint the two are
+/// blended in depth as one cast (a local smooth union), so that light runs over the joint without a seam.
 ///
 /// @code
 ///   using namespace prkos::buildings;
@@ -136,6 +138,15 @@ struct SlabBend {
     double shiftM = 1.04;   ///< How far forward the support stands at the contact (R).
     bool operator==(const SlabBend&) const = default;
 };
+/// @brief Where a support is joined to what it touches in depth as well as in the plane (its slab, a wall,
+/// a roof): round it the two are blended as one cast.
+struct SupportJoint {
+    WorldPoint at;    ///< Where the rib enters it.
+    double blendM{};  ///< k of the smooth union: how far the blend reaches along either face, metres.
+    double aroundM{}; ///< The blend is whole this far from `at`, and dies away over `fadeM` beyond.
+    double fadeM = 1;
+    bool operator==(const SupportJoint&) const = default;
+};
 /// @brief The depth of a support: its middle plane and how far it may swell.
 struct SurfaceSettings {
     double middleM =
@@ -143,6 +154,10 @@ struct SurfaceSettings {
     double limitM = .66; ///< Its half thickness levels off softly below this (m): the slab's depth less Z0.
     double cellM = .06;  ///< The grid the depth is solved on.
     std::vector<SlabBend> bends{};
+    /// What the support is joined to, in the level's plane, solid on the right (non-zero winding): its slab
+    /// and the buildings it is seated in, as deep as the support or deeper. It hides what lies in it.
+    std::vector<Ring> joined{};
+    std::vector<SupportJoint> joints{}; ///< Where it is blended into `joined`.
     bool operator==(const SurfaceSettings&) const = default;
 };
 /// @brief One corner of a triangle of a support's front face.
@@ -160,6 +175,13 @@ struct SurfaceVertex {
 /// largest of the bends' shifts: with t = |along| / W clamped to 1, f = 1 − 3t² + 2t³ and a = h / (H f)
 /// clamped to 1 for h below the slab, S = R f (1 − √(a (2 − a))): R at the contact, nothing at the foot
 /// of the bend.
+///
+/// Round its joints the front comes forward further, by supportBlend(w, k): w is how far the point lies
+/// from `joined` in the plane, k a joint's blendM, whole within its aroundM and dying away smoothly
+/// (1 − 3t² + 2t³) over its fadeM, so that the blend never bridges a gap far from a joint; of several
+/// joints the largest, never their sum. Only the front moves: the rim stays where the outline is.
+/// What lies in `joined` or in the rock is left out, so that the face ends where the structure or the rock
+/// hides it.
 /// @param rock Whether a point lies in the rock; what does is left out (the rock hides it). None: no rock.
 /// @return Triangles, three vertices each, in no particular order; none for an empty outline.
 std::vector<SurfaceVertex> supportSurface(std::span<const Ring> outline, const SurfaceSettings& settings,
@@ -169,4 +191,9 @@ std::vector<SurfaceVertex> supportSurface(std::span<const Ring> outline, const S
 double supportHalfThickness(double r, double limitM);
 /// @return The forward shift (S) of the C bend at `point`: the largest of the bends'.
 double supportShift(WorldPoint point, std::span<const SlabBend> bends);
+/// @return How far a face meeting a solid square to it comes forward where the two are blended as one, at
+/// `distanceM` from the solid: (√k − √w)² for w below k, else nothing. It is the polynomial smooth union
+/// U(a, b) = min(a, b) − h² / 4k, h = max(k − |a − b|, 0), of the two faces' signed distances: tangent to
+/// the face at w = k and to the solid at w = 0, k / 4 forward where both lie k / 4 off.
+double supportBlend(double distanceM, double blendM);
 } // namespace prkos::buildings

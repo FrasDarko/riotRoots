@@ -219,6 +219,58 @@ int main() {
                    supportShift({.5, 0}, two) <= 1.04,
                "of two bends the larger shift, never their sum");
     }
+    // A rib standing on a roof, joined to it: the roof hides what lies in it, and round the joint the
+    // front comes forward into the roof as one cast (the smooth union); far from it nothing changes.
+    {
+        const double k = .35;
+        expect(std::abs(supportBlend(0, k) - k) < 1e-12 && std::abs(supportBlend(k / 4, k) - k / 4) < 1e-12 &&
+                   supportBlend(k, k) == 0 && supportBlend(2 * k, k) == 0 && supportBlend(.1, 0) == 0,
+               "the blend is k at the solid, k / 4 where both faces lie k / 4 off, nothing from k out");
+        expect(supportBlend(.01, k) - supportBlend(.02, k) >
+                   10 * (supportBlend(k - .02, k) - supportBlend(k - .01, k)),
+               "the blend runs into the solid steeply and leaves the face flat");
+        const Ring rib{{-.2, -3}, {.2, -3}, {.2, .3}, {-.2, .3}};
+        const Ring roof{{-3, 0}, {3, 0}, {3, .5}, {-3, .5}};
+        SurfaceSettings alone;
+        alone.cellM = .04;
+        auto joined = alone;
+        joined.joined = {roof};
+        joined.joints = {{{0, 0}, k, .5}};
+        const auto bare = supportSurface(std::span{&rib, 1}, alone, {});
+        const auto blended = supportSurface(std::span{&rib, 1}, joined, {});
+        expect(!blended.empty() &&
+                   std::ranges::none_of(blended, [](const SurfaceVertex& v) { return v.y > 1e-4; }),
+               "nothing of the rib in the roof is drawn");
+        const auto frontAt = [](const std::vector<SurfaceVertex>& t, double y) {
+            double front = 1e9;
+            for (const auto& v : t) {
+                if (std::abs(v.x) < .03 && std::abs(v.y - y) < .025) {
+                    front = std::min(front, double(v.depth));
+                }
+            }
+            return front;
+        };
+        const double forward = frontAt(bare, -.1) - frontAt(blended, -.1);
+        expect(std::abs(forward - supportBlend(.1, k)) < .02,
+               "0.1 m above the roof the front comes forward by the blend");
+        expect(std::abs(frontAt(bare, -2.5) - frontAt(blended, -2.5)) < 1e-6,
+               "far from the joint nothing changes");
+        double up = 0;
+        int count = 0;
+        for (const auto& v : blended) {
+            if (std::abs(v.x) < .1 && v.y > -.05) {
+                up += v.normal[1];
+                ++count;
+            }
+        }
+        expect(count > 0 && up / count < -.5, "at the roof the rib's face turns to the roof's");
+        auto unblended = joined;
+        unblended.joints.clear();
+        const auto cut = supportSurface(std::span{&rib, 1}, unblended, {});
+        expect(std::ranges::none_of(cut, [](const SurfaceVertex& v) { return v.y > 1e-4; }) &&
+                   std::abs(frontAt(bare, -.1) - frontAt(cut, -.1)) < 1e-6,
+               "joined with no blend, the roof still hides the rib, and its front stays");
+    }
     if (failures == 0) {
         std::puts("supports: all checks passed");
     }

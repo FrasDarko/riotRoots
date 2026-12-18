@@ -48,19 +48,6 @@ constexpr double mitreWalls = 3;
 /// The outer face's corners are rounded at least this much, metres.
 constexpr double smallestRadiusM = .15;
 
-WorldPoint plus(WorldPoint a, WorldPoint b) {
-    return {a.x + b.x, a.y + b.y};
-}
-WorldPoint times(WorldPoint a, double s) {
-    return {a.x * s, a.y * s};
-}
-double length(WorldPoint v) {
-    return std::hypot(v.x, v.y);
-}
-WorldPoint unit(WorldPoint v) {
-    const double l = length(v);
-    return {v.x / l, v.y / l};
-}
 // Whether an edge of a space (space on its right) is a floor: the space lies above it and it is no
 // steeper than a shaft.
 bool isFloor(WorldPoint a, WorldPoint b) {
