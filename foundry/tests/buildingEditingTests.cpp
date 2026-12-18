@@ -1,10 +1,12 @@
 // Building rooms without a window: the shared rectangle rules (edges near the pointer, dragging,
-// snapping) and the building commands of an EditSession (rooms and tunnels drawn, moved, changed and
+// snapping), the rules of drawing tunnels (snapping, 15 degree steps, width handles, parts under the
+// pointer) and the building commands of an EditSession (rooms and tunnels drawn, moved, changed and
 // deleted, the style, undo).
 //
 //   building_editing_tests
 #include "editing/boxEditing.hpp"
 #include "editing/editSession.hpp"
+#include "editing/tunnelEditing.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -57,6 +59,113 @@ void boxRules() {
     const std::vector<Bounds> peers{{6, 9, 0, 3}, {6, 9, 20, 23}};
     foundry::peerLines(box, peers, true, .5, found);
     require(found.size() == 2 && found[0].at == 6 && found[1].at == 9, "only the peer beside the box counts");
+}
+
+bool near(prkos::WorldPoint a, prkos::WorldPoint b) {
+    return near(a.x, b.x) && near(a.y, b.y);
+}
+
+void tunnelRules() {
+    using foundry::TunnelPart;
+    using foundry::TunnelTarget;
+    // Shift: the nearest 15 degree step, the distance on the grid; level and upright exactly.
+    require(foundry::constrainDirection({0, 0}, {10, 1.2}, .5) == prkos::WorldPoint{10, 0},
+            "a nearly level segment becomes level");
+    require(foundry::constrainDirection({2, 1}, {2.3, -4}, .5) == prkos::WorldPoint{2, -4},
+            "a nearly upright segment becomes upright");
+    const auto slope = foundry::constrainDirection({0, 0}, {3, -3.2}, 0);
+    require(near(slope.x, -slope.y) && near(std::hypot(slope.x, slope.y), std::hypot(3, 3.2)),
+            "a steep one takes 45 degrees and keeps its length");
+    require(near(foundry::slopeDeg({0, 0}, {-4, -4}), 45) && near(foundry::slopeDeg({0, 0}, {4, 0}), 0),
+            "a slope is measured up from the horizontal, either way along");
+
+    // Drawn along its floor the space lies above the line; along its centre, on both sides.
+    prkos::buildings::Tunnel tunnel;
+    tunnel.id = u"tunnel-1";
+    tunnel.points = {{{0, 0}}, {{10, 0}}};
+    require(near(foundry::freeSide({0, 0}, {1, 0}), {0, -1}) &&
+                near(foundry::freeSide({1, 0}, {0, 0}), {0, -1}),
+            "the free side faces up whichever way the line is drawn");
+    require(near(foundry::widthHandle(tunnel, 0), {0, -2.4}), "a floor's width handle is on the ceiling");
+    require(foundry::widthFromHandle(tunnel, 1, {10, -3.04}, .1) == 3, "the width follows its handle");
+    require(foundry::widthFromHandle(tunnel, 1, {10, 4}, .1) == .5, "a width keeps inside its range");
+    auto centred = tunnel;
+    centred.line = prkos::buildings::TunnelLine::Centre;
+    require(near(foundry::widthHandle(centred, 0), {0, -1.2}) &&
+                foundry::widthFromHandle(centred, 0, {0, -2}, 0) == 4,
+            "a centre line's handle is half the width off it");
+
+    auto part = foundry::tunnelPartAt(tunnel, {.1, -.1}, .2, true);
+    require(part && part->kind == TunnelPart::Point && part->index == 0, "a point is picked first");
+    part = foundry::tunnelPartAt(tunnel, {10.1, -2.4}, .2, true);
+    require(part && part->kind == TunnelPart::Width && part->index == 1, "then a width handle");
+    require(!foundry::tunnelPartAt(tunnel, {10.1, -2.4}, .2, false) ||
+                foundry::tunnelPartAt(tunnel, {10.1, -2.4}, .2, false)->kind == TunnelPart::Segment,
+            "a handle is only picked where handles are shown");
+    part = foundry::tunnelPartAt(tunnel, {5, .1}, .2, true);
+    require(part && part->kind == TunnelPart::Segment && near(part->at, {5, 0}), "then its line");
+    part = foundry::tunnelPartAt(tunnel, {5, -1}, .2, true);
+    require(part && part->kind == TunnelPart::Segment && part->index == 0, "then its clear space");
+    require(!foundry::tunnelPartAt(tunnel, {5, -3}, .2, true) &&
+                !foundry::tunnelPartAt(tunnel, {5, 1}, .2, true),
+            "nothing outside it");
+
+    auto inserted = foundry::withPoint(tunnel, 0, {5, 0});
+    require(inserted.points.size() == 3 && inserted.points[1].at == prkos::WorldPoint{5, 0} &&
+                !inserted.points[1].widthM,
+            "an inserted point takes the tunnel's width");
+    tunnel.points[1].widthM = 4;
+    inserted = foundry::withPoint(tunnel, 0, {5, 0});
+    require(inserted.points[1].widthM && near(*inserted.points[1].widthM, 3.2),
+            "between widths of their own it takes the width there");
+
+    // Snapping: a tunnel's end before an opening before a tunnel's line before a floor before the grid.
+    foundry::EditSession session;
+    const auto hall = session.addBuildingRoom({20, 28, 0, 4});
+    tunnel.points = {{{0, 0}}, {{10, 0}}};
+    const auto id = session.addBuildingTunnel(tunnel);
+    const auto& doc = session.document();
+    auto snap = [&](prkos::WorldPoint at, const prkos::organic::Id& skip = {}) {
+        return foundry::snapTunnelPoint(at, .4, .5, doc.buildingTunnels, doc.buildingRooms,
+                                        session.buildings(), skip);
+    };
+    auto snapped = snap({9.8, .1});
+    require(snapped.target == TunnelTarget::TunnelEnd && snapped.at == prkos::WorldPoint{10, 0} &&
+                snapped.owner == id,
+            "a tunnel's end is the strongest target");
+    snapped = snap({4.3, .2});
+    require(snapped.target == TunnelTarget::Tunnel && near(snapped.at, {4.3, 0}),
+            "a tunnel's line is a target");
+    require(snap({4.3, .2}, id).target == TunnelTarget::Grid, "the tunnel being edited is not");
+    snapped = snap({23.2, 3.8});
+    require(snapped.target == TunnelTarget::RoomFloor && snapped.at == prkos::WorldPoint{23, 4} &&
+                snapped.owner == hall,
+            "a room's floor is a target, at the grid's x");
+    snapped = snap({15.2, 7.4});
+    require(snapped.target == TunnelTarget::Grid && snapped.at == prkos::WorldPoint{15, 7.5},
+            "else the grid");
+    require(foundry::snapTunnelPoint({15.2, 7.4}, .4, 0, doc.buildingTunnels, doc.buildingRooms,
+                                     session.buildings())
+                    .target == TunnelTarget::Free,
+            "without a grid nothing else snaps");
+    // A tunnel into the room's left wall gets an entrance there: a target, at the middle of its foot.
+    tunnel.points = {{{12, 4}}, {{20, 4}}};
+    tunnel.points[1].widthM.reset();
+    session.addBuildingTunnel(tunnel);
+    const prkos::buildings::Cut* entrance = nullptr;
+    for (const auto& building : session.buildings()) {
+        for (const auto& cut : building.openings) {
+            if (cut.opening.room == hall && !cut.opening.closed) {
+                entrance = &cut;
+            }
+        }
+    }
+    require(entrance != nullptr, "a tunnel into a room opens its wall");
+    const auto& b = entrance->box;
+    snapped = snap({b.left - .2, (b.top + b.bottom) / 2});
+    require(snapped.target == TunnelTarget::Opening && snapped.owner == hall &&
+                near(snapped.at, {(b.left + b.right) / 2, b.bottom}),
+            "an opening is a target, at the middle of its foot");
 }
 
 void sessionCommands() {
@@ -197,6 +306,7 @@ void sessionTunnels() {
 int main() {
     try {
         boxRules();
+        tunnelRules();
         sessionCommands();
         sessionTunnels();
     } catch (const std::exception& error) {

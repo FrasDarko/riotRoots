@@ -8,7 +8,8 @@ foundry/
   app/        main(): command line, window, event loop (waits for input unless something is busy)
   editing/    headless and unit-tested: EditSession (document, undo, generated terrain, islands and
               buildings), terrainCurves (rules of the Terrain tool), terrainPreview (background
-              generation), boxEditing (rules of every rectangle tool), roomPlacement
+              generation), boxEditing (rules of every rectangle tool), tunnelEditing (rules of
+              drawing and editing building tunnels), roomPlacement
   editor/     LevelEditor, the workspace: one file per concern
                 workspace.cpp     layout, toolbar, canvas input, shortcuts, dialogs
                 navigation.cpp    camera controls, fitting, the minimap
