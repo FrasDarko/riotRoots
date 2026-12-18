@@ -23,6 +23,14 @@ auto findSurface(prkos::LevelDocument& doc, const prkos::organic::Id& id) {
     }
     return it;
 }
+// A tunnel's path changed: the entrances decided for it go where it passes now.
+void followTunnel(prkos::LevelDocument& doc, const prkos::organic::Id& tunnel) {
+    for (auto& opening : doc.buildingOpenings) {
+        if (opening.kind == prkos::buildings::OpeningKind::Entrance && opening.other == tunnel) {
+            opening.at.reset();
+        }
+    }
+}
 // Only materialize new relationships involving edited rooms. An existing v3 level
 // can be opened or saved without adopting constraints on untouched buildings.
 using Region = prkos::architecture::Region;
@@ -310,19 +318,21 @@ void EditSession::edit(const std::function<void(prkos::LevelDocument&)>& operati
 void EditSession::refreshBuildings() {
     // Entrances are proposed where these meet a floor.
     std::vector<prkos::Path> ground;
-    if (!current.buildingRooms.empty()) {
+    if (!current.buildingRooms.empty() || !current.buildingTunnels.empty()) {
         if (current.terrain) {
             ground = current.terrain->curves;
         }
         ground.insert(ground.end(), current.authored.paths.begin(), current.authored.paths.end());
     }
-    if (current.buildingRooms == castRooms && current.buildingStyle == castStyle &&
-        current.buildingOpenings == castOpenings && ground == castGround) {
+    if (current.buildingRooms == castRooms && current.buildingTunnels == castTunnels &&
+        current.buildingStyle == castStyle && current.buildingOpenings == castOpenings &&
+        ground == castGround) {
         return;
     }
     cast = prkos::buildings::generate(current.buildingRooms, current.buildingStyle, current.buildingOpenings,
-                                      ground);
+                                      ground, current.buildingTunnels);
     castRooms = current.buildingRooms;
+    castTunnels = current.buildingTunnels;
     castStyle = current.buildingStyle;
     castOpenings = current.buildingOpenings;
     castGround = std::move(ground);
@@ -496,6 +506,15 @@ void EditSession::translateMany(const std::set<prkos::organic::Id>& owners, prko
                     ++moved;
                 }
             }
+            for (auto& tunnel : doc.buildingTunnels) {
+                if (owners.contains(tunnel.id)) {
+                    for (auto& point : tunnel.points) {
+                        movePoint(point.at);
+                    }
+                    followTunnel(doc, tunnel.id);
+                    ++moved;
+                }
+            }
             if (moved != owners.size()) {
                 throw std::invalid_argument("A selected owner no longer exists");
             }
@@ -527,7 +546,7 @@ void EditSession::erase(const prkos::organic::Id& id) {
         if (std::erase_if(doc.regions, matches)) {
             return;
         }
-        if (std::erase_if(doc.buildingRooms, matches)) {
+        if (std::erase_if(doc.buildingRooms, matches) || std::erase_if(doc.buildingTunnels, matches)) {
             std::erase_if(doc.buildingOpenings, [&](const prkos::buildings::Opening& opening) {
                 return opening.room == id || opening.other == id;
             });
@@ -578,6 +597,34 @@ void EditSession::setBuildingRoom(const prkos::organic::Id& id, prkos::organic::
         },
         id);
 }
+prkos::organic::Id EditSession::addBuildingTunnel(prkos::buildings::Tunnel tunnel) {
+    if (!tunnel.valid()) {
+        throw std::invalid_argument("A tunnel needs two points apart, and its values inside their ranges.");
+    }
+    edit([&](auto& doc) {
+        tunnel.id = doc.allocateId("tunnel");
+        doc.buildingTunnels.push_back(tunnel);
+    });
+    return tunnel.id;
+}
+void EditSession::setBuildingTunnel(const prkos::buildings::Tunnel& tunnel, bool amend) {
+    if (!tunnel.valid()) {
+        throw std::invalid_argument("A tunnel needs two points apart, and its values inside their ranges.");
+    }
+    edit(
+        [&](auto& doc) {
+            const auto it = std::ranges::find(doc.buildingTunnels, tunnel.id, &prkos::buildings::Tunnel::id);
+            if (it == doc.buildingTunnels.end()) {
+                throw std::invalid_argument("Select an existing tunnel.");
+            }
+            const bool moved = it->points != tunnel.points || it->line != tunnel.line;
+            *it = tunnel;
+            if (moved) {
+                followTunnel(doc, tunnel.id);
+            }
+        },
+        {}, false, amend);
+}
 void EditSession::setBuildingStyle(const prkos::buildings::Style& style, bool amend) {
     if (!style.valid()) {
         throw std::invalid_argument("A building style value is outside its range.");
@@ -586,7 +633,9 @@ void EditSession::setBuildingStyle(const prkos::buildings::Style& style, bool am
 }
 void EditSession::setBuildingOpening(const prkos::buildings::Opening& opening) {
     const bool between = opening.kind != prkos::buildings::OpeningKind::Entrance;
-    if (opening.room.empty() || between == opening.other.empty() ||
+    // An entrance leads in from outside or from a tunnel; only a tunnel's goes through a floor.
+    if (opening.room.empty() || (between && opening.other.empty()) ||
+        (opening.wall == prkos::buildings::Wall::Floor && (between || opening.other.empty())) ||
         (opening.at && !(std::isfinite(*opening.at) && *opening.at >= 0)) ||
         (opening.size && !(std::isfinite(*opening.size) && *opening.size > 0))) {
         throw std::invalid_argument("An opening needs its rooms, a place along its wall and a size.");
