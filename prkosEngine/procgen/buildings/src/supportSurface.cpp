@@ -1,6 +1,7 @@
 #include "prkos/procgen/buildings/supports.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 namespace prkos::buildings {
