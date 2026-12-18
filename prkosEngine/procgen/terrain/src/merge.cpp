@@ -138,7 +138,12 @@ void joinWalks(std::vector<Polyline>& left, std::vector<Polyline>& right, double
             for (Polyline& a : left) {
                 const std::size_t n = a.size();
                 if (n >= 4 && std::abs(a[n - 2] - s) <= ON_SEAM && std::abs(a[n - 1] - b[1]) <= MEET) {
-                    a.insert(a.end(), b.begin() + 2, b.end());
+                    // Appended one by one: MinGW GCC 13 reports a false -Wstringop-overflow on the range
+                    // insert.
+                    a.reserve(n + b.size() - 2);
+                    for (std::size_t k = 2; k < b.size(); k++) {
+                        a.push_back(b[k]);
+                    }
                     joined = true;
                     break;
                 }
