@@ -12,7 +12,7 @@ layout(set = 3, binding = 0, std140) uniform Casters {
     vec4 place;
     // The sun: the direction towards it (unit) and how far its rays go, metres. The lamps: their number.
     vec4 light;
-    vec4 lampsAt[4]; // Where each lamp hangs.
+    vec4 lampsAt[4]; // Where each lamp hangs; the model that carries it, or -1.
     vec4 capsuleFrame;
     vec4 casters[32];
     vec4 capsules[192];
@@ -35,10 +35,10 @@ void main() {
         vec3 to = lampsAt[i].xyz - p;
         float d = length(to);
         if (d > 1e-3) {
-            shadow[i] = max(shadow[i], capsulesShadow(p, to / d, d, -1));
+            shadow[i] = max(shadow[i], capsulesShadow(p, to / d, d, -1, int(lampsAt[i].w)));
         }
     }
 #else
-    shadow.r = max(shadow.r, capsulesShadow(p, light.xyz, light.w, -1));
+    shadow.r = max(shadow.r, capsulesShadow(p, light.xyz, light.w, -1, -1));
 #endif
 }

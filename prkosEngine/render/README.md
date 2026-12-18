@@ -85,9 +85,10 @@ light's colour towards its own, and a room's material answers it as it answers t
 shadows on the same lattice: `lampMarch.frag` sends a ray from each texel within a lamp's reach to the
 lamp (its depth changing in a straight line on the way), with the sun's skipping and bias, a lamp to a
 channel, and `shadowSoften.frag` softens them. A shadow takes as much of a lamp's light as of the sun's.
-Four lamps add about 0.25 ms to a 1920 x 1080 view; the test above checks that a room's roof shadows its
-rear wall from a lamp above it. A tile painted for `draw` shows its
-picture until its replacement is ready.
+A lamp a model carries (`Lamp::carrier`) casts no shadow of that model: the hand that holds it does not
+darken its light. Four lamps add about 0.25 ms to a 1920 x 1080 view on the development machine's
+integrated GPU; the test above checks that a room's roof shadows its rear wall from a lamp above it. A tile
+painted for `draw` shows its picture until its replacement is ready.
 
 The sky's light (`Appearance::sky`, `SkyLight`) stands for the level's sun and ambient light when a day
 passes: a sun or a moon whose direction lights the rock (each tile's `TerrainShading` is pushed with it

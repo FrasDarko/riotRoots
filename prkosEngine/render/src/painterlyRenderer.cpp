@@ -386,6 +386,7 @@ struct PainterlyRenderer::Impl {
     };
     std::vector<Shadower> shadowers;
     std::vector<int> shownShadowers;
+    std::vector<int> shadowerOf; ///< For each of draw()'s models, its index among `shadowers` or -1.
     bool background;
     DrawLayout layout;
     std::vector<Batch> cropped;
@@ -564,7 +565,7 @@ struct PainterlyRenderer::Impl {
     }
     /// The lamps lighting this frame as lamp.glsl takes them, in the frame latticeBlock() describes: the
     /// view's rise, one over the terrain's units per metre there, their number; then for each where it is
-    /// drawn, its depth, its reach, and its colour times its strength.
+    /// drawn, its depth, its reach, its colour times its strength and the model that carries it (carrier()).
     std::array<float, 36> lampBlock(WorldPoint offset, double scale) const {
         std::array<float, 36> block{float(rise), float(1 / (lattice.unitsPerMetre * scale)),
                                     float(lamps.size())};
@@ -578,8 +579,15 @@ struct PainterlyRenderer::Impl {
             for (size_t c = 0; c < 3; ++c) {
                 at[4 + c] = lamp.colour[c] * lamp.strength;
             }
+            at[7] = float(carrier(lamp));
         }
         return block;
+    }
+    /// @return The index among `shadowers` of the model that carries `lamp` (Lamp::carrier), or -1.
+    int carrier(const Lamp& lamp) const {
+        return lamp.carrier >= 0 && size_t(lamp.carrier) < shadowerOf.size()
+                   ? shadowerOf[size_t(lamp.carrier)]
+                   : -1;
     }
     /// The daylight as casting.frag takes it, in the frame latticeBlock() describes: its first node, its
     /// nodes per metre, 1 when there is one; its nodes across and down, how much lower than where it lies a
@@ -740,10 +748,12 @@ struct PainterlyRenderer::Impl {
         capsules.clear();
         shadowers.clear();
         shownShadowers.clear();
+        shadowerOf.assign(instances.size(), -1);
         if (!modelPass) {
             return;
         }
-        for (const ModelInstance& instance : instances) {
+        for (size_t index = 0; index < instances.size(); ++index) {
+            const ModelInstance& instance = instances[index];
             const auto b = modelPass->reach(instance, rise);
             if (!b) {
                 continue;
@@ -771,7 +781,7 @@ struct PainterlyRenderer::Impl {
                             hi[i] = std::max({hi[i], k.a[i] + k.radius, k.b[i] + k.radius});
                         }
                     }
-                    shadower = int(shadowers.size());
+                    shadower = shadowerOf[index] = int(shadowers.size());
                     shadowers.push_back({{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2},
                                          std::hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2,
                                          first,
@@ -1194,6 +1204,7 @@ struct PainterlyRenderer::Impl {
                 block[8 + 4 * i] = float(lamps[i].position.x - corner.x);
                 block[9 + 4 * i] = float(lamps[i].position.y - corner.y);
                 block[10 + 4 * i] = 0;
+                block[11 + 4 * i] = float(carrier(lamps[i]));
             }
             texelPass(cmd, lampModelShadow, l.lampShaded.get(), l.w, l.h,
                       {kept.depth.get(), l.lampSoft.get()}, block, std::span(&l.lampView, 1), stats);

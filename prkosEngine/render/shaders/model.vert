@@ -32,7 +32,8 @@ layout(set = 1, binding = 2, std140) uniform Sun {
     vec4 latticeSize; // Its texels in use; 1 when the lamps' shadows are cast.
     vec4 light;
     vec4 lampFrame; // The view's rise, metres per unit of depth, the number of lamps.
-    vec4 lamps[8];  // Two for each: where it is drawn, its depth and its reach in metres; its colour.
+    vec4 lamps[8];  // Two for each: where it is drawn, its depth and its reach in metres; its colour, and
+                    // the model that carries it or -1.
     vec4 daylight;
     vec4 daylightFrame;
     vec4 skyLight, sunLight;
@@ -87,14 +88,14 @@ void castOn(vec3 p, float z, int self, out float sun, out vec4 lamp) {
         sun /= max(total, 1e-12);
         lamp /= max(total, 1e-12);
     }
-    sun = max(sun, capsulesShadow(p, sunWorld.xyz, sunWorld.w, self));
+    sun = max(sun, capsulesShadow(p, sunWorld.xyz, sunWorld.w, self, -1));
     for (int i = 0; i < int(lampFrame.z); i++) {
         vec4 hangs = lamps[2 * i]; // where it is drawn, its depth, its reach in metres
         float lampDz = p.z + (hangs.z - z) * lampFrame.y;
         vec3 to = vec3(hangs.xy + vec2(0., lampFrame.x * lampDz), lampDz) - p;
         float d = length(to);
         if (d < hangs.w && d > 1e-3) {
-            lamp[i] = max(lamp[i], capsulesShadow(p, to / d, d, self));
+            lamp[i] = max(lamp[i], capsulesShadow(p, to / d, d, self, int(lamps[2 * i + 1].w)));
         }
     }
 }

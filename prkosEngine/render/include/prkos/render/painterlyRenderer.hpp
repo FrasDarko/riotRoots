@@ -54,6 +54,9 @@ struct Lamp {
     float reachM = 4;      ///< It lights nothing further away; its light fades out towards here.
     float strength = 0;    ///< 0 switches it off; 1 lights a surface facing it from 1 m like the sun.
     std::array<float, 3> colour{1, .78f, .52f}; ///< Linear, warm by default.
+    /// The model that carries it (an index into PainterlyRenderer::draw's models), or -1: its light passes
+    /// the hand that holds it, so that model casts no shadow of it.
+    int carrier = -1;
     bool operator==(const Lamp&) const = default;
 };
 /// The most lamps that light a frame: the first of Appearance::lamps that are on and reach the view.
