@@ -82,9 +82,12 @@ struct LevelDocument {
     /// its tunnel, so a tunnel that comes back keeps its settings.
     std::map<organic::Id, TunnelEdit> tunnels;
     /// Rooms of the buildings cast in one piece (prkos/procgen/buildings), as drawn; saved with
-    /// `buildingStyle` and `buildingOpenings` as `buildingsV1`. Separate from `regions`: the two
-    /// generators share nothing.
+    /// `buildingStyle`, `buildingOpenings` and `buildingTunnels` as `buildingsV1`. Separate from
+    /// `regions`: the two generators share nothing.
     std::vector<buildings::Room> buildingRooms;
+    /// Tunnels cast with the buildings, as drawn: their lines of points and settings. Not the generated
+    /// tunnels of `tunnels`.
+    std::vector<buildings::Tunnel> buildingTunnels;
     buildings::Style buildingStyle{}; ///< How the level's buildings are cast.
     /// What the designer decided about the buildings' openings: proposals moved, resized or closed,
     /// and openings added. At most one per place (buildings::Opening::samePlace).
@@ -95,9 +98,9 @@ struct LevelDocument {
     }
     /// @return Authored display name when available, otherwise the UTF-8 owner ID.
     std::string ownerName(const organic::Id& id) const;
-    /// @return The bounds of the authored paths, anchors, reservations, rooms, building rooms and foundation
-    /// beds, in metres; nullopt for a level without them. The terrain's ground reaches under them (see
-    /// prkos::terrainExtent).
+    /// @return The bounds of the authored paths, anchors, reservations, rooms, building rooms, the points of
+    /// building tunnels and foundation beds, in metres; nullopt for a level without them. The terrain's
+    /// ground reaches under them (see prkos::terrainExtent).
     std::optional<organic::Bounds> contentBounds() const;
     /// @return Whether this route's original override record accepts the native numeric variant.
     bool canVarySurface(const organic::Id& owner) const;

@@ -1,5 +1,5 @@
-// The level document keeps the rooms of cast buildings, their style and the designer's openings
-// (buildingsV1).
+// The level document keeps the rooms and tunnels of cast buildings, their style and the designer's
+// openings (buildingsV1).
 #include "prkos/level/levelDocument.hpp"
 #include <cstdio>
 #include <stdexcept>
@@ -35,7 +35,12 @@ int main() {
                   "autoEntrances": false},
         "openings": [{"kind": "passage", "room": "room-1", "other": "room-2", "at": 0.5, "size": 1.8},
                      {"kind": "entrance", "room": "room-1", "wall": "roof"},
-                     {"kind": "entrance", "room": "room-2", "wall": "right", "closed": true}]}})");
+                     {"kind": "entrance", "room": "room-2", "wall": "right", "closed": true},
+                     {"kind": "entrance", "room": "room-1", "other": "tunnel-3", "wall": "floor", "closed": true}],
+        "tunnels": [{"id": "tunnel-3", "points": [{"x": 4, "y": 0}, {"x": 4, "y": 6, "widthM": 3},
+                                                  {"x": 14, "y": 6}],
+                     "line": "centre", "clearWidthM": 2, "autoConnect": false, "inherit": false,
+                     "depthM": 5}]}})");
     expect(doc.buildingRooms.size() == 2 && doc.buildingRooms[1].id == u"room-2" &&
                doc.buildingRooms[1].bounds == prkos::Bounds{8, 12, -3, 0},
            "building rooms are read");
@@ -49,21 +54,33 @@ int main() {
     using prkos::buildings::OpeningKind;
     using prkos::buildings::Wall;
     const auto& openings = doc.buildingOpenings;
-    expect(openings.size() == 3 && openings[0].kind == OpeningKind::Passage &&
-               openings[0].other == u"room-2" && openings[0].at == .5 && openings[0].size == 1.8 &&
-               !openings[0].closed && openings[1].wall == Wall::Roof && !openings[1].at &&
-               openings[2].closed && openings[2].wall == Wall::Right,
+    expect(openings.size() == 4 && openings[3].other == u"tunnel-3" && openings[3].wall == Wall::Floor &&
+               openings[0].kind == OpeningKind::Passage && openings[0].other == u"room-2" &&
+               openings[0].at == .5 && openings[0].size == 1.8 && !openings[0].closed &&
+               openings[1].wall == Wall::Roof && !openings[1].at && openings[2].closed &&
+               openings[2].wall == Wall::Right,
            "the designer's openings are read");
+    const prkos::buildings::Tunnel tunnelDefaults;
+    expect(doc.buildingTunnels.size() == 1 && doc.buildingTunnels[0].points.size() == 3 &&
+               doc.buildingTunnels[0].points[1].widthM == 3. && !doc.buildingTunnels[0].points[0].widthM &&
+               doc.buildingTunnels[0].line == prkos::buildings::TunnelLine::Centre &&
+               doc.buildingTunnels[0].clearWidthM == 2 && !doc.buildingTunnels[0].autoConnect &&
+               !doc.buildingTunnels[0].inherit && doc.buildingTunnels[0].depthM == 5 &&
+               doc.buildingTunnels[0].wallM == tunnelDefaults.wallM && doc.buildingTunnels[0].terrainMasking,
+           "a tunnel keeps its points, its own widths and the settings the file gives");
     const auto again = prkos::LevelDocument::parse(doc.serialize());
     expect(again.buildingRooms == doc.buildingRooms && again.buildingStyle == doc.buildingStyle &&
-               again.buildingOpenings == doc.buildingOpenings,
-           "building rooms, style and openings survive saving");
-    expect(doc.contentBounds() == prkos::Bounds{0, 12, -4, 0}, "building rooms count in the level's content");
+               again.buildingOpenings == doc.buildingOpenings && again.buildingTunnels == doc.buildingTunnels,
+           "building rooms, tunnels, style and openings survive saving");
+    expect(doc.contentBounds() == prkos::Bounds{0, 14, -4, 6},
+           "building rooms and tunnels count in the level's content");
 
     auto edited = doc;
     const auto id = edited.allocateId("room");
     expect(id != u"room-1" && id != u"room-2", "a new identifier never repeats a building room's");
+    expect(edited.allocateId("tunnel") != u"tunnel-3", "nor a tunnel's");
     edited.buildingRooms.clear();
+    edited.buildingTunnels.clear();
     edited.buildingStyle = {};
     edited.buildingOpenings.clear();
     expect(edited.serialize().find("buildingsV1") == std::string::npos, "no buildings, no record");
@@ -86,6 +103,17 @@ int main() {
         "a passage goes between two rooms");
     expect(rejected(head + R"("buildingsV1": {"rooms": [], "openings": [{"kind": "door", "room": "a"}]}})"),
            "an unknown kind of opening is refused");
+    expect(rejected(head + R"("buildingsV1": {"rooms": [], "openings": [
+        {"kind": "entrance", "room": "a", "wall": "floor"}]}})"),
+           "only a tunnel goes through a floor slab");
+    expect(
+        rejected(head +
+                 R"("buildingsV1": {"rooms": [], "tunnels": [{"id": "t", "points": [{"x": 0, "y": 0}]}]}})"),
+        "a tunnel needs two points");
+    expect(rejected(head +
+                    R"("buildingsV1": {"rooms": [{"id": "t", "left": 0, "right": 4, "top": -3, "bottom": 0}],
+        "tunnels": [{"id": "t", "points": [{"x": 0, "y": 0}, {"x": 4, "y": 0}]}]}})"),
+           "a tunnel and a room may not share an identifier");
     if (failures == 0) {
         std::puts("level buildings: all checks passed");
     }

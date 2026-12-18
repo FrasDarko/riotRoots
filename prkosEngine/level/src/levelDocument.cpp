@@ -304,8 +304,21 @@ constexpr std::pair<buildings::OpeningKind, const char*> openingKinds[] = {
     {buildings::OpeningKind::Passage, "passage"},
     {buildings::OpeningKind::Hatch, "hatch"},
     {buildings::OpeningKind::Entrance, "entrance"}};
-constexpr std::pair<buildings::Wall, const char*> openingWalls[] = {
-    {buildings::Wall::Left, "left"}, {buildings::Wall::Right, "right"}, {buildings::Wall::Roof, "roof"}};
+constexpr std::pair<buildings::Wall, const char*> openingWalls[] = {{buildings::Wall::Left, "left"},
+                                                                    {buildings::Wall::Right, "right"},
+                                                                    {buildings::Wall::Roof, "roof"},
+                                                                    {buildings::Wall::Floor, "floor"}};
+// Tunnels are saved as their points and the settings that differ from the defaults.
+constexpr std::pair<const char*, double buildings::Tunnel::*> tunnelFields[] = {
+    {"clearWidthM", &buildings::Tunnel::clearWidthM},
+    {"wallM", &buildings::Tunnel::wallM},
+    {"depthM", &buildings::Tunnel::depthM},
+    {"cornerRadiusM", &buildings::Tunnel::cornerRadiusM},
+    {"junctionRadiusM", &buildings::Tunnel::junctionRadiusM}};
+constexpr std::pair<const char*, bool buildings::Tunnel::*> tunnelSwitches[] = {
+    {"autoConnect", &buildings::Tunnel::autoConnect},
+    {"terrainMasking", &buildings::Tunnel::terrainMasking},
+    {"inherit", &buildings::Tunnel::inherit}};
 template <class Value, size_t N>
 const char* nameOf(const std::pair<Value, const char*> (&names)[N], Value value) {
     return std::ranges::find(names, value, &std::pair<Value, const char*>::first)->second;
@@ -364,8 +377,71 @@ buildings::Opening openingFrom(const Json& record) {
     }
     return opening;
 }
+Json buildingTunnelJson(const buildings::Tunnel& tunnel) {
+    Json record{{"id", idText(tunnel.id)}};
+    auto points = Json::array();
+    for (const auto& p : tunnel.points) {
+        Json point{{"x", p.at.x}, {"y", p.at.y}};
+        if (p.widthM) {
+            point["widthM"] = *p.widthM;
+        }
+        points.push_back(std::move(point));
+    }
+    record["points"] = std::move(points);
+    if (tunnel.line == buildings::TunnelLine::Centre) {
+        record["line"] = "centre";
+    }
+    const buildings::Tunnel defaults;
+    for (const auto& [name, field] : tunnelFields) {
+        if (tunnel.*field != defaults.*field) {
+            record[name] = tunnel.*field;
+        }
+    }
+    for (const auto& [name, field] : tunnelSwitches) {
+        if (tunnel.*field != defaults.*field) {
+            record[name] = tunnel.*field;
+        }
+    }
+    return record;
+}
+buildings::Tunnel buildingTunnelFrom(const Json& record) {
+    ensure(record.is_object(), "Expected a building tunnel object");
+    buildings::Tunnel tunnel;
+    tunnel.id = owner(record);
+    for (const auto& item : array(record, "points")) {
+        ensure(item.is_object() && item.contains("x") && item.contains("y") && item.at("x").is_number() &&
+                   item.at("y").is_number(),
+               "A tunnel point must have a numeric x and y");
+        buildings::TunnelPoint point{{item.at("x").get<double>(), item.at("y").get<double>()}};
+        if (item.contains("widthM")) {
+            ensure(item.at("widthM").is_number(), "A tunnel point's width must be a number");
+            point.widthM = item.at("widthM").get<double>();
+        }
+        tunnel.points.push_back(point);
+    }
+    if (record.contains("line")) {
+        ensure(record.at("line").is_string(), "A tunnel's line must be a string");
+        const auto line = record.at("line").get<std::string>();
+        ensure(line == "floor" || line == "centre", "A tunnel's line is floor or centre");
+        tunnel.line = line == "centre" ? buildings::TunnelLine::Centre : buildings::TunnelLine::Floor;
+    }
+    for (const auto& [name, field] : tunnelFields) {
+        if (record.contains(name)) {
+            ensure(record.at(name).is_number(), std::string("Tunnel ") + name + " must be a number");
+            tunnel.*field = record.at(name).get<double>();
+        }
+    }
+    for (const auto& [name, field] : tunnelSwitches) {
+        if (record.contains(name)) {
+            ensure(record.at(name).is_boolean(), std::string("Tunnel ") + name + " must be true or false");
+            tunnel.*field = record.at(name).get<bool>();
+        }
+    }
+    return tunnel;
+}
 Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::Style& style,
-                   const std::vector<buildings::Opening>& openings) {
+                   const std::vector<buildings::Opening>& openings,
+                   const std::vector<buildings::Tunnel>& tunnels) {
     Json record = Json::object();
     auto list = Json::array();
     for (const auto& room : rooms) {
@@ -402,10 +478,17 @@ Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::S
         }
         record["openings"] = std::move(saved);
     }
+    if (!tunnels.empty()) {
+        auto saved = Json::array();
+        for (const auto& tunnel : tunnels) {
+            saved.push_back(buildingTunnelJson(tunnel));
+        }
+        record["tunnels"] = std::move(saved);
+    }
     return record;
 }
 void buildingsFrom(const Json& record, std::vector<buildings::Room>& rooms, buildings::Style& style,
-                   std::vector<buildings::Opening>& openings) {
+                   std::vector<buildings::Opening>& openings, std::vector<buildings::Tunnel>& tunnels) {
     ensure(record.is_object(), "The buildings must be an object");
     for (const auto& item : array(record, "rooms")) {
         ensure(item.is_object(), "Expected a building room object");
@@ -435,6 +518,11 @@ void buildingsFrom(const Json& record, std::vector<buildings::Room>& rooms, buil
     if (record.contains("openings")) {
         for (const auto& item : array(record, "openings")) {
             openings.push_back(openingFrom(item));
+        }
+    }
+    if (record.contains("tunnels")) {
+        for (const auto& item : array(record, "tunnels")) {
+            tunnels.push_back(buildingTunnelFrom(item));
         }
     }
 }
@@ -485,6 +573,11 @@ std::optional<organic::Bounds> LevelDocument::contentBounds() const {
         include({room.bounds.left, room.bounds.top});
         include({room.bounds.right, room.bounds.bottom});
     }
+    for (const auto& tunnel : buildingTunnels) {
+        for (const auto& point : tunnel.points) {
+            include(point.at);
+        }
+    }
     for (const auto& bed : beds) {
         include({bed.left, bed.top});
         include({bed.right, bed.top + bed.depth});
@@ -497,8 +590,8 @@ organic::Id LevelDocument::allocateId(std::string_view prefix) {
             return std::any_of(group.begin(), group.end(), [&](const auto& item) { return item.id == id; });
         };
         return retainedIds.contains(id) || has(authored.paths) || has(authored.anchors) ||
-               has(authored.reservations) || has(regions) || has(buildingRooms) || has(beds) ||
-               has(placedMounts) || (terrain && has(terrain->curves));
+               has(authored.reservations) || has(regions) || has(buildingRooms) || has(buildingTunnels) ||
+               has(beds) || has(placedMounts) || (terrain && has(terrain->curves));
     };
     for (;;) {
         ensure(nextId < UINT64_MAX, "Object ID range exhausted");
@@ -605,13 +698,18 @@ void LevelDocument::validate() const {
                    b.right - b.left >= minimumPointSpacingM && b.bottom - b.top >= minimumPointSpacingM,
                "Invalid or duplicate building room");
     }
+    for (const auto& tunnel : buildingTunnels) {
+        ensure(!tunnel.id.empty() && ids.insert(tunnel.id).second && tunnel.valid(),
+               "Invalid or duplicate building tunnel");
+    }
     ensure(buildingStyle.valid(), "A building style value is outside its range");
     for (size_t k = 0; k < buildingOpenings.size(); ++k) {
         const auto& opening = buildingOpenings[k];
         const bool between = opening.kind != buildings::OpeningKind::Entrance;
         ensure(
-            !opening.room.empty() && between != opening.other.empty() &&
+            !opening.room.empty() && (!between || !opening.other.empty()) &&
                 (opening.kind == buildings::OpeningKind::Entrance || opening.wall == buildings::Wall::Left) &&
+                (opening.wall != buildings::Wall::Floor || !opening.other.empty()) &&
                 (!opening.at || (std::isfinite(*opening.at) && *opening.at >= 0)) &&
                 (!opening.size || (std::isfinite(*opening.size) && *opening.size > 0)),
             "Invalid building opening");
@@ -1117,7 +1215,8 @@ LevelDocument LevelDocument::parse(std::string_view json) {
         }
     }
     if (raw.contains("buildingsV1")) {
-        buildingsFrom(raw.at("buildingsV1"), doc.buildingRooms, doc.buildingStyle, doc.buildingOpenings);
+        buildingsFrom(raw.at("buildingsV1"), doc.buildingRooms, doc.buildingStyle, doc.buildingOpenings,
+                      doc.buildingTunnels);
     }
     if (raw.contains("terrain")) {
         doc.terrain = terrainFromJson(raw.at("terrain"));
@@ -1194,8 +1293,9 @@ std::string LevelDocument::serialize() const {
     } else {
         raw.erase("view");
     }
-    if (!buildingRooms.empty() || buildingStyle != buildings::Style{} || !buildingOpenings.empty()) {
-        raw["buildingsV1"] = buildingsJson(buildingRooms, buildingStyle, buildingOpenings);
+    if (!buildingRooms.empty() || buildingStyle != buildings::Style{} || !buildingOpenings.empty() ||
+        !buildingTunnels.empty()) {
+        raw["buildingsV1"] = buildingsJson(buildingRooms, buildingStyle, buildingOpenings, buildingTunnels);
     } else {
         raw.erase("buildingsV1");
     }
