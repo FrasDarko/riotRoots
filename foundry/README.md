@@ -15,6 +15,7 @@ foundry/
                 navigation.cpp    camera controls, fitting, the minimap
                 terrainTool.cpp   the Terrain tool and the inspector's Terrain tab
                 buildingTool.cpp  the Building tool, the buildings drawn in depth, the Buildings tab
+                buildingTunnels.cpp  the Building tool's Tunnel mode and tunnel editing
                 levelEditor.cpp   commands (action), selection, canvas drawing
                 inspector.cpp, surveyPanel.cpp, roomGesture.cpp (snapping of room rectangles)
                 regionInspector.cpp, frameEditor.cpp, shapeEditor.cpp: the earlier rooms, whose

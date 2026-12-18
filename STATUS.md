@@ -106,14 +106,23 @@ One page: what works, what is in progress, what is missing. Update it when that 
   front cross-section, every room's rear wall, the tops of roofs and floors, a bevel along the front,
   in a neutral material. The cast outline never changes the rooms' floors or their solid. The earlier
   rooms are still drawn; their tools are hidden unless Foundry runs with `--legacy-rooms`.
+- Buildings also have tunnels: the designer clicks their points in the Building tool's Tunnel mode,
+  with snapping (tunnel ends, openings, tunnel lines, room floors, the grid), 15 degree steps and a
+  live cast. One tunnel is a corridor, a slope and a shaft in turn; its line is its floor (exactly
+  where characters walk) or its centre, a shaft's always its axis. Tunnels are cast in one piece with
+  the rooms they reach: rounded bends, junctions without inner walls where tunnels cross (unless the
+  designer keeps them apart), entrances through walls, roofs and floor slabs where they enter a room,
+  open mouths where they reach ground. Their points, segments and widths are edited on the canvas,
+  their settings in the inspector; a tunnel in the rock cuts it unless asked not to.
 - Interface tests (label `gui`) drive the real editor window with synthetic input: the Terrain tool,
-  the Building tool, and an earlier room's shape and tunnel.
+  the Building tool and its Tunnel mode, and an earlier room's shape and tunnel.
 
 ## Missing
 
 - Gameplay: Seed & Sprocket opens a level and flies a camera through it; there is no player yet.
-- Buildings have no stairs, supports, foundations, windows, textures or lighting of their own yet,
-  are not drawn with the rock in the GPU pass (Foundry draws them over it) and not in the game.
+- Buildings have no stairs, supports, platforms, equipment, foundations, windows, textures or lighting
+  of their own yet, are not drawn with the rock in the GPU pass (Foundry draws them over it, or behind
+  it for tunnels that leave the rock whole), have no navigation and are not in the game.
 - Nothing has been measured on the target hardware (`docs/PERFORMANCE.md`).
 - The rock's tiles bake the shadow of their own detail (shingles, tunnel walls) for the level's sun; a lamp
   casts none at that scale. Without a GPU, Foundry shows rock and rooms as flat silhouettes.

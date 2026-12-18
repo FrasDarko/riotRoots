@@ -117,7 +117,10 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
          std::ranges::any_of(session.document().regions,
                              [&](const auto& r) { return r.id == selected && r.envelope; }));
     if (buildingGesture()) {
-        followBuildingGesture(point, reach, io.KeyAlt);
+        // Over the panels the pointer drives nothing that is not being dragged.
+        if (hovered || dragging) {
+            followBuildingGesture(point, reach, io.KeyAlt);
+        }
     } else if (roomGesture) {
         adjustRoomPointer(point, reach, io.KeyAlt);
     } else if (snapGrid && (tool != Tool::Select || dragging) && !shapeHandle) {
@@ -256,6 +259,22 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
             dirtyCanvas = true;
             break;
         case Tool::Building: {
+            const double tolerance = 9 * scale / camera.pixelsPerMeter(canvasView);
+            if (buildingMode == BuildingMode::Tunnel) {
+                pressTunnel(raw, point, tolerance);
+                break;
+            }
+            if (buildingMode == BuildingMode::Opening) {
+                // Press an opening to move or resize it; click any other structure to open it.
+                cancelGesture();
+                selected.clear();
+                kind = Kind::None;
+                if (!pickBuildingOpening(raw, tolerance) && !addBuildingOpening(raw, tolerance)) {
+                    message = "Click a wall, a partition, a deck or a roof of a building to open it.";
+                }
+                dirtyCanvas = true;
+                break;
+            }
             // Press a room to move or resize it, empty space to draw one from a snapped corner.
             cancelGesture();
             const auto previous = selected;
@@ -265,7 +284,6 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
             group.clear();
             fieldSelection.clear();
             selectedVertex.reset();
-            const double tolerance = 9 * scale / camera.pixelsPerMeter(canvasView);
             // A double click opens the structure under it.
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && addBuildingOpening(raw, tolerance)) {
                 dirtyCanvas = true;
@@ -415,8 +433,12 @@ void LevelEditor::shortcuts(prkos::Camera& camera, bool hovered) {
             return;
         }
     }
-    if (hovered && !io.NavVisible && tool == Tool::Surface && ImGui::IsKeyPressed(ImGuiKey_Enter, false)) {
+    if (hovered && !io.NavVisible && (tool == Tool::Surface || tunnelDraft) &&
+        ImGui::IsKeyPressed(ImGuiKey_Enter, false)) {
         action(SDLK_RETURN, camera);
+    }
+    if (tunnelDraft && ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) {
+        action(SDLK_BACKSPACE, camera);
     }
     // + and - zoom around the centre of the canvas, held keys repeat.
     const int zoom = int(ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)) -
@@ -853,8 +875,44 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
         }
         ImGui::SameLine();
     }
+    if (tool == Tool::Building) {
+        const std::tuple<BuildingMode, const char*, const char*> modes[] = {
+            {BuildingMode::Room, "Room",
+             "Draw rooms: drag a rectangle; drag a room to move it, its edges to resize it. A double click "
+             "on "
+             "a wall opens it. B cycles the modes."},
+            {BuildingMode::Opening, "Opening",
+             "Open the structure: click a wall, a partition, a deck or a roof; drag an opening to move it, "
+             "an "
+             "end to resize it. B cycles the modes."},
+            {BuildingMode::Tunnel, "Tunnel",
+             "Draw tunnels: corridors, slopes and shafts, one point per click; a click on a tunnel starts a "
+             "branch. B cycles the modes."}};
+        for (const auto& [mode, label, hint] : modes) {
+            if (toggled(buildingMode == mode, label, hint)) {
+                chooseBuildingMode(mode);
+            }
+            ImGui::SameLine(0, mode == BuildingMode::Tunnel ? -1.f : 2 * u);
+        }
+        if (buildingMode == BuildingMode::Tunnel) {
+            if (toggled(
+                    tunnelLine == prkos::buildings::TunnelLine::Floor, "Floor line",
+                    "The next tunnel's line is its floor, where characters walk; its space lies above.")) {
+                tunnelLine = prkos::buildings::TunnelLine::Floor;
+            }
+            ImGui::SameLine(0, 2 * u);
+            if (toggled(
+                    tunnelLine == prkos::buildings::TunnelLine::Centre, "Centerline",
+                    "The next tunnel's line runs through the middle of its space. A shaft's line is always "
+                    "its axis.")) {
+                tunnelLine = prkos::buildings::TunnelLine::Centre;
+            }
+            ImGui::SameLine();
+        }
+    }
     if (tool == Tool::Region || tool == Tool::Building ||
-        (tool == Tool::Select && (kind == Kind::Region || kind == Kind::BuildingRoom))) {
+        (tool == Tool::Select &&
+         (kind == Kind::Region || kind == Kind::BuildingRoom || kind == Kind::BuildingTunnel))) {
         ImGui::Checkbox("Snap", &roomSnap);
         traceItem("Snap");
         tip("Snap rooms to structural seams and floor levels, then to the grid interval set in Display. Hold "
@@ -929,7 +987,7 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
     clampCamera(camera, canvasView);
     const auto& doc = session.document();
     if (!doc.terrain && doc.authored.paths.empty() && doc.regions.empty() && doc.buildingRooms.empty() &&
-        draft.empty() && tool == Tool::Select) {
+        doc.buildingTunnels.empty() && draft.empty() && tool == Tool::Select) {
         const char* hint = "Press T and Shift+drag to draw rock, P to draw a deck or B to draw a building";
         const auto size = ImGui::CalcTextSize(hint);
         ImGui::GetWindowDrawList()->AddText({pos.x + (width - size.x) * .5f, pos.y + height * .44f},
@@ -959,6 +1017,11 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
         const ImVec2 labelPosition{pos.x + float(pixel.x) * width / canvasView.pixelWidth,
                                    pos.y + float(pixel.y) * height / canvasView.pixelHeight + 5 * u};
         drawList->AddText(labelPosition, IM_COL32(255, 164, 138, 255), reason.c_str());
+    }
+    for (const auto& note : tunnelLabels) {
+        const ImVec2 at{pos.x + float(note.at.x) * width / canvasView.pixelWidth,
+                        pos.y + float(note.at.y) * height / canvasView.pixelHeight};
+        drawList->AddText(at, IM_COL32(note.colour.r, note.colour.g, note.colour.b, 255), note.text.c_str());
     }
     gridLabels(pos, width, height);
     drawList->PopClipRect();

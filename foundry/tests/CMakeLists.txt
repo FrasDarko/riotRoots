@@ -1,8 +1,8 @@
 # Foundry tests.
 #
-# Headless (run by ctest): editing sessions, undo history, room placement, building rooms, terrain
-# editing, save and reload. Interface (run by ctest, skipped without a desktop): the Terrain tool and
-# the camera, the Building tool, and an earlier room's shape and tunnel.
+# Headless (run by ctest): editing sessions, undo history, room placement, building rooms and tunnels,
+# terrain editing, save and reload. Interface (run by ctest, skipped without a desktop): the Terrain tool
+# and the camera, the Building tool and its Tunnel mode, and an earlier room's shape and tunnel.
 # Probes (built, run by hand): open a real window and measure or capture the GPU renderer.
 set(assets "${PRKOS_ASSETS_SOURCE}")
 set(level_fixtures "${PRKOS_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
@@ -72,6 +72,17 @@ prkos_windows_runtime(building_tool_tests)
 add_test(NAME foundry.editor.building COMMAND building_tool_tests
     "${assets}/levels/examples/yard.json" "${CMAKE_CURRENT_BINARY_DIR}/building-tool")
 set_tests_properties(foundry.editor.building PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
+# The Building tool's Tunnel mode: tunnels drawn, branched, edited, deleted and their settings changed.
+add_executable(building_tunnel_tool_tests buildingTunnelToolTests.cpp)
+target_link_libraries(building_tunnel_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
+add_dependencies(building_tunnel_tool_tests foundry_assets)
+prkos_warnings(building_tunnel_tool_tests)
+prkos_windows_runtime(building_tunnel_tool_tests)
+add_test(NAME foundry.editor.building-tunnel COMMAND building_tunnel_tool_tests
+    "${assets}/levels/examples/yard.json" "${CMAKE_CURRENT_BINARY_DIR}/building-tunnel-tool")
+set_tests_properties(foundry.editor.building-tunnel PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
 add_executable(tunnel_tool_tests tunnelToolTests.cpp)

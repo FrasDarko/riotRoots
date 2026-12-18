@@ -806,8 +806,7 @@ const char* LevelEditor::toolHint() const {
                      "double-click = add point  |  double-click or right-click a point = delete";
     case Tool::Select:
         return "Select: click an element  |  drag it to move  |  drag empty space = pan  |  Alt+click = "
-               "insert "
-               "vertex  |  Ctrl+click = group";
+               "insert vertex  |  double-click a tunnel = insert point  |  Ctrl+click = group";
     case Tool::Surface:
         return "Surface: drag once for a straight deck, or click its vertices one by one  |  Enter = finish  "
                "|  "
@@ -819,8 +818,23 @@ const char* LevelEditor::toolHint() const {
     case Tool::Region:
         return "Region: drag a rectangle to create a room  |  select it to move, drag its edges to resize";
     case Tool::Building:
-        return "Building: drag a rectangle = new room  |  drag a room = move  |  drag an edge or corner = "
-               "resize  |  Alt = no snapping  |  Delete = remove";
+        switch (buildingMode) {
+        case BuildingMode::Room:
+            return "Room: drag a rectangle = new room  |  drag a room = move  |  drag an edge or corner = "
+                   "resize  |  double-click a wall = open it  |  Alt = no snapping  |  Delete = remove  |  B "
+                   "= "
+                   "next mode";
+        case BuildingMode::Opening:
+            return "Opening: click a wall, partition, deck or roof = open it  |  drag an opening = move  |  "
+                   "drag "
+                   "an end = resize  |  Delete = close or remove  |  B = next mode";
+        case BuildingMode::Tunnel:
+            return "Tunnel: click = point  |  double-click or Enter = finish  |  Backspace = take back a "
+                   "point  "
+                   "|  Esc = cancel  |  Shift = 15 deg steps  |  Alt = no snapping  |  click a tunnel = "
+                   "branch";
+        }
+        return "";
     }
     return "";
 }

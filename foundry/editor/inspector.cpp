@@ -62,6 +62,7 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
                 list(doc.authored.paths, Kind::Surface,
                      "Select this authored surface by its stable identifier.");
                 list(doc.buildingRooms, Kind::BuildingRoom, "Select this room of a cast building.");
+                list(doc.buildingTunnels, Kind::BuildingTunnel, "Select this tunnel of the cast buildings.");
                 if (legacyRooms) {
                     list(doc.regions, Kind::Region,
                          "Select this authored functional space, including overlapping depths.");
@@ -114,6 +115,8 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
                 inspectTunnel(selected);
             } else if (kind == Kind::BuildingRoom) {
                 inspectBuildingRoom(camera);
+            } else if (kind == Kind::BuildingTunnel) {
+                inspectBuildingTunnel(camera);
             } else if (region == doc.regions.end()) {
                 if (hasSelection) {
                     section(surface != doc.authored.paths.end()   ? "GAMEPLAY SURFACE"
@@ -437,8 +440,9 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
                     section("DOCUMENT");
                     ImGui::Text("Surfaces   %zu     Mounts   %zu", doc.authored.paths.size(),
                                 doc.authored.anchors.size());
-                    ImGui::Text("Reservations   %zu     Building rooms   %zu",
-                                doc.authored.reservations.size(), doc.buildingRooms.size());
+                    ImGui::Text("Reservations   %zu     Building rooms   %zu     Tunnels   %zu",
+                                doc.authored.reservations.size(), doc.buildingRooms.size(),
+                                doc.buildingTunnels.size());
                     ImGui::Spacing();
                     ImGui::TextWrapped(legacyRooms
                                            ? "Select a surface, mount, reservation edge, building room or "

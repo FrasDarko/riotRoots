@@ -77,6 +77,13 @@ std::optional<prkos::organic::Bounds> LevelEditor::extent(bool selectedOnly) con
             includeBounds(r.bounds);
         }
     }
+    for (const auto& t : doc.buildingTunnels) {
+        if (wanted(t.id)) {
+            for (const auto& p : t.points) {
+                include(p.at);
+            }
+        }
+    }
     if (!selectedOnly) {
         // The cast buildings, with their backs drawn higher in the level's view.
         const double rise = doc.perspective.rise * doc.buildingStyle.depthM;

@@ -32,10 +32,11 @@ bool hasArea(const Bounds& b) {
 Bounds spanned(WorldPoint a, WorldPoint b) {
     return {std::min(a.x, b.x), std::max(a.x, b.x), std::min(a.y, b.y), std::max(a.y, b.y)};
 }
-// Whether an opening's track runs up a wall or a partition, rather than along a deck or a roof.
+// Whether an opening's track runs up a wall or a partition, rather than along a deck, a roof or a floor.
 bool upright(const prkos::buildings::Opening& opening) {
     return opening.kind == OpeningKind::Passage ||
-           (opening.kind == OpeningKind::Entrance && opening.wall != Wall::Roof);
+           (opening.kind == OpeningKind::Entrance &&
+            (opening.wall == Wall::Left || opening.wall == Wall::Right));
 }
 // The place of an opening: what it goes through, nothing decided.
 prkos::buildings::Opening placeOf(const prkos::buildings::Opening& opening) {
@@ -70,8 +71,14 @@ std::vector<prkos::buildings::Opening> decidedWith(const prkos::LevelDocument& d
 } // namespace
 
 bool LevelEditor::buildingGesture() const {
+    if (tunnelGrab) {
+        return dragging && (tool == Tool::Building || tool == Tool::Select);
+    }
     if (chosenOpening) {
         return tool == Tool::Building || (dragging && tool == Tool::Select);
+    }
+    if (tool == Tool::Building && buildingMode != BuildingMode::Room) {
+        return buildingMode == BuildingMode::Tunnel; // its pointer snaps before the click
     }
     if (tool == Tool::Building && kind != Kind::BuildingRoom) {
         return true; // a room is drawn, or about to be: its first corner snaps too
@@ -133,7 +140,8 @@ bool LevelEditor::pickBuildingOpening(WorldPoint point, double tolerance) {
 
 bool LevelEditor::addBuildingOpening(WorldPoint point, double tolerance) {
     const auto& doc = session.document();
-    const auto places = prkos::buildings::openingPlaces(doc.buildingRooms, doc.buildingStyle);
+    const auto places =
+        prkos::buildings::openingPlaces(doc.buildingRooms, doc.buildingStyle, doc.buildingTunnels);
     const prkos::buildings::Cut* best = nullptr;
     double nearest = tolerance;
     for (const auto& place : places) {
@@ -222,7 +230,7 @@ void LevelEditor::followOpeningGesture(WorldPoint point, bool bypass) {
     dirtyCanvas = true;
     const auto& doc = session.document();
     draftCast = prkos::buildings::generate(doc.buildingRooms, doc.buildingStyle, decidedWith(doc, next),
-                                           session.buildingGround());
+                                           session.buildingGround(), doc.buildingTunnels);
 }
 
 void LevelEditor::finishOpeningGesture() {
@@ -295,6 +303,10 @@ bool LevelEditor::pickBuildingRoom(WorldPoint point, double tolerance, const prk
 }
 
 void LevelEditor::followBuildingGesture(WorldPoint& point, double reach, bool bypass) {
+    if (tunnelGrab || (tool == Tool::Building && buildingMode == BuildingMode::Tunnel)) {
+        followTunnelGesture(point, reach, bypass);
+        return;
+    }
     if (chosenOpening) {
         if (dragging) {
             followOpeningGesture(point, bypass);
@@ -341,11 +353,15 @@ void LevelEditor::followBuildingGesture(WorldPoint& point, double reach, bool by
         auto copy = doc;
         rooms.push_back({copy.allocateId("room"), next});
     }
-    draftCast =
-        prkos::buildings::generate(rooms, doc.buildingStyle, doc.buildingOpenings, session.buildingGround());
+    draftCast = prkos::buildings::generate(rooms, doc.buildingStyle, doc.buildingOpenings,
+                                           session.buildingGround(), doc.buildingTunnels);
 }
 
 void LevelEditor::finishBuildingGesture(WorldPoint point) {
+    if (tunnelGrab) {
+        finishTunnelGesture();
+        return;
+    }
     if (chosenOpening) {
         finishOpeningGesture();
         return;
@@ -384,21 +400,33 @@ void LevelEditor::finishBuildingGesture(WorldPoint point) {
 }
 
 void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& camera,
-                                const prkos::Viewport& view) {
+                                const prkos::Viewport& view, bool behind) {
     const auto& doc = session.document();
-    const MeshKey key{session.currentRevision(), roomDraft, openingDraft, visibleView()};
+    const MeshKey key{session.currentRevision(), roomDraft, openingDraft, tunnelPreview, visibleView()};
     if (meshKey != key) {
-        const auto& shown = roomDraft || openingDraft ? draftCast : session.buildings();
-        buildingMesh = prkos::buildings::extrude(shown, doc.buildingStyle, key.view);
+        const auto& shown = castingDraft() ? draftCast : session.buildings();
+        if (std::ranges::all_of(shown, &prkos::buildings::Building::masksTerrain)) {
+            buildingMesh = prkos::buildings::extrude(shown, doc.buildingStyle, key.view);
+            hiddenMesh = {};
+        } else {
+            // Tunnels that leave the terrain whole lie behind the rock.
+            std::vector<prkos::buildings::Building> front, back;
+            for (const auto& building : shown) {
+                (building.masksTerrain ? front : back).push_back(building);
+            }
+            buildingMesh = prkos::buildings::extrude(front, doc.buildingStyle, key.view);
+            hiddenMesh = prkos::buildings::extrude(back, doc.buildingStyle, key.view);
+        }
         meshKey = key;
     }
-    if (buildingMesh.vertices.empty()) {
+    const auto& mesh = behind ? hiddenMesh : buildingMesh;
+    if (mesh.vertices.empty()) {
         return;
     }
     const auto sun = prkos::paint::sunlight(key.view);
     std::vector<SDL_Vertex> vertices;
-    vertices.reserve(buildingMesh.vertices.size());
-    for (const auto& v : buildingMesh.vertices) {
+    vertices.reserve(mesh.vertices.size());
+    for (const auto& v : mesh.vertices) {
         const auto at = camera.project({v.x, v.y}, view);
         const auto rgb = prkos::buildings::neutralColour(v, sun);
         vertices.push_back({{float(at.x), float(at.y)}, {rgb[0], rgb[1], rgb[2], 1}, {0, 0}});
@@ -440,7 +468,7 @@ void LevelEditor::drawBuildingGuides(SDL_Renderer* renderer, const prkos::Camera
     }
     // Openings: proposed, decided by the designer, closed; the chosen one with ticks at its ends.
     if (overlays || tool == Tool::Building || chosenOpening) {
-        const auto& shown = roomDraft || openingDraft ? draftCast : session.buildings();
+        const auto& shown = castingDraft() ? draftCast : session.buildings();
         const double tick = 5 * scale / camera.pixelsPerMeter(view);
         for (const auto& building : shown) {
             for (const auto& cut : building.openings) {
@@ -480,6 +508,7 @@ void LevelEditor::drawBuildingGuides(SDL_Renderer* renderer, const prkos::Camera
             line({roomDraft->left - .3, *snapY}, {roomDraft->right + .3, *snapY});
         }
     }
+    drawTunnelGuides(renderer, camera, view, scale);
 }
 
 void LevelEditor::inspectBuildingRoom(prkos::Camera& camera) {
@@ -525,12 +554,13 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     const auto& doc = session.document();
     const auto& cast = session.buildings();
     section("ROOMS");
-    if (doc.buildingRooms.empty()) {
+    if (doc.buildingRooms.empty() && doc.buildingTunnels.empty()) {
         ImGui::TextWrapped(
             "Choose the Building tool (B) and drag a rectangle to draw a room. Rooms that share "
-            "part of an edge are cast as one building.");
+            "part of an edge are cast as one building. Press B again for openings, and again for tunnels.");
     } else {
-        ImGui::Text("%zu rooms in %zu buildings", doc.buildingRooms.size(), cast.size());
+        ImGui::Text("%zu rooms and %zu tunnels in %zu buildings", doc.buildingRooms.size(),
+                    doc.buildingTunnels.size(), cast.size());
     }
     for (const auto& room : doc.buildingRooms) {
         const auto& b = room.bounds;
@@ -550,6 +580,33 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     }
     if (kind == Kind::BuildingRoom) {
         inspectBuildingRoom(camera);
+    }
+    if (!doc.buildingTunnels.empty()) {
+        section("TUNNELS");
+    }
+    for (const auto& tunnel : doc.buildingTunnels) {
+        double length = 0;
+        for (size_t k = 1; k < tunnel.points.size(); ++k) {
+            const auto a = tunnel.points[k - 1].at, b = tunnel.points[k].at;
+            length += std::hypot(b.x - a.x, b.y - a.y);
+        }
+        char label[160];
+        std::snprintf(label, sizeof label, "%s   %.1f m long###%s", doc.ownerName(tunnel.id).c_str(), length,
+                      prkos::idText(tunnel.id).c_str());
+        if (option(label, "Select this tunnel.", tunnel.id == selected)) {
+            cancelGesture();
+            chosenOpening.reset();
+            selected = tunnel.id;
+            kind = Kind::BuildingTunnel;
+            tunnelPoint.reset();
+            group.clear();
+            fieldSelection.clear();
+            selectedVertex.reset();
+            dirtyCanvas = true;
+        }
+    }
+    if (kind == Kind::BuildingTunnel) {
+        inspectBuildingTunnel(camera);
     }
     if (chosenOpening) {
         inspectBuildingOpening();
@@ -642,7 +699,8 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
         amending = amending && ImGui::IsAnyItemActive();
     }
     if (!cast.empty()) {
-        ImGui::TextDisabled("%zu triangles drawn", buildingMesh.vertices.size() / 3);
+        ImGui::TextDisabled("%zu triangles drawn",
+                            (buildingMesh.vertices.size() + hiddenMesh.vertices.size()) / 3);
     }
 }
 
@@ -661,10 +719,15 @@ void LevelEditor::inspectBuildingOpening() {
     } else if (o.kind == OpeningKind::Hatch) {
         ImGui::TextWrapped("Hatch from %s down to %s", room.c_str(), other.c_str());
     } else {
-        ImGui::TextWrapped("Entrance into %s through its %s", room.c_str(),
-                           o.wall == Wall::Left    ? "left wall"
+        const char* wall = o.wall == Wall::Left    ? "left wall"
                            : o.wall == Wall::Right ? "right wall"
-                                                   : "roof");
+                           : o.wall == Wall::Roof  ? "roof"
+                                                   : "floor";
+        if (other.empty()) {
+            ImGui::TextWrapped("Entrance into %s through its %s", room.c_str(), wall);
+        } else {
+            ImGui::TextWrapped("Entrance from %s into %s through its %s", other.c_str(), room.c_str(), wall);
+        }
     }
     ImGui::TextDisabled("%s", o.closed         ? "Closed"
                               : !cut->proposed ? "Added by hand"
@@ -676,8 +739,9 @@ void LevelEditor::inspectBuildingOpening() {
     const char* sizeLabel = vertical ? "Height (m)" : "Width (m)";
     inputNumber(atLabel, at);
     traceItem(atLabel);
-    tip(vertical ? "How far the opening starts above the foot of its wall; 0 at the floor. Enter applies it."
-                 : "How far the opening starts from the left end of its deck or roof. Enter applies it.");
+    tip(vertical
+            ? "How far the opening starts above the foot of its wall; 0 at the floor. Enter applies it."
+            : "How far the opening starts from the left end of its deck, roof or floor. Enter applies it.");
     inputNumber(sizeLabel, size);
     traceItem(sizeLabel);
     tip("Enter applies it. An opening leaves no piece of structure shorter than half a metre: it runs on to "

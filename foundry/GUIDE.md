@@ -65,12 +65,12 @@ canvas. Foundry stops you there, so the level is never lost.
 
 | Tool | Key | Use |
 | --- | --- | --- |
-| Select | V | click an element to inspect it, drag it to move it. Drag a deck vertex or a room edge to reshape it. **Alt+click** inserts a vertex. **Ctrl+click** groups elements. |
+| Select | V | click an element to inspect it, drag it to move it. Drag a deck vertex or a room edge to reshape it. **Alt+click** inserts a vertex; a double click on a tunnel inserts a point. **Ctrl+click** groups elements. |
 | Terrain | T | draw and shape the rock (below) |
 | Surface | P | drag once for a straight deck, or click its vertices one by one. **Enter** finishes, **Esc** cancels. |
 | Mount | A | click below a deck to place a bearing that can carry it |
 | Reserve | R | drag a rectangle that construction must keep free |
-| Building | B | drag a rectangle to draw a room; drag a room to move it, its edges and corners to resize it; double-click a wall, deck or roof to open it (below) |
+| Building | B | three modes; **B** again goes on to the next. **Room**: drag a rectangle to draw a room; drag a room to move it, its edges and corners to resize it; double-click a wall, deck or roof to open it. **Opening**: click a wall, deck or roof to open it. **Tunnel**: click the points of a tunnel (below). |
 
 ### Buildings
 
@@ -121,6 +121,43 @@ buildings reach back, the bevel along the front, and a seed that varies the swel
 turns automatic passages, hatches and entrances on and off and sets the passages' height, the width of
 hatches and roof openings and how far their edges are rounded. Each slider is one undo step. Buildings are drawn in the level's view: the front shows the cut through the mass,
 every room shows its rear wall, and the tops of roofs and floors run back.
+
+#### Tunnels
+
+A tunnel is drawn as a line of points, and one tunnel can be a corridor, a slope and a shaft in turn.
+In the Building tool's **Tunnel** mode, click to set the start, then click each point after it. The
+buildings follow the pointer as they would be cast: the tunnel's space, its walls, its rounded bends
+and the openings it would get. Double-click to place the last point and finish, or press **Enter** to
+finish at the last point placed. **Backspace** takes the last point back, **Esc** drops the path.
+**Shift** keeps the segment at a whole multiple of 15 degrees; **Alt** places freely while it is held.
+By the pointer the canvas shows the length and slope of the segment being drawn.
+
+The line is the tunnel's **floor** by default (**Floor line** on the toolbar): characters walk exactly
+on it, and the space lies above it whichever way the line runs. With **Centerline** the line runs
+through the middle of the space, and a wider tunnel widens to both sides. A segment steeper than 70
+degrees is a shaft, whose line is always its axis: where a corridor turns into a shaft the floor runs
+on to the shaft's axis and stops there, open toward the shaft; after the shaft the line is a floor or a
+centre line again. The selected tunnel's line is drawn in orange: a floor solid with ticks toward the
+space, a centre line dashed, a shaft's axis dash-dotted. The clear width is measured square to the
+line, without the walls.
+
+Points snap, in this order, to the ends of tunnels, the foot of an opening, the line of a tunnel, the
+floors of rooms and the room grid; the target is marked and named before you click. A tunnel that ends
+in a room enters it through an opening it already has, or gets one where it passes through the wall,
+the roof or the floor slab, with no threshold where the floors meet. A click on a tunnel starts a
+**branch** with that tunnel's settings. Tunnels that cross join their spaces, and the walls inside the
+junction go, when both have **Auto connect** on; with it off each keeps its walls. The entrances a
+tunnel gets follow it when it moves and go when it is deleted; the openings you placed stay.
+
+The **Select** tool (or the Tunnel mode, for the selected tunnel's handles) edits a tunnel: drag a
+point to move it, a segment to move both its ends, a width handle (the diamond above each point) to
+widen or narrow the tunnel there; widths change evenly between points, and a floor stays where it is.
+A double click on its line inserts a point. **Delete** removes the chosen point, or the tunnel when it
+is selected as a whole. The inspector sets the tunnel's line, clear width, wall thickness, depth, how
+round its bends and junctions are, **Auto connect**, **Terrain masking** (a tunnel in the rock cuts it
+so that the passage shows; without it the rock covers it) and **Inherit building settings** (the
+buildings' wall thickness and depth); for the chosen point its position and its own width. Every
+change is one undo step.
 
 The rooms of earlier levels (regions and tunnels) are still drawn. Their tools are hidden while the
 building module replaces them; `--legacy-rooms` shows them again (the **Region** tool, **Shift+B**,

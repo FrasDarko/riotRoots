@@ -117,8 +117,8 @@ TunnelSnap snapTunnelPoint(WorldPoint point, double reach, double gridM, std::sp
         }
         for (size_t s = 0; s + 1 < tunnel.points.size(); ++s) {
             const auto a = tunnel.points[s].at, b = tunnel.points[s + 1].at;
-            const auto at = lerp(a, b, along(point, a, b));
-            take(at, length(minus(point, at)), TunnelTarget::Tunnel, tunnel.id);
+            const double distance = length(minus(point, lerp(a, b, along(point, a, b))));
+            take(pointOnSegment(point, a, b, gridM, reach), distance, TunnelTarget::Tunnel, tunnel.id);
         }
     }
     if (found.target != TunnelTarget::Free) {
@@ -135,6 +135,15 @@ TunnelSnap snapTunnelPoint(WorldPoint point, double reach, double gridM, std::sp
         found = {{rounded(point.x, gridM), rounded(point.y, gridM)}, TunnelTarget::Grid, {}};
     }
     return found;
+}
+
+WorldPoint pointOnSegment(WorldPoint point, WorldPoint a, WorldPoint b, double gridM, double reach) {
+    const auto nearest = lerp(a, b, along(point, a, b));
+    if (gridM <= 0) {
+        return nearest;
+    }
+    const auto gridded = lerp(a, b, along({rounded(point.x, gridM), rounded(point.y, gridM)}, a, b));
+    return length(minus(point, gridded)) <= reach ? gridded : nearest;
 }
 
 WorldPoint constrainDirection(WorldPoint from, WorldPoint point, double gridM) {

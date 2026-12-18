@@ -4,6 +4,7 @@
 #include "editing/editSession.hpp"
 #include "editing/terrainCurves.hpp"
 #include "editing/terrainPreview.hpp"
+#include "editing/tunnelEditing.hpp"
 #include "prkos/level/earthworks.hpp"
 #include "prkos/level/levelDaylight.hpp"
 #include "prkos/level/spatialSurvey.hpp"
@@ -52,7 +53,10 @@ public:
 
 private:
     enum class Tool { Select, Surface, Anchor, Reserve, Region, Terrain, Building };
-    enum class Kind { None, Surface, Anchor, Reservation, Region, Tunnel, BuildingRoom };
+    /// `Tunnel` is a generated tunnel of the earlier rooms; `BuildingTunnel` one drawn with the buildings.
+    enum class Kind { None, Surface, Anchor, Reservation, Region, Tunnel, BuildingRoom, BuildingTunnel };
+    /// What the Building tool draws: rooms (and their openings, by a double click), openings, or tunnels.
+    enum class BuildingMode { Room, Opening, Tunnel };
     enum class Prompt { None, Open, Save, Seed, Report, Image };
     EditorUi ui;
     EditSession session;
@@ -302,20 +306,29 @@ private:
     std::optional<prkos::organic::Bounds> roomDraft;
     /// The buildings cast with `roomDraft` in place of the room it changes, while there is one.
     std::vector<prkos::buildings::Building> draftCast;
-    /// The shown buildings in depth, kept until they, the level's view or the style change.
-    prkos::buildings::Mesh buildingMesh;
+    /// The shown buildings in depth, kept until they, the level's view or the style change: those that
+    /// cut the terrain (Building::masksTerrain), drawn in front of the rock, and the others, behind it.
+    prkos::buildings::Mesh buildingMesh, hiddenMesh;
     struct MeshKey {
         std::uint64_t revision{};
         std::optional<prkos::organic::Bounds> draft;
         std::optional<prkos::buildings::Opening> opening;
+        std::optional<prkos::buildings::Tunnel> tunnel;
         prkos::Perspective view;
         bool operator==(const MeshKey&) const = default;
     };
     std::optional<MeshKey> meshKey;
     bool focusBuildings{}; ///< Bring the inspector's Buildings tab to the front.
-    /// @return Whether the pointer drives a building room or opening: drawing a room with the Building
-    /// tool, or moving or resizing the selected room or the chosen opening.
+    BuildingMode buildingMode = BuildingMode::Room;
+    /// @brief Switch the Building tool to `mode`, dropping a gesture in progress.
+    void chooseBuildingMode(BuildingMode mode);
+    /// @return Whether the pointer drives a building room, opening or tunnel: drawing with the Building
+    /// tool, or moving or resizing the selected room, the chosen opening or a part of the selected tunnel.
     bool buildingGesture() const;
+    /// @return Whether the buildings are shown as a gesture would leave them (draftCast).
+    bool castingDraft() const {
+        return roomDraft || openingDraft || tunnelPreview;
+    }
     /// @brief Select the building opening under `point` (pickBuildingOpening), else the building room,
     /// ready to be dragged: by an edge or a corner within `tolerance` to resize it, inside to move it.
     /// The `previous` selection wins a shared edge, then the smallest room.
@@ -326,8 +339,10 @@ private:
     void followBuildingGesture(prkos::WorldPoint& point, double reach, bool bypass);
     /// @brief Commit a building gesture released at `point`: the new room, or the moved one.
     void finishBuildingGesture(prkos::WorldPoint point);
-    /// @brief Draw the buildings in depth with the level's sun, over the rock and the earlier rooms.
-    void drawBuildings(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view);
+    /// @brief Draw the buildings in depth with the level's sun: those that cut the terrain over the rock
+    /// and the earlier rooms, the others (`behind`) before the rock.
+    void drawBuildings(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view,
+                       bool behind);
     /// @brief Draw the rooms' rectangles: the selected one with its corners, the one in a gesture
     /// where it would go and the lines it snapped to.
     void drawBuildingGuides(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view,
@@ -362,5 +377,54 @@ private:
     void deleteBuildingOpening();
     /// @brief The chosen opening: what it joins, where it lies along its track, and whether it is open.
     void inspectBuildingOpening();
+
+    // ---- building tunnels (buildingTunnels.cpp): the Building tool's Tunnel mode and tunnel editing
+    prkos::buildings::TunnelLine tunnelLine{}; ///< Where the line of the next tunnel drawn lies across it.
+    /// The tunnel being drawn: its points placed so far; none outside drawing.
+    std::optional<prkos::buildings::Tunnel> tunnelDraft;
+    TunnelSnap tunnelSnap; ///< What the pointer snapped to in the Tunnel mode or a point's drag, shown.
+    /// The tunnel being drawn (to the pointer) or edited, as it would be; draftCast is cast with it.
+    std::optional<prkos::buildings::Tunnel> tunnelPreview;
+    std::optional<TunnelPart> tunnelGrab; ///< The part of the selected tunnel being dragged.
+    std::optional<size_t> tunnelPoint;    ///< The selected tunnel's chosen point: Delete removes it.
+    /// Text on the canvas by the tunnel being drawn: the snap target and the active segment.
+    struct CanvasNote {
+        prkos::PixelPoint at; ///< Drawable pixels of the canvas.
+        std::string text;
+        SDL_Color colour{};
+    };
+    std::vector<CanvasNote> tunnelLabels;
+    /// @return The selected building tunnel, if one is.
+    const prkos::buildings::Tunnel* selectedTunnel() const;
+    /// @brief Show `next` as the tunnel being drawn or edited, casting the buildings with it; none ends it.
+    void previewTunnel(std::optional<prkos::buildings::Tunnel> next);
+    /// @brief A press of the Tunnel mode: a point of the tunnel being drawn (a double click finishes it),
+    /// a handle of the selected tunnel grabbed, or a new tunnel from the snapped point: a branch where
+    /// that is on another tunnel.
+    void pressTunnel(prkos::WorldPoint raw, prkos::WorldPoint snapped, double tolerance);
+    /// @brief Snap the pointer of the Tunnel mode or of a dragged part, and cast the buildings again as
+    /// the tunnel would be.
+    void followTunnelGesture(prkos::WorldPoint& point, double reach, bool bypass);
+    /// @brief Commit a drag of a part of the selected tunnel.
+    void finishTunnelGesture();
+    /// @brief Commit the tunnel being drawn at its last placed point (Enter, a double click).
+    void finishTunnelDraft();
+    /// @brief Take back the last placed point of the tunnel being drawn (Backspace).
+    void retractTunnelPoint();
+    /// @brief Select the building tunnel under `point`, ready to drag the part pressed: the handles of
+    /// `previous` first, then the points and lines of every tunnel, or with `space` the clear space
+    /// along them. A double click on the selected tunnel's line inserts a point there.
+    /// @return Whether there was one.
+    bool pickBuildingTunnel(prkos::WorldPoint point, double tolerance, const prkos::organic::Id& previous,
+                            bool space);
+    /// @brief Delete the selected tunnel's chosen point, or the tunnel.
+    void deleteBuildingTunnel();
+    /// @brief Draw the tunnels' lines (the floor solid with ticks toward the space, a centre line dashed, a
+    /// shaft's axis dash-dotted), the selected one's points and width handles, the snap target and the
+    /// active segment's length and slope.
+    void drawTunnelGuides(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view,
+                          float scale);
+    /// @brief The selected building tunnel's settings and its chosen point, editable.
+    void inspectBuildingTunnel(prkos::Camera& camera);
 };
 } // namespace foundry

@@ -34,10 +34,11 @@ LevelEditor::LevelEditor(const char* filename, SDL_Window* window, Graphics& gra
         const auto& doc = session.document();
         // A level that is only rock, or only buildings, so far: start where the work is.
         if (doc.authored.paths.empty() && doc.regions.empty()) {
-            if (doc.terrain && doc.buildingRooms.empty()) {
+            const bool buildings = !doc.buildingRooms.empty() || !doc.buildingTunnels.empty();
+            if (doc.terrain && !buildings) {
                 tool = Tool::Terrain;
                 focusTerrain = true;
-            } else if (!doc.terrain && !doc.buildingRooms.empty()) {
+            } else if (!doc.terrain && buildings) {
                 tool = Tool::Building;
                 focusBuildings = true;
             }
@@ -45,11 +46,15 @@ LevelEditor::LevelEditor(const char* filename, SDL_Window* window, Graphics& gra
     }
 }
 void LevelEditor::cancelGesture() {
-    dirtyCanvas |=
-        dragging || !draft.empty() || curveDrag || trail || terrainDraft || roomDraft || openingDraft;
+    dirtyCanvas |= dragging || !draft.empty() || curveDrag || trail || terrainDraft || roomDraft ||
+                   openingDraft || tunnelDraft || tunnelPreview;
     draft.clear();
     roomDraft.reset();
     openingDraft.reset();
+    tunnelDraft.reset();
+    tunnelPreview.reset();
+    tunnelGrab.reset();
+    tunnelSnap = {};
     draftCast.clear();
     // A terrain gesture or slider in progress is dropped with its preview; nothing was committed yet.
     curveDrag.reset();
@@ -76,6 +81,7 @@ bool LevelEditor::confirm(std::string requested) {
 }
 void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces, bool inspectFields) {
     chosenOpening.reset();
+    tunnelPoint.reset();
     auto previous = std::move(selected);
     selected.clear();
     fieldSelection.clear();
@@ -211,7 +217,10 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
             return;
         }
     }
-    if (selected.empty() && pickBuildingRoom(point, tolerance, previous)) {
+    // A tunnel's line and handles before the rooms and openings it reaches; its clear space after them.
+    if (selected.empty() && (pickBuildingTunnel(point, tolerance, previous, false) ||
+                             pickBuildingRoom(point, tolerance, previous) ||
+                             pickBuildingTunnel(point, tolerance, previous, true))) {
         return;
     }
     if (selected.empty() && !legacyRooms) {
@@ -433,6 +442,14 @@ void LevelEditor::action(SDL_Keycode key, prkos::Camera& camera, bool saveAs) tr
         message = "Surface committed";
         return;
     }
+    if (key == SDLK_RETURN && tunnelDraft) {
+        finishTunnelDraft();
+        return;
+    }
+    if (key == SDLK_BACKSPACE) {
+        retractTunnelPoint();
+        return;
+    }
     if (key == SDLK_ESCAPE) {
         cancelGesture();
         confirmation.clear();
@@ -483,11 +500,11 @@ void LevelEditor::action(SDL_Keycode key, prkos::Camera& camera, bool saveAs) tr
         break;
     case SDLK_B:
         if (!saveAs || !legacyRooms) {
-            tool = Tool::Building;
-            inspector = true;
-            focusBuildings = true;
-            dirtyCanvas = true;
-            message = "Drag a rectangle to draw a room. Drag a room to move it, its edges to resize it.";
+            // Pressed again, the Building tool goes on to its next mode: rooms, openings, tunnels.
+            chooseBuildingMode(tool != Tool::Building                  ? buildingMode
+                               : buildingMode == BuildingMode::Room    ? BuildingMode::Opening
+                               : buildingMode == BuildingMode::Opening ? BuildingMode::Tunnel
+                                                                       : BuildingMode::Room);
             break;
         }
         if (!session.document().hasArchitecture()) {
@@ -544,6 +561,10 @@ void LevelEditor::action(SDL_Keycode key, prkos::Camera& camera, bool saveAs) tr
         }
         if (chosenOpening) {
             deleteBuildingOpening();
+            break;
+        }
+        if (kind == Kind::BuildingTunnel) {
+            deleteBuildingTunnel();
             break;
         }
         if (selected.empty()) {
@@ -695,6 +716,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
     color(renderer, {18, 27, 33, 255});
     checkSdl(SDL_RenderClear(renderer), "Clear canvas");
     rejectionLabels.clear();
+    tunnelLabels.clear();
     auto line = [&](WorldPoint a, WorldPoint b) {
         const auto p = camera.project(a, view), q = camera.project(b, view);
         checkSdl(SDL_RenderLine(renderer, p.x, p.y, q.x, q.y), "Draw metric line");
@@ -747,7 +769,8 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
     auto* painter = graphics.materialRenderer();
     // With the material renderer the rock is drawn in its pass, so that the sun and the lamps light it too.
     const bool lit = materialShown(graphics);
-    drawTerrain(renderer, camera, view, lit); // the rock first: structures stand in front of it
+    drawBuildings(renderer, camera, view, true); // tunnels that leave the rock whole lie behind it
+    drawTerrain(renderer, camera, view, lit);    // the rock first: structures stand in front of it
     if (lit) {
         drawEarthworks(camera, view); // the rock in front of the rooms where they are dug in
         if (sceneRevision != session.currentRevision() || sectionScene != section) {
@@ -800,7 +823,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
         renderStats = painter->draw({}, camera, view, appearance);
         painter = nullptr;
     }
-    drawBuildings(renderer, camera, view);
+    drawBuildings(renderer, camera, view, false);
     if (lampOn) {
         // The lamp: a small star where it hangs.
         const auto at = camera.project(lamp.position, view);

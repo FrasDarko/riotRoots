@@ -316,14 +316,13 @@ void EditSession::edit(const std::function<void(prkos::LevelDocument&)>& operati
     refreshBuildings();
 }
 void EditSession::refreshBuildings() {
-    // Entrances are proposed where these meet a floor.
+    // Entrances are proposed where these meet a floor, and tunnels open where they reach them. Kept with
+    // no buildings too, so that a tunnel being drawn into an empty level is cast with them.
     std::vector<prkos::Path> ground;
-    if (!current.buildingRooms.empty() || !current.buildingTunnels.empty()) {
-        if (current.terrain) {
-            ground = current.terrain->curves;
-        }
-        ground.insert(ground.end(), current.authored.paths.begin(), current.authored.paths.end());
+    if (current.terrain) {
+        ground = current.terrain->curves;
     }
+    ground.insert(ground.end(), current.authored.paths.begin(), current.authored.paths.end());
     if (current.buildingRooms == castRooms && current.buildingTunnels == castTunnels &&
         current.buildingStyle == castStyle && current.buildingOpenings == castOpenings &&
         ground == castGround) {

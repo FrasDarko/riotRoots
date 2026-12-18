@@ -134,8 +134,10 @@ void tunnelRules() {
                 snapped.owner == id,
             "a tunnel's end is the strongest target");
     snapped = snap({4.3, .2});
-    require(snapped.target == TunnelTarget::Tunnel && near(snapped.at, {4.3, 0}),
-            "a tunnel's line is a target");
+    require(snapped.target == TunnelTarget::Tunnel && near(snapped.at, {4.5, 0}),
+            "a tunnel's line is a target, at the grid's nearest point on it");
+    require(near(foundry::pointOnSegment({4.3, .2}, {0, 0}, {10, 0}, .5, .1), {4.3, 0}),
+            "or the nearest point, where the grid's is out of reach");
     require(snap({4.3, .2}, id).target == TunnelTarget::Grid, "the tunnel being edited is not");
     snapped = snap({23.2, 3.8});
     require(snapped.target == TunnelTarget::RoomFloor && snapped.at == prkos::WorldPoint{23, 4} &&

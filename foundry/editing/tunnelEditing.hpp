@@ -42,8 +42,8 @@ struct TunnelSnap {
 };
 /// @brief Snap a point of a tunnel. Within `reach` of the pointer, the first that applies: the end of a
 /// tunnel, the foot of an open opening of `cast` (the middle of its floor edge in a side wall, of its
-/// outer face in a roof or a floor), the nearest point of a tunnel's line, a room's floor (at the grid's
-/// nearest x); else the grid.
+/// outer face in a roof or a floor), the nearest tunnel's line (where the grid's nearest point falls on
+/// it, if that is in reach too), a room's floor (at the grid's nearest x); else the grid.
 /// @param gridM The grid's step; 0 snaps nothing but the targets.
 /// @param skip A tunnel the point belongs to (being edited): not a target.
 TunnelSnap snapTunnelPoint(prkos::WorldPoint point, double reach, double gridM,
@@ -51,6 +51,10 @@ TunnelSnap snapTunnelPoint(prkos::WorldPoint point, double reach, double gridM,
                            std::span<const prkos::buildings::Room> rooms,
                            std::span<const prkos::buildings::Building> cast,
                            const prkos::organic::Id& skip = {});
+/// @return The point of the segment from `a` to `b` nearest `point`; with `gridM` above 0 the one nearest
+/// the grid's point nearest `point`, where that is within `reach` of `point`.
+prkos::WorldPoint pointOnSegment(prkos::WorldPoint point, prkos::WorldPoint a, prkos::WorldPoint b,
+                                 double gridM, double reach);
 /// @return `point` at its distance from `from` along the nearest whole multiple of 15° (Shift), the
 /// distance a whole number of `gridM` steps when that is above 0.
 prkos::WorldPoint constrainDirection(prkos::WorldPoint from, prkos::WorldPoint point, double gridM);
