@@ -29,7 +29,7 @@ constexpr int tilePixels = 256;
 constexpr int finestLevel = 3,
               coarsestLevel = -3; ///< Pixels per unit 2^level: 8 .. 1/8.
 constexpr size_t textureBudgetBytes = size_t{96} << 20;
-constexpr double uploadBudgetMs = 4; ///< Texture uploads per frame stop after this much time.
+constexpr double uploadBudgetMs = 2; ///< Texture uploads per frame stop after this much time.
 
 double millisecondsSince(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
@@ -226,6 +226,7 @@ struct TerrainLayer::Impl {
         }
         const auto start = Clock::now();
         size_t count = 0;
+        TextureUploads uploads(device); // one command buffer for all of them, submitted below
         for (size_t i = 0; i < ready.size(); i++) {
             if (millisecondsSince(start) > uploadBudgetMs) { // the rest next frame
                 std::lock_guard lock(mutex);
@@ -246,12 +247,12 @@ struct TerrainLayer::Impl {
                 const auto w = static_cast<Uint32>(p.surface.width),
                            h = static_cast<Uint32>(p.surface.height);
                 try {
-                    tile.geometry = uploadPixels(device, p.surface.geometry.data(), w, h,
-                                                 SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM, 8, tile.bytes);
-                    tile.light = uploadPixels(device, p.surface.light.data(), w, h,
-                                              SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, tile.bytes);
-                    tile.material = uploadPixels(device, p.surface.material.data(), w, h,
-                                                 SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, tile.bytes);
+                    tile.geometry = uploads.add(p.surface.geometry.data(), w, h,
+                                                SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM, 8, tile.bytes);
+                    tile.light = uploads.add(p.surface.light.data(), w, h,
+                                             SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, tile.bytes);
+                    tile.material = uploads.add(p.surface.material.data(), w, h,
+                                                SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, tile.bytes);
                 } catch (const std::exception& failure) {
                     SDL_Log("Terrain tile texture: %s", failure.what());
                     continue;
@@ -265,6 +266,7 @@ struct TerrainLayer::Impl {
             tiles[p.key] = std::move(tile);
             count++;
         }
+        uploads.submit();
         return count;
     }
 

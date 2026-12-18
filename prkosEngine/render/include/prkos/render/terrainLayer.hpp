@@ -133,7 +133,8 @@ public:
     void setDetail(Detail detail);
     /// @brief List the painted tiles covering the view in quads() and request the
     /// missing ones. They reach as far beyond the view as the longest shadow on
-    /// the side of the light, so that the rock there casts its shadows into the view.
+    /// the side of the light, so that the rock there casts its shadows into the view;
+    /// the uploads of finished tiles are submitted together.
     TerrainLayerStats prepare(const Camera& camera, const Viewport& viewport);
     /// @return The tiles the last prepare() chose, to be drawn in this order (the
     /// last complete set underneath while tiles are missing).

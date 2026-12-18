@@ -131,6 +131,34 @@ Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Ui
 }
 Texture uploadPixels(SDL_GPUDevice* device, const void* pixels, Uint32 w, Uint32 h,
                      SDL_GPUTextureFormat format, Uint32 pixelBytes, size_t& allocated) {
+    TextureUploads uploads(device);
+    auto texture = uploads.add(pixels, w, h, format, pixelBytes, allocated);
+    uploads.submit();
+    return texture;
+}
+TextureUploads::~TextureUploads() {
+    try {
+        submit();
+    } catch (const std::exception& failure) {
+        SDL_Log("Texture uploads: %s", failure.what());
+    }
+}
+void TextureUploads::submit() {
+    if (!cmd) {
+        return;
+    }
+    SDL_EndGPUCopyPass(copy);
+    const bool ok = SDL_SubmitGPUCommandBuffer(cmd);
+    cmd = nullptr;
+    copy = nullptr;
+    for (auto* transfer : staged) {
+        SDL_ReleaseGPUTransferBuffer(device, transfer);
+    }
+    staged.clear();
+    requireGpu(ok, "Submit texture uploads");
+}
+Texture TextureUploads::add(const void* pixels, Uint32 w, Uint32 h, SDL_GPUTextureFormat format,
+                            Uint32 pixelBytes, size_t& allocated) {
     SDL_GPUTextureCreateInfo info{};
     info.type = SDL_GPU_TEXTURETYPE_2D;
     info.width = w;
@@ -143,9 +171,11 @@ Texture uploadPixels(SDL_GPUDevice* device, const void* pixels, Uint32 w, Uint32
     requireGpu(bool(texture), "Create texture");
     const Uint32 size = w * h * pixelBytes;
     auto transfer = stage(device, pixels, size);
-    auto* cmd = SDL_AcquireGPUCommandBuffer(device);
-    requireGpu(cmd != nullptr, "Acquire texture upload command");
-    auto* copy = SDL_BeginGPUCopyPass(cmd);
+    if (!cmd) {
+        cmd = SDL_AcquireGPUCommandBuffer(device);
+        requireGpu(cmd != nullptr, "Acquire texture upload command");
+        copy = SDL_BeginGPUCopyPass(cmd);
+    }
     SDL_GPUTextureTransferInfo source{transfer.get(), 0, w, h};
     SDL_GPUTextureRegion target{};
     target.texture = texture.get();
@@ -153,8 +183,7 @@ Texture uploadPixels(SDL_GPUDevice* device, const void* pixels, Uint32 w, Uint32
     target.h = h;
     target.d = 1;
     SDL_UploadToGPUTexture(copy, &source, &target, false);
-    SDL_EndGPUCopyPass(copy);
-    requireGpu(SDL_SubmitGPUCommandBuffer(cmd), "Submit texture upload");
+    staged.push_back(transfer.release());
     allocated += size;
     return texture;
 }
