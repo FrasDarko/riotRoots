@@ -673,6 +673,25 @@ int main() {
         const std::array<float, 3> sun{-.39f, -.84f, .37f};
         expect(prkos::buildings::lightness(up, sun) > prkos::buildings::lightness(down, sun),
                "a roof is lighter than an underside");
+        // One material: where a floor turns into its cove and the cove into the rear wall, or the front's
+        // rounding into the floor, the light does not change with the kind of surface.
+        using prkos::buildings::Face;
+        using prkos::buildings::MeshVertex;
+        const auto same = [&](MeshVertex a, Face b) {
+            auto other = a;
+            other.face = b;
+            return std::abs(prkos::buildings::lightness(a, sun) - prkos::buildings::lightness(other, sun)) <
+                   1e-6;
+        };
+        expect(same({0, 0, 3.8f, {0, 0, 1}, Face::Inner}, Face::Rear) &&
+                   same({0, 0, 0, {0, -1, 0}, Face::Bevel}, Face::Inner),
+               "no edge of light where one kind of surface turns into another");
+        const MeshVertex front{0, 0, .2f, {0, -1, 0}, Face::Inner}, deep{0, 0, 3, {0, -1, 0}, Face::Inner};
+        expect(prkos::buildings::lightness(front, sun) > prkos::buildings::lightness(deep, sun),
+               "inside, a floor is lit less the deeper it lies");
+        const auto w = prkos::buildings::axisWeights({0, 0, 0, {.6f, -.8f, 0}, Face::Side});
+        expect(std::abs(w[0] + w[1] + w[2] - 1) < 1e-6 && w[1] > w[0] && w[2] == 0,
+               "the axes' projections count by the normal");
     }
     // Tunnels. A tunnel drawn along its floor: the line is where characters walk, the space above it
     // whichever way it was drawn.

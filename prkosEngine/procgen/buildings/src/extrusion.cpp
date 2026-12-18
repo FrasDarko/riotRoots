@@ -14,6 +14,9 @@ constexpr Normal towardsViewer{0, 0, 1};
 constexpr double roundShare = .436, roundLimit = .49, roundestM = .35;
 /// The exponent of the rounding's superellipse in depth.
 constexpr double roundPower = 2.8;
+/// Inside a hollow a surface as deep as a room's rear wall (defaultDepthM) or deeper gets this much less
+/// light; nearer the front, in proportion.
+constexpr float hollowShade = .38f;
 /// A rounded edge or a cove is drawn in this many steps.
 constexpr int roundSteps = 4, coveSteps = 4;
 /// The structure is probed for its thickness this far in from an edge, at most.
@@ -130,6 +133,7 @@ private:
 struct Builder {
     double rise;
     const Style& style;
+    std::uint16_t building{}; ///< The building being drawn.
     std::vector<MeshVertex> rear, front, edge;
     /// Triangles drawn between the rear walls and the front, back to front by the height of their front.
     struct Band {
@@ -140,7 +144,7 @@ struct Builder {
     std::vector<MeshVertex> banded;
 
     MeshVertex at(WorldPoint p, double back, Normal normal, Face face) const {
-        return {float(p.x), float(p.y - rise * back + walkFrontM), float(back), normal, face};
+        return {float(p.x), float(p.y - rise * back + walkFrontM), float(back), normal, face, building};
     }
     void band(double height, std::initializer_list<MeshVertex> corners) {
         bands.push_back({height, banded.size(), corners.size()});
@@ -393,7 +397,9 @@ struct Builder {
 } // namespace
 
 Mesh extrude(std::span<const Building> buildings, const Style& style, const Perspective& view) {
-    Builder builder{view.rise, style, {}, {}, {}, {}, {}};
+    Builder builder{view.rise, style, 0, {}, {}, {}, {}, {}};
+    Mesh mesh;
+    mesh.rise = view.rise;
     // The rear walls close the insides at their depths, behind the passages and hatches too: the deepest
     // first, so a nearer one hides it. The rooms' windows go through theirs.
     struct Back {
@@ -408,6 +414,7 @@ Mesh extrude(std::span<const Building> buildings, const Style& style, const Pers
     }
     std::ranges::stable_sort(insides, std::greater{}, [](const Back& b) { return b.inside->depthM; });
     for (const auto& [inside, building] : insides) {
+        builder.building = std::uint16_t(building - buildings.data());
         std::vector<const Ring*> back;
         for (const auto& ring : inside->rings) {
             back.push_back(&ring);
@@ -427,6 +434,8 @@ Mesh extrude(std::span<const Building> buildings, const Style& style, const Pers
         }
     }
     for (const auto& building : buildings) {
+        builder.building = std::uint16_t(mesh.origins.size());
+        mesh.origins.push_back(building.origin);
         // Behind the doorways through side walls, the wall returns at the back.
         if (style.rounded) {
             for (const auto& cut : building.openings) {
@@ -453,7 +462,6 @@ Mesh extrude(std::span<const Building> buildings, const Style& style, const Pers
     // Back to front: rear walls, then the faces running back from the lowest up (of two such faces the
     // higher one is nearer the eye), then the cross-section and its rounded or bevelled edges.
     std::ranges::stable_sort(builder.bands, std::greater{}, &Builder::Band::height);
-    Mesh mesh;
     mesh.vertices = std::move(builder.rear);
     for (const auto& band : builder.bands) {
         mesh.vertices.insert(mesh.vertices.end(), builder.banded.begin() + std::ptrdiff_t(band.from),
@@ -477,13 +485,31 @@ float lightness(const MeshVertex& vertex, const std::array<float, 3>& towardsLig
         length > 0 ? (n[0] * towardsLight[0] + n[1] * towardsLight[1] + n[2] * towardsLight[2]) / length
                    : 0.f;
     float value = .42f + .58f * std::max(0.f, facing);
-    // Inside a room the light comes in through its open front only.
-    if (vertex.face == Face::Rear) {
-        value *= .62f;
-    } else if (vertex.face == Face::Inner) {
-        value *= .8f;
+    // Inside a room the light comes in through its open front only: the deeper, the less.
+    if (vertex.face == Face::Rear || vertex.face == Face::Inner) {
+        value *= 1 - hollowShade * std::clamp(vertex.depth / float(defaultDepthM), 0.f, 1.f);
     }
     return std::clamp(value, 0.f, 1.f);
+}
+
+std::array<float, 3> materialPosition(const Mesh& mesh, const MeshVertex& vertex) {
+    const auto origin = vertex.building < mesh.origins.size() ? mesh.origins[vertex.building] : WorldPoint{};
+    return {float(vertex.x - origin.x), float(vertex.y + mesh.rise * vertex.depth - walkFrontM - origin.y),
+            vertex.depth};
+}
+
+std::array<float, 3> axisWeights(const MeshVertex& vertex) {
+    std::array<float, 3> w{};
+    float sum = 0;
+    for (size_t k = 0; k < 3; ++k) {
+        const float n2 = vertex.normal[k] * vertex.normal[k];
+        w[k] = n2 * n2;
+        sum += w[k];
+    }
+    for (auto& v : w) {
+        v = sum > 0 ? v / sum : 1.f / 3;
+    }
+    return w;
 }
 
 std::array<float, 3> neutralColour(const MeshVertex& vertex, const std::array<float, 3>& towardsLight) {

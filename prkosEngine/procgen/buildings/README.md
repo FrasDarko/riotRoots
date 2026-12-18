@@ -128,7 +128,12 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     `Style::rounded` (profile E, the default) the edge where the section turns back is a quarter of
     a superellipse whose radius follows the local thickness, the rear wall meets floors and ceilings
     in a cove (`rearCoveM`) and a side opening's wall returns as a jamb in the back of the depth
-    (`jambM`); without it, the faces are flat with a bevel (`bevelM`).
+    (`jambM`); without it, the faces are flat with a bevel (`bevelM`). The whole building is one
+    material: inside a hollow a surface is lit less the deeper it lies, continuously, so no edge of
+    light shows where one kind of surface turns into another, and every vertex gives back where it lies
+    before the projection in the building's own frame (`materialPosition`, from `Building::origin`, the
+    first room's corner), so that a pattern laid on it runs over the joints and stays put when a
+    platform is lengthened.
 
 What a player collides with is exact and does not depend on the casting: `Building::floors`,
 `Building::solid`, `Building::tunnelSpace` and the openings' boxes.

@@ -282,10 +282,10 @@ enum class SupportLayout {
 struct Support {
     Id platform;
     SupportLayout layout{};
-    SupportGraph graph;        ///< In the level's frame.
+    SupportGraph graph; ///< In the level's frame.
     /// supportOutline() of the graph, its joints with the buildings it is seated in rounded.
     std::vector<Ring> outline;
-    SurfaceSettings depth;     ///< Its depth, as supportSurface() takes it.
+    SurfaceSettings depth; ///< Its depth, as supportSurface() takes it.
     /// supportSurface() of the outline with `depth`: what the rock and the structure it is joined to
     /// (SurfaceSettings::joined) hide left out, blended into that structure at its joints; empty in a
     /// draft (Surroundings::draft).
@@ -438,6 +438,11 @@ struct Building {
     /// Platforms on their own lie behind the rock, which keeps its cliffs.
     bool masksTerrain{};
     Bounds bounds{}; ///< Of the cast outline and the supports.
+    /// Where the coordinates of its material start, one frame for all it casts (walls, roofs, floors,
+    /// slabs, supports): the top left corner of its first room in document order, else the first point
+    /// of its first tunnel or platform. Moving the whole building moves it; lengthening a platform or
+    /// adding a room does not.
+    WorldPoint origin{};
     bool operator==(const Building&) const = default;
 };
 
@@ -471,13 +476,13 @@ struct Surroundings {
 /// another platform's is cast with it in one piece: the seam goes, the openings stay open (a platform
 /// never fills a tunnel's space or an open opening), and its underside blends into what it joins by
 /// Platform::jointRadiusM; where what it joins is cast rounded away at the joint, the slab's cast runs on
-/// into it and fills the notch under the drawn end, so only the joint is rounded. Touching a closed wall opens no entrance, but its top is ground for the open
-/// end of a tunnel: level with the tunnel's floor, the two are one floor. A free end is rounded from
-/// below by Platform::endRoundingM, its top kept to the drawn point. With SupportMode::Auto, where
-/// nothing lies under the slab (within 0.3 m of its underside: the rock, other buildings and
-/// platforms, not rooms that stand on it), a stretch held at both ends is a bridge, one held at one end
-/// a cantilever, and a platform held nowhere a column from the first ground straight below; short
-/// stretches the slab spans alone. A stretch with nothing to anchor its support is left free and listed
+/// into it and fills the notch under the drawn end, so only the joint is rounded. Touching a closed wall
+/// opens no entrance, but its top is ground for the open end of a tunnel: level with the tunnel's floor, the
+/// two are one floor. A free end is rounded from below by Platform::endRoundingM, its top kept to the drawn
+/// point. With SupportMode::Auto, where nothing lies under the slab (within 0.3 m of its underside: the rock,
+/// other buildings and platforms, not rooms that stand on it), a stretch held at both ends is a bridge, one
+/// held at one end a cantilever, and a platform held nowhere a column from the first ground straight below;
+/// short stretches the slab spans alone. A stretch with nothing to anchor its support is left free and listed
 /// in Building::unsupported.
 /// @param around The rock and what an editor already has (see Surroundings).
 /// @return One building per group of touching rooms, joined by the tunnels and platforms that reach

@@ -28,6 +28,14 @@
 /// outline, so characters walk a third of a metre behind the front of a floor. Positions are drawn
 /// metres: apply the camera to them as to any world point.
 ///
+/// Every vertex keeps what a material needs to be laid on the final surface: its normal, and where it
+/// lies before the projection, in the frame of the building it belongs to (materialPosition(), from
+/// Building::origin): one frame for walls, roofs, floors, slabs and supports alike, so that a pattern
+/// runs over a joint without a seam and stays where it is when a platform is lengthened. All of a
+/// building is one material: Face says what kind of surface a vertex lies on, never where one element
+/// ends and another begins. Inside a hollow a surface is lit less the deeper it lies, continuously, so
+/// that no edge shows where a floor turns into its cove and its rear wall.
+///
 /// @code
 ///   auto built = prkos::buildings::generate(rooms, style);
 ///   auto mesh = prkos::buildings::extrude(built, style, document.perspective);
@@ -41,6 +49,7 @@
 #include "prkos/geometry/perspective.hpp"
 #include "prkos/procgen/buildings/buildings.hpp"
 #include <array>
+#include <cstdint>
 
 namespace prkos::buildings {
 /// @brief The kind of surface a triangle lies on.
@@ -58,6 +67,7 @@ struct MeshVertex {
     float depth{};                 ///< How far behind the front it lies, metres.
     std::array<float, 3> normal{}; ///< Unit surface normal: x right, y down, z towards the viewer.
     Face face{};
+    std::uint16_t building{}; ///< Which of the buildings drawn it belongs to: into Mesh::origins.
     bool operator==(const MeshVertex&) const = default;
 };
 /// @brief Triangles of buildings, three vertices each, in the order they must be drawn: whatever is
@@ -65,6 +75,9 @@ struct MeshVertex {
 struct Mesh {
     std::vector<MeshVertex> vertices;
     Bounds bounds{}; ///< Of the drawn positions; all zero for an empty mesh.
+    /// Building::origin of each building drawn, in the order given.
+    std::vector<WorldPoint> origins;
+    double rise{}; ///< The view's rise it was drawn with.
     bool operator==(const Mesh&) const = default;
 };
 /// @brief Draw buildings in depth. Pure; its cost grows with the square of the points of one building's
@@ -74,6 +87,13 @@ Mesh extrude(std::span<const Building> buildings, const Style& style, const Pers
 /// @return How brightly a surface of the neutral material is lit, 0..1: an ambient part and the light
 /// it faces. `towardsLight` need not be unit length; inside a hollow a surface gets less of both.
 float lightness(const MeshVertex& vertex, const std::array<float, 3>& towardsLight);
+/// @return Where a vertex lies before the projection, metres, in its building's frame (Building::origin):
+/// x right, y down, z its depth behind the gameplay plane. The drawn position undone: x, y + rise z less
+/// walkFrontM.
+std::array<float, 3> materialPosition(const Mesh& mesh, const MeshVertex& vertex);
+/// @return How much each axis's projection of a material (the planes square to x, y and z) counts at a
+/// vertex, by its normal: |n|^4 of each, summing to 1.
+std::array<float, 3> axisWeights(const MeshVertex& vertex);
 /// @return The colour, 0..1 per channel as displayed, of the neutral material (a pale cast concrete) under
 /// that light.
 std::array<float, 3> neutralColour(const MeshVertex& vertex, const std::array<float, 3>& towardsLight);

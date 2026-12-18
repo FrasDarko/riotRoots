@@ -1635,6 +1635,14 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
         for (const auto t : cluster.tunnels) {
             building.tunnels.push_back(tunnels[t].id);
         }
+        if (!group.members.empty()) {
+            const auto& first = rooms[*std::ranges::min_element(group.members)].bounds;
+            building.origin = {first.left, first.top};
+        } else if (!cluster.tunnels.empty()) {
+            building.origin = tunnels[*std::ranges::min_element(cluster.tunnels)].points.front().at;
+        } else if (!cluster.platforms.empty()) {
+            building.origin = platforms[*std::ranges::min_element(cluster.platforms)].points.front();
+        }
         // Each edge's depth by its owner: the rooms', each tunnel's, each platform's (what it joins, unless
         // it decides its own).
         std::vector<double> depths{style.depthM};

@@ -468,6 +468,74 @@ void depthContact() {
            "a support behind the room is not seated in its wall");
 }
 
+void materialFrame() {
+    // One frame for the material of the room, its slab and its support: the building's first room's
+    // corner. Lengthening the slab leaves it and the room's pattern where they were; moving everything
+    // moves it along, so the pattern moves with the building.
+    const Room tall{u"tall", {-10, 0, -26, 0}};
+    auto slab = platform(u"ledge", {{.25, -20}, {27.75, -20}});
+    Surroundings around;
+    around.rock = [](WorldPoint p) { return p.y > 0; };
+    const Style style;
+    const auto built = generate(std::span{&tall, 1}, style, {}, {}, {}, std::span{&slab, 1}, around);
+    auto longer = slab;
+    longer.points.back().x = 31;
+    const auto lengthened = generate(std::span{&tall, 1}, style, {}, {}, {}, std::span{&longer, 1}, around);
+    auto moved = tall;
+    moved.bounds = {-7, 3, -28, -2};
+    auto slid = slab;
+    for (auto& p : slid.points) {
+        p = {p.x + 3, p.y - 2};
+    }
+    Surroundings below = around;
+    below.rock = [](WorldPoint p) { return p.y > -2; };
+    const auto shifted = generate(std::span{&moved, 1}, style, {}, {}, {}, std::span{&slid, 1}, below);
+    if (built.size() != 1 || lengthened.size() != 1 || shifted.size() != 1) {
+        expect(false, "one building each time");
+        return;
+    }
+    expect(built[0].origin.x == -10 && built[0].origin.y == -26 && lengthened[0].origin.x == -10 &&
+               lengthened[0].origin.y == -26 && shifted[0].origin.x == -7 && shifted[0].origin.y == -28,
+           "the material's frame starts at the first room's corner and moves only with the building");
+    const prkos::Perspective view;
+    const auto a = extrude(built, style, view), b = extrude(lengthened, style, view),
+               c = extrude(shifted, style, view);
+    // The room's left wall, far from the slab: the same material positions however long the slab is,
+    // and wherever the building stands.
+    const auto wall = [&](const Mesh& m, double right) {
+        std::vector<std::array<float, 3>> found;
+        for (const auto& v : m.vertices) {
+            if (v.x < right && v.face == Face::Front) {
+                found.push_back(materialPosition(m, v));
+            }
+        }
+        std::ranges::sort(found);
+        return found;
+    };
+    const auto wa = wall(a, -9.4), wb = wall(b, -9.4), wc = wall(c, -6.4);
+    bool same = !wa.empty() && wa == wb && wa.size() == wc.size();
+    for (size_t k = 0; same && k < wa.size(); ++k) {
+        for (size_t i = 0; i < 3; ++i) {
+            same = same && std::abs(wa[k][i] - wc[k][i]) < 1e-3;
+        }
+    }
+    expect(same, "the room's wall keeps its material positions");
+    // The support's surface lies in the same frame: its position there is its own, less the origin.
+    bool frame = false;
+    for (const auto& v : a.vertices) {
+        if (v.face == Face::Support) {
+            const auto p = materialPosition(a, v);
+            const auto& s = built[0].supports[0].surface;
+            frame = std::ranges::any_of(s, [&](const SurfaceVertex& q) {
+                return std::abs(q.x + 10 - p[0]) < 1e-4 && std::abs(q.y + 26 - p[1]) < 1e-3 &&
+                       std::abs(q.depth - p[2]) < 1e-6;
+            });
+            break;
+        }
+    }
+    expect(frame, "a support's drawn vertex gives back where it lies in the building's frame");
+}
+
 void thinRock() {
     // A cliff only half a metre thick: the end G would show behind it, so it is left out.
     const auto slab = platform(u"ledge", {{-.4, -2}, {20, -2}});
@@ -600,6 +668,7 @@ int main() {
     wallAnchor();
     lowerRoofAnchor();
     depthContact();
+    materialFrame();
     thinRock();
     tunnelMouth();
     windows();
