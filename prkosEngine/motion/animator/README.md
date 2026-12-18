@@ -1,0 +1,78 @@
+# animator
+
+The animation driver of one biped character on a platformer body. `biped` has the generators (idle,
+gait, air, wall, slide, roll, cartwheel, slope climb) and the layers (style, swing, look); `platformer`
+has the body they follow. This module is the glue between them: from the body's state and cues it decides
+which generator poses the character, starts and ends each, hands over between them (ankles, phases,
+landings, rolls, the climb's reports back to the body), and lays the style, the swing and the look on top.
+
+It knows no keys, ball, drawing or sound: the swing's aim arrives as an angle, its release delay and the
+look target as values, and what happens (a strike, a contact, a landing) is returned as events.
+
+| Header | Gives you |
+| --- | --- |
+| `prkos/motion/animator/bipedAnimator.hpp` | `BipedAnimator`: owns every generator's state for one character; `update(Input)` -> `Frame` (pose, move, yaw, swing events, contact, striker's sweep, landing); `Input`, `Overlay`, `Tunings`, `StepBlend`, `Move` |
+| `prkos/motion/animator/fixedStep.hpp` | `FixedStepLoop`: accumulate frame time, step the physics body at the fixed step, keep the state before the last step, call the animator |
+| `prkos/motion/animator/levelProbes.hpp` | `SurfaceProbe`, `SmoothProbe`, `WallProbe`: the ground, the smoothed slope surface and a wall beside the box, built from a `SolidQuery` |
+
+Depends on: `prkos::math`, `prkos::collision`, `prkos::rig`, `prkos::biped`, `prkos::platformer`.
+Target: `prkos::animator`. Units: game units (4 cm), y down, seconds, degrees.
+
+## Per frame, for one character
+
+```cpp
+using namespace prkos;
+biped::Body rig(biped::defaultBodySpec());
+biped::Tuning tuning;  biped::SwingTuning swingTuning;  biped::StyleTuning styleTuning;  biped::LookTuning lookTuning;
+animator::BipedAnimator animator(rig, {tuning, swingTuning, styleTuning, lookTuning});   // borrowed, edited live
+platformer::Body body;  platformer::Model model;  animator::FixedStepLoop loop;
+platformer::place(body, model.params, level, spawn);  loop.reset(body);
+// each drawn frame:
+platformer::Intent intent;                  // from keys: move, walk, jumpHeld, jumpPressed (edge), crouch, aerialPressed (edge)
+animator::Overlay overlay;                  // swing.held / aim / mode / chargeSeconds / speed / delaySeconds, lookTarget, styleLevel
+const animator::Frame& frame = loop.advance(body, animator, level, model, frameSeconds, intent, overlay);
+draw(frame.pose, frame.yawDeg);             // frame.solved is the pose solved with the overlay's cheat
+```
+
+A game with N characters makes N animators, N loops and N bodies; nothing is static or global. Without
+the loop (a tool that steps the body itself) fill `StepBlend` (the state before the last step and how far
+the frame is between steps) and call `BipedAnimator::update` directly. `update` clears the physics cues it
+consumes (`Body::aerialStarted`, `Body::leftSlopeAtSpeed`) and writes the climb's findings back
+(`reportClimbPose`, `Body::climbPhase`); `walkCycle(speed)` is the walk the body asks for while climbing
+(pass it to `platformer::step`; the loop does).
+
+## The moves and what starts and ends each
+
+| `Move` | Starts | Ends |
+| --- | --- | --- |
+| `Idle` | at rest; from a stop, a landing without speed, the end of a wall, climb, slide or roll | speed over 0.6 m/s on the ground (to `Gait`); leaving the ground (to `Air`); slide or climb starts |
+| `Gait` | speed over 0.6 m/s; a landing with speed; out of a roll, climb, slide or aerial moving | below 0.3 m/s on the ground (to `Idle`, the feet stepping to their places); leaving the ground |
+| `Air` | a jump at once, a fall after 0.06 s off the ground; after a wall, aerial or climb | landing: a roll when the drop is `rollFromDropMetres` and the speed forward, else `Gait` or `Idle` with the legs absorbing it |
+| `Wall` | `Body::wallSliding` in the air | a wall jump or letting go (`Air`), the ground (`Idle`) |
+| `Slide` | `Body::slide` on the ground, from idle or gait | the slope ends (`Gait` or `Idle`); a jump |
+| `Roll` | a hard forward landing; leaving a slope at speed (`leftSlopeAtSpeed`, which rolls on down the slope) | the roll's end: `Gait`, `Idle` or, on a slope, `Slide` or the next roll |
+| `Cartwheel` | `Body::aerialStarted` (the front aerial, or backward off a wall) | the kick foot's landing (`Gait`, `Idle`) or `Air` |
+| `Climb` | `Body::climb` on the ground, from any ground generator | the slope's top or pressing down it (`Gait` or `Idle`); a jump |
+
+The swing is an overlay: it runs while the move is `Idle`, `Gait` or `Air`; in any other it is cut off
+(`SwingEvent::End` with `cut`). The look follows `Overlay::lookTarget` over ~0.15 s in the same moves.
+
+## What a game supplies
+
+The body, a `platformer::Level` (solid query and bounds), the model, the tunings, an `Intent` per frame,
+and an `Overlay`: the swing's key and aim (an angle: it decides the keys), the strike's release delay
+(from the game's timing of a thrown thing), the look target and the style level. It reads from the
+`Frame`: the pose to draw, the move, the swing's events and contact (where, which way, how fast: a hit
+test against a thing), the striker's sweep (`StrikerSweep`: the barrel's two segments over the last two
+strike frames, to test with `ballistics::sweptSegmentHit` while `active`), and `landed` and `tookOff` for
+sounds.
+
+## Tests
+
+`engine.animator.<scenario>` replays recorded runs of the prototype's real `step()` and `animate()` (a
+fixture per scenario, `tests/fixtures/motion/animator-*.json`, made by `.local/player-port/traces/animator.js`)
+through `FixedStepLoop` and `BipedAnimator` on analytic levels, and compares to 1e-9 the move, the box, the
+yaw, the root and some joints every frame, the whole pose every 15th frame and at each change of move, the
+swing's events and contacts and the striker's sweep. `engine.animator.probes` compares the level's probes.
+In runs that swing, the arms' joints and the bat's points are compared to 2e-4: the arms' coordinate
+descent can end on another side of a 1e-9 decision in the two languages (as in `engine.biped.swing`).

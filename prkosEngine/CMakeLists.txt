@@ -15,6 +15,7 @@
 #     biped          a two-legged body and its motion on the rig    -> math, collision, rig
 #     crawler        a walking machine carried by its legs          -> math, collision
 #     platformer     a platformer character's body and its curves   -> math, collision
+#     animator       the animation driver of a biped on a platformer body -> math, collision, rig, biped, platformer
 #     ballistics     thrown and struck things against a level       -> math, collision
 #     input          actions, bindings, a player's controls         -> (nothing)
 #     model          3D models as data, read from glTF binary       -> math
@@ -51,6 +52,7 @@ add_subdirectory(motion/rig)
 add_subdirectory(motion/biped)
 add_subdirectory(motion/crawler)
 add_subdirectory(motion/platformer)
+add_subdirectory(motion/animator)
 add_subdirectory(motion/ballistics)
 add_subdirectory(input)
 add_subdirectory(model)
@@ -69,7 +71,7 @@ add_subdirectory(platform)
 # One name for games that want the whole engine.
 add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
-    prkos::core prkos::math prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::ballistics
+    prkos::core prkos::math prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::ballistics
     prkos::input prkos::model prkos::character prkos::geometry prkos::structure prkos::terrain prkos::terrainPaint prkos::architecture
     prkos::buildings prkos::level prkos::render prkos::runtime prkos::platform)
 add_library(prkos::engine ALIAS prkos_engine)

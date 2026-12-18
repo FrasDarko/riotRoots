@@ -1,0 +1,190 @@
+/// @file
+/// @brief The animation driver of one biped character on a platformer body: from the body's state and
+/// cues it decides which generator poses the character, starts and ends each, hands over between them,
+/// and lays the style, the bat swing and the look on top.
+/// @details `biped` has the generators (idle, gait, air, wall, slide, roll, cartwheel, slope climb) and
+/// the layers (style, swing, look); `platformer` has the body they follow. Neither says when a
+/// generator starts or ends, what it takes over from the last one, or what the body must be told back
+/// (the climb's findings). That is this class. It owns every generator's state for ONE character; a game
+/// with N characters makes N of them.
+///
+/// Per drawn frame the caller steps the body (see `fixedStep.hpp`, which does this), then calls
+/// `update` once with the frame's time. `update` clears the cues it consumes (`Body::aerialStarted`,
+/// `Body::leftSlopeAtSpeed`) and writes the climb's reports back (`reportClimbPose`,
+/// `Body::climbPhase`), so the body is passed non-const.
+///
+/// What it does NOT know: keys (the swing's aim arrives as an angle), balls (the strike's release delay
+/// and the look target arrive as values), drawing and sound (events are returned, not played).
+///
+/// Units are the prototype's game units (1 unit = 4 cm, y down), seconds, degrees. The crouch's depth is
+/// derived each frame from `model.params.crouchHeight` (`platformer::crouchDepthForHeight`) into the
+/// animator's own copy of the tuning; the caller's tuning is never written.
+///
+/// @code
+///   biped::Body body(biped::defaultBodySpec());
+///   biped::Tuning tuning;  biped::SwingTuning swing;  biped::StyleTuning style;  biped::LookTuning look;
+///   animator::BipedAnimator animator(body, {tuning, swing, style, look});   // tunings are borrowed
+///   platformer::Body physics;  platformer::Model model;
+///   animator::StepBlend blend;                                   // what the fixed-step loop keeps
+///   ...
+///   animator::Input in{.body = physics, .blend = blend, .model = model, .solid = solid, .dtSeconds = dt};
+///   in.overlay.swing.held = swingKeyDown;                        // the overlay requests, plain values
+///   const animator::Frame& frame = animator.update(in);          // frame.pose, frame.move, frame.events
+/// @endcode
+#pragma once
+#include "prkos/collision/solidQuery.hpp"
+#include "prkos/math/oblique.hpp"
+#include "prkos/math/vector.hpp"
+#include "prkos/motion/biped/air.hpp"
+#include "prkos/motion/biped/brake.hpp"
+#include "prkos/motion/biped/cartwheel.hpp"
+#include "prkos/motion/biped/gait.hpp"
+#include "prkos/motion/biped/idle.hpp"
+#include "prkos/motion/biped/landing.hpp"
+#include "prkos/motion/biped/look.hpp"
+#include "prkos/motion/biped/props.hpp"
+#include "prkos/motion/biped/roll.hpp"
+#include "prkos/motion/biped/slide.hpp"
+#include "prkos/motion/biped/slope.hpp"
+#include "prkos/motion/biped/style.hpp"
+#include "prkos/motion/biped/swing.hpp"
+#include "prkos/motion/biped/wall.hpp"
+#include "prkos/motion/platformer/model.hpp"
+#include "prkos/motion/platformer/step.hpp"
+
+#include <array>
+#include <memory>
+#include <optional>
+
+namespace prkos::animator {
+
+namespace detail {
+struct State;
+}
+
+/// @brief Which generator poses the character now.
+enum class Move { Idle, Gait, Air, Wall, Slide, Roll, Cartwheel, Climb };
+
+/// @brief What a fixed-step loop keeps from before its last physics step, so a frame between two steps
+/// is drawn between them (`FixedStepLoop` fills it). The animator also writes `previousClimbPhase`
+/// when a climb takes over a gait's phase.
+struct StepBlend {
+    math::Vec2 previousPosition{}; ///< The body's position before the last step.
+    math::Vec2 previousVelocity{}; ///< Its velocity before the last step.
+    double previousClimbPhase = 0; ///< `Body::climbPhase` before the last step.
+    /// How far the frame is from the last step toward the next, 0..1 (the accumulator over the step).
+    double alpha = 0;
+};
+
+/// @brief The requests laid over the generator's pose; plain values a game fills from its keys, aim
+/// logic and targets.
+struct Overlay {
+    /// The projection of the picture (the generators keep hands and the bat off the face by it).
+    math::ObliqueProjection projection{0, 0.4, 0};
+    biped::Cheat cheat{10, 20, 25}; ///< Degrees the pelvis, chest and head are turned toward the viewer.
+    double styleLevel = 0.5;        ///< The style layer's level, 0..1.
+    /// The swing: key held, aim (deg), mode, charge time, speed, release delay and the longest wait.
+    /// `allowed` is set by the animator (idle, gait and air can swing, the other moves cut it off).
+    biped::SwingInput swing{};
+    /// A game that works out the strike a tap would make (`biped::swingStrikePlan`) wants the body's
+    /// frame computed while the swing is out (`SwingPoseInput::wantFrame`).
+    bool strikeFrameWanted = false;
+    /// A point the head follows while a generator that can swing is running (world, depth 0 for the
+    /// walk line); none lets the head go.
+    std::optional<math::Vec3> lookTarget{};
+};
+
+/// @brief Everything one `update` reads.
+struct Input {
+    platformer::Body& body;         ///< The character's body, stepped; cues are cleared, reports written.
+    StepBlend& blend;               ///< The fixed-step loop's memory (see above).
+    const platformer::Model& model; ///< The body's parameters (and the climb's rhythm).
+    collision::SolidQuery solid;    ///< The level; the ground and surface probes are built from it.
+    double dtSeconds = 0;           ///< Simulated seconds since the last frame (0 holds the filters).
+    int move = 0;                   ///< The direction the intent asks for (sign): a climb's exit reads it.
+    /// Cells per unit of the level's bitmap: the climb's smoothed surface averages its columns (2 for
+    /// the prototype's 2 cm cells).
+    int solidCellsPerUnit = 2;
+    Overlay overlay{};
+};
+
+/// @brief What the strike's centre of percussion did at a contact.
+struct SwingContact {
+    math::Vec3 at{};        ///< Where the centre of percussion was at the contact's instant (world, depth).
+    math::Vec3 direction{}; ///< The way a hit goes (the swing plane's aim in the world).
+    double speed = 0;       ///< The centre's speed over the frame, m/s.
+    double charge = 0;
+    bool twoHanded = false;
+    double fraction = 0; ///< Where in the frame it happened, 0..1.
+};
+
+/// @brief The striker's barrel as drawn over the last two strike frames: a segment (`start` -> `tip`)
+/// at each, in world coordinates with the depth in z. Sweep a shape between them (e.g.
+/// `ballistics::sweptSegmentHit`); a game tests it only while `active`.
+struct StrikerSweep {
+    bool valid = false;  ///< Two strike frames exist and the hitting part is on (`swingActive`).
+    bool active = false; ///< The strike's hitting part.
+    std::array<math::Vec3, 2> previous{}; ///< Barrel start and tip one strike frame ago.
+    std::array<math::Vec3, 2> current{};  ///< Barrel start and tip now.
+    double speed = 0; ///< The centre of percussion's speed, m/s, as the last strike frame measured it.
+};
+
+/// @brief What `update` returns: valid until the next call.
+struct Frame {
+    biped::Pose pose{};               ///< What is drawn: generator, style, swing and look.
+    biped::Solved solved{};           ///< `pose` solved with the overlay's cheat.
+    Move move = Move::Idle;           ///< The generator that posed it.
+    double yawDeg = 0;                ///< The yaw the character is drawn at (0 faces +x, -180 faces -x).
+    double exertion = 0;              ///< 0 rested ... 1 after a sprint (the idle's breathing).
+    biped::SwingEvents swingEvents{}; ///< The swing's events of this frame (strike, contact, end).
+    std::optional<SwingContact> swingContact{}; ///< Set on the frame a contact happened.
+    StrikerSweep sweep{};
+    /// Set on the frame a fall ended in a landing (the legs absorb it, or `rolled`).
+    struct Landed {
+        biped::Landing landing{};
+        bool rolled = false;
+    };
+    std::optional<Landed> landed{};
+    bool tookOff = false;     ///< A jump or fall began this frame (the generator is now `Air`).
+    bool moveChanged = false; ///< `move` differs from the last frame's.
+};
+
+/// @brief The tunings a character is animated by: borrowed (a tool edits them live), must outlive it.
+struct Tunings {
+    const biped::Tuning& motion;
+    const biped::SwingTuning& swing;
+    const biped::StyleTuning& style;
+    const biped::LookTuning& look;
+};
+
+/// @brief The animation driver of one character. Move-only; the borrowed references must outlive it.
+class BipedAnimator {
+public:
+    /// @param body The character's rig (borrowed). It must hold the bat in the right hand for the swing.
+    BipedAnimator(const biped::Body& body, Tunings tunings);
+
+    /// @brief One drawn frame: choose and run the generator, hand over, lay the style, the swing and
+    /// the look on top. Writes back to `input.body` and `input.blend`.
+    const Frame& update(const Input& input);
+
+    /// @brief The walk's cycle at a speed along the ground (m/s), as the gait gives it: what
+    /// `platformer::step` and `climbCycle` ask while climbing. Borrow it with a lambda.
+    platformer::WalkCycle walkCycle(double metresPerSecond) const;
+
+    /// @return The current generator.
+    Move move() const;
+
+    BipedAnimator(BipedAnimator&&) noexcept;
+    BipedAnimator& operator=(BipedAnimator&&) = delete;
+    BipedAnimator(const BipedAnimator&) = delete;
+    BipedAnimator& operator=(const BipedAnimator&) = delete;
+    ~BipedAnimator();
+
+private:
+    const biped::Body& body_;
+    Tunings tunings_;
+    Frame frame_{};
+    std::unique_ptr<detail::State> state_;
+};
+
+} // namespace prkos::animator
