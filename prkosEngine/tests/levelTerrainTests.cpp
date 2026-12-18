@@ -569,12 +569,157 @@ void pieceChecks() {
           "a preview takes the full pieces that did not change over");
 }
 
+/// The look of the rock (TerrainLook): what a file holds, what is generated from it and what only
+/// colours it.
+void lookChecks() {
+    using prkos::TerrainLook;
+    // the identity of a curve for the generator is a hash of its identifier: pinned, as it is part of the
+    // rock a level file describes (values from an independent FNV-1a over UTF-16 bytes, low byte first)
+    check(prkos::terrainSurfaceId(u"walk-1") == 0xef0a4e50a68aaac0ull &&
+              prkos::terrainSurfaceId(u"walk-2") == 0xef148050a693543bull &&
+              prkos::terrainSurfaceId(u"") == 0xcbf29ce484222325ull &&
+              prkos::terrainSurfaceId(u"curve-\u010d\u0161") == 0xbbf6312e1a9b0867ull,
+          "the identity of a curve");
+
+    // defaults, canonical forms
+    const TerrainLook legacy, ochre = TerrainLook::ochre();
+    check(!legacy.isOchre() && ochre.isOchre() && ochre.params == prkos::terrain::VisualParamsV2{},
+          "a look is Legacy until it is made OchreV1, with the defaults of the specification");
+    TerrainLook styled = ochre;
+    styled.params.paletteId = 2;
+    styled.params.peel = 0.9;
+    styled.params.macro = 0.1;
+    styled.colours[static_cast<size_t>(prkos::terrain::PaletteRole::Oxide)] = prkos::terrain::Rgb8{1, 2, 3};
+    check(styled.forBuild() == TerrainLook::ochre().forBuild() &&
+              styled.forBuild().colours[4] == std::nullopt,
+          "colours and painting leave what is generated from the look as it was");
+    styled.params.holeDensity = 0.9;
+    check(!(styled.forBuild() == TerrainLook::ochre().forBuild()), "the density does not");
+    check(legacy.forBuild() == TerrainLook{}, "the Legacy look has one form");
+    check(styled.colour(prkos::terrain::PaletteRole::Oxide) == prkos::terrain::Rgb8{1, 2, 3} &&
+              styled.colour(prkos::terrain::PaletteRole::Body) ==
+                  prkos::terrain::PALETTES[2].roles[static_cast<size_t>(prkos::terrain::PaletteRole::Body)],
+          "a role is the designer's colour or the preset's");
+
+    // validation
+    const auto invalid = [](const std::function<void(prkos::TerrainBrief&)>& change) {
+        prkos::TerrainBrief b = referenceBrief();
+        b.look = TerrainLook::ochre();
+        change(b);
+        return throws([&] { b.validate(); });
+    };
+    check(!invalid([](prkos::TerrainBrief&) {}), "a brief with the OchreV1 look is valid");
+    for (const prkos::LookControl& control : prkos::terrainLookControls) {
+        check(
+            invalid([&](prkos::TerrainBrief& b) { b.look.params.*control.field = control.maximum + 0.5; }) &&
+                invalid(
+                    [&](prkos::TerrainBrief& b) { b.look.params.*control.field = control.minimum - 0.5; }) &&
+                !invalid([&](prkos::TerrainBrief& b) { b.look.params.*control.field = control.minimum; }) &&
+                !invalid([&](prkos::TerrainBrief& b) { b.look.params.*control.field = control.maximum; }),
+            "the range of " + std::string(control.name));
+    }
+    check(invalid([](prkos::TerrainBrief& b) { b.look.params.paletteId = 4; }), "there are four palettes");
+    check(invalid([](prkos::TerrainBrief& b) { b.look.params.visualVersion = 3; }), "there is no version 3");
+    check(invalid([](prkos::TerrainBrief& b) { b.look.params.zoneM = NAN; }), "a number must be a number");
+
+    // the file: a Legacy terrain writes no look, a new one writes all of it, and reads it back
+    const std::string bare = R"({"version": 3, "units": "m", "paths": [],
+        "generation": {"structure": "4.2", "space": "3.2", "assets": "slikarski-c-1", "seed": 5}})";
+    prkos::LevelDocument doc = prkos::LevelDocument::parse(bare);
+    doc.terrain = referenceBrief();
+    check(doc.serialize().find("\"look\"") == std::string::npos, "a Legacy terrain writes no look block");
+    check(prkos::LevelDocument::parse(doc.serialize()).terrain->look == TerrainLook{},
+          "and a file without one is read as Legacy");
+    doc.terrain->look = styled;
+    doc.terrain->look.params.holeDensity = 0.9;
+    const std::string text = doc.serialize();
+    check(text.find("\"palette\": \"terracotta\"") != std::string::npos &&
+              text.find("\"oxide\": \"#010203\"") != std::string::npos &&
+              text.find("\"version\": 2") != std::string::npos,
+          "the version, the preset by name and the changed colour are written");
+    const prkos::LevelDocument reread = prkos::LevelDocument::parse(text);
+    check(reread.terrain == doc.terrain && reread.serialize() == text,
+          "the look survives writing and reading");
+    check(prkos::LevelDocument::parse(text).terrain->look.params == doc.terrain->look.params,
+          "every parameter comes back");
+    const auto replaced = [&](const std::string& from, const std::string& to) {
+        std::string changed = text;
+        const size_t at = changed.find(from);
+        check(at != std::string::npos, "the file holds " + from);
+        changed.replace(at, from.size(), to);
+        return changed;
+    };
+    check(throws([&] { (void)prkos::LevelDocument::parse(replaced("\"terracotta\"", "\"chrome\"")); }),
+          "an unknown palette is refused");
+    check(throws([&] { (void)prkos::LevelDocument::parse(replaced("\"oxide\"", "\"rust\"")); }),
+          "an unknown role is refused");
+    check(throws([&] { (void)prkos::LevelDocument::parse(replaced("\"#010203\"", "\"#0102\"")); }),
+          "a malformed colour is refused");
+    check(throws([&] { (void)prkos::LevelDocument::parse(replaced("\"version\": 2", "\"version\": 7")); }),
+          "an unknown look version is refused");
+    check(prkos::LevelDocument::parse(replaced("\"version\": 2", "\"version\": 1")).terrain->look ==
+              TerrainLook{},
+          "a look of the version 1 is the Legacy look");
+    check(throws([&] {
+              (void)prkos::LevelDocument::parse(replaced("\"zoneM\": 18", "\"zoneM\": 80")).serialize();
+          }),
+          "a parameter outside its range is refused");
+
+    // what the generator is given and what comes back
+    prkos::TerrainBrief brief = referenceBrief();
+    brief.look = ochre;
+    const auto terrain = prkos::generateTerrain(brief);
+    const prkos::terrain::VisualInfo& info = terrain->description.visual;
+    check(info.version == prkos::terrain::ochreVisualVersion && info.params == ochre.forBuild().params,
+          "the terrain carries the look it was built with");
+    check(info.originM[0] == terrain->extent.left && info.originM[1] == terrain->extent.top,
+          "its world starts where the extent does");
+    check(info.surfaceIds == std::vector<std::uint64_t>{prkos::terrainSurfaceId(u"walk")},
+          "and it knows its curve by the identity of the curve");
+    check(prkos::generateTerrain(referenceBrief())->description.visual == prkos::terrain::VisualInfo{},
+          "a Legacy brief gives a Legacy terrain");
+    prkos::TerrainBrief ribs = brief;
+    ribs.setParameter("ribStyle", 1);
+    check(prkos::generateTerrain(ribs)->description.visual == prkos::terrain::VisualInfo{},
+          "OchreV1 needs the Voronoi ribs: with the parallel ones the rock stays as it was");
+
+    // pieces: a recolouring generates nothing, a change of the openings generates the rock again
+    prkos::TerrainBrief two;
+    two.groundY = 30;
+    two.look = ochre;
+    two.curves = {{u"a", {{0, 20}, {20, 19}, {40, 20}}}, {u"b", {{80, 18}, {100, 17}, {120, 18}}}};
+    const auto first = prkos::generateTerrain(two);
+    check(first->description.visual.surfaceIds ==
+              std::vector<std::uint64_t>{prkos::terrainSurfaceId(u"a"), prkos::terrainSurfaceId(u"b")},
+          "the identities follow the curves from left to right across the pieces");
+    prkos::TerrainBrief recoloured = two;
+    recoloured.look.params.paletteId = 3;
+    recoloured.look.params.peel = 0.8;
+    recoloured.look.colours[0] = prkos::terrain::Rgb8{9, 9, 9};
+    const auto again = prkos::generateTerrain(recoloured, prkos::TerrainDetail::Full, first.get());
+    check(again->piecesBuilt == 0 && again->brief.look == recoloured.look &&
+              prkos::terrain::toJson(again->description) == prkos::terrain::toJson(first->description),
+          "the palette, the colours and the painting parameters generate nothing");
+    prkos::TerrainBrief denser = two;
+    denser.look.params.holeDensity = 0.9;
+    const auto rebuilt = prkos::generateTerrain(denser, prkos::TerrainDetail::Full, first.get());
+    check(rebuilt->piecesBuilt == 3 && rebuilt->description.visual.params.holeDensity == 0.9,
+          "the density generates every piece again");
+    // reordering and adding curves leaves the identities of the others alone
+    prkos::TerrainBrief swapped = two;
+    std::swap(swapped.curves[0], swapped.curves[1]);
+    check(prkos::generateTerrain(swapped)->description.visual.surfaceIds ==
+              first->description.visual.surfaceIds,
+          "the order of the curves in the file is not their identity");
+}
+
 int main() {
     try {
         briefChecks();
         documentChecks();
         generationChecks();
         pieceChecks();
+        lookChecks();
         earthworksChecks();
     } catch (const std::exception& error) {
         std::printf("FAIL  unexpected exception: %s\n", error.what());

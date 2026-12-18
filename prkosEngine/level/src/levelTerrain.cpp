@@ -229,6 +229,7 @@ TerrainBrief pieceBrief(const TerrainBrief& brief, const PiecePlan& plan) {
     piece.seed = brief.seed;
     piece.groundY = brief.groundY;
     piece.parameters = brief.parameters;
+    piece.look = brief.look.forBuild(); // the colours of a rock are none of its pieces' business
     for (const size_t c : plan.curves) {
         const Path& curve = brief.curves[c];
         piece.curves.push_back(curve);
@@ -276,6 +277,13 @@ TerrainPiece generatePiece(TerrainBrief brief, const Bounds& box, double rise, T
     // The walkable plates show walkFrontM of their top face in front of the walk line.
     static_assert(terrain::BuildOptions{}.dTop / 2 / terrainUnitsPerMetre == walkFrontM);
     options.projection.py = rise;
+    // The look is tied to the level's world: the piece's corner in metres and the curves' identities.
+    options.visual = b.look.params;
+    options.worldOriginM = {box.left, box.top};
+    options.surfaceIds.reserve(b.curves.size());
+    for (const Path& path : b.curves) {
+        options.surfaceIds.push_back(terrainSurfaceId(path.id));
+    }
     piece.rock = terrain::build(layout, options);
     return piece;
 }
@@ -315,6 +323,16 @@ template <class Work> void inParallel(size_t count, const Work& work) {
     }
 }
 } // namespace
+
+std::uint64_t terrainSurfaceId(const Id& curve) {
+    std::uint64_t hash = 14695981039346656037ull; // FNV-1a, 64 bit
+    constexpr std::uint64_t prime = 1099511628211ull;
+    for (const char16_t unit : curve) {
+        hash = (hash ^ (unit & 0xffu)) * prime;
+        hash = (hash ^ (unit >> 8)) * prime;
+    }
+    return hash;
+}
 
 double TerrainBrief::parameter(std::string_view name) const {
     const auto member = field(control(name).name);
@@ -386,6 +404,20 @@ void TerrainBrief::validate() const {
         const TerrainControl& c = control(name);
         if (!(value >= c.minimum && value <= c.maximum)) {
             fail("parameter '" + name + "' is outside its range");
+        }
+    }
+    if (look.params.visualVersion != terrain::legacyVisualVersion &&
+        look.params.visualVersion != terrain::ochreVisualVersion) {
+        fail("the look has a version that is not known");
+    }
+    if (look.isOchre()) {
+        for (const LookControl& c : terrainLookControls) {
+            if (!(look.params.*c.field >= c.minimum && look.params.*c.field <= c.maximum)) {
+                fail("look parameter '" + std::string(c.name) + "' is outside its range");
+            }
+        }
+        if (look.params.paletteId >= terrain::PALETTES.size()) {
+            fail("the palette is not one of the presets");
         }
     }
     for (const auto& [curve, own] : curveParameters) {

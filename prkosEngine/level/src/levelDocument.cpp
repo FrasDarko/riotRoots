@@ -1,6 +1,9 @@
 #include "prkos/level/levelDocument.hpp"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <fstream>
 #include <limits>
 #include <nlohmann/json.hpp>
@@ -76,9 +79,78 @@ Json parseObject(std::string_view text) {
         return true;
     });
 }
+// ---- look block of a terrain: {"version": 2, "palette": preset name, "colours": {role: "#RRGGBB"},
+// <every parameter of terrainLookControls>: number}. A terrain with the Legacy look has none (TerrainLook);
+// a parameter the block lacks has its default, a block of the version 1 is the Legacy look.
+std::optional<terrain::Rgb8> colourFromJson(const Json& value) {
+    ensure(value.is_string(), "A terrain colour must be text like #AD703B");
+    const std::string text = value.get<std::string>();
+    ensure(text.size() == 7 && text[0] == '#', "A terrain colour must be text like #AD703B");
+    const auto digit = [&](char c) {
+        ensure(std::isxdigit(static_cast<unsigned char>(c)) != 0,
+               "A terrain colour must be text like #AD703B");
+        return c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10;
+    };
+    const auto byte = [&](size_t at) {
+        return static_cast<std::uint8_t>(digit(text[at]) * 16 + digit(text[at + 1]));
+    };
+    return terrain::Rgb8{byte(1), byte(3), byte(5)};
+}
+TerrainLook lookFromJson(const Json& value) {
+    ensure(value.is_object(), "The terrain look must be an object");
+    TerrainLook look;
+    const Json& version = value.at("version");
+    ensure(version.is_number_integer(), "The terrain look version must be an integer");
+    if (version == terrain::legacyVisualVersion) {
+        return look;
+    }
+    ensure(version == terrain::ochreVisualVersion, "Unsupported terrain look version");
+    look.params = terrain::VisualParamsV2{};
+    const std::string palette = value.at("palette").get<std::string>();
+    const auto preset = terrain::paletteIndex(palette);
+    ensure(preset.has_value(), "Unknown terrain palette " + palette);
+    look.params.paletteId = *preset;
+    for (const LookControl& control : terrainLookControls) {
+        if (const auto number = value.find(std::string(control.name)); number != value.end()) {
+            ensure(number->is_number(),
+                   "Terrain look parameter " + std::string(control.name) + " must be a number");
+            look.params.*control.field = number->get<double>();
+        }
+    }
+    if (value.contains("colours")) {
+        ensure(value.at("colours").is_object(), "The terrain colours must be an object");
+        for (const auto& [name, colour] : value.at("colours").items()) {
+            const auto role = terrain::roleByName(name);
+            ensure(role.has_value(), "Unknown terrain colour role " + name);
+            look.colours[static_cast<size_t>(*role)] = colourFromJson(colour);
+        }
+    }
+    return look;
+}
+Json lookToJson(const TerrainLook& look) {
+    Json out{
+        {"version", look.params.visualVersion},
+        {"palette", std::string(terrain::PALETTES[look.params.paletteId % terrain::PALETTES.size()].name)}};
+    for (const LookControl& control : terrainLookControls) {
+        out[std::string(control.name)] = look.params.*control.field;
+    }
+    Json colours = Json::object();
+    for (size_t role = 0; role < terrain::paletteRoleCount; role++) {
+        if (const auto& colour = look.colours[role]) {
+            char text[8];
+            std::snprintf(text, sizeof text, "#%02X%02X%02X", colour->r, colour->g, colour->b);
+            colours[std::string(terrain::roleName(static_cast<terrain::PaletteRole>(role)))] = text;
+        }
+    }
+    if (!colours.empty()) {
+        out["colours"] = std::move(colours);
+    }
+    return out;
+}
 // ---- terrain block: {"seed", "groundY", "curves": [{"id", "points": [{"x", "y"}, ...], "parameters":
-// {name: value}}], "parameters": {name: value}}, metres; a curve's "parameters" (TerrainBrief::
-// curveParameters) only when it sets any. TerrainBrief::validate checks it.
+// {name: value}}], "parameters": {name: value}, "look": {...}}, metres; a curve's "parameters"
+// (TerrainBrief:: curveParameters) only when it sets any, the look (see above) only when it is not Legacy.
+// TerrainBrief::validate checks it.
 TerrainBrief terrainFromJson(const Json& value) {
     ensure(value.is_object(), "The terrain must be an object");
     TerrainBrief brief;
@@ -105,6 +177,9 @@ TerrainBrief terrainFromJson(const Json& value) {
             brief.parameters[name] = number.get<double>();
         }
     }
+    if (value.contains("look")) {
+        brief.look = lookFromJson(value.at("look"));
+    }
     return brief;
 }
 Json terrainToJson(const TerrainBrief& brief) {
@@ -129,10 +204,14 @@ Json terrainToJson(const TerrainBrief& brief) {
     for (const auto& [name, value] : brief.parameters) {
         parameters[name] = value;
     }
-    return {{"seed", brief.seed},
-            {"groundY", brief.groundY},
-            {"curves", std::move(curves)},
-            {"parameters", std::move(parameters)}};
+    Json out{{"seed", brief.seed},
+             {"groundY", brief.groundY},
+             {"curves", std::move(curves)},
+             {"parameters", std::move(parameters)}};
+    if (brief.look.isOchre()) {
+        out["look"] = lookToJson(brief.look);
+    }
+    return out;
 }
 /// A terrain that carries the walks of the retired rock generator, the ground line a little below the
 /// lowest walk. Empty when the walks do not make a valid brief.
