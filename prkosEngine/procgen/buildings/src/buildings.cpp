@@ -518,13 +518,17 @@ bool strictlyInside(const Bounds& b, WorldPoint p) {
 /// corner (Style::cornerThickening). A floor stays flat: characters walk on it.
 struct SectionCaster {
     const Style& style;
-    std::span<const Corner> corners;  ///< Of the footprint, as cast.
-    std::span<const FaceCast> faces;  ///< Of the footprint.
-    std::span<const Bounds> hollows;  ///< Of the building's rooms.
-    std::span<const Bounds> openings; ///< The open openings' boxes.
+    std::span<const Corner> corners;    ///< Of the footprint, as cast.
+    std::span<const FaceCast> faces;    ///< Of the footprint.
+    std::span<const Bounds> hollows;    ///< Of the building's rooms.
+    std::span<const Bounds> openings;   ///< The open openings' boxes.
+    std::span<const WorldPoint> square; ///< Corners left square: where a hole is closed off, not cast.
 
     // How far the curve of the corner `at` runs along its edges, before its edges limit it.
     double reach(WorldPoint before, WorldPoint at, WorldPoint after) const {
+        if (std::ranges::any_of(square, [&](WorldPoint p) { return same(p, at); })) {
+            return 0;
+        }
         const bool convex = cross(minus(at, before), minus(after, at)) > 0;
         for (const auto& corner : corners) {
             if (corner.convex == convex && same(corner.at, at)) {
@@ -1483,39 +1487,75 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
             // The solid: the rooms with their structure, less their hollows and the open openings.
             auto cutOut = boxes, inside = boxes;
             std::vector<Bounds> open;
-            bool entrance = false;
+            std::vector<const Cut*> outward; // open entrances from outside
             for (const auto& c : building.openings) {
                 if (!c.opening.closed) {
                     cutOut.push_back(c.box);
                     open.push_back(c.box);
                     if (c.opening.kind != OpeningKind::Entrance) {
                         inside.push_back(c.box);
+                    } else if (!c.opening.other.empty()) {
+                        inside.push_back(c.box); // it leads into a tunnel
+                        cast.doors.push_back(c.box);
                     } else {
-                        entrance = true;
-                        if (!c.opening.other.empty()) {
-                            inside.push_back(c.box); // it leads into a tunnel
-                            cast.doors.push_back(c.box);
-                        }
+                        outward.push_back(&c);
                     }
                 }
             }
             cast.solid = geometry::boxOutlines(cellList, cutOut);
             building.floors = floorsOf(cast.solid, building.footprint, rooms, group, cells);
-            const SectionCaster sectionCaster{style, corners, faces, boxes, open};
+            const SectionCaster sectionCaster{style, corners, faces, boxes, open, {}};
             for (const auto& ring : cast.solid) {
                 building.section.push_back(sectionCaster.cast(ring));
             }
             // The inside: the holes of the section, or where an entrance joins one to the outside, the
-            // hollows and the openings between them cast on their own, as holes of the solid.
-            if (!entrance) {
+            // hollows, the openings between them and the entrances cast as the section's holes are (an
+            // entrance's outer end closed off square), less the entrances from the inner face of their
+            // wall out: the rear wall ends on the edge of such an entrance, and what lies behind the
+            // building shows through it.
+            if (outward.empty()) {
                 for (const auto& part : building.section) {
                     if (std::ranges::all_of(part.inner, [](bool in) { return in; })) {
                         cast.interior.push_back(part.ring);
                     }
                 }
             } else {
-                for (const auto& ring : geometry::boxOutlines(inside)) {
-                    cast.interior.push_back(sectionCaster.cast(Ring(ring.rbegin(), ring.rend())).ring);
+                auto spaces = inside;
+                std::vector<WorldPoint> square;
+                detail::Region holes, through;
+                // Past the opening's rounding along the wall, and past the swelling of its outer face.
+                const double along = style.openingRadiusM + touchM,
+                             out = style.maxSwellM + along + style.wallM;
+                for (const auto* c : outward) {
+                    spaces.push_back(c->box);
+                    auto b = c->box;
+                    const bool roof = c->opening.wall == Wall::Roof, left = c->opening.wall == Wall::Left;
+                    const double end = roof ? b.top : left ? b.left : b.right;
+                    if (roof) {
+                        square.insert(square.end(), {{b.left, end}, {b.right, end}});
+                    } else {
+                        square.insert(square.end(), {{end, b.top}, {end, b.bottom}});
+                    }
+                    if (c->opening.wall == Wall::Roof) {
+                        b = {b.left - along, b.right + along, b.top - out, b.bottom};
+                    } else if (c->opening.wall == Wall::Left) {
+                        b = {b.left - out, b.right, b.top - along, b.bottom + along};
+                    } else {
+                        b = {b.left, b.right + out, b.top - along, b.bottom + along};
+                    }
+                    through.push_back(detail::boxRing(b, 0));
+                }
+                const SectionCaster holeCaster{style, corners, faces, boxes, open, square};
+                for (const auto& ring : geometry::boxOutlines(spaces)) {
+                    const auto hole = holeCaster.cast(Ring(ring.rbegin(), ring.rend())).ring;
+                    holes.push_back(geometry::labelled(Ring(hole.rbegin(), hole.rend()), 0));
+                }
+                // Never into a room or an opening between rooms.
+                through = geometry::combine(through, detail::labelledAll(geometry::boxOutlines(inside), 0),
+                                            geometry::BooleanOp::Difference);
+                for (const auto& ring :
+                     detail::plain(geometry::combine(holes, through, geometry::BooleanOp::Difference))) {
+                    cast.interior.push_back(Ring(ring.rbegin(), ring.rend()));
                 }
             }
             for (auto& part : building.section) {

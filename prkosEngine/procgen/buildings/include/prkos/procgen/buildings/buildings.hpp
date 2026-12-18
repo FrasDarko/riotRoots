@@ -324,7 +324,7 @@ struct Building {
     /// The inside of the building cast as the section is: its hollows with the open passages and hatches
     /// between them (and the entrances into tunnels) at the style's depth, then the space of its tunnels
     /// outside them, deepest first. Behind each lies its rear wall; an entrance or a tunnel's open end
-    /// opens to the outside. For the eye only.
+    /// opens to the outside, the rear wall ending on the inner edge of the entrance. For the eye only.
     std::vector<Interior> interior;
     /// It cuts the terrain where it lies in it: it has rooms, or a tunnel that does (Tunnel::terrainMasking).
     bool masksTerrain{};
