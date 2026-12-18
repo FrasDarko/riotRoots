@@ -363,6 +363,12 @@ struct PainterlyRenderer::Impl {
     } lattice;
     std::vector<Lamp> lamps;         ///< Those lighting this frame (chooseLamps).
     double rise{}, gameplayDepthM{}; ///< The frame's perspective.
+    /// This frame's light of the sky (chooseSky): towards it (unit), whether it is the level's own, and
+    /// for the ambient light and the direct light (surfaceLight.glsl's skyLight and sunLight) each one's
+    /// colour at a luma of one and its strength.
+    std::array<float, 3> towardsSky{};
+    bool ownSky = true;
+    std::array<float, 8> skyTints{1, 1, 1, 1, 1, 1, 1, 1};
     /// The uploaded models and their pipelines, made with the first model (uploadModel).
     std::unique_ptr<ModelPass> modelPass;
     /// This frame's model instances (placeModels): those in the view, and those that cast shadows into it.
@@ -514,6 +520,30 @@ struct PainterlyRenderer::Impl {
             }
         }
     }
+    /// Take this frame's light of the sky (Appearance::sky): the level's sun and light (`seen`), or `given`.
+    void chooseSky(const Perspective& seen, const std::optional<SkyLight>& given) {
+        towardsSky = sunlight(seen);
+        skyTints = {1, 1, 1, 1, 1, 1, 1, 1};
+        ownSky = !given;
+        if (ownSky) {
+            return;
+        }
+        const SkyLight& sky = *given;
+        const auto& t = sky.towards;
+        const float length = std::sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
+        if (length > 0 && std::isfinite(length)) {
+            towardsSky = {t[0] / length, t[1] / length, t[2] / length};
+        }
+        const auto tint = [](const std::array<float, 3>& colour, float strength, float* out) {
+            const float luma = .2126f * colour[0] + .7152f * colour[1] + .0722f * colour[2];
+            for (size_t c = 0; c < 3; ++c) {
+                out[c] = luma > 0 ? std::max(colour[c], 0.f) / luma : 1;
+            }
+            out[3] = std::max(strength, 0.f);
+        };
+        tint(sky.ambientColour, sky.ambient, &skyTints[0]);
+        tint(sky.directColour, sky.direct, &skyTints[4]);
+    }
     /// The depth the lamps hang at, the plane characters move in, in the terrain's units.
     double lampDepth() const {
         return lattice.frontZ + gameplayDepthM * lattice.unitsPerMetre;
@@ -625,11 +655,12 @@ struct PainterlyRenderer::Impl {
         return stencilFormat == SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT ? 4 : 8;
     }
     /// Plan this frame's sun shadows (Appearance::shadows): how the sun casts them, as the terrain painter
-    /// does (its step 4: TerrainShading, or without rock prkos::terrain::paint::shadowRay in the level's
-    /// view), and where their lattice lies: at the screen's resolution (at most Lattice::finest texels per
-    /// unit) times Appearance::shadowDetail, fixed in the level, around the view with Lattice::step texels
-    /// or more to spare (where the last frame's lay, while the view stays well within it), and as far beyond
-    /// that towards the light as their rays go (TerrainLayer::prepare paints the rock there).
+    /// does (its step 4: TerrainShading, or under the sky's light or without rock
+    /// prkos::terrain::paint::shadowRay in the level's view), and where their lattice lies: at the screen's
+    /// resolution (at most Lattice::finest texels per unit) times Appearance::shadowDetail, fixed in the
+    /// level, around the view with Lattice::step texels or more to spare (where the last frame's lay, while
+    /// the view stays well within it), and as far beyond that towards the light as their rays go
+    /// (TerrainLayer::prepare paints the rock there).
     /// @return The part of the level whose rock, rooms and castings cast shadows into the lattice.
     organic::Bounds planShadows(const Backdrop& backdrop, const Camera& camera, const Viewport& viewport,
                                 const Appearance& look, const organic::Bounds& view) {
@@ -649,11 +680,12 @@ struct PainterlyRenderer::Impl {
         if (!look.shadows) {
             return view;
         }
-        if (lead) {
+        if (lead && ownSky) {
             l.ray = lead->shading->shadowRay();
             l.reach = lead->shading->shadowLimits()[2];
         } else {
-            const auto sun = sunlight(look.perspective);
+            // as the terrain painter casts them in the level's view (its rock is seen with this rise)
+            const auto& sun = towardsSky;
             const auto rays = terrain::paint::shadowRay({sun[0], sun[1], sun[2]}, {0, look.perspective.rise});
             l.ray = {float(rays.step[0]), float(rays.step[1]), float(rays.step[2]), float(rays.bias)};
             l.reach = rays.reach;
@@ -1275,17 +1307,27 @@ struct PainterlyRenderer::Impl {
     void drawRock(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, std::span<const TerrainQuad> tiles,
                   const Camera& camera, const Viewport& viewport, RenderStats& stats) {
         SDL_BindGPUGraphicsPipeline(pass, rock.get());
-        // the lattice and the lamps, in level metres
-        std::array<float, 44> light{};
+        // the lattice, the lamps and the sky's light, in level metres
+        std::array<float, 52> light{};
         std::ranges::copy(latticeBlock({}, 1), light.begin());
         std::ranges::copy(lampBlock({}, 1), light.begin() + 8);
+        std::ranges::copy(skyTints, light.begin() + 44);
         SDL_PushGPUFragmentUniformData(cmd, 0, light.data(), sizeof(light));
         const TerrainShading* pushed = nullptr;
+        TerrainShading lit; // a tile's shading towards the sky's light, when it is not the level's own
         const double ppm = camera.pixelsPerMeter(viewport);
         for (const auto& tile : tiles) {
             if (tile.shading != pushed) {
-                SDL_PushGPUFragmentUniformData(cmd, 1, tile.shading->block.data(),
-                                               sizeof(tile.shading->block));
+                const float* block = tile.shading->block.data();
+                if (!ownSky) {
+                    lit.block = tile.shading->block;
+                    const auto& t = towardsSky;
+                    const float across = std::hypot(t[0], t[1]);
+                    std::ranges::copy(std::array{t[0], t[1], t[2], across != 0 ? across : 1.f},
+                                      lit.block.begin());
+                    block = lit.block.data();
+                }
+                SDL_PushGPUFragmentUniformData(cmd, 1, block, sizeof(tile.shading->block));
                 pushed = tile.shading;
             }
             const std::array<float, 8> place{float(camera.center.x),    float(camera.center.y),
@@ -1738,13 +1780,14 @@ struct PainterlyRenderer::Impl {
     void paintModels(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Camera& camera,
                      const Viewport& viewport, const std::array<float, 3>& towards, View view,
                      const std::array<float, 4>& light, bool level, RenderStats& stats) {
-        std::array<float, 56> sun{};
+        std::array<float, sunFloats> sun{};
         std::ranges::copy(latticeBlock(camera.center, 1), sun.begin());
         std::ranges::copy(light, sun.begin() + 8);
         std::ranges::copy(lampBlock(camera.center, 1), sun.begin() + 12);
         if (level) {
             std::ranges::copy(daylightBlock(camera.center, 1), sun.begin() + 48);
         }
+        std::ranges::copy(skyTints, sun.begin() + 56);
         const auto shadow = [this](const Texture& texture, bool cast) {
             return SDL_GPUTextureSamplerBinding{cast ? texture.get() : noTexture.get(), nearestSampler.get()};
         };
@@ -1798,7 +1841,7 @@ struct PainterlyRenderer::Impl {
     /// level's light (levelLight()), lampBlock()).
     void paintPart(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Geometry& g, bool rear,
                    const Camera& camera, const Viewport& viewport, const Appearance& look,
-                   const Instance& source, std::array<float, 56> sun, RenderStats& stats) {
+                   const Instance& source, std::array<float, sunFloats> sun, RenderStats& stats) {
         const double ppm = camera.pixelsPerMeter(viewport);
         const auto projection = placement(g, {}, 1, camera.center, ppm, width, height, lattice.zLo());
         SDL_PushGPUVertexUniformData(cmd, 0, projection.data(), sizeof(projection));
@@ -1876,7 +1919,7 @@ struct PainterlyRenderer::Impl {
             sun[17 + 8 * i] -= float(g.mesh.origin.y);
         }
         SDL_PushGPUFragmentUniformData(cmd, 1, sun.data(), sizeof(sun));
-        const auto towards = sunlight(look.perspective);
+        const auto& towards = towardsSky;
         Material bound = Material::Count;
         const SkinFinish* boundStyle = nullptr;
         std::uint32_t boundElement{};
@@ -2020,6 +2063,7 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
     RenderStats stats;
     const organic::Bounds view = viewOf(camera, viewport);
     impl->chooseLamps(look.lamps, look.perspective, view);
+    impl->chooseSky(look.perspective, look.sky);
     const auto reach = impl->planShadows(rock, camera, viewport, look, view);
     impl->prepare(scene, view, reach, look, stats);
     impl->placeModels(models, view, reach);
@@ -2058,11 +2102,12 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
                 localCamera.center.y /= placement.scale;
                 localCamera.zoom *= placement.scale;
                 // the lattice, the level's light and the lamps, in the placement's metres
-                std::array<float, 56> sun{};
+                std::array<float, sunFloats> sun{};
                 std::ranges::copy(impl->latticeBlock(placement.offset, placement.scale), sun.begin());
                 std::ranges::copy(light, sun.begin() + 8);
                 std::ranges::copy(impl->lampBlock(placement.offset, placement.scale), sun.begin() + 12);
                 std::ranges::copy(impl->daylightBlock(placement.offset, placement.scale), sun.begin() + 48);
+                std::ranges::copy(impl->skyTints, sun.begin() + 56);
                 // Each casting requires an independent parity stencil clear.
                 auto* pass = impl->beginPass(cmd, first);
                 impl->paintPart(cmd, pass, *placement.geometry, rear, localCamera, viewport, look,
@@ -2083,8 +2128,7 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
     // plane: the plane's own ground and walls are solid. Among themselves they are depth tested.
     if (!impl->modelsShown.empty()) {
         auto* pass = impl->beginPass(cmd, first, true);
-        impl->paintModels(cmd, pass, camera, viewport, sunlight(look.perspective), look.view, light, true,
-                          stats);
+        impl->paintModels(cmd, pass, camera, viewport, impl->towardsSky, look.view, light, true, stats);
         SDL_EndGPURenderPass(pass);
     }
     impl->submit(cmd, synchronize, start, stats);
@@ -2101,6 +2145,7 @@ RenderStats PainterlyRenderer::drawModels(std::span<const ModelInstance> models,
     l.unitsPerMetre = TerrainQuad{}.unitsPerMetre;
     l.frontZ = 0;
     impl->chooseLamps(plain.lamps, Perspective{.rise = plain.rise}, view);
+    impl->chooseSky({}, std::nullopt);
     impl->placeModels(models, view, view);
     const auto start = SDL_GetTicksNS();
     impl->resize(viewport.pixelWidth, viewport.pixelHeight);

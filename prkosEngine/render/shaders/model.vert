@@ -35,6 +35,7 @@ layout(set = 1, binding = 2, std140) uniform Sun {
     vec4 lamps[8];  // Two for each: where it is drawn, its depth and its reach in metres; its colour.
     vec4 daylight;
     vec4 daylightFrame;
+    vec4 skyLight, sunLight;
 };
 // The models' capsules (capsules.glsl) and the direction towards the sun as they lie (unit), how far its
 // rays go, metres.

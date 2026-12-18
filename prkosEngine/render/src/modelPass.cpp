@@ -387,7 +387,7 @@ void ModelPass::place(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const 
 
 void ModelPass::drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
                            std::span<const ModelInstance* const> instances, std::span<const int> casters,
-                           const ModelFrame& frame, const std::array<float, 56>& sun,
+                           const ModelFrame& frame, const std::array<float, sunFloats>& sun,
                            std::span<const float> shadows, const std::array<float, 4>& lightMode,
                            const ModelLightMaps& light, RenderStats& stats) const {
     SDL_PushGPUFragmentUniformData(cmd, 1, sun.data(), sizeof(sun));

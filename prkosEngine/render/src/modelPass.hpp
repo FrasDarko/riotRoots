@@ -22,6 +22,9 @@ struct ModelFrame {
     double unitsPerMetre{24}; ///< The terrain's units per metre.
     double zLo{}, zSpan{1};   ///< The depth drawn at 0, and how many depths lie between 0 and 1.
 };
+/// @brief The floats of the level's light as the shaders that light a surface take it (surfaceLight.glsl's
+/// Sun block): the shadow lattice, the level's light, the lamps, the daylight and the sky's light.
+inline constexpr std::size_t sunFloats = 64;
 /// @brief The shadow lattice and the daylight a colour pass lights models with: the softened shadow the rock
 /// and the rooms cast in the sun, the lattice's depth, the lamps' shadows, the daylight (model.frag, bindings
 /// 5 to 8), and the shadows the rock and the rooms cast at the ends of the models' capsules (model.vert).
@@ -64,9 +67,9 @@ public:
     /// @param lightMode Towards the sun (x right, y down, z towards the viewer) and the view.
     void drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
                     std::span<const ModelInstance* const> instances, std::span<const int> casters,
-                    const ModelFrame& frame, const std::array<float, 56>& sun, std::span<const float> shadows,
-                    const std::array<float, 4>& lightMode, const ModelLightMaps& light,
-                    RenderStats& stats) const;
+                    const ModelFrame& frame, const std::array<float, sunFloats>& sun,
+                    std::span<const float> shadows, const std::array<float, 4>& lightMode,
+                    const ModelLightMaps& light, RenderStats& stats) const;
     /// @return The bytes of the uploaded textures, and of the vertex and index buffers.
     size_t textureBytes() const;
     size_t meshBytes() const;

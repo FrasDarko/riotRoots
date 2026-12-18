@@ -17,6 +17,7 @@
 #include "prkos/render/skinLibrary.hpp"
 #include "prkos/render/terrainLayer.hpp"
 #include <memory>
+#include <optional>
 #include <vector>
 struct SDL_GPUDevice;
 struct SDL_Renderer;
@@ -57,14 +58,31 @@ struct Lamp {
 };
 /// The most lamps that light a frame: the first of Appearance::lamps that are on and reach the view.
 inline constexpr size_t maxLamps = 4;
+/// @brief The light of the sky when it is not the level's own: a sun or a moon that moves and changes as a
+/// day passes. It lights the rock, the rooms, the castings and the models alike and casts their shadows.
+/// @details The rock keeps the small shadows of its own detail (shingles, the walls of a tunnel) as it was
+/// painted in the level's sun, and the daylight inside rooms and caves (Backdrop::daylight) lets the sun in
+/// where it let the level's in.
+struct SkyLight {
+    /// Towards the light: x right, y down, z towards the viewer (any length), as sunlight() gives the
+    /// level's.
+    std::array<float, 3> towards{-.39262f, -.84197f, .37f};
+    float direct = 1;  ///< How strong its light is, as a share of the level's sun (TerrainShading::light).
+    float ambient = 1; ///< How strong the ambient light is, as a share of the level's.
+    /// The colours of the two, linear; only their hue counts (each is taken at a luma of one).
+    std::array<float, 3> directColour{1, 1, 1}, ambientColour{1, 1, 1};
+    bool operator==(const SkyLight&) const = default;
+};
 /// @brief How a view is drawn. Rooms, castings and rock are lit by one light, the level's: its sun
 /// (Perspective::sunDeg, as the terrain painter lights the rock: sunlight()) and its ambient light (the
-/// rock's, TerrainShading::light), and by the lamps, and shadow each other in it.
+/// rock's, TerrainShading::light), or the sky's (SkyLight), and by the lamps, and shadow each other in it.
 struct Appearance {
     View view = View::Lit;
     float relief = 1;
     /// The level's view: how far the faces running back from rooms rise, and where its sun stands.
     Perspective perspective{};
+    /// The light of the sky instead of the level's sun and ambient light; empty: the level's, as they are.
+    std::optional<SkyLight> sky{};
     Detail detail = Detail::Full; ///< Repeating surfaces load at up to 256 texels per metre at Full.
     std::vector<Lamp> lamps{};    ///< At most maxLamps of them light a frame.
     /// How weathered layered bases look: stains, damage, corrosion and peel (old coats showing through the
@@ -159,7 +177,8 @@ public:
     /// @param scene Immutable structures in stable order within each plane. Omitted structures retire.
     /// @param camera Metric centre and positive zoom of the preview.
     /// @param viewport Positive drawable pixel extent, independent of logical window coordinates.
-    /// @param appearance Inspection mode, the level's view and sun, relief strength in [0,1], the lamp.
+    /// @param appearance Inspection mode, the level's view and sun or the sky's light, relief strength in
+    /// [0,1], the lamps.
     /// @param synchronize Wait for the GPU pass only during explicit profiling or verification.
     /// @param rock Terrain tiles to draw behind and in front of the structures, lit as they are.
     /// @param models Models standing in the level (prkos/render/models.hpp), drawn after everything else
