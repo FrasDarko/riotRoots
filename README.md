@@ -1,13 +1,16 @@
 # Seed & Sprocket
 
-A 2D action platformer, the engine it runs on, and the editor its levels are made in.
+A 2D action platformer, the engine it runs on, the editor its levels are made in, and the workbench its
+characters are tuned in.
 
 | Folder | What it is |
 | --- | --- |
 | [prkosEngine/](prkosEngine/) | **Prkos Engine** — a reusable C++20 engine: geometry, procedural generation of terrain and buildings, the level format, rendering and platform access. It does not know this game. |
 | [foundry/](foundry/) | **Foundry** — the level editor. The designer paints walkable surfaces and rough building shapes; the engine generates rock, structures and detail around them. |
 | [seedAndSprocket/](seedAndSprocket/) | **Seed & Sprocket** — the game, built on the engine, playing levels saved by Foundry. |
-| [assets/](assets/) | All media: levels, materials, sprites, licences. |
+| [puppetworks/](puppetworks/) | **Puppetworks** — the character workbench: every movement and animation on a test course that can be edited, graphs and sliders for every parameter, a rig viewer. |
+| [toolkit/](toolkit/) | What the two tools share: the Dear ImGui lifetime, a graph editor, parameter panels. |
+| [assets/](assets/) | All media: levels, materials, characters' skins, courses, seed kinds, sprites, licences. |
 | [docs/](docs/) | Architecture, workflow, standards, performance. |
 | [tools/](tools/) | Developer scripts: layering and link checks. |
 
@@ -19,6 +22,7 @@ Linux, with CMake ≥ 3.25, Ninja, a C++20 compiler, SDL3 ≥ 3.4 and `glslangVa
 cmake --workflow --preset check      # configure, build and test
 build/release/bin/foundry            # the editor
 build/release/bin/seed-and-sprocket  # the game
+build/release/bin/puppetworks        # the character workbench
 ```
 
 Windows x64 binaries are cross-compiled on Linux:

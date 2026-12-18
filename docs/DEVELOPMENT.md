@@ -9,6 +9,7 @@ How to build, run, test and change this workspace. For what the code is, read
 cmake --workflow --preset check      # configure + build + run every test (optimised build)
 build/release/bin/foundry            # the level editor
 build/release/bin/seed-and-sprocket  # the game
+build/release/bin/puppetworks        # the character workbench
 ```
 
 If that command is green, the change is good to commit. Everything else on this page is detail.
@@ -121,10 +122,15 @@ diff does not.
 | anything that *generates* content (shapes, terrain, textures) | `prkosEngine/procgen/` — never Foundry |
 | an editing operation on a level (testable without a window) | `foundry/editing/` |
 | an editor panel, tool or shortcut | `foundry/editor/`, `foundry/ui/`, `foundry/view/` |
-| rules of *this* game (player, enemies, progression) | `seedAndSprocket/game/` |
+| rules of *this* game (players, seeds, strikes, progression), testable without a window | `seedAndSprocket/play/` |
+| how the game's characters and things are shown (skins, models) | `seedAndSprocket/stage/` |
+| the game program itself (loop, camera, options) | `seedAndSprocket/game/` |
+| a tuning panel, graph or view for characters | `puppetworks/` (logic in `workbench/`) |
+| a widget both tools need | `toolkit/` |
+| a character's or an item's look | a skin folder under `assets/characters/` or `assets/items/` |
 | an image, level, font, material, licence text | `assets/` |
 | a script for developers | `tools/` |
-| a test | next to the module: `prkosEngine/tests/`, `foundry/tests/` |
+| a test | next to the module: `prkosEngine/tests/`, `foundry/tests/`, `seedAndSprocket/tests/`, `puppetworks/tests/` |
 
 ### Adding an engine module
 

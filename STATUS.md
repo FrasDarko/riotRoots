@@ -4,8 +4,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
 
 ## Works
 
-- The workspace builds as three products — Prkos Engine, Foundry, Seed & Sprocket — on Linux and
-  cross-compiles for Windows x64.
+- The workspace builds as four products — Prkos Engine, Foundry, Seed & Sprocket, Puppetworks — on
+  Linux and cross-compiles for Windows x64.
 - `cmake --workflow --preset check` configures, builds and runs every test.
 - Rock terrain comes from the generator in `prkosEngine/procgen/terrain`, painted by
   `prkosEngine/procgen/terrainPaint`. It began as a port of the `terrainGen` JavaScript prototype and
@@ -53,7 +53,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   the light its openings let in reaches it (`prkos/geometry/daylight.hpp`): a room whose rear windows see
   the sky is lit as in the open, a room without windows gets light by its doorways and tunnels and is
   dark further in, lit by its lamps; rooms and castings in a dark cave take the cave's light. The
-  game does not pass this light to the renderer yet.
+  game passes this light to the renderer as Foundry does.
 - One level of detail for the rock's tiles and the rooms' surfaces (`prkos/render/detail.hpp`, Foundry's
   Display tab, the game's `--detail`): Full (the default), Half or Quarter of the screen's
   resolution.
@@ -109,9 +109,42 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - Interface tests (label `gui`) drive the real editor window with synthetic input: the Terrain tool,
   the Building tool, and an earlier room's shape and tunnel.
 
+- Characters move and are animated by the engine's motion modules, ported from the `playerMagic`
+  JavaScript prototype and checked against recordings of it (most values to 1e-9): body physics from
+  editable speed, jump and climb curves (`motion/platformer`); a biped's generators — idle, gait,
+  flight, landing, wall slide, slide, roll, aerial, climbing, the bat swing, look and style — joined
+  by `motion/animator`; the four-legged Crawler (`motion/crawler`); thrown things
+  (`motion/ballistics`). One recorded run (a steep climb) parts from the prototype where its arm
+  search ties to the last digit.
+- Characters are 3D models that follow the rig. A skin is a folder
+  (`assets/characters/<character>/skins/<skin>`) that holds a GLB or names a generator; the batter has
+  three (`design-b`, `protagonistica-b`, the generated `prototype`), and the Crawler, the bat and
+  the seed are generated (`procgen/figures`). Models are drawn in the level's light and cast and
+  take the sun's and the lamps' shadows.
+- The rules of play are a headless library (`seedAndSprocket/play`): any number of batters and
+  Crawlers, each driven by a control source through input actions (keyboard, gamepad); seed kinds as
+  data; anything can be made strikeable by the bat; the batting help; exact replay.
+- The game plays in Foundry levels: a batter and a Crawler start on the level's first walkable line
+  (`--spawn x y` overrides), the camera follows, seeds are thrown and batted.
+- Puppetworks, the character workbench: a Course page (the course edited with the mouse while
+  playing, players and who drives what, panels of every tuning, the reaction test), a Rig page (poses,
+  gaits, style, joint editor, self tests) and a Curves page (speed, jump and climb graphs with live
+  markers, the physics sliders).
+
 ## Missing
 
-- Gameplay: Seed & Sprocket opens a level and flies a camera through it; there is no player yet.
+- Gameplay beyond batting: no enemies, pickups, progression, sound or scores. Levels have no spawn
+  points yet.
+- Puppetworks does not save tunings (edits live until it closes) and the game reads no tuning file.
+- Not compared with the prototype, which has one batter: a Crawler steered by a player, hits in the
+  air, two batters at once. The game's play smoke tests need a GPU.
+- Skins: `protagonistica-b` has about 120 000 triangles and one flat hair colour (the renderer has no
+  vertex colours). Two models that overlap cast one shadow slab; a model casts no shadow on itself
+  closer than about 7 cm.
+- Later: a refactor of the ported motion code's content, not its shape — the three long functions
+  (`gait.cpp`, `slopeFeet.cpp`, `slopeArms.cpp`), one shared layer for foot placement, bat handling
+  and transitions, one callable-reference type instead of three, the bat grip for any held item,
+  smaller motion fixtures (21 MB).
 - Buildings have no stairs, supports, foundations, windows, textures or lighting of their own yet,
   are not drawn with the rock in the GPU pass (Foundry draws them over it) and not in the game.
 - Nothing has been measured on the target hardware (`docs/PERFORMANCE.md`).

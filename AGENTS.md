@@ -1,12 +1,14 @@
 # Instructions for contributors and coding agents
 
-Seed & Sprocket is a 2D action platformer. This workspace holds three products:
+Seed & Sprocket is a 2D action platformer. This workspace holds four products and one shared library:
 
 | Folder | Product | Rule of thumb |
 | --- | --- | --- |
 | `prkosEngine/` | **Prkos Engine** — reusable engine | must make sense for a completely different game |
 | `foundry/` | **Foundry** — procedural level editor | the designer paints rough surfaces and buildings; the engine generates the rest |
 | `seedAndSprocket/` | **Seed & Sprocket** — the game | uses the engine and levels made in Foundry |
+| `puppetworks/` | **Puppetworks** — character workbench | tries and tunes characters on the game's own play library; holds no rules of its own |
+| `toolkit/` | what the two tools share | Dear ImGui lifetime and widgets; the engine and the game never use it |
 
 Read first: [STATUS.md](STATUS.md) (what is going on), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 (what is where), [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (how to build, test and add things),
@@ -20,6 +22,7 @@ cmake --build --preset release --target check-format      # formatting (use targ
 cmake --preset windows && cmake --build --preset windows  # Windows x64 cross-build
 build/release/bin/foundry                                 # run the editor
 build/release/bin/seed-and-sprocket                       # run the game
+build/release/bin/puppetworks                             # run the character workbench
 ```
 
 A change is done when the first two are green, and the third when it could affect Windows.
@@ -27,7 +30,8 @@ A change is done when the first two are green, and the third when it could affec
 ## Rules that are easy to break
 
 1. **Layering.** Engine layers depend downwards only; Foundry and the game never include each
-   other. `tools/checkLayers.py` is the definition and fails the tests on a violation. Do not
+   other; Puppetworks uses the game's `play` and `stage` libraries and nothing includes
+   Puppetworks. `tools/checkLayers.py` is the definition and fails the tests on a violation. Do not
    weaken the table to make a change compile — move the code to the layer where it belongs.
 2. **Generation belongs to the engine.** Anything that produces content (geometry, terrain,
    textures) goes into `prkosEngine/procgen/`. Foundry only edits the level document and shows
@@ -58,6 +62,10 @@ A change is done when the first two are green, and the third when it could affec
   with `update-terrain-fixtures`, after a change that is meant to alter the terrain, and review the
   diff (see `prkosEngine/procgen/terrain/DETERMINISM.md`). `core-reference.json` and
   `math-reference.json` are never rewritten.
+- Characters' motion and play began as a JavaScript prototype in a separate folder (`playerMagic`),
+  which is never edited. `prkosEngine/tests/fixtures/motion` and `seedAndSprocket/tests/fixtures` were
+  recorded from it once and are not rewritten: a test whose behaviour is meant to move away from the
+  prototype drops its comparison and checks the new rule instead.
 
 ## Conventions
 
