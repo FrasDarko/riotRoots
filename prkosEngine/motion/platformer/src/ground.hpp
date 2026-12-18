@@ -1,0 +1,57 @@
+// Private to prkos::platformer: the questions the body's rules ask the level around the box, and the
+// steep-ground decisions built on them. Game units, y downwards; angles in degrees.
+#pragma once
+#include "prkos/collision/solidQuery.hpp"
+#include "prkos/motion/platformer/body.hpp"
+#include "prkos/motion/platformer/model.hpp"
+#include "prkos/motion/platformer/step.hpp"
+
+#include <optional>
+
+namespace prkos::platformer::detail {
+
+// The top of the ground on the vertical through x near the height yNear: up while inside the level (at
+// most `up`), else down (at most `down`); nothing when it is further than asked.
+std::optional<double> surfaceAt(collision::SolidQuery solid, double x, double yNear, double up, double down);
+
+// The slope between two points, positive rising from xa toward xb (the surface up to 40 units above or
+// below y); nothing where either has no ground.
+std::optional<double> riseDeg(collision::SolidQuery solid, double xa, double xb, double y);
+
+// The ground's fall toward side s over n units from x0 (positive down), walked in 2 unit steps; nothing
+// where it is not a slope: no ground, or a step down steeper than 75 degrees (a ledge's drop is a fall,
+// not a slide).
+std::optional<double> fallRunDeg(collision::SolidQuery solid, double x0, int s, int n, double y);
+
+// The body's box of the given height (the standing one for 0) at bottom centre (x, y) touches the level.
+bool hit(collision::SolidQuery solid, const Params& params, double x, double y, double height);
+
+// A wall beside the standing box on side s: solid just past its edge over its upper half (not a step at
+// its feet).
+bool wallAt(collision::SolidQuery solid, const Params& params, math::Vec2 position, int s);
+
+// The time until the body, flying on ballistically from where it is, has a wall beside it on side s;
+// nothing if it lands first or not within `seconds`.
+std::optional<double> wallAhead(collision::SolidQuery solid, const Params& params, const Body& body, int s,
+                                double seconds);
+
+// The climb for the move asked (dir: -1, 0, +1), reading the climb the body was on; sets
+// body.steepWallAhead.
+std::optional<ClimbContact> climbOf(Body& body, const Params& params, collision::SolidQuery solid, int dir);
+
+// The slide for the move asked, reading the slide the body was on.
+std::optional<SlideContact> slideOf(const Body& body, const Params& params, collision::SolidQuery solid,
+                                    int dir);
+
+// The limbs' cycle of the climb the body is on.
+struct ClimbRate {
+    double speed;      // the base speed along the slope, m/s
+    double climbShare; // 0 the walk .. 1 the climb's rhythm
+    double lengthCm;   // slope per cycle
+    double frequency;  // cycles a second
+    double duty;
+};
+// Precondition: body.climb and body.climbBaseSpeed are set.
+ClimbRate climbRate(const Body& body, const Model& model, WalkCycleQuery walkCycle);
+
+} // namespace prkos::platformer::detail

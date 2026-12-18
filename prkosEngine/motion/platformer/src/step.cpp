@@ -1,0 +1,445 @@
+#include "prkos/motion/platformer/step.hpp"
+
+#include "ground.hpp"
+#include "prkos/math/easing.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace prkos::platformer {
+namespace {
+using collision::SolidQuery;
+constexpr double pi = std::numbers::pi;
+
+// JavaScript's Math.sign for finite numbers: 0 for either zero.
+double sign(double v) {
+    return v > 0 ? 1.0 : v < 0 ? -1.0 : 0.0;
+}
+
+// What a step works with besides the body.
+struct Frame {
+    double dt;
+    const Intent& intent;
+    SolidQuery solid;
+    const Model& model;
+    const Params& PL;
+    WalkCycleQuery walkCycle;
+    int dir; // the move asked: -1, 0, +1
+    int inp; // the move obeyed: 0 while the input is locked after a wall jump
+};
+
+// The crouch: asked for on the ground (not on steep ground, not in an aerial); from a run only once
+// slowed to the walk; up again where the standing box has room.
+void updateCrouch(Body& p, const Frame& f) {
+    const Params& PL = f.PL;
+    p.crouchAsked = f.intent.crouch && p.onGround && !p.climb && !p.slide && p.aerialDirection == 0;
+    if (p.crouchAsked && (p.crouching || std::abs(p.velocity.x) <= PL.crouchBelowSpeed)) {
+        p.crouching = true;
+    } else if (!p.crouchAsked && p.crouching && !boxHits(f.solid, p.position, PL.width, PL.height)) {
+        p.crouching = false;
+    }
+}
+
+// Sliding down steep ground: the horizontal speed it came with is kept (along the slope that is the
+// speed over cos), gravity along the slope speeds it up to the cap, pressing down the slope helps.
+void slideSpeed(Body& p, const Frame& f, bool wasSlide) {
+    const Params& PL = f.PL;
+    const double a = p.slide->angleDeg * pi / 180;
+    const double cs = std::cos(a);
+    const int sd = p.slide->side;
+    if (!wasSlide) {
+        p.slideEntrySpeed = std::max(0.0, p.velocity.x * sd);
+    }
+    double along = std::max(0.0, p.velocity.x * sd) / cs;
+    const double acc = PL.gravity * std::sin(a) * PL.slideGravityShare + (f.inp == sd    ? 0.3
+                                                                          : f.inp == -sd ? -0.5
+                                                                                         : 0.0) *
+                                                                             PL.slopeAcceleration;
+    const double cap = std::max(PL.slideMaxSpeed, p.slideEntrySpeed / cs);
+    along = along > cap ? std::max(cap, along - PL.slideDeceleration * f.dt)
+                        : std::max(0.0, std::min(cap, along + acc * f.dt));
+    p.slide->speedAlong = along;
+    p.velocity.x = sd * along * cs;
+}
+
+// Climbing steep ground: the base speed along the slope goes to what is asked as on the flat; the body
+// moves at the base times the limbs' rhythm at the cycle's phase, which runs on in time.
+void climbSpeed(Body& p, const Frame& f, bool wasClimb) {
+    const Params& PL = f.PL;
+    const int sd = p.climb->side;
+    // Onto the slope: the speed it came with, all of it along. Where the ground under the character is
+    // nearly level the climb is the walk (share 0), toward the climb's own as the ground steepens.
+    if (!wasClimb || !p.climbBaseSpeed) {
+        p.climbBaseSpeed = std::max(0.0, p.velocity.x * sd);
+        p.climbShare = 0;
+        p.climbGroundAngleDeg = 0;
+    }
+    // The speed asked for across the level part: the walk's; a run is faster than the climb and counts
+    // as the climb's own.
+    const double want = f.intent.walk ? PL.walkSpeed : PL.runSpeed;
+    const std::optional<double> across = want <= PL.climbSpeed ? std::optional<double>(want) : std::nullopt;
+    const double cs = std::cos(p.climb->angleDeg * pi / 180);
+    const double kA = p.climbShare;
+    double base = *p.climbBaseSpeed;
+    const double target =
+        f.inp == sd ? (across ? *across / cs + (PL.climbSpeed - *across / cs) * kA : PL.climbSpeed) : 0.0;
+    base = base > target ? std::max(target, base - PL.slopeAcceleration * f.dt)
+                         : std::min(target, base + PL.slopeAcceleration * f.dt);
+    p.climbBaseSpeed = base;
+    // The leg's room the steps are cut to follows the animation's: quickly when it shrinks (at the
+    // slope's foot the room open on the level would lag onto the slope), slowly when it grows.
+    if (p.climbLegRoomTargetCm) {
+        const double goal = *p.climbLegRoomTargetCm;
+        p.climbLegRoomCm =
+            !p.climbLegRoomCm
+                ? goal
+                : *p.climbLegRoomCm + (goal - *p.climbLegRoomCm) *
+                                          (1 - std::exp(-f.dt / (goal < *p.climbLegRoomCm ? 0.06 : 0.25)));
+    }
+    p.climbPhase += detail::climbRate(p, f.model, f.walkCycle).frequency * f.dt;
+    p.velocity.x = sd * base * (1 + (f.model.climbRhythm.speedShare(p.climbPhase) - 1) * kA) * cs;
+}
+
+// On level ground the speed curves; slowing to a crouch its own deceleration; in the air a constant
+// acceleration, or the speed kept (an aerial; a flight off a slope while nothing is pressed against it).
+void levelSpeed(Body& p, const Frame& f, bool low) {
+    const Params& PL = f.PL;
+    const double target = f.inp * (low ? PL.crouchSpeed : f.intent.walk ? PL.walkSpeed : PL.runSpeed);
+    const double a = (p.onGround ? PL.slopeAcceleration : PL.airAcceleration) * f.dt;
+    double& vx = p.velocity.x;
+    const bool keep = (p.aerialDirection != 0 && !p.onGround) ||
+                      (p.slopeFlight && !p.onGround && f.inp * vx >= 0 && std::abs(vx) >= std::abs(target));
+    if (p.inputLockSeconds > 0 || keep) {
+        return;
+    }
+    if (p.onGround && low && std::abs(vx) > PL.crouchSpeed) {
+        vx = sign(vx) * std::max(PL.crouchSpeed, std::abs(vx) - PL.crouchDeceleration * f.dt);
+    } else if (p.onGround) {
+        vx = f.model.speedCurves.step(vx, target, f.dt, {PL.runSpeed, PL.walkSpeed}, f.intent.walk || low,
+                                      p.groundSpeedPoint);
+    } else {
+        vx = vx < target ? std::min(target, vx + a) : std::max(target, vx - a);
+    }
+}
+
+// The front aerial: from the ground or its coyote time, not on steep ground. A ballistic hop of the
+// aerial's height, along at its least speed or the speed it has.
+void startAerial(Body& p, const Frame& f) {
+    const Params& PL = f.PL;
+    if (p.aerialBufferSeconds > 0 && (p.onGround || p.coyoteSeconds > 0) && !p.climb && !p.slide &&
+        p.inputLockSeconds <= 0) {
+        const int d = f.inp != 0 ? f.inp : p.facing;
+        p.facing = d;
+        p.velocity.x = d * std::max(p.velocity.x * d > 0 ? std::abs(p.velocity.x) : 0.0, PL.aerialMinSpeed);
+        p.velocity.y = -std::sqrt(2 * PL.gravity * PL.aerialHeight);
+        p.jump.reset();
+        p.jumpsMade = 2;
+        p.jumpBufferSeconds = 0;
+        p.coyoteSeconds = 0;
+        p.onGround = false;
+        p.aerialDirection = d;
+        p.aerialStarted = AerialStart{d, false, std::nullopt};
+    }
+    p.aerialBufferSeconds = std::max(0.0, p.aerialBufferSeconds - f.dt);
+}
+
+// The wall beside the box in the air (the side pressed first), and its coyote time.
+void findWall(Body& p, const Frame& f) {
+    const int first = f.dir != 0 ? f.dir : p.facing;
+    p.wall = p.onGround                                          ? 0
+             : detail::wallAt(f.solid, f.PL, p.position, first)  ? first
+             : detail::wallAt(f.solid, f.PL, p.position, -first) ? -first
+                                                                 : 0;
+    if (p.wall != 0) {
+        p.lastWallSide = p.wall;
+        p.wallCoyoteSeconds = f.PL.wallCoyoteSeconds;
+    } else {
+        p.wallCoyoteSeconds = std::max(0.0, p.wallCoyoteSeconds - f.dt);
+    }
+}
+
+// A buffered jump: from the ground (or its coyote time) the jump's curve, beside a wall (or its coyote
+// time) the ballistic push off it, else once in the air the double jump's curve. From a crouch only
+// where the character can stand.
+void startJump(Body& p, const Frame& f) {
+    const Params& PL = f.PL;
+    const bool grounded = p.onGround || p.coyoteSeconds > 0;
+    if (p.jumpBufferSeconds > 0 && p.crouching && grounded &&
+        !boxHits(f.solid, p.position, PL.width, PL.height)) {
+        p.crouching = false;
+    }
+    if (!(p.jumpBufferSeconds > 0) || (p.crouching && grounded)) {
+        return;
+    }
+    if (grounded) {
+        p.jump = f.model.jumpCurves.start(JumpKind::Jump);
+        p.velocity.y = 0;
+        p.jumpsMade = 1;
+        p.jumpBufferSeconds = 0;
+        p.coyoteSeconds = 0;
+        p.onGround = false;
+    } else if (p.wallCoyoteSeconds > 0) {
+        p.velocity.x = -p.lastWallSide * PL.wallJumpAwaySpeed;
+        p.velocity.y = -PL.wallJumpUpSpeed;
+        p.facing = -p.lastWallSide;
+        p.inputLockSeconds = PL.wallJumpLockSeconds;
+        p.jump.reset();
+        // For the animation: an aerial backward, away from the wall, turned to face the way it flies by
+        // the time a wall across is reached.
+        p.aerialStarted = AerialStart{
+            -p.lastWallSide, true, detail::wallAhead(f.solid, PL, p, -p.lastWallSide, PL.wallAheadSeconds)};
+        p.jumpsMade = 1;
+        p.jumpBufferSeconds = 0;
+        p.wallCoyoteSeconds = 0;
+        p.wall = 0;
+        ++p.wallJumpCount;
+    } else if (p.jumpsMade < 2) {
+        p.jump = f.model.jumpCurves.start(JumpKind::Double);
+        p.velocity.y = 0;
+        p.jumpsMade = 2;
+        p.jumpBufferSeconds = 0;
+    }
+}
+
+// The vertical speed: a jump's curve while one runs (shrunk when the key is let go), gravity otherwise;
+// sliding down a wall pressed against, braked to the slide's speed.
+void verticalSpeed(Body& p, const Frame& f) {
+    const Params& PL = f.PL;
+    const JumpCurves& curves = f.model.jumpCurves;
+    if (!f.intent.jumpHeld) {
+        if (p.jump) {
+            curves.release(*p.jump, PL.releaseKeeps);
+        } else if (p.aerialDirection == 0 && p.velocity.y < -PL.ballisticJumpSpeed * PL.releaseKeeps) {
+            p.velocity.y = -PL.ballisticJumpSpeed * PL.releaseKeeps;
+        }
+    }
+    const std::optional<double> jv = p.jump ? curves.verticalSpeed(*p.jump, f.dt) : std::nullopt;
+    if (!jv) {
+        p.jump.reset();
+    }
+    p.velocity.y = jv ? *jv : std::min(PL.maxFallSpeed, p.velocity.y + PL.gravity * f.dt);
+    p.wallSliding = p.wall != 0 && f.dir == p.wall && p.velocity.y > 0;
+    if (p.wallSliding) {
+        p.jump.reset();
+    }
+    if (p.wallSliding && p.velocity.y > PL.wallSlideSpeed) {
+        p.velocity.y = std::max(PL.wallSlideSpeed, p.velocity.y - (PL.wallFriction + PL.gravity) * f.dt);
+    }
+}
+
+// Along x in moves of at most a unit; blocked on the ground, up a step of at most `stepUp` (not into
+// ground too steep to climb).
+void moveAlong(Body& p, const Frame& f, double boxHeight) {
+    const Params& PL = f.PL;
+    double dx = p.velocity.x * f.dt;
+    while (std::abs(dx) > 1e-6) {
+        const double s = sign(dx) * std::min(1.0, std::abs(dx));
+        if (!detail::hit(f.solid, PL, p.position.x + s, p.position.y, boxHeight)) {
+            p.position.x += s;
+        } else {
+            int up = 0;
+            if (p.onGround && !p.steepWallAhead) {
+                for (int k = 1; k <= PL.stepUp; ++k) {
+                    if (!detail::hit(f.solid, PL, p.position.x + s, p.position.y - k, boxHeight)) {
+                        up = k;
+                        break;
+                    }
+                }
+            }
+            if (up != 0) {
+                p.position.x += s;
+                p.position.y -= up;
+            } else {
+                p.velocity.x = 0;
+                break;
+            }
+        }
+        dx -= s;
+    }
+}
+
+// Along y in moves of at most a unit: landing on what is below, the head against what is above.
+void moveVertically(Body& p, const Frame& f, double boxHeight) {
+    double dy = p.velocity.y * f.dt;
+    while (std::abs(dy) > 1e-6) {
+        const double s = sign(dy) * std::min(1.0, std::abs(dy));
+        if (!detail::hit(f.solid, f.PL, p.position.x, p.position.y + s, boxHeight)) {
+            p.position.y += s;
+        } else {
+            if (s > 0) {
+                p.onGround = true;
+                p.jumpsMade = 0;
+                p.aerialDirection = 0;
+            } else if (p.jump) {
+                f.model.jumpCurves.bump(*p.jump);
+            }
+            p.velocity.y = 0;
+            break;
+        }
+        dy -= s;
+    }
+}
+
+// The ground gone from under a body that stood on it: it is kept on ground within a step-up below,
+// unless that ground falls away ahead (a slope steeper than the ground behind) so fast that the flight
+// would part from it by `leaveSlopeHeight`; then it flies on, falling as it went along the ground behind.
+void leaveOrKeepGround(Body& p, const Frame& f, double boxHeight) {
+    const Params& PL = f.PL;
+    const double sx = sign(p.velocity.x);
+    const std::optional<double> fall =
+        sx != 0 && std::abs(p.velocity.x) > 1
+            ? detail::fallRunDeg(f.solid, p.position.x + 2 * sx, static_cast<int>(sx), 10, p.position.y)
+            : std::nullopt;
+    // The speed the flight would part from the slope with, against the speed the body has been going
+    // down with on the ground (the ground under the box's back corner is not where it was going).
+    const double dv = fall && *fall >= PL.slideMinDeg
+                          ? std::abs(p.velocity.x) * std::tan(*fall * pi / 180) - p.groundDescentSpeed
+                          : 0.0;
+    if (dv > 0 && dv * dv / (2 * PL.gravity) >= PL.leaveSlopeHeight) {
+        p.velocity.y = p.groundDescentSpeed;
+        p.slopeFlight = true;
+        p.leftSlopeAtSpeed = true;
+        return;
+    }
+    for (int k = 1; k <= PL.stepUp; ++k) {
+        if (detail::hit(f.solid, PL, p.position.x, p.position.y + k, boxHeight)) {
+            p.position.y += k - 1;
+            p.onGround = true;
+            p.velocity.y = 0;
+            p.jumpsMade = 0;
+            break;
+        }
+    }
+}
+} // namespace
+
+bool boxHits(SolidQuery solid, math::Vec2 bottomCentre, double width, double height) {
+    // The box is closed on its left and top and open, by 0.01, on its right and bottom: standing on a
+    // floor or beside a wall is not inside it.
+    const double x0 = bottomCentre.x - width / 2;
+    const double x1 = bottomCentre.x + width / 2 - 0.01;
+    const double y0 = bottomCentre.y - height;
+    const double y1 = bottomCentre.y - 0.01;
+    for (double yy = y0; yy < y1; yy += 0.9) {
+        if (solid(x0, yy) || solid(x1, yy)) {
+            return true;
+        }
+    }
+    for (double xx = x0; xx < x1; xx += 0.9) {
+        if (solid(xx, y0) || solid(xx, y1)) {
+            return true;
+        }
+    }
+    return solid(x1, y1) || solid(x0, y1);
+}
+
+void place(Body& body, const Params& params, const Level& level, math::Vec2 at) {
+    const double x =
+        math::clamp(at.x, level.bounds.left + params.width / 2, level.bounds.right - params.width / 2);
+    const double highest = level.bounds.top + (params.height + 1);
+    double y = math::clamp(at.y, highest, level.bounds.bottom - 1);
+    while (y > highest && detail::hit(level.solid, params, x, y, params.height)) {
+        y -= 1;
+    }
+    body.position = {x, y};
+    body.velocity = {0, 0};
+    body.jump.reset();
+    body.climbBaseSpeed.reset();
+    body.climbPhase = 0;
+    body.onGround = false;
+    body.jumpsMade = 1;
+    body.coyoteSeconds = 0;
+    body.jumpBufferSeconds = 0;
+    body.wall = 0;
+    body.lastWallSide = 0;
+    body.wallCoyoteSeconds = 0;
+    body.wallSliding = false;
+    body.inputLockSeconds = 0;
+    body.climb.reset();
+    body.steepWallAhead = false;
+    body.slide.reset();
+    body.crouching = false;
+}
+
+void step(Body& p, double dt, const Intent& intent, const Level& level, const Model& model,
+          WalkCycleQuery walkCycle) {
+    const Params& PL = model.params;
+    // What was asked for since the last step starts its buffer.
+    if (intent.jumpPressed) {
+        p.jumpBufferSeconds = PL.jumpBufferSeconds;
+    }
+    if (intent.aerialPressed) {
+        p.aerialBufferSeconds = PL.jumpBufferSeconds;
+    }
+
+    // The move obeyed: none for a moment after a wall jump, whatever is asked.
+    const int dir = (intent.move > 0 ? 1 : 0) - (intent.move < 0 ? 1 : 0);
+    p.inputLockSeconds = std::max(0.0, p.inputLockSeconds - dt);
+    const int inp = p.inputLockSeconds > 0 ? 0 : dir;
+    if (inp != 0) {
+        p.facing = inp;
+    }
+    const Frame f{dt, intent, level.solid, model, PL, walkCycle, dir, inp};
+
+    // Steep ground under or ahead of the box: a climb, else a slide.
+    const bool wasClimb = p.climb.has_value();
+    const bool wasSlide = p.slide.has_value();
+    const double y0 = p.position.y;
+    p.climb = detail::climbOf(p, PL, f.solid, inp);
+    if (p.climb) {
+        p.slide.reset();
+    } else {
+        p.slide = detail::slideOf(p, PL, f.solid, inp);
+        p.climbBaseSpeed.reset();
+        p.climbLegRoomCm.reset();
+        p.climbLegRoomTargetCm.reset();
+    }
+
+    // The box for this step: the crouched one or the standing one.
+    updateCrouch(p, f);
+    const double boxHeight = p.crouching ? PL.crouchHeight : PL.height;
+    const bool low = (p.crouching || p.crouchAsked) && p.onGround;
+
+    // The horizontal speed.
+    if (p.slide && p.inputLockSeconds <= 0) {
+        slideSpeed(p, f, wasSlide);
+    } else if (p.climb && p.inputLockSeconds <= 0) {
+        climbSpeed(p, f, wasClimb);
+    } else {
+        levelSpeed(p, f, low);
+    }
+
+    // Jumps, the aerial and the wall.
+    p.coyoteSeconds = p.onGround ? PL.coyoteSeconds : std::max(0.0, p.coyoteSeconds - dt);
+    p.jumpBufferSeconds = std::max(0.0, p.jumpBufferSeconds - dt);
+    startAerial(p, f);
+    findWall(p, f);
+    startJump(p, f);
+    verticalSpeed(p, f);
+
+    // The move, x then y.
+    moveAlong(p, f, boxHeight);
+    const bool was = p.onGround;
+    p.onGround = false;
+    moveVertically(p, f, boxHeight);
+    if (was && !p.onGround && p.velocity.y >= 0) {
+        leaveOrKeepGround(p, f, boxHeight);
+    }
+    if (p.onGround) {
+        p.slopeFlight = false;
+        p.jump.reset();
+    }
+
+    // The speed the box goes down with along the ground, smoothed over about 0.03 s (the moves come in
+    // whole units).
+    p.groundDescentSpeed =
+        p.onGround && was
+            ? p.groundDescentSpeed + (std::max(0.0, (p.position.y - y0) / dt) - p.groundDescentSpeed) *
+                                         (1 - std::exp(-dt / 0.03))
+            : 0.0;
+    p.position.x =
+        math::clamp(p.position.x, level.bounds.left + PL.width / 2, level.bounds.right - PL.width / 2);
+}
+
+} // namespace prkos::platformer

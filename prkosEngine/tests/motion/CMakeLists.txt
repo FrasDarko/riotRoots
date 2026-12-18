@@ -22,3 +22,5 @@ motion_test(surface_tests surfaceTests.cpp engine.collision.surface surface-refe
 
 # Each module's tests are listed in a file of its own.
 include(rig.cmake)
+include(platformer.cmake)
+include(ballistics.cmake)
