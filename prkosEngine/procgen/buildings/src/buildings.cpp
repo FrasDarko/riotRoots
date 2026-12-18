@@ -1800,6 +1800,61 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
     for (const auto& b : bases) {
         baseBoxes.push_back(detail::boundsOf(b));
     }
+    // What lies where as the buildings are cast: their sections, the spaces they keep free (their insides
+    // and open openings), the rock.
+    std::vector<detail::Region> sections(built.size());
+    std::vector<Bounds> sectionBoxes(built.size());
+    std::vector<std::vector<Ring>> insides(built.size());
+    std::vector<std::vector<Bounds>> openBoxes(built.size());
+    for (size_t o = 0; o < built.size(); ++o) {
+        for (const auto& part : built[o].section) {
+            sections[o].push_back(geometry::labelled(part.ring, 0));
+        }
+        sectionBoxes[o] = detail::boundsOf(sections[o]);
+        for (const auto& inside : built[o].interior) {
+            insides[o].insert(insides[o].end(), inside.rings.begin(), inside.rings.end());
+        }
+        for (const auto& c : built[o].openings) {
+            if (!c.opening.closed) {
+                openBoxes[o].push_back(c.box);
+            }
+        }
+    }
+    const auto mass = [&](WorldPoint q) {
+        for (size_t o = 0; o < built.size(); ++o) {
+            if (contains(sectionBoxes[o], q) && geometry::covers(sections[o], q)) {
+                return detail::Mass::Structure;
+            }
+        }
+        for (size_t o = 0; o < built.size(); ++o) {
+            if (!contains(sectionBoxes[o], q)) {
+                continue;
+            }
+            bool inside =
+                std::ranges::any_of(openBoxes[o], [&](const Bounds& box) { return contains(box, q); });
+            for (const auto& ring : insides[o]) {
+                inside = inside != (ring.size() >= 3 && insidePolygon(q, ring));
+            }
+            if (inside) {
+                return detail::Mass::Cavity;
+            }
+        }
+        return around.rock && around.rock(q) ? detail::Mass::Rock : detail::Mass::Air;
+    };
+    const auto structure = [&](const Bounds& box) {
+        detail::Region near;
+        for (size_t o = 0; o < built.size(); ++o) {
+            if (sectionBoxes[o].left < box.right && box.left < sectionBoxes[o].right &&
+                sectionBoxes[o].top < box.bottom && box.top < sectionBoxes[o].bottom) {
+                near.insert(near.end(), sections[o].begin(), sections[o].end());
+            }
+        }
+        if (near.empty()) {
+            return near;
+        }
+        const detail::Region cut{detail::boxRing(box, 0)};
+        return geometry::combine(near, cut, geometry::BooleanOp::Intersection);
+    };
     for (size_t b = 0; b < built.size(); ++b) {
         for (const auto p : level.clusters[b].platforms) {
             const auto& shape = level.slabs[p];
@@ -1841,7 +1896,8 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
                 return false;
             };
             const detail::SupportSite site{&platforms[p], &shape,  slabDepths[p], platforms[p].rib(style),
-                                           standing,      carries, &around};
+                                           standing,      carries, mass,          structure,
+                                           &around};
             detail::placeSupports(site, built[b].supports, built[b].unsupported);
         }
     }

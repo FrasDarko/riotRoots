@@ -1,6 +1,7 @@
 // Platforms in the buildings generator (prkos/procgen/buildings/buildings.hpp): the slab keeps its drawn
 // line, joins what it reaches without a seam or a threshold, and gets the support its bearings call for.
 #include "prkos/geometry/polygonBooleans.hpp"
+#include "prkos/geometry/worldScale.hpp"
 #include "prkos/procgen/buildings/buildings.hpp"
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include <algorithm>
@@ -281,6 +282,48 @@ bool castAt(const Building& b, WorldPoint p) {
     return prkos::geometry::covers(region, p);
 }
 
+bool inCavity(const Building& b, WorldPoint p) {
+    bool inside = false;
+    for (const auto& in : b.interior) {
+        for (const auto& r : in.rings) {
+            inside = inside != prkos::insidePolygon(p, r);
+        }
+    }
+    return inside;
+}
+// Every point of the supports' outlines, and along their edges every 5 cm.
+std::vector<WorldPoint> supportPoints(const Building& b) {
+    std::vector<WorldPoint> points;
+    for (const auto& s : b.supports) {
+        for (const auto& r : s.outline) {
+            for (size_t k = 0; k < r.size(); ++k) {
+                const auto a = r[k], c = r[(k + 1) % r.size()];
+                const int n = std::max(1, int(std::ceil(std::hypot(c.x - a.x, c.y - a.y) / .05)));
+                for (int i = 0; i < n; ++i) {
+                    points.push_back({a.x + (c.x - a.x) * i / n, a.y + (c.y - a.y) * i / n});
+                }
+            }
+        }
+    }
+    return points;
+}
+bool supportAt(const Building& b, WorldPoint p) {
+    return std::ranges::any_of(b.supports, [&](const Support& s) {
+        std::vector<prkos::geometry::LabelledRing> region;
+        for (const auto& r : s.outline) {
+            region.push_back(prkos::geometry::labelled(r, 0));
+        }
+        return prkos::geometry::covers(region, p);
+    });
+}
+// Where the cast section's face lies at height y, coming from the right at x.
+double faceAt(const Building& b, double x, double y) {
+    while (x > -50 && !castAt(b, {x, y})) {
+        x -= .01;
+    }
+    return x;
+}
+
 void roundedCornerJoint() {
     // A slab out of the rounded top corner of a tall room, over a lower room beside it: the corner is
     // rounded away under the drawn end, so the slab runs on into the roof and fills the notch below it.
@@ -305,6 +348,92 @@ void roundedCornerJoint() {
         if (f.id == u"ledge") {
             expect(f.points.front() == WorldPoint{.25, -9}, "the floor starts on the drawn point");
         }
+    }
+}
+
+void wallAnchor() {
+    // A slab 27.5 m out of a tall room's outer wall, 20 m above the ground: the cantilever is seated in the
+    // wall as it is cast, which leaves 0.5 m of it between the face and the room.
+    const Room tall{u"tall", {-10, 0, -26, 0}};
+    auto slab = platform(u"ledge", {{.25, -20}, {27.75, -20}});
+    Surroundings around;
+    around.rock = [](WorldPoint p) { return p.y > 0; };
+    const auto built = generate(std::span{&tall, 1}, Style{}, {}, {}, {}, std::span{&slab, 1}, around);
+    expect(built.size() == 1 && built[0].supports.size() == 1 &&
+               built[0].supports[0].layout == SupportLayout::Cantilever && built[0].unsupported.empty(),
+           "a cantilever seated in the wall");
+    if (built.size() != 1 || built[0].supports.size() != 1) {
+        return;
+    }
+    const auto& b = built[0];
+    expect(std::ranges::none_of(supportPoints(b), [&](WorldPoint p) { return inCavity(b, p); }),
+           "nothing of the support reaches into the room");
+    for (const auto& node : b.supports[0].graph.nodes) {
+        expect(node.y > -20 && node.y < -6, "no end runs on down the wall below the lower anchor");
+    }
+    // Along the wall, between the ribs that leave it, the openings reach the face: no strip of the
+    // support runs along it.
+    for (const double y : {-16.3, -9.7}) {
+        const double face = faceAt(b, 3, y);
+        expect(!supportAt(b, {face + .05, y}), "the face closes the opening at " + std::to_string(y));
+    }
+    auto bare = slab;
+    bare.supports = SupportMode::None;
+    const auto without = generate(std::span{&tall, 1}, Style{}, {}, {}, {}, std::span{&bare, 1}, around);
+    expect(without.size() == 1 && without[0].section == b.section && without[0].interior == b.interior,
+           "the room and its wall are the same with the support and without");
+}
+
+void lowerRoofAnchor() {
+    // A slab out of a tall room's rounded top corner, over a lower room whose roof lies 5 m under the
+    // joint: the wall turns into the roof above the depth the span asks for, so the lower rib finds the
+    // roof's cove itself and is seated in it; nothing of the support lies on the roof or in the rooms.
+    const std::vector<Room> rooms{{u"tall", {-10, 0, -9, 0}}, {u"low", {0, 7, -3.6, 0}}};
+    const auto slab = platform(u"ledge", {{.25, -9}, {6.25, -9}, {13.25, -10}});
+    Surroundings around;
+    around.rock = [](WorldPoint p) { return p.y > 0; };
+    const auto built = generate(rooms, Style{}, {}, {}, {}, std::span{&slab, 1}, around);
+    expect(built.size() == 1 && built[0].supports.size() == 1 &&
+               built[0].supports[0].layout == SupportLayout::Cantilever && built[0].unsupported.empty(),
+           "a cantilever over the lower roof");
+    if (built.size() != 1 || built[0].supports.size() != 1) {
+        return;
+    }
+    const auto& b = built[0];
+    const auto& s = b.supports[0];
+    expect(std::ranges::none_of(supportPoints(b), [&](WorldPoint p) { return inCavity(b, p); }),
+           "nothing of the support reaches into the rooms");
+    const auto lowest = *std::ranges::max_element(s.graph.nodes, {}, &WorldPoint::y);
+    expect(lowest.y > -4 && lowest.y < -3.2 && lowest.x > 1 && lowest.x < 3.5 && castAt(b, lowest),
+           "the lower rib is seated where the cove meets the roof");
+    expect(std::ranges::none_of(supportPoints(b), [](WorldPoint p) { return p.x > 3.8 && p.y > -4.3; }),
+           "no rib or cap lies on the roof beyond the joint");
+    auto bare = slab;
+    bare.supports = SupportMode::None;
+    const auto without = generate(rooms, Style{}, {}, {}, {}, std::span{&bare, 1}, around);
+    expect(without.size() == 1 && without[0].section == b.section && without[0].openings == b.openings,
+           "the rooms, their walls and openings are the same with the support and without");
+    // The lower room moved out of the rib's way, and back: the anchor is found again, as it was.
+    auto moved = rooms;
+    moved[1].bounds = {12, 19, -3.6, 0};
+    const auto away = generate(moved, Style{}, {}, {}, {}, std::span{&slab, 1}, around);
+    Surroundings again = around;
+    again.previous = away;
+    const auto back = generate(rooms, Style{}, {}, {}, {}, std::span{&slab, 1}, again);
+    expect(back.size() == 1 && back[0].supports == b.supports, "moved away and back, the same support");
+}
+
+void thinRock() {
+    // A cliff only half a metre thick: the end G would show behind it, so it is left out.
+    const auto slab = platform(u"ledge", {{-.4, -2}, {20, -2}});
+    Surroundings around;
+    around.rock = [](WorldPoint p) { return p.x < 0 && p.x > -.5 && p.y > -10; };
+    const auto built = generate({}, Style{}, {}, {}, {}, std::span{&slab, 1}, around);
+    expect(built.size() == 1 && built[0].supports.size() == 1, "a cantilever on the thin cliff");
+    if (built.size() == 1 && built[0].supports.size() == 1) {
+        const auto& n = built[0].supports[0].graph.nodes;
+        expect(n.size() == 7 && std::ranges::none_of(n, [](WorldPoint p) { return p.x < -.05; }),
+               "no end G behind the face");
     }
 }
 
@@ -423,6 +552,9 @@ int main() {
     column();
     roomJoint();
     roundedCornerJoint();
+    wallAnchor();
+    lowerRoofAnchor();
+    thinRock();
     tunnelMouth();
     windows();
     drawn();

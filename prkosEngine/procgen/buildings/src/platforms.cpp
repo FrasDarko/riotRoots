@@ -52,6 +52,29 @@ constexpr double shortestBridgeM = 12, shortestCantileverM = 2.5;
 constexpr double bridgeRise = .15, bridgeExposure = .8, cantileverRise = .48, cantileverExposure = .85;
 /// A support needs at least this much face under the slab, metres, and this many rib widths.
 constexpr double shallowestAnchorM = 1, shallowestAnchorRibs = 3;
+/// Where its anchors find no seat, a support tries them this much shallower on the face, as long as the
+/// face is deep enough.
+constexpr double shallowerShare = .8;
+/// A face turns into ground where it runs further across than down over this height.
+constexpr double turnSpanM = 1;
+/// A rib is followed to its face in steps this long, at most this far past where the graph put its end;
+/// the face is felt this far round where it enters.
+constexpr double traceStepM = .05, reachPastM = 1, feelM = .25;
+/// A seated rib's end stays this far inside the face, and this far from a space that must stay free; the
+/// structure is sounded in steps this long, and what must stay hidden is checked this often.
+constexpr double seatGapM = .03, cavityMarginM = .05, materialStepM = .02, checkStepM = .1;
+/// A lower rib whose face is too thin to bury its end is aimed up the face in this many steps, at most this
+/// share of the way to the upper anchor.
+constexpr int slideSteps = 8;
+constexpr double slideShare = .8;
+/// The face's edge at the slab is placed from the face this far below the slab, at most: below the joint.
+constexpr double jointBelowM = 1.5;
+/// A seated lower rib is at least this many of its half widths long; a rib along the face narrower than
+/// this, half, is left out, and it keeps this much more of the structure round it than a rib's end, for a
+/// face that bends between its ends.
+constexpr double shortestRibs = 4, thinnestAlongM = .04, alongSlackM = .05;
+/// What a blend adds is kept this far, beyond the joint radius, from the face where the ribs enter.
+constexpr double nearFaceM = 1;
 /// A column's crown opens one window under each stretch this long, at most, with gaps this wide.
 constexpr double areaM = 14, areaGapM = 2;
 /// A column's ribs meet the slab this far inside its underside.
@@ -173,85 +196,486 @@ WorldPoint onto(std::span<const WorldPoint> line, WorldPoint p, WorldPoint dir) 
     return found;
 }
 
-using Probe = std::function<bool(WorldPoint)>;
-// The face under one end of a span: x from the end towards the span, y down from the slab.
-std::optional<Cliff> cliffAt(WorldPoint origin, WorldPoint towards, WorldPoint down, double span, double rise,
-                             double exposure, double rib, const Probe& carries) {
-    const double wanted = rise * span, dh = std::clamp(wanted / 40, .1, .5), deepest = 1.25 * wanted;
+using MassProbe = std::function<Mass(WorldPoint)>;
+bool solid(Mass m) {
+    return m == Mass::Rock || m == Mass::Structure;
+}
+
+/// How the face under an end of a span ends, going down.
+enum class FaceEnd {
+    Limit,   ///< Deeper than a support reaches.
+    Ground,  ///< It turns into ground: the floor of a canyon, a lower roof.
+    Edge,    ///< Nothing lies under it: an overhang, the foot of a building.
+    Opening, ///< A space that must stay free: an opening in the wall, a room.
+};
+/// The face under one end of a span: x from the end towards the span, by the depth below the slab.
+struct Face {
+    std::vector<double> depths, xs;
+    std::vector<Mass> kinds; ///< What lies behind the face at each depth.
+    FaceEnd end = FaceEnd::Limit;
+    double exposed() const {
+        return depths.empty() ? 0. : depths.back();
+    }
+    double at(double y) const {
+        if (depths.empty() || y <= depths.front()) {
+            return xs.empty() ? 0. : xs.front();
+        }
+        for (size_t k = 1; k < depths.size(); ++k) {
+            if (y <= depths[k]) {
+                const double t = (y - depths[k - 1]) / (depths[k] - depths[k - 1]);
+                return xs[k - 1] + (xs[k] - xs[k - 1]) * t;
+            }
+        }
+        return xs.back();
+    }
+    Mass kindAt(double y) const {
+        if (kinds.empty()) {
+            return Mass::Air;
+        }
+        const auto k = size_t(std::ranges::lower_bound(depths, y) - depths.begin());
+        return kinds[std::min(k, kinds.size() - 1)];
+    }
+};
+// The face under one end of a span, as the buildings are cast, down to 1.25 times the depth wanted.
+Face faceUnder(WorldPoint origin, WorldPoint towards, WorldPoint down, double wanted, double span,
+               const MassProbe& mass) {
+    const double dh = std::clamp(wanted / 40, .1, .5), deepest = 1.25 * wanted;
     const double forward = std::max(2., .5 * span), back = std::max(3., .3 * span), step = .2;
-    const auto solid = [&](double x, double y) {
-        return carries(plus(plus(origin, times(towards, x)), times(down, y)));
+    const auto at = [&](double x, double y) {
+        return mass(plus(plus(origin, times(towards, x)), times(down, y)));
     };
     // Between x0 (solid or not) and x1 (the other), where it changes.
     const auto edge = [&](double x0, double x1, double y) {
-        const bool at0 = solid(x0, y);
+        const bool at0 = solid(at(x0, y));
         for (int k = 0; k < 7; ++k) {
             const double m = (x0 + x1) / 2;
-            (solid(m, y) == at0 ? x0 : x1) = m;
+            (solid(at(m, y)) == at0 ? x0 : x1) = m;
         }
         return (x0 + x1) / 2;
     };
-    std::vector<double> depths, faces;
-    bool reachedBottom = false;
+    Face face;
     for (double h = dh; h <= deepest + 1e-9; h += dh) {
-        std::optional<double> face;
-        bool bottom = false;
-        if (solid(0, h)) {
-            double x = step;
-            while (x <= forward && solid(x, h)) {
-                x += step;
+        const Mass here = at(0, h);
+        double x = 0;
+        Mass kind = here, m = here;
+        if (solid(here)) {
+            double ahead = step;
+            while (ahead <= forward && solid(m = at(ahead, h))) {
+                kind = m;
+                ahead += step;
             }
-            if (x > forward) {
-                face = forward; // the ground fills the span here: its bottom
-                bottom = true;
-            } else {
-                face = edge(x - step, x, h);
+            if (ahead > forward) { // the ground fills the span here: its bottom
+                face.depths.push_back(h);
+                face.xs.push_back(forward);
+                face.kinds.push_back(here);
+                face.end = FaceEnd::Ground;
+                break;
             }
+            if (m == Mass::Cavity) {
+                face.end = FaceEnd::Opening;
+                break;
+            }
+            x = edge(ahead - step, ahead, h);
         } else {
-            double x = -step;
-            while (x >= -back && !solid(x, h)) {
-                x -= step;
+            double behind = -step;
+            while (here == Mass::Air && behind >= -back && (m = at(behind, h)) == Mass::Air) {
+                behind -= step;
             }
-            if (x >= -back) {
-                face = edge(x, x + step, h);
+            if (here == Mass::Cavity || m == Mass::Cavity) {
+                face.end = FaceEnd::Opening;
+                break;
             }
+            if (behind < -back) {
+                face.end = FaceEnd::Edge;
+                break;
+            }
+            x = edge(behind, behind + step, h);
+            kind = m;
         }
-        if (!face) {
+        // Where the face runs further across than down, over a metre, it turns into ground.
+        size_t k = face.depths.size();
+        while (k > 0 && face.depths[k - 1] > h - turnSpanM) {
+            --k;
+        }
+        if (k > 0 && x - face.xs[k - 1] > h - face.depths[k - 1]) {
+            face.end = FaceEnd::Ground;
             break;
         }
-        depths.push_back(h);
-        faces.push_back(*face);
-        if (bottom) {
-            reachedBottom = true;
-            break;
-        }
+        face.depths.push_back(h);
+        face.xs.push_back(x);
+        face.kinds.push_back(kind);
     }
     // A face that runs more across than down is ground the slab lands on, not a cliff or a wall to anchor
     // in: the ribs would lie along it.
-    if (const size_t sides = depths.size() - (reachedBottom ? 1 : 0); sides >= 2) {
-        const auto at = [&](size_t k) { return plus(times(towards, faces[k]), times(down, depths[k])); };
-        const auto run = minus(at(sides - 1), at(0));
+    const size_t sides =
+        face.depths.size() -
+        (face.end == FaceEnd::Ground && !face.xs.empty() && face.xs.back() == forward ? 1 : 0);
+    if (sides >= 2) {
+        const auto point = [&](size_t k) {
+            return plus(times(towards, face.xs[k]), times(down, face.depths[k]));
+        };
+        const auto run = minus(point(sides - 1), point(0));
         if (std::abs(run.y) < std::abs(run.x)) {
-            return std::nullopt;
+            return {};
         }
     }
-    const double exposed = depths.empty() ? 0. : depths.back();
-    const double height = std::min(wanted, exposure * exposed);
-    if (height < std::max(shallowestAnchorM, shallowestAnchorRibs * rib)) {
+    return face;
+}
+
+/// Where a rib's centre line enters the rock or a structure.
+struct Contact {
+    WorldPoint at;
+    WorldPoint outward; ///< The face's normal there, into the open.
+    Mass kind;
+};
+WorldPoint outwardAt(WorldPoint p, const MassProbe& mass) {
+    constexpr int around = 24;
+    WorldPoint sum{};
+    for (int k = 0; k < around; ++k) {
+        const double a = 2 * std::numbers::pi * k / around;
+        const WorldPoint d{std::cos(a), std::sin(a)};
+        if (mass(plus(p, times(d, feelM))) == Mass::Air) {
+            sum = plus(sum, d);
+        }
+    }
+    return unit(sum);
+}
+// A rib's centre line followed from `from` towards `to`, and a little past it, its band `half` wide either
+// side: where it first enters the rock or a structure, once out of what it starts in. None where the band
+// reaches a space that must stay free first, or the line enters nothing.
+std::optional<Contact> contactOf(WorldPoint from, WorldPoint to, double half, const MassProbe& mass) {
+    const auto dir = unit(minus(to, from)), side = downward(dir);
+    const double reach = length(minus(to, from)) + reachPastM;
+    bool out = !solid(mass(from));
+    for (double s = traceStepM; s <= reach; s += traceStepM) {
+        const auto p = plus(from, times(dir, s));
+        const Mass m = mass(p);
+        if (m == Mass::Cavity || mass(plus(p, times(side, half))) == Mass::Cavity ||
+            mass(minus(p, times(side, half))) == Mass::Cavity) {
+            return std::nullopt;
+        }
+        if (!solid(m)) {
+            out = true;
+            continue;
+        }
+        if (!out) {
+            continue;
+        }
+        double lo = s - traceStepM, hi = s;
+        for (int k = 0; k < 8; ++k) {
+            const double mid = (lo + hi) / 2;
+            (solid(mass(plus(from, times(dir, mid)))) ? hi : lo) = mid;
+        }
+        const auto at = plus(from, times(dir, hi));
+        return Contact{at, outwardAt(at, mass), m};
+    }
+    return std::nullopt;
+}
+/// A rib's end seated in a structure.
+struct Seat {
+    WorldPoint node;
+    double room;      ///< How deep the structure is there, as far as a seat needs.
+    double alongHalf; ///< The widest a rib along the face may be there, half.
+};
+// A rib `half` wide either side, entering a structure at `contact`, seated in it: its end in the middle of
+// what the structure leaves between a gap under its face and a margin before a space that must stay free,
+// as deep as a rib's half width and the gap where it can. A rib along the face is narrowed to fit there;
+// the rib itself never: none where the structure leaves it no room at all.
+std::optional<Seat> seatIn(const Contact& contact, double half, double alongHalf, const MassProbe& mass) {
+    const auto inward = times(contact.outward, -1);
+    const double needed = 2 * std::max(half, alongHalf) + seatGapM + cavityMarginM;
+    double room = 0;
+    while (room < needed && solid(mass(plus(contact.at, times(inward, room + materialStepM))))) {
+        room += materialStepM;
+    }
+    if (half + seatGapM + cavityMarginM > room) {
         return std::nullopt;
     }
-    return Cliff{height, [depths, faces](double y) {
-                     if (y <= depths.front()) {
-                         return faces.front();
-                     }
-                     for (size_t k = 1; k < depths.size(); ++k) {
-                         if (y <= depths[k]) {
-                             const double t = (y - depths[k - 1]) / (depths[k] - depths[k - 1]);
-                             return faces[k - 1] + (faces[k] - faces[k - 1]) * t;
-                         }
-                     }
-                     return faces.back();
-                 }};
+    const double in = (std::min(room, needed) + seatGapM - cavityMarginM) / 2;
+    return Seat{plus(contact.at, times(inward, in)), room,
+                std::min(alongHalf, (room - seatGapM - cavityMarginM) / 2 - alongSlackM)};
+}
+// Whether a rib's end `half` wide either side, seated where the structure is `room` deep, stays hidden in
+// it on its own, with no rib along the face.
+bool buried(double half, double room) {
+    return 2 * half + seatGapM + cavityMarginM <= room + 1e-9;
+}
+// Whether a rib from `a` to `b`, `half` wide either side, lies hidden in the rock or a structure.
+bool hidden(WorldPoint a, WorldPoint b, double half, const MassProbe& mass) {
+    const auto side = downward(unit(minus(b, a)));
+    const int steps = std::max(2, int(std::ceil(length(minus(b, a)) / checkStepM)));
+    for (int i = 0; i <= steps; ++i) {
+        const auto p = plus(a, times(minus(b, a), double(i) / steps));
+        for (const double s : {-1., 1.}) {
+            if (!solid(mass(plus(p, times(side, s * (half + seatGapM / 2)))))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// The nodes of one side of a support where it meets its face (cantileverGraph(), bridgeGraph()): the
+/// lower and the upper anchor, the edge of the face at the slab, the upper rib's contact, the lower rib's
+/// bend and the end.
+struct SideNodes {
+    size_t a, b, c, d, f, g;
+};
+constexpr SideNodes cantileverSide{0, 1, 2, 3, 6, 7}, bridgeLeft{0, 1, 2, 3, 5, 6},
+    bridgeRight{7, 8, 9, 10, 12, 13};
+/// One side of a support, mapped into the level.
+struct Side {
+    SideNodes n;
+    const Face* face;
+    double height;     ///< Its lower anchor's depth below the slab, as the graph was made.
+    WorldPoint origin; ///< Where the slab leaves the face, on its underside.
+    WorldPoint x;      ///< Towards the span.
+};
+size_t edgeBetween(const SupportGraph& graph, size_t u, size_t v) {
+    const auto it = std::ranges::find_if(graph.edges, [&](const SupportEdge& e) {
+        return (e.from == u && e.to == v) || (e.from == v && e.to == u);
+    });
+    return size_t(it - graph.edges.begin());
+}
+// Seats one side of a mapped graph in what its face is, marking the ribs left out in `dropped`.
+// @return Where its ribs enter a structure, from the slab down; none where it cannot be seated.
+std::optional<Ring> seatSide(SupportGraph& graph, std::vector<bool>& dropped, const Side& side,
+                             std::span<const WorldPoint> bottom, WorldPoint down, const MassProbe& mass) {
+    const auto& n = side.n;
+    auto& nodes = graph.nodes;
+    const auto half = [&](size_t u, size_t v) { return graph.edges[edgeBetween(graph, u, v)].widthM / 2; };
+    Ring entered;
+    const size_t ga = edgeBetween(graph, n.g, n.a);
+    if (side.face->kindAt(.5 * side.height) == Mass::Rock && side.face->kindAt(side.height) == Mass::Rock) {
+        // On rock the ribs stay astride the face; the end G only where its cap stays in the rock.
+        const double h = half(n.g, n.a), full = length(minus(nodes[n.g], nodes[n.a]));
+        const auto along = unit(minus(nodes[n.g], nodes[n.a]));
+        const auto buried = [&](WorldPoint p) {
+            for (int k = 0; k < 12; ++k) {
+                const double a = 2 * std::numbers::pi * k / 12;
+                if (mass(plus(p, times({std::cos(a), std::sin(a)}, h + seatGapM))) != Mass::Rock) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        double l = full;
+        while (l >= 2 * h && !buried(plus(nodes[n.a], times(along, l)))) {
+            l -= .1 * full;
+        }
+        if (l < 2 * h) {
+            dropped[ga] = true;
+        } else {
+            nodes[n.g] = plus(nodes[n.a], times(along, l));
+        }
+        return entered;
+    }
+    // On a building each rib is followed from the slab until it enters the structure, and seated there;
+    // the end G, which only rock buries, is left out.
+    dropped[ga] = true;
+    if (mass(nodes[n.f]) != Mass::Air) {
+        return std::nullopt;
+    }
+    const double af = half(n.a, n.f), bd = half(n.b, n.d), ab = half(n.a, n.b), bc = half(n.b, n.c);
+    struct Seated {
+        WorldPoint node, contact;
+        bool built = false; ///< In a structure, not astride the rock's face.
+        double room = 0, depth = 0, along = 0;
+    };
+    const auto seat = [&](const Contact& contact, double rib, double along) -> std::optional<Seated> {
+        if (contact.kind != Mass::Structure) {
+            return Seated{contact.at, contact.at}; // on rock: astride its face
+        }
+        const auto s = seatIn(contact, rib, along, mass);
+        if (!s) {
+            return std::nullopt;
+        }
+        return Seated{
+            s->node,     contact.at, true, s->room, dot(minus(contact.at, s->node), contact.outward),
+            s->alongHalf};
+    };
+    const auto upper = contactOf(nodes[n.d], nodes[n.b], bd, mass);
+    const auto b = upper ? seat(*upper, bd, std::max(ab, bc)) : std::nullopt;
+    if (!b) {
+        return std::nullopt;
+    }
+    // The lower rib: where the face under it is too thin to bury its end, it is aimed further up the face,
+    // towards the upper anchor, until it enters the structure where it can be seated.
+    const auto aimed = nodes[n.a];
+    std::optional<Seated> a;
+    bool alongKept = false;
+    for (int k = 0; k <= slideSteps && !a; ++k) {
+        const auto lower = contactOf(
+            nodes[n.f], plus(aimed, times(minus(b->node, aimed), slideShare * k / slideSteps)), af, mass);
+        auto tried = lower ? seat(*lower, af, ab) : std::nullopt;
+        if (!tried || length(minus(nodes[n.f], tried->node)) < shortestRibs * af) {
+            continue;
+        }
+        const double h = std::min(tried->built ? tried->along : ab, b->built ? b->along : ab);
+        alongKept =
+            (tried->built || b->built) && h >= thinnestAlongM && hidden(tried->node, b->node, h, mass);
+        if (!tried->built || alongKept || buried(af, tried->room)) {
+            a = tried;
+        }
+    }
+    if (!a) {
+        return std::nullopt;
+    }
+    nodes[n.a] = a->node;
+    nodes[n.b] = b->node;
+    bool builtC = false;
+    if (b->built) {
+        // The face's edge at the slab: straight up from where the face, below the joint with the slab, lies
+        // as deep in the structure as the upper anchor.
+        const double below = dot(minus(upper->at, side.origin), down);
+        const double h = std::min(.5 * below, jointBelowM);
+        if (side.face->kindAt(h) == Mass::Structure) {
+            const auto face = plus(plus(side.origin, times(side.x, side.face->at(h))), times(down, h));
+            const auto in = minus(face, times(outwardAt(face, mass), b->depth));
+            // The underside, its ends drawn on, for a face that stands further in than the slab's end.
+            Ring under(bottom.begin(), bottom.end());
+            if (under.size() >= 2) {
+                under.front() = plus(under.front(), times(unit(minus(under[0], under[1])), reachPastM));
+                under.back() =
+                    plus(under.back(), times(unit(minus(under.back(), under[under.size() - 2])), reachPastM));
+            }
+            const auto c = onto(under, in, times(down, -1));
+            if (mass(in) == Mass::Structure && length(minus(c, in)) > 1e-6) {
+                nodes[n.c] = c;
+                entered.push_back(minus(face, times(down, h)));
+                builtC = true;
+            }
+        }
+        entered.push_back(upper->at);
+    }
+    if (a->built) {
+        entered.push_back(a->contact);
+    }
+    // The ribs along the face close the openings between the ribs that leave it: kept where they lie
+    // hidden in it, narrowed to fit, else left out (the face itself closes the openings).
+    const auto along = [&](size_t u, size_t v, bool builtU, bool builtV, double fitU, double fitV) {
+        const size_t e = edgeBetween(graph, u, v);
+        if (!builtU && !builtV) {
+            return false;
+        }
+        double h = graph.edges[e].widthM / 2;
+        h = std::min({h, builtU ? fitU : h, builtV ? fitV : h});
+        if (h < thinnestAlongM || !hidden(nodes[u], nodes[v], h, mass)) {
+            dropped[e] = true;
+            return false;
+        }
+        graph.edges[e].widthM = 2 * h;
+        return true;
+    };
+    const bool keptAB = along(n.a, n.b, a->built, b->built, a->along, b->along);
+    const bool keptBC = along(n.b, n.c, b->built, builtC, b->along, b->along);
+    // An upper anchor left with no rib along the face ends in a cap of its own, which the structure must
+    // bury.
+    if (b->built && !keptAB && !keptBC && !buried(bd, b->room)) {
+        return std::nullopt;
+    }
+    return entered;
+}
+// The graph without the ribs dropped and the nodes no rib reaches any more.
+void compact(SupportGraph& graph, const std::vector<bool>& dropped) {
+    std::vector<SupportEdge> edges;
+    std::vector<bool> used(graph.nodes.size(), false);
+    for (size_t e = 0; e < graph.edges.size(); ++e) {
+        if (!dropped[e]) {
+            edges.push_back(graph.edges[e]);
+            used[graph.edges[e].from] = used[graph.edges[e].to] = true;
+        }
+    }
+    std::vector<size_t> index(graph.nodes.size());
+    std::vector<WorldPoint> nodes;
+    for (size_t i = 0; i < graph.nodes.size(); ++i) {
+        index[i] = nodes.size();
+        if (used[i]) {
+            nodes.push_back(graph.nodes[i]);
+        }
+    }
+    for (auto& e : edges) {
+        e.from = index[e.from];
+        e.to = index[e.to];
+    }
+    std::vector<size_t> contacts;
+    for (const auto c : graph.contacts) {
+        if (used[c]) {
+            contacts.push_back(index[c]);
+        }
+    }
+    graph = {std::move(nodes), std::move(edges), std::move(contacts)};
+}
+// Whether an outline keeps out of every space that must stay free, but where the rock hides it.
+bool keepsFree(std::span<const Ring> outline, const SupportSite& site) {
+    const auto& rock = site.around->rock;
+    for (const auto& ring : outline) {
+        for (size_t k = 0; k < ring.size(); ++k) {
+            const auto a = ring[k], b = ring[(k + 1) % ring.size()];
+            const int steps = std::max(1, int(std::ceil(length(minus(b, a)) / checkStepM)));
+            for (int i = 0; i < steps; ++i) {
+                const auto p = plus(a, times(minus(b, a), double(i) / steps));
+                if (site.mass(p) == Mass::Cavity && !(rock && rock(p))) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+double segmentDistance(WorldPoint p, WorldPoint a, WorldPoint b) {
+    const auto e = minus(b, a);
+    const double squared = dot(e, e);
+    const double t = squared > 0 ? std::clamp(dot(minus(p, a), e) / squared, 0., 1.) : 0.;
+    return length(minus(p, plus(a, times(e, t))));
+}
+// An outline blended into the structures its ribs enter: every joint between a rib and the face it enters
+// rounded `joint` metres along both, by what that adds in the open.
+std::vector<Ring> blended(std::vector<Ring> outline, std::span<const Ring> entered, double joint,
+                          const SupportSite& site) {
+    if (entered.empty() || joint <= 0 || !site.structure || outline.empty()) {
+        return outline;
+    }
+    const auto support = geometry::combine(labelledAll(outline, 0), {}, BooleanOp::Union);
+    auto box = boundsOf(support);
+    const double margin = joint + 1;
+    box = {box.left - margin, box.right + margin, box.top - margin, box.bottom + margin};
+    const auto local = site.structure(box);
+    if (local.empty()) {
+        return outline;
+    }
+    const auto joined = geometry::combine(support, local, BooleanOp::Union);
+    auto rounded = joined;
+    fillet(rounded, [&](std::uint32_t, std::uint32_t, double) { return joint; });
+    Region kept;
+    for (auto& patch : geometry::combine(rounded, joined, BooleanOp::Difference)) {
+        const auto& r = patch.ring;
+        size_t longest = 0;
+        for (size_t k = 1; k < r.size(); ++k) {
+            if (length(minus(r[(k + 1) % r.size()], r[k])) >
+                length(minus(r[(longest + 1) % r.size()], r[longest]))) {
+                longest = k;
+            }
+        }
+        const auto a = r[longest], b = r[(longest + 1) % r.size()];
+        const auto inside = plus(times(plus(a, b), .5), times(downward(unit(minus(b, a))), 1e-4));
+        const bool near = std::ranges::any_of(entered, [&](const Ring& face) {
+            for (size_t k = 0; k < face.size(); ++k) {
+                if (segmentDistance(inside, face[k], face[std::min(k + 1, face.size() - 1)]) <=
+                    joint + nearFaceM) {
+                    return true;
+                }
+            }
+            return false;
+        });
+        if (near && site.mass(inside) == Mass::Air) {
+            kept.push_back(std::move(patch));
+        }
+    }
+    if (kept.empty()) {
+        return outline;
+    }
+    return plain(geometry::combine(support, kept, BooleanOp::Union));
 }
 
 // Bends where the graph's ribs come up steeply to the slab.
@@ -325,8 +749,8 @@ Region castSlab(const Ring& top, double d, double endRounding, bool joinedStart,
 /// A joined end of a slab's cast runs on into the cast of what it joins at most this far, in steps this long.
 constexpr double castOnM = 4, castStepM = .05;
 
+// The depth of a support whose outline is made, and its surface.
 void finish(Support& support, const SupportSite& site, const Line& line) {
-    support.outline = supportOutline(support.graph);
     support.depth.middleM = site.depthM * middleShare;
     support.depth.limitM = site.depthM - support.depth.middleM;
     support.depth.cellM = site.ribM / cellsPerRib;
@@ -540,37 +964,99 @@ void placeSupports(const SupportSite& site, std::vector<Support>& supports,
         const auto along = unit(minus(b, a)), down = downward(along);
         const double span = length(minus(b, a));
         const auto middle = line.under((from + to) / 2);
-        const auto place = [&](SupportLayout layout, SupportGraph graph, WorldPoint origin, WorldPoint x) {
+        // A graph mapped into the level, each side seated in its face, and cast; false where a side finds no
+        // seat or the support would reach into a space that must stay free.
+        const auto place = [&](SupportLayout layout, SupportGraph graph, WorldPoint origin, WorldPoint x,
+                               std::span<const Side> sides) {
             for (auto& node : graph.nodes) {
                 node = plus(plus(origin, times(x, node.x)), times(down, node.y));
             }
             for (const auto c : graph.contacts) {
                 graph.nodes[c] = onto(shape.bottom, graph.nodes[c], down);
             }
-            Support support{platform.id, layout, std::move(graph), {}, {}, {}, {}};
+            std::vector<bool> dropped(graph.edges.size(), false);
+            std::vector<Ring> entered;
+            for (const auto& side : sides) {
+                auto faces = seatSide(graph, dropped, side, shape.bottom, down, site.mass);
+                if (!faces) {
+                    return false;
+                }
+                if (!faces->empty()) {
+                    entered.push_back(std::move(*faces));
+                }
+            }
+            compact(graph, dropped);
+            auto outline = supportOutline(graph);
+            if (!keepsFree(outline, site)) {
+                return false;
+            }
+            outline = blended(std::move(outline), entered, platform.jointRadiusM, site);
+            Support support{platform.id, layout, std::move(graph), std::move(outline), {}, {}, {}};
             finish(support, site, line);
             supports.push_back(std::move(support));
+            return true;
+        };
+        // The face under one end of the span, and the depths its lower anchor is tried at: on a building
+        // whose wall turns into ground (a lower roof) above the depth the span asks for, that depth, the
+        // lower rib finding the ground itself; then no deeper than `exposure` of the face, and shallower.
+        struct End {
+            Face face;
+            std::vector<double> heights;
+        };
+        const double shallowest = std::max(shallowestAnchorM, shallowestAnchorRibs * site.ribM);
+        const auto endAt = [&](WorldPoint origin, WorldPoint x, double rise, double exposure) {
+            End end{faceUnder(origin, x, down, rise * span, span, site.mass), {}};
+            const double wanted = rise * span, onFace = std::min(wanted, exposure * end.face.exposed());
+            if (onFace < shallowest) {
+                return std::optional<End>{};
+            }
+            if (end.face.end == FaceEnd::Ground && end.face.kinds.back() == Mass::Structure &&
+                wanted > onFace) {
+                end.heights.push_back(wanted);
+            }
+            for (double h = onFace; h >= shallowest; h *= shallowerShare) {
+                end.heights.push_back(h);
+            }
+            return std::optional<End>{std::move(end)};
+        };
+        const auto cliffOf = [](const End& end, double height) {
+            return Cliff{height, [&face = end.face](double y) { return face.at(y); }};
         };
         const auto cantilever = [&](bool fromLeft) {
             const auto origin = fromLeft ? a : b, x = fromLeft ? along : times(along, -1);
-            const auto cliff =
-                cliffAt(origin, x, down, span, cantileverRise, cantileverExposure, site.ribM, carries);
-            if (!cliff) {
+            const auto found = endAt(origin, x, cantileverRise, cantileverExposure);
+            if (!found) {
                 return false;
             }
-            place(SupportLayout::Cantilever, cantileverGraph(span, *cliff, site.ribM), origin, x);
-            return true;
+            for (const double h : found->heights) {
+                const std::array sides{Side{cantileverSide, &found->face, h, origin, x}};
+                if (place(SupportLayout::Cantilever, cantileverGraph(span, cliffOf(*found, h), site.ribM),
+                          origin, x, sides)) {
+                    return true;
+                }
+            }
+            return false;
         };
         if (left && right) {
             if (span < shortestBridgeM) {
                 continue;
             }
-            const auto l = cliffAt(a, along, down, span, bridgeRise, bridgeExposure, site.ribM, carries);
-            const auto r =
-                cliffAt(b, times(along, -1), down, span, bridgeRise, bridgeExposure, site.ribM, carries);
+            const auto l = endAt(a, along, bridgeRise, bridgeExposure);
+            const auto r = endAt(b, times(along, -1), bridgeRise, bridgeExposure);
+            bool placed = false;
             if (l && r) {
-                place(SupportLayout::Bridge, bridgeGraph(span, *l, *r, site.ribM), a, along);
-            } else if (!(l && cantilever(true)) && !(r && cantilever(false))) {
+                const size_t tries = std::max(l->heights.size(), r->heights.size());
+                for (size_t k = 0; k < tries && !placed; ++k) {
+                    const double hl = l->heights[std::min(k, l->heights.size() - 1)],
+                                 hr = r->heights[std::min(k, r->heights.size() - 1)];
+                    const std::array sides{Side{bridgeLeft, &l->face, hl, a, along},
+                                           Side{bridgeRight, &r->face, hr, b, times(along, -1)}};
+                    placed = place(SupportLayout::Bridge,
+                                   bridgeGraph(span, cliffOf(*l, hl), cliffOf(*r, hr), site.ribM), a, along,
+                                   sides);
+                }
+            }
+            if (!placed && !(l && cantilever(true)) && !(r && cantilever(false))) {
                 unsupported.push_back({platform.id, middle});
             }
             continue;
@@ -643,7 +1129,12 @@ void placeSupports(const SupportSite& site, std::vector<Support>& supports,
         for (const auto c : graph.contacts) {
             graph.nodes[c].y = underY(shape.bottom, graph.nodes[c].x) - contactInM;
         }
-        Support support{platform.id, SupportLayout::Column, std::move(graph), {}, {}, {}, {}};
+        auto outline = supportOutline(graph);
+        if (!keepsFree(outline, site)) {
+            unsupported.push_back({platform.id, middle});
+            continue;
+        }
+        Support support{platform.id, SupportLayout::Column, std::move(graph), std::move(outline), {}, {}, {}};
         finish(support, site, line);
         supports.push_back(std::move(support));
     }

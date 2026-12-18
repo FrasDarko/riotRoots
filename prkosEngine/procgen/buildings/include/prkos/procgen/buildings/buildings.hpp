@@ -283,7 +283,8 @@ struct Support {
     Id platform;
     SupportLayout layout{};
     SupportGraph graph;        ///< In the level's frame.
-    std::vector<Ring> outline; ///< supportOutline() of the graph.
+    /// supportOutline() of the graph, its joints with the buildings it is seated in rounded.
+    std::vector<Ring> outline;
     SurfaceSettings depth;     ///< Its depth, as supportSurface() takes it.
     /// supportSurface() of the outline with `depth`, rock left out; empty in a draft (Surroundings::draft).
     std::vector<SurfaceVertex> surface;

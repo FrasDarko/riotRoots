@@ -11,6 +11,7 @@
 #pragma once
 #include "prkos/procgen/buildings/buildings.hpp"
 #include "tunnels.hpp"
+#include <cstdint>
 #include <functional>
 
 namespace prkos::buildings::detail {
@@ -42,6 +43,13 @@ PlatformShape platformShape(const Platform& platform, size_t owner,
 Region castInto(const PlatformShape& shape, const Platform& platform, size_t owner, const Region& mass,
                 const Region& open);
 
+/// @brief What lies at a point, as every building is cast: what a support finds under its slab.
+enum class Mass : std::uint8_t {
+    Air,       ///< The open: outside every building and the rock.
+    Rock,      ///< The surroundings' rock.
+    Structure, ///< A building's cast section: a wall, a roof, a tunnel's lining, a slab.
+    Cavity,    ///< A space a building keeps free: a room, a tunnel, an open opening.
+};
 /// @brief What the supports of one platform are placed with.
 struct SupportSite {
     const Platform* platform{};
@@ -50,11 +58,24 @@ struct SupportSite {
     double ribM{};                    ///< Platform::rib().
     std::span<const Bounds> standing; ///< The cells of the rooms that stand on the slab.
     /// Whether a point lies in something that carries the slab: the rock, other buildings, other slabs;
-    /// not the rooms that stand on it.
+    /// not the rooms that stand on it. Exact: where the slab needs a support.
     std::function<bool(WorldPoint)> carries;
+    /// What lies at a point as the buildings are cast: the faces a support is anchored to, and how deep
+    /// a rib may go into one before it reaches a space that must stay free.
+    std::function<Mass(WorldPoint)> mass;
+    /// The cast sections of the buildings over a box, cut to it: what a rib seated in a building is
+    /// blended into.
+    std::function<Region(const Bounds&)> structure;
     const Surroundings* around{};
 };
 /// @brief Place the supports of a platform (SupportMode::Auto) and list what it could not anchor.
+/// @details A side of a bridge or a cantilever finds its face going down from where the slab leaves it,
+/// as the buildings are cast, and stops where that face turns into ground, an opening or nothing. On rock
+/// its ribs stay astride the face, and the end G only where its cap stays in the rock. On a building
+/// each rib is followed from the slab until it enters the structure (a lower roof under a short wall
+/// takes the lower rib), never into a space that must stay free, and is seated a rib width in, so that
+/// nothing shows beyond the face but the rib; what runs along the face stays hidden in it or is left
+/// out, and the joints are blended into the face by Platform::jointRadiusM.
 void placeSupports(const SupportSite& site, std::vector<Support>& supports,
                    std::vector<Unsupported>& unsupported);
 } // namespace prkos::buildings::detail

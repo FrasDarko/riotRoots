@@ -98,9 +98,18 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     (`bridgeGraph`); held at one end, a cantilever (`cantileverGraph`), anchored in the exposed rock
     face or wall under that end (ground a slab lands on is no face: a span that lands on it hangs
     from its other end); held nowhere, a column (`treeGraph`) from the first ground straight
-    below, its crown reaching the slab under the rooms that stand on it. Where nothing can anchor one
+    below, its crown reaching the slab under the rooms that stand on it. The face is found as the
+    buildings are cast, and ends where it turns into ground (a lower roof), meets an opening or a
+    room, or stops. On rock the ribs stay astride it, and the end G only where its cap stays in the
+    rock. On a building each rib is followed from the slab until it enters the structure (under a
+    short wall the lower rib finds the roof below, aimed up the face where the roof is too thin to
+    bury its end) and is seated in the middle of what the structure leaves before a room, never
+    narrowed; the ribs along the face stay hidden in it, narrowed to fit, or are left out, G with
+    them, and the joints between ribs and face are rounded by `jointRadiusM`. No part of a support
+    may reach into a room, a tunnel or an open opening. Where nothing can anchor one
     the slab stays and the place is reported (`Building::unsupported`). A support's outline is
-    `supportOutline` of its graph, its depth `supportSurface` (profile E, about 0.30 m deep for a
+    `supportOutline` of its graph, blended into the buildings it is seated in, its depth
+    `supportSurface` (profile E, about 0.30 m deep for a
     0.36 m rib, bent towards the viewer where it meets the slab), skipped in a draft
     (`Surroundings::draft`) and reused from the previous cast while its outline, depth and rock stay.
     Supports add no walk surface and no solid.
