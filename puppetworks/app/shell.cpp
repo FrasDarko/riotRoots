@@ -1,7 +1,9 @@
 #include "app/shell.hpp"
 
 #include "pages/page.hpp"
+#include "view/machines.hpp"
 #include "view/wardrobe.hpp"
+#include "workbench/sharedTuning.hpp"
 
 #include "prkos/platform/graphicsDevice.hpp"
 #include "prkos/platform/inputDevices.hpp"
@@ -63,8 +65,22 @@ int runShell(const Options& options) {
     platform::InputDevices input;
     Wardrobe wardrobe(platform::assetRoot(), painter.get());
     wardrobe.choose(0);
-    PageContext context{
-        .renderer = renderer, .painter = painter.get(), .wardrobe = &wardrobe, .demo = options.demo};
+    Machines machines(platform::assetRoot(), painter.get());
+    std::unique_ptr<SharedTuning> tuning;
+    try {
+        tuning = std::make_unique<SharedTuning>(platform::assetRoot() / "seeds/kinds.json");
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "puppetworks: the seed kinds are not read (%s); the pod alone\n", error.what());
+        tuning = std::make_unique<SharedTuning>();
+    }
+    PageContext context{.renderer = renderer,
+                        .painter = painter.get(),
+                        .wardrobe = &wardrobe,
+                        .machines = &machines,
+                        .tuning = tuning.get(),
+                        .assets = platform::assetRoot().string(),
+                        .course = options.course,
+                        .demo = options.demo};
     const std::vector<std::unique_ptr<Page>> pages = makePages(context);
 
     std::size_t open = 0;

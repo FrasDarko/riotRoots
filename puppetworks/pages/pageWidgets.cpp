@@ -47,6 +47,28 @@ std::optional<int> segment(const char* id, std::span<const std::string_view> lab
     return picked;
 }
 
+const char* moveName(prkos::animator::Move move) {
+    switch (move) {
+    case prkos::animator::Move::Idle:
+        return "idle";
+    case prkos::animator::Move::Gait:
+        return "walk / run";
+    case prkos::animator::Move::Air:
+        return "air";
+    case prkos::animator::Move::Wall:
+        return "wall";
+    case prkos::animator::Move::Slide:
+        return "slide";
+    case prkos::animator::Move::Roll:
+        return "roll";
+    case prkos::animator::Move::Cartwheel:
+        return "cartwheel";
+    case prkos::animator::Move::Climb:
+        return "climb";
+    }
+    return "?";
+}
+
 void hint(std::string_view text) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     ImGui::PushTextWrapPos(0);

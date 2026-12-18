@@ -8,6 +8,8 @@
 ///   puppetworks::hint("Style: follow-through, succession and exaggeration of the upper body.");
 /// @endcode
 #pragma once
+#include "prkos/motion/animator/bipedAnimator.hpp"
+
 #include <optional>
 #include <span>
 #include <string_view>
@@ -19,6 +21,8 @@ namespace puppetworks {
 std::optional<int> segment(const char* id, std::span<const std::string_view> labels, int on);
 /// @brief One button drawn on (accent) or off. @return Whether it was pressed.
 bool toggleButton(const char* label, bool on);
+/// @return The name of a generator for a status line: "idle", "walk / run", "air" ...
+const char* moveName(prkos::animator::Move move);
 /// @brief A dim, wrapped line of explanation.
 void hint(std::string_view text);
 

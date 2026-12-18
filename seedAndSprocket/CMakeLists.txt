@@ -19,6 +19,10 @@ target_link_libraries(seedAndSprocket_play
 prkos_warnings(seedAndSprocket_play)
 prkos_deterministic_math(seedAndSprocket_play)
 
+if(NOT PRKOS_BUILD_GAME)
+    return() # Puppetworks asked for the play library only
+endif()
+
 file(GLOB game_sources CONFIGURE_DEPENDS app/*.cpp game/*.cpp)
 add_executable(seed-and-sprocket ${game_sources})
 target_include_directories(seed-and-sprocket PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

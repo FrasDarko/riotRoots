@@ -6,7 +6,8 @@
 namespace puppetworks {
 
 const char* usage() {
-    return "usage: puppetworks [--page rig|curves] [--frames N] [--capture file.png] [--hidden] [--demo]\n"
+    return "usage: puppetworks [--page course|rig|curves] [--course name|file.json] [--frames N]\n"
+           "                   [--capture file.png] [--hidden] [--demo]\n"
            "       puppetworks --version\n";
 }
 
@@ -23,6 +24,8 @@ std::variant<Options, std::string> parseOptions(std::span<char* const> arguments
             options.demo = true;
         } else if (option == "--page" && hasValue) {
             options.page = arguments[++i];
+        } else if (option == "--course" && hasValue) {
+            options.course = arguments[++i];
         } else if (option == "--capture" && hasValue) {
             options.capture = arguments[++i];
         } else if (option == "--frames" && hasValue) {

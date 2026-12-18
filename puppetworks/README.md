@@ -6,12 +6,15 @@ animation prototype's pages (`tools/rig.html` and the playground's curve editors
 same engine code the game runs.
 
 ```sh
-build/release/bin/puppetworks                         # the Rig page
+build/release/bin/puppetworks                         # the Course page
+build/release/bin/puppetworks --page course --demo    # a scripted pitch, swing, run and two edits
+build/release/bin/puppetworks --page course --course crawler-level
 build/release/bin/puppetworks --page curves --demo    # the Curves page, her scripted run
 build/release/bin/puppetworks --page rig --frames 90 --hidden --capture rig.png
 ```
 
-Options: `--page rig|curves`, `--frames N` (that many frames of 1/60 s, then quit), `--capture file.png`
+Options: `--page course|rig|curves`, `--course name|file.json` (a course of `assets/courses`, or a file),
+`--frames N` (that many frames of 1/60 s, then quit), `--capture file.png`
 (the window after the last frame; 60 frames unless `--frames` says), `--hidden`, `--demo`, `--version`.
 
 ```
@@ -23,9 +26,20 @@ puppetworks/
                 movementTuning everything the Curves page edits, as one plain struct; the engine model of it
                 curveCharts    the speed, jump and climb charts as toolkit::Graph descriptions and their drags
                 playground     the Curves page's floor and hill, her body, animator and actions
+                sharedTuning   every tuning the Course and Curves pages edit, in one struct
+                courseEditing  the course editor: tools, snapping, simplify, undo (100 deep)
+                courseView     the course view's camera (zoom at the cursor, pan, follow), triangles, path cuts
+                playfield      the course, its raster and the play session on it; edits keep the game running
+                players        the players setting: how many, and which control source drives which
+                swingMarks     the bat's trail, the contact and the hit and bounce marks
+                playInfo       the explanatory texts of the Crawler, swing, pod and timing cards
+                reactionTest   the "Measure my reaction" test
                 viewing        the view's geometry: oblique picture and orbit, light, the overlay
-  view/       the character view: her skins on the GPU (wardrobe), her picture and overlay (characterView)
-  pages/      one class per tab (rigPage, curvesPage), the page interface and the list of pages
+  view/       the character view: her skins on the GPU (wardrobe), her picture and overlay (characterView);
+              the course view: lit models, the course and the overlays on one transform (playView,
+              playOverlay); the Crawler's skins (machines)
+  pages/      one class per tab (coursePage, rigPage, curvesPage), the movement cards both the Course and
+              Curves pages show (movementCards), the page interface and the list of pages
   tests/      the workbench's unit tests and the window's smoke tests
 ```
 
@@ -66,15 +80,41 @@ The renderer draws one model picture per frame, so a page has one view; only the
 oblique px and the orbit are laid into her palettes (workbench/viewing.hpp), not into the renderer.
 Without a GPU the view draws her skeleton.
 
-## Adding a page (the Course page)
+**Course.** The page the tool opens on: the animation prototype's playground, on `seedAndSprocket::play`
+(the game's rules, head-less) and the engine's models. A course of solid polygons is drawn as in the
+prototype (a background, a 1 m grid, the fill) with lit 3D models of every batter (with bat) and Crawler
+over it, and the seeds, their predicted paths and ghosts, the swing's arc and marks, the shot arrows, the
+timing bar and the hit and bounce marks drawn over that, all on one view transform.
 
-1. `pages/coursePage.hpp` and `.cpp`: a `final` class deriving from `Page` (pages/page.hpp) with
-   `name()` (`"course"`, what `--page` takes), `title()` (`"Course"`) and `frame(const PageFrame&)`,
-   which lays out the page in the current ImGui region. Its constructor takes the `PageContext` (the
-   renderer, the GPU renderer or null, the shared `Wardrobe`, `--demo`).
-2. What it runs and edits goes into `workbench/` (head-less, with a case in tests/workbenchTests.cpp);
-   the page only draws and forwards input.
-3. One line in `pages/pages.cpp`, in its tab's place; a `puppetworks.gui.course` smoke test in
+- *Editing:* Rectangle, Polygon (click corners; a click near the first, a double click or Enter closes),
+  Freehand (a stroke simplified by Ramer-Douglas-Peucker), Erase (the topmost shape under the pointer) and
+  Place player; "snap to 4 cm" (whole units, else quarter units); the wheel zooms at the cursor, a right or
+  middle drag pans, Follow player; Undo, 100 deep. An edit rasterises the course again and the session
+  carries on; only Place player and loading a course respawn. Default course, Test level, Obstacle level,
+  Crawler level and Flat floor only load the courses of `assets/courses`; Export / Import JSON take a path
+  (default `course.json` in the working folder; no native dialogs).
+- *Playing:* the keyboard drives source 0 and a gamepad source 1 through `prkos::input`; the Players panel
+  sets how many batters and Crawlers there are and which source drives which. Pitch a pod, Clear the pods,
+  Pause, 1x, 1/4x, 1/10x and Respawn are on the page.
+- *Panels:* Crawler, Bat swing, Seed pod and Hit timing from `play`'s slider tables, the seed kind, the
+  movement cards (speed curve, jump curve, climb rhythm, physics) shared with Curves on one tuning, and
+  "Measure my reaction", which sets the timing's reaction time from a 12-flash test.
+- *Keys:* 1-5 pick the tools, Enter, Backspace and Esc work the shape being drawn, Ctrl+Z undoes, P pauses;
+  the movement keys are listed on the page. `--demo` plays a pitch, a swing, a run and a jump, then
+  draws a rectangle and a freehand shape ahead of the batter, undoes them and starts again.
+
+Nothing is saved to disk by the page except what Export JSON writes; the tunings are one `SharedTuning`
+for whoever saves them later.
+
+## Adding a page
+
+1. `pages/xPage.hpp` and `.cpp`: a `final` class deriving from `Page` (pages/page.hpp) with `name()` (what
+   `--page` takes), `title()` and `frame(const PageFrame&)`, which lays out the page in the current ImGui
+   region. Its constructor takes the `PageContext` (the renderer, the GPU renderer or null, the shared
+   `Wardrobe`, `Machines` and `SharedTuning`, the asset folder, `--demo`).
+2. What it runs and edits goes into `workbench/` (head-less, with a case in tests/); the page only draws
+   and forwards input.
+3. One line in `pages/pages.cpp`, in its tab's place; a `puppetworks.gui.x` smoke test in
    tests/CMakeLists.txt beside the others. No empty page: add it when it does something.
 
 Widgets to use:
@@ -92,6 +132,7 @@ Widgets to use:
 
 ## Tests
 
-`puppetworks.workbench.*` (the workbench's units), `puppetworks.version`, `puppetworks.unknown-option`,
-and `puppetworks.gui.rig` / `.curves` (each page for 30 frames in a hidden window; label `gui`, skipped
+`puppetworks.workbench.*` (the workbench's units; `playTests.cpp` holds the Course page's: editor, camera,
+triangles, reaction test, texts, players, playfield, marks), `puppetworks.version`,
+`puppetworks.unknown-option`, and `puppetworks.gui.course` / `.rig` / `.curves` (each page for 30 frames in a hidden window; label `gui`, skipped
 with exit code 77 where there is no desktop session).

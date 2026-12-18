@@ -69,6 +69,10 @@ double heightAt(std::span<const Vec2> outline, double x) {
 
 } // namespace
 
+bool lightControls(ViewSettings& view, const ViewSettings& defaults, bool defaultOpen) {
+    return toolkit::paramGroup("Light", view, defaults, lightSliders, defaultOpen);
+}
+
 CharacterView::CharacterView(SDL_Renderer* renderer, prkos::paint::PainterlyRenderer* painter,
                              Wardrobe& wardrobe)
     : renderer_(renderer), painter_(painter), wardrobe_(wardrobe) {
@@ -349,7 +353,7 @@ void CharacterView::controls(const prkos::biped::Body& body) {
             ImGui::EndCombo();
         }
     }
-    toolkit::paramGroup("Light", view, defaults, lightSliders, false);
+    lightControls(view, defaults, false);
 
     // The view: the picture or the orbit, its sliders, and where it is panned to.
     int changed = (view.orbit != defaults.orbit) + (view.panM.x != 0 || view.panM.y != 0);

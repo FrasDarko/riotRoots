@@ -5,19 +5,19 @@
 /// (`makePages`) and every frame calls `frame` on the one whose tab is open, inside that tab's content
 /// region. Only that page draws, so the renderer's one model picture per frame is its view's.
 ///
-/// Adding a page (the Course page, say) is a header and a source in this folder and one line in
+/// Adding a page is a header and a source in this folder and one line in
 /// pages.cpp; nothing else knows the list. The page's `name` is what `--page` takes.
 ///
 /// @code
-///   class CoursePage final : public puppetworks::Page {
+///   class ExamplePage final : public puppetworks::Page {
 ///   public:
-///       explicit CoursePage(puppetworks::PageContext& context);
-///       std::string_view name() const override { return "course"; }
-///       std::string_view title() const override { return "Course"; }
+///       explicit ExamplePage(puppetworks::PageContext& context);
+///       std::string_view name() const override { return "example"; }
+///       std::string_view title() const override { return "Example"; }
 ///       void frame(const puppetworks::PageFrame& frame) override;   // ImGui widgets, a CharacterView
 ///   };
 ///   // pages.cpp, in makePages:
-///   pages.push_back(std::make_unique<CoursePage>(context));
+///   pages.push_back(std::make_unique<ExamplePage>(context));
 /// @endcode
 #pragma once
 #include "prkos/input/devices.hpp"
@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -35,12 +36,18 @@ class PainterlyRenderer;
 namespace puppetworks {
 
 class Wardrobe;
+class Machines;
+struct SharedTuning;
 
 /// @brief What the shell gives every page when it is made. Outlives the pages.
 struct PageContext {
     SDL_Renderer* renderer = nullptr;                   ///< The window's compositor.
     prkos::paint::PainterlyRenderer* painter = nullptr; ///< The GPU renderer; null without a GPU.
     Wardrobe* wardrobe = nullptr;                       ///< The batter's skins, shared by every page.
+    Machines* machines = nullptr;                       ///< The Crawlers' skins, shared by every page.
+    SharedTuning* tuning = nullptr;                     ///< The tuning the Curves and Course pages share.
+    std::string assets;                                 ///< The staged assets folder.
+    std::string course;                                 ///< `--course`: what the Course page starts on.
     bool demo = false;                                  ///< `--demo`: a page plays its scripted demo.
 };
 

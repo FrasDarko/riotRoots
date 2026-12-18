@@ -51,6 +51,11 @@ struct ViewScene {
     std::span<const prkos::math::Vec2> groundM{};
 };
 
+/// @brief The Light group of a view's controls (sun direction, ambient, sun), drawn in the current ImGui
+/// window; "Defaults" put the light back to `defaults`. Shared by every page that lights models.
+/// @return Whether a value changed.
+bool lightControls(ViewSettings& view, const ViewSettings& defaults, bool defaultOpen = false);
+
 class CharacterView {
 public:
     /// @param renderer The window's compositor; the view's picture is a texture of it.

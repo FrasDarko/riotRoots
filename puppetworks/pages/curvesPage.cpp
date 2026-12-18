@@ -24,49 +24,16 @@ constexpr std::array<std::string_view, 3> rateLabels{"1×", "¼×", "1/10×"};
 constexpr std::array<double, 3> rates{1, 0.25, 0.1};
 constexpr double demoSeconds = 8.5; // the demo's run, then it starts again
 
-const char* moveName(Move move) {
-    switch (move) {
-    case Move::Idle:
-        return "idle";
-    case Move::Gait:
-        return "walk / run";
-    case Move::Air:
-        return "air";
-    case Move::Wall:
-        return "wall";
-    case Move::Slide:
-        return "slide";
-    case Move::Roll:
-        return "roll";
-    case Move::Cartwheel:
-        return "cartwheel";
-    case Move::Climb:
-        return "climb";
-    }
-    return "?";
-}
-
-float chartHeight(float base) {
-    return base * ImGui::GetFontSize() / 16;
-}
-
 } // namespace
 
 CurvesPage::CurvesPage(PageContext& context)
-    : model_(buildModel(tuning_)), speed_(CurveChart::Kind::Speed, tuning_),
-      jump_(CurveChart::Kind::Jump, tuning_), climb_(tuning_),
-      view_(context.renderer, context.painter, *context.wardrobe), ground_(play_.course().outlineMetres()),
-      summary_(physicsSummary(model_, play_.tuning().roll.v)), scripted_(play_.actions().set),
-      demo_(play_.demo()), demoPlaying_(context.demo) {
+    : shared_(*context.tuning), cards_(shared_), view_(context.renderer, context.painter, *context.wardrobe),
+      ground_(play_.course().outlineMetres()), scripted_(play_.actions().set), demo_(play_.demo()),
+      demoPlaying_(context.demo) {
     view_.view.zoom = 0.5; // the hill and a jump's height in the picture
     view_.display.centreOfMass = false;
     view_.defaults = view_.view;
-    play_.respawn(model_);
-}
-
-void CurvesPage::edited() {
-    refreshModel(model_, tuning_);
-    summary_ = physicsSummary(model_, play_.tuning().roll.v);
+    play_.respawn(shared_.model());
 }
 
 void CurvesPage::run(const PageFrame& frame) {
@@ -74,7 +41,7 @@ void CurvesPage::run(const PageFrame& frame) {
     const prkos::input::ActionFrame* actions = nullptr;
     if (demoPlaying_) {
         if (demoSeconds_ >= demoSeconds) {
-            play_.respawn(model_);
+            play_.respawn(shared_.model());
             demoSeconds_ = 0;
         }
         actions = &scripted_.update(demo_.valuesAt(demoSeconds_));
@@ -85,7 +52,7 @@ void CurvesPage::run(const PageFrame& frame) {
         const bool keys = frame.keyboardFree && !ImGui::GetIO().WantTextInput && frame.devices;
         actions = &play_.controls().update(keys ? *frame.devices : none);
     }
-    play_.advance(paused_ ? 0 : frame.seconds * rate_, *actions, model_);
+    play_.advance(paused_ ? 0 : frame.seconds * rate_, *actions, shared_.model());
 }
 
 bool CurvesPage::playback() {
@@ -108,134 +75,14 @@ bool CurvesPage::playback() {
     if (toggleButton("Demo", demoPlaying_)) {
         demoPlaying_ = !demoPlaying_;
         demoSeconds_ = 0;
-        play_.respawn(model_);
+        play_.respawn(shared_.model());
     }
     ImGui::SameLine();
     if (ImGui::Button("Start again")) {
         demoSeconds_ = 0;
-        play_.respawn(model_);
+        play_.respawn(shared_.model());
     }
     return false;
-}
-
-bool CurvesPage::curveEditor(CurveChart& chart, toolkit::Graph& graph, toolkit::GraphDrag& drag,
-                             const char* id) {
-    bool changed = false;
-    ImGui::PushID(id);
-    const auto tabs = chart.tabs();
-    for (int i = 0; i < int(tabs.size()); ++i) {
-        if (i > 0) {
-            ImGui::SameLine(0, 1);
-        }
-        char label[48];
-        std::snprintf(label, sizeof label, "%.*s", int(tabs[std::size_t(i)].label.size()),
-                      tabs[std::size_t(i)].label.data());
-        if (toggleButton(label, i == chart.tab())) {
-            chart.selectTab(i);
-        }
-    }
-    {
-        char shape[64];
-        std::snprintf(shape, sizeof shape, "shape: %.*s", int(chart.partName().size()),
-                      chart.partName().data());
-        const float width = ImGui::CalcTextSize(shape).x;
-        ImGui::SameLine(std::max(ImGui::GetContentRegionMax().x - width, ImGui::GetCursorPosX()));
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("%s", shape);
-    }
-    chart.describe(tuning_, model_, chart.live(play_.body(), model_), graph);
-    const toolkit::GraphEvents events =
-        toolkit::graphEditor("##chart", graph, drag, ImGui::GetContentRegionAvail().x, chartHeight(170));
-    if (events.grabbed) {
-        chart.grab(*events.grabbed);
-    }
-    if (events.dragged && chart.drag(*events.dragged, events.value, tuning_)) {
-        changed = true;
-    }
-    if (events.released) {
-        chart.release(tuning_);
-    }
-    const auto presets = chart.presets();
-    for (std::size_t i = 0; i < presets.size(); ++i) {
-        if (i > 0) {
-            ImGui::SameLine();
-        }
-        char label[48];
-        std::snprintf(label, sizeof label, "%.*s##%zu", int(presets[i].label.size()), presets[i].label.data(),
-                      i);
-        if (ImGui::SmallButton(label)) {
-            chart.applyPreset(i, tuning_);
-            changed = true;
-        }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("%.*s (on the %.*s)", int(presets[i].title.size()), presets[i].title.data(),
-                              int(chart.partName().size()), chart.partName().data());
-        }
-    }
-    const float width = ImGui::CalcTextSize("Defaults").x + 2 * ImGui::GetStyle().FramePadding.x;
-    ImGui::SameLine(std::max(ImGui::GetContentRegionMax().x - width, ImGui::GetCursorPosX()));
-    if (ImGui::SmallButton("Defaults")) {
-        chart.defaults(tuning_);
-        changed = true;
-    }
-    ImGui::PopID();
-    return changed;
-}
-
-bool CurvesPage::climbEditor() {
-    bool changed = false;
-    ImGui::PushID("climb");
-    climb_.describe(tuning_, model_, play_.tuning().slope.handLead, climb_.live(play_.body(), tuning_),
-                    climbGraph_);
-    const toolkit::GraphEvents events = toolkit::graphEditor(
-        "##chart", climbGraph_, climbDrag_, ImGui::GetContentRegionAvail().x, chartHeight(200));
-    if (events.dragged && climb_.drag(*events.dragged, events.value, tuning_, model_)) {
-        changed = true;
-    }
-    if (events.released) {
-        climb_.release(tuning_);
-    }
-    const auto presets = pl::climbRhythmPresets();
-    for (std::size_t i = 0; i < presets.size(); ++i) {
-        if (i > 0) {
-            ImGui::SameLine();
-        }
-        char label[48];
-        std::snprintf(label, sizeof label, "%.*s##%zu", int(presets[i].label.size()), presets[i].label.data(),
-                      i);
-        if (ImGui::SmallButton(label)) {
-            climb_.applyPreset(i, tuning_);
-            changed = true;
-        }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("%.*s", int(presets[i].title.size()), presets[i].title.data());
-        }
-    }
-    const float width = ImGui::CalcTextSize("Defaults").x + 2 * ImGui::GetStyle().FramePadding.x;
-    ImGui::SameLine(std::max(ImGui::GetContentRegionMax().x - width, ImGui::GetCursorPosX()));
-    if (ImGui::SmallButton("Defaults")) {
-        climb_.defaults(tuning_);
-        changed = true;
-    }
-    hint("The speed along the slope over one cycle (the average dashed), the feet's and the bat's swings "
-         "below. Drag the average, the cycle's end, the push's peak and trough, the stance's end.");
-    ImGui::PopID();
-    return changed;
-}
-
-bool CurvesPage::physics() {
-    if (!ImGui::CollapsingHeader("Physics", ImGuiTreeNodeFlags_DefaultOpen)) {
-        return false;
-    }
-    bool changed = false;
-    bool first = true;
-    for (const ParamGroup& group : paramGroups()) {
-        changed |= toolkit::paramGroup(group.title, tuning_.params, defaults_.params, group.sliders, first);
-        first = false;
-    }
-    hint(summary_.jumps);
-    hint(summary_.landings);
-    return changed;
 }
 
 void CurvesPage::heads(ImVec2 at, ImVec2 size) {
@@ -271,19 +118,12 @@ void CurvesPage::frame(const PageFrame& frame) {
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
     const float charts = std::min(450 * u, room.x * 0.34f);
     const float panel = std::min(390 * u, room.x * 0.28f);
-    bool changed = false;
 
     ImGui::BeginChild("##charts", {charts, room.y});
     playback();
-    if (ImGui::CollapsingHeader("Speed curve", ImGuiTreeNodeFlags_DefaultOpen)) {
-        changed |= curveEditor(speed_, speedGraph_, speedDrag_, "speed");
-    }
-    if (ImGui::CollapsingHeader("Jump curve", ImGuiTreeNodeFlags_DefaultOpen)) {
-        changed |= curveEditor(jump_, jumpGraph_, jumpDrag_, "jump");
-    }
-    if (ImGui::CollapsingHeader("Climb rhythm", ImGuiTreeNodeFlags_DefaultOpen)) {
-        changed |= climbEditor();
-    }
+    cards_.speedCurve(&play_.body());
+    cards_.jumpCurve(&play_.body());
+    cards_.climbRhythm(&play_.body(), play_.tuning().slope.handLead);
     ImGui::EndChild();
 
     ImGui::SameLine();
@@ -312,7 +152,7 @@ void CurvesPage::frame(const PageFrame& frame) {
 
     ImGui::SameLine();
     ImGui::BeginChild("##physics", {panel, room.y});
-    changed |= physics();
+    cards_.physics(play_.tuning().roll.v);
     view_.controls(play_.rig());
     if (ImGui::CollapsingHeader("Keys", ImGuiTreeNodeFlags_DefaultOpen)) {
         hint("Left / right or A D: run; hold Shift: walk; Space, Z, K or up / W: jump; hold down or S: "
@@ -325,10 +165,6 @@ void CurvesPage::frame(const PageFrame& frame) {
              "or rolls down the far side.");
     }
     ImGui::EndChild();
-
-    if (changed) {
-        edited();
-    }
 }
 
 } // namespace puppetworks

@@ -174,8 +174,9 @@ def check_application(root: Path, name: str, folders: dict[str, set[str]] | None
                     or (include.startswith("toolkit/") and include not in TOOLKIT_HEADLESS)):
                 problems.append(f"{where}:{number}: puppetworks/workbench must stay headless (no SDL, no ImGui)")
             if name == "puppetworks" and not system and target is None and folders \
-                    and include.split("/")[0] not in folders and not include.startswith("toolkit/"):
-                problems.append(f"{where}:{number}: puppetworks includes only its folders, the toolkit and the engine")
+                    and include.split("/")[0] not in folders and not include.startswith(("toolkit/", "play/")):
+                problems.append(f"{where}:{number}: puppetworks includes only its folders, the toolkit, the play "
+                                "library and the engine")
             if name == "foundry" and own == "editing" and (
                     include.startswith("SDL3/") or include.startswith("imgui")):
                 problems.append(f"{where}:{number}: foundry/editing must stay headless (no SDL, no ImGui)")
