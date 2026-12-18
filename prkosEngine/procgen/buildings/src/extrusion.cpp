@@ -2,15 +2,38 @@
 #include "prkos/geometry/polygonSlabs.hpp"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
+#include <unordered_map>
 
 namespace prkos::buildings {
 namespace {
 using Normal = std::array<float, 3>;
 constexpr Normal towardsViewer{0, 0, 1};
+/// Profile E: how round an edge is, as a share of the structure's local thickness there; no more than
+/// `roundLimit` of the thickness or of the depth, nor than `roundestM`.
+constexpr double roundShare = .436, roundLimit = .49, roundestM = .35;
+/// The exponent of the rounding's superellipse in depth.
+constexpr double roundPower = 2.8;
+/// A rounded edge or a cove is drawn in this many steps.
+constexpr int roundSteps = 4, coveSteps = 4;
+/// The structure is probed for its thickness this far in from an edge, at most.
+constexpr double thickestM = 3;
+/// A jamb is this many wall thicknesses wide either side of the wall's middle, its front end round by this
+/// share of that, drawn in this many steps across.
+constexpr double jambShare = .53, jambRound = .89;
+constexpr int jambSteps = 8;
 
 WorldPoint unit(WorldPoint v) {
     const double length = std::hypot(v.x, v.y);
     return length > 0 ? WorldPoint{v.x / length, v.y / length} : WorldPoint{0, 0};
+}
+WorldPoint along(WorldPoint p, WorldPoint d, double s) {
+    return {p.x + d.x * s, p.y + d.y * s};
+}
+Normal normalOf(WorldPoint inPlane, double towards) {
+    const double length = std::sqrt(inPlane.x * inPlane.x + inPlane.y * inPlane.y + towards * towards);
+    return length > 0 ? Normal{float(inPlane.x / length), float(inPlane.y / length), float(towards / length)}
+                      : towardsViewer;
 }
 // Outward normals of a ring whose solid lies on its right: one per edge, and one per corner between the
 // two edges meeting there, for smooth shading of a curve.
@@ -30,99 +53,414 @@ RingNormals normalsOf(const Ring& ring) {
     }
     return n;
 }
+// Whether the rings wind round `p` an odd number of times.
+bool insideEvenOdd(std::span<const Ring> rings, WorldPoint p) {
+    bool inside = false;
+    for (const auto& ring : rings) {
+        if (!ring.empty() && insidePolygon(p, ring)) {
+            inside = !inside;
+        }
+    }
+    return inside;
+}
+
+/// How thick the structure of a section is at each point of its rings: how far a ray from the point
+/// straight into the solid runs before it leaves it.
+class Thickness {
+public:
+    explicit Thickness(std::span<const SectionRing> section) : section_(section) {
+        for (size_t r = 0; r < section.size(); ++r) {
+            const auto& ring = section[r].ring;
+            for (size_t k = 0; k < ring.size(); ++k) {
+                const auto a = ring[k], b = ring[(k + 1) % ring.size()];
+                for (auto x = cellOf(std::min(a.x, b.x)); x <= cellOf(std::max(a.x, b.x)); ++x) {
+                    for (auto y = cellOf(std::min(a.y, b.y)); y <= cellOf(std::max(a.y, b.y)); ++y) {
+                        cells_[key(x, y)].push_back({r, k});
+                    }
+                }
+            }
+        }
+    }
+    double at(size_t r, size_t k, WorldPoint inward) const {
+        const auto& ring = section_[r].ring;
+        const auto o = ring[k];
+        const auto far = along(o, inward, thickestM);
+        double best = thickestM;
+        const size_t before = (k + ring.size() - 1) % ring.size();
+        for (auto x = cellOf(std::min(o.x, far.x)); x <= cellOf(std::max(o.x, far.x)); ++x) {
+            for (auto y = cellOf(std::min(o.y, far.y)); y <= cellOf(std::max(o.y, far.y)); ++y) {
+                const auto found = cells_.find(key(x, y));
+                if (found == cells_.end()) {
+                    continue;
+                }
+                for (const auto& [ring2, edge] : found->second) {
+                    if (ring2 == r && (edge == k || edge == before)) {
+                        continue;
+                    }
+                    const auto& other = section_[ring2].ring;
+                    const auto a = other[edge], b = other[(edge + 1) % other.size()];
+                    const WorldPoint e{b.x - a.x, b.y - a.y}, w{a.x - o.x, a.y - o.y};
+                    const double den = inward.x * e.y - inward.y * e.x;
+                    if (std::abs(den) < 1e-12) {
+                        continue;
+                    }
+                    const double t = (w.x * e.y - w.y * e.x) / den,
+                                 u = (w.x * inward.y - w.y * inward.x) / den;
+                    if (t > 1e-6 && u >= 0 && u <= 1) {
+                        best = std::min(best, t);
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+private:
+    static constexpr double cellM = .5;
+    static long cellOf(double v) {
+        return long(std::floor(v / cellM));
+    }
+    static std::uint64_t key(long x, long y) {
+        return std::uint64_t(std::uint32_t(x)) << 32 | std::uint32_t(y);
+    }
+    std::span<const SectionRing> section_;
+    std::unordered_map<std::uint64_t, std::vector<std::pair<size_t, size_t>>> cells_;
+};
+
 struct Builder {
     double rise;
-    std::vector<MeshVertex> rear, front, bevel;
+    const Style& style;
+    std::vector<MeshVertex> rear, front, edge;
+    /// Triangles drawn between the rear walls and the front, back to front by the height of their front.
     struct Band {
-        double height; ///< Mean y of its front edge: the lower bands are further away.
-        std::array<MeshVertex, 6> corners;
+        double height; ///< The lower a band, the further away: drawn first.
+        size_t from, count;
     };
-    std::vector<Band> sides;
+    std::vector<Band> bands;
+    std::vector<MeshVertex> banded;
 
     MeshVertex at(WorldPoint p, double back, Normal normal, Face face) const {
         return {float(p.x), float(p.y - rise * back + walkFrontM), float(back), normal, face};
     }
+    void band(double height, std::initializer_list<MeshVertex> corners) {
+        bands.push_back({height, banded.size(), corners.size()});
+        banded.insert(banded.end(), corners);
+    }
+    // A strip between two lines of points, each with its depth and normal: quads from point k to k + 1.
+    struct Line {
+        std::vector<WorldPoint> at;
+        std::vector<double> back;
+        std::vector<Normal> normal;
+    };
+    void quad(const Line& a, const Line& b, size_t k, size_t j, Face face,
+              std::vector<MeshVertex>& out) const {
+        const auto a0 = at(a.at[k], a.back[k], a.normal[k], face),
+                   a1 = at(a.at[j], a.back[j], a.normal[j], face),
+                   b1 = at(b.at[j], b.back[j], b.normal[j], face),
+                   b0 = at(b.at[k], b.back[k], b.normal[k], face);
+        out.insert(out.end(), {a0, a1, b1, a0, b1, b0});
+    }
     // Fill rings (even-odd) at one depth, facing the viewer.
     void fill(std::span<const Ring* const> rings, double back, Face face,
               std::vector<MeshVertex>& out) const {
-        geometry::ringSlabs(rings, [&](const Ring& quad) {
+        geometry::ringSlabs(rings, [&](const Ring& q) {
             for (const size_t k : {0, 1, 2, 0, 2, 3}) {
-                out.push_back(at(quad[k], back, towardsViewer, face));
+                out.push_back(at(q[k], back, towardsViewer, face));
             }
         });
     }
-    // The faces running back from the edges of a section ring (solid on its right) that face up towards
-    // the viewer, and the bevel along it in the front plane.
-    void edges(const SectionRing& part, double bevelM) {
+
+    // The faces running back from a section ring's edges that face up towards the viewer; inside, where a
+    // rear wall stands behind, they end in a cove into it. Rounded (profile E) their fronts curve back
+    // from the cross-section; flat, a bevel runs along it.
+    void edges(std::span<const SectionRing> section, size_t r, const Thickness& thickness,
+               std::span<const Interior> interior) {
+        const auto& part = section[r];
         const auto& ring = part.ring;
-        const auto n = normalsOf(ring);
         const size_t count = ring.size();
-        std::vector<WorldPoint> inset(count);
-        for (size_t k = 0; k < count; ++k) {
-            inset[k] = {ring[k].x - n.corners[k].x * bevelM, ring[k].y - n.corners[k].y * bevelM};
+        const auto n = normalsOf(ring);
+        // How round each point is: by the local thickness, smoothed along the ring.
+        std::vector<double> round(count, 0.), thick(count, thickestM);
+        if (style.rounded) {
+            for (size_t k = 0; k < count; ++k) {
+                thick[k] = thickness.at(r, k, {-n.corners[k].x, -n.corners[k].y});
+                const double depth = std::min(part.depth[k], part.depth[(k + count - 1) % count]);
+                round[k] = std::min({roundShare * thick[k], roundLimit * depth, roundestM});
+            }
+            for (int pass = 0; pass < 2; ++pass) {
+                auto smooth = round;
+                for (size_t k = 0; k < count; ++k) {
+                    smooth[k] = (round[(k + count - 1) % count] + 2 * round[k] + round[(k + 1) % count]) / 4;
+                }
+                round = std::move(smooth);
+            }
+            for (size_t k = 0; k < count; ++k) {
+                round[k] = std::min(round[k], roundLimit * thick[k]);
+            }
         }
-        constexpr float tilt = .70710678f; // the bevel is cut at 45 degrees
+        const double cove = std::max(0., style.rounded ? style.rearCoveM : 0.);
         for (size_t k = 0; k < count; ++k) {
             const size_t j = (k + 1) % count;
             const auto a = ring[k], b = ring[j];
             const auto ma = n.corners[k], mb = n.corners[j];
+            const double depth = part.depth[k];
+            // A rear wall behind an inner edge: the face ends in a cove into it.
+            bool rearBehind = false;
+            if (part.inner[k] && cove > 0) {
+                const WorldPoint probe = along({(a.x + b.x) / 2, (a.y + b.y) / 2}, n.edges[k], .05);
+                rearBehind = std::ranges::any_of(interior, [&](const Interior& inside) {
+                    return std::abs(inside.depthM - depth) < 1e-9 && insideEvenOdd(inside.rings, probe);
+                });
+            }
+            const double c = rearBehind ? std::min(cove, .45 * depth) : 0.;
+            const Face face = part.inner[k] ? Face::Inner : Face::Side;
             // The back lies higher on screen: an edge whose outward normal points up shows its face.
             if (n.edges[k].y < -1e-9) {
-                const Face face = part.inner[k] ? Face::Inner : Face::Side;
                 const Normal na{float(ma.x), float(ma.y), 0}, nb{float(mb.x), float(mb.y), 0};
-                const double depth = part.depth[k];
-                const auto a0 = at(a, 0, na, face), b0 = at(b, 0, nb, face), b1 = at(b, depth, nb, face),
-                           a1 = at(a, depth, na, face);
-                sides.push_back({(a.y + b.y) / 2, {a0, b0, b1, a0, b1, a1}});
+                const auto a0 = at(a, round[k], na, face), b0 = at(b, round[j], nb, face),
+                           b1 = at(b, depth - c, nb, face), a1 = at(a, depth - c, na, face);
+                band((a.y + b.y) / 2, {a0, b0, b1, a0, b1, a1});
             }
-            if (bevelM > 0) {
+            if (c > 0) {
+                // From the face at depth - c to the rear wall, c out into the inside.
+                Line from{{a, b}, {depth - c, depth - c}, {normalOf(ma, 0), normalOf(mb, 0)}};
+                std::vector<MeshVertex> strip;
+                for (int s = 1; s <= coveSteps; ++s) {
+                    const double theta = std::numbers::pi / 2 * s / coveSteps;
+                    const double out = c * (1 - std::cos(theta)), back = depth - c + c * std::sin(theta);
+                    Line to{{along(a, ma, out), along(b, mb, out)},
+                            {back, back},
+                            {normalOf(times(ma, std::cos(theta)), std::sin(theta)),
+                             normalOf(times(mb, std::cos(theta)), std::sin(theta))}};
+                    quad(from, to, 0, 1, Face::Inner, strip);
+                    from = std::move(to);
+                }
+                bands.push_back({(a.y + b.y) / 2 - 1e-6, banded.size(), strip.size()});
+                banded.insert(banded.end(), strip.begin(), strip.end());
+            }
+        }
+        if (style.rounded) {
+            // The rounding: from the face running back (depth = round) to the cross-section (inset = round).
+            Line from;
+            for (size_t k = 0; k < count; ++k) {
+                from.at.push_back(ring[k]);
+                from.back.push_back(round[k]);
+                from.normal.push_back(normalOf(n.corners[k], 0));
+            }
+            for (int s = 1; s <= roundSteps; ++s) {
+                const double theta = std::numbers::pi / 2 * s / roundSteps;
+                const double ca = std::pow(std::cos(theta), 2 / roundPower),
+                             sb = std::pow(std::sin(theta), 2 / roundPower);
+                Line to;
+                for (size_t k = 0; k < count; ++k) {
+                    const double a = round[k] * ca, b = round[k] * sb;
+                    to.at.push_back(along(ring[k], n.corners[k], -(round[k] - a)));
+                    to.back.push_back(round[k] - b);
+                    const double wa = std::pow(ca, roundPower - 1), wb = std::pow(sb, roundPower - 1);
+                    to.normal.push_back(normalOf(times(n.corners[k], wa), wb));
+                }
+                for (size_t k = 0; k < count; ++k) {
+                    quad(from, to, k, (k + 1) % count, Face::Bevel, edge);
+                }
+                from = std::move(to);
+            }
+        } else if (style.bevelM > 0) {
+            constexpr float tilt = .70710678f; // the bevel is cut at 45 degrees
+            for (size_t k = 0; k < count; ++k) {
+                const size_t j = (k + 1) % count;
+                const auto ma = n.corners[k], mb = n.corners[j];
                 const Normal na{float(ma.x) * tilt, float(ma.y) * tilt, tilt},
                     nb{float(mb.x) * tilt, float(mb.y) * tilt, tilt};
-                const auto a0 = at(a, 0, na, Face::Bevel), b0 = at(b, 0, nb, Face::Bevel),
-                           b1 = at(inset[j], 0, nb, Face::Bevel), a1 = at(inset[k], 0, na, Face::Bevel);
-                bevel.insert(bevel.end(), {a0, b0, b1, a0, b1, a1});
+                const auto a0 = at(ring[k], 0, na, Face::Bevel), b0 = at(ring[j], 0, nb, Face::Bevel),
+                           b1 = at(along(ring[j], mb, -style.bevelM), 0, nb, Face::Bevel),
+                           a1 = at(along(ring[k], ma, -style.bevelM), 0, na, Face::Bevel);
+                edge.insert(edge.end(), {a0, b0, b1, a0, b1, a1});
             }
+        }
+    }
+    static WorldPoint times(WorldPoint v, double s) {
+        return {v.x * s, v.y * s};
+    }
+
+    // A window's soft edge: from the rear wall round into the opening, which shows what lies behind.
+    void window(const Ring& ring, double depth) {
+        const auto n = normalsOf(ring);
+        double left = ring[0].x, right = left, top = ring[0].y, bottom = top;
+        for (const auto p : ring) {
+            left = std::min(left, p.x);
+            right = std::max(right, p.x);
+            top = std::min(top, p.y);
+            bottom = std::max(bottom, p.y);
+        }
+        const double e = std::min(style.windowEdgeM, .45 * std::min(right - left, bottom - top));
+        if (e <= 0) {
+            return;
+        }
+        Line from;
+        for (size_t k = 0; k < ring.size(); ++k) {
+            from.at.push_back(ring[k]);
+            from.back.push_back(depth);
+            from.normal.push_back(towardsViewer);
+        }
+        for (int s = 1; s <= roundSteps; ++s) {
+            const double theta = std::numbers::pi / 2 * s / roundSteps;
+            Line to;
+            for (size_t k = 0; k < ring.size(); ++k) {
+                // The window's ring has the window on its right: its outward normal points out of it.
+                const WorldPoint centre{-n.corners[k].x, -n.corners[k].y};
+                to.at.push_back(along(ring[k], centre, e * std::sin(theta)));
+                to.back.push_back(depth + e * (1 - std::cos(theta)));
+                to.normal.push_back(normalOf(times(centre, std::sin(theta)), std::cos(theta)));
+            }
+            for (size_t k = 0; k < ring.size(); ++k) {
+                quad(from, to, k, (k + 1) % ring.size(), Face::Rear, rear);
+            }
+            from = std::move(to);
+        }
+    }
+
+    // A jamb: the wall drawn on behind a doorway through it, from the rear wall forward to `jambM` before
+    // it, its front end round.
+    void jamb(const Bounds& box, double depth) {
+        const double half = jambShare * (box.right - box.left), radius = jambRound * half;
+        const double centre = (box.left + box.right) / 2, start = std::max(0., depth - style.jambM);
+        if (half <= 0 || start >= depth) {
+            return;
+        }
+        Line low, high;
+        for (int s = 0; s <= jambSteps; ++s) {
+            const double x = -half + 2 * half * s / jambSteps, off = std::abs(x) - (half - radius);
+            double z = start, nx = 0, nz = 1;
+            if (off > 0) {
+                const double h = std::sqrt(std::max(0., radius * radius - off * off));
+                z = start + radius - h;
+                nx = (x < 0 ? -off : off) / radius;
+                nz = h / radius;
+            }
+            z = std::min(z, depth);
+            const auto normal = normalOf({nx, 0}, nz);
+            low.at.push_back({centre + x, box.bottom});
+            high.at.push_back({centre + x, box.top});
+            low.back.push_back(z);
+            high.back.push_back(z);
+            low.normal.push_back(normal);
+            high.normal.push_back(normal);
+        }
+        std::vector<MeshVertex> strip;
+        for (size_t k = 0; k + 1 < low.at.size(); ++k) {
+            quad(low, high, k, k + 1, Face::Inner, strip);
+        }
+        bands.push_back({box.bottom - 1e-3, banded.size(), strip.size()});
+        banded.insert(banded.end(), strip.begin(), strip.end());
+    }
+
+    // A support's front face: each triangle that faces the eye, by its height; in a draft its outline,
+    // flat at its middle plane.
+    void support(const Support& s) {
+        if (s.surface.empty()) {
+            std::vector<const Ring*> rings;
+            for (const auto& ring : s.outline) {
+                rings.push_back(&ring);
+            }
+            geometry::ringSlabs(rings, [&](const Ring& q) {
+                const double height = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+                std::vector<MeshVertex> corners;
+                for (const size_t k : {0, 1, 2, 0, 2, 3}) {
+                    corners.push_back(at(q[k], s.depth.middleM, towardsViewer, Face::Support));
+                }
+                bands.push_back({height, banded.size(), corners.size()});
+                banded.insert(banded.end(), corners.begin(), corners.end());
+            });
+            return;
+        }
+        for (size_t t = 0; t + 2 < s.surface.size(); t += 3) {
+            const auto& a = s.surface[t];
+            const auto& b = s.surface[t + 1];
+            const auto& c = s.surface[t + 2];
+            // Seen from the eye, which looks down by the rise: a face turned away lies behind the support.
+            const float ny = (a.normal[1] + b.normal[1] + c.normal[1]) / 3,
+                        nz = (a.normal[2] + b.normal[2] + c.normal[2]) / 3;
+            if (nz <= float(rise) * ny) {
+                continue;
+            }
+            const auto vertex = [&](const SurfaceVertex& v) {
+                return at({v.x, v.y}, v.depth, v.normal, Face::Support);
+            };
+            band((a.y + b.y + c.y) / 3., {vertex(a), vertex(b), vertex(c)});
         }
     }
 };
 } // namespace
 
 Mesh extrude(std::span<const Building> buildings, const Style& style, const Perspective& view) {
-    Builder builder{view.rise, {}, {}, {}, {}};
+    Builder builder{view.rise, style, {}, {}, {}, {}, {}};
     // The rear walls close the insides at their depths, behind the passages and hatches too: the deepest
-    // first, so a nearer one hides it.
-    std::vector<const Interior*> insides;
+    // first, so a nearer one hides it. The rooms' windows go through theirs.
+    struct Back {
+        const Interior* inside;
+        const Building* building;
+    };
+    std::vector<Back> insides;
     for (const auto& building : buildings) {
         for (const auto& inside : building.interior) {
-            insides.push_back(&inside);
+            insides.push_back({&inside, &building});
         }
     }
-    std::ranges::stable_sort(insides, std::greater{}, &Interior::depthM);
-    for (const auto* inside : insides) {
+    std::ranges::stable_sort(insides, std::greater{}, [](const Back& b) { return b.inside->depthM; });
+    for (const auto& [inside, building] : insides) {
         std::vector<const Ring*> back;
         for (const auto& ring : inside->rings) {
             back.push_back(&ring);
         }
+        std::vector<const Ring*> windows;
+        if (inside->depthM == style.depthM) {
+            for (const auto& window : building->windows) {
+                if (insideEvenOdd(inside->rings, window.front())) {
+                    windows.push_back(&window);
+                }
+            }
+        }
+        back.insert(back.end(), windows.begin(), windows.end());
         builder.fill(back, inside->depthM, Face::Rear, builder.rear);
+        for (const auto* window : windows) {
+            builder.window(*window, inside->depthM);
+        }
     }
     for (const auto& building : buildings) {
+        // Behind the doorways through side walls, the wall returns at the back.
+        if (style.rounded) {
+            for (const auto& cut : building.openings) {
+                const auto& o = cut.opening;
+                const bool side =
+                    o.kind == OpeningKind::Passage ||
+                    (o.kind == OpeningKind::Entrance && (o.wall == Wall::Left || o.wall == Wall::Right));
+                if (side && !o.closed) {
+                    builder.jamb(cut.box, style.depthM);
+                }
+            }
+        }
+        for (const auto& support : building.supports) {
+            builder.support(support);
+        }
+        const Thickness thickness(building.section);
         std::vector<const Ring*> section;
-        for (const auto& part : building.section) {
-            section.push_back(&part.ring);
-            builder.edges(part, style.bevelM);
+        for (size_t r = 0; r < building.section.size(); ++r) {
+            section.push_back(&building.section[r].ring);
+            builder.edges(building.section, r, thickness, building.interior);
         }
         builder.fill(section, 0, Face::Front, builder.front);
     }
     // Back to front: rear walls, then the faces running back from the lowest up (of two such faces the
-    // higher one is nearer the eye), then the cross-section and its bevel.
-    std::ranges::stable_sort(builder.sides, std::greater{}, &Builder::Band::height);
+    // higher one is nearer the eye), then the cross-section and its rounded or bevelled edges.
+    std::ranges::stable_sort(builder.bands, std::greater{}, &Builder::Band::height);
     Mesh mesh;
     mesh.vertices = std::move(builder.rear);
-    for (const auto& band : builder.sides) {
-        mesh.vertices.insert(mesh.vertices.end(), band.corners.begin(), band.corners.end());
+    for (const auto& band : builder.bands) {
+        mesh.vertices.insert(mesh.vertices.end(), builder.banded.begin() + std::ptrdiff_t(band.from),
+                             builder.banded.begin() + std::ptrdiff_t(band.from + band.count));
     }
     mesh.vertices.insert(mesh.vertices.end(), builder.front.begin(), builder.front.end());
-    mesh.vertices.insert(mesh.vertices.end(), builder.bevel.begin(), builder.bevel.end());
+    mesh.vertices.insert(mesh.vertices.end(), builder.edge.begin(), builder.edge.end());
     if (!mesh.vertices.empty()) {
         const auto [left, right] = std::ranges::minmax_element(mesh.vertices, {}, &MeshVertex::x);
         const auto [top, bottom] = std::ranges::minmax_element(mesh.vertices, {}, &MeshVertex::y);

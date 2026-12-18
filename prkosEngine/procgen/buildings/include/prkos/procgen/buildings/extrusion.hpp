@@ -8,11 +8,21 @@
 ///
 /// - the rear walls of the buildings' insides, the deepest first: behind its rooms and the passages and
 ///   hatches between them alike, so an opening between rooms never shows as a hole in it; an entrance
-///   or the open end of a tunnel opens to what lies behind the building;
+///   or the open end of a tunnel opens to what lies behind the building, and so does a room's window,
+///   its edge curving softly back into it (Style::windowEdgeM);
 /// - every face running back from an edge that faces the viewer: tops of roofs, floors and decks, the
-///   sills of openings and the rounded parts of the section between them;
+///   sills of openings and the rounded parts of the section between them; the front faces of the
+///   supports under platforms, each part lower down further away; behind a doorway through a side wall,
+///   the wall drawn on at the back (a jamb, Style::jambM);
 /// - the front cross-section of the mass (there is no front wall: the hollows stay open), partitions,
-///   decks and the edges of openings with it in one piece, and a bevel along all its edges.
+///   decks and the edges of openings with it in one piece.
+///
+/// With Style::rounded (profile E) every edge of the cross-section curves back into the face running
+/// back from it, over 0.436 of the structure's local thickness (a superellipse of power 2.8 in depth),
+/// and inside, where a rear wall stands behind, the faces meet it in a cove (Style::rearCoveM).
+/// Otherwise the faces run straight back and a bevel runs along the cross-section's edges. Supports are
+/// always rounded: their surface comes with them (Support::surface); in a draft their outline is drawn
+/// flat at their middle plane.
 ///
 /// Like the rooms and the rock's walkable plates, everything is drawn `walkFrontM` below the gameplay
 /// outline, so characters walk a third of a metre behind the front of a floor. Positions are drawn
@@ -35,11 +45,12 @@
 namespace prkos::buildings {
 /// @brief The kind of surface a triangle lies on.
 enum class Face : std::uint8_t {
-    Rear,  ///< The rear wall of the building's inside, at its depth.
-    Side,  ///< A face running back from the outside of the section: a roof, a cast corner.
-    Inner, ///< A face running back inside the building: a floor, a cove, the sill of an opening.
-    Front, ///< The cross-section of the mass in the gameplay plane.
-    Bevel, ///< The bevel along an edge of the cross-section.
+    Rear,    ///< The rear wall of the building's inside, at its depth.
+    Side,    ///< A face running back from the outside of the section: a roof, a cast corner.
+    Inner,   ///< A face running back inside the building: a floor, a cove, the sill of an opening.
+    Front,   ///< The cross-section of the mass in the gameplay plane.
+    Bevel,   ///< The rounding (profile E) or the bevel along an edge of the cross-section.
+    Support, ///< The front face of a support under a platform.
 };
 /// @brief One corner of a triangle.
 struct MeshVertex {
@@ -57,7 +68,7 @@ struct Mesh {
     bool operator==(const Mesh&) const = default;
 };
 /// @brief Draw buildings in depth. Pure; its cost grows with the square of the points of one building's
-/// rings (the cross-section is cut into columns at every point).
+/// rings (the cross-section is cut into columns at every point) and with the triangles of its supports.
 /// @param view The level's view: only its rise is used.
 Mesh extrude(std::span<const Building> buildings, const Style& style, const Perspective& view);
 /// @return How brightly a surface of the neutral material is lit, 0..1: an ambient part and the light

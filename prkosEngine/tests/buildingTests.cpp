@@ -651,7 +651,10 @@ int main() {
         expect(!mesh.vertices.empty() && mesh.vertices.size() % 3 == 0, "the mesh is triangles");
         auto rank = [](prkos::buildings::Face f) {
             using F = prkos::buildings::Face;
-            return f == F::Rear ? 0 : f == F::Side || f == F::Inner ? 1 : f == F::Front ? 2 : 3;
+            return f == F::Rear                                       ? 0
+                   : f == F::Side || f == F::Inner || f == F::Support ? 1
+                   : f == F::Front                                    ? 2
+                                                                      : 3;
         };
         bool ordered = true, rear = false, inner = false;
         for (size_t i = 1; i < mesh.vertices.size(); ++i) {

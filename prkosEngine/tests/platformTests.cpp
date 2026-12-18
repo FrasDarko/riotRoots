@@ -2,6 +2,7 @@
 // line, joins what it reaches without a seam or a threshold, and gets the support its bearings call for.
 #include "prkos/geometry/polygonBooleans.hpp"
 #include "prkos/procgen/buildings/buildings.hpp"
+#include "prkos/procgen/buildings/extrusion.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -293,6 +294,63 @@ void windows() {
                "its corners round");
     }
 }
+bool covered(const Mesh& mesh, Face face, float x, float y) {
+    for (size_t t = 0; t + 2 < mesh.vertices.size(); t += 3) {
+        const auto &a = mesh.vertices[t], &b = mesh.vertices[t + 1], &c = mesh.vertices[t + 2];
+        if (a.face != face) {
+            continue;
+        }
+        const auto side = [&](const MeshVertex& p, const MeshVertex& q) {
+            return (q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x);
+        };
+        const float d0 = side(a, b), d1 = side(b, c), d2 = side(c, a);
+        if ((d0 >= 0 && d1 >= 0 && d2 >= 0) || (d0 <= 0 && d1 <= 0 && d2 <= 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void drawn() {
+    Room hall{u"hall", {0, 10, -5, 0}};
+    hall.windows.push_back({{2, 5, -4, -1}, .5});
+    const auto slab = platform(u"deck", {{-2, 0}, {14, 0}}, .5);
+    Surroundings around;
+    around.rock = [](WorldPoint p) { return p.y > 12; };
+    Style style;
+    const prkos::Perspective view;
+    const auto built = generate(std::span{&hall, 1}, style, {}, {}, {}, std::span{&slab, 1}, around);
+    const auto mesh = extrude(built, style, view);
+    expect(std::ranges::any_of(mesh.vertices, [](const MeshVertex& v) { return v.face == Face::Support; }),
+           "the support is drawn");
+    // The window: the rear wall leaves it open, so what lies behind shows.
+    const float lift = float(view.rise * style.depthM - prkos::walkFrontM);
+    expect(!covered(mesh, Face::Rear, 3.5f, -2.5f - lift) && covered(mesh, Face::Rear, 7.5f, -2.5f - lift),
+           "the rear wall is open through the window only");
+    // Profile E curves the edges back; flat, a bevel lies in the front plane.
+    const auto curved = std::ranges::any_of(
+        mesh.vertices, [](const MeshVertex& v) { return v.face == Face::Bevel && v.depth > .05f; });
+    style.rounded = false;
+    const auto flat = extrude(built, style, view);
+    expect(curved &&
+               std::ranges::all_of(flat.vertices,
+                                   [](const MeshVertex& v) { return v.face != Face::Bevel || v.depth == 0; }),
+           "profile E rounds the edges back in depth, the flat style bevels them");
+    expect(std::ranges::any_of(flat.vertices, [](const MeshVertex& v) { return v.face == Face::Support; }),
+           "supports are drawn in either style");
+    // A draft draws the outline flat at the support's middle plane.
+    around.draft = true;
+    const auto sketched = generate(std::span{&hall, 1}, Style{}, {}, {}, {}, std::span{&slab, 1}, around);
+    const auto sketch = extrude(sketched, Style{}, view);
+    expect(
+        std::ranges::any_of(sketch.vertices, [](const MeshVertex& v) { return v.face == Face::Support; }) &&
+            std::ranges::all_of(sketch.vertices,
+                                [&](const MeshVertex& v) {
+                                    return v.face != Face::Support ||
+                                           v.depth == float(sketched[0].supports[0].depth.middleM);
+                                }),
+        "a draft draws the support's outline flat");
+}
 } // namespace
 
 int main() {
@@ -305,6 +363,7 @@ int main() {
     roomJoint();
     tunnelMouth();
     windows();
+    drawn();
     if (failures) {
         std::printf("platforms: %d checks failed\n", failures);
         return 1;
