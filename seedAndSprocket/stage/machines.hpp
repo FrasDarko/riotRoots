@@ -10,14 +10,14 @@
 /// Without a GPU nothing is loaded and the views draw no machine.
 ///
 /// @code
-///   puppetworks::Machines machines(prkos::platform::assetRoot(), painter);    // painter may be null
-///   machines.rebuild(session.crawler(0).rig());                                // loads the first skin
-///   puppetworks::Placement placed;
+///   seedAndSprocket::stage::Machines machines(prkos::platform::assetRoot(), painter);    // painter may be
+///   null machines.rebuild(session.crawler(0).rig());                                // loads the first skin
+///   seedAndSprocket::stage::Placement placed;
 ///   machines.dress(session.crawler(0).pose(), placed);                         // every frame, per Crawler
 ///   // painter->drawModels(placed.instances(), ...)
 /// @endcode
 #pragma once
-#include "view/wardrobe.hpp"
+#include "stage/wardrobe.hpp"
 
 #include "prkos/character/crawlerSkin.hpp"
 #include "prkos/motion/crawler/rig.hpp"
@@ -26,7 +26,7 @@
 #include <optional>
 #include <vector>
 
-namespace puppetworks {
+namespace seedAndSprocket::stage {
 
 class Machines {
 public:
@@ -38,6 +38,8 @@ public:
     std::span<const prkos::character::SkinInfo> skins() const {
         return infos_;
     }
+    /// @return The index of the skin with this id (its folder's name), or -1.
+    int indexOf(std::string_view id) const;
     int chosen() const {
         return chosen_;
     }
@@ -79,4 +81,4 @@ private:
     std::string noSkin_;
 };
 
-} // namespace puppetworks
+} // namespace seedAndSprocket::stage

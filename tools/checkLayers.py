@@ -67,12 +67,15 @@ FOUNDRY_FOLDERS: dict[str, set[str]] = {
     "tests": {"editing", "graphics", "ui", "view", "editor", "labs"},
 }
 
-# Seed & Sprocket folder -> game folders it may include. "play" is the headless, unit-tested rules.
+# Seed & Sprocket folder -> game folders it may include. "play" is the headless, unit-tested rules; "arena"
+# (a level's ground as the arena they are played in) is headless too; "stage" shows a session with the renderer.
 GAME_FOLDERS: dict[str, set[str]] = {
     "play": set(),
-    "game": {"play"},
-    "app": {"game", "play"},
-    "tests": {"play"},
+    "arena": {"play"},
+    "stage": {"play"},
+    "game": {"play", "arena", "stage"},
+    "app": {"game", "play", "arena", "stage"},
+    "tests": {"play", "arena"},
 }
 
 # Puppetworks folder -> Puppetworks folders it may include. "workbench" is the headless, unit-tested core.
@@ -174,15 +177,16 @@ def check_application(root: Path, name: str, folders: dict[str, set[str]] | None
                     or (include.startswith("toolkit/") and include not in TOOLKIT_HEADLESS)):
                 problems.append(f"{where}:{number}: puppetworks/workbench must stay headless (no SDL, no ImGui)")
             if name == "puppetworks" and not system and target is None and folders \
-                    and include.split("/")[0] not in folders and not include.startswith(("toolkit/", "play/")):
+                    and include.split("/")[0] not in folders \
+                    and not include.startswith(("toolkit/", "play/", "stage/")):
                 problems.append(f"{where}:{number}: puppetworks includes only its folders, the toolkit, the play "
                                 "library and the engine")
             if name == "foundry" and own == "editing" and (
                     include.startswith("SDL3/") or include.startswith("imgui")):
                 problems.append(f"{where}:{number}: foundry/editing must stay headless (no SDL, no ImGui)")
-            if name == "seedAndSprocket" and own == "play" and (
+            if name == "seedAndSprocket" and own in ("play", "arena") and (
                     include.startswith("SDL3/") or target in ("render", "platform")):
-                problems.append(f"{where}:{number}: seedAndSprocket/play must stay headless (no SDL, no drawing)")
+                problems.append(f"{where}:{number}: seedAndSprocket/{own} must stay headless (no SDL, no drawing)")
             if folders and not system and target is None:
                 first = include.split("/")[0]
                 if first in folders and first != own and first not in folders.get(own, set()):

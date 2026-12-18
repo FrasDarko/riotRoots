@@ -14,9 +14,9 @@
 /// Without a GPU (the software renderer) nothing is loaded: the views draw her skeleton only.
 ///
 /// @code
-///   puppetworks::Wardrobe wardrobe(prkos::platform::assetRoot(), painter);   // painter may be null
-///   wardrobe.choose(0);                                // loads and uploads the first skin
-///   puppetworks::Placement placed;
+///   seedAndSprocket::stage::Wardrobe wardrobe(prkos::platform::assetRoot(), painter);   // painter may be
+///   null wardrobe.choose(0);                                // loads and uploads the first skin
+///   seedAndSprocket::stage::Placement placed;
 ///   if (wardrobe.ready()) {
 ///       wardrobe.dress(body, solved, true, placed);    // every frame
 ///       painter->drawModels(placed.instances(), camera, viewport, light);
@@ -32,9 +32,10 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
-namespace puppetworks {
+namespace seedAndSprocket::stage {
 
 /// @brief Her and her bat placed for one frame; kept by the caller, refilled every frame.
 struct Placement {
@@ -60,6 +61,8 @@ public:
     std::span<const prkos::character::SkinInfo> skins() const {
         return infos_;
     }
+    /// @return The index of the skin with this id (its folder's name), or -1.
+    int indexOf(std::string_view id) const;
     /// @return The chosen skin's index, -1 before one is chosen.
     int chosen() const {
         return chosen_;
@@ -96,4 +99,4 @@ private:
     std::string noSkin_;
 };
 
-} // namespace puppetworks
+} // namespace seedAndSprocket::stage

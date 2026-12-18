@@ -11,6 +11,7 @@
 #include <string_view>
 
 namespace puppetworks {
+namespace stage = seedAndSprocket::stage;
 namespace {
 using prkos::math::Vec2;
 using prkos::math::Vec3;
@@ -74,7 +75,7 @@ bool lightControls(ViewSettings& view, const ViewSettings& defaults, bool defaul
 }
 
 CharacterView::CharacterView(SDL_Renderer* renderer, prkos::paint::PainterlyRenderer* painter,
-                             Wardrobe& wardrobe)
+                             stage::Wardrobe& wardrobe)
     : renderer_(renderer), painter_(painter), wardrobe_(wardrobe) {
     if (!wardrobe_.ready()) {
         display.skeleton = true; // without her skin, her bones

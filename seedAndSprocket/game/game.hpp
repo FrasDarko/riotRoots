@@ -1,8 +1,12 @@
 /// @file
-/// @brief The game session: window, level, simulation loop and drawing.
+/// @brief The game session: window, level, the play session in it, simulation loop and drawing.
 /// @details The loop separates simulation from drawing. Simulation advances in fixed steps of
 /// 1/120 s, so game logic is deterministic and independent of the frame rate; drawing happens once
-/// per displayed frame and interpolates between the last two simulated states.
+/// per displayed frame and interpolates between the last two simulated states. The characters are one
+/// `play::Session` on the level's ground (`arena::LevelArena`): each frame it is given the keyboard's and
+/// the gamepad's actions, which run it in fixed steps of its own, and `stage::Cast` turns it into model
+/// instances the renderer lights and shadows with the level. The camera follows the character the
+/// keyboard drives, or flies free (V).
 ///
 /// @code
 ///   seedAndSprocket::Options options = seedAndSprocket::parseOptions(argc, argv);
@@ -10,13 +14,19 @@
 ///   return game.run();              // returns the process exit code when the window closes
 /// @endcode
 #pragma once
+#include "arena/levelArena.hpp"
 #include "game/freeCamera.hpp"
 #include "game/options.hpp"
 #include "game/world.hpp"
+#include "play/session.hpp"
+#include "prkos/input/controls.hpp"
 #include "prkos/platform/graphicsDevice.hpp"
+#include "prkos/platform/inputDevices.hpp"
 #include "prkos/platform/window.hpp"
 #include "prkos/render/terrainLayer.hpp"
+#include "stage/cast.hpp"
 
+#include <array>
 #include <vector>
 
 namespace seedAndSprocket {
@@ -41,6 +51,9 @@ private:
     static constexpr double loadingAllowanceSeconds = 30;
 
     bool handleEvents();
+    /// One drawn frame of play: the actions of the keyboard (or the demo's script) and the gamepad run the
+    /// session for `frameSeconds`, and the camera aims at the character the keyboard drives.
+    void runSession(double frameSeconds);
     void simulate(double seconds);
     /// @return False while the picture is incomplete because materials are still loading.
     bool draw(double alpha);
@@ -54,6 +67,23 @@ private:
     prkos::paint::TerrainLayer terrainLayer;
     prkos::paint::TerrainLayer earthLayer; ///< The rock laid over the rooms, drawn after them.
     World world;
+    prkos::platform::InputDevices inputDevices;
+    arena::LevelArena levelArena; ///< The level's ground and where characters start.
+    play::SeedBehaviours behaviours;
+    play::SeedKinds seedKinds;
+    play::SessionTuning tuning;
+    play::Session session;
+    stage::Wardrobe wardrobe; ///< The batter's skins on the GPU.
+    stage::Machines machines; ///< The Crawler's.
+    stage::SeedModels pods;
+    stage::Cast cast;
+    std::vector<prkos::input::Controls> controls; ///< One per control source: the keyboard, the first pad.
+    std::array<prkos::input::ActionFrame, 2> actionFrames{};
+    prkos::input::Controls scripted; ///< The demo's script, as source 0.
+    prkos::input::ActionScript demoScript;
+    double demoSeconds = 0;
+    bool freeCameraOn = false;      ///< The keyboard flies the camera; the characters stand.
+    bool lastFrameComplete = false; ///< The last picture was complete (no material was still loading).
     FreeCamera camera;
     std::vector<double> frameMs; ///< One entry per counted frame, for the timing report.
     double loadingSeconds{};     ///< Time spent showing incomplete frames, see loadingAllowanceSeconds.

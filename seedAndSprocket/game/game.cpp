@@ -12,6 +12,24 @@ std::filesystem::path levelToLoad(const Options& options) {
                                  : options.level;
 }
 
+/// How wide the follow camera shows the level, metres: a 1.75 m batter fills a third of the height.
+constexpr double followWidthM = 8;
+/// Metres above her feet the follow camera looks at: her middle, a little more of the ground than the sky.
+constexpr double lookAboveFeetM = 1.2;
+/// The frame the scripted player's session runs at.
+constexpr double demoFrameSeconds = 1.0 / 60;
+
+arena::StartOptions startOf(const Options& options) {
+    return {.spawnM = options.spawn, .batters = options.batters, .crawlers = options.crawlers};
+}
+
+play::SessionSetup setupOf(const Options& options) {
+    // The keyboard drives batter 0 and Crawler 0; a second source (the first gamepad) the next ones, when
+    // there are any. Alone, the pad joins the keyboard's source (see the constructor).
+    const bool second = options.batters >= 2 || options.crawlers >= 2;
+    return {.batters = options.batters, .crawlers = options.crawlers, .sources = second ? 2 : 1};
+}
+
 SDL_GPUDevice* requireGpu(const prkos::platform::GraphicsDevice& graphics) {
     if (!graphics.gpu()) {
         throw std::runtime_error(
@@ -27,10 +45,63 @@ Game::Game(const Options& requested)
       graphics(window.handle()),
       painter(requireGpu(graphics), graphics.renderer(), prkos::platform::assetRoot(), true),
       terrainLayer(requireGpu(graphics), prkos::platform::assetRoot()),
-      earthLayer(requireGpu(graphics), prkos::platform::assetRoot(), 2), world(levelToLoad(requested)) {
+      earthLayer(requireGpu(graphics), prkos::platform::assetRoot(), 2), world(levelToLoad(requested)),
+      levelArena(world.ground(), world.bounds(), startOf(requested)),
+      seedKinds(play::loadSeedKinds(prkos::platform::assetRoot() / "seeds" / "kinds.json", behaviours)),
+      session(levelArena.arena(), tuning, seedKinds, behaviours, setupOf(requested)),
+      wardrobe(prkos::platform::assetRoot(), &painter), machines(prkos::platform::assetRoot(), &painter),
+      pods(&painter), cast(wardrobe, machines, pods), scripted(session.actions().set) {
+    SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
+            levelArena.buildMs(), static_cast<double>(levelArena.bytes()) / (1024 * 1024));
+
+    // Skins: the batter's by name, the Crawler's the prototype's (its only one).
+    const int skin = wardrobe.indexOf(options.skin);
+    if (skin < 0) {
+        throw std::runtime_error("no batter skin '" + options.skin + "' in assets/characters/batter/skins");
+    }
+    wardrobe.choose(skin);
+    machines.choose(std::max(0, machines.indexOf("prototype")));
+    if (session.crawlerCount() > 0) {
+        machines.rebuild(session.crawler(0).rig());
+    }
+    for (const std::string* problem : {&wardrobe.problem(), &machines.problem()}) {
+        if (!problem->empty()) {
+            SDL_Log("%s", problem->c_str());
+        }
+    }
+
+    // Control sources: source 0 the keyboard, source 1 the first gamepad. With one source the gamepad's
+    // buttons are added to it (any pad), so a lone player can use either.
+    const play::PlayActions& actions = session.actions();
+    controls.assign(static_cast<std::size_t>(session.controls().sources()),
+                    prkos::input::Controls(actions.set));
+    for (std::size_t source = 0; source < controls.size(); ++source) {
+        controls[source].bindings = play::defaultBindings(actions, static_cast<int>(source));
+    }
+    if (controls.size() == 1) {
+        for (const auto& entry : play::gamepadBindings(actions, 0).entries) {
+            controls[0].bindings.bind(entry.action, entry.source);
+        }
+    }
+    // The demo: a pitch is thrown and hit, then she runs and jumps.
+    demoScript.tap(actions.throwSeed, 0.6);
+    demoScript.hold(actions.swing, 1.0, 0.45);
+    demoScript.hold(actions.right, 3.2, 1.6);
+    demoScript.tap(actions.jump, 3.7, 0.3);
+
+    // One short step, so that the first picture already has the characters in their poses.
+    session.step(1.0 / 120, std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
+
     camera.frame(world.bounds());
     if (options.focus) {
         camera.focus(*options.focus, options.focusWidthM);
+        freeCameraOn = true;
+    } else {
+        const prkos::WorldPoint start = levelArena.toMetres(
+            session.batterCount() > 0 ? session.batter(0).drawnPosition
+                                      : prkos::math::Vec2{session.crawler(0).pose().position.x,
+                                                          session.crawler(0).pose().position.y});
+        camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
     }
     if (const auto& terrain = world.terrain()) {
         // the layer keeps the terrain alive through an aliasing pointer to its scene
@@ -61,7 +132,16 @@ int Game::run() {
         const Uint64 now = SDL_GetTicksNS();
         const double elapsed = std::min(longestFrameSeconds, static_cast<double>(now - previous) * 1e-9);
         previous = now;
-        accumulator += elapsed;
+        // The scripted player runs on a clock of its own, 60 frames a second whatever the machine does, so
+        // that its pictures are the same everywhere; so does the camera that follows it.
+        // A bounded run (--frames) plays only on the frames it counts, so that the picture after N frames is
+        // the same whatever the background loading of materials did meanwhile.
+        const bool playing = options.frames == 0 || lastFrameComplete;
+        const double playSeconds = options.demo ? demoFrameSeconds : elapsed;
+        if (playing) {
+            runSession(playSeconds);
+        }
+        accumulator += playing ? playSeconds : 0;
         while (accumulator >= stepSeconds) {
             simulate(stepSeconds);
             accumulator -= stepSeconds;
@@ -75,6 +155,7 @@ int Game::run() {
         // A bounded run measures and captures the finished picture: frames shown while materials are
         // still loading in the background do not count (for at most loadingAllowanceSeconds).
         loadingSeconds += complete ? 0 : elapsed;
+        lastFrameComplete = complete;
         if (complete || options.frames == 0 || loadingSeconds > loadingAllowanceSeconds) {
             frameMs.push_back(static_cast<double>(SDL_GetTicksNS() - now) * 1e-6);
         }
@@ -91,6 +172,7 @@ int Game::run() {
 bool Game::handleEvents() {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+        inputDevices.handle(event);
         switch (event.type) {
         case SDL_EVENT_QUIT:
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -101,6 +183,10 @@ bool Game::handleEvents() {
             }
             if (event.key.key == SDLK_F) {
                 camera.frame(world.bounds());
+                freeCameraOn = true;
+            }
+            if (event.key.key == SDLK_V && !event.key.repeat) {
+                freeCameraOn = !freeCameraOn;
             }
             break;
         case SDL_EVENT_MOUSE_WHEEL:
@@ -113,16 +199,50 @@ bool Game::handleEvents() {
     return true;
 }
 
+void Game::runSession(double frameSeconds) {
+    static const prkos::input::Devices none{};
+    // The keyboard flies the camera while it is free, and the characters stand.
+    const prkos::input::Devices& devices = freeCameraOn ? none : inputDevices.state();
+    for (std::size_t source = 0; source < controls.size(); ++source) {
+        if (source == 0 && options.demo) {
+            actionFrames[0] = scripted.update(demoScript.valuesAt(demoSeconds));
+            demoSeconds += frameSeconds;
+        } else {
+            actionFrames[source] = controls[source].update(devices);
+        }
+    }
+    session.step(frameSeconds,
+                 std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
+
+    // The camera aims at the character the keyboard drives, a little above its feet.
+    if (!freeCameraOn) {
+        if (const auto who = session.controls().driven(0)) {
+            prkos::math::Vec2 feet;
+            if (who->kind == play::CharacterKind::Batter) {
+                feet = session.batter(who->index).drawnPosition;
+            } else {
+                const auto& position = session.crawler(who->index).pose().position;
+                feet = {position.x, position.y};
+            }
+            const prkos::WorldPoint at = levelArena.toMetres(feet);
+            const prkos::Bounds box = world.bounds();
+            camera.lookAt({std::clamp(at.x, box.left, box.right),
+                           std::clamp(at.y - lookAboveFeetM, box.top, box.bottom)});
+        }
+    }
+}
+
 void Game::simulate(double seconds) {
     // Held keys are sampled per step, so movement speed does not depend on the frame rate.
-    const bool* keys = SDL_GetKeyboardState(nullptr);
-    const auto held = [&](SDL_Scancode first, SDL_Scancode second) { return keys[first] || keys[second]; };
+    const prkos::input::Devices& keys = inputDevices.state();
+    using prkos::input::Key;
+    const auto held = [&](Key first, Key second) { return keys.key(first) || keys.key(second); };
     CameraInput input;
-    input.moveX = (held(SDL_SCANCODE_RIGHT, SDL_SCANCODE_D) ? 1.0 : 0.0) -
-                  (held(SDL_SCANCODE_LEFT, SDL_SCANCODE_A) ? 1.0 : 0.0);
-    input.moveY = (held(SDL_SCANCODE_DOWN, SDL_SCANCODE_S) ? 1.0 : 0.0) -
-                  (held(SDL_SCANCODE_UP, SDL_SCANCODE_W) ? 1.0 : 0.0);
-    input.zoom = (keys[SDL_SCANCODE_E] ? 4.0 : 0.0) - (keys[SDL_SCANCODE_Q] ? 4.0 : 0.0);
+    if (freeCameraOn) {
+        input.moveX = (held(Key::Right, Key::D) ? 1.0 : 0.0) - (held(Key::Left, Key::A) ? 1.0 : 0.0);
+        input.moveY = (held(Key::Down, Key::S) ? 1.0 : 0.0) - (held(Key::Up, Key::W) ? 1.0 : 0.0);
+    }
+    input.zoom = (keys.key(Key::E) ? 4.0 : 0.0) - (keys.key(Key::Q) ? 4.0 : 0.0);
     camera.step(seconds, input);
 }
 
@@ -143,8 +263,10 @@ bool Game::draw(double alpha) {
     prkos::paint::Appearance look;
     look.detail = options.detail;
     look.perspective = world.perspective();
+    cast.dress(session, levelArena.originM());
     const auto stats =
-        painter.draw(world.scene(), view, viewport, look, false, {terrainLayer.quads(), earthLayer.quads()});
+        painter.draw(world.scene(), view, viewport, look, false,
+                     {terrainLayer.quads(), earthLayer.quads(), world.daylight()}, cast.instances());
     const bool finished =
         !stats.pending && (!world.terrain() || (terrainLayer.complete() && earthLayer.complete()));
     const bool lastFrame = options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;

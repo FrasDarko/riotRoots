@@ -33,18 +33,22 @@ namespace prkos::paint {
 class PainterlyRenderer;
 }
 
-namespace puppetworks {
-
+namespace seedAndSprocket::stage {
 class Wardrobe;
 class Machines;
+} // namespace seedAndSprocket::stage
+
+namespace puppetworks {
+namespace stage = seedAndSprocket::stage;
+
 struct SharedTuning;
 
 /// @brief What the shell gives every page when it is made. Outlives the pages.
 struct PageContext {
     SDL_Renderer* renderer = nullptr;                   ///< The window's compositor.
     prkos::paint::PainterlyRenderer* painter = nullptr; ///< The GPU renderer; null without a GPU.
-    Wardrobe* wardrobe = nullptr;                       ///< The batter's skins, shared by every page.
-    Machines* machines = nullptr;                       ///< The Crawlers' skins, shared by every page.
+    stage::Wardrobe* wardrobe = nullptr;                ///< The batter's skins, shared by every page.
+    stage::Machines* machines = nullptr;                ///< The Crawlers' skins, shared by every page.
     SharedTuning* tuning = nullptr;                     ///< The tuning the Curves and Course pages share.
     std::string assets;                                 ///< The staged assets folder.
     std::string course;                                 ///< `--course`: what the Course page starts on.

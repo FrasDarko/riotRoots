@@ -1,9 +1,11 @@
 # Seed & Sprocket: the game. Built on Prkos Engine, playing levels authored in Foundry.
 #
 #   play/   the game's rules, headless: courses, batters, the Crawler, seeds, hits, controls, sessions
+#   arena/  a level's ground as the arena they are played in, and where characters start (headless)
+#   stage/  a session shown with the renderer: skins on the GPU, characters and seeds as model instances
 #   app/    process entry point
 #   game/   the session: options, loaded world, camera, simulation loop and drawing
-#   tests/  game.play.* (fixtures/: values recorded from the animation prototype)
+#   tests/  game.play.* (fixtures/: values recorded from the animation prototype), game.arena.*
 #
 # Sources include each other relative to this folder, e.g. #include "game/world.hpp", "play/session.hpp".
 
@@ -19,14 +21,34 @@ target_link_libraries(seedAndSprocket_play
 prkos_warnings(seedAndSprocket_play)
 prkos_deterministic_math(seedAndSprocket_play)
 
+# The stage: used by the game and by Puppetworks, so it is built for either.
+file(GLOB stage_sources CONFIGURE_DEPENDS stage/*.cpp)
+add_library(seedAndSprocket_stage STATIC ${stage_sources})
+add_library(seedAndSprocket::stage ALIAS seedAndSprocket_stage)
+target_include_directories(seedAndSprocket_stage PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(seedAndSprocket_stage PUBLIC cxx_std_20)
+target_link_libraries(seedAndSprocket_stage
+    PUBLIC seedAndSprocket::play prkos::character prkos::figures prkos::render prkos::biped prkos::crawler)
+prkos_warnings(seedAndSprocket_stage)
+
 if(NOT PRKOS_BUILD_GAME)
-    return() # Puppetworks asked for the play library only
+    return() # Puppetworks asked for the play and stage libraries only
 endif()
+
+# A level's ground as the arena of a session: headless.
+file(GLOB arena_sources CONFIGURE_DEPENDS arena/*.cpp)
+add_library(seedAndSprocket_arena STATIC ${arena_sources})
+add_library(seedAndSprocket::arena ALIAS seedAndSprocket_arena)
+target_include_directories(seedAndSprocket_arena PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(seedAndSprocket_arena PUBLIC cxx_std_20)
+target_link_libraries(seedAndSprocket_arena PUBLIC seedAndSprocket::play prkos::level)
+prkos_warnings(seedAndSprocket_arena)
 
 file(GLOB game_sources CONFIGURE_DEPENDS app/*.cpp game/*.cpp)
 add_executable(seed-and-sprocket ${game_sources})
 target_include_directories(seed-and-sprocket PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(seed-and-sprocket PRIVATE prkos::engine seedAndSprocket::play)
+target_link_libraries(seed-and-sprocket PRIVATE prkos::engine seedAndSprocket::play seedAndSprocket::arena
+    seedAndSprocket::stage)
 add_dependencies(seed-and-sprocket prkos_assets)
 prkos_warnings(seed-and-sprocket)
 prkos_windows_runtime(seed-and-sprocket)
@@ -38,5 +60,13 @@ if(BUILD_TESTING)
     add_test(NAME seed-and-sprocket.rejects-unknown-option COMMAND seed-and-sprocket --no-such-option)
     set_tests_properties(seed-and-sprocket.rejects-unknown-option PROPERTIES
         PASS_REGULAR_EXPRESSION "unknown option '--no-such-option'")
+    # Every example level with characters in it, a few frames, no window. They need a GPU (label gui).
+    file(GLOB example_levels "${PROJECT_SOURCE_DIR}/assets/levels/examples/*.json")
+    foreach(level ${example_levels})
+        get_filename_component(level_name "${level}" NAME_WE)
+        add_test(NAME seed-and-sprocket.play.${level_name}
+                 COMMAND seed-and-sprocket "${level}" --frames 60 --hidden)
+        set_tests_properties(seed-and-sprocket.play.${level_name} PROPERTIES LABELS gui)
+    endforeach()
     add_subdirectory(tests)
 endif()

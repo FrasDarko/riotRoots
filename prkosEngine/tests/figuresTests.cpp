@@ -4,9 +4,10 @@
 // body with a joint for every bone, her fingers and her crest, longer legs making her taller, the bat as long
 // as its attachment, the Crawler with a joint for everything its pose moves.
 //
-//     figures_tests batter|bat|crawler
+//     figures_tests batter|bat|crawler|seed
 #include "prkos/procgen/figures/batter.hpp"
 #include "prkos/procgen/figures/crawler.hpp"
+#include "prkos/procgen/figures/seed.hpp"
 
 #include "prkos/motion/biped/body.hpp"
 #include "prkos/motion/crawler/pose.hpp"
@@ -148,6 +149,33 @@ void bat() {
     std::printf("  bat: %zu triangles, %.1f cm long\n", m.triangleCount(), m.highest.y * 100);
 }
 
+void seed() {
+    for (const double lengthCm : {6.0, 12.0, 16.0}) {
+        const model::Model m = figures::seedModel(lengthCm);
+        wellFormed(m, "seed");
+        require(m.joints.size() == 1 && m.joints[0].name == "root", "seed: one joint");
+        // The husk is as long as asked (the stem reaches beyond it), two thirds as wide, centred.
+        const double length = (m.highest.x - m.lowest.x) * 100;
+        require(length >= lengthCm * 1.05 && length <= lengthCm * 1.4,
+                "seed: the husk is " + std::to_string(lengthCm) + " cm long and its stem a little more (" +
+                    std::to_string(length) + ")");
+        require(std::abs(m.lowest.x * 100 + lengthCm / 2) < 0.05, "seed: the husk starts at -length / 2");
+        require(std::abs(m.lowest.y * 100 + lengthCm * 0.33) < lengthCm * 0.01 &&
+                    std::abs(m.lowest.z * 100 + lengthCm * 0.33) < lengthCm * 0.01,
+                "seed: two thirds as wide as long");
+        require(m.triangleCount() <= 600, "seed: within 600 triangles");
+        require(same(m, figures::seedModel(lengthCm)), "seed: the same model twice");
+        std::printf("  seed %.0f cm: %zu triangles\n", lengthCm, m.triangleCount());
+    }
+    bool refused = false;
+    try {
+        figures::seedModel(0);
+    } catch (const std::invalid_argument&) {
+        refused = true;
+    }
+    require(refused, "seed: a pod without length is refused");
+}
+
 void crawlerFigure() {
     const crawler::Rig rig = crawler::build({});
     const model::Model m = figures::crawlerModel(rig);
@@ -207,8 +235,10 @@ int main(int argc, char** argv) try {
         bat();
     } else if (group == "crawler") {
         crawlerFigure();
+    } else if (group == "seed") {
+        seed();
     } else {
-        std::fprintf(stderr, "usage: figures_tests batter|bat|crawler\n");
+        std::fprintf(stderr, "usage: figures_tests batter|bat|crawler|seed\n");
         return 2;
     }
     std::printf("engine.figures.%s: passed\n", group.c_str());

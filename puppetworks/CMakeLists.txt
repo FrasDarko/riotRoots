@@ -19,18 +19,15 @@ prkos_warnings(puppetworks_workbench)
 
 file(GLOB puppetworks_sources CONFIGURE_DEPENDS app/*.cpp pages/*.cpp view/*.cpp)
 add_executable(puppetworks ${puppetworks_sources})
-target_link_libraries(puppetworks PRIVATE puppetworks_workbench prkos::toolkit prkos::character prkos::render
+target_link_libraries(puppetworks PRIVATE puppetworks_workbench prkos::toolkit seedAndSprocket::stage prkos::character prkos::render
     prkos::platform)
 prkos_warnings(puppetworks)
 prkos_windows_runtime(puppetworks)
 
-# ---- Staged media: the characters' and items' skins ---------------------------------------------
+# ---- Staged media: the courses (the skins and the seed kinds are staged for everyone, prkos_assets)
 # (The interface font and Dear ImGui's licence come with prkos_toolkit_assets.)
 set(PRKOS_STAGE_STAMPS)
-prkos_stage_directory(puppetworks-characters characters)
-prkos_stage_directory(puppetworks-items items)
 prkos_stage_directory(puppetworks-courses courses)
-prkos_stage_directory(puppetworks-seeds seeds)
 add_custom_target(puppetworks_assets ALL DEPENDS ${PRKOS_STAGE_STAMPS})
 add_dependencies(puppetworks_assets prkos_assets prkos_toolkit_assets)
 add_dependencies(puppetworks puppetworks_assets)

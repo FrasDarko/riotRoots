@@ -4,10 +4,10 @@
 /// @details Each frame the view renders into an SDL target texture of its size in drawable pixels: the
 /// background, a 1 m grid, the course's solid shapes (filled by ear-clipped triangles, outlined), then the
 /// models through `PainterlyRenderer::drawModels` under a `paint::PlainLight` - every batter with her bat
-/// (the wardrobe's skin) and every Crawler (the machines' skin) in the one call - and shows the texture as
-/// an ImGui item. The camera is the page's `PlayCamera` (game units; pixels per unit): the course, the
-/// models' camera and the overlay's `screen()` are all derived from it, so a character's feet stand on the
-/// drawn ground at any zoom.
+/// (the wardrobe's skin) and every Crawler (the machines' skin), placed by the game's `stage::Cast`, in one
+/// call - and shows the texture as an ImGui item. The camera is the page's `PlayCamera` (game units; pixels
+/// per unit): the course, the models' camera and the overlay's `screen()` are all derived from it, so a
+/// character's feet stand on the drawn ground at any zoom.
 ///
 /// The picture is oblique as the game's: a point `z` units behind the plane is drawn `shearY z` up (and
 /// `shearX z` right); the models are drawn with the same rise.
@@ -24,8 +24,9 @@
 ///   const ImVec2 feet = view.screen({x, y});              // game units -> the screen, for the overlay
 /// @endcode
 #pragma once
-#include "view/machines.hpp"
-#include "view/wardrobe.hpp"
+#include "stage/cast.hpp"
+#include "stage/machines.hpp"
+#include "stage/wardrobe.hpp"
 #include "workbench/courseEditing.hpp"
 #include "workbench/courseView.hpp"
 #include "workbench/viewing.hpp"
@@ -41,12 +42,7 @@
 #include <vector>
 
 namespace puppetworks {
-
-/// @brief A batter to draw. Borrowed for the call.
-struct BatterModel {
-    const prkos::biped::Body* body = nullptr;
-    const prkos::biped::Solved* solved = nullptr;
-};
+namespace stage = seedAndSprocket::stage;
 
 /// @brief What the view shows in a frame. Borrowed for the call.
 struct PlayScene {
@@ -54,8 +50,8 @@ struct PlayScene {
     std::uint64_t revision = 0; ///< Changes with the polygons: the fill's triangles are made again.
     double width = 3200;        ///< The course's rectangle, units.
     double height = 700;
-    std::span<const BatterModel> batters{};
-    std::span<const prkos::crawler::Pose* const> crawlers{};
+    const seedAndSprocket::play::Session* session =
+        nullptr;       ///< Its batters and Crawlers are drawn as models.
     double shearX = 0; ///< The oblique picture's px.
     double shearY = 0.4;
     ViewSettings light{}; ///< Its sun and ambient are the light.
@@ -63,8 +59,8 @@ struct PlayScene {
 
 class PlayView {
 public:
-    PlayView(SDL_Renderer* renderer, prkos::paint::PainterlyRenderer* painter, Wardrobe& wardrobe,
-             Machines& machines);
+    PlayView(SDL_Renderer* renderer, prkos::paint::PainterlyRenderer* painter,
+             const stage::Wardrobe& wardrobe, stage::Machines& machines);
     ~PlayView();
     PlayView(const PlayView&) = delete;
     PlayView& operator=(const PlayView&) = delete;
@@ -104,8 +100,8 @@ private:
 
     SDL_Renderer* renderer_;
     prkos::paint::PainterlyRenderer* painter_;
-    Wardrobe& wardrobe_;
-    Machines& machines_;
+    stage::SeedModels pods_; ///< Not drawn here (the overlay draws the seeds), but the cast takes them.
+    stage::Cast cast_;
     SDL_Texture* target_ = nullptr;
     prkos::Viewport viewport_{1, 1, 1, 1};
     prkos::Camera camera_{};
@@ -118,8 +114,6 @@ private:
     bool modelsDrawn_ = false;
     std::uint64_t filledRevision_ = ~std::uint64_t(0);
     std::vector<prkos::math::Vec2> fill_; ///< Triangles' corners in units, three to a triangle.
-    std::vector<Placement> placements_;
-    std::vector<prkos::paint::ModelInstance> instances_;
     std::vector<SDL_Vertex> vertices_;
 };
 

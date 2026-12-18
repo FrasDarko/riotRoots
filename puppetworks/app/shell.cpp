@@ -1,8 +1,8 @@
 #include "app/shell.hpp"
 
 #include "pages/page.hpp"
-#include "view/machines.hpp"
-#include "view/wardrobe.hpp"
+#include "stage/machines.hpp"
+#include "stage/wardrobe.hpp"
 #include "workbench/sharedTuning.hpp"
 
 #include "prkos/platform/graphicsDevice.hpp"
@@ -20,6 +20,7 @@
 #include <stdexcept>
 
 namespace puppetworks {
+namespace stage = seedAndSprocket::stage;
 namespace {
 namespace platform = prkos::platform;
 
@@ -63,9 +64,9 @@ int runShell(const Options& options) {
     }
     toolkit::UiContext ui(window->handle(), renderer, {.keyboardNavigation = false});
     platform::InputDevices input;
-    Wardrobe wardrobe(platform::assetRoot(), painter.get());
+    stage::Wardrobe wardrobe(platform::assetRoot(), painter.get());
     wardrobe.choose(0);
-    Machines machines(platform::assetRoot(), painter.get());
+    stage::Machines machines(platform::assetRoot(), painter.get());
     std::unique_ptr<SharedTuning> tuning;
     try {
         tuning = std::make_unique<SharedTuning>(platform::assetRoot() / "seeds/kinds.json");

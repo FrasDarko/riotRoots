@@ -1,10 +1,10 @@
-#include "view/machines.hpp"
+#include "stage/machines.hpp"
 
 #include "prkos/character/skinModel.hpp"
 
 #include <cmath>
 
-namespace puppetworks {
+namespace seedAndSprocket::stage {
 namespace ch = prkos::character;
 
 namespace {
@@ -36,6 +36,15 @@ void Machines::retire(Outfit& o) {
         retired_.push_back({o.handle, framesToRetire});
     }
     o = {};
+}
+
+int Machines::indexOf(std::string_view id) const {
+    for (std::size_t i = 0; i < infos_.size(); ++i) {
+        if (infos_[i].id == id) {
+            return int(i);
+        }
+    }
+    return -1;
 }
 
 void Machines::choose(int index) {
@@ -115,4 +124,4 @@ void Machines::dress(const prkos::crawler::Pose& pose, Placement& out) {
     out.count = 1;
 }
 
-} // namespace puppetworks
+} // namespace seedAndSprocket::stage

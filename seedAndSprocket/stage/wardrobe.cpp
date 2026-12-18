@@ -1,11 +1,11 @@
-#include "view/wardrobe.hpp"
+#include "stage/wardrobe.hpp"
 
 #include "prkos/character/skinModel.hpp"
 
 #include <memory>
 #include <stdexcept>
 
-namespace puppetworks {
+namespace seedAndSprocket::stage {
 namespace ch = prkos::character;
 
 Wardrobe::Wardrobe(const std::filesystem::path& assets, prkos::paint::PainterlyRenderer* painter)
@@ -24,6 +24,15 @@ Wardrobe::~Wardrobe() {
             painter_->releaseModel(o.bat);
         }
     }
+}
+
+int Wardrobe::indexOf(std::string_view id) const {
+    for (std::size_t i = 0; i < infos_.size(); ++i) {
+        if (infos_[i].id == id) {
+            return int(i);
+        }
+    }
+    return -1;
 }
 
 void Wardrobe::choose(int index) {
@@ -100,4 +109,4 @@ void Wardrobe::dress(const prkos::biped::Body& body, const prkos::biped::Solved&
     }
 }
 
-} // namespace puppetworks
+} // namespace seedAndSprocket::stage

@@ -35,9 +35,10 @@ puppetworks/
                 playInfo       the explanatory texts of the Crawler, swing, pod and timing cards
                 reactionTest   the "Measure my reaction" test
                 viewing        the view's geometry: oblique picture and orbit, light, the overlay
-  view/       the character view: her skins on the GPU (wardrobe), her picture and overlay (characterView);
-              the course view: lit models, the course and the overlays on one transform (playView,
-              playOverlay); the Crawler's skins (machines)
+  view/       the character view: her picture and overlay (characterView); the course view: lit models,
+              the course and the overlays on one transform (playView, playOverlay). The skins on the GPU
+              (wardrobe, machines) and a session's placement as models (cast) are the game's:
+              `seedAndSprocket/stage`
   pages/      one class per tab (coursePage, rigPage, curvesPage), the movement cards both the Course and
               Curves pages show (movementCards), the page interface and the list of pages
   tests/      the workbench's unit tests and the window's smoke tests
@@ -111,7 +112,7 @@ for whoever saves them later.
 1. `pages/xPage.hpp` and `.cpp`: a `final` class deriving from `Page` (pages/page.hpp) with `name()` (what
    `--page` takes), `title()` and `frame(const PageFrame&)`, which lays out the page in the current ImGui
    region. Its constructor takes the `PageContext` (the renderer, the GPU renderer or null, the shared
-   `Wardrobe`, `Machines` and `SharedTuning`, the asset folder, `--demo`).
+   `stage::Wardrobe`, `stage::Machines` and `SharedTuning`, the asset folder, `--demo`).
 2. What it runs and edits goes into `workbench/` (head-less, with a case in tests/); the page only draws
    and forwards input.
 3. One line in `pages/pages.cpp`, in its tab's place; a `puppetworks.gui.x` smoke test in

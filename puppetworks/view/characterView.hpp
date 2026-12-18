@@ -26,7 +26,7 @@
 ///   view.controls(body);                                           // Skin, Display, Light, View
 /// @endcode
 #pragma once
-#include "view/wardrobe.hpp"
+#include "stage/wardrobe.hpp"
 #include "workbench/viewing.hpp"
 
 #include "prkos/geometry/camera.hpp"
@@ -38,6 +38,7 @@
 #include <vector>
 
 namespace puppetworks {
+namespace stage = seedAndSprocket::stage;
 
 /// @brief What a view shows in a frame. Borrowed for the call.
 struct ViewScene {
@@ -60,7 +61,8 @@ class CharacterView {
 public:
     /// @param renderer The window's compositor; the view's picture is a texture of it.
     /// @param painter Null without a GPU.
-    CharacterView(SDL_Renderer* renderer, prkos::paint::PainterlyRenderer* painter, Wardrobe& wardrobe);
+    CharacterView(SDL_Renderer* renderer, prkos::paint::PainterlyRenderer* painter,
+                  stage::Wardrobe& wardrobe);
     ~CharacterView();
     CharacterView(const CharacterView&) = delete;
     CharacterView& operator=(const CharacterView&) = delete;
@@ -94,13 +96,13 @@ private:
 
     SDL_Renderer* renderer_;
     prkos::paint::PainterlyRenderer* painter_;
-    Wardrobe& wardrobe_;
+    stage::Wardrobe& wardrobe_;
     SDL_Texture* target_ = nullptr;
     prkos::Viewport viewport_{1, 1, 1, 1};
     prkos::Camera camera_{};
-    ImVec2 origin_{};     ///< The item's top left on the screen.
-    float density_ = 1;   ///< Drawable pixels per logical unit.
-    Placement placement_; ///< Her palettes, reused from frame to frame.
+    ImVec2 origin_{};            ///< The item's top left on the screen.
+    float density_ = 1;          ///< Drawable pixels per logical unit.
+    stage::Placement placement_; ///< Her palettes, reused from frame to frame.
     OverlayGeometry overlay_;
     std::vector<SDL_Vertex> vertices_;
     std::vector<int> indices_;

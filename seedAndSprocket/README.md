@@ -9,10 +9,33 @@ build/release/bin/seed-and-sprocket path/to/level.json                       # a
 build/release/bin/seed-and-sprocket --frames 600                             # run 600 frames, print frame timings, exit
 build/release/bin/seed-and-sprocket --frames 60 --capture shot.png --hidden  # save a picture, no window
 build/release/bin/seed-and-sprocket --detail half                            # paint the rock and room surfaces at half the screen's resolution
-build/release/bin/seed-and-sprocket --focus 22 42 16                         # open on the point (22, 42), showing 16 m across
+build/release/bin/seed-and-sprocket --focus 22 42 16                         # free camera on the point (22, 42), showing 16 m across
+build/release/bin/seed-and-sprocket --spawn 31 14 --batters 2 --crawlers 2   # start at (31, 14) m; a second batter and Crawler for the first gamepad
+build/release/bin/seed-and-sprocket --skin protagonistica-b                  # another skin of the batter
+build/release/bin/seed-and-sprocket --demo --frames 75 --hidden --capture a.png   # a scripted player: a pitch, a swing, a run, a jump
 ```
 
-Arrows or WASD move the camera, the mouse wheel or Q / E zoom, F frames the level, Esc quits.
+You play a batter and a Crawler standing on the level's ground. The camera follows the one the keyboard
+drives. Characters start at `--spawn`, otherwise at the start of the level's first walkable line.
+
+| Keys | |
+| --- | --- |
+| A D or left right | run |
+| W, up, Z, K or Space | jump (Space also lets the Crawler go of a wall); up and down also aim the swing |
+| J or X | swing the bat (hold to charge) |
+| B | the Crawler throws a seed to the batter |
+| C | the batter's aerial; Shift walks |
+| R | respawn the one you drive |
+| Tab | drive the other of the batter and the Crawler |
+| V | free camera (arrows or WASD fly it, the characters stand); V again to follow |
+| F | frame the whole level (free camera) |
+| mouse wheel, Q / E | zoom |
+| Esc | quit |
+
+A gamepad plays too: the d-pad or left stick runs, South jumps, East lets go, West or the right trigger
+swings, North is the aerial, the left shoulder walks, the right shoulder throws, Back respawns, Start
+switches. With one batter it joins the keyboard's player; with `--batters 2` (or `--crawlers 2`) the first
+gamepad plays the second one.
 
 ## Layout
 
@@ -21,23 +44,30 @@ seedAndSprocket/
   app/main.cpp        options, error reporting, exit codes (0 ok, 1 runtime error, 2 wrong usage)
   game/options.*      the command line
   game/world.*        a loaded level: document → terrain → structures → drawable scene
-  game/freeCamera.hpp camera movement with interpolation between simulation steps
-  game/game.*         window, renderer, the frame loop
+  game/freeCamera.hpp camera movement (flown or following) with interpolation between simulation steps
+  game/game.*         window, renderer, input, the play session, the frame loop
   play/               the play rules, headless: batters, Crawlers, seeds, hits, the batting help,
                       the session that steps them (see play/README.md)
-  tests/              game.play.* - the play rules against the prototype's recorded runs and their own rules
+  arena/              a level's ground as the arena a session plays in, and where characters start (headless,
+                      see arena/README.md)
+  stage/              a session shown with the renderer: skins on the GPU, the session as lit model
+                      instances (see stage/README.md)
+  tests/              game.play.* - the play rules against the prototype's recorded runs and their own rules;
+                      game.arena.* - the level's ground as the arena
 ```
 
-`play/` is a library of its own (`seedAndSprocket::play`) so that the game, tools and tests can run
-the same rules; it may use the engine but not SDL or drawing, and `game/` may use it (the layering
-check, `tools/checkLayers.py`, holds both).
+`play/` and `arena/` are libraries of their own (`seedAndSprocket::play`, `::arena`) so that the game,
+tools and tests can run the same rules; they may use the engine but not SDL or drawing. `stage/` may
+draw and is shared by the game and Puppetworks, so that both show a session the same way. `game/` may use
+all three (the layering check, `tools/checkLayers.py`, holds them).
 
 ## The frame loop
 
 ```
 every frame:
     read input
-    while enough real time has accumulated:      simulate one fixed step of 1/120 s
+    run the play session for the frame's time    (it steps its own fixed steps of 1/120 s)
+    while enough real time has accumulated:      simulate one fixed step of 1/120 s (the camera)
     draw, interpolating between the last two simulated states
 ```
 

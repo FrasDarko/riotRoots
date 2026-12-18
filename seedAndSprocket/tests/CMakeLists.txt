@@ -22,3 +22,18 @@ endforeach()
 foreach(rule players replay kinds strikeables courses presets controls sliders)
     add_test(NAME game.play.${rule} COMMAND play_rules_tests ${rule} "${PROJECT_SOURCE_DIR}/assets")
 endforeach()
+
+# game.arena.*: a level's ground as the arena of a session (seedAndSprocket/arena). Needs the game's build.
+if(PRKOS_BUILD_GAME)
+    add_executable(arena_tests arenaTests.cpp)
+    target_link_libraries(arena_tests PRIVATE seedAndSprocket::arena)
+    prkos_warnings(arena_tests)
+    prkos_deterministic_math(arena_tests)
+    prkos_windows_runtime(arena_tests)
+    foreach(rule holes edges spawns)
+        add_test(NAME game.arena.${rule} COMMAND arena_tests ${rule} "${PROJECT_SOURCE_DIR}/assets")
+    endforeach()
+    add_test(NAME game.arena.levels COMMAND arena_tests level "${PROJECT_SOURCE_DIR}/assets"
+             rock-gallery n623-switchhouse tunnels works)
+    add_test(NAME game.arena.session COMMAND arena_tests session "${PROJECT_SOURCE_DIR}/assets" rock-gallery)
+endif()

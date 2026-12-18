@@ -67,6 +67,7 @@ World::World(const std::filesystem::path& levelFile) {
     if (generatedTerrain) {
         generatedEarthworks = prkos::buildEarthworks(*generatedTerrain, islands);
     }
+    daylightMap = daylightCache.update(islands, generatedTerrain.get(), document.perspective);
     prkos::paint::prepareLevelScene(instances, document, islands);
     extent = authoredExtent(document);
     loadMilliseconds =

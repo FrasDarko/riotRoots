@@ -6,6 +6,7 @@
 #include <cmath>
 
 namespace puppetworks {
+namespace stage = seedAndSprocket::stage;
 namespace {
 using prkos::math::Vec2;
 using prkos::platform::checkSdl;
@@ -19,9 +20,9 @@ constexpr Rgba solidEdge = Rgba::hex(0xa89878);
 constexpr double metre = 25; // units
 } // namespace
 
-PlayView::PlayView(SDL_Renderer* renderer, prkos::paint::PainterlyRenderer* painter, Wardrobe& wardrobe,
-                   Machines& machines)
-    : renderer_(renderer), painter_(painter), wardrobe_(wardrobe), machines_(machines) {}
+PlayView::PlayView(SDL_Renderer* renderer, prkos::paint::PainterlyRenderer* painter,
+                   const stage::Wardrobe& wardrobe, stage::Machines& machines)
+    : renderer_(renderer), painter_(painter), pods_(painter), cast_(wardrobe, machines, pods_) {}
 
 PlayView::~PlayView() {
     if (target_) {
@@ -135,39 +136,28 @@ void PlayView::paint(const PlayScene& scene, const PlayCamera& cam) {
     // The models: everyone in one call.
     modelsDrawn_ = false;
     if (painter_) {
-        placements_.resize(scene.batters.size() + scene.crawlers.size());
-        instances_.clear();
-        std::size_t slot = 0;
-        for (const BatterModel& b : scene.batters) {
-            Placement& p = placements_[slot++];
-            p.count = 0;
-            if (b.body && b.solved && wardrobe_.ready()) {
-                wardrobe_.dress(*b.body, *b.solved, true, p);
-            }
+        if (scene.session) {
+            cast_.dress(*scene.session, {0, 0}, {.seeds = false});
         }
-        for (const prkos::crawler::Pose* pose : scene.crawlers) {
-            Placement& p = placements_[slot++];
-            p.count = 0;
-            if (pose) {
-                machines_.dress(*pose, p);
-            }
-        }
-        for (Placement& p : placements_) {
-            for (std::size_t i = 0; i < p.count; ++i) {
-                if (shearX_ != 0) {
+        // The oblique picture: each palette and origin sheared with the depth they lie at.
+        if (shearX_ != 0) {
+            for (stage::Placement& p : cast_.placements()) {
+                for (std::size_t i = 0; i < p.count; ++i) {
                     shearPalette(p.poses[i].palette, shearX_);
-                    p.drawn[i].origin.x += shearX_ * p.drawn[i].depthM;
                 }
-                instances_.push_back(p.drawn[i]);
+            }
+            for (prkos::paint::ModelInstance& instance : cast_.instances()) {
+                instance.origin.x += shearX_ * instance.depthM;
             }
         }
-        if (!instances_.empty()) {
+        const std::span<prkos::paint::ModelInstance> instances = cast_.instances();
+        if (!instances.empty()) {
             ViewSettings light = scene.light;
             const prkos::paint::PlainLight plain{.towardsSun = towardsSun(light),
                                                  .ambient = float(light.ambient),
                                                  .sun = float(light.sun),
                                                  .rise = shearY_};
-            painter_->drawModels(instances_, camera_, viewport_, plain);
+            painter_->drawModels(instances, camera_, viewport_, plain);
             modelsDrawn_ = true;
         }
     }

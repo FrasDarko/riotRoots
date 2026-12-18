@@ -30,7 +30,7 @@
 #pragma once
 #include "pages/movementCards.hpp"
 #include "pages/page.hpp"
-#include "view/machines.hpp"
+#include "stage/machines.hpp"
 #include "view/playView.hpp"
 #include "workbench/courseEditing.hpp"
 #include "workbench/courseView.hpp"
@@ -49,6 +49,7 @@
 #include <vector>
 
 namespace puppetworks {
+namespace stage = seedAndSprocket::stage;
 
 class CoursePage final : public Page {
 public:
@@ -91,7 +92,7 @@ private:
     std::uint64_t seen_ = 0;
     PlayCamera camera_;
     std::unique_ptr<Playfield> field_;
-    Machines& machines_;
+    stage::Machines& machines_;
     PlayView view_;
     ViewSettings light_;
 

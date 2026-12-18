@@ -15,6 +15,7 @@
 #include <utility>
 
 namespace puppetworks {
+namespace stage = seedAndSprocket::stage;
 namespace {
 namespace sp = seedAndSprocket::play;
 using prkos::math::Vec2;
@@ -311,17 +312,6 @@ std::string CoursePage::hudLine() const {
 
 void CoursePage::drawView(const PageFrame& frame, ImVec2 size) {
     sp::Session& session = field_->session();
-    std::vector<BatterModel> batters;
-    for (int i = 0; i < session.batterCount(); ++i) {
-        const sp::Batter& b = session.batter(i);
-        if (b.frame) {
-            batters.push_back({&b.rig(), &b.frame->solved});
-        }
-    }
-    std::vector<const prkos::crawler::Pose*> crawlers;
-    for (int i = 0; i < session.crawlerCount(); ++i) {
-        crawlers.push_back(&session.crawler(i).pose());
-    }
     // The camera follows the one the keys drive.
     if (const auto who = field_->driven(0)) {
         Vec2 target{};
@@ -344,8 +334,7 @@ void CoursePage::drawView(const PageFrame& frame, ImVec2 size) {
                           .revision = editor_.revision(),
                           .width = field_->course().width,
                           .height = field_->course().height,
-                          .batters = batters,
-                          .crawlers = crawlers,
+                          .session = &session,
                           .shearX = bt.projection.shearX,
                           .shearY = bt.projection.shearY,
                           .light = light_};
@@ -736,7 +725,7 @@ void CoursePage::viewPanel() {
     if (!ImGui::CollapsingHeader("Skins and light", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
-    Wardrobe& wardrobe = *context_.wardrobe;
+    stage::Wardrobe& wardrobe = *context_.wardrobe;
     if (const auto picked = skinChooser("Batter skin", wardrobe.skins(), wardrobe.chosen())) {
         wardrobe.choose(*picked);
     }
