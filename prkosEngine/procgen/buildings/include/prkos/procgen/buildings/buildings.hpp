@@ -467,7 +467,8 @@ struct Surroundings {
 /// @param platforms Authored platforms. A platform that reaches a room's structure, a tunnel's or
 /// another platform's is cast with it in one piece: the seam goes, the openings stay open (a platform
 /// never fills a tunnel's space or an open opening), and its underside blends into what it joins by
-/// Platform::jointRadiusM. Touching a closed wall opens no entrance, but its top is ground for the open
+/// Platform::jointRadiusM; where what it joins is cast rounded away at the joint, the slab's cast runs on
+/// into it and fills the notch under the drawn end, so only the joint is rounded. Touching a closed wall opens no entrance, but its top is ground for the open
 /// end of a tunnel: level with the tunnel's floor, the two are one floor. A free end is rounded from
 /// below by Platform::endRoundingM, its top kept to the drawn point. With SupportMode::Auto, where
 /// nothing lies under the slab (within 0.3 m of its underside: the rock, other buildings and

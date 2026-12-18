@@ -32,6 +32,23 @@ double nearest(const Building& b, WorldPoint p) {
     }
     return best;
 }
+// The sharpest turn of the section's outline, degrees, at its points within `radius` of `at`.
+double sharpest(const Building& b, WorldPoint at, double radius) {
+    double most = 0;
+    for (const auto& part : b.section) {
+        const auto& r = part.ring;
+        for (size_t k = 0; k < r.size(); ++k) {
+            const auto p = r[(k + r.size() - 1) % r.size()], q = r[k], s = r[(k + 1) % r.size()];
+            if (std::hypot(q.x - at.x, q.y - at.y) > radius) {
+                continue;
+            }
+            const double ux = q.x - p.x, uy = q.y - p.y, vx = s.x - q.x, vy = s.y - q.y;
+            most =
+                std::max(most, std::abs(std::atan2(ux * vy - uy * vx, ux * vx + uy * vy)) * 180 / 3.14159265);
+        }
+    }
+    return most;
+}
 bool solidAt(const Building& b, WorldPoint p) {
     std::vector<prkos::geometry::LabelledRing> region;
     for (const auto& r : b.solid) {
@@ -238,21 +255,57 @@ void roomJoint() {
     expect(std::ranges::none_of(
                b.openings, [](const Cut& c) { return c.opening.wall == Wall::Right && !c.opening.closed; }),
            "touching a closed wall opens no entrance");
-    // The room's cast foot curves in under its wall: the top meets it sharp, on the drawn line.
+    // The room's cast foot curves in under its wall: the slab runs on into it, its top meeting the wall
+    // sharp, on the drawn line, its underside flowing into the foot.
     bool corner = false;
     for (const auto& part : b.section) {
         for (const auto p : part.ring) {
-            corner = corner || (p.y == 0 && p.x > 9.8 && p.x < 10.3);
+            corner = corner || (std::abs(p.y) < 1e-9 && p.x > 9.8 && p.x < 10.3);
         }
     }
     expect(corner && nearest(b, {20, 0}) < 1e-9, "the top meets the wall on the drawn line");
     for (double x = 10.4; x < 19.8; x += .5) {
         expect(solidAt(b, {x, .02}) && !solidAt(b, {x, -.02}), "the top stays as drawn");
     }
-    expect(nearest(b, {10.05, .4}) > .1, "the underside blends into the wall");
+    expect(sharpest(b, {10.05, .45}, .3) < 20, "the underside blends into the wall");
     expect(solidAt(b, {10.2, .3}) && solidAt(b, {10.3, .3}), "no seam: the slab and the wall are one solid");
     expect(b.supports.size() == 1 && b.supports[0].layout == SupportLayout::Cantilever,
            "a cantilever under it");
+}
+
+bool castAt(const Building& b, WorldPoint p) {
+    std::vector<prkos::geometry::LabelledRing> region;
+    for (const auto& part : b.section) {
+        region.push_back(prkos::geometry::labelled(part.ring, 0));
+    }
+    return prkos::geometry::covers(region, p);
+}
+
+void roundedCornerJoint() {
+    // A slab out of the rounded top corner of a tall room, over a lower room beside it: the corner is
+    // rounded away under the drawn end, so the slab runs on into the roof and fills the notch below it.
+    const std::vector<Room> rooms{{u"tall", {-10, 0, -9, 0}}, {u"low", {0, 7, -3.6, 0}}};
+    auto slab = platform(u"ledge", {{.25, -9}, {6.25, -9}, {13.25, -10}});
+    slab.supports = SupportMode::None;
+    const auto built = generate(rooms, Style{}, {}, {}, {}, std::span{&slab, 1});
+    expect(built.size() == 1 && built[0].platforms.size() == 1, "the slab joins the rooms' building");
+    if (built.size() != 1) {
+        return;
+    }
+    const auto& b = built[0];
+    for (const double x : {.1, -.3, -.8}) {
+        expect(castAt(b, {x, -8.8}), "no end of the slab shows in the rounded corner: " + std::to_string(x));
+    }
+    expect(castAt(b, {0, -8.2}) && castAt(b, {.15, -7.9}), "the notch under the drawn end is filled");
+    expect(sharpest(b, {.25, -8.6}, .6) < 20, "the slab's underside meets the wall in one joint");
+    expect(!castAt(b, {-3, -6}) && !castAt(b, {3.5, -2}), "the rooms stay hollow");
+    expect(nearest(b, {13.25, -10}) < 1e-9 && solidAt(b, {3, -8.98}) && !solidAt(b, {3, -9.02}),
+           "the top stays as drawn");
+    for (const auto& f : b.floors) {
+        if (f.id == u"ledge") {
+            expect(f.points.front() == WorldPoint{.25, -9}, "the floor starts on the drawn point");
+        }
+    }
 }
 
 void tunnelMouth() {
@@ -369,6 +422,7 @@ int main() {
     cantilever();
     column();
     roomJoint();
+    roundedCornerJoint();
     tunnelMouth();
     windows();
     drawn();

@@ -87,7 +87,10 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
    slab hangs `thicknessM` under it, square to each segment, its underside joined in mitres. A slab
    that reaches a room, a tunnel or another slab is cast with it in one piece: its top meets a tunnel
    mouth's floor with no threshold and a room's wall without opening it, and its underside blends into
-   what it joins over `jointRadiusM`. A free end keeps its full top and is rounded below by
+   what it joins over `jointRadiusM`. The slab joins that structure before either is rounded: where
+   the structure's cast is rounded away at a joined end (a slab leaving a rounded corner), the slab's
+   cast runs on into it and the notch under the drawn end is filled, so no end face and no second
+   rounding show at the joint. A free end keeps its full top and is rounded below by
    `endRoundingM`. Its floor is gameplay like the rooms'.
 10. **Supports** (`Building::supports`), placed for platforms on `SupportMode::Auto`, only where a
     slab hangs free (sampled along its underside against the rock and the buildings): a slab lying on

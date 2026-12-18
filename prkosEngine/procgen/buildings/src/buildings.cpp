@@ -1387,11 +1387,6 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
             building.outline.push_back(r.ring);
         }
     }
-    for (const auto p : cluster.platforms) {
-        for (const auto& r : level.slabs[p].cast) {
-            building.outline.push_back(r.ring);
-        }
-    }
     // Exact: the rooms' solid with the tunnels' structure, less the rooms' hollows and the entrances.
     std::vector<Bounds> clear;
     for (const auto i : group.members) {
@@ -1525,16 +1520,27 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
         detail::fillet(cast, reach, &patches);
     }
     if (!cluster.platforms.empty()) {
-        // The slabs, cast, leave the tunnels' insides and the open openings free and join the rest.
+        // The slabs, cast, leave the tunnels' insides and the open openings free and join the rest. A
+        // joined end runs on into the rest as it is cast, so no end of a slab shows where that is rounded.
         Region slabs, free;
-        for (const auto p : cluster.platforms) {
-            slabs.insert(slabs.end(), level.slabs[p].cast.begin(), level.slabs[p].cast.end());
-        }
         for (const auto& [depth, region] : insides) {
             free.insert(free.end(), region.begin(), region.end());
         }
         for (const auto& r : labelledAll(geometry::boxOutlines(rooms.open), 0)) {
             free.push_back(r);
+        }
+        auto open = free;
+        for (const auto& ring : rooms.interior) {
+            open.push_back(geometry::labelled(Ring(ring.rbegin(), ring.rend()), 0));
+        }
+        open = combine(open, {}, BooleanOp::Union);
+        for (const auto p : cluster.platforms) {
+            const auto slab =
+                detail::castInto(level.slabs[p], platforms[p], tunnels.size() + 1 + p, cast, open);
+            for (const auto& r : slab) {
+                building.outline.push_back(r.ring);
+            }
+            slabs.insert(slabs.end(), slab.begin(), slab.end());
         }
         slabs =
             free.empty() ? combine(slabs, {}, BooleanOp::Union) : combine(slabs, free, BooleanOp::Difference);
