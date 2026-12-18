@@ -13,10 +13,17 @@ build/release/bin/seed-and-sprocket --focus 22 42 16                         # f
 build/release/bin/seed-and-sprocket --spawn 31 14 --batters 2 --crawlers 2   # start at (31, 14) m; a second batter and Crawler for the first gamepad
 build/release/bin/seed-and-sprocket --skin protagonistica-b                  # another skin of the batter
 build/release/bin/seed-and-sprocket --demo --frames 75 --hidden --capture a.png   # a scripted player: a pitch, a swing, a run, a jump
+build/release/bin/seed-and-sprocket --day 30 --day-start .75                 # a day and a night in 30 s, starting at midnight
+build/release/bin/seed-and-sprocket --day 0 --no-lamps                       # the level's own sun, standing still, and no lamps
 ```
 
 You play a batter and a Crawler standing on the level's ground. The camera follows the one the keyboard
 drives. Characters start at `--spawn`, otherwise at the start of the level's first walkable line.
+
+A day and a night pass every minute (`--day`): the sun rises on the left, crosses the sky and sets on the
+right, then the moon does, and the light, its colour and the sky behind the level follow them. Six
+lanterns hang along the ground around where play starts, and the batter carries one in her left hand
+(`--no-lamps` takes them away).
 
 | Keys | |
 | --- | --- |
@@ -46,6 +53,9 @@ seedAndSprocket/
   game/options.*      the command line
   game/world.*        a loaded level: document → terrain → structures → drawable scene
   game/freeCamera.hpp camera movement (flown or following) with interpolation between simulation steps
+  game/dayCycle.*     the day passing: the sun's and the moon's light, the sky drawn behind the level
+  game/lanterns.*     the lamps: lanterns hung along the ground, the one the batter carries, their glow
+  game/glow.*         a round patch of light drawn on the SDL renderer (the sun, the moon, a lamp's glow)
   game/game.*         window, renderer, input, the play session, the frame loop
   play/               the play rules, headless: batters, Crawlers, seeds, hits, the batting help,
                       the session that steps them (see play/README.md)

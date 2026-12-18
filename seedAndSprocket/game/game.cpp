@@ -105,6 +105,17 @@ Game::Game(const Options& requested)
                                                           session.crawler(0).pose().position.y});
         camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
     }
+    look.detail = options.detail;
+    look.perspective = world.perspective();
+    if (options.daySeconds > 0) {
+        day.emplace(options.daySeconds, options.dayStart);
+    }
+    if (options.lamps) {
+        lanterns.emplace(levelArena, session.batterCount() > 0
+                                         ? levelArena.toMetres(session.batter(0).drawnPosition)
+                                         : levelArena.toMetres({session.crawler(0).pose().position.x,
+                                                                session.crawler(0).pose().position.y}));
+    }
     if (const auto& terrain = world.terrain()) {
         // the layer keeps the terrain alive through an aliasing pointer to its scene
         const prkos::paint::TerrainPlacement placement{.origin = {terrain->extent.left, terrain->extent.top},
@@ -230,6 +241,9 @@ void Game::runSession(double frameSeconds) {
     }
     session.step(frameSeconds,
                  std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
+    if (day) {
+        day->advance(frameSeconds);
+    }
 
     // The camera aims at the character the keyboard drives, a little above its feet.
     if (!freeCameraOn) {
@@ -269,21 +283,28 @@ bool Game::draw(double alpha) {
         return true;
     }
     SDL_Renderer* renderer = graphics.renderer();
-    checkSdl(SDL_SetRenderDrawColor(renderer, 18, 27, 33, 255), "Set background colour");
-    checkSdl(SDL_RenderClear(renderer), "Clear frame");
+    if (day) {
+        day->drawSky(renderer, viewport);
+    } else {
+        checkSdl(SDL_SetRenderDrawColor(renderer, 18, 27, 33, 255), "Set background colour");
+        checkSdl(SDL_RenderClear(renderer), "Clear frame");
+    }
     const prkos::Camera view = camera.interpolated(alpha);
     terrainLayer.setDetail(options.detail);
     earthLayer.setDetail(options.detail);
     // The rock behind the structures and in front of them where they are dug in, drawn and lit with them.
     frameRate.rockMissing =
         terrainLayer.prepare(view, viewport).missing + earthLayer.prepare(view, viewport).missing;
-    prkos::paint::Appearance look;
-    look.detail = options.detail;
-    look.perspective = world.perspective();
     cast.dress(session, levelArena.originM());
+    look.sky = day ? std::optional(day->light()) : std::nullopt;
+    if (lanterns) {
+        lanterns->gather(session, lanternCarrier(), cast, levelArena.originM(), look.perspective.rise,
+                         view.center, look.lamps);
+    }
     const auto stats =
         painter.draw(world.scene(), view, viewport, look, false,
                      {terrainLayer.quads(), earthLayer.quads(), world.daylight()}, cast.instances());
+    Lanterns::drawGlows(renderer, view, viewport, look.lamps);
     const bool finished =
         !stats.pending && (!world.terrain() || (terrainLayer.complete() && earthLayer.complete()));
     const bool lastFrame = options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;
@@ -298,6 +319,13 @@ bool Game::draw(double alpha) {
     }
     checkSdl(SDL_RenderPresent(renderer), "Present frame");
     return finished;
+}
+
+int Game::lanternCarrier() const {
+    if (const auto who = session.controls().driven(0); who && who->kind == play::CharacterKind::Batter) {
+        return who->index;
+    }
+    return session.batterCount() > 0 ? 0 : -1;
 }
 
 void Game::countFrame(Uint64 now, double workMs) {

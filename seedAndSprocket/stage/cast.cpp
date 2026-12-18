@@ -18,10 +18,13 @@ void Cast::dress(const play::Session& session, prkos::WorldPoint originM, const 
         placement.count = 0;
         return placement;
     };
+    // each batter's placement, and once they are laid out its first instance
+    batterInstances_.assign(static_cast<std::size_t>(session.batterCount()), -1);
     if (show.batters && wardrobe_.ready()) {
         for (int i = 0; i < session.batterCount(); ++i) {
             const play::Batter& batter = session.batter(i);
             if (batter.frame) {
+                batterInstances_[static_cast<std::size_t>(i)] = static_cast<int>(used_);
                 wardrobe_.dress(batter.rig(), batter.frame->solved, true, next());
             }
         }
@@ -42,13 +45,18 @@ void Cast::dress(const play::Session& session, prkos::WorldPoint originM, const 
                 {float(c), float(s), 0.f, 0.f, float(s), float(-c), 0.f, 0.f, 0.f, 0.f, -1.f, 0.f});
         }
     }
+    firstInstances_.resize(used_);
     for (std::size_t i = 0; i < used_; ++i) {
+        firstInstances_[i] = placements_[i].count > 0 ? static_cast<int>(instances_.size()) : -1;
         for (std::size_t k = 0; k < placements_[i].count; ++k) {
             prkos::paint::ModelInstance instance = placements_[i].drawn[k];
             instance.origin.x += originM.x;
             instance.origin.y += originM.y;
             instances_.push_back(instance);
         }
+    }
+    for (int& index : batterInstances_) {
+        index = index >= 0 ? firstInstances_[static_cast<std::size_t>(index)] : -1;
     }
     if (show.seeds) {
         std::size_t slot = 0;

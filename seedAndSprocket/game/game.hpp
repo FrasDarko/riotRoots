@@ -6,7 +6,8 @@
 /// `play::Session` on the level's ground (`arena::LevelArena`): each frame it is given the keyboard's and
 /// the gamepad's actions, which run it in fixed steps of its own, and `stage::Cast` turns it into model
 /// instances the renderer lights and shadows with the level. The camera follows the character the
-/// keyboard drives, or flies free (V).
+/// keyboard drives, or flies free (V). A day passes over the level as play goes on (DayCycle), lanterns hang
+/// along the ground and the batter carries one (Lanterns).
 ///
 /// @code
 ///   seedAndSprocket::Options options = seedAndSprocket::parseOptions(argc, argv);
@@ -15,7 +16,9 @@
 /// @endcode
 #pragma once
 #include "arena/levelArena.hpp"
+#include "game/dayCycle.hpp"
 #include "game/freeCamera.hpp"
+#include "game/lanterns.hpp"
 #include "game/options.hpp"
 #include "game/world.hpp"
 #include "play/session.hpp"
@@ -27,6 +30,7 @@
 #include "stage/cast.hpp"
 
 #include <array>
+#include <optional>
 #include <vector>
 
 namespace seedAndSprocket {
@@ -61,6 +65,8 @@ private:
     void simulate(double seconds);
     /// @return False while the picture is incomplete because materials are still loading.
     bool draw(double alpha);
+    /// @return The batter who carries the lantern: the one the keyboard drives, else the first; -1 for none.
+    int lanternCarrier() const;
     /// @brief Count a frame that took `workMs` to make (without the wait for the frame limit), ended at
     /// `now`, for the frame rate in the corner.
     void countFrame(Uint64 now, double workMs);
@@ -91,8 +97,11 @@ private:
     prkos::input::Controls scripted; ///< The demo's script, as source 0.
     prkos::input::ActionScript demoScript;
     double demoSeconds = 0;
-    bool freeCameraOn = false;      ///< The keyboard flies the camera; the characters stand.
-    bool lastFrameComplete = false; ///< The last picture was complete (no material was still loading).
+    std::optional<DayCycle> day;      ///< The day passing, unless the level's own sun stands still.
+    std::optional<Lanterns> lanterns; ///< The lamps, when there are any.
+    prkos::paint::Appearance look;    ///< How the level is drawn: its view, the sky's light and the lamps.
+    bool freeCameraOn = false;        ///< The keyboard flies the camera; the characters stand.
+    bool lastFrameComplete = false;   ///< The last picture was complete (no material was still loading).
     FreeCamera camera;
     std::vector<double> frameMs; ///< One entry per counted frame, for the timing report.
     double loadingSeconds{};     ///< Time spent showing incomplete frames, see loadingAllowanceSeconds.

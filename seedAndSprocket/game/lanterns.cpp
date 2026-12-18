@@ -1,0 +1,85 @@
+#include "game/lanterns.hpp"
+
+#include "game/glow.hpp"
+
+#include "prkos/motion/biped/body.hpp"
+
+#include <algorithm>
+
+namespace seedAndSprocket {
+namespace {
+/// The hung lanterns start this far behind the start (to the left), metres.
+constexpr double behindStartM = 10.5;
+/// Their reach and strength (prkos::paint::Lamp), and their colours in turn: a candle's, an oil lamp's.
+constexpr float hungReachM = 4.5f, hungStrength = 1.5f;
+constexpr std::array<std::array<float, 3>, 2> hungColours{{{1, .78f, .52f}, {1, .64f, .38f}}};
+/// The carried lantern's, and how far below the middle of her hand it hangs, metres.
+constexpr float carriedReachM = 4.5f, carriedStrength = .7f;
+constexpr std::array<float, 3> carriedColour{1, .82f, .6f};
+constexpr double belowHandM = .12;
+} // namespace
+
+Lanterns::Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM) {
+    const double from = level.toUnits(startM).y - 3 * play::unitsPerMetre;
+    for (int i = 0; i < count; ++i) {
+        const double x = startM.x - behindStartM + spacingM * i;
+        const prkos::math::Vec2 units = level.toUnits({x, startM.y});
+        const auto ground = level.dropOnto(units.x, from);
+        if (!ground) {
+            continue;
+        }
+        const prkos::WorldPoint foot = level.toMetres({units.x, *ground});
+        hung.push_back({.position = {foot.x, foot.y - heightM},
+                        .reachM = hungReachM,
+                        .strength = hungStrength,
+                        .colour = hungColours[std::size_t(i) % hungColours.size()]});
+    }
+}
+
+void Lanterns::gather(const play::Session& session, int carrier, const stage::Cast& cast,
+                      prkos::WorldPoint originM, double rise, prkos::WorldPoint centreM,
+                      std::vector<prkos::paint::Lamp>& out) const {
+    out.clear();
+    const int shown = cast.batterInstance(carrier);
+    if (shown >= 0 && session.batter(carrier).frame) {
+        // the middle of her left hand, in the session's units, drawn rise x its depth higher
+        const auto& hand = session.batter(carrier).frame->solved.bones[prkos::biped::HandL];
+        const prkos::math::Vec3 middle = (hand.start + hand.end) * .5;
+        const double depthM = middle.z / play::unitsPerMetre;
+        out.push_back({.position = {originM.x + middle.x / play::unitsPerMetre,
+                                    originM.y + middle.y / play::unitsPerMetre - rise * depthM + belowHandM},
+                       .reachM = carriedReachM,
+                       .strength = carriedStrength,
+                       .colour = carriedColour,
+                       .carrier = shown});
+    }
+    const std::size_t first = out.size();
+    out.insert(out.end(), hung.begin(), hung.end());
+    const auto distance = [&centreM](const prkos::paint::Lamp& lamp) {
+        return std::hypot(lamp.position.x - centreM.x, lamp.position.y - centreM.y);
+    };
+    std::ranges::sort(out.begin() + std::ptrdiff_t(first), out.end(), {}, distance);
+}
+
+void Lanterns::drawGlows(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& viewport,
+                         const std::vector<prkos::paint::Lamp>& lamps) {
+    // as many as light the frame: the renderer takes the first of them that reach the view, which are these
+    // where the hung ones lie as far apart as they do
+    const float ppm = float(camera.pixelsPerMeter(viewport));
+    std::size_t drawn = 0;
+    for (const prkos::paint::Lamp& lamp : lamps) {
+        if (lamp.strength <= 0) {
+            continue;
+        }
+        if (drawn++ == prkos::paint::maxLamps) {
+            break;
+        }
+        const prkos::PixelPoint p = camera.project(lamp.position, viewport);
+        const SDL_FPoint at{float(p.x), float(p.y)};
+        const auto& c = lamp.colour;
+        drawDisc(renderer, at, .45f * ppm, {c[0], c[1], c[2], .35f}, {c[0], c[1], c[2], 0},
+                 SDL_BLENDMODE_ADD);
+        drawDisc(renderer, at, .06f * ppm, {1, 1, .95f, 1}, {c[0], c[1], c[2], .8f}, SDL_BLENDMODE_BLEND);
+    }
+}
+} // namespace seedAndSprocket
