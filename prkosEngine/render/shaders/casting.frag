@@ -47,21 +47,7 @@ layout(set = 3, binding = 0, std140) uniform Material {
     vec4 paintHistory;
 #endif
 };
-layout(set = 3, binding = 1, std140) uniform Sun {
-    // The sun's shadow lattice: its corner in the mesh's metres, texels per metre, 1 when cast.
-    vec4 lattice;
-    vec4 latticeSize; // Its texels in use; 1 when the lamps' shadows are cast.
-    // The level's light, as the rock takes it: the ambient light, the sun's, how much of it a shadow takes,
-    // and how much the rock's ramp lifts a shadow.
-    vec4 light;
-    vec4 lampFrame; // The lamps (lamp.glsl), in the mesh's metres.
-    vec4 lamps[8];
-    // The daylight's first node in the mesh's metres, its nodes per metre, 1 when there is one; its nodes
-    // across and down, how much lower than where it lies the mesh is drawn, and how far above itself a face
-    // running back from an upper edge looks up its light.
-    vec4 daylight;
-    vec4 daylightFrame;
-};
+#include "surfaceLight.glsl"
 #include "lamp.glsl"
 #include "shadow.glsl"
 // How much of the sky (x) and of the sun (y) reaches this point: looked up where it lies in the plane of the
@@ -69,22 +55,11 @@ layout(set = 3, binding = 1, std140) uniform Sun {
 // (a floor, a roof's top) looks a little above itself, into the air it faces: a floor takes its room's
 // light, a roof the sky's.
 vec2 daylightHere() {
-    if (daylight.w == 0.) {
-        return vec2(1.);
-    }
     vec2 at = positionM + vec2(0., lampFrame.x * depthMetres - daylightFrame.z);
     if (surface.z > 0.) {
         at.y -= daylightFrame.w;
     }
-    vec2 node = (at - daylight.xy) * daylight.z;
-    if (any(lessThan(node, vec2(0.))) || any(greaterThan(node, daylightFrame.xy - 1.))) {
-        return vec2(1.);
-    }
-    return texture(daylightMap, (node + .5) / daylightFrame.xy).rg;
-}
-vec3 displayColor(vec3 linearColor) {
-    return mix(12.92 * linearColor, 1.055 * pow(max(linearColor, vec3(0)), vec3(1. / 2.4)) - .055,
-               greaterThan(linearColor, vec3(.0031308)));
+    return daylightAt(at);
 }
 // Fixed caps and the final incomplete centre tile share a narrow, registered transition.
 vec4 sampleMap(sampler2D source, vec2 uv, vec2 dx, vec2 dy) {
@@ -254,47 +229,11 @@ vec2 weather(vec2 uv, vec2 dx, vec2 dy, inout vec3 colour, inout vec4 detail, in
     return abs(determinant(jacobian)) > 1e-14 ? inverse(jacobian) * screen : vec2(0);
 }
 #endif
-// What the lamps send to this surface (lamp.glsl), the directions towards them, and how much of it their
-// shadows leave.
-vec3 lampReceived[4], lampTowards[4];
-vec4 lampLit;
-// The level's light on a surface of normal `n` reached by `visibility` of the ambient light and `sunLit` of
-// the sun's, and the lamps' light: the rock's shading value, lifted as the rock's ramp lifts it (light.w), in
-// linear light (the rock is shaded in the display's values, a room in linear light), so that a face turned to
-// the viewer in full sun shows its material's own colour, and a shadow on it is as deep as on the rock.
-vec3 levelLight(vec3 n, float visibility, float sunLit) {
-    vec3 l = normalize(lightMode.xyz);
-    vec3 v = vec3(light.x * visibility + light.y * max(dot(n, l), 0.) * sunLit);
-    for (int i = 0; i < int(lampFrame.z); i++) {
-        v += lampReceived[i] * light.y * max(dot(n, lampTowards[i]), 0.) * lampLit[i];
-    }
-    return pow((v + light.w) / max(light.x + light.y * max(l.z, 0.) + light.w, 1e-4), vec3(2.2));
-}
-// A painted surface in the display's values, lit to `shade` of its colour in full sun (levelLight in the
-// display's values): the light sets how bright it is, but a shadow takes less of its colour than of its
-// brightness (its chroma falls as the square root of the brightness), so that paint reads in shadow as in the
-// sun. Above white it is compressed, keeping its hue, instead of clipped to white.
-vec3 painted(vec3 c, float shade) {
-    float y = dot(c, vec3(.2126, .7152, .0722));
-    c = y + (c - y) * inversesqrt(clamp(shade, .4, 1.));
-    float m = max(max(c.r, c.g), c.b), knee = .85;
-    if (m > knee) {
-        c *= (knee + (1. - knee) * (1. - exp((knee - m) / (1. - knee)))) / m;
-    }
-    return max(c, 0.);
-}
 void main() {
-    // How much of the sun and of each lamp reaches the surface: what the shadows rock and rooms cast leave.
-    float sunCast;
-    vec4 lampCast;
-    latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
-                   latticeSize.z != 0., sunCast, lampCast);
+    // How much of the sun and of each lamp reaches the surface: what the daylight and the shadows rock and rooms
+    // cast leave.
     vec2 day = daylightHere();
-    float sunLit = (1. - light.z * sunCast) * day.y;
-    lampLit = 1. - light.z * lampCast;
-    for (int i = 0; i < int(lampFrame.z); i++) {
-        lampReceived[i] = lampLight(i, positionM, z, lampTowards[i]);
-    }
+    float sunLit = receiveLight(positionM, z, day.y);
 #ifdef ROOM_MATERIAL
     // The rim of an edge catching the light: no material, only light fading out across its border. It is
     // the sun's, so a cast shadow takes it as it takes the sun.
@@ -363,7 +302,7 @@ void main() {
     n = normalize(vec3(n.xy / n.z + edgeSlope * min(1., .6 / max(length(edgeSlope), 1e-4)), 1.));
 #endif
     // Diffuse pigment and roughness-dependent specular are evaluated in linear light.
-    vec3 l = normalize(lightMode.xyz), halfway = normalize(l + vec3(0, 0, 1));
+    vec3 l = normalize(lightMode.xyz);
     float rough = clamp(response.x, .05, 1.), metal = response.y;
     float visibility = mix(1., .94 + .06 * detail.a, slotScale.y) * day.x;
     vec3 lighting = levelLight(n, visibility, sunLit);
@@ -375,12 +314,7 @@ void main() {
     metalColour = mix(metalColour, albedo.rgb, layerAmounts.w);
 #endif
     vec3 reflectance = mix(vec3(.045), metalColour, metal);
-    vec3 spec =
-        reflectance * pow(max(dot(n, halfway), 0.), mix(95., 5., rough * rough)) * (1. - rough * .72) * sunLit;
-    for (int i = 0; i < int(lampFrame.z); i++) {
-        float gloss = pow(max(dot(n, normalize(lampTowards[i] + vec3(0, 0, 1))), 0.), mix(95., 5., rough * rough));
-        spec += reflectance * gloss * (1. - rough * .72) * lampReceived[i] * lampLit[i];
-    }
+    vec3 spec = specularLight(n, reflectance, rough, sunLit);
     vec3 color = displayColor((diffuse + spec) * sizeReliefPlane.w);
 
 #ifdef ROOM_MATERIAL

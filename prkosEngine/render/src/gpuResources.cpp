@@ -41,19 +41,57 @@ Transfer stage(SDL_GPUDevice* device, const void* data, Uint32 size) {
     return transfer;
 }
 using Image = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
-Image decode(const std::filesystem::path& file, int w, int h) {
-    Image raw{SDL_LoadPNG(file.string().c_str()), SDL_DestroySurface};
+// A PNG read from `source` (closed here) as RGBA8, or null when it cannot be decoded (SDL_GetError says why).
+Image decodePng(SDL_IOStream* source) {
+    Image raw{source ? SDL_LoadPNG_IO(source, true) : nullptr, SDL_DestroySurface};
     if (!raw) {
-        throw std::invalid_argument("Cannot decode " + file.string() + ": " + SDL_GetError());
-    }
-    if (raw->w != w || raw->h != h) {
-        throw std::invalid_argument("Map dimensions disagree with registration: " + file.string());
+        return raw;
     }
     Image rgba{SDL_ConvertSurface(raw.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
     requireGpu(bool(rgba), "Convert PNG layout");
     return rgba;
 }
+Image decode(const std::filesystem::path& file, int w, int h) {
+    Image rgba = decodePng(SDL_IOFromFile(file.string().c_str(), "rb"));
+    if (!rgba) {
+        throw std::invalid_argument("Cannot decode " + file.string() + ": " + SDL_GetError());
+    }
+    if (rgba->w != w || rgba->h != h) {
+        throw std::invalid_argument("Map dimensions disagree with registration: " + file.string());
+    }
+    return rgba;
+}
 } // namespace
+bool decodePng(std::span<const std::uint8_t> encoded, std::vector<Uint8>& rgba, Uint32& w, Uint32& h) {
+    const Image image = decodePng(SDL_IOFromConstMem(encoded.data(), encoded.size()));
+    if (!image) {
+        return false;
+    }
+    w = Uint32(image->w);
+    h = Uint32(image->h);
+    rgba.resize(size_t(w) * h * 4);
+    for (Uint32 y = 0; y < h; ++y) {
+        std::memcpy(rgba.data() + size_t(y) * w * 4,
+                    static_cast<const Uint8*>(image->pixels) + size_t(y) * image->pitch, size_t(w) * 4);
+    }
+    return true;
+}
+SDL_GPUColorTargetDescription paintTarget(bool mask) {
+    SDL_GPUColorTargetDescription target{};
+    target.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    auto& blend = target.blend_state;
+    // The parity pass has no color writes.
+    blend.enable_color_write_mask = mask;
+    blend.color_write_mask = 0;
+    blend.enable_blend = !mask;
+    blend.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+    blend.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    blend.color_blend_op = SDL_GPU_BLENDOP_ADD;
+    blend.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    blend.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    blend.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    return target;
+}
 Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Uint32 w, Uint32 h, bool srgb,
                       size_t& allocated, Uint32 layers, bool mips) {
     SDL_GPUTextureCreateInfo info{};
@@ -121,16 +159,19 @@ Texture uploadPixels(SDL_GPUDevice* device, const void* pixels, Uint32 w, Uint32
     return texture;
 }
 Buffer uploadMesh(SDL_GPUDevice* device, std::span<const Vertex> vertices) {
-    if (vertices.size_bytes() > UINT32_MAX) {
-        throw std::length_error("Casting vertex buffer exceeds SDL limit");
+    return uploadBuffer(device, std::as_bytes(vertices), SDL_GPU_BUFFERUSAGE_VERTEX);
+}
+Buffer uploadBuffer(SDL_GPUDevice* device, std::span<const std::byte> bytes, SDL_GPUBufferUsageFlags usage) {
+    if (bytes.size() > UINT32_MAX) {
+        throw std::length_error("Vertex or index buffer exceeds SDL limit");
     }
-    const auto size = static_cast<Uint32>(vertices.size_bytes());
-    auto transfer = stage(device, vertices.data(), size);
+    const auto size = static_cast<Uint32>(bytes.size());
+    auto transfer = stage(device, bytes.data(), size);
     SDL_GPUBufferCreateInfo info{};
-    info.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+    info.usage = usage;
     info.size = size;
     Buffer buffer{SDL_CreateGPUBuffer(device, &info), {device}};
-    requireGpu(bool(buffer), "Create casting vertex buffer");
+    requireGpu(bool(buffer), "Create vertex or index buffer");
     auto* cmd = SDL_AcquireGPUCommandBuffer(device);
     requireGpu(cmd != nullptr, "Acquire mesh upload command");
     auto* copy = SDL_BeginGPUCopyPass(cmd);

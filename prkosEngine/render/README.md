@@ -6,13 +6,14 @@ and a camera, and a different game can feed it its own data.
 | Header | Gives you |
 | --- | --- |
 | `prkos/render/painterlyRenderer.hpp` | `prkos::paint::PainterlyRenderer`: draws castings and building envelopes with the registered materials on the SDL GPU device. `Instance` is one thing to draw and `Appearance` sets the level's view and sun, the shadows, the lamps (`Lamp`: point lights), the detail, the weathering and the inspection channel; `Backdrop` the rock drawn with them and the daylight inside rooms and caves. |
+| `prkos/render/models.hpp` | `prkos::paint::ModelHandle` and `ModelInstance`: any `prkos::model::Model` (a skinned character, a held item, a prop) uploaded once and drawn every frame among the rooms and rock, lit and shadowed as they are (`PainterlyRenderer::uploadModel`, `draw`, `drawModels`) |
 | `prkos/render/painterlyMesh.hpp` | the CPU side of that renderer: meshes and material slots, without SDL |
 | `prkos/render/skinLibrary.hpp` | `prkos::paint::SkinLibrary`: editable surface treatments of the architecture, and their PNGs |
 | `prkos/render/layerPack.hpp` | `prkos::paint::LayerPack`: clean bases skins paint, the brushwork and older coats of their paint, and the substrates, rust and growth fields that weather them |
 | `prkos/render/terrainLayer.hpp` | `prkos::paint::TerrainLayer`: paints a terrain scene (`prkos::terrainPaint`) in tiles on worker threads as its surface, and lists them for `PainterlyRenderer` to light and draw (`Backdrop`) |
 | `prkos/render/detail.hpp` | `prkos::paint::Detail`: how many pixels terrain tiles and room surfaces are made with (Full, Half, Quarter) |
 
-Depends on: `prkos::architecture`, `prkos::terrainPaint`, `prkos::platform`, SDL3. Target:
+Depends on: `prkos::architecture`, `prkos::terrainPaint`, `prkos::model`, `prkos::platform`, SDL3. Target:
 `prkos::render`. Every class belongs to the thread that owns the SDL renderer. Background work
 (material loading, terrain tiles) runs on threads the objects own and join.
 
@@ -135,6 +136,52 @@ drawn after the rooms it stands on (`appendArchitecture`), so what stands on a r
 face running back from it. Through a doorway the rear plane shows the doorway's floor running back
 and the wall past it, in the skin role `recess`. `facadeBounds` gives a building's bounds as
 drawn.
+
+## Models
+
+`uploadModel` puts a `prkos::model::Model` on the GPU once: its vertices (position, normal, tangent, texture
+coordinates, four joints and weights) and triangles in two buffers, its images decoded as the rest of the
+renderer decodes PNGs, with mipmaps (base colour and emission in sRGB), and a material constant block per
+part. A model has at most `maxModelJoints` (85) joints, so that a draw takes its whole palette (3 x 4
+matrices) as one uniform push under SDL's 4 KiB; a rigid model is the one-joint case. Each frame `draw`
+takes `ModelInstance`s: the handle, the origin on the gameplay plane, how far behind it, the palette and a
+tint. Nothing is allocated or uploaded for them but uniforms; `releaseModel` frees the GPU resources.
+
+`shaders/model.vert` skins each vertex (linear blend) and places it as the rooms are placed: a point `dz`
+metres behind the gameplay plane is drawn at `(x, y - rise × dz)` and lies at depth `lampDepth + dz ×
+unitsPerMetre`, the depth the rooms and the rock use for the shadows (the gameplay plane is
+`Perspective::gameplayDepthM` behind the rock's front). `shaders/model.frag` lights the model with the same
+code as `casting.frag`, shared through `shaders/surfaceLight.glsl` (the `Sun` block, daylight, the sun's and
+the lamps' shadows from the lattice, the diffuse and specular light, the paint's colour in shadow): base
+colour, normal map, roughness and metal, occlusion and emission, and alpha masked or blended as the
+material says. Daylight is looked up where the fragment lies in the level's plane, as for rooms.
+
+The models are drawn after everything else of the level, the rock laid over the rooms
+(`Backdrop::front`) included, as the earthworks ask for the characters: a character walks in front of the
+rooms and rock that bound the plane it walks in. They are drawn in one more pass over the level's picture,
+with a depth buffer of their own, so that models in front of others hide them and a model's own limbs
+are sorted (opaque parts first, blended ones after).
+
+They cast their shadows into the same lattice as the rock and the rooms: their depth is drawn into it
+(`castingDepth.frag` built as `modelDepth.frag`) after the rooms', so the sun's and the lamps' marches
+find them like anything else. The lattice holds only the nearest depth and treats everything as solid
+behind it, as rock is; a figure is thin, and its shadow would run back as far as the ray can see. So where
+a model is the nearest thing (stencil bit 2) a second pass keeps the depth of its farthest back faces in
+`back` (R16F, made with the first model that casts), and the marches stop a ray there only between the
+front and the back. With no model casting this pass, the texture and the test are skipped. A model
+shadows itself through the same march: its fragment looks the lattice up at its own depth, and the
+march's bias (1.6 units, about 7 cm, larger than a texel's depth slope at the lattice's resolution) keeps a
+surface from shadowing itself; a face turned from the sun gets no direct light anyway, so the terminator
+shows no acne.
+
+`drawModels` draws models alone in a `PlainLight` (a sun, an ambient light, lamps; no rock, rooms,
+shadows or daylight), through the same pipelines and shaders: a tool's test course or an inventory.
+
+Two batters (25 000 triangles, 55 joints and a bat each) add about 0.03 ms of encoding and 0.25 ms of GPU
+time to a 1920 x 1080 frame on the development machine's integrated GPU; with no model a frame is drawn
+as before, to the byte. `engine.render.models` (`prkosEngine/tests/modelProbe.cpp`) checks both and
+compares her pictures in a level and in plain light with `prkosEngine/tests/golden/render.models.txt`; the
+same program draws her in named poses anywhere in a level as PNG pictures, and measures the cost.
 
 ## Skins
 

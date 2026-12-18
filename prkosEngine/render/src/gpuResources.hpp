@@ -36,6 +36,15 @@ Texture uploadPixels(SDL_GPUDevice* device, const void* pixels, Uint32 w, Uint32
                      SDL_GPUTextureFormat format, Uint32 pixelBytes, size_t& allocated);
 /// @brief Device-local static triangles uploaded via a temporary transfer buffer.
 Buffer uploadMesh(SDL_GPUDevice* device, std::span<const Vertex> vertices);
+/// @brief Device-local static data (vertices or indices, by `usage`) uploaded via a temporary transfer
+/// buffer, submitted at once.
+Buffer uploadBuffer(SDL_GPUDevice* device, std::span<const std::byte> bytes, SDL_GPUBufferUsageFlags usage);
+/// @brief Decode a PNG held in memory as RGBA8, rows top to bottom, as registered maps are decoded.
+/// @return False when it cannot be decoded; SDL_GetError() says why.
+bool decodePng(std::span<const std::uint8_t> encoded, std::vector<Uint8>& rgba, Uint32& w, Uint32& h);
+/// @brief The colour target of the passes that paint the canvas, which holds premultiplied colour: surfaces
+/// alpha-composite onto what is drawn already. `mask`: no colour writes (the parity pass).
+SDL_GPUColorTargetDescription paintTarget(bool mask);
 /// @brief Device textures share one registration and sampler.
 struct SurfaceMaps {
     Texture albedo, relief, response;

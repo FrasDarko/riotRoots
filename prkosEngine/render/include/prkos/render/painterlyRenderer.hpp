@@ -1,9 +1,19 @@
 /// @file
-/// @brief Window-thread SDL GPU renderer for immutable metric castings and building envelopes.
+/// @brief Window-thread SDL GPU renderer for immutable metric castings and building envelopes, the rock
+/// around them and the models standing among them (prkos/render/models.hpp).
+/// @details See the module's README.md for a frame of a game.
+///
+/// @code
+///   prkos::paint::PainterlyRenderer painter(device, renderer, prkos::platform::assetRoot(), true);
+///   prkos::paint::ModelHandle batter = painter.uploadModel(model);   // once
+///   // every frame: the level, and the models in it
+///   painter.draw(scene, camera, viewport, look, false, {terrain.quads()}, models);
+/// @endcode
 #pragma once
 #include "prkos/geometry/camera.hpp"
 #include "prkos/geometry/daylight.hpp"
 #include "prkos/render/detail.hpp"
+#include "prkos/render/models.hpp"
 #include "prkos/render/skinLibrary.hpp"
 #include "prkos/render/terrainLayer.hpp"
 #include <memory>
@@ -65,6 +75,20 @@ struct Appearance {
     bool shadows = true;
     bool operator==(const Appearance&) const = default;
 };
+/// @brief The light of PainterlyRenderer::drawModels, for models drawn without a level (a tool's test
+/// course, an inventory): a sun, an ambient light and lamps, no shadows and no daylight.
+struct PlainLight {
+    /// Towards the sun: x right, y down, z towards the viewer (any length). The default is the level's
+    /// default sun (sunlight() of a default Perspective).
+    std::array<float, 3> towardsSun{-.39262f, -.84197f, .37f};
+    /// The ambient light and the sun's, as TerrainShading::light (by default a level's without rock): a face
+    /// turned to the viewer in full sun shows its colour as modelled whatever they are; their ratio sets how
+    /// dark a face turned away is.
+    float ambient = .3f;
+    float sun = .8f;
+    std::span<const Lamp> lamps{};    ///< At most maxLamps of them light; borrowed for the call.
+    double rise = Perspective{}.rise; ///< The view's oblique rise (Perspective::rise).
+};
 /// @return A skin's weathering amount as a view setting adjusts it: none at zero, the skin's own amount at
 /// one half and everything at one, in straight lines between.
 float weathered(float skin, float setting);
@@ -83,6 +107,7 @@ struct RenderStats {
     size_t visible{}, mapUploads{}; ///< Visible assemblies and newly published sampled textures.
     size_t builds{}, reused{}, textureBytes{}, meshBytes{}, targetBytes{}, draws{};
     size_t vertices{}; ///< Submitted triangle-list vertices, including the parity mask.
+    size_t models{};   ///< Model instances drawn in the view.
 };
 /// @brief The level around the rooms and castings: the rock drawn with them, lit as they are and shadowing
 /// them as they shadow it (the tiles of TerrainLayer::prepare, TerrainLayer::quads, in order), and the
@@ -133,9 +158,31 @@ public:
     /// @param appearance Inspection mode, the level's view and sun, relief strength in [0,1], the lamp.
     /// @param synchronize Wait for the GPU pass only during explicit profiling or verification.
     /// @param rock Terrain tiles to draw behind and in front of the structures, lit as they are.
+    /// @param models Models standing in the level (prkos/render/models.hpp), drawn after everything else
+    /// (the rock in front of the rooms included, as the earthworks ask), in front of all of it and depth
+    /// tested among themselves, lit by the same light. They cast their shadows with the rock and the rooms.
+    /// Instances whose handle is not live or whose palette does not have a matrix for every joint are not
+    /// drawn. Borrowed for the call.
     /// @return Stage timings and resource counts. Normal drawing performs no readback or fence wait.
     RenderStats draw(std::span<const Instance> scene, const Camera& camera, const Viewport& viewport,
-                     const Appearance& appearance, bool synchronize = false, const Backdrop& rock = {});
+                     const Appearance& appearance, bool synchronize = false, const Backdrop& rock = {},
+                     std::span<const ModelInstance> models = {});
+    /// @brief Draw models alone, lit by a plain light, without a level: no rock, rooms, shadows or daylight.
+    /// The same pipelines and shaders as draw(); the picture replaces the previous one (compositeCached())
+    /// and is composited into the current SDL render target over what is there.
+    /// @param synchronize Wait for the GPU, as draw() does.
+    RenderStats drawModels(std::span<const ModelInstance> models, const Camera& camera,
+                           const Viewport& viewport, const PlainLight& light, bool synchronize = false);
+    /// @brief Upload a model once: its vertices and triangles, and its images decoded (PNG) with mipmaps.
+    /// @details Takes about as long as decoding its images (tens of milliseconds for a character with six
+    /// 1024 x 1024 maps); call it when a level or a character loads, never in the frame loop. The model is
+    /// not retained: the renderer keeps only what is on the GPU.
+    /// @throws std::runtime_error naming the model when it has more than maxModelJoints joints, an index or
+    /// a joint out of range, or an image that cannot be decoded.
+    ModelHandle uploadModel(const model::Model& model);
+    /// @brief Free a model's GPU resources (once the GPU no longer uses them). Its handle is not used again;
+    /// releasing a handle that is not live does nothing.
+    void releaseModel(ModelHandle model);
 
 private:
     struct Impl;

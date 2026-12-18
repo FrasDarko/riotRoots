@@ -84,6 +84,18 @@ add_test(NAME engine.render.terrain-shading COMMAND terrain_shading_tests
 set_tests_properties(engine.render.terrain-shading PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
+# The batter standing in a level, drawn by the renderer's model pass: by hand as PNG pictures and what the pass
+# costs (model_probe <staged assets> <asset sources> <output folder> <level.json> [shot ...]); as a test, no
+# model changes nothing and her pictures match golden/render.models.txt. Needs an SDL GPU device (no window);
+# skipped (exit code 77) without one.
+prkos_engine_test_program(model_probe modelProbe.cpp LIBS prkos::runtime prkos::character)
+add_dependencies(model_probe prkos_assets)
+add_test(NAME engine.render.models COMMAND model_probe "${PRKOS_STAGED_ASSETS}" "${assets}"
+    "${CMAKE_CURRENT_BINARY_DIR}/model-pass" "${assets}/levels/examples/n623-switchhouse.json"
+    --check "${CMAKE_CURRENT_SOURCE_DIR}/golden/render.models.txt")
+set_tests_properties(engine.render.models PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
 add_subdirectory(terrain)
 add_subdirectory(motion)
 

@@ -1,0 +1,67 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// A model's surface (prkos::paint::ModelInstance, model.vert): its glTF material (base colour, normal map,
+// occlusion, roughness and metal, emission) lit by the level's light as rooms and castings are
+// (surfaceLight.glsl): the sun and the ambient light, the daylight, the lamps, and the shadows of the lattice,
+// which the model casts into as well (modelDepth.frag).
+layout(location = 0) in vec3 normalM;
+layout(location = 1) in vec4 tangentM;
+layout(location = 2) in vec2 uv;
+layout(location = 3) in vec2 positionM;
+layout(location = 4) in float z; // In the terrain's units (model.vert).
+layout(location = 5) in float depthMetres;
+layout(location = 0) out vec4 pixel;
+layout(set = 2, binding = 0) uniform sampler2D baseColourMap; // sRGB colour, alpha.
+layout(set = 2, binding = 1) uniform sampler2D normalMap;     // Tangent space, +green along the bitangent.
+layout(set = 2, binding = 2) uniform sampler2D roughMetalMap; // Roughness in green, metal in blue.
+layout(set = 2, binding = 3) uniform sampler2D occlusionMap;  // Ambient occlusion in red.
+layout(set = 2, binding = 4) uniform sampler2D emissiveMap;   // sRGB.
+// The sun's shadow lattice (shadow.glsl): its softened cast shadow, its depth (far where empty), the lamps'.
+layout(set = 2, binding = 5) uniform sampler2D castShadow;
+layout(set = 2, binding = 6) uniform sampler2D latticeDepth;
+layout(set = 2, binding = 7) uniform sampler2D lampShadow;
+// How much of the sky and of the sun reaches each point of the level (prkos/geometry/daylight.hpp).
+layout(set = 2, binding = 8) uniform sampler2D daylightMap;
+layout(set = 3, binding = 0, std140) uniform Material {
+    vec4 baseColour; // Linear, times the instance's tint; alpha.
+    vec4 lightMode;  // Towards the sun (x right, y down, z towards the viewer); the view (unused).
+    vec4 emission;   // Linear colour; w unused.
+    vec4 response;   // The roughness and metal factors, the normal map's scale, the occlusion's strength.
+    vec4 coverage;   // 1 when the base colour's alpha counts (masked or blended), the mask's cutoff (0: none).
+};
+#include "surfaceLight.glsl"
+#include "lamp.glsl"
+#include "shadow.glsl"
+void main() {
+    vec4 base = baseColour * texture(baseColourMap, uv);
+    base.a = coverage.x > 0. ? base.a : baseColour.a;
+    if (base.a < coverage.y) {
+        discard;
+    }
+
+    // The normal map in the frame of the interpolated normal and tangent (both in the level's axes, which are
+    // right-handed as the model's are, so the bitangent is the glTF one), then turned towards the viewer as
+    // the light is given: x right, y down, z towards the viewer. A two-sided surface seen from behind turns.
+    vec3 n0 = normalize(normalM) * (gl_FrontFacing ? 1. : -1.);
+    vec3 t = tangentM.xyz - n0 * dot(n0, tangentM.xyz);
+    t = dot(t, t) > 1e-12 ? normalize(t) : vec3(0);
+    vec3 b = cross(n0, t) * (tangentM.w < 0. ? -1. : 1.);
+    vec3 local = texture(normalMap, uv).xyz * 2. - 1.;
+    local.xy *= response.z;
+    vec3 level = normalize(t * local.x + b * local.y + n0 * max(local.z, 1e-3));
+    vec3 n = vec3(level.xy, -level.z);
+
+    // The light that reaches it: the daylight where it lies in the plane of the level (as much lower as it
+    // is drawn higher for lying further back), and what the shadows of rock, rooms and models leave.
+    vec2 day = daylightAt(positionM + vec2(0., lampFrame.x * depthMetres));
+    float sunLit = receiveLight(positionM, z, day.y);
+    vec4 roughMetal = texture(roughMetalMap, uv);
+    float rough = clamp(response.x * roughMetal.g, .05, 1.), metal = clamp(response.y * roughMetal.b, 0., 1.);
+    float visibility = mix(1., texture(occlusionMap, uv).r, response.w) * day.x;
+    vec3 lighting = levelLight(n, visibility, sunLit);
+    float shade = dot(pow(lighting, vec3(1. / 2.2)), vec3(.2126, .7152, .0722));
+    // Metal reflects its own colour, everything else a little white.
+    vec3 spec = specularLight(n, mix(vec3(.045), base.rgb, metal), rough, sunLit);
+    vec3 glow = emission.rgb * texture(emissiveMap, uv).rgb;
+    pixel = vec4(painted(displayColor(base.rgb * lighting + spec + glow), shade), base.a);
+}

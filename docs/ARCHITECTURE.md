@@ -68,7 +68,7 @@ the table below on every test run.
 | architecture | `procgen/architecture/` | buildings: rooms, walls, roofs, openings | core, geometry, structure | no |
 | buildings | `procgen/buildings/` | buildings cast in one piece from drawn rectangles, and drawn in depth | core, geometry | no |
 | level | `level/` | the level document (load, save, validate) and what is generated from it | all of the above except terrainPaint | no |
-| render | `render/` | GPU renderer: meshes, materials, terrain tiles | all `procgen` layers, geometry, core | yes |
+| render | `render/` | GPU renderer: meshes, materials, terrain tiles, 3D models | all `procgen` layers, model (and math), geometry, core | yes |
 | runtime | `runtime/` | glue: from a generated level to a drawable scene | level, render and what they use | no |
 | platform | `platform/` | window, GPU device, asset folder (thin SDL wrappers) | core, geometry | yes |
 
