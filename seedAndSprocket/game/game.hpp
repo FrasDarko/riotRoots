@@ -49,6 +49,8 @@ private:
     static constexpr double longestFrameSeconds = 0.25;
     /// A bounded run (`--frames`) waits this long for background loading before counting frames anyway.
     static constexpr double loadingAllowanceSeconds = 30;
+    /// Play shows at most so many frames a second (there is no vertical sync); a bounded run is not limited.
+    static constexpr double frameLimitHz = 120;
     /// The frame rate in the corner is worked out over so many seconds.
     static constexpr double frameRateSeconds = 0.5;
 
@@ -59,7 +61,8 @@ private:
     void simulate(double seconds);
     /// @return False while the picture is incomplete because materials are still loading.
     bool draw(double alpha);
-    /// @brief Count a frame that took `workMs` to make, ended at `now`, for the frame rate in the corner.
+    /// @brief Count a frame that took `workMs` to make (without the wait for the frame limit), ended at
+    /// `now`, for the frame rate in the corner.
     void countFrame(Uint64 now, double workMs);
     /// @brief Write the frame rate in the top left corner.
     void drawFrameRate(SDL_Renderer* renderer) const;

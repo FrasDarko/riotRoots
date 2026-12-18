@@ -117,8 +117,8 @@ Game::Game(const Options& requested)
                 terrain->piecesMs + terrain->joinMs + terrain->surveyMs, terrain->pieces.size(),
                 terrain->piecesMs, terrain->joinMs, terrain->surveyMs);
     }
-    // Play in step with the display; measure without that limit.
-    if (!SDL_SetRenderVSync(graphics.renderer(), options.frames > 0 ? 0 : 1)) {
+    // No vertical sync: run() holds play to frameLimitHz, and a measurement runs unlimited.
+    if (!SDL_SetRenderVSync(graphics.renderer(), 0)) {
         SDL_Log("Vertical sync could not be set: %s", SDL_GetError());
     }
     SDL_Log("Level ready in %.1f ms: %zu things to draw", world.loadMs(), world.scene().size());
@@ -126,6 +126,7 @@ Game::Game(const Options& requested)
 
 int Game::run() {
     Uint64 previous = SDL_GetTicksNS();
+    Uint64 deadline = previous; // when the next frame may start, for the frame limit
     frameRate.since = previous;
     double accumulator = 0;
     bool running = true;
@@ -167,6 +168,14 @@ int Game::run() {
         }
         const Uint64 done = SDL_GetTicksNS();
         countFrame(done, static_cast<double>(done - now) * 1e-6);
+        if (options.frames == 0) {
+            deadline += static_cast<Uint64>(1e9 / frameLimitHz);
+            if (deadline > done) {
+                SDL_DelayPrecise(deadline - done);
+            } else {
+                deadline = done; // late: the next frame keeps time from now, it does not catch up
+            }
+        }
     }
     if (options.frames > 0) {
         reportTimings();

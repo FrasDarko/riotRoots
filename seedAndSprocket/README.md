@@ -73,7 +73,8 @@ every frame:
 ```
 
 The simulation always advances in equal steps, so the game behaves the same at 30, 60 or 144
-frames per second and can be replayed exactly. Drawing never changes game state.
+frames per second and can be replayed exactly. Drawing never changes game state. There is no vertical
+sync: play shows at most 120 frames a second, a measurement (`--frames`) as many as it can.
 
 Loading generates the level once: the terrain first (its rock is the ground the structures stand
 on), then the structures. Drawing does not block the window: the terrain is painted in tiles on
