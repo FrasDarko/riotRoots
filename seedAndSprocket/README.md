@@ -30,6 +30,7 @@ drives. Characters start at `--spawn`, otherwise at the start of the level's fir
 | V | free camera (arrows or WASD fly it, the characters stand); V again to follow |
 | F | frame the whole level (free camera) |
 | mouse wheel, Q / E | zoom |
+| F3 | hide or show the frame rate (top left: frames a second, the time a frame takes, rock tiles still painted) |
 | Esc | quit |
 
 A gamepad plays too: the d-pad or left stick runs, South jumps, East lets go, West or the right trigger

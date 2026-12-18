@@ -49,6 +49,8 @@ private:
     static constexpr double longestFrameSeconds = 0.25;
     /// A bounded run (`--frames`) waits this long for background loading before counting frames anyway.
     static constexpr double loadingAllowanceSeconds = 30;
+    /// The frame rate in the corner is worked out over so many seconds.
+    static constexpr double frameRateSeconds = 0.5;
 
     bool handleEvents();
     /// One drawn frame of play: the actions of the keyboard (or the demo's script) and the gamepad run the
@@ -57,6 +59,10 @@ private:
     void simulate(double seconds);
     /// @return False while the picture is incomplete because materials are still loading.
     bool draw(double alpha);
+    /// @brief Count a frame that took `workMs` to make, ended at `now`, for the frame rate in the corner.
+    void countFrame(Uint64 now, double workMs);
+    /// @brief Write the frame rate in the top left corner.
+    void drawFrameRate(SDL_Renderer* renderer) const;
     void reportTimings() const;
 
     Options options;
@@ -87,5 +93,15 @@ private:
     FreeCamera camera;
     std::vector<double> frameMs; ///< One entry per counted frame, for the timing report.
     double loadingSeconds{};     ///< Time spent showing incomplete frames, see loadingAllowanceSeconds.
+    /// The frame rate shown in the corner while playing (F3 hides it): the frames since `since` and the work
+    /// in them, the text of the last period.
+    struct FrameRate {
+        bool shown = true;
+        Uint64 since{};
+        int frames{};
+        double workMs{}, worstMs{};
+        size_t rockMissing{}; ///< Rock tiles in view still being painted, at the last frame.
+        std::array<char, 128> text{};
+    } frameRate;
 };
 } // namespace seedAndSprocket
