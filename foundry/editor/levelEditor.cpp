@@ -53,6 +53,8 @@ void LevelEditor::cancelGesture() {
     openingDraft.reset();
     tunnelDraft.reset();
     tunnelPreview.reset();
+    dirtyCanvas |= openingPreview.has_value();
+    openingPreview.reset();
     tunnelGrab.reset();
     tunnelSnap = {};
     draftCast.clear();
@@ -716,7 +718,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
     color(renderer, {18, 27, 33, 255});
     checkSdl(SDL_RenderClear(renderer), "Clear canvas");
     rejectionLabels.clear();
-    tunnelLabels.clear();
+    canvasNotes.clear();
     auto line = [&](WorldPoint a, WorldPoint b) {
         const auto p = camera.project(a, view), q = camera.project(b, view);
         checkSdl(SDL_RenderLine(renderer, p.x, p.y, q.x, q.y), "Draw metric line");

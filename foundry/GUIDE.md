@@ -70,7 +70,7 @@ canvas. Foundry stops you there, so the level is never lost.
 | Surface | P | drag once for a straight deck, or click its vertices one by one. **Enter** finishes, **Esc** cancels. |
 | Mount | A | click below a deck to place a bearing that can carry it |
 | Reserve | R | drag a rectangle that construction must keep free |
-| Building | B | three modes; **B** again goes on to the next. **Room**: drag a rectangle to draw a room; drag a room to move it, its edges and corners to resize it; double-click a wall, deck or roof to open it. **Opening**: click a wall, deck or roof to open it. **Tunnel**: click the points of a tunnel (below). |
+| Building | B | three modes; **B** again goes on to the next. **Room**: drag a rectangle to draw a room; drag a room to move it, its edges and corners to resize it; double-click a wall, deck or roof to open it. **Opening**: click a wall, deck or roof to open it; before the click, the opening it would add is outlined in green with what it does, and the buildings are shown as it would leave them. **Tunnel**: click the points of a tunnel (below). |
 
 ### Buildings
 

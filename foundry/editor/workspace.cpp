@@ -110,6 +110,7 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
     }
     const auto raw = point; // what was pressed, before snapping
     const double reach = std::min(.75, 12 * scale / camera.pixelsPerMeter(canvasView));
+    const double tolerance = 9 * scale / camera.pixelsPerMeter(canvasView); // how near a click picks
     // Pick against the visible geometry. Snap only placement and displacement after the hit.
     const bool roomGesture =
         (tool == Tool::Region && drawRoomEnvelope) ||
@@ -119,7 +120,11 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
     if (buildingGesture()) {
         // Over the panels the pointer drives nothing that is not being dragged.
         if (hovered || dragging) {
-            followBuildingGesture(point, reach, io.KeyAlt);
+            followBuildingGesture(point, reach, tolerance, io.KeyAlt);
+        } else if (openingPreview) {
+            openingPreview.reset(); // the pointer left the canvas
+            draftCast.clear();
+            dirtyCanvas = true;
         }
     } else if (roomGesture) {
         adjustRoomPointer(point, reach, io.KeyAlt);
@@ -259,7 +264,6 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
             dirtyCanvas = true;
             break;
         case Tool::Building: {
-            const double tolerance = 9 * scale / camera.pixelsPerMeter(canvasView);
             if (buildingMode == BuildingMode::Tunnel) {
                 pressTunnel(raw, point, tolerance);
                 break;
@@ -291,7 +295,7 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
             }
             if (!pickBuildingRoom(raw, tolerance, previous)) {
                 auto corner = raw;
-                followBuildingGesture(corner, reach, io.KeyAlt);
+                followBuildingGesture(corner, reach, tolerance, io.KeyAlt);
                 origin = pointer = corner;
                 dragging = true;
             }
@@ -1018,7 +1022,7 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
                                    pos.y + float(pixel.y) * height / canvasView.pixelHeight + 5 * u};
         drawList->AddText(labelPosition, IM_COL32(255, 164, 138, 255), reason.c_str());
     }
-    for (const auto& note : tunnelLabels) {
+    for (const auto& note : canvasNotes) {
         const ImVec2 at{pos.x + float(note.at.x) * width / canvasView.pixelWidth,
                         pos.y + float(note.at.y) * height / canvasView.pixelHeight};
         drawList->AddText(at, IM_COL32(note.colour.r, note.colour.g, note.colour.b, 255), note.text.c_str());

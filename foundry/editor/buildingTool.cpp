@@ -19,7 +19,7 @@ using prkos::organic::Bounds;
 
 constexpr SDL_Color roomColour{150, 205, 168, 255}, chosenColour{255, 213, 128, 255},
     snapColour{100, 210, 247, 255}, proposedColour{120, 190, 255, 255}, decidedColour{240, 150, 90, 255},
-    closedColour{150, 150, 150, 255};
+    closedColour{150, 150, 150, 255}, previewColour{140, 255, 160, 255};
 using prkos::buildings::OpeningKind;
 using prkos::buildings::Wall;
 
@@ -78,7 +78,7 @@ bool LevelEditor::buildingGesture() const {
         return tool == Tool::Building || (dragging && tool == Tool::Select);
     }
     if (tool == Tool::Building && buildingMode != BuildingMode::Room) {
-        return buildingMode == BuildingMode::Tunnel; // its pointer snaps before the click
+        return true; // a tunnel's point snaps before the click, an opening shows before it
     }
     if (tool == Tool::Building && kind != Kind::BuildingRoom) {
         return true; // a room is drawn, or about to be: its first corner snaps too
@@ -101,12 +101,7 @@ const prkos::buildings::Cut* LevelEditor::chosenCut() const {
     return nullptr;
 }
 
-bool LevelEditor::pickBuildingOpening(WorldPoint point, double tolerance) {
-    chosenOpening.reset();
-    openingDraft.reset();
-    if (!overlays && tool != Tool::Building) {
-        return false; // not shown
-    }
+const prkos::buildings::Cut* LevelEditor::openingAt(WorldPoint point, double tolerance) const {
     const prkos::buildings::Cut* best = nullptr;
     for (const auto& building : session.buildings()) {
         for (const auto& cut : building.openings) {
@@ -118,6 +113,16 @@ bool LevelEditor::pickBuildingOpening(WorldPoint point, double tolerance) {
             }
         }
     }
+    return best;
+}
+
+bool LevelEditor::pickBuildingOpening(WorldPoint point, double tolerance) {
+    chosenOpening.reset();
+    openingDraft.reset();
+    if (!overlays && tool != Tool::Building) {
+        return false; // not shown
+    }
+    const auto* best = openingAt(point, tolerance);
     if (!best) {
         return false;
     }
@@ -138,10 +143,12 @@ bool LevelEditor::pickBuildingOpening(WorldPoint point, double tolerance) {
     return true;
 }
 
-bool LevelEditor::addBuildingOpening(WorldPoint point, double tolerance) {
+std::optional<LevelEditor::OpeningAdd> LevelEditor::openingToAdd(WorldPoint point, double tolerance) const {
     const auto& doc = session.document();
-    const auto places =
-        prkos::buildings::openingPlaces(doc.buildingRooms, doc.buildingStyle, doc.buildingTunnels);
+    if (placesRevision != session.currentRevision()) {
+        places = prkos::buildings::openingPlaces(doc.buildingRooms, doc.buildingStyle, doc.buildingTunnels);
+        placesRevision = session.currentRevision();
+    }
     const prkos::buildings::Cut* best = nullptr;
     double nearest = tolerance;
     for (const auto& place : places) {
@@ -154,31 +161,66 @@ bool LevelEditor::addBuildingOpening(WorldPoint point, double tolerance) {
         }
     }
     if (!best) {
-        return false;
+        return std::nullopt;
     }
-    chosenOpening = placeOf(best->opening);
-    openingEnds = 0;
-    focusBuildings = true;
-    inspector = true;
-    if (const auto* cut = chosenCut()) {
-        // Already there: a closed proposal opens again where it was.
-        if (cut->opening.closed) {
-            auto opened = decision(doc, *chosenOpening);
-            opened.closed = false;
-            decide(session, opened, cut->proposed);
-            editName = "building opening";
-            message = "Opening opened again.";
+    OpeningAdd add{placeOf(best->opening), std::nullopt, false, false};
+    for (const auto& building : session.buildings()) {
+        for (const auto& cut : building.openings) {
+            if (cut.opening.samePlace(add.place)) {
+                // Already there: a closed one opens again where it was; an open one is chosen.
+                if (cut.opening.closed) {
+                    auto opened = decision(doc, add.place);
+                    opened.closed = false;
+                    add.decision = opened;
+                    add.proposed = cut.proposed;
+                    add.reopen = true;
+                }
+                return add;
+            }
         }
-        return true;
     }
     // Centred on the point where the track allows: a passage clicked near its floor starts there.
-    auto opening = placeOf(best->opening);
+    auto opening = add.place;
     const auto& t = best->track;
     const double size = *best->opening.size;
     opening.at = std::max(0., upright(opening) ? t.bottom - point.y - size / 2 : point.x - t.left - size / 2);
-    session.setBuildingOpening(opening);
-    editName = "building opening";
-    message = "Opening added. Drag it along its wall, or an end to resize it; Delete removes it.";
+    add.decision = opening;
+    return add;
+}
+
+void LevelEditor::previewOpening(WorldPoint point, double tolerance) {
+    // Over an opening a click chooses it: nothing to show.
+    auto next = openingAt(point, tolerance) ? std::nullopt : openingToAdd(point, tolerance);
+    if (next == openingPreview) {
+        return;
+    }
+    openingPreview = std::move(next);
+    dirtyCanvas = true;
+    draftCast.clear();
+    if (openingPreview && openingPreview->decision) {
+        const auto& doc = session.document();
+        draftCast = prkos::buildings::generate(doc.buildingRooms, doc.buildingStyle,
+                                               decidedWith(doc, *openingPreview->decision),
+                                               session.buildingGround(), doc.buildingTunnels);
+    }
+}
+
+bool LevelEditor::addBuildingOpening(WorldPoint point, double tolerance) {
+    const auto add = openingToAdd(point, tolerance);
+    if (!add) {
+        return false;
+    }
+    chosenOpening = add->place;
+    openingEnds = 0;
+    focusBuildings = true;
+    inspector = true;
+    if (add->decision) {
+        decide(session, *add->decision, add->proposed);
+        editName = "building opening";
+        message = add->reopen
+                      ? "Opening opened again."
+                      : "Opening added. Drag it along its wall, or an end to resize it; Delete removes it.";
+    }
     return true;
 }
 
@@ -302,15 +344,20 @@ bool LevelEditor::pickBuildingRoom(WorldPoint point, double tolerance, const prk
     return true;
 }
 
-void LevelEditor::followBuildingGesture(WorldPoint& point, double reach, bool bypass) {
+void LevelEditor::followBuildingGesture(WorldPoint& point, double reach, double tolerance, bool bypass) {
     if (tunnelGrab || (tool == Tool::Building && buildingMode == BuildingMode::Tunnel)) {
         followTunnelGesture(point, reach, bypass);
         return;
     }
+    if (chosenOpening && dragging) {
+        followOpeningGesture(point, bypass);
+        return;
+    }
+    if (tool == Tool::Building && buildingMode == BuildingMode::Opening) {
+        previewOpening(point, tolerance);
+        return;
+    }
     if (chosenOpening) {
-        if (dragging) {
-            followOpeningGesture(point, bypass);
-        }
         return;
     }
     const auto& doc = session.document();
@@ -402,7 +449,12 @@ void LevelEditor::finishBuildingGesture(WorldPoint point) {
 void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& camera,
                                 const prkos::Viewport& view, bool behind) {
     const auto& doc = session.document();
-    const MeshKey key{session.currentRevision(), roomDraft, openingDraft, tunnelPreview, visibleView()};
+    const MeshKey key{session.currentRevision(),
+                      roomDraft,
+                      openingDraft,
+                      openingPreview ? openingPreview->decision : std::nullopt,
+                      tunnelPreview,
+                      visibleView()};
     if (meshKey != key) {
         const auto& shown = castingDraft() ? draftCast : session.buildings();
         if (std::ranges::all_of(shown, &prkos::buildings::Building::masksTerrain)) {
@@ -473,12 +525,34 @@ void LevelEditor::drawBuildingGuides(SDL_Renderer* renderer, const prkos::Camera
         for (const auto& building : shown) {
             for (const auto& cut : building.openings) {
                 const bool chosen = chosenOpening && cut.opening.samePlace(*chosenOpening);
-                color(renderer, chosen               ? chosenColour
+                const bool previewed = openingPreview && cut.opening.samePlace(openingPreview->place);
+                color(renderer, previewed            ? previewColour
+                                : chosen             ? chosenColour
                                 : cut.opening.closed ? closedColour
                                 : cut.authored       ? decidedColour
                                                      : proposedColour);
                 const auto& b = cut.box;
                 box(b, false);
+                if (previewed) {
+                    // What the click will do, by the opening.
+                    const auto& o = cut.opening;
+                    const char* name = o.kind == OpeningKind::Passage ? "passage"
+                                       : o.kind == OpeningKind::Hatch ? "hatch"
+                                       : o.wall == Wall::Roof         ? "entrance through the roof"
+                                       : o.wall == Wall::Floor        ? "entrance through the floor"
+                                                                      : "entrance";
+                    const std::string text =
+                        !openingPreview->decision ? std::string("click chooses this ") + name
+                        : openingPreview->reopen  ? std::string("click opens this ") + name + " again"
+                                                  : std::string("click adds a ") + name;
+                    auto at = camera.project({b.right, b.top}, view);
+                    at.x += 8 * scale;
+                    at.y -= 18 * scale;
+                    canvasNotes.push_back({at, text, previewColour});
+                    // A second outline inside the first, so that the opening to come stands out.
+                    const double inset = 2 * scale / camera.pixelsPerMeter(view);
+                    box({b.left + inset, b.right - inset, b.top + inset, b.bottom - inset}, false);
+                }
                 if (cut.opening.closed) {
                     line({b.left, b.top}, {b.right, b.bottom});
                     line({b.right, b.top}, {b.left, b.bottom});

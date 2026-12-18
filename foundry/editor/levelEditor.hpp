@@ -312,7 +312,7 @@ private:
     struct MeshKey {
         std::uint64_t revision{};
         std::optional<prkos::organic::Bounds> draft;
-        std::optional<prkos::buildings::Opening> opening;
+        std::optional<prkos::buildings::Opening> opening, preview;
         std::optional<prkos::buildings::Tunnel> tunnel;
         prkos::Perspective view;
         bool operator==(const MeshKey&) const = default;
@@ -327,7 +327,7 @@ private:
     bool buildingGesture() const;
     /// @return Whether the buildings are shown as a gesture would leave them (draftCast).
     bool castingDraft() const {
-        return roomDraft || openingDraft || tunnelPreview;
+        return roomDraft || openingDraft || tunnelPreview || (openingPreview && openingPreview->decision);
     }
     /// @brief Select the building opening under `point` (pickBuildingOpening), else the building room,
     /// ready to be dragged: by an edge or a corner within `tolerance` to resize it, inside to move it.
@@ -336,7 +336,8 @@ private:
     bool pickBuildingRoom(prkos::WorldPoint point, double tolerance, const prkos::organic::Id& previous);
     /// @brief Snap the pointer of a building gesture and cast the buildings again where the room
     /// would go now.
-    void followBuildingGesture(prkos::WorldPoint& point, double reach, bool bypass);
+    /// @param tolerance How near the pointer structure is picked, as a click picks it.
+    void followBuildingGesture(prkos::WorldPoint& point, double reach, double tolerance, bool bypass);
     /// @brief Commit a building gesture released at `point`: the new room, or the moved one.
     void finishBuildingGesture(prkos::WorldPoint point);
     /// @brief Draw the buildings in depth with the level's sun: those that cut the terrain over the rock
@@ -344,7 +345,8 @@ private:
     void drawBuildings(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view,
                        bool behind);
     /// @brief Draw the rooms' rectangles: the selected one with its corners, the one in a gesture
-    /// where it would go and the lines it snapped to.
+    /// where it would go and the lines it snapped to; the openings, the one a click would open marked
+    /// and named.
     void drawBuildingGuides(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view,
                             float scale);
     /// @brief The inspector's Buildings tab: rooms, the selected room and how buildings are cast.
@@ -369,6 +371,29 @@ private:
     /// or a roof, centred on the point where its track allows. A proposal closed there opens again.
     /// @return Whether there was structure to open.
     bool addBuildingOpening(prkos::WorldPoint point, double tolerance);
+    /// @brief What a click of the Opening mode would do at a point.
+    struct OpeningAdd {
+        prkos::buildings::Opening place; ///< Where it opens: kind, rooms, wall.
+        /// The decision a click makes there; none where the opening there is open already (a click
+        /// chooses it).
+        std::optional<prkos::buildings::Opening> decision;
+        bool proposed{}; ///< The generator proposes an opening at the place.
+        bool reopen{};   ///< It opens a closed opening again.
+        bool operator==(const OpeningAdd&) const = default;
+    };
+    /// What a click would open where the Opening mode's pointer is; draftCast is cast with it.
+    std::optional<OpeningAdd> openingPreview;
+    /// The places openings can go through (prkos::buildings::openingPlaces) of the revision
+    /// `placesRevision`, worked out again when it changes.
+    mutable std::vector<prkos::buildings::Cut> places;
+    mutable std::optional<std::uint64_t> placesRevision;
+    /// @return The opening of the cast buildings within `tolerance` of `point`, the smallest; none.
+    const prkos::buildings::Cut* openingAt(prkos::WorldPoint point, double tolerance) const;
+    /// @return What a click at `point` would open: the structure nearest it within `tolerance`; none
+    /// where there is none.
+    std::optional<OpeningAdd> openingToAdd(prkos::WorldPoint point, double tolerance) const;
+    /// @brief Show what a click at `point` would open, casting the buildings with it.
+    void previewOpening(prkos::WorldPoint point, double tolerance);
     /// @brief Follow a drag of the chosen opening and cast the buildings again as it would leave them.
     void followOpeningGesture(prkos::WorldPoint point, bool bypass);
     /// @brief Commit a drag of the chosen opening.
@@ -387,13 +412,14 @@ private:
     std::optional<prkos::buildings::Tunnel> tunnelPreview;
     std::optional<TunnelPart> tunnelGrab; ///< The part of the selected tunnel being dragged.
     std::optional<size_t> tunnelPoint;    ///< The selected tunnel's chosen point: Delete removes it.
-    /// Text on the canvas by the tunnel being drawn: the snap target and the active segment.
+    /// Text on the canvas by what is being drawn: a tunnel's snap target and active segment, what a click
+    /// of the Opening mode would open.
     struct CanvasNote {
         prkos::PixelPoint at; ///< Drawable pixels of the canvas.
         std::string text;
         SDL_Color colour{};
     };
-    std::vector<CanvasNote> tunnelLabels;
+    std::vector<CanvasNote> canvasNotes;
     /// @return The selected building tunnel, if one is.
     const prkos::buildings::Tunnel* selectedTunnel() const;
     /// @brief Show `next` as the tunnel being drawn or edited, casting the buildings with it; none ends it.

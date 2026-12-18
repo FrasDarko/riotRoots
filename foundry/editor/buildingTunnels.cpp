@@ -410,7 +410,7 @@ void LevelEditor::drawTunnelGuides(SDL_Renderer* renderer, const prkos::Camera& 
         auto pixelAt = camera.project(at, view);
         pixelAt.x += 10 * scale;
         pixelAt.y += 4 * scale;
-        tunnelLabels.push_back({pixelAt, std::move(text), colour});
+        canvasNotes.push_back({pixelAt, std::move(text), colour});
     };
     // The reference line: a floor solid, with ticks toward the free space where it is chosen; a centre
     // line dashed; a shaft's axis dash-dotted.
