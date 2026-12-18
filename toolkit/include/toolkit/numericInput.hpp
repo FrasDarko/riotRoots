@@ -1,16 +1,31 @@
 /// @file
-/// @brief Enter-to-commit numeric fields shared by the Foundry inspectors.
+/// @brief An Enter-to-commit numeric field: typing does not change the value until the number is complete.
+/// @details For values where every intermediate keystroke would cost a regeneration or an undo step (a
+/// level's datum, a seed). The text is locale-independent (`std::from_chars`). Call inside an ImGui
+/// window on the interface thread.
+///
+/// @code
+///   double datum = session.datum();
+///   if (toolkit::inputNumber("Datum (m)", datum)) { session.setDatum(datum); }
+///   double thickness = edit.thicknessM;                     // 0 shows "Auto"
+///   toolkit::inputNumber("Thickness (m)", thickness, std::optional<double>{0.});
+/// @endcode
 #pragma once
+#include <imgui.h>
+
 #include <algorithm>
 #include <array>
 #include <charconv>
-#include <imgui.h>
 #include <optional>
 #include <string>
-namespace foundry {
+#include <string_view>
+
+namespace toolkit {
+
 /// @brief Edit a locale-independent decimal number without committing intermediate keystrokes.
 /// @param label Visible label or unique ImGui ID. Keyboard focus owns the editing buffer.
 /// @param value Current number, replaced only after Enter and a complete representable parse.
+/// @param automatic A value shown as the word "Auto"; typing "Auto" selects it.
 /// @return True when the user submits a different valid number.
 template <class Number>
 bool inputNumber(const char* label, Number& value, std::optional<Number> automatic = {}) {
@@ -38,4 +53,5 @@ bool inputNumber(const char* label, Number& value, std::optional<Number> automat
     value = next;
     return true;
 }
-} // namespace foundry
+
+} // namespace toolkit

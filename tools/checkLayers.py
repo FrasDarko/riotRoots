@@ -75,6 +75,20 @@ GAME_FOLDERS: dict[str, set[str]] = {
     "tests": {"play"},
 }
 
+# Puppetworks folder -> Puppetworks folders it may include. "workbench" is the headless, unit-tested core.
+# Besides its own folders and the engine, Puppetworks includes only the toolkit ("toolkit/...").
+PUPPETWORKS_FOLDERS: dict[str, set[str]] = {
+    "workbench": set(),
+    "view": {"workbench"},
+    "pages": {"workbench", "view"},
+    "app": {"workbench", "view", "pages"},
+    "tests": {"workbench", "view", "pages", "app"},
+}
+
+# The toolkit (toolkit/) is shared by the desktop tools: it includes the engine, Dear ImGui and SDL only.
+# Its headless part (no SDL, no ImGui) is what a tool's headless core may use.
+TOOLKIT_HEADLESS = {"toolkit/graph.hpp", "toolkit/params.hpp"}
+
 INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
 
 
@@ -152,8 +166,16 @@ def check_application(root: Path, name: str, folders: dict[str, set[str]] | None
                 problems.append(f"{where}:{number}: unknown engine header \"{include}\"")
             elif target is not None and not (root / "prkosEngine" / target / "include" / include).is_file():
                 problems.append(f"{where}:{number}: \"{include}\" does not exist")
-            if name == "seedAndSprocket" and (include.startswith("imgui") or include.startswith("foundry/")):
-                problems.append(f"{where}:{number}: the game may not depend on the editor or Dear ImGui")
+            if name == "seedAndSprocket" and (include.startswith("imgui") or include.startswith("foundry/")
+                                              or include.startswith("toolkit/")):
+                problems.append(f"{where}:{number}: the game may not depend on the editor, the toolkit or Dear ImGui")
+            if name == "puppetworks" and own == "workbench" and (
+                    include.startswith("SDL3/") or include.startswith("imgui") or target in ("render", "platform")
+                    or (include.startswith("toolkit/") and include not in TOOLKIT_HEADLESS)):
+                problems.append(f"{where}:{number}: puppetworks/workbench must stay headless (no SDL, no ImGui)")
+            if name == "puppetworks" and not system and target is None and folders \
+                    and include.split("/")[0] not in folders and not include.startswith("toolkit/"):
+                problems.append(f"{where}:{number}: puppetworks includes only its folders, the toolkit and the engine")
             if name == "foundry" and own == "editing" and (
                     include.startswith("SDL3/") or include.startswith("imgui")):
                 problems.append(f"{where}:{number}: foundry/editing must stay headless (no SDL, no ImGui)")
@@ -166,18 +188,41 @@ def check_application(root: Path, name: str, folders: dict[str, set[str]] | None
                     problems.append(f"{where}:{number}: {name}/{own} may not include {name}/{first}")
 
 
+def check_toolkit(root: Path, problems: list[str]) -> None:
+    base = root / "toolkit"
+    for path in sorted(base.rglob("*.[ch]pp")):
+        where = path.relative_to(root)
+        mine = "toolkit/" + path.with_suffix(".hpp").name
+        headless = mine in TOOLKIT_HEADLESS or path.relative_to(base).parts[0] == "tests"
+        for number, system, include in includes(path):
+            target = engine_module_of(include)
+            if target == "":
+                problems.append(f"{where}:{number}: unknown engine header \"{include}\"")
+            elif target is not None and not (root / "prkosEngine" / target / "include" / include).is_file():
+                problems.append(f"{where}:{number}: \"{include}\" does not exist")
+            if not system and target is None and not include.startswith("toolkit/"):
+                problems.append(f"{where}:{number}: the toolkit includes only the engine, Dear ImGui and SDL")
+            if headless and (include.startswith("SDL3/") or include.startswith("imgui")
+                             or include.startswith("backends/") or target in ("render", "platform")
+                             or (include.startswith("toolkit/") and include not in TOOLKIT_HEADLESS)):
+                problems.append(f"{where}:{number}: the toolkit's headless part has no SDL and no ImGui")
+
+
 def main() -> int:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent)
     problems: list[str] = []
     check_engine(root, problems)
     check_application(root, "foundry", FOUNDRY_FOLDERS, problems)
     check_application(root, "seedAndSprocket", GAME_FOLDERS, problems)
+    check_toolkit(root, problems)
+    check_application(root, "puppetworks", PUPPETWORKS_FOLDERS, problems)
     for problem in problems:
         print(problem)
     if problems:
         print(f"\n{len(problems)} layering violation(s). The rules are at the top of tools/checkLayers.py.")
         return 1
-    print(f"Layering holds: {len(ENGINE_MODULES)} engine modules, foundry and seedAndSprocket.")
+    print(f"Layering holds: {len(ENGINE_MODULES)} engine modules, foundry, seedAndSprocket, toolkit and "
+          "puppetworks.")
     return 0
 
 

@@ -12,7 +12,7 @@
 // The camera controls are shared with every tool (navigation.cpp).
 #include "levelEditor.hpp"
 #include "prkos/platform/graphicsDevice.hpp"
-#include "ui/numericInput.hpp"
+#include "toolkit/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 
 #include <algorithm>
@@ -781,7 +781,7 @@ void LevelEditor::inspectTerrain() {
         "A line may rise at most %.0f m above it.",
         prkos::terrainMaximumRiseM);
     double ground = shown.groundY;
-    if (inputNumber("Ground line", ground)) {
+    if (toolkit::inputNumber("Ground line", ground)) {
         draftTerrain() = shown;
         terrainDraft->groundY = ground;
         commitTerrain("terrain ground");

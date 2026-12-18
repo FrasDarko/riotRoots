@@ -1,7 +1,7 @@
 #include "editing/roomPlacement.hpp"
 #include "levelEditor.hpp"
 #include "prkos/procgen/architecture/roomBoundary.hpp"
-#include "ui/numericInput.hpp"
+#include "toolkit/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
 #include <cmath>
@@ -277,7 +277,7 @@ void LevelEditor::inspectRegion(const prkos::architecture::Region& region) {
         tip("Shape selected bearing junctions in this building. Passages, shared slabs, local "
             "profile edits and walking surfaces take precedence.");
         if (design.organicContours) {
-            inputNumber("Organic strength", design.organicStrength);
+            toolkit::inputNumber("Organic strength", design.organicStrength);
             tip("Scale local cast relief from zero to one. Walking surfaces and openings keep their "
                 "coordinates.");
         }
@@ -321,16 +321,16 @@ void LevelEditor::inspectRegion(const prkos::architecture::Region& region) {
             const bool rear = roomBoundary == "rear",
                        side = roomBoundary == "left" || roomBoundary == "right";
             if (!rear) {
-                inputNumber("Thickness (m)", edit.thicknessM, std::optional<double>{0.});
+                toolkit::inputNumber("Thickness (m)", edit.thicknessM, std::optional<double>{0.});
                 tip("Structural cross-section in metres. Zero chooses thickness from span and role.");
             }
             if (side) {
                 if (design.organicContours) {
-                    inputNumber("Expansion (m)", edit.expansionM, std::optional<double>{-1.});
+                    toolkit::inputNumber("Expansion (m)", edit.expansionM, std::optional<double>{-1.});
                     tip("Maximum extra wall relief in metres (0 to 3). Use -1 for automatic sizing. "
                         "Clearances "
                         "limit the result.");
-                    inputNumber("Junction (m)", edit.junctionM, std::optional<double>{-1.});
+                    toolkit::inputNumber("Junction (m)", edit.junctionM, std::optional<double>{-1.});
                     tip("Height of the cast return in metres (0 to 64). Use -1 to fit the available wall "
                         "interval.");
                 }
@@ -357,10 +357,10 @@ void LevelEditor::inspectRegion(const prkos::architecture::Region& region) {
                          {"closed", "Continuous", "Close the optional shaft."},
                          {"shaft", "Shaft", "Request a vertical connection in the available shared span."}});
             }
-            inputNumber("Opening size (m)", edit.openingSizeM, std::optional<double>{0.});
+            toolkit::inputNumber("Opening size (m)", edit.openingSizeM, std::optional<double>{0.});
             tip("Clear height on side walls, width on rear walls or shared floors. Zero uses the automatic "
                 "size.");
-            inputNumber("Opening offset (m)", edit.openingOffsetM);
+            toolkit::inputNumber("Opening offset (m)", edit.openingOffsetM);
             tip("Move a side opening upward or a horizontal aperture rightward, within its available span.");
             if (!rear) {
                 if (!edit.lockedProfile.empty()) {

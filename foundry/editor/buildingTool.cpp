@@ -5,7 +5,7 @@
 #include "editing/boxEditing.hpp"
 #include "editor/levelEditor.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
-#include "ui/numericInput.hpp"
+#include "toolkit/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
 #include <cmath>
@@ -497,7 +497,7 @@ void LevelEditor::inspectBuildingRoom(prkos::Camera& camera) {
     const std::pair<const char*, double*> fields[] = {
         {"Left (m)", &b.left}, {"Right (m)", &b.right}, {"Ceiling (m)", &b.top}, {"Floor (m)", &b.bottom}};
     for (const auto& [label, field] : fields) {
-        inputNumber(label, *field);
+        toolkit::inputNumber(label, *field);
         traceItem(label);
         tip("Enter applies the value. The floor is where characters walk; Y grows downwards.");
     }
@@ -595,7 +595,7 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     slider("Depth (m)", style.depthM, .5f, 20.f, "How far back from the front the buildings reach.");
     slider("Bevel (m)", style.bevelM, 0.f, .3f, "The bevel along the edges of the front cross-section.");
     auto seed = style.seed;
-    if (inputNumber("Seed", seed)) {
+    if (toolkit::inputNumber("Seed", seed)) {
         style.seed = seed;
     }
     traceItem("Seed");
@@ -674,11 +674,11 @@ void LevelEditor::inspectBuildingOpening() {
     auto at = *o.at, size = *o.size;
     const char* atLabel = vertical ? "Above its foot (m)" : "From the left (m)";
     const char* sizeLabel = vertical ? "Height (m)" : "Width (m)";
-    inputNumber(atLabel, at);
+    toolkit::inputNumber(atLabel, at);
     traceItem(atLabel);
     tip(vertical ? "How far the opening starts above the foot of its wall; 0 at the floor. Enter applies it."
                  : "How far the opening starts from the left end of its deck or roof. Enter applies it.");
-    inputNumber(sizeLabel, size);
+    toolkit::inputNumber(sizeLabel, size);
     traceItem(sizeLabel);
     tip("Enter applies it. An opening leaves no piece of structure shorter than half a metre: it runs on to "
         "the end instead.");

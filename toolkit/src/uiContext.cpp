@@ -1,13 +1,25 @@
-#include "editorUi.hpp"
+#include "toolkit/uiContext.hpp"
+
+#include "prkos/platform/sdl.hpp"
+
 #include <backends/imgui_impl_sdl3.h>
 #include <backends/imgui_impl_sdlrenderer3.h>
-#include <cmath>
-namespace foundry {
-EditorUi::EditorUi(SDL_Window* window, SDL_Renderer* target) : renderer(target) {
+#include <imgui.h>
+
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+
+namespace toolkit {
+using prkos::platform::checkSdl;
+
+UiContext::UiContext(SDL_Window* window, SDL_Renderer* target, const UiOptions& options) : renderer(target) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     auto& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    if (options.keyboardNavigation) {
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    }
     io.IniFilename = nullptr;
     if (!ImGui_ImplSDL3_InitForSDLRenderer(window, target)) {
         ImGui::DestroyContext();
@@ -19,12 +31,14 @@ EditorUi::EditorUi(SDL_Window* window, SDL_Renderer* target) : renderer(target) 
         throw std::runtime_error("Initialize Dear ImGui SDL composition");
     }
 }
-EditorUi::~EditorUi() {
+
+UiContext::~UiContext() {
     ImGui_ImplSDLRenderer3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
 }
-void EditorUi::begin(float density, float displayScale) {
+
+void UiContext::begin(float density, float displayScale) {
     const auto factor = displayScale / density;
     if (fontDensity != density || logicalScale != factor) {
         fontDensity = density;
@@ -42,7 +56,7 @@ void EditorUi::begin(float density, float displayScale) {
         auto* body = io.Fonts->AddFontFromFileTTF(font.c_str(), 16 * displayScale, nullptr, ranges);
         titleFont = io.Fonts->AddFontFromFileTTF(font.c_str(), 21 * displayScale, nullptr, ranges);
         if (!body || !titleFont) {
-            throw std::runtime_error("Load Foundry interface font");
+            throw std::runtime_error("Load the interface font " + font);
         }
         io.FontDefault = body;
         io.FontGlobalScale = 1 / density;
@@ -79,7 +93,8 @@ void EditorUi::begin(float density, float displayScale) {
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
 }
-void EditorUi::finish() {
+
+void UiContext::finish() {
     ImGui::Render();
     // The SDL backend submits positions in logical window units. SDL applies drawable
     // density to geometry and scissors together. Scene targets use physical pixels.
@@ -88,10 +103,12 @@ void EditorUi::finish() {
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
     checkSdl(SDL_SetRenderScale(renderer, 1, 1), "Restore drawable pixel coordinates");
 }
-void EditorUi::process(const SDL_Event& event) {
+
+void UiContext::process(const SDL_Event& event) {
     ImGui_ImplSDL3_ProcessEvent(&event);
     if (event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
         ImGui::SetNavCursorVisible(false);
     }
 }
-} // namespace foundry
+
+} // namespace toolkit

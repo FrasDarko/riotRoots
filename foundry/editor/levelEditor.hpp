@@ -4,13 +4,14 @@
 #include "editing/editSession.hpp"
 #include "editing/terrainCurves.hpp"
 #include "editing/terrainPreview.hpp"
+#include "graphics/graphics.hpp"
 #include "prkos/level/earthworks.hpp"
 #include "prkos/level/levelDaylight.hpp"
 #include "prkos/level/spatialSurvey.hpp"
 #include "prkos/procgen/architecture/roomShape.hpp"
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/render/terrainLayer.hpp"
-#include "ui/editorUi.hpp"
+#include "toolkit/uiContext.hpp"
 #include "view/organicView.hpp"
 #include <imgui.h>
 #include <span>
@@ -54,7 +55,7 @@ private:
     enum class Tool { Select, Surface, Anchor, Reserve, Region, Terrain, Building };
     enum class Kind { None, Surface, Anchor, Reservation, Region, Tunnel, BuildingRoom };
     enum class Prompt { None, Open, Save, Seed, Report, Image };
-    EditorUi ui;
+    toolkit::UiContext ui;
     EditSession session;
     Tool tool = Tool::Select;
     Kind kind = Kind::None;
