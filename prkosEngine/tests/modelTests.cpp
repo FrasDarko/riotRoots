@@ -106,6 +106,9 @@ std::vector<std::uint8_t> testFile() {
     const int aIndices = b.accessor(indices, 5123, "SCALAR", 1);
     const int aInverse = b.accessor(inverseBind, 5126, "MAT4", 16);
     const int aTriangle = b.accessor(triangle, 5126, "VEC3", 3);
+    // Vertex colours for the mirrored triangle: their mean tints its (otherwise default) material.
+    const std::vector<float> tint{1, 0.5f, 0.25f, 1, 1, 0.5f, 0.25f, 1, 1, 0.5f, 0.25f, 1};
+    const int aTint = b.accessor(tint, 5126, "VEC4", 4);
     // A PNG's first bytes are enough for its size to be read: 64 x 32.
     const std::vector<std::uint8_t> png{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0,
                                         0,    13,  'I', 'H', 'D',  'R',  0,    0,    0, 64,
@@ -121,7 +124,7 @@ std::vector<std::uint8_t> testFile() {
         {{"name", "upper"}, {"translation", {0, 1, 0}}, {"children", {3}}},
         {{"name", "badge"}, {"mesh", 1}, {"translation", {0.5, 0.5, 0.1}}},
         {{"name", "ignored child"}},
-        {{"name", "mirror"}, {"mesh", 1}, {"scale", {-1, 1, 1}}, {"translation", {5, 0, 0}}},
+        {{"name", "mirror"}, {"mesh", 2}, {"scale", {-1, 1, 1}}, {"translation", {5, 0, 0}}},
     });
     doc["skins"] = Json::array({{{"joints", {1, 2}}, {"inverseBindMatrices", aInverse}}});
     doc["meshes"] = Json::array({
@@ -134,6 +137,8 @@ std::vector<std::uint8_t> testFile() {
                                       {"indices", aIndices},
                                       {"material", 0}}})}},
         {{"name", "badge"}, {"primitives", Json::array({{{"attributes", {{"POSITION", aTriangle}}}}})}},
+        {{"name", "tinted"},
+         {"primitives", Json::array({{{"attributes", {{"POSITION", aTriangle}, {"COLOR_0", aTint}}}}})}},
     });
     doc["materials"] = Json::array({{{"name", "Cloth"},
                                      {"pbrMetallicRoughness",
@@ -210,6 +215,10 @@ int main(int argc, char** argv) try {
                 cloth.alphaCutoff == 0.4f && cloth.doubleSided,
             "materials are read");
     require(m.parts[0].material == 0 && m.parts[1].material == -1, "parts name their material");
+    require(m.parts[2].material == 1 && std::abs(m.materials[1].baseColour[1] - 0.5f) < 1e-6 &&
+                std::abs(m.materials[1].baseColour[2] - 0.25f) < 1e-6 &&
+                m.materials[0].baseColour[1] == 0.25f,
+            "vertex colours tint a copy of the material of their primitive");
     require(m.images.size() == 1 && m.images[0].width == 64 && m.images[0].height == 32 &&
                 m.images[0].encoded.size() == 29,
             "images keep their bytes and size");

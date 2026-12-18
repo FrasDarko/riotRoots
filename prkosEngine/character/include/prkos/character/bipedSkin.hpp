@@ -5,8 +5,10 @@
 /// sides, everything else straight (`biped::bindPose`). Besides the 22 bones a skin may have 30 finger
 /// joints (`thumb1_R` ... `pinky3_L`, each under the one before, the first under the hand, modelled
 /// straight) and crest joints (`crest1`, `crest2`, ... under the head). `BipedSkin` drives those from
-/// the pose: an empty hand's fingers by `biped::Pose::curl`, a hand that holds something closed round
-/// it, the crest by `biped::Pose::hairBend`.
+/// the pose (a model with other names gives them in `BindingOptions::jointOfBone`, as `skin.json`'s `bones`
+/// does: `"index1_R": "index_01_r"`, `"crest1": "Hair.Crown"`; crest joints need not form a chain, each
+/// sweeps about its own pivot): an empty hand's fingers by `biped::Pose::curl`, a hand that holds something
+/// closed round it, the crest by `biped::Pose::hairBend`.
 ///
 /// @code
 ///   using namespace prkos;

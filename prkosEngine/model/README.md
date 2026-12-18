@@ -37,4 +37,4 @@ has exactly one joint and is drawn like any other.
 
 Refused with a message naming the reason: external buffers or images, sparse accessors, primitives that
 are not triangle lists, required extensions, a second skin. Animations, morph targets, cameras and
-lights are ignored: motion comes from the engine's rigs, not from files.
+lights are ignored; vertex colours (`COLOR_0`) are averaged into a copy of the primitive's material, as a vertex has no colour of its own: motion comes from the engine's rigs, not from files.

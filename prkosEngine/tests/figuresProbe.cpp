@@ -3,7 +3,12 @@
 // renderer's model pass in plain light, written as PNG pictures to compare with the animation prototype's
 // drawings.
 //
-//     figures_probe <staged assets> <asset sources> <output folder>
+//     figures_probe <staged assets> <asset sources> <output folder> [skin id ...]
+//
+// With skin ids (folders of assets/characters/batter/skins) it draws those skins, each beside design-b, in
+// her poses (stand, a gait frame, her swing, crouched, her bind pose from the side, the front and the back,
+// and her hands close) holding the bat of the skin's descriptor, as <output folder>/skinb-<id>-<view>.png,
+// and nothing else.
 //
 // It writes figures-batter-apose.png (her bind pose: facing right, the viewer, away), figures-batter-walk.png
 // (frames of her walk, one turned toward the viewer), figures-batter-bat.png (standing with the bat, raised,
@@ -85,7 +90,92 @@ paint::ModelInstance instance(paint::ModelHandle handle, const character::SkinPo
             .palette = pose.palette};
 }
 
-int run(char** argv) {
+/// The batter's skins side by side: `design-b` on the left, `id` on the right, in a few poses.
+int compareSkins(Studio& studio, paint::PainterlyRenderer& painter, const std::filesystem::path& sources,
+                 const std::filesystem::path& output, const std::string& id) {
+    const biped::Body body(biped::defaultBodySpec());
+    const biped::Body emptyHanded(biped::release(body.spec(), biped::Side::Right));
+    const double u = body.unitsPerCm() * 100;
+    struct Wearer {
+        std::shared_ptr<const model::Model> model;
+        std::unique_ptr<character::BipedSkin> skin;
+        model::Model bat;
+        paint::ModelHandle modelHandle{}, batHandle{};
+    };
+    std::vector<Wearer> wearers;
+    for (const std::string& skinId : {std::string("design-b"), id}) {
+        const auto info = character::readSkinInfo(sources / "characters/batter/skins" / skinId);
+        Wearer w;
+        w.model = std::make_shared<const model::Model>(character::skinModel(info, {.body = &body}));
+        w.skin = std::make_unique<character::BipedSkin>(
+            w.model, body, character::BindingOptions{.jointOfBone = info.jointOfBone});
+        const auto itemSkin = info.items.find("bat");
+        w.bat = character::skinModel(
+            character::readSkinInfo(sources / "items/bat/skins" /
+                                    (itemSkin == info.items.end() ? "design-b" : itemSkin->second)),
+            {.body = &body});
+        w.modelHandle = painter.uploadModel(*w.model);
+        w.batHandle = painter.uploadModel(w.bat);
+        std::cout << skinId << ": " << w.model->triangleCount() << " triangles, " << w.model->joints.size()
+                  << " joints, " << w.model->images.size() << " images\n";
+        wearers.push_back(std::move(w));
+    }
+    int failures = 0;
+    std::vector<character::SkinPose> placed;
+    placed.reserve(16);
+    // One picture: each wearer in its place, in the solved pose made for it by `make(x)`.
+    const auto picture = [&](const char* view, const Camera& camera, double separation, bool withBat,
+                             const auto& make) {
+        std::vector<paint::ModelInstance> shown;
+        placed.clear();
+        for (std::size_t i = 0; i < wearers.size(); ++i) {
+            const biped::Body& who = withBat ? body : emptyHanded;
+            const double x = (i == 0 ? -0.5 : 0.5) * separation * u;
+            const biped::Solved solved = make(who, x);
+            placed.emplace_back();
+            wearers[i].skin->pose(who, solved, placed.back());
+            shown.push_back(instance(wearers[i].modelHandle, placed.back()));
+            if (withBat) {
+                placed.push_back(
+                    character::itemPose(solved.attachments[static_cast<std::size_t>(who.attachment("bat"))],
+                                        solved.bones[biped::HandR].rotation, u));
+                shown.push_back(instance(wearers[i].batHandle, placed.back()));
+            }
+        }
+        check(SDL_SetRenderDrawColor(studio.renderer, 18, 27, 33, 255) && SDL_RenderClear(studio.renderer),
+              "Clear the target");
+        painter.drawModels(shown, camera, studio.viewport(), paint::PlainLight{}, true);
+        if (studio.save(output / ("skinb-" + id + "-" + view + ".png")) < 0.01) {
+            ++failures;
+        }
+    };
+    const Camera whole{{0, -0.95}, 16 / 3.6};
+    const auto standingAt = [&](const char* name, double yaw) {
+        return [=](const biped::Body& who, double x) { return figurePoses::standing(who, name, x, yaw); };
+    };
+    picture("stand", whole, 1.6, true, standingAt("stand", 0));
+    picture("gait", whole, 1.6, true, [&](const biped::Body& who, double x) {
+        return figurePoses::walking(who, 0.9, 35, x - 0.6 * u);
+    });
+    picture("swing", whole, 1.6, true,
+            [&](const biped::Body& who, double x) { return figurePoses::swinging(who, 0.38, x); });
+    picture("crouch", whole, 1.6, true,
+            [&](const biped::Body& who, double x) { return figurePoses::crouched(who, x); });
+    picture("front", whole, 1.2, true, standingAt("stand", 90));
+    picture("back", whole, 1.2, true, standingAt("stand", -90));
+    picture("apose", whole, 1.2, false,
+            [&](const biped::Body& who, double x) { return figurePoses::aPose(who, x); });
+    picture("hands", Camera{{0.2, -0.9}, 16 / 1.5}, 1.2, true, standingAt("stand", 20));
+    picture("head", Camera{{0, -1.55}, 16 / 0.9}, 0.5, true, standingAt("stand", 70));
+    for (Wearer& w : wearers) {
+        painter.releaseModel(w.modelHandle);
+        painter.releaseModel(w.batHandle);
+    }
+    std::cout << (failures == 0 ? "ok" : "failed") << '\n';
+    return failures == 0 ? 0 : 1;
+}
+
+int run(int argc, char** argv) {
     const std::filesystem::path staged = argv[1], sources = argv[2], output = argv[3];
     std::filesystem::create_directories(output);
     SDL_GPUDevice* device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, nullptr);
@@ -98,6 +188,9 @@ int run(char** argv) {
     {
         Studio studio(device, 1280, 800);
         paint::PainterlyRenderer painter(device, studio.renderer, staged);
+        if (argc > 4) {
+            return compareSkins(studio, painter, sources, output, argv[4]);
+        }
 
         // The skins as the game finds them: folders that name their generators.
         const biped::Body body(biped::defaultBodySpec());
@@ -239,7 +332,7 @@ int main(int argc, char** argv) {
     }
     int status = 1;
     try {
-        status = run(argv);
+        status = run(argc, argv);
     } catch (const std::exception& error) {
         std::cerr << "figures_probe: " << error.what() << '\n';
     }

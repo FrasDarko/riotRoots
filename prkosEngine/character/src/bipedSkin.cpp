@@ -20,24 +20,29 @@ BipedSkin::BipedSkin(std::shared_ptr<const model::Model> model, const biped::Bod
     if (binding_.unmatchedBones().size() == static_cast<std::size_t>(biped::boneCount)) {
         throw std::runtime_error("character: the model '" + model_->name + "' has none of the body's joints");
     }
+    // A finger or crest joint is found by the body's name for it, unless the descriptor renames it.
+    const auto joint = [&](const std::string& name) {
+        const auto renamed = options.jointOfBone.find(name);
+        return model_->findJoint(renamed != options.jointOfBone.end() ? renamed->second : name);
+    };
     fingers_ = true;
     for (const biped::Side s : biped::sides) {
         for (std::size_t f = 0; f < fingerNames.size(); ++f) {
             for (std::size_t k = 0; k < 3; ++k) {
                 const std::string name = std::string(fingerNames[f]) + std::to_string(k + 1) +
                                          (s == biped::Side::Right ? "_R" : "_L");
-                const int joint = model_->findJoint(name);
-                finger_[biped::index(s)][f][k] = joint;
-                fingers_ = fingers_ && joint >= 0;
+                const int found = joint(name);
+                finger_[biped::index(s)][f][k] = found;
+                fingers_ = fingers_ && found >= 0;
             }
         }
     }
     for (int i = 1;; ++i) {
-        const int joint = model_->findJoint("crest" + std::to_string(i));
-        if (joint < 0) {
+        const int found = joint("crest" + std::to_string(i));
+        if (found < 0) {
             break;
         }
-        crest_.push_back(joint);
+        crest_.push_back(found);
     }
     extra_.assign(model_->joints.size(), Quat{});
 }
