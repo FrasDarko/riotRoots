@@ -387,7 +387,8 @@ std::vector<Hole> build(const layout::Layout& L, const BuildOptions& opts) {
                 continue; // exact check against the layout
             }
             insert(f.outer);
-            out.push_back(Hole{HoleKind::Hole, true, std::nullopt, std::move(f.ring), std::move(f.rim)});
+            out.push_back(
+                Hole{HoleKind::Hole, true, std::nullopt, std::move(f.ring), std::move(f.rim), std::nullopt});
         }
     }
 
@@ -429,7 +430,7 @@ std::vector<Hole> build(const layout::Layout& L, const BuildOptions& opts) {
                 insert(f.outer);
                 out.push_back(Hole{HoleKind::Hole, through,
                                    through ? std::nullopt : std::optional<double>(r2(depth)),
-                                   std::move(f.ring), std::move(f.rim)});
+                                   std::move(f.ring), std::move(f.rim), std::nullopt});
             }
         }
     }

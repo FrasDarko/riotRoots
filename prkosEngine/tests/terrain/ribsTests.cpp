@@ -439,7 +439,8 @@ void run(const json& ref, json& want) {
                 if (!ok) {
                     continue;
                 }
-                holes.push_back(Hole{HoleKind::Hole, through, through ? BODY_DEPTH : depth, f.ring, f.rim});
+                holes.push_back(
+                    Hole{HoleKind::Hole, through, through ? BODY_DEPTH : depth, f.ring, f.rim, std::nullopt});
                 outers.push_back(f.outer);
                 break;
             }

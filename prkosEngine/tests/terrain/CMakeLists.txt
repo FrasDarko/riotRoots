@@ -67,6 +67,9 @@ terrain_test(terrain_tiers_tests tiersTests.cpp engine.terrain.tiers)
 terrain_test(terrain_caves_tests cavesTests.cpp engine.terrain.caves)
 # Terrains generated side by side join into one: parts moved, curves numbered, ground and walk lines whole.
 terrain_test(terrain_merge_tests mergeTests.cpp engine.terrain.merge)
+# The OchreV1 look (visual.hpp, palette.hpp): noise and hash against independent values, the world frame,
+# when the look is on, the palettes, and what it adds to a description and to its merge.
+terrain_test(terrain_visual_tests visualTests.cpp engine.terrain.visual)
 
 # ---- terrain painter (prkosEngine/procgen/terrainPaint) ------------------------------------------
 if(TARGET prkos::terrainPaint)

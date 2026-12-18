@@ -168,6 +168,12 @@ Description merge(std::span<const Placed> pieces, const World& world) {
     out.parts.body.ribAngle = first.parts.body.ribAngle;
     out.walkable.headroom = first.walkable.headroom;
     out.walkable.maxStep = first.walkable.maxStep;
+    // The look is the same in every piece. The merged world's origin in the level is where the first piece's
+    // lies, less the first piece's place in the merged world (both are whole metres, so this is exact).
+    out.visual.version = first.visual.version;
+    out.visual.params = first.visual.params;
+    out.visual.originM = {first.visual.originM[0] - pieces.front().x / visual::unitsPerMetre,
+                          first.visual.originM[1] - pieces.front().y / visual::unitsPerMetre};
     const bool ownParams =
         std::ranges::any_of(pieces, [](const Placed& p) { return !p.terrain->source.curveParams.empty(); });
     double seam = NAN; // where the last piece ended
@@ -189,6 +195,8 @@ Description merge(std::span<const Placed> pieces, const World& world) {
         for (std::vector<Point>& curve : piece.source.curves) {
             out.source.curves.push_back(std::move(curve));
         }
+        out.visual.surfaceIds.insert(out.visual.surfaceIds.end(), piece.visual.surfaceIds.begin(),
+                                     piece.visual.surfaceIds.end());
         move(piece.parts.body, dx, dy);
         move(piece.parts.recess, dx, dy);
         for (Bed& bed : piece.parts.beds) {

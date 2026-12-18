@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 
 namespace prkos::terrain {
@@ -23,12 +25,27 @@ std::optional<double> Source::param(std::string_view wanted) const {
 // ---------------------------------------------------------------- names of the kinds
 namespace {
 constexpr std::array<HoleKind, 2> HOLE_KINDS{HoleKind::Hole, HoleKind::Groove};
+constexpr std::array<CavityKind, 4> CAVITY_KINDS{CavityKind::Through, CavityKind::Recess, CavityKind::Shallow,
+                                                 CavityKind::Deep};
 constexpr std::array<BedKind, 2> BED_KINDS{BedKind::Shelf, BedKind::Foreset};
 constexpr std::array<PlateKind, 6> PLATE_KINDS{PlateKind::Cap,   PlateKind::CapLow,    PlateKind::CapRaised,
                                                PlateKind::Talus, PlateKind::BodyPlate, PlateKind::Ground};
 } // namespace
 std::string_view name(HoleKind kind) {
     return kind == HoleKind::Groove ? "groove" : "hole";
+}
+std::string_view name(CavityKind kind) {
+    switch (kind) {
+    case CavityKind::Through:
+        return "through";
+    case CavityKind::Recess:
+        return "recess";
+    case CavityKind::Shallow:
+        return "shallow";
+    case CavityKind::Deep:
+        return "deep";
+    }
+    return "through";
 }
 std::string_view name(BedKind kind) {
     return kind == BedKind::Foreset ? "foreset" : "shelf";
@@ -85,9 +102,48 @@ void writeHoles(JsonWriter& json, const std::vector<Hole>& holes) {
             }
             json.endArray();
         }
+        if (h.cavity) {
+            json.key("cavity").beginObject();
+            json.key("kind").string(name(h.cavity->kind));
+            json.key("cell").beginArray();
+            json.number(h.cavity->cellI).number(h.cavity->cellJ).number(h.cavity->ring);
+            json.endArray();
+            json.endObject();
+        }
         json.endObject();
     }
     json.endArray();
+}
+// `visual`: what the OchreV1 look keeps in the description; nothing is written for the Legacy look, so its
+// text is the text it always had. The identity of a curve is written as 16 hex digits (JSON numbers are
+// doubles).
+void writeVisual(JsonWriter& json, const VisualInfo& visual) {
+    if (visual.version == legacyVisualVersion) {
+        return;
+    }
+    json.key("visual").beginObject();
+    json.key("version").number(visual.version);
+    const VisualParamsV2& p = visual.params;
+    json.key("params").beginObject();
+    json.key("compactness").number(p.compactness);
+    json.key("variation").number(p.variation);
+    json.key("zoneM").number(p.zoneM);
+    json.key("holeDensity").number(p.holeDensity);
+    json.key("throughRatio").number(p.throughRatio);
+    json.key("angleDeg").number(p.angleDeg);
+    json.key("warpM").number(p.warpM);
+    json.endObject();
+    json.key("origin").beginArray();
+    json.number(visual.originM[0]).number(visual.originM[1]);
+    json.endArray();
+    json.key("surfaceIds").beginArray();
+    for (const std::uint64_t id : visual.surfaceIds) {
+        char text[17];
+        std::snprintf(text, sizeof text, "%016llx", static_cast<unsigned long long>(id));
+        json.string(text);
+    }
+    json.endArray();
+    json.endObject();
 }
 // z, depth, relief (, ribAngle), rings, holes
 void writeHoledPart(JsonWriter& json, const HoledPart& part, const double* ribAngle) {
@@ -226,6 +282,8 @@ std::string toJson(const Description& terrain) {
     json.key("lines");
     writeRings(json, terrain.walkable.lines);
     json.endObject();
+
+    writeVisual(json, terrain.visual);
 
     json.endObject();
     return json.text();
@@ -376,8 +434,50 @@ std::vector<Hole> readHoles(const Json& value, const Where& at) {
                 step.depth = number(s, stepAt, "depth");
             }
         }
+        if (const Json* cavity = find(j, here, "cavity")) {
+            const Where cavityAt{&here, "cavity"};
+            Cavity& c = h.cavity.emplace();
+            c.kind = readKind(need(*cavity, cavityAt, "kind"), Where{&cavityAt, "kind"}, CAVITY_KINDS);
+            const std::array<double, 3> cell =
+                fixedNumbers<3>(need(*cavity, cavityAt, "cell"), Where{&cavityAt, "cell"});
+            c.cellI = static_cast<std::int32_t>(cell[0]);
+            c.cellJ = static_cast<std::int32_t>(cell[1]);
+            c.ring = static_cast<std::uint32_t>(cell[2]);
+        }
     }
     return holes;
+}
+VisualInfo readVisual(const Json& value, const Where& at) {
+    VisualInfo visual;
+    visual.version = static_cast<std::uint32_t>(number(value, at, "version"));
+    const Where paramsAt{&at, "params"};
+    const Json& params = need(value, at, "params");
+    VisualParamsV2& p = visual.params;
+    p.visualVersion = visual.version;
+    p.compactness = number(params, paramsAt, "compactness");
+    p.variation = number(params, paramsAt, "variation");
+    p.zoneM = number(params, paramsAt, "zoneM");
+    p.holeDensity = number(params, paramsAt, "holeDensity");
+    p.throughRatio = number(params, paramsAt, "throughRatio");
+    p.angleDeg = number(params, paramsAt, "angleDeg");
+    p.warpM = number(params, paramsAt, "warpM");
+    visual.originM = fixedNumbers<2>(need(value, at, "origin"), Where{&at, "origin"});
+    const Where idsAt{&at, "surfaceIds"};
+    const Json& ids = needArray(need(value, at, "surfaceIds"), idsAt);
+    for (const Json& id : ids) {
+        const Where here{&idsAt, {}, visual.surfaceIds.size()};
+        if (!id.is_string() || id.get_ref<const std::string&>().size() != 16) {
+            fail(here, "expected 16 hexadecimal digits, found " + id.dump());
+        }
+        const std::string& text = id.get_ref<const std::string&>();
+        char* end = nullptr;
+        const unsigned long long parsed = std::strtoull(text.c_str(), &end, 16);
+        if (end != text.c_str() + text.size()) {
+            fail(here, "expected 16 hexadecimal digits, found " + id.dump());
+        }
+        visual.surfaceIds.push_back(parsed);
+    }
+    return visual;
 }
 void readHoledPart(const Json& j, const Where& at, HoledPart& part) {
     part.z = number(j, at, "z");
@@ -553,6 +653,9 @@ Description fromJson(std::string_view json) {
     terrain.walkable.maxStep = number(walkable, walkableAt, "maxStep");
     terrain.walkable.lines =
         coordinateLists(need(walkable, walkableAt, "lines"), Where{&walkableAt, "lines"});
+    if (const Json* visual = find(root, top, "visual")) {
+        terrain.visual = readVisual(*visual, Where{&top, "visual"});
+    }
     return terrain;
 }
 

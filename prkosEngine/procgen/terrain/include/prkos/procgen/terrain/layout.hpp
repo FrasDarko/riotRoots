@@ -546,7 +546,11 @@ struct SlabEnd {
 /// @brief One walkable surface (one input curve) with its per-column data.
 /// @details All per-column arrays have Layout::NX elements (index = integer world x) unless noted.
 struct Surface {
-    int si{};          ///< index in Layout::surfs
+    int si{}; ///< index in Layout::surfs
+    /// Index of its curve in the list given to generate (a curve that was too short is not a surface, so
+    /// this is not `si`). Bookkeeping for what is looked up per curve, such as its persistent identity
+    /// (BuildOptions::surfaceIds); no decision of the layout reads it.
+    int inputIndex{};
     double x0{}, x1{}; ///< first / last x of the curve (with the benches of a tiered free end)
     int xi0{}, xi1{};  ///< first / last integer column inside [x0, x1]
     double seed{};     ///< Layout::seed

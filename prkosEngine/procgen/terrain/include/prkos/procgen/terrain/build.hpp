@@ -25,7 +25,10 @@
 #include "prkos/procgen/terrain/layout.hpp"
 #include "prkos/procgen/terrain/plates.hpp"
 #include "prkos/procgen/terrain/strata.hpp"
+#include "prkos/procgen/terrain/visual.hpp"
 
+#include <array>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -54,6 +57,21 @@ struct BuildOptions {
     /// The oblique projection the parts are built for: the reference's fixed `PROJECTION`, here an
     /// option so that a level can choose how steeply its world is seen (DETERMINISM.md, section 6).
     Projection projection = PROJECTION;
+    /// @name The visual procedure (visual.hpp)
+    /// @{
+    /// Which procedure builds the look of the rock and with what. The default is Legacy (visualVersion 1),
+    /// so a build that says nothing about it is the build the generator always made. Version 2 (OchreV1)
+    /// takes effect only where visualV2Active says so.
+    VisualParamsV2 visual = legacyVisual();
+    /// Where the world of this build lies in the level: the level's metres of its top left corner. All
+    /// OchreV1 noise is sampled at level metres, `origin + (x, y) / 24`, never at local coordinates, so a
+    /// piece and its neighbour agree on a seam (visual::WorldFrame).
+    std::array<double, 2> worldOriginM{0, 0};
+    /// The persistent identity of every curve given to layout::generate, in that order (the level derives
+    /// them from the curves' authored identities: terrainSurfaceId). OchreV1 seeds the details of a curve's
+    /// plates from it, so that an edit of another curve leaves them alone. Missing entries count as 0.
+    std::vector<std::uint64_t> surfaceIds;
+    /// @}
 };
 
 /// @brief Counters of what build produced (`terrain.stats` of the reference, without the timing).
@@ -69,6 +87,11 @@ struct BuildStats {
 /// @brief Build the terrain description of a layout.
 /// @param stats If not null, receives the counters.
 Description build(const layout::Layout& L, const BuildOptions& opts = {}, BuildStats* stats = nullptr);
+
+/// @return Whether a build with these layout parameters and this visual procedure takes the OchreV1 path:
+/// visualVersion 2, the Voronoi ribs (`ribStyle` 2) and rib gaps (`ribGaps` at least 0.5). Everything else
+/// is built exactly as it always was.
+bool visualV2Active(const layout::Params& params, const VisualParamsV2& visual);
 
 /// @brief The options of a quick, coarse build for immediate feedback while the input changes.
 /// @details The values the reference's editor uses while a curve is dragged: a three times coarser

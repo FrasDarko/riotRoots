@@ -38,7 +38,9 @@ struct Placed {
 /// and the one on the other side become one ring, and the walkable lines that meet there one line, when
 /// nothing but flat ground meets the seam from both sides; anything else stays as the pieces have it.
 /// The seed and the parameters of the source, the projection and the body's rib angle are those of the
-/// first piece.
+/// first piece. So is the visual look (Description::visual): its identities of the curves follow each other
+/// like the curves, and the origin of the merged world in the level is that of the first piece less its
+/// place in the merged world, so every piece, placed in it, samples the same noise at the same rock.
 /// @pre At least one piece, all built with the same projection and parameters.
 Description merge(std::span<const Placed> pieces, const World& world);
 } // namespace prkos::terrain
