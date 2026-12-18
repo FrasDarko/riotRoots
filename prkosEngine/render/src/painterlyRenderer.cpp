@@ -6,13 +6,114 @@
 #include <algorithm>
 #include <bitset>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <future>
+#include <iterator>
 #include <optional>
 #include <set>
 namespace prkos::paint {
 namespace {
 using Canvas = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
+int floorDiv(int a, int n) {
+    return a >= 0 ? a / n : -((-a + n - 1) / n);
+}
+int ceilDiv(int a, int n) {
+    return -floorDiv(-a, n);
+}
+/// A rectangle of texels of the shadow lattice, [x0, x1) x [y0, y1): in texels of the level (the lattice's
+/// grid, fixed in the level) or of the lattice's textures, as said where it is used.
+struct Area {
+    int x0{}, y0{}, x1{}, y1{};
+    bool empty() const {
+        return x1 <= x0 || y1 <= y0;
+    }
+    long long size() const {
+        return empty() ? 0 : static_cast<long long>(x1 - x0) * (y1 - y0);
+    }
+    Area grown(int dx, int dy) const {
+        return {x0 - dx, y0 - dy, x1 + dx, y1 + dy};
+    }
+    Area shifted(int dx, int dy) const {
+        return {x0 + dx, y0 + dy, x1 + dx, y1 + dy};
+    }
+    Area meet(const Area& o) const {
+        return {std::max(x0, o.x0), std::max(y0, o.y0), std::min(x1, o.x1), std::min(y1, o.y1)};
+    }
+    Area join(const Area& o) const {
+        return {std::min(x0, o.x0), std::min(y0, o.y0), std::max(x1, o.x1), std::max(y1, o.y1)};
+    }
+    bool contains(const Area& o) const {
+        return o.x0 >= x0 && o.y0 >= y0 && o.x1 <= x1 && o.y1 <= y1;
+    }
+    /// The blocks of n x n texels it touches, in texels of the coarser level.
+    Area blocks(int n) const {
+        return {floorDiv(x0, n), floorDiv(y0, n), ceilDiv(x1, n), ceilDiv(y1, n)};
+    }
+    SDL_Rect rect() const {
+        return {x0, y0, x1 - x0, y1 - y0};
+    }
+    auto operator<=>(const Area&) const = default;
+};
+/// `a` without `b`, in up to four rectangles.
+std::vector<Area> without(const Area& a, const Area& b) {
+    const Area both = a.meet(b);
+    if (both.empty()) {
+        return a.empty() ? std::vector<Area>{} : std::vector<Area>{a};
+    }
+    std::vector<Area> rest;
+    for (const Area& part : {Area{a.x0, a.y0, a.x1, both.y0}, Area{a.x0, both.y1, a.x1, a.y1},
+                             Area{a.x0, both.y0, both.x0, both.y1}, Area{both.x1, both.y0, a.x1, both.y1}}) {
+        if (!part.empty()) {
+            rest.push_back(part);
+        }
+    }
+    return rest;
+}
+/// The non-empty ones of `areas` within `within`, joined where a join covers no more than the two do, then
+/// cut apart where they still overlap: what to draw once each.
+std::vector<Area> tidy(std::vector<Area> areas, const Area& within) {
+    for (auto& a : areas) {
+        a = a.meet(within);
+    }
+    std::erase_if(areas, [](const Area& a) { return a.empty(); });
+    for (bool joined = true; joined;) {
+        joined = false;
+        for (size_t i = 0; i < areas.size() && !joined; ++i) {
+            for (size_t j = i + 1; j < areas.size() && !joined; ++j) {
+                const Area both = areas[i].join(areas[j]);
+                if (both.size() <= areas[i].size() + areas[j].size()) {
+                    areas[i] = both;
+                    areas.erase(areas.begin() + static_cast<std::ptrdiff_t>(j));
+                    joined = true;
+                }
+            }
+        }
+    }
+    std::vector<Area> apart;
+    for (const Area& a : areas) {
+        std::vector<Area> pieces{a};
+        for (const Area& taken : apart) {
+            std::vector<Area> left;
+            for (const Area& piece : pieces) {
+                const auto rest = without(piece, taken);
+                left.insert(left.end(), rest.begin(), rest.end());
+            }
+            pieces = std::move(left);
+        }
+        apart.insert(apart.end(), pieces.begin(), pieces.end());
+    }
+    return apart;
+}
+/// One thing that casts into the shadows the lattice keeps: a rock tile or a room as drawn (what, its data,
+/// how it is drawn), and where it lies in texels of the level.
+struct Caster {
+    std::uintptr_t what{}, data{};
+    std::uint32_t count{};
+    int kind{};
+    Area area;
+    auto operator<=>(const Caster&) const = default;
+};
 double since(Uint64 start) {
     return double(SDL_GetTicksNS() - start) / 1e6;
 }
@@ -103,11 +204,11 @@ Pipeline latticePipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUSh
 /// A render pass into the part of `texture` in use, cleared to `clear`, with `depthStencil` cleared to far
 /// and zero if given (and kept for a later pass if `keep`).
 SDL_GPURenderPass* latticePass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* texture, int w, int h, float clear,
-                               SDL_GPUTexture* depthStencil = nullptr, bool keep = false) {
+                               SDL_GPUTexture* depthStencil = nullptr, bool keep = false, bool load = false) {
     SDL_GPUColorTargetInfo target{};
     target.texture = texture;
     target.clear_color = {clear, 0, 0, 0};
-    target.load_op = SDL_GPU_LOADOP_CLEAR;
+    target.load_op = load ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR;
     target.store_op = SDL_GPU_STOREOP_STORE;
     SDL_GPUDepthStencilTargetInfo depth{};
     depth.texture = depthStencil;
@@ -190,25 +291,54 @@ struct PainterlyRenderer::Impl {
     std::shared_ptr<const geometry::Daylight> daylightShown;
     Pipeline rockDepth, castingMask, castingDepth, castingCut, shadowMin, shadowMarch, shadowSoften,
         lampMarch, lampSoften;
-    /// The shadow lattice, cast every frame (castShadows) from the depth of the rock and of the rooms and
-    /// castings: that depth, the nearest depth of its 4 x 4 and 16 x 16 blocks, the texels in the sun's
-    /// shadow and in each lamp's (a channel each), each softened, and the depth and stencil its depth pass
-    /// tests. The textures have room to
-    /// spare, so that panning and zooming seldom replace them; w x h texels are in use. Models cast into it
-    /// too; they are thin where all else is solid behind its nearest depth, so where one is nearest `back`
-    /// holds the depth of its back faces (made with the first model that casts a shadow).
+    /// The shadow lattice (castShadows): the depth of the rock, the rooms and castings and the models, the
+    /// nearest depth of its 4 x 4 and 16 x 16 blocks, the texels in the sun's shadow (`hits`) and softened,
+    /// and those in each lamp's (a channel each), with the depth and stencil its depth pass tests. Its texels
+    /// are a grid fixed in the level (`ox`, `oy` its corner in that grid) at the screen's resolution. It
+    /// keeps the shadows the rock and the rooms cast from frame to frame (`kept` says what they were cast
+    /// from) and casts them again only where those change, where the lattice comes to lie anew as the view
+    /// moves (in steps of `step` texels), or all over when the light, the resolution or the depths change.
+    /// Models cast into it every frame around them and within the view only: the rays there look through the
+    /// models alone, on top of the shadow the rock and rooms cast there (the kept `hits`); what changes is
+    /// set aside first and put back in the next frame. They are thin where all else is solid behind its
+    /// nearest depth, so where one is nearest `back` holds the depth of its back faces (made with the first
+    /// model that casts a shadow). The lamps' shadows are cast every frame over the view. The kept textures
+    /// come in two sets, so that moving the lattice copies from one to the other; they have room to spare, so
+    /// that panning and zooming seldom replace them; w x h texels are in use.
     struct Lattice {
-        Texture depth, min4, min16, hits, soft, lampHits, lampSoft, depthStencil, back;
+        struct Kept {
+            Texture depth, min4, min16, soft;
+            Texture hits; ///< Not softened, of the rock and rooms alone: in the two sets, not aside.
+        };
+        std::array<Kept, 2> sets;
+        int current{}; ///< The set in use.
+        Kept aside;    ///< What the models' shadows covered in the set in use.
+        /// Where `aside` holds it, in the lattice's texels: of depth, min4, min16 and soft.
+        std::vector<Area> asideDepth, asideMin4, asideMin16, asideSoft;
+        Texture hits, rows, lampHits, lampSoft, depthStencil, back;
         int capacityW{}, capacityH{}, w{}, h{};
+        int ox{}, oy{};                ///< Its corner in texels of the level, a multiple of 16.
+        Area core;                     ///< Where the sun's shadow is cast, in texels of the level.
+        Area seen;                     ///< The view, in texels of the level.
         double x0{}, y0{}, perMetre{}; ///< Its corner in level metres; texels per metre.
         /// How the sun casts the shadows (TerrainShading::shadowRay): the ray, its bias; the nearest depth
-        /// there is and the longest shadow, in the terrain's units.
+        /// there is (`kept` of the rock and rooms, `nearest` with the models) and the longest shadow, in the
+        /// terrain's units.
         std::array<float, 4> ray{};
-        double nearest{}, reach{};
+        double keptNearest{}, nearest{}, reach{};
         double unitsPerMetre{24}, frontZ{}; ///< The terrain's units, and the depth of the rooms' fronts.
         bool planned{};                     ///< planShadows() chose to cast them in this frame.
         bool cast{};                        ///< Cast in this frame.
         bool lampsCast{};                   ///< The lamps' shadows too.
+        /// What the kept shadows were cast from: valid, the resolution, depths and light, where the lattice
+        /// and its core lay (texels of the level), and the rock tiles and rooms that cast them, in order.
+        struct Source {
+            bool valid{};
+            double perMetre{}, nearest{}, unitsPerMetre{}, frontZ{};
+            std::array<float, 4> ray{};
+            Area whole, core;
+            std::vector<Caster> casters;
+        } kept;
         /// The depths the depth pass tells apart: from somewhat nearer than the nearest, so many units.
         static constexpr double span = 8192;
         /// At most so many texels per unit of the terrain: one per pixel up to 192 pixels per metre, past the
@@ -217,14 +347,20 @@ struct PainterlyRenderer::Impl {
         /// The softening (shadowSoften.frag) reaches so many texels on every side: an edge about as soft on
         /// the screen as the painter's at half the screen's resolution.
         static constexpr int soften = 3;
+        /// The lattice moves in steps of so many texels and keeps at least as many cast around the view.
+        static constexpr int step = 128;
+        /// The rays of the models' shadows look through so many areas at most (shadowMarch.frag).
+        static constexpr size_t footprints = 16;
         double zLo() const {
             return nearest - 64;
         }
         size_t bytes(size_t depthStencilTexel) const {
             const auto area = [](int a, int b) { return size_t(a) * size_t(b); };
-            return area(capacityW, capacityH) * (14 + depthStencilTexel + (back ? 2 : 0)) +
-                   area(capacityW / 4 + 1, capacityH / 4 + 1) * 4 +
-                   area(capacityW / 16 + 1, capacityH / 16 + 1) * 4;
+            // three of depth and soft (two sets and aside), the sets' hits, hits, rows, the lamps' two,
+            // `back`
+            return area(capacityW, capacityH) * (3 * 5 + 2 + 2 + 8 + depthStencilTexel + (back ? 2 : 0)) +
+                   3 * area(capacityW / 4 + 1, capacityH / 4 + 1) * 4 +
+                   3 * area(capacityW / 16 + 1, capacityH / 16 + 1) * 4;
         }
     } lattice;
     std::vector<Lamp> lamps;         ///< Those lighting this frame (chooseLamps).
@@ -317,7 +453,7 @@ struct PainterlyRenderer::Impl {
             SDL_GPU_TEXTUREFORMAT_R32_FLOAT, LatticeUse::Cut, stencilFormat);
         shadowMin = latticePipeline(dev, texelVertex.get(), fragment("shadowMin.frag.spv", 1).get(),
                                     SDL_GPU_TEXTUREFORMAT_R32_FLOAT);
-        shadowMarch = latticePipeline(dev, texelVertex.get(), fragment("shadowMarch.frag.spv", 4).get(),
+        shadowMarch = latticePipeline(dev, texelVertex.get(), fragment("shadowMarch.frag.spv", 5).get(),
                                       SDL_GPU_TEXTUREFORMAT_R8_UNORM);
         const auto soften = fragment("shadowSoften.frag.spv", 1);
         shadowSoften = latticePipeline(dev, texelVertex.get(), soften.get(), SDL_GPU_TEXTUREFORMAT_R8_UNORM);
@@ -429,10 +565,11 @@ struct PainterlyRenderer::Impl {
         }
     }
     /// Make room for a lattice of w x h texels.
-    void reserveLattice(int w, int h) {
+    /// @return True when its textures were made anew: what they kept is gone.
+    bool reserveLattice(int w, int h) {
         auto& l = lattice;
         if (w <= l.capacityW && h <= l.capacityH && size_t(w) * h * 4 >= size_t(l.capacityW) * l.capacityH) {
-            return;
+            return false;
         }
         l.capacityW = (w + 63) / 64 * 64;
         l.capacityH = (h + 63) / 64 * 64;
@@ -451,15 +588,25 @@ struct PainterlyRenderer::Impl {
             requireGpu(bool(texture), "Create shadow lattice");
             return texture;
         };
-        l.depth = make(l.capacityW, l.capacityH, SDL_GPU_TEXTUREFORMAT_R32_FLOAT);
-        l.min4 = make(l.capacityW / 4 + 1, l.capacityH / 4 + 1, SDL_GPU_TEXTUREFORMAT_R32_FLOAT);
-        l.min16 = make(l.capacityW / 16 + 1, l.capacityH / 16 + 1, SDL_GPU_TEXTUREFORMAT_R32_FLOAT);
+        for (auto* kept : {&l.sets[0], &l.sets[1], &l.aside}) {
+            kept->depth = make(l.capacityW, l.capacityH, SDL_GPU_TEXTUREFORMAT_R32_FLOAT);
+            kept->min4 = make(l.capacityW / 4 + 1, l.capacityH / 4 + 1, SDL_GPU_TEXTUREFORMAT_R32_FLOAT);
+            kept->min16 = make(l.capacityW / 16 + 1, l.capacityH / 16 + 1, SDL_GPU_TEXTUREFORMAT_R32_FLOAT);
+            kept->soft = make(l.capacityW, l.capacityH, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
+            kept->hits =
+                kept == &l.aside ? Texture{} : make(l.capacityW, l.capacityH, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
+        }
         l.hits = make(l.capacityW, l.capacityH, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
-        l.soft = make(l.capacityW, l.capacityH, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
+        l.rows = make(l.capacityW, l.capacityH, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
         l.lampHits = make(l.capacityW, l.capacityH, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
         l.lampSoft = make(l.capacityW, l.capacityH, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
         l.depthStencil = make(l.capacityW, l.capacityH, stencilFormat);
         l.back = {};
+        l.asideDepth.clear();
+        l.asideMin4.clear();
+        l.asideMin16.clear();
+        l.asideSoft.clear();
+        return true;
     }
     /// Give the lattice its `back` (models' back faces), as large as the rest.
     void reserveBack() {
@@ -484,9 +631,9 @@ struct PainterlyRenderer::Impl {
     /// Plan this frame's sun shadows (Appearance::shadows): how the sun casts them, as the terrain painter
     /// does (its step 4: TerrainShading, or without rock prkos::terrain::paint::shadowRay in the level's
     /// view), and where their lattice lies: at the screen's resolution (at most Lattice::finest texels per
-    /// unit), fixed in the level, reaching as far beyond the view as the longest shadow on the side of the
-    /// light (TerrainLayer::prepare paints the rock there).
-    /// @return The part of the level whose rock, rooms and castings cast shadows into the view.
+    /// unit), fixed in the level, around the view with Lattice::step texels or more to spare (where the last frame's lay, while the view stays well within it), and as far beyond
+    /// that towards the light as their rays go (TerrainLayer::prepare paints the rock there).
+    /// @return The part of the level whose rock, rooms and castings cast shadows into the lattice.
     organic::Bounds planShadows(const Backdrop& backdrop, const Camera& camera, const Viewport& viewport,
                                 const Appearance& look, const organic::Bounds& view) {
         auto& l = lattice;
@@ -515,22 +662,45 @@ struct PainterlyRenderer::Impl {
             l.reach = rays.reach;
         }
         // Nothing in the rooms lies in front of their fronts.
-        l.nearest = std::min(nearest, l.frontZ);
+        l.nearest = l.keptNearest = std::min(nearest, l.frontZ);
         const double ppm = camera.pixelsPerMeter(viewport);
         l.perMetre = std::min(ppm, Lattice::finest * l.unitsPerMetre);
-        const double reach = l.reach / l.unitsPerMetre;
         const auto a = camera.unproject({0, 0}, viewport);
         const auto b =
             camera.unproject({double(viewport.pixelWidth), double(viewport.pixelHeight)}, viewport);
-        // fixed in the level, so that the shadows stay where they are as the view pans
-        const double ix = std::floor((a.x - (l.ray[0] < -.05f ? reach : 0)) * l.perMetre) - 1;
-        const double iy = std::floor((a.y - (l.ray[1] < -.05f ? reach : 0)) * l.perMetre) - 1;
-        l.w = int(std::ceil((b.x + (l.ray[0] > .05f ? reach : 0)) * l.perMetre) - ix) + 1;
-        l.h = int(std::ceil((b.y + (l.ray[1] > .05f ? reach : 0)) * l.perMetre) - iy) + 1;
-        l.x0 = ix / l.perMetre;
-        l.y0 = iy / l.perMetre;
+        const Area seen{int(std::floor(a.x * l.perMetre)), int(std::floor(a.y * l.perMetre)),
+                        int(std::ceil(b.x * l.perMetre)), int(std::ceil(b.y * l.perMetre))};
+        l.seen = seen;
+        const auto& k = l.kept;
+        if (!k.valid || k.perMetre != l.perMetre || k.ray != l.ray ||
+            !l.core.contains(seen.grown(Lattice::soften + 2, Lattice::soften + 2))) {
+            const Area around = seen.grown(Lattice::step, Lattice::step);
+            constexpr int s = Lattice::step;
+            l.core = {floorDiv(around.x0, s) * s, floorDiv(around.y0, s) * s, ceilDiv(around.x1, s) * s,
+                      ceilDiv(around.y1, s) * s};
+        }
+        // the rock there casts into the core and into the texels its softening takes in: as far towards
+        // the light as their rays go, so that none ends early at the lattice's edge
+        const auto [dx, dy] = rayReach();
+        Area whole = l.core.grown(2 * Lattice::soften, 2 * Lattice::soften);
+        whole.x0 -= l.ray[0] < 0 ? dx : 0;
+        whole.x1 += l.ray[0] > 0 ? dx : 0;
+        whole.y0 -= l.ray[1] < 0 ? dy : 0;
+        whole.y1 += l.ray[1] > 0 ? dy : 0;
+        whole = whole.blocks(16);
+        l.ox = whole.x0 * 16;
+        l.oy = whole.y0 * 16;
+        l.w = (whole.x1 - whole.x0) * 16;
+        l.h = (whole.y1 - whole.y0) * 16;
+        l.x0 = l.ox / l.perMetre;
+        l.y0 = l.oy / l.perMetre;
         l.planned = true;
         return {l.x0, l.x0 + l.w / l.perMetre, l.y0, l.y0 + l.h / l.perMetre};
+    }
+    /// The most steps a ray of the lattice takes towards the light: the longest shadow, in texels.
+    int marchSteps() const {
+        const auto& l = lattice;
+        return int(std::ceil(l.reach * l.perMetre / l.unitsPerMetre));
     }
     /// Choose this frame's model instances: those reaching into the view are drawn, and those reaching into
     /// the shadow lattice (`reach`, planShadows) cast shadows, as near as they are.
@@ -567,7 +737,7 @@ struct PainterlyRenderer::Impl {
     /// pixels around `centre` (level metres) at `ppm` pixels per metre (casting.vert): the view in the
     /// mesh's own frame, then the depths of its front and of the lattice.
     std::array<float, 8> placement(const Geometry& g, WorldPoint offset, double scale, WorldPoint centre,
-                                   double ppm, double w, double h) const {
+                                   double ppm, double w, double h, double zLo) const {
         const auto& l = lattice;
         return {float((centre.x - offset.x) / scale - g.mesh.origin.x),
                 float((centre.y - offset.y) / scale - g.mesh.origin.y),
@@ -575,38 +745,188 @@ struct PainterlyRenderer::Impl {
                 float(-2 * ppm * scale / h),
                 float(l.frontZ),
                 float(l.unitsPerMetre),
-                float(l.zLo()),
+                float(zLo),
                 float(1 / Lattice::span)};
     }
-    /// Cast the sun's shadows planShadows() planned, for drawRock and paintPart: step 4 of the terrain
-    /// painter on the lattice, from the depth of the rock painted as its surface and of the rooms and
-    /// castings placed this frame, whichever lies nearest.
-    void castShadows(SDL_GPUCommandBuffer* cmd, const Backdrop& backdrop, const Camera& camera,
-                     const Viewport& viewport, RenderStats& stats) {
+    /// The rock tiles and rooms that cast into the lattice this frame, in order (Lattice::Source).
+    /// The texels of the level a rock tile covers in the lattice, and a room or casting (with one to spare).
+    Area texelsOf(const TerrainQuad& tile) const {
+        return texelsOf(tile.topLeft.x, tile.topLeft.y, tile.bottomRight.x, tile.bottomRight.y);
+    }
+    Area texelsOf(const Placement& p) const {
+        const auto& b = p.geometry->bounds;
+        return texelsOf(b.left * p.scale + p.offset.x, b.top * p.scale + p.offset.y,
+                        b.right * p.scale + p.offset.x, b.bottom * p.scale + p.offset.y);
+    }
+    Area texelsOf(double left, double top, double right, double bottom) const {
+        const double k = lattice.perMetre;
+        return {int(std::floor(left * k)) - 1, int(std::floor(top * k)) - 1, int(std::ceil(right * k)) + 1,
+                int(std::ceil(bottom * k)) + 1};
+    }
+    std::vector<Caster> castersOf(const Backdrop& backdrop) const {
+        std::vector<Caster> casters;
+        int kind = 0;
+        for (const auto tiles : {backdrop.behind, backdrop.front}) {
+            for (const auto& tile : tiles) {
+                casters.push_back(
+                    {std::uintptr_t(tile.geometry), std::uintptr_t(tile.light), 0, kind, texelsOf(tile)});
+            }
+            ++kind;
+        }
+        for (const auto& p : placements) {
+            const Geometry& g = *p.geometry;
+            const bool cut = p.source->facade && p.source->facade->excavation;
+            casters.push_back(
+                {std::uintptr_t(&g), std::uintptr_t(g.buffer.get()), g.count, 2 + cut, texelsOf(p)});
+        }
+        std::ranges::sort(casters);
+        return casters;
+    }
+    /// How far a ray of the lattice goes towards the light (marchSteps), in texels along x and along y.
+    std::array<int, 2> rayReach() const {
+        const auto& l = lattice;
+        const double steps = marchSteps();
+        return {int(std::ceil(std::abs(l.ray[0]) * steps)) + 1,
+                int(std::ceil(std::abs(l.ray[1]) * steps)) + 1};
+    }
+    /// The texels whose rays towards the sun can pass through `a` (texels of the level): `a` moved away from
+    /// the sun as far as the longest shadow, in pieces along the way, as many as cover the least.
+    std::vector<Area> swept(const Area& a) const {
+        const auto& l = lattice;
+        const auto [dx, dy] = rayReach();
+        const int sx = l.ray[0] > 0   ? -1
+                       : l.ray[0] < 0 ? 1
+                                      : 0,
+                  sy = l.ray[1] > 0   ? -1
+                       : l.ray[1] < 0 ? 1
+                                      : 0;
+        const double size = std::max(1., double(a.x1 - a.x0) * double(a.y1 - a.y0));
+        const int pieces = std::clamp(int(std::lround(std::sqrt(double(dx) * dy / size))), 1, 16);
+        const auto moved = [&](int i) { return a.shifted(sx * (dx * i / pieces), sy * (dy * i / pieces)); };
+        std::vector<Area> areas;
+        for (int i = 0; i < pieces; i++) {
+            // between two places the way is straight: the box around both holds it
+            areas.push_back(moved(i).join(moved(i + 1)).grown(1, 1));
+        }
+        return areas;
+    }
+    /// `a` (texels of the level) in texels of the lattice's textures.
+    Area inLattice(const Area& a) const {
+        return a.shifted(-lattice.ox, -lattice.oy);
+    }
+    /// Copy `areas` of `from` into `to`, each moved by (dx, dy) texels.
+    static void copyAreas(SDL_GPUCopyPass* copy, SDL_GPUTexture* from, SDL_GPUTexture* to,
+                          std::span<const Area> areas, int dx = 0, int dy = 0) {
+        for (const Area& a : areas) {
+            if (a.empty()) {
+                continue;
+            }
+            SDL_GPUTextureLocation source{}, target{};
+            source.texture = from;
+            source.x = Uint32(a.x0);
+            source.y = Uint32(a.y0);
+            target.texture = to;
+            target.x = Uint32(a.x0 + dx);
+            target.y = Uint32(a.y0 + dy);
+            SDL_CopyGPUTextureToTexture(copy, &source, &target, Uint32(a.x1 - a.x0), Uint32(a.y1 - a.y0), 1,
+                                        false);
+        }
+    }
+    /// The blocks of n x n texels `areas` (texels of the lattice) touch, within the lattice's.
+    std::vector<Area> blocksOf(std::span<const Area> areas, int n) const {
+        const Area within{0, 0, ceilDiv(lattice.w, n), ceilDiv(lattice.h, n)};
+        std::vector<Area> blocks;
+        for (const Area& a : areas) {
+            blocks.push_back(a.blocks(n).meet(within));
+        }
+        return blocks;
+    }
+    /// Copy what the kept set holds of `depth`, `min4`, `min16` and `soft` (texels of the lattice) into the
+    /// set aside (`back` false) or back from it.
+    void exchangeAside(SDL_GPUCommandBuffer* cmd, bool back) {
         auto& l = lattice;
-        if (!l.planned || (backdrop.behind.empty() && backdrop.front.empty() && placements.empty() &&
-                           modelsCasting.empty())) {
+        auto& kept = l.sets[l.current];
+        auto* copy = SDL_BeginGPUCopyPass(cmd);
+        const auto move = [&](const Texture& in, const Texture& out, const std::vector<Area>& areas) {
+            copyAreas(copy, back ? out.get() : in.get(), back ? in.get() : out.get(), areas);
+        };
+        move(kept.depth, l.aside.depth, l.asideDepth);
+        move(kept.min4, l.aside.min4, l.asideMin4);
+        move(kept.min16, l.aside.min16, l.asideMin16);
+        move(kept.soft, l.aside.soft, l.asideSoft);
+        SDL_EndGPUCopyPass(copy);
+    }
+    /// Move the kept shadows from where the lattice lay (`before`, texels of the level) to where it lies
+    /// now: what both hold is copied into the other set, which takes over.
+    void moveKept(SDL_GPUCommandBuffer* cmd, const Area& before) {
+        auto& l = lattice;
+        const Area now{l.ox, l.oy, l.ox + l.w, l.oy + l.h};
+        const auto& from = l.sets[l.current];
+        l.current = 1 - l.current;
+        const auto& to = l.sets[l.current];
+        const Area both = before.meet(now).shifted(-before.x0, -before.y0);
+        if (both.empty()) {
             return;
         }
-        reserveLattice(l.w, l.h);
-        const auto a = camera.unproject({0, 0}, viewport);
-        const auto b =
-            camera.unproject({double(viewport.pixelWidth), double(viewport.pixelHeight)}, viewport);
-        // where the view needs shadows: the rays start there (and one texel more for the softening)
-        const int vx = std::max(0, int((a.x - l.x0) * l.perMetre) - 3),
-                  vy = std::max(0, int((a.y - l.y0) * l.perMetre) - 3);
-        const SDL_Rect view{vx, vy, std::min(l.w - vx, int((b.x - a.x) * l.perMetre) + 7),
-                            std::min(l.h - vy, int((b.y - a.y) * l.perMetre) + 7)};
+        // Both corners are multiples of 16: the blocks of the coarser levels line up.
+        const int dx = before.x0 - now.x0, dy = before.y0 - now.y0;
+        auto* copy = SDL_BeginGPUCopyPass(cmd);
+        copyAreas(copy, from.depth.get(), to.depth.get(), std::span(&both, 1), dx, dy);
+        copyAreas(copy, from.soft.get(), to.soft.get(), std::span(&both, 1), dx, dy);
+        copyAreas(copy, from.hits.get(), to.hits.get(), std::span(&both, 1), dx, dy);
+        const Area four = both.blocks(4), sixteen = both.blocks(16);
+        copyAreas(copy, from.min4.get(), to.min4.get(), std::span(&four, 1), dx / 4, dy / 4);
+        copyAreas(copy, from.min16.get(), to.min16.get(), std::span(&sixteen, 1), dx / 16, dy / 16);
+        SDL_EndGPUCopyPass(copy);
+    }
+    /// A pass of `pipeline` over each of `areas` of `target` (its texels), w x h of them in use, keeping
+    /// the rest of it.
+    void texelPass(SDL_GPUCommandBuffer* cmd, const Pipeline& pipeline, SDL_GPUTexture* target, int w, int h,
+                   std::initializer_list<SDL_GPUTexture*> sources, std::span<const float> uniform,
+                   std::span<const Area> areas, RenderStats& stats) {
+        if (areas.empty()) {
+            return;
+        }
+        auto* pass = latticePass(cmd, target, w, h, 0, nullptr, false, true);
+        SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
+        std::vector<SDL_GPUTextureSamplerBinding> maps;
+        for (auto* source : sources) {
+            maps.push_back({source, nearestSampler.get()});
+        }
+        SDL_BindGPUFragmentSamplers(pass, 0, maps.data(), Uint32(maps.size()));
+        SDL_PushGPUFragmentUniformData(cmd, 0, uniform.data(), Uint32(uniform.size_bytes()));
+        for (const Area& a : areas) {
+            const SDL_Rect scissor = a.rect();
+            SDL_SetGPUScissor(pass, &scissor);
+            SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+            ++stats.draws;
+        }
+        SDL_EndGPURenderPass(pass);
+    }
+    /// The depth of the rock and of the rooms and castings, whichever lies nearest, and of the models when
+    /// `models`, into the kept set within `areas` (texels of the lattice, apart from each other), as seen
+    /// from `nearest` on; then the nearest depth of their blocks. With models, `back` takes the depth of
+    /// their back faces.
+    void castDepth(SDL_GPUCommandBuffer* cmd, const Backdrop& backdrop, std::span<const Area> areas,
+                   double nearest, bool models, RenderStats& stats) {
+        auto& l = lattice;
+        auto& kept = l.sets[l.current];
+        // nothing there yet: the shadow lattice's far depth (shadowMin over no texels at all)
+        texelPass(cmd, shadowMin, kept.depth.get(), l.w, l.h, {kept.min4.get()}, std::array<float, 4>{},
+                  areas, stats);
+        const double zLo = nearest - 64;
         const WorldPoint centre{l.x0 + l.w / 2. / l.perMetre, l.y0 + l.h / 2. / l.perMetre};
-
         // the depth of the rock and of the rooms and castings: the nearest stays. A room dug into the rock
         // leaves none of the rock where it is drawn, but the rock laid over it (Backdrop::front) stays.
         // Models keep the depth and stencil for the pass that finds their back faces.
-        const bool thin = !modelsCasting.empty();
-        auto* pass = latticePass(cmd, l.depth.get(), l.w, l.h, 1e30f, l.depthStencil.get(), thin);
+        auto* pass = latticePass(cmd, kept.depth.get(), l.w, l.h, 0, l.depthStencil.get(), models, true);
+        Area here; // the area drawn, in texels of the level: what lies elsewhere is left out
         const auto rockTiles = [&](std::span<const TerrainQuad> tiles) {
             SDL_BindGPUGraphicsPipeline(pass, rockDepth.get());
             for (const auto& tile : tiles) {
+                if (texelsOf(tile).meet(here).empty()) {
+                    continue;
+                }
                 const std::array<float, 8> place{float(centre.x),
                                                  float(centre.y),
                                                  float(2 * l.perMetre / l.w),
@@ -616,7 +936,7 @@ struct PainterlyRenderer::Impl {
                                                  float(tile.bottomRight.x),
                                                  float(tile.bottomRight.y)};
                 SDL_PushGPUVertexUniformData(cmd, 0, place.data(), sizeof(place));
-                const std::array<float, 4> zero{tile.shading->shadowLimits()[1], float(l.zLo()),
+                const std::array<float, 4> zero{tile.shading->shadowLimits()[1], float(zLo),
                                                 float(1 / Lattice::span), 0};
                 SDL_PushGPUFragmentUniformData(cmd, 0, zero.data(), sizeof(zero));
                 const SDL_GPUTextureSamplerBinding maps[] = {{tile.geometry, nearestSampler.get()},
@@ -627,13 +947,12 @@ struct PainterlyRenderer::Impl {
             }
         };
         // each within its parity mask, which the second mask pass clears again
-        SDL_SetGPUStencilReference(pass, 1);
         const auto masked = [&](const Placement& p, const Pipeline& within, bool whole) {
             const Geometry& g = *p.geometry;
-            if (!g.buffer || g.count <= g.mesh.maskCount) {
+            if (!g.buffer || g.count <= g.mesh.maskCount || texelsOf(p).meet(here).empty()) {
                 return;
             }
-            const auto place = placement(g, p.offset, p.scale, centre, l.perMetre, l.w, l.h);
+            const auto place = placement(g, p.offset, p.scale, centre, l.perMetre, l.w, l.h, zLo);
             SDL_PushGPUVertexUniformData(cmd, 0, place.data(), sizeof(place));
             const SDL_GPUBufferBinding vertices{g.buffer.get(), 0};
             SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
@@ -649,30 +968,36 @@ struct PainterlyRenderer::Impl {
             SDL_DrawGPUPrimitives(pass, g.mesh.maskCount, 1, 0, 0);
             stats.draws += 3;
         };
-        rockTiles(backdrop.behind);
-        for (const auto& p : placements) {
-            if (p.source->facade && p.source->facade->excavation) {
-                masked(p, castingCut, true);
-            }
-        }
-        rockTiles(backdrop.front);
-        for (const auto& p : placements) {
-            masked(p, castingDepth, false);
-        }
         const ModelFrame frame{centre,
                                {2 * l.perMetre / l.w, -2 * l.perMetre / l.h},
                                rise,
                                lampDepth(),
                                l.unitsPerMetre,
-                               l.zLo(),
+                               zLo,
                                Lattice::span};
-        if (thin) {
-            SDL_SetGPUStencilReference(pass, 2);
-            modelPass->drawDepth(cmd, pass, modelsCasting, frame, false, stats);
+        for (const Area& a : areas) {
+            const SDL_Rect scissor = a.rect();
+            SDL_SetGPUScissor(pass, &scissor);
+            SDL_SetGPUStencilReference(pass, 1);
+            here = a.shifted(l.ox, l.oy);
+            rockTiles(backdrop.behind);
+            for (const auto& p : placements) {
+                if (p.source->facade && p.source->facade->excavation) {
+                    masked(p, castingCut, true);
+                }
+            }
+            rockTiles(backdrop.front);
+            for (const auto& p : placements) {
+                masked(p, castingDepth, false);
+            }
+            if (models) {
+                SDL_SetGPUStencilReference(pass, 2);
+                modelPass->drawDepth(cmd, pass, modelsCasting, frame, false, stats);
+            }
         }
         SDL_EndGPURenderPass(pass);
         // where a model is nearest, the farthest of its back faces behind that: far everywhere else
-        if (thin) {
+        if (models) {
             reserveBack();
             SDL_GPUColorTargetInfo target{};
             target.texture = l.back.get();
@@ -690,68 +1015,214 @@ struct PainterlyRenderer::Impl {
             modelPass->drawDepth(cmd, behind, modelsCasting, frame, true, stats);
             SDL_EndGPURenderPass(behind);
         }
-        // the nearest depth of its blocks of 4 x 4 and 16 x 16 texels
-        const auto pass1 = [&](const Pipeline& pipeline, SDL_GPUTexture* target, int w, int h, float clear,
-                               std::initializer_list<SDL_GPUTexture*> sources, std::span<const float> uniform,
-                               const SDL_Rect* scissor) {
-            auto* p = latticePass(cmd, target, w, h, clear);
-            if (scissor) {
-                SDL_SetGPUScissor(p, scissor);
-            }
-            SDL_BindGPUGraphicsPipeline(p, pipeline.get());
-            std::vector<SDL_GPUTextureSamplerBinding> maps;
-            for (auto* source : sources) {
-                maps.push_back({source, nearestSampler.get()});
-            }
-            SDL_BindGPUFragmentSamplers(p, 0, maps.data(), Uint32(maps.size()));
-            SDL_PushGPUFragmentUniformData(cmd, 0, uniform.data(), Uint32(uniform.size_bytes()));
-            SDL_DrawGPUPrimitives(p, 3, 1, 0, 0);
-            SDL_EndGPURenderPass(p);
-            ++stats.draws;
-        };
-        // a shadow softened into `soft`, along the rows into it and then along the columns back into `hits`,
-        // which then trade places
-        const auto soften = [&](const Pipeline& pipeline, Texture& hits, Texture& soft) {
-            for (const float axis : {0.f, 1.f}) {
-                pass1(pipeline, (axis == 0 ? soft : hits).get(), l.w, l.h, 0,
-                      {(axis == 0 ? hits : soft).get()},
-                      std::array<float, 4>{float(l.w), float(l.h), float(Lattice::soften), axis}, &view);
-            }
-            std::swap(hits, soft);
-        };
-        const int w4 = (l.w + 3) / 4, h4 = (l.h + 3) / 4;
-        pass1(shadowMin, l.min4.get(), w4, h4, 1e30f, {l.depth.get()},
-              std::array<float, 4>{float(l.w), float(l.h), 0, 0}, nullptr);
-        pass1(shadowMin, l.min16.get(), (w4 + 3) / 4, (h4 + 3) / 4, 1e30f, {l.min4.get()},
-              std::array<float, 4>{float(w4), float(h4), 0, 0}, nullptr);
-        // the rays, one texel per step towards the light, and their softened shadow
-        const double perUnit = l.perMetre / l.unitsPerMetre;
-        const std::array<float, 12> march{l.ray[0],   l.ray[1],         float(l.ray[2] / perUnit),
-                                          l.ray[3],   float(l.nearest), float(std::ceil(l.reach * perUnit)),
-                                          float(l.w), float(l.h),       thin ? 1.f : 0.f};
-        SDL_GPUTexture* back = thin ? l.back.get() : noTexture.get();
-        pass1(shadowMarch, l.hits.get(), l.w, l.h, 0, {l.depth.get(), l.min4.get(), l.min16.get(), back},
-              march, &view);
-        soften(shadowSoften, l.hits, l.soft);
-        l.cast = true;
-        // the lamps': a ray from each texel to each lamp within its reach, a channel each
-        if (!lamps.empty()) {
-            std::array<float, 28> towards{l.ray[3],    float(l.nearest),      float(l.w),
-                                          float(l.h),  float(1 / l.perMetre), float(1 / l.unitsPerMetre),
-                                          float(rise), float(lamps.size())};
-            for (size_t i = 0; i < lamps.size(); ++i) {
-                towards[8 + 4 * i] = float((lamps[i].position.x - l.x0) * l.perMetre);
-                towards[9 + 4 * i] = float((lamps[i].position.y - l.y0) * l.perMetre);
-                towards[10 + 4 * i] = float(lampDepth());
-                towards[11 + 4 * i] = lamps[i].reachM;
-            }
-            towards[24] = thin ? 1.f : 0.f;
-            pass1(lampMarch, l.lampHits.get(), l.w, l.h, 0,
-                  {l.depth.get(), l.min4.get(), l.min16.get(), back}, towards, &view);
-            soften(lampSoften, l.lampHits, l.lampSoft);
-            l.lampsCast = true;
+        // the nearest depth of their blocks of 4 x 4 and 16 x 16 texels
+        const int w4 = ceilDiv(l.w, 4), h4 = ceilDiv(l.h, 4);
+        texelPass(cmd, shadowMin, kept.min4.get(), w4, h4, {kept.depth.get()},
+                  std::array<float, 4>{float(l.w), float(l.h), 0, 0}, blocksOf(areas, 4), stats);
+        texelPass(cmd, shadowMin, kept.min16.get(), ceilDiv(l.w, 16), ceilDiv(l.h, 16), {kept.min4.get()},
+                  std::array<float, 4>{float(w4), float(h4), 0, 0}, blocksOf(areas, 16), stats);
+    }
+    /// The sun's shadow of the texels `areas` (of the lattice) into the kept set, softened: the rays, one
+    /// texel per step towards the light, of those and of the texels the softening takes in, as seen from
+    /// `nearest` on. Those of the rock and rooms are kept (`hits`); with models, whose depth lies in
+    /// `models` (texels of the lattice, Lattice::footprints at most) and between the depths `slab`, the rays
+    /// from where a model is nearest go all the way and those from elsewhere look only where they cross
+    /// `models` as deep as `slab`, on top of the kept ones; they pass behind the models.
+    void castSun(SDL_GPUCommandBuffer* cmd, std::span<const Area> areas, double nearest,
+                 std::span<const Area> models, std::array<double, 2> slab, RenderStats& stats) {
+        if (areas.empty()) {
+            return;
         }
+        auto& l = lattice;
+        auto& kept = l.sets[l.current];
+        const Area whole{0, 0, l.w, l.h};
+        const double perUnit = l.perMetre / l.unitsPerMetre;
+        const bool thin = !models.empty();
+        std::array<float, 12 + 4 * Lattice::footprints> march{l.ray[0],
+                                                              l.ray[1],
+                                                              float(l.ray[2] / perUnit),
+                                                              l.ray[3],
+                                                              float(nearest),
+                                                              float(marchSteps()),
+                                                              float(l.w),
+                                                              float(l.h),
+                                                              thin ? 1.f : 0.f,
+                                                              float(models.size()),
+                                                              float(slab[0]),
+                                                              float(slab[1])};
+        for (size_t i = 0; i < models.size() && i < Lattice::footprints; i++) {
+            const Area& m = models[i];
+            std::ranges::copy(std::array{float(m.x0), float(m.y0), float(m.x1), float(m.y1)},
+                              march.begin() + 12 + 4 * std::ptrdiff_t(i));
+        }
+        constexpr int r = Lattice::soften;
+        std::vector<Area> rays, rows, soft;
+        for (const Area& a : areas) {
+            rays.push_back(a.grown(2 * r, 2 * r).meet(whole));
+            rows.push_back(a.grown(r, 2 * r).meet(whole));
+            soft.push_back(a.grown(r, r).meet(whole));
+        }
+        SDL_GPUTexture* hits = thin ? l.hits.get() : kept.hits.get();
+        texelPass(cmd, shadowMarch, hits, l.w, l.h,
+                  {kept.depth.get(), kept.min4.get(), kept.min16.get(), thin ? l.back.get() : noTexture.get(),
+                   thin ? kept.hits.get() : noTexture.get()},
+                  march, rays, stats);
+        // along the rows into `rows`, then along the columns into the kept softened shadow
+        texelPass(cmd, shadowSoften, l.rows.get(), l.w, l.h, {hits},
+                  std::array<float, 4>{float(l.w), float(l.h), float(r), 0}, rows, stats);
+        texelPass(cmd, shadowSoften, kept.soft.get(), l.w, l.h, {l.rows.get()},
+                  std::array<float, 4>{float(l.w), float(l.h), float(r), 1}, soft, stats);
+    }
+    /// Cast the shadows planShadows() planned, for drawRock, paintPart and paintModels: step 4 of the terrain
+    /// painter on the lattice, from the depth of the rock painted as its surface, of the rooms and castings
+    /// placed this frame and of the models, whichever lies nearest. What the rock and the rooms cast is kept
+    /// and cast again only where it changed (Lattice); the models' shadows are cast around them.
+    void castShadows(SDL_GPUCommandBuffer* cmd, const Backdrop& backdrop, const Camera& camera,
+                     const Viewport& viewport, RenderStats& stats) {
+        auto& l = lattice;
+        if (!l.planned || (backdrop.behind.empty() && backdrop.front.empty() && placements.empty() &&
+                           modelsCasting.empty())) {
+            return;
+        }
+        auto& k = l.kept;
+        if (reserveLattice(l.w, l.h)) {
+            k.valid = false;
+        }
+        // last frame's models leave
+        if (k.valid) {
+            exchangeAside(cmd, true);
+        }
+        l.asideDepth.clear();
+        l.asideMin4.clear();
+        l.asideMin16.clear();
+        l.asideSoft.clear();
+        // what the rock and the rooms cast anew (texels of the level): all of it, or where the lattice came
+        // to lie and where they changed
+        const Area whole{l.ox, l.oy, l.ox + l.w, l.oy + l.h};
+        auto casters = castersOf(backdrop);
+        std::vector<Area> depths, rays;
+        if (!k.valid || k.perMetre != l.perMetre || k.ray != l.ray || k.nearest != l.keptNearest ||
+            k.unitsPerMetre != l.unitsPerMetre || k.frontZ != l.frontZ) {
+            depths = {whole};
+            rays = {l.core};
+        } else {
+            if (k.whole != whole) {
+                moveKept(cmd, k.whole);
+                depths = without(whole, k.whole);
+            }
+            rays = without(l.core, k.core);
+            std::vector<Caster> changed;
+            std::ranges::set_symmetric_difference(casters, k.casters, std::back_inserter(changed));
+            for (const Caster& c : changed) {
+                depths.push_back(c.area);
+            }
+        }
+        depths = tidy(std::move(depths), whole);
+        for (const Area& a : depths) {
+            std::ranges::copy(swept(a), std::back_inserter(rays));
+        }
+        rays = tidy(std::move(rays), l.core);
+        for (auto* areas : {&depths, &rays}) {
+            for (auto& a : *areas) {
+                a = inLattice(a);
+            }
+        }
+        if (!depths.empty()) {
+            castDepth(cmd, backdrop, depths, l.keptNearest, false, stats);
+        }
+        castSun(cmd, rays, l.keptNearest, {}, {}, stats);
+        k = {true,  l.perMetre, l.keptNearest, l.unitsPerMetre,   l.frontZ,
+             l.ray, whole,      l.core,        std::move(casters)};
+        // the models: what their shadows cover in the view set aside, then cast with them
+        const bool thin = !modelsCasting.empty();
+        if (thin) {
+            const Area seen = l.seen.grown(2, 2);
+            std::vector<Area> at, shade;
+            double front = INFINITY, rear = -INFINITY; // the models' depths
+            for (const ModelInstance* instance : modelsCasting) {
+                if (const auto extent = modelPass->reach(*instance, rise)) {
+                    front = std::min(front, lampDepth() + extent->nearestM * l.unitsPerMetre);
+                    rear = std::max(rear, lampDepth() + extent->farthestM * l.unitsPerMetre);
+                    const auto& b = extent->drawn;
+                    const Area drawn{
+                        int(std::floor(b.left * l.perMetre)) - 2, int(std::floor(b.top * l.perMetre)) - 2,
+                        int(std::ceil(b.right * l.perMetre)) + 2, int(std::ceil(b.bottom * l.perMetre)) + 2};
+                    at.push_back(drawn);
+                    std::ranges::copy(swept(drawn), std::back_inserter(shade));
+                }
+            }
+            at = tidy(std::move(at), whole);
+            if (at.size() > Lattice::footprints) { // one around them all
+                Area all = at.front();
+                for (const Area& a : at) {
+                    all = all.join(a);
+                }
+                at = {all};
+            }
+            shade = tidy(std::move(shade), seen);
+            for (auto& a : at) {
+                a = inLattice(a);
+            }
+            for (auto& a : shade) {
+                a = inLattice(a);
+            }
+            const Area inUse{0, 0, l.w, l.h};
+            l.asideDepth = at;
+            l.asideMin4 = blocksOf(at, 4);
+            l.asideMin16 = blocksOf(at, 16);
+            for (const Area& a : shade) {
+                l.asideSoft.push_back(a.grown(Lattice::soften, Lattice::soften).meet(inUse));
+            }
+            exchangeAside(cmd, false);
+            castDepth(cmd, backdrop, at, l.nearest, true, stats);
+            castSun(cmd, shade, l.nearest, at, {front - 1, rear + 1}, stats);
+        }
+        l.cast = true;
+        castLamps(cmd, camera, viewport, thin, stats);
         stats.targetBytes += l.bytes(stencilBytes());
+    }
+    /// The lamps' shadows over the view: a ray from each texel to each lamp within its reach, a channel each,
+    /// softened.
+    void castLamps(SDL_GPUCommandBuffer* cmd, const Camera& camera, const Viewport& viewport, bool thin,
+                   RenderStats& stats) {
+        auto& l = lattice;
+        if (lamps.empty()) {
+            return;
+        }
+        auto& kept = l.sets[l.current];
+        const auto a = camera.unproject({0, 0}, viewport);
+        const auto b =
+            camera.unproject({double(viewport.pixelWidth), double(viewport.pixelHeight)}, viewport);
+        // where the view needs shadows: the rays start there (and one texel more for the softening)
+        const int vx = std::max(0, int((a.x - l.x0) * l.perMetre) - 3),
+                  vy = std::max(0, int((a.y - l.y0) * l.perMetre) - 3);
+        const Area view =
+            Area{vx, vy, vx + int((b.x - a.x) * l.perMetre) + 7, vy + int((b.y - a.y) * l.perMetre) + 7}.meet(
+                {0, 0, l.w, l.h});
+        std::array<float, 28> towards{l.ray[3],    float(l.nearest),      float(l.w),
+                                      float(l.h),  float(1 / l.perMetre), float(1 / l.unitsPerMetre),
+                                      float(rise), float(lamps.size())};
+        for (size_t i = 0; i < lamps.size(); ++i) {
+            towards[8 + 4 * i] = float((lamps[i].position.x - l.x0) * l.perMetre);
+            towards[9 + 4 * i] = float((lamps[i].position.y - l.y0) * l.perMetre);
+            towards[10 + 4 * i] = float(lampDepth());
+            towards[11 + 4 * i] = lamps[i].reachM;
+        }
+        towards[24] = thin ? 1.f : 0.f;
+        texelPass(
+            cmd, lampMarch, l.lampHits.get(), l.w, l.h,
+            {kept.depth.get(), kept.min4.get(), kept.min16.get(), thin ? l.back.get() : noTexture.get()},
+            towards, std::span(&view, 1), stats);
+        // along the rows into `lampSoft`, then along the columns back into `lampHits`, which then trade
+        // places
+        for (const float axis : {0.f, 1.f}) {
+            texelPass(cmd, lampSoften, (axis == 0 ? l.lampSoft : l.lampHits).get(), l.w, l.h,
+                      {(axis == 0 ? l.lampHits : l.lampSoft).get()},
+                      std::array<float, 4>{float(l.w), float(l.h), float(Lattice::soften), axis},
+                      std::span(&view, 1), stats);
+        }
+        std::swap(l.lampHits, l.lampSoft);
+        l.lampsCast = true;
     }
     /// Draw rock tiles into the active pass, lit by the level's sun in the shadows castShadows cast, and by
     /// the lamps in theirs, as the rooms are.
@@ -787,8 +1258,8 @@ struct PainterlyRenderer::Impl {
                 bound(tile.geometry),
                 bound(tile.light),
                 bound(tile.material),
-                shadow(lattice.soft),
-                shadow(lattice.depth),
+                shadow(lattice.sets[lattice.current].soft),
+                shadow(lattice.sets[lattice.current].depth),
                 {lattice.lampsCast ? lattice.lampSoft.get() : noTexture.get(), nearestSampler.get()}};
             SDL_BindGPUFragmentSamplers(pass, 0, maps, 6);
             SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
@@ -1232,8 +1703,9 @@ struct PainterlyRenderer::Impl {
         const auto shadow = [this](const Texture& texture, bool cast) {
             return SDL_GPUTextureSamplerBinding{cast ? texture.get() : noTexture.get(), nearestSampler.get()};
         };
-        const ModelLightMaps maps{shadow(lattice.soft, lattice.cast),
-                                  shadow(lattice.depth, lattice.cast),
+        const auto& kept = lattice.sets[lattice.current];
+        const ModelLightMaps maps{shadow(kept.soft, lattice.cast),
+                                  shadow(kept.depth, lattice.cast),
                                   shadow(lattice.lampSoft, lattice.lampsCast),
                                   {level && daylight ? daylight.get() : noTexture.get(), rockSampler.get()}};
         // Depth-tested among themselves over the whole span of depths the lattice tells apart, centred on the
@@ -1274,7 +1746,7 @@ struct PainterlyRenderer::Impl {
                    const Camera& camera, const Viewport& viewport, const Appearance& look,
                    const Instance& source, std::array<float, 56> sun, RenderStats& stats) {
         const double ppm = camera.pixelsPerMeter(viewport);
-        const auto projection = placement(g, {}, 1, camera.center, ppm, width, height);
+        const auto projection = placement(g, {}, 1, camera.center, ppm, width, height, lattice.zLo());
         SDL_PushGPUVertexUniformData(cmd, 0, projection.data(), sizeof(projection));
         SDL_GPUBufferBinding vb{g.buffer.get(), 0};
         SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
@@ -1331,9 +1803,10 @@ struct PainterlyRenderer::Impl {
             return SDL_GPUTextureSamplerBinding{lattice.cast ? texture.get() : noTexture.get(),
                                                 nearestSampler.get()};
         };
+        const auto& kept = lattice.sets[lattice.current];
         const SDL_GPUTextureSamplerBinding cast[] = {
-            shadow(lattice.soft),
-            shadow(lattice.depth),
+            shadow(kept.soft),
+            shadow(kept.depth),
             {lattice.lampsCast ? lattice.lampSoft.get() : noTexture.get(), nearestSampler.get()}};
         SDL_BindGPUFragmentSamplers(pass, styled ? 8 : 3, cast, 3);
         const SDL_GPUTextureSamplerBinding day{daylight ? daylight.get() : noTexture.get(),

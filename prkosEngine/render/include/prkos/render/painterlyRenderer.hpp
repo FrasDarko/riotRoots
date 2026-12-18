@@ -70,8 +70,9 @@ struct Appearance {
     /// How weathered layered bases look: stains, damage, corrosion and peel (old coats showing through the
     /// paint). One half shows each skin's own amount, zero none and one the most (weathered()).
     std::array<float, 4> weathering{.5f, .5f, .5f, .5f};
-    /// The shadows that rock, rooms and castings cast on each other in the sun's and the lamps' light, cast
-    /// on the GPU every frame (Backdrop); off: none.
+    /// The shadows that rock, rooms, castings and models cast on each other in the sun's and the lamps'
+    /// light, cast on the GPU (Backdrop): those of the rock and the rooms once and kept while they stay as
+    /// they are, those of the models every frame around them; off: none.
     bool shadows = true;
     bool operator==(const Appearance&) const = default;
 };

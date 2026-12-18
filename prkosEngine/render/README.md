@@ -55,22 +55,24 @@ the renderer keeps have their depth before they come into view. `PainterlyRender
 and lights them in `shaders/terrain.frag`: the painter's shading and colour rule, so the tile looks as
 painted (`engine.render.terrain-shading` compares the two: 99.9 % of the pixels within 3 of 255).
 
-One light, the level's, lights the rock, the rooms and the castings, and the sun's shadows are cast every frame
-(`Appearance::shadows`) for all of them together, as the painter casts the rock's (its step 4) but on a
-lattice at the screen's resolution (at most eight texels per unit), fixed in the level and reaching as
-far beyond the view as the rock painted for it. `shaders/rockDepth.frag` draws the rock's depth and
-`castingDepth.frag` that of the rooms and castings within their parity mask (those up to 8 m beyond the
-view on the side of the sun too), the nearest staying. A room dug into the rock first clears the rock's
-depth within its mask (`castingCut.frag`): the rock dug out of it casts no shadows, while the rock laid
-over its edges (`Backdrop::front`) still does. `shadowMin.frag` keeps the nearest depth of its
-4 x 4 and 16 x 16 blocks (`fullscreen.vert`), so that `shadowMarch.frag` skips what cannot shadow a ray,
-and `shadowSoften.frag` softens the edges, along the rows and then the columns, as softly on the screen
-as the painter at half its resolution; `terrain.frag` and `casting.frag` sample them depth-aware
-(`shadow.glsl`), as the painter does. Without rock the sun's ray is the one the painter would cast with
-(`prkos::terrain::paint::shadowRay`). In a 1920 x 1080 view the shadows cost about 0.6 ms on the
-development machine's integrated GPU with the level seen from afar (16 pixels per metre) and 0.8 ms as a
-player sees it (64); the test above prints both, and checks that they fall where the painter's do and that
-a room and the rock shadow each other.
+One light, the level's, lights the rock, the rooms and the castings, and the sun's shadows are cast on the
+GPU (`Appearance::shadows`) for all of them together, as the painter casts the rock's (its step 4) but on a
+lattice at the screen's resolution (at most eight texels per unit), fixed in the level and reaching as far
+beyond the view as the rock painted for it. The lattice keeps what the rock and the rooms cast from frame to
+frame: it casts them again only where a tile or a room comes or goes, where it comes to lie anew as the view
+moves (in steps of 128 texels, with as many to spare around the view), or all over when the light, the
+resolution or the depths change. `shaders/rockDepth.frag` draws the rock's depth and `castingDepth.frag`
+that of the rooms and castings within their parity mask (those up to 8 m beyond the view on the side of the
+sun too), the nearest staying. A room dug into the rock first clears the rock's depth within its mask
+(`castingCut.frag`): the rock dug out of it casts no shadows, while the rock laid over its edges
+(`Backdrop::front`) still does. `shadowMin.frag` keeps the nearest depth of its 4 x 4 and 16 x 16 blocks
+(`fullscreen.vert`), so that `shadowMarch.frag` skips what cannot shadow a ray, and `shadowSoften.frag`
+softens the edges, along the rows and then the columns, as softly on the screen as the painter at half its
+resolution; `terrain.frag` and `casting.frag` sample them depth-aware (`shadow.glsl`), as the painter does.
+Without rock the sun's ray is the one the painter would cast with (`prkos::terrain::paint::shadowRay`). In a
+1920 x 1080 view the shadows cost about 0.6 ms on the development machine's integrated GPU with the level
+seen from afar (16 pixels per metre) and 0.8 ms as a player sees it (64); the test above prints both, and
+checks that they fall where the painter's do and that a room and the rock shadow each other.
 
 Lamps (`Appearance::lamps`, at most `maxLamps` a frame: the first that are on and reach the view) are
 point lights hanging where they are drawn in the plane characters move in, as if one of them carried
@@ -163,17 +165,20 @@ rooms and rock that bound the plane it walks in. They are drawn in one more pass
 with a depth buffer of their own, so that models in front of others hide them and a model's own limbs
 are sorted (opaque parts first, blended ones after).
 
-They cast their shadows into the same lattice as the rock and the rooms: their depth is drawn into it
-(`castingDepth.frag` built as `modelDepth.frag`) after the rooms', so the sun's and the lamps' marches
-find them like anything else. The lattice holds only the nearest depth and treats everything as solid
-behind it, as rock is; a figure is thin, and its shadow would run back as far as the ray can see. So where
-a model is the nearest thing (stencil bit 2) a second pass keeps the depth of its farthest back faces in
-`back` (R16F, made with the first model that casts), and the marches stop a ray there only between the
-front and the back. With no model casting this pass, the texture and the test are skipped. A model
-shadows itself through the same march: its fragment looks the lattice up at its own depth, and the
-march's bias (1.6 units, about 7 cm, larger than a texel's depth slope at the lattice's resolution) keeps a
-surface from shadowing itself; a face turned from the sun gets no direct light anyway, so the terminator
-shows no acne.
+They cast their shadows into the same lattice as the rock and the rooms, every frame and around them only:
+their depth is drawn into it (`castingDepth.frag` built as `modelDepth.frag`) within the box around each
+(`ModelPass::reach`: the joints' images of the spheres round the vertices each moves), over the rock's and
+the rooms', and the rays of the texels in the view that their shadows can reach look only where they cross
+those boxes as deep as the models lie, on top of the shadow the rock and the rooms cast there (kept before
+softening); what they change is set aside and put back in the next frame. So the sun's and the lamps'
+marches find them like anything else. The lattice holds only the nearest depth and treats everything as
+solid behind it, as rock is; a figure is thin, and its shadow would run back as far as the ray can see. So
+where a model is the nearest thing (stencil bit 2) a second pass keeps the depth of its farthest back faces
+in `back` (R16F, made with the first model that casts), and the marches stop a ray there only between the
+front and the back. With no model casting this pass, the texture and the test are skipped. A model shadows
+itself through the same march: its fragment looks the lattice up at its own depth, and the march's bias (1.6
+units, about 7 cm, larger than a texel's depth slope at the lattice's resolution) keeps a surface from
+shadowing itself; a face turned from the sun gets no direct light anyway, so the terminator shows no acne.
 
 `drawModels` draws models alone in a `PlainLight` (a sun, an ambient light, lamps; no rock, rooms,
 shadows or daylight), through the same pipelines and shaders: a tool's test course or an inventory.
