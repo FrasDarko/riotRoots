@@ -360,15 +360,6 @@ struct Hole {
     double cavityDepth{};
 };
 
-/// @brief OchreV1: a patch of the body's front face where its old coat has peeled off (terrain::Peel).
-/// @details Not a prism: the painter shows it on the front face of the body (the prism of kind BODY at depth
-/// `z`) wherever that face is seen.
-struct Peel {
-    Ring ring;                   ///< The outline, clockwise on screen: the peeled rock on its right.
-    std::array<double, 2> lip{}; ///< Unit vector from the patch towards its sharp edge, on screen (y down).
-    double z{};                  ///< Depth of the front face it lies on: the body's.
-};
-
 /// @brief The rock behind the back wall of a cave (Parts::caves): a prism of the cave's outline, `gap`
 /// behind the back wall's back face and `depth` thick, rounded by `relief`. What the openings of the back
 /// wall show instead of the background; further from the cave's mouths, it keeps `light` of the cave's
@@ -453,6 +444,8 @@ struct Scene {
     /// takes from it the parameters of the pigment, the frame of the level's world and the curves'
     /// identities.
     VisualInfo visual;
+    /// OchreV1: the level's seed (Source::seed), from which the peeled rock draws its own (0 in Legacy).
+    std::uint32_t worldSeed{};
     /// OchreV1: the seed of the look's noise, visual::noiseSeed of the description's seed (0 in Legacy).
     std::uint32_t noiseSeed{};
     /// OchreV1: the layers of the rock (visualField.hpp) from the description's curves and identities, for
@@ -461,8 +454,6 @@ struct Scene {
     /// OchreV1: the colour the designer set for a role of the palette, by PaletteRole; empty: the preset's
     /// (PALETTES[visual.params.paletteId]).
     std::array<std::optional<Rgb8>, paletteRoleCount> colours{};
-    /// OchreV1: the patches of the body where its coat has peeled off (Parts::peels). Empty in Legacy.
-    std::vector<Peel> peels;
     /// OchreV1: the walk lines (Walkable::lines), where the visual erosion of the body's front face is 0.
     /// Empty in Legacy.
     std::vector<Polyline> walk;
@@ -511,8 +502,8 @@ struct Options {
 /// @param opts Light and look; see Options.
 /// A cave (Parts::caves) adds a prism of kind DEEP behind its back wall (DEEP_WALL) and its light
 /// (Scene::caves). Without caves the scene is what it was before caves existed.
-/// In the OchreV1 look (Description::visual) the scene carries the look, the bedding of the rock, its
-/// peeled patches and the walk lines (Scene::visual, bedding, colours, peels, walk); a blind cavity
+/// In the OchreV1 look (Description::visual) the scene carries the look, the bedding of the rock and the
+/// walk lines (Scene::visual, bedding, colours, walk); a blind cavity
 /// shallower than one unit is not cut, its funnel alone shades it (normal and occlusion), and the floor of
 /// every other one names its class (Floor::cavity).
 /// The Legacy look gives the scene it always gave.

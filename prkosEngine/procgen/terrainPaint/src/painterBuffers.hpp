@@ -67,9 +67,11 @@ struct PaintContext::Buffers {
     /// direction away from it; the opening (Data::cavities index + 1, 0 = none) a pixel lies in.
     std::vector<float> inner, innerY;
     std::vector<std::uint32_t> cavity;
-    /// OchreV1, full resolution: the peeled patch a pixel lies in (Data::peels index + 1, 0 = none) and its
-    /// distance to the patch's outline.
-    std::vector<std::uint32_t> peel;
+    /// OchreV1, full resolution: the peeled patch a pixel lies in or beside (Field::patches index + 1, 0 =
+    /// none), whether it lies inside, the nearest edge of its outline (Field::edges index + 1, 0 = out of
+    /// reach) and the distance to it, units.
+    std::vector<std::uint32_t> peelPatch, peelEdge;
+    std::vector<std::uint8_t> peelInside;
     std::vector<float> peelDist;
     /// OchreV1, the visual erosion of the body's front face (painterErosion.cpp): on its lattice the rock (1)
     /// and the air (0), the air the body encloses (1), the nearest air node along the row and in all (index,

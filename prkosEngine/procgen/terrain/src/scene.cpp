@@ -609,14 +609,10 @@ Scene build(const Description& terrain, const Options& opts) {
         v.highlights = colouring.highlights;
         v.peel = colouring.peel;
         v.micro = colouring.micro;
+        S.worldSeed = terrain.source.seed;
         S.noiseSeed = visual::noiseSeed(terrain.source.seed);
         S.bedding = visual::Bedding(terrain.source.curves, terrain.visual.surfaceIds, S.noiseSeed);
         S.colours = opts.colours;
-        S.peels.reserve(P.peels.size());
-        for (const terrain::Peel& p : P.peels) {
-            const double a = p.lip * jsm::PI / 180;
-            S.peels.push_back({p.ring, {jsm::cos(a), jsm::sin(a)}, P.body.z});
-        }
         S.walk = terrain.walkable.lines;
     }
     return S;

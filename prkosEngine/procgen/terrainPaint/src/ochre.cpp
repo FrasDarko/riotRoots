@@ -61,6 +61,20 @@ LinearPalette resolvePalette(std::uint32_t paletteId,
     for (std::size_t r = 0; r < paletteRoleCount; r++) {
         out.roles[r] = linear(colours[r] ? *colours[r] : preset.roles[r]);
     }
+    const auto set = [&](PaletteRole role) { return colours[static_cast<std::size_t>(role)].has_value(); };
+    if (paletteId % PALETTES.size() == 0 && !set(PaletteRole::Body) && !set(PaletteRole::Exposed) &&
+        !set(PaletteRole::Shadow) && !set(PaletteRole::Oxide)) {
+        out.peel = {linear({194, 140, 87}), linear({149, 99, 63}), linear({213, 161, 107}),
+                    linear({170, 131, 94})};
+        return out;
+    }
+    const Colour& body = out[PaletteRole::Body];
+    for (std::size_t c = 0; c < 3; c++) {
+        out.peel.substrate[c] = lerp(body[c], out[PaletteRole::Exposed][c], 0.35);
+        out.peel.deep[c] = lerp(body[c], out[PaletteRole::Shadow][c], 0.30);
+        out.peel.fracture[c] = lerp(body[c], out[PaletteRole::Exposed][c], 0.65);
+        out.peel.mineral[c] = lerp(body[c], out[PaletteRole::Oxide][c], 0.20);
+    }
     return out;
 }
 
@@ -97,17 +111,18 @@ Colour looseAlbedo(contact::Loose kind, double shade, const LinearPalette& palet
 }
 
 Masks Masks::wornBy(double excavation, double erosion, double fresh) const {
-    const double wear = clamp(0.65 * excavation + 0.50 * erosion, 0, 1);
     Masks m = *this;
-    m.paint *= (1 - 0.72 * wear) * (1 - fresh);
-    m.oxide *= (1 - 0.35 * wear) * (1 - fresh);
-    m.peel = std::max(m.peel, 0.58 * wear);
+    m.wear = clamp(0.65 * excavation + 0.50 * erosion, 0, 1);
+    m.paint *= (1 - 0.72 * m.wear) * (1 - fresh);
+    m.oxide *= (1 - 0.35 * m.wear) * (1 - fresh);
+    m.cut *= 1 - fresh;
     return m;
 }
 
 Detail detailAt(double pxPerMetre) {
     const auto weight = [pxPerMetre](double metres) { return smoothstep(0.8, 2.5, metres * pxPerMetre); };
-    return {weight(0.16), weight(grooveReach), weight(0.7), weight(EROSION.cellM)};
+    return {weight(0.16),          weight(grooveReach), weight(0.7),
+            weight(EROSION.cellM), weight(0.09),        weight(0.04)};
 }
 
 double erosionAt(const AirSample& air) {
@@ -134,27 +149,12 @@ double alongWalk(double walkM) {
     return lerp(EROSION.walk, 1, smoothstep(0, EROSION.walkM, walkM));
 }
 
-double peelSoftM(double sizeM) {
-    return clamp(PEEL.soft * sizeM, PEEL.softM[0], PEEL.softM[1]);
-}
-
-PeelSample peelAt(double edgeM, double towardsLip, double softM, double pixelM) {
-    const double sharp = smoothstep(PEEL.sharpFrom[0], PEEL.sharpFrom[1], towardsLip);
-    const double width = lerp(softM, std::max(PEEL.sharpM, pixelM), sharp);
-    // (along the sharp edge the layer shows only past the coat's broken edge; the shadow at least a pixel
-    // wide, as dark over its area as 0.06 m of it would be)
-    const double from = sharp * std::max(PEEL.edgeM, pixelM);
-    const double shadowW = std::max(PEEL.shadowM, from + pixelM), strength = PEEL.shadowM / shadowW;
-    return {smoothstep(from, from + width, edgeM),
-            sharp * std::min(1.0, strength) * (1 - smoothstep(0.5 * shadowW, shadowW, edgeM))};
-}
-
 Look::Look(const VisualInfo& info, std::uint32_t seed, const visual::Bedding& bedding,
            const std::array<std::optional<Rgb8>, paletteRoleCount>& colours)
     : params_(info.params), seed_(seed), frame_{info.originM[0], info.originM[1]}, bedding_(&bedding),
       palette_(resolvePalette(info.params.paletteId, colours)) {}
 
-Masks Look::masks(double x, double y, double edgeM, Part part, const Detail& detail, const PeelSample& peel,
+Masks Look::masks(double x, double y, double edgeM, Part part, const Detail& detail, const peel::Relief& peel,
                   double erosion) const {
     using visual::N;
     Masks m;
@@ -182,13 +182,15 @@ Masks Look::masks(double x, double y, double edgeM, Part part, const Detail& det
         smoothstep(0.60, 0.76, N(qs, s / 11, t / 3, Channels::oldPaint) + 0.10 * m.fine) * (1 - 0.65 * m.E);
     m.oxide =
         smoothstep(0.54, 0.74, 0.72 * N(qs, s / 8, t / 2.4, Channels::oxide) + 0.28 * m.wet + 0.08 * m.fine);
-    m.peel = P.peel == 0 ? 0
-                         : smoothstep(0.99 - 0.48 * P.peel, 1.04 - 0.48 * P.peel,
-                                      N(qs, s / 3.2, t / 1.7, Channels::peel) + 0.035 * m.fine);
-    // a peeled patch of the body: its layer shows, its old paint is gone
-    m.peeled = peel.reveal;
-    m.lip = peel.shadow;
-    m.paint *= 1 - m.peeled;
+    if (peel.cut > 0) { // the floor where the outer layer has broken away
+        using Peel = visual::PeelChannels;
+        m.cut = peel.cut;
+        m.deep = 0.60 * smoothstep(0.010, 0.040, peel.depthM) * m.cut;
+        m.mineral = 0.32 * lerp(0.5, N(qs, s / 0.27, t / 0.09, Peel::mineral), detail.mineral);
+        m.floorGrain = 1 + 0.12 * (N(qs, s / 0.11, t / 0.04, Peel::floorGrain) - 0.5) * detail.floor;
+        m.fracture = 0.65 * 4 * m.cut * (1 - m.cut) * (1 - peel.soft) *
+                     smoothstep(0.54, 0.78, N(qs, s / 0.19, t / 0.19, Peel::fracture));
+    }
     // the visual erosion: soft rock wears more; the slope of the wear by a difference over a fiftieth of its
     // noise's cell (the noise is smooth there)
     const double wear = erosion * (1 - m.H) * detail.erosion;
@@ -237,12 +239,14 @@ Colour Look::albedo(const Masks& m, Part part, double cavityDepth) const {
             double v = lerp(L[PaletteRole::Body][c], L[PaletteRole::Light][c], m.tone);
             v = lerp(v, L[PaletteRole::OldPaint][c], 0.74 * m.paint);
             v = lerp(v, L[PaletteRole::Oxide][c], 0.68 * m.oxide);
-            v = lerp(v, L[PaletteRole::Exposed][c], m.peel);
-            // (a peeled patch keeps the large patches and the layers of the tone, or it reads as a flat
-            // sticker)
-            v = lerp(v, L[PaletteRole::Exposed][c] * (1 + PEEL.tone * (m.tone - 0.4)), m.peeled);
-            a[c] = v * (1 - 0.24 * m.groove) * (1 - (1 - PEEL.shadowFactor) * m.lip) *
-                   (1 - EROSION.shade * m.worn);
+            if (m.cut > 0) {
+                double floor =
+                    lerp(lerp(L.peel.substrate[c], L.peel.deep[c], m.deep), L.peel.mineral[c], m.mineral);
+                floor = lerp(floor * m.floorGrain, L.peel.fracture[c], m.fracture);
+                v = lerp(v, floor, m.cut);
+            }
+            v = lerp(v, L.peel.substrate[c], 0.22 * m.wear * (1 - m.cut));
+            a[c] = v * (1 - 0.24 * m.groove) * (1 - EROSION.shade * m.worn);
         }
         a[c] *= 1 + 0.09 * params_.micro * m.fine;
         if (part == Part::CavityFloor) {

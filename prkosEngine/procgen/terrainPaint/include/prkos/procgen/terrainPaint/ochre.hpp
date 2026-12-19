@@ -18,19 +18,18 @@
 ///   tone  = clamp01(0.20 + 0.22 H + macro (N(p / 14, 42) - 0.5) + layer (N(q / (5, 1.3), 43) - 0.5))
 ///   paint = smoothstep(0.60, 0.76, N(q / (11, 3), 44) + 0.10 fine) (1 - 0.65 E)
 ///   oxide = smoothstep(0.54, 0.74, 0.72 N(q / (8, 2.4), 45) + 0.28 wet + 0.08 fine)
-///   peel  = smoothstep(0.99 - 0.48 peel, 1.04 - 0.48 peel, N(q / (3.2, 1.7), 46) + 0.035 fine), 0 at peel 0
 ///   groove = (1 - smoothstep(0.015, 0.12, B)) (1 - H) detail(0.12)
-///   paint  = paint (1 - peeled)                     inside a peeled patch of the body (peelAt)
 ///   worn   = erosion (1 - H) (2 N(p / 0.7, 50) - 1) detail(0.7)       the body's front face (erosionAt)
-///   albedo = lerp(lerp(lerp(lerp(lerp(body, light, tone), oldPaint, 0.74 paint), oxide, 0.68 oxide),
-///   exposed,
-///            peel), exposed (1 + 0.3 (tone - 0.4)), peeled) (1 - 0.24 groove) (1 - 0.22 lip) (1 - 0.10 worn)
-///            (1 + 0.09 micro fine)
+///   base   = lerp(lerp(lerp(body, light, tone), oldPaint, 0.74 paint), oxide, 0.68 oxide)
+///   floor  = lerp(lerp(substrate, deep, 0.60 smoothstep(0.010, 0.040, depth) cut), mineral, 0.32 N(q /
+///   (0.27,
+///            0.09), 155)) (0.94 + 0.12 N(q / (0.11, 0.04), 156)), then towards the fracture by 0.65 * 4 cut
+///            (1 - cut) (1 - soft) smoothstep(0.54, 0.78, N(q / 0.19, 157))
+///   albedo = lerp(base, floor, cut) (1 - 0.24 groove) (1 - 0.25 worn) (1 + 0.09 micro fine)
 /// @endverbatim
-/// `peeled` and `lip` come from a peeled patch of the body (terrain::Peel, scene::Peel): the warm layer under
-/// the coat shows inside it, its old paint gone, its sharp edge darkened by a narrow shadow (0.06 m, the
-/// albedo times 0.78 at the edge, over the broken edge of the coat and then the layer) and its opposite edge
-/// blending into the coat (peelAt). `worn` is the visual
+/// `cut`, `soft` and the depth of the floor come from the peeled rock (peel.hpp): where its outer layer has
+/// broken away the coats go with it and the rock under it shows in its own colours (PeelColours); the edge is
+/// shaped by the light on its normal, not painted. `worn` is the visual
 /// erosion of the body's front face where it meets the air (ErosionTable): the painter moves the face by
 /// `0.12 worn` metres into the rock (the depth of its surface) and tilts its normal by the slope of that.
 /// `detail(d) = smoothstep(0.8, 2.5, d * pxPerMetre)` fades a detail of d metres out where it would be
@@ -38,7 +37,7 @@
 /// out the masses stay and the grain goes. B counts the primary layers and secondary ones inside them (0.5
 /// to 2 m, their boundaries moved by `0.18 (2 N(q / (6, 1.5), 48) - 1)` m, at most 0.3 of their thickness,
 /// and interrupted where `smoothstep(0.46, 0.68, N(p / 2.5, 49))` is 0). The walk plates skip tone, paint,
-/// oxide, peel and groove: `walkPlate (1 + 0.12 (N(p / 0.7, 47) - 0.5) detail(0.7))`, then the fine grain.
+/// oxide and groove: `walkPlate (1 + 0.12 (N(p / 0.7, 47) - 0.5) detail(0.7))`, then the fine grain.
 /// The floor of a blind cavity is the rock's albedo pulled towards `shadow` by `0.25 + 0.60 clamp01(depth /
 /// 48)`. The noise channels are listed in visual::VisualChannels; N is visual::N, with the level's noise seed
 /// for p and the seed of the surface whose layers they are for q.
@@ -47,8 +46,9 @@
 /// and the minerals M change that once, before the light:
 /// @verbatim
 ///   wear  = clamp01(0.65 I + 0.50 E)                                             on the rock only
-///   paint = paint (1 - 0.72 wear); oxide = oxide (1 - 0.35 wear); peel = max(peel, 0.58 wear)
-///   albedo = lerp(lerp(albedo, lerp(exposed, oxide, 0.28), m), lerp(body, exposed, 0.38), s)
+///   paint = paint (1 - 0.72 wear); oxide = oxide (1 - 0.35 wear)
+///   albedo = lerp(albedo, peelSubstrate, 0.22 wear (1 - cut))                    after the floor, before
+///   groove albedo = lerp(lerp(albedo, lerp(exposed, oxide, 0.28), m), lerp(body, exposed, 0.38), s)
 /// @endverbatim
 /// with m = 0.24 M and s = 0.54 S on the rock, at most 0.06 and 0.08 on a walk plate (its edge must stay
 /// readable), 0.12 M and 0.32 S on a building's shell.
@@ -69,6 +69,7 @@
 #include "prkos/procgen/terrain/visual.hpp"
 #include "prkos/procgen/terrain/visualField.hpp"
 #include "prkos/procgen/terrainPaint/material.hpp"
+#include "prkos/procgen/terrainPaint/peel.hpp"
 
 #include <array>
 #include <cstdint>
@@ -84,9 +85,18 @@ std::uint8_t toByte(double linear);
 /// @return An sRGB colour in linear light, 0..1 per channel.
 Colour linear(Rgb8 colour);
 
+/// @brief The colours of the rock under its outer layer, in linear light.
+struct PeelColours {
+    Colour substrate{}, deep{}, fracture{}, mineral{};
+};
 /// @brief The colours of the seven roles in linear light: a preset with the designer's colours over it.
 struct LinearPalette {
     std::array<Colour, paletteRoleCount> roles{};
+    /// Original Ochre has its own (194, 140, 87), (149, 99, 63), (213, 161, 107), (170, 131, 94); another
+    /// preset, and one whose body, exposed layer, shadow or oxide the designer set, mixes them from its
+    /// roles: 0.35 and 0.65 of the way from the body to the exposed layer, 0.30 to the shadow, 0.20 to the
+    /// oxide.
+    PeelColours peel;
     const Colour& operator[](PaletteRole role) const {
         return roles[static_cast<std::size_t>(role)];
     }
@@ -117,45 +127,11 @@ struct Detail {
     double groove = 1;  ///< The grooves along the layer boundaries (0.12 m).
     double plate = 1;   ///< The grain of the walk plates (0.7 m).
     double erosion = 1; ///< The visual erosion of the body's front face (0.7 m).
+    double mineral = 1; ///< The minerals on the floor of peeled rock (0.09 m).
+    double floor = 1;   ///< The grain of that floor (0.04 m).
 };
 /// @return The weights `smoothstep(0.8, 2.5, d * pxPerMetre)` of the details at this scale.
 Detail detailAt(double pxPerMetre);
-
-/// @brief A point inside a peeled patch of the body (scene::Peel), as the rule of the pigment takes it.
-struct PeelSample {
-    double reveal{}; ///< How far the layer under the coat shows, 0..1.
-    double shadow{}; ///< Share of the narrow shadow along the sharp edge, 0..1 (1: the albedo times 0.78).
-};
-/// @brief The look of a peeled patch: where its layer shows and where its sharp edge throws its shadow.
-struct PeelTable {
-    double shadowM = 0.06;      ///< Width of the shadow along the sharp edge, metres.
-    double shadowFactor = 0.78; ///< The albedo at the sharp edge, under the shadow.
-    double sharpM = 0.02;       ///< The coat ends this abruptly at the sharp edge, metres (at least a pixel).
-    /// The broken edge of the coat: at the sharp edge the coat still shows this far, metres (at least a
-    /// pixel), under the shadow, a dark line between the coat and the layer it has come off: the step reads.
-    double edgeM = 0.02;
-    /// The opposite edge blends into the coat over this share of the patch's size, metres within [lo, hi].
-    double soft = 0.15;
-    std::array<double, 2> softM{0.08, 0.35};
-    /// The sharp edge is the side of the patch towards `lip`: from this position across the patch (0: the far
-    /// side, 1: the sharp edge) the coat begins to end abruptly, and from the next one it does.
-    std::array<double, 2> sharpFrom{0.35, 0.8};
-    /// The layer under the coat varies with the tone of the rock: its colour times 1 + tone x (tone - 0.4).
-    double tone = 0.3;
-};
-inline constexpr PeelTable PEEL{};
-/// @return The width in metres over which the edge of a patch `sizeM` across, opposite its sharp edge, blends
-/// into the coat.
-double peelSoftM(double sizeM);
-/// @return The pigment of a point inside a peeled patch.
-/// @param edgeM Distance to the patch's outline, metres.
-/// @param towardsLip Where the point lies across the patch towards its sharp edge: 0 the far side, 1 the
-/// edge.
-/// @param softM peelSoftM of the patch.
-/// @param pixelM The size of a pixel, metres: the sharp edge, the coat's broken edge and the shadow are never
-/// narrower, and the shadow keeps its darkness over the area it would have had (fainter, never lost, when
-/// zoomed out).
-PeelSample peelAt(double edgeM, double towardsLip, double softM, double pixelM);
 
 /// @brief The visual erosion of the body's front face: how far its surface is worn where it meets the air.
 /// @details Only the look: the outline, the collision and the walk lines stay as they are. The painter
@@ -223,11 +199,13 @@ struct Masks {
     double tone{};   ///< How far the body turns to the light role.
     double paint{};  ///< Old paint.
     double oxide{};  ///< Oxidation.
-    double peel{};   ///< Peeled coat: the exposed layer.
     double groove{}; ///< Groove along a layer boundary, weighted by its detail.
     double grain{};  ///< Walk plates: the factor of their grain (1 elsewhere).
-    double peeled{}; ///< A peeled patch of the body: how far its layer shows (PeelSample::reveal).
-    double lip{};    ///< A peeled patch: its edge shadow (PeelSample::shadow).
+    double cut{};    ///< Peeled rock: the share of the outer layer that is gone (peel::Relief::cut).
+    /// The floor there: how far it turns to the deep material, to the minerals and, on the broken edge, to
+    /// the fresh fracture, and the factor of its grain.
+    double deep{}, mineral{}, fracture{}, floorGrain{1};
+    double wear{}; ///< Where buildings meet the rock: how far its coats are worn (wornBy).
     /// The visual erosion of the body's front face: the move of its surface into the rock as a share of
     /// EROSION.depthM (-1..1, negative: a ridge), and the slope of that move along x and y (metres per
     /// metre).
@@ -249,10 +227,10 @@ public:
 
     /// @return The masks at the point (x, y) of the rock, in the scene's units.
     /// @param edgeM Distance D to the outer edge of the point's face, metres (0 on a wall, large inside).
-    /// @param peel Part::Rock inside a peeled patch of the body: the patch there (peelAt).
+    /// @param peel Part::Rock on peeled rock: its relief there (peel::reliefAt).
     /// @param erosion Part::Rock on the body's front face: the strength of its erosion there (erosionAt).
     Masks masks(double x, double y, double edgeM, Part part, const Detail& detail,
-                const PeelSample& peel = {}, double erosion = 0) const;
+                const peel::Relief& peel = {}, double erosion = 0) const;
     /// @return The albedo of a point with these masks, in linear light (0..1).
     /// @param cavityDepth Part::CavityFloor: the depth of the cavity, units.
     Colour albedo(const Masks& masks, Part part, double cavityDepth) const;

@@ -162,9 +162,6 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         const std::size_t in = static_cast<std::size_t>(S.inputIndex);
         surfaceIds.push_back(in < opts.surfaceIds.size() ? opts.surfaceIds[in] : 0);
     }
-    const visual::Bedding bedding =
-        ochreLook ? visual::Bedding(L.curves, surfaceIds, noiseSeed) : visual::Bedding();
-    const visual::WorldFrame frame{opts.worldOriginM[0], opts.worldOriginM[1]};
 
     // recessed layers are dilated 2 nodes under the front rock -> no gap along the shared edge
     const auto dilate = [&](const std::function<bool(Region)>& isBack) {
@@ -331,10 +328,11 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         o.g = g;
         o.y0 = F.y0;
         if (ochreLook) {
+            const visual::Bedding bedding(L.curves, surfaceIds, noiseSeed);
             ribs::OchreOptions ochre;
             ochre.look = opts.visual.forBuild();
             ochre.seed = noiseSeed;
-            ochre.frame = frame;
+            ochre.frame = {opts.worldOriginM[0], opts.worldOriginM[1]};
             ochre.bedding = &bedding;
             ochre.partDepth = BODY.depth;
             ST = ribs::voronoiOchre(L, o, ochre);
@@ -703,11 +701,8 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         capOptions.ochre = plates::OchreCap{noiseSeed, surfaceIds, walkable.lines};
     }
     std::vector<Plate> plates = plates::build(L, capOptions);
-    // body plates: a few large flakes over the body, kept off its openings and the plates above; in the
-    // OchreV1 look also the patches where its coat has peeled off (they come with the body plates' free
-    // space, also when there are no body plates)
-    std::vector<Peel> peels;
-    if (opts.bodyPlates || ochreLook) {
+    // body plates: a few large flakes over the body, kept off its openings and the plates above
+    if (opts.bodyPlates) {
         plates::BodyOptions o;
         o.mask = bodyMask;
         o.nx = nx;
@@ -719,16 +714,9 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         o.zBody = BODY.z;
         o.py = opts.projection.py;
         o.style = opts.bodyPlatesStyle;
-        if (!opts.bodyPlates) {
-            o.style.share = 0;
-        }
-        if (ochreLook) {
-            o.ochre = plates::OchreBody{noiseSeed, frame, &bedding};
-        }
-        plates::BodyFlakes flakes = plates::body(L, o); // reads `plates`: append only afterwards
-        plates.insert(plates.end(), std::make_move_iterator(flakes.plates.begin()),
-                      std::make_move_iterator(flakes.plates.end()));
-        peels = std::move(flakes.peels);
+        std::vector<Plate> flakes = plates::body(L, o); // reads `plates`: append only afterwards
+        plates.insert(plates.end(), std::make_move_iterator(flakes.begin()),
+                      std::make_move_iterator(flakes.end()));
     }
     // the ground strip: paving slabs below the ground line along the whole world. Visual only
     if (opts.groundStrip) {
@@ -768,7 +756,6 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
     terrain.parts.beds = std::move(beds);
     terrain.parts.plates = std::move(plates);
     terrain.parts.caves = std::move(caves);
-    terrain.parts.peels = std::move(peels);
     terrain.collision.rings = std::move(collRings);
     terrain.walkable = std::move(walkable);
 

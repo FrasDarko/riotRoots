@@ -227,6 +227,7 @@ struct TerrainLayer::Impl {
                     current = std::move(next);
                     continue;
                 }
+                const auto before = current; // (a new light or palette keeps what it prepared)
                 lock.unlock();
                 {
                     std::lock_guard materialLock(materialMutex);
@@ -243,7 +244,8 @@ struct TerrainLayer::Impl {
                 generation->id = generation->sceneId = id;
                 generation->scene = scene;
                 generation->contact = contact;
-                generation->prepared = tp::prepare(*scene, materialValue ? &*materialValue : nullptr);
+                generation->prepared = tp::prepare(*scene, materialValue ? &*materialValue : nullptr,
+                                                   before ? &before->prepared : nullptr);
                 generation->shading =
                     std::make_shared<const TerrainShading>(terrainShading(generation->prepared));
                 generation->maskShading =

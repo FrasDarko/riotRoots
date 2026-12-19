@@ -1,7 +1,7 @@
 // prepare(): the view-independent part of the painter. Follows `paths()` and the per-prism part of
 // `rasterize()` of src/render/gbuffer.js: which faces a prism has, which wall edges are visible, the
 // gradients of depth and normal across a wall, the rings whose edges round a front face.
-#include "painterScene.hpp"
+#include "painterInternal.hpp"
 
 #include "prkos/procgen/terrain/core.hpp"
 
@@ -225,7 +225,7 @@ PreparedScene::PreparedScene(PreparedScene&&) noexcept = default;
 PreparedScene& PreparedScene::operator=(const PreparedScene&) = default;
 PreparedScene& PreparedScene::operator=(PreparedScene&&) noexcept = default;
 
-PreparedScene prepare(const scene::Scene& scene, const Material* material) {
+PreparedScene prepare(const scene::Scene& scene, const Material* material, const PreparedScene* previous) {
     auto data = std::make_shared<Data>();
     Data& d = *data;
     // (the OchreV1 look has a pigment of its own: no material, and the light colours stay the scene's)
@@ -306,11 +306,13 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material) {
         out.quadBegin = static_cast<std::uint32_t>(d.quads.size());
         addWalls(d, p, addFace(d, p, FaceInfo::wallSlot, 0, {0, 0, 0}));
         out.quadEnd = static_cast<std::uint32_t>(d.quads.size());
-        // front face (OchreV1: the body's carries the peeled patches)
+        // front face (OchreV1: rock can peel off the body, the plates on it and the galleries' back wall)
         const std::uint32_t front = addFace(d, p, 0, rc, p.normal);
-        d.faces[front].body =
-            ochre && p.kind == scene::KIND.BODY && rc > 0 &&
-            std::ranges::any_of(scene.peels, [&](const scene::Peel& k) { return k.z == p.z; });
+        if (ochre && rc > 0) {
+            d.faces[front].peels = p.kind == scene::KIND.BODY     ? FaceInfo::bodyPeels
+                                   : p.kind == scene::KIND.RECESS ? FaceInfo::galleryPeels
+                                                                  : 0;
+        }
         addFlat(d, front, p.z, p.front, 0, 0);
         if (ochre && p.kind == scene::KIND.BODY && rc > 0) {
             // the visual erosion wears it; the openings and galleries of the body (rings inside an odd number
@@ -394,33 +396,7 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material) {
     if (ochre) {
         d.bedding = scene.bedding;
         d.ochre.emplace(scene.visual, scene.noiseSeed, d.bedding, scene.colours);
-        // the peeled patches: their outlines, from inside as far as their soft edge reaches, and where their
-        // sharp edge lies
-        for (const scene::Peel& k : scene.peels) {
-            if (k.ring.size() < 6) {
-                continue;
-            }
-            PeelInfo info;
-            info.lip = k.lip;
-            info.from = 1e300;
-            info.to = -1e300;
-            double size = 0;
-            for (size_t i = 0; i + 1 < k.ring.size(); i += 2) {
-                const double t = k.ring[i] * k.lip[0] + k.ring[i + 1] * k.lip[1];
-                info.from = std::min(info.from, t);
-                info.to = std::max(info.to, t);
-                for (size_t j = i + 2; j + 1 < k.ring.size(); j += 2) {
-                    size = std::max(size, length(k.ring[j] - k.ring[i], k.ring[j + 1] - k.ring[i + 1]));
-                }
-            }
-            info.softM = ochre::peelSoftM(size / visual::unitsPerMetre);
-            info.bbox = core::ringBBox(k.ring);
-            info.ring = static_cast<std::uint32_t>(d.rings.size());
-            d.rings.push_back(k.ring);
-            info.edges = static_cast<std::uint32_t>(d.peelEdges.size());
-            d.peelEdges.push_back(addDistanceShape(d, {k.ring}, info.softM * visual::unitsPerMetre, 0, 0));
-            d.peels.push_back(info);
-        }
+        preparePeels(d, scene, previous ? previous->data() : nullptr);
         for (const Polyline& line : scene.walk) {
             for (size_t i = 0; i + 3 < line.size(); i += 2) {
                 d.walk.push_back({line[i], line[i + 1], line[i + 2], line[i + 3]});
@@ -428,5 +404,9 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material) {
         }
     }
     return PreparedScene(std::move(data));
+}
+
+PeelStats peelStats(const PreparedScene& scene) {
+    return scene.data() ? scene.data()->peelStats : PeelStats{};
 }
 } // namespace prkos::terrain::paint

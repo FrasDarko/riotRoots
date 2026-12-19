@@ -84,9 +84,10 @@ if(TARGET prkos::terrainPaint)
     # The OchreV1 look: palettes, masks that do not follow the palette, threads, the seam of two pieces,
     # opaque blind cavities, the surface lit again.
     terrain_test(terrain_ochre_paint_tests ochrePaintTests.cpp engine.terrain.ochre-paint)
-    # Its weathering: the peeled patches of the body (size, clearance, JSON, merge, how they are painted) and
-    # the visual erosion of its front face.
+    # Its weathering: the visual erosion of the body's front face, and the peeled rock (its profile, how much
+    # of the rock is bare over 20 seeds, what the light, the palette and the tiles do to it).
     terrain_test(terrain_ochre_erosion_tests ochreErosionTests.cpp engine.terrain.ochre-erosion)
+    terrain_test(terrain_ochre_peel_tests ochrePeelTests.cpp engine.terrain.ochre-peel)
     # By hand: paint a terrain description to a PNG.  terrain_paint_probe --help
     set(terrain_test_extra_libs prkos::terrainPaint SDL3::SDL3)
     terrain_test(terrain_paint_probe paintProbe.cpp "")

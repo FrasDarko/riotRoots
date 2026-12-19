@@ -267,17 +267,6 @@ std::string toJson(const Description& terrain) {
         }
         json.endArray();
     }
-    if (!parts.peels.empty()) {
-        json.key("peels").beginArray();
-        for (const Peel& p : parts.peels) {
-            json.beginObject();
-            json.key("ring").numbers(p.ring);
-            json.key("lip").number(p.lip);
-            json.key("cell").beginArray().number(p.cellI).number(p.cellJ).endArray();
-            json.endObject();
-        }
-        json.endArray();
-    }
     json.endObject();
 
     // (the legacy `layers` and `sprites` of the reference would stand here)
@@ -649,19 +638,6 @@ Description fromJson(std::string_view json) {
             Cave& cave = terrain.parts.caves.emplace_back();
             cave.amount = number(c, here, "amount");
             cave.rings = coordinateLists(need(c, here, "rings"), Where{&here, "rings"});
-        }
-    }
-    if (const Json* peels = find(parts, partsAt, "peels")) {
-        const Where peelsAt{&partsAt, "peels"};
-        needArray(*peels, peelsAt);
-        for (const Json& p : *peels) {
-            const Where here{&peelsAt, {}, terrain.parts.peels.size()};
-            Peel& peel = terrain.parts.peels.emplace_back();
-            peel.ring = coordinates(need(p, here, "ring"), Where{&here, "ring"});
-            peel.lip = number(p, here, "lip");
-            const std::array<double, 2> cell = fixedNumbers<2>(need(p, here, "cell"), Where{&here, "cell"});
-            peel.cellI = static_cast<std::int32_t>(cell[0]);
-            peel.cellJ = static_cast<std::int32_t>(cell[1]);
         }
     }
 

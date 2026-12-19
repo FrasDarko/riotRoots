@@ -68,14 +68,12 @@ ignores the material (and keeps the scene's light colours), and per pixel the pa
    face), the distance D of a front face pixel to the edges of its face (the relief's edge distance, measured
    at least 16 units in), and whether it is a walk plate (kinds CAP, CAP_LOW) or the floor of a blind cavity;
 2. asks the masks there (`ochre::Look::masks`: exposure, wet, the fine grain, tone, old paint, oxidation,
-   peeled coat, the grooves of the layers; all sampled in the level's metres through `visual::WorldFrame`)
+   the floor of peeled rock, the grooves of the layers; all sampled in the level's metres through `visual::WorldFrame`)
    and maps them through the palette (`ochre::Look::albedo`, linear RGB);
 3. darkens the albedo inside a blind cavity under its upper rim (up to 30 % over 0.12 m) and lifts it a
    little over its lower rim, adds the plate's tone, and keeps `highlights` of the rim light on the rock;
-   inside a peeled patch of the body (`scene::Peel`, on the body's front face only) it shows the lighter warm
-   layer under the coat without its old paint, darkens the albedo to 0.78 in a band 0.06 m wide along the
-   patch's sharp edge (over the coat's broken edge, 0.02 m, then the layer: a dark line marks the step) and
-   lets the opposite edge blend into the coat (`ochre::peelAt`);
+   where the outer layer of the rock has broken away (`peel.hpp`, see below) the coats go with it and the rock
+   under it shows in colours of its own (`ochre::PeelColours`), a little lighter on some of the broken edge;
 4. wears the body's front face where it meets the air (`ochre::ErosionTable`, `src/painterErosion.cpp`):
    on a lattice fixed in the world it finds the nearest air on screen (the rock is the front faces of the
    body, the cap and the talus; openings, galleries and open space are air) by an exact distance transform,
@@ -98,8 +96,34 @@ Traces where buildings meet the rock (`TileRequest::contact`, a `terrain::contac
 the material and first in the shape: a broken edge is a pocket in the depth and the normals of its face, a
 heap or a stone is triangles rasterised among the prisms (`painterContact.cpp`), so both are lit, shaded and
 shadowed like the rest, with no draw call of their own. Their colours come from the ground they lie on
-(`ochre::settled`, `ochre::worn`). Without a layer the tile is the same bytes; `MaskView::Contact` shows the
-masks.
+(`ochre::settled`, `ochre::Masks::wornBy`). Without a layer the tile is the same bytes; `MaskView::Contact`
+shows the masks. Where rock has also peeled, its floor replaces their fine relief instead of adding to it, and
+a face that broke open only now has not peeled yet.
+
+### Peeled rock
+
+`peel.hpp` decides once per terrain where the outer layer of the rock has broken away (`VisualParamsV2::peel`,
+how often; 0: never) and `prepare` keeps the outlines (`peel::Field`):
+
+1. one candidate per cell and class of size (crumbling 3 to 15 cm, local 15 to 60 cm, delamination 0.6 to
+   2.5 m) on lattices of the level's world, with seeds of their own; kept by a chance that rises near the edges
+   of plates, cracks (the joints of the drawn shingles), openings and layer boundaries, in soft rock and in
+   loose clusters;
+2. every kept one becomes an irregular shape along the layers with smaller breaks at its rim, sometimes an
+   island of whole rock in it and crumbs beside it; overlapping shapes are traced as one patch with one depth
+   (2 to 40 mm), so no edge arises inside;
+3. around every outline 30 % of the edge lifts before it breaks, 40 % breaks sharply and 30 % fades out.
+
+The body's front and the plates on it are one surface, the back wall of the galleries another; a patch that
+reaches over the edge of its surface is cut off there without an edge. Walk plates, cavities and buildings have
+none. Per pixel the painter takes the signed distance to the outline and from it the height and its slopes
+(`peel::reliefAt`): only the normal and the material change, never the depth, the outline or the collision, so
+the light shapes the edge and nothing is painted as a shadow. Edges narrower than a pixel and a half are drawn
+that wide with a lower slope; patches narrower than a pixel fade out. The outlines depend on neither palette,
+light, zoom nor tile, and `prepare(scene, material, previous)` takes them over from the previous scene when only
+those have changed. `peel::GAIN` is set so that 3 to 6 % of the rock is bare at the default amount (4.5 % over
+the seeds 0 to 19 of the test world). The views `PeelKind`, `PeelDistance`, `PeelHeight`, `Normal` and `Albedo`
+of `Mode::Mask` show the steps, `Mode::Clay` the relief alone.
 
 ## The material
 
@@ -206,6 +230,8 @@ keep their resolution in world units and the margins stay 200 units wide.
 | `src/painterScene.hpp`, `src/painterPrepare.cpp` | the prepared scene |
 | `src/painterBuffers.hpp`, `src/painterInternal.hpp` | scratch buffers, lattices, the edge distance |
 | `src/painterFields.cpp` | rasterising the G-buffer, the volume and hole fields |
+| `peel.hpp`, `src/peel.cpp` | OchreV1: where rock has peeled, the outlines, the profile of an edge |
+| `src/painterPeel.cpp` | OchreV1: the surfaces it grows on, the patch every pixel lies in or beside |
 | `src/painterErosion.cpp` | OchreV1: the visual erosion's field and the distance to the walk lines |
 | `src/painter.cpp` | `paintTile`: relief, shingles, shadows, occlusion, shading |
 
@@ -213,7 +239,8 @@ Tests and tools (in `prkosEngine/tests/terrain`): `terrain_paint_tests` (test `e
 the material against its fixture and the painter for determinism, thread safety, tile independence and
 alpha; `terrain_ochre_paint_tests` (test `engine.terrain.ochre-paint`) the OchreV1 look: palettes, masks
 that do not follow the palette, threads, the seam of two pieces, opaque blind cavities, its surface lit
-again, its masks as surfaces and the same openings at every scale; `terrain_ochre_erosion_tests` (test `engine.terrain.ochre-erosion`) its weathering: the peeled patches
-from the generator to the picture, and the visual erosion (its rule, 0 on a walk line, narrow pillars
-spared, the same bytes in tiles); `terrain_paint_probe` paints a description or a golden case to a PNG
+again, its masks as surfaces and the same openings at every scale; `terrain_ochre_erosion_tests` (test
+`engine.terrain.ochre-erosion`) the visual erosion (its rule, 0 on a walk line, narrow pillars spared, the same
+bytes in tiles); `terrain_ochre_peel_tests` (test `engine.terrain.ochre-peel`) the peeled rock (its profile, how
+much is bare, what a light, a palette, a seed and the tiles change); `terrain_paint_probe` paints a description or a golden case to a PNG
 (`--help` lists the options, `--ochre` builds a golden case again in the OchreV1 look).

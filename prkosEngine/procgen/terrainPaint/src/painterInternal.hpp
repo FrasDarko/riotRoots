@@ -20,6 +20,35 @@ void volumeField(const PreparedScene::Data& d, PaintContext::Buffers& b, double 
                  int cw, int ch);
 void holeField(const PreparedScene::Data& d, PaintContext::Buffers& b, double S, double ox, double oy, int cw,
                int ch);
+/// The plates of a kind (step 2c) over a part of the rib frame: their seeds and constants.
+void shingleGrid(ShingleGrid& g, const scene::Shingles& C, int salt, double uMin, double uMax, double vMin,
+                 double vMax);
+/// The salt of the plates of a kind.
+inline int shingleSalt(int kind) {
+    return 0x5a17 + kind * 7919;
+}
+/// The joint of a plate nearest to the rib frame point (u, v): the two plates, the distance to it and its
+/// normal towards the neighbour. Null plates: outside the prepared part of the frame.
+struct ShingleJoint {
+    const ShingleCell *plate{}, *neighbour{};
+    double distance{}, gu{}, gv{};
+};
+ShingleJoint shingleJoint(ShingleGrid& g, const scene::Shingles& C, double u, double v);
+
+/// OchreV1: the peeled rock of a scene, taken from `previous` when nothing it depends on has changed.
+void preparePeels(PreparedScene::Data& d, const scene::Scene& scene, const PreparedScene::Data* previous);
+/// OchreV1: which patch of peeled rock every pixel of a w x h target lies in or beside (b.peelPatch ...).
+void peelField(const PreparedScene::Data& d, PaintContext::Buffers& b, double S, double ox, double oy, int w,
+               int h);
+/// The peeled rock at a pixel: its relief, the signed distance to the outline (metres, positive inside; only
+/// near it) and the slopes of the height along x and y.
+struct PeelPixel {
+    peel::Relief relief;
+    double distanceM{}, slopeX{}, slopeY{};
+};
+/// @param j The pixel of b.peelPatch; (wx, wy) its world point.
+PeelPixel peelPixel(const PreparedScene::Data& d, const PaintContext::Buffers& b, size_t j, double S,
+                    double wx, double wy);
 /// A distance no field reaches (world units).
 inline constexpr float NO_DISTANCE = 1e30f;
 /// OchreV1: the strength of the visual erosion of the body's front face over the view (cw x ch pixels at S,

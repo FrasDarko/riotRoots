@@ -1815,253 +1815,6 @@ double rmin(double r, double a, double b, double c, double d, double e) {
                  t = std::max(r - d, 0.0), v = std::max(r - e, 0.0);
     return r - std::sqrt(p * p + q * q + s * s + t * t + v * v);
 }
-// ---------------------------------------------------------------- peeled patches (OchreV1)
-/// Distance of (x, y) to the segments `E` (x0, y0, x1, y1 each); infinity without any.
-double toSegments(const std::vector<double>& E, double x, double y) {
-    double best = INF;
-    for (std::size_t k = 0; k + 3 < E.size(); k += 4) {
-        const double ax = E[k], ay = E[k + 1], dx = E[k + 2] - ax, dy = E[k + 3] - ay, l = dx * dx + dy * dy;
-        const double t = l > 0 ? clamp(((x - ax) * dx + (y - ay) * dy) / l, 0, 1) : 0;
-        const double ex = x - ax - t * dx, ey = y - ay - t * dy;
-        best = std::min(best, ex * ex + ey * ey);
-    }
-    return std::sqrt(best);
-}
-/// The edges of `ring` as segments for toSegments.
-void addEdges(std::vector<double>& E, const Ring& ring) {
-    const std::size_t n = ring.size();
-    for (std::size_t i = 0; i + 1 < n; i += 2) {
-        const std::size_t j = (i + 2) % n;
-        E.insert(E.end(), {ring[i], ring[i + 1], ring[j], ring[j + 1]});
-    }
-}
-/// Whether two boxes come within `reach` of each other.
-bool boxesNear(const std::array<double, 4>& a, const std::array<double, 4>& b, double reach) {
-    return a[0] - reach <= b[2] && b[0] - reach <= a[2] && a[1] - reach <= b[3] && b[1] - reach <= a[3];
-}
-/// Whether the outline of `a` comes within `reach` of the outline of `b`, or one lies in the other.
-bool touches(const Ring& a, const Ring& b, double reach) {
-    std::vector<double> ea, eb;
-    addEdges(ea, a);
-    addEdges(eb, b);
-    const Rings ra{a}, rb{b};
-    for (std::size_t i = 0; i + 1 < a.size(); i += 2) {
-        if (core::pointInRings(rb, a[i], a[i + 1]) || toSegments(eb, a[i], a[i + 1]) < reach) {
-            return true;
-        }
-    }
-    for (std::size_t i = 0; i + 1 < b.size(); i += 2) {
-        if (core::pointInRings(ra, b[i], b[i + 1]) || toSegments(ea, b[i], b[i + 1]) < reach) {
-            return true;
-        }
-    }
-    return false;
-}
-/// The largest distance between two vertices of a ring.
-double diameter(const Ring& r) {
-    double best = 0;
-    for (std::size_t i = 0; i + 1 < r.size(); i += 2) {
-        for (std::size_t j = i + 2; j + 1 < r.size(); j += 2) {
-            const double dx = r[j] - r[i], dy = r[j + 1] - r[i + 1];
-            best = std::max(best, dx * dx + dy * dy);
-        }
-    }
-    return std::sqrt(best);
-}
-
-// The peeled patches of the body's front face (OchrePeelTable) in the free space `freeN` of its nodes (body,
-// off the openings and the plates). Every candidate is an ellipse along the layers whose outline wanders,
-// grown from its centre inside the free space by `marginM` and off the final outlines of the openings
-// (`o.voids`) by `openingM`; only the part connected to its centre is kept.
-std::vector<Peel> peels(const layout::Layout& L, const BodyOptions& o,
-                        const std::vector<std::uint8_t>& freeN) {
-    namespace vis = visual;
-    using Channels = vis::VisualChannels;
-    const OchreBody& ob = *o.ochre;
-    const OchrePeelTable& T = ob.table;
-    const vis::WorldFrame& F = ob.frame;
-    const std::uint32_t seed = ob.seed;
-    const int nx = o.nx, ny = o.ny;
-    const double g = o.g, y0 = o.y0, perM = vis::unitsPerMetre;
-    const double margin = T.marginM * perM, clearance = T.openingM * perM;
-    const auto X = [&](int i) { return i * g; };
-    const auto Y = [&](int j) { return y0 + j * g; };
-    const auto at = [nx](int i, int j) {
-        return static_cast<std::size_t>(j) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(i);
-    };
-    std::vector<Peel> out;
-    if (nx < 2 || ny < 2 || !(T.share > 0) || !(T.cellM > 0)) {
-        return out;
-    }
-    const std::vector<float> D = core::chamferDT(freeN, nx, ny, g);
-    const auto dAt = [&](double x, double y) { // bilinear between the nodes
-        const double fx = x / g, fy = (y - y0) / g;
-        const double id = clamp(std::floor(fx), 0, nx - 2), jd = clamp(std::floor(fy), 0, ny - 2);
-        const double tx = clamp(fx - id, 0, 1), ty = clamp(fy - jd, 0, 1);
-        const std::size_t k = at(static_cast<int>(id), static_cast<int>(jd)),
-                          row = static_cast<std::size_t>(nx);
-        return lerp(lerp(D[k], D[k + 1], tx), lerp(D[k + row], D[k + row + 1], tx), ty);
-    };
-    // (the chamfer distance overestimates the plane's by at most 8.3 %, and an opening's nodes lie at most
-    // two nodes inside its outline: beyond `sure` the outline is certainly farther than the clearance)
-    const double sure = 1.0824 * (clearance + 1 + 2 * g);
-    std::vector<std::array<double, 4>> boxes; // of the patches kept
-    std::vector<std::uint8_t> m, cm;
-    std::vector<std::int32_t> lab;
-    std::vector<int> stack;
-    const double cell = T.cellM;
-    const std::int32_t i0 = vis::latticeIndex(F.xM(0) / cell), i1 = vis::latticeIndex(F.xM(L.W) / cell);
-    const std::int32_t j0 = vis::latticeIndex(F.yM(0) / cell), j1 = vis::latticeIndex(F.yM(L.H) / cell);
-    for (std::int32_t cj = j0; cj <= j1; cj++) {
-        for (std::int32_t ci = i0; ci <= i1; ci++) {
-            if (!(vis::U(seed, ci, cj, Channels::peelKeep) < T.share)) {
-                continue;
-            }
-            // the centre in the middle half of the cell, in this piece's world, on a free node
-            const double cx = F.xUnits((ci + 0.25 + 0.5 * vis::U(seed, ci, cj, Channels::peelX)) * cell);
-            const double cy = F.yUnits((cj + 0.25 + 0.5 * vis::U(seed, ci, cj, Channels::peelY)) * cell);
-            if (!(cx >= 0 && cx <= L.W && cy >= y0 && cy <= Y(ny - 1))) {
-                continue;
-            }
-            const int ic = static_cast<int>(jsm::round(cx / g)),
-                      jc = static_cast<int>(jsm::round((cy - y0) / g));
-            if (ic < 0 || jc < 0 || ic >= nx || jc >= ny || !freeN[at(ic, jc)] ||
-                !(static_cast<double>(D[at(ic, jc)]) >= margin)) {
-                continue;
-            }
-            // its size (small ones more often), axes along the layers and its sharp edge
-            const double us = vis::U(seed, ci, cj, Channels::peelSize);
-            const double size = lerp(T.sizeM[0], T.sizeM[1], us * us);
-            const double a = size * perM / 2,
-                         b = a / lerp(T.aspect[0], T.aspect[1], vis::U(seed, ci, cj, Channels::peelAspect));
-            double slope = 0;
-            if (ob.bedding) {
-                const vis::BedSample bed = ob.bedding->at(cx, cy);
-                slope = bed.surface >= 0 ? bed.slopeDeg : 0;
-            }
-            const double turn = T.turnDeg * (2 * vis::U(seed, ci, cj, Channels::peelTurn) - 1);
-            const double theta = (slope + turn) * jsm::PI / 180, ct = jsm::cos(theta), st = jsm::sin(theta);
-            const double lip = r2(-90 + T.lipDeg * (2 * vis::U(seed, ci, cj, Channels::peelLip) - 1));
-            const double wave = std::max(0.15, size / 4); // metres: how fast the outline wanders
-            // the outlines of the openings that come near
-            const std::array<double, 4> box{cx - a, cy - a, cx + a, cy + a};
-            std::vector<double> E;
-            for (const Ring& r : o.voids) {
-                if (boxesNear(core::ringBBox(r), box, clearance + 4 * g)) {
-                    addEdges(E, r);
-                }
-            }
-            // >= 0 inside the patch, about the distance to its outline in units
-            const auto field = [&](double x, double y) {
-                const double ex = x - cx, ey = y - cy;
-                const double u = (ex * ct + ey * st) / a, v = (-ex * st + ey * ct) / b;
-                const double wander =
-                    T.rough * (2 * vis::N(seed, F.xM(x) / wave, F.yM(y) / wave, Channels::peelEdge) - 1);
-                const double shape = (std::min(1.0, 0.82 + wander) - std::sqrt(u * u + v * v)) * b;
-                const double d = dAt(x, y), free = d - margin;
-                const double open = d >= sure ? INF : toSegments(E, x, y) - clearance - 1;
-                return std::min({shape, free, open});
-            };
-            // the nodes inside, and the piece connected to the centre
-            const int qa = std::max(0, static_cast<int>(std::floor((cx - a) / g)) - 1),
-                      qb = std::min(nx - 1, static_cast<int>(std::ceil((cx + a) / g)) + 1);
-            const int qc = std::max(0, static_cast<int>(std::floor((cy - a - y0) / g)) - 1),
-                      qd = std::min(ny - 1, static_cast<int>(std::ceil((cy + a - y0) / g)) + 1);
-            const int w = qb - qa + 1, h = qd - qc + 1;
-            if (ic < qa || ic > qb || jc < qc || jc > qd) {
-                continue;
-            }
-            const std::size_t cells = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-            m.assign(cells, 0);
-            for (int j = qc; j <= qd; j++) {
-                for (int i = qa; i <= qb; i++) {
-                    if (freeN[at(i, j)] && field(X(i), Y(j)) >= 0) {
-                        m[static_cast<std::size_t>(j - qc) * w + static_cast<std::size_t>(i - qa)] = 1;
-                    }
-                }
-            }
-            const int start = (jc - qc) * w + (ic - qa);
-            if (!m[static_cast<std::size_t>(start)]) {
-                continue;
-            }
-            lab.assign(cells, 0);
-            lab[static_cast<std::size_t>(start)] = 1;
-            stack.assign(1, start);
-            int la = w, lb = -1, lc = h, ld = -1;
-            while (!stack.empty()) {
-                const int q = stack.back();
-                stack.pop_back();
-                const int qi = q % w, qj = q / w;
-                la = std::min(la, qi);
-                lb = std::max(lb, qi);
-                lc = std::min(lc, qj);
-                ld = std::max(ld, qj);
-                const auto visit = [&](int n) {
-                    const std::size_t u = static_cast<std::size_t>(n);
-                    if (m[u] && !lab[u]) {
-                        lab[u] = 1;
-                        stack.push_back(n);
-                    }
-                };
-                if (qi > 0) {
-                    visit(q - 1);
-                }
-                if (qi + 1 < w) {
-                    visit(q + 1);
-                }
-                if (qj > 0) {
-                    visit(q - w);
-                }
-                if (qj + 1 < h) {
-                    visit(q + w);
-                }
-            }
-            const int bw = lb - la + 1, bh = ld - lc + 1;
-            cm.assign(static_cast<std::size_t>(bw) * static_cast<std::size_t>(bh), 0);
-            for (int qj = lc; qj <= ld; qj++) {
-                for (int qi = la; qi <= lb; qi++) {
-                    cm[static_cast<std::size_t>(qj - lc) * bw + static_cast<std::size_t>(qi - la)] =
-                        lab[static_cast<std::size_t>(qj) * w + static_cast<std::size_t>(qi)] ? 1 : 0;
-                }
-            }
-            const trace::Inside inside = [&](double x, double y) { return field(x, y) >= 0; };
-            const Rings rings = trace::gridContours(X(qa + la), Y(qc + lc), bw, bh, g, cm, inside, 4, 0.6);
-            // one outline without a hole, 0.5 to 4 m across and not a sliver
-            if (rings.size() != 1 || !(core::ringArea(rings[0]) > 0)) {
-                continue;
-            }
-            Ring ring = roundRing(rings[0]);
-            const double across = diameter(ring), area = core::ringArea(ring);
-            if (!(across >= T.sizeM[0] * perM && across <= T.sizeM[1] * perM) ||
-                !(area >= 0.2 * jsm::PI / 4 * across * across)) {
-                continue;
-            }
-            // exactly clear of the openings (the nearest points of two outlines include a vertex of one of
-            // them) and of the patches kept before it
-            const std::array<double, 4> rb = core::ringBBox(ring);
-            bool clear = true;
-            std::vector<double> own;
-            addEdges(own, ring);
-            const Rings self{ring};
-            for (std::size_t i = 0; i + 1 < ring.size() && clear; i += 2) {
-                clear = toSegments(E, ring[i], ring[i + 1]) >= clearance;
-            }
-            for (std::size_t k = 0; k + 3 < E.size() && clear; k += 4) {
-                clear =
-                    !core::pointInRings(self, E[k], E[k + 1]) && toSegments(own, E[k], E[k + 1]) >= clearance;
-            }
-            for (std::size_t k = 0; k < boxes.size() && clear; k++) {
-                clear = !boxesNear(boxes[k], rb, margin) || !touches(out[k].ring, ring, margin);
-            }
-            if (!clear) {
-                continue;
-            }
-            boxes.push_back(rb);
-            out.push_back({std::move(ring), lip, ci, cj});
-        }
-    }
-    return out;
-}
 } // namespace
 
 std::vector<Plate> build(const layout::Layout& L, const BuildOptions& opts) {
@@ -2082,9 +1835,9 @@ std::vector<Plate> build(const layout::Layout& L, const BuildOptions& opts) {
 // opening, `margin` away) and kept off the body's outline and the other plates. The pieces of a cell that are
 // small or narrow (on a thin rib) are dropped: only large plates remain. Visual only: the collision and the
 // walk lines come from the layout.
-BodyFlakes body(const layout::Layout& L, const BodyOptions& o) {
+std::vector<Plate> body(const layout::Layout& L, const BodyOptions& o) {
     const BodyPlatesTable& BP = o.style;
-    if (!(BP.share > 0) && !o.ochre) {
+    if (!(BP.share > 0)) {
         return {};
     }
     const int nx = o.nx, ny = o.ny;
@@ -2102,7 +1855,7 @@ BodyFlakes body(const layout::Layout& L, const BodyOptions& o) {
     for (std::size_t k = 0; k < N; k++) {
         freeN[k] = o.mask[k] ? 1 : 0;
     }
-    const auto clearIn = [&](std::vector<std::uint8_t>& freeMask, const Ring& ring) {
+    const auto clear = [&](const Ring& ring) {
         const std::array<double, 4> b = core::ringBBox(ring);
         const double i0 = std::max(0.0, std::floor(b[0] / g)),
                      i1 = std::min<double>(nx - 1, std::ceil(b[2] / g));
@@ -2115,36 +1868,17 @@ BodyFlakes body(const layout::Layout& L, const BodyOptions& o) {
         for (int j = static_cast<int>(j0); j <= static_cast<int>(j1); j++) {
             for (int i = static_cast<int>(i0); i <= static_cast<int>(i1); i++) {
                 const std::size_t k = at(i, j);
-                if (freeMask[k] && core::pointInRings(one, X(i), Y(j))) {
-                    freeMask[k] = 0;
+                if (freeN[k] && core::pointInRings(one, X(i), Y(j))) {
+                    freeN[k] = 0;
                 }
             }
         }
     };
     for (const Ring& r : o.voids) {
-        clearIn(freeN, r);
+        clear(r);
     }
     for (const Plate& p : o.plates) {
-        clearIn(freeN, p.ring);
-    }
-    // OchreV1: the peeled patches keep to the same free space, less the plates made here (not to the
-    // bedding's jumps: a patch is no plate that would step with them)
-    BodyFlakes made;
-    std::vector<std::uint8_t> freePeel;
-    if (o.ochre) {
-        freePeel = freeN;
-    }
-    const auto peeled = [&]() {
-        if (o.ochre) {
-            for (const Plate& p : made.plates) {
-                clearIn(freePeel, p.ring);
-            }
-            made.peels = peels(L, o, freePeel);
-        }
-        return std::move(made);
-    };
-    if (!(BP.share > 0)) {
-        return peeled();
+        clear(p.ring);
     }
     int jMin = ny, jMax = -1, iMin = nx, iMax = -1;
     for (int j = 0; j < ny; j++) {
@@ -2158,7 +1892,7 @@ BodyFlakes body(const layout::Layout& L, const BodyOptions& o) {
         }
     }
     if (jMax < 0) {
-        return peeled();
+        return {};
     }
     // 2. the bedding depth on a coarse grid (every `cs` nodes; it is smooth), NaN off the front rock; only at
     // the corners of the coarse cells with free nodes and of their neighbours (a large world is mostly air or
@@ -2313,7 +2047,7 @@ BodyFlakes body(const layout::Layout& L, const BodyOptions& o) {
     struct CellCrack {
         double c{}, slant{}, inset{};
     };
-    std::vector<Plate>& out = made.plates;
+    std::vector<Plate> out;
     std::vector<std::array<double, 2>> above,
         here; // the x ranges of the plates of the bed above / of this bed
     for (int sj = 0; sj <= setMax; sj++) {
@@ -2514,7 +2248,7 @@ BodyFlakes body(const layout::Layout& L, const BodyOptions& o) {
             }
         }
     }
-    return peeled();
+    return out;
 }
 
 // ---------------------------------------------------------------- the ground strip

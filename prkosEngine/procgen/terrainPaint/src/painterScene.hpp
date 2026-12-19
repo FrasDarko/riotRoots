@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -28,7 +29,10 @@ struct FaceInfo {
     /// back by the projection of `z - frontZ` (OchreV1 samples its pigment there, on the rock itself).
     float frontZ{};
     float cavityDepth{}; ///< OchreV1: > 0 for the floor of a blind cavity, its depth (scene::Floor::cavity).
-    bool body{};         ///< OchreV1: the front face of the body, where its peeled patches lie (scene::Peel).
+    /// OchreV1: the surface of the peeled rock this front face belongs to (peel::Site::key), 0 for none: the
+    /// body and the plates on it are one, the back wall of the galleries another.
+    std::uint8_t peels{};
+    static constexpr std::uint8_t bodyPeels = 1, galleryPeels = 2;
     /// OchreV1: the front face of a prism of kind BODY (the body or a plate on it), which the visual erosion
     /// wears (ochre::ErosionTable).
     bool worn{};
@@ -49,15 +53,6 @@ struct CavityInfo {
     std::uint32_t ring{}; ///< Index into Data::rings: its outline.
     CavityKind kind{};
     double depth{}; ///< Units; 0 for a see-through opening.
-    std::array<double, 4> bbox{};
-};
-/// A peeled patch of the body (scene::Peel) on the body's front face.
-struct PeelInfo {
-    std::uint32_t ring{};        ///< Index into Data::rings: its outline.
-    std::uint32_t edges{};       ///< Index into Data::peelEdges: its outline seen from inside.
-    std::array<double, 2> lip{}; ///< Unit vector towards its sharp edge.
-    double from{}, to{};         ///< The least and the largest projection of its outline on `lip`, units.
-    double softM{};              ///< ochre::peelSoftM of its size.
     std::array<double, 4> bbox{};
 };
 /// A flat face parallel to the picture plane: back face, floor or front face. Rings in world units, already
@@ -139,8 +134,10 @@ struct PreparedScene::Data {
     std::optional<ochre::Look> ochre;
     std::vector<CavityInfo> cavities;
     std::vector<DistanceShape> cavityEdges;
-    std::vector<PeelInfo> peels;
-    std::vector<DistanceShape> peelEdges;
+    /// The peeled rock (peel.hpp), shared with the scenes prepared from this one; null: none.
+    std::shared_ptr<const peel::Field> peels;
+    std::uint64_t peelsKey{}; ///< peel::key of it.
+    PeelStats peelStats;
     // the visual erosion of the body's front face: the openings and galleries of the body, and the walk lines
     // as segments [x0, y0, x1, y1]
     std::vector<AirRing> bodyHoles;

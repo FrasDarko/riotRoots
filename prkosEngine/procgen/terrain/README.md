@@ -140,20 +140,13 @@ lines, layout, arches, galleries and talus do not change.
   rock, so do the joints of two runs, and the plate under the start or the end of a jump is cut off at its
   take-off plane with no raised plate within half a metre. `build` hands the walkable lines to
   `plates::build` for it.
-- **Peeled patches** (`plates::OchrePeelTable`, `Parts::peels`). `plates::body` shapes sparse, irregular
-  patches 0.5 to 4 m across where the old coat of the body has peeled off: candidates on a lattice of the
-  level's world (cell channels 71..77, the outline's noise 78), ellipses along the layers grown into the free
-  space of the body plates and 0.25 m off the final outline of every opening, never on a walk plate. A patch
-  is only a ring, the direction of its sharp edge and its cell: no prism, no collision. The JSON form writes
-  `parts.peels` only when there are any, and `merge` moves them with their piece.
 - **Visual erosion.** Only the painter wears the body's front face (`terrainPaint`, `ochre::ErosionTable`,
   noise channel 50); the layout's erosion mask, the outline, the collision and the walk lines stay as they
   are. The scene hands it the walk lines (`scene::Scene::walk`), where the wear is 0.
 
 `engine.terrain.ochre` checks the area ratio, the see-through share, the controls, that collision and walk
 lines match Legacy and that a preview's openings are the full build's, of the same class;
-`engine.terrain.ochre-plates` the cap; `engine.terrain.ochre-erosion` the peeled patches (size, clearance,
-density, JSON, merge) and the visual erosion; `engine.terrain.visual` the noise, bedding, compactness and the
+`engine.terrain.ochre-plates` the cap; `engine.terrain.ochre-erosion` the visual erosion; `engine.terrain.visual` the noise, bedding, compactness and the
 description.
 
 ## Tests
@@ -170,7 +163,7 @@ description.
 | `engine.terrain.scale` | rock 25 to 120 m tall keeps coves, arches, legs and galleries of the tuned size and tafoni near open space (SCALE in `layout.hpp`) |
 | `engine.terrain.curve-params` | a curve's own parameters shape only the rock under it; the other curves keep theirs exactly (CurveParams in `layout.hpp`) |
 | `engine.terrain.caves` | a drop between two cave floors opens a shaft; a floor curve's passage, ceiling and back wall are its own and leave the other galleries as they are; `dark` makes a closed cave, rock behind its back wall, darker away from its mouths, and changes no rock |
-| `engine.terrain.visual`, `.ochre`, `.ochre-plates`, `.ochre-erosion` | the OchreV1 foundation, its openings, its cap and its weathering (see above) |
+| `engine.terrain.visual`, `.ochre`, `.ochre-plates` | the OchreV1 foundation, its openings and its cap (see above) |
 | `engine.terrain.merge` | terrains side by side join into one: their parts moved, their curves numbered across them, one ground outline and one walkable line over every seam |
 | `engine.terrain.tiers` | a wall above `TIERS.minDrop` is a staircase with flat, walkable benches within its room, its top edge on the curve, never over another curve; a canyon keeps its floor (TIERS in `layout.hpp`) |
 

@@ -53,7 +53,7 @@ enum class Mode {
     /// The colour rule of the material (needs a material; without one: Clay). A scene of the OchreV1 look
     /// is painted with its pigment instead (ochre.hpp), with or without a material.
     Material,
-    Clay,  ///< Neutral material: the structure and the light, no texture.
+    Clay, ///< Neutral material: the structure and the light, no texture (OchreV1: the relief of peeled rock).
     Parts, ///< Colour by part kind (KIND_COLOURS), shaded.
     Mask   ///< OchreV1: one of its masks (TileRequest::mask), unlit; Clay for a scene of the Legacy look.
 };
@@ -64,12 +64,19 @@ enum class MaskView : std::uint8_t {
     Zones,       ///< The zone of the compactness: almost whole, weak, medium, eroded (MASK_COLOURS 0..3).
     Openings,    ///< The class of the openings: see-through, recess, shallow, deep (MASK_COLOURS 4..7).
     Depth,       ///< Grey: the depth of a blind cavity, 48 units white; see-through openings MASK_COLOURS 4.
-    Pigment,     ///< Red: old paint, green: oxidation, blue: the peeled coat.
+    Pigment,     ///< Red: old paint, green: oxidation, blue: where the outer layer is gone (peel.hpp, cut).
     Exposure,    ///< Red: the exposure E, green: wet, blue: the grooves of the layers.
     /// Red: the strength of the visual erosion of the body's front face (ochre::erosionAt), green: the move
     /// of its surface, 0.5 + worn / 2 (into the rock brighter).
     Erosion,
-    Contact      ///< TileRequest::contact: red: excavation or erosion, green: sediment, blue: minerals.
+    Contact, ///< TileRequest::contact: red: excavation or erosion, green: sediment, blue: minerals.
+    /// The class of the peeled rock: crumbling, local, delamination (MASK_COLOURS 1..3); MASK_ROCK on rock
+    /// that could peel, black elsewhere.
+    PeelKind,
+    PeelDistance, ///< Grey: the signed distance to the outline of peeled rock, 0.1 m to either side.
+    PeelHeight,   ///< Grey: its height, 0.5 + height / 0.08 m (darker: deeper).
+    Normal,       ///< The normal the light falls on: 0.5 + n / 2, y down, z towards the viewer.
+    Albedo        ///< The albedo in sRGB, without light.
 };
 /// @brief The fixed colours of the mask views (0..255): the four zones, then the four classes of opening.
 /// Rock outside any opening is MASK_ROCK in the views of the openings.
@@ -215,7 +222,20 @@ private:
 /// prepared scene and every paintTile() call. Its stone turns the light colours of the scene (harmonize).
 /// A scene of the OchreV1 look (scene::Scene::visual version 2) is painted with its own pigment and palette
 /// (ochre.hpp) and keeps the light colours of the scene: the material is not used.
-PreparedScene prepare(const scene::Scene& scene, const Material* material);
+/// @param previous The scene this one replaces, or null. When only colours or the light have changed, the
+/// peeled rock of the OchreV1 look is taken over from it instead of being traced again.
+PreparedScene prepare(const scene::Scene& scene, const Material* material,
+                      const PreparedScene* previous = nullptr);
+
+/// @brief What the peeled rock of a prepared scene (OchreV1, peel.hpp) took.
+struct PeelStats {
+    std::array<int, 3> candidates{}; ///< Kept candidates by class, before overlapping ones became one patch.
+    int patches{};
+    std::size_t bytes{};   ///< Memory of the outlines.
+    double milliseconds{}; ///< To grow them; 0 when they were taken over.
+    bool reused{};         ///< Taken over from the previous scene.
+};
+PeelStats peelStats(const PreparedScene& scene);
 
 /// @brief Scratch memory of the painter: one per thread, reused from tile to tile (no allocation per tile
 /// once the buffers have grown to the tile size).

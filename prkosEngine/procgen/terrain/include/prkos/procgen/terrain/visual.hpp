@@ -56,7 +56,7 @@ struct VisualParamsV2 {
     double layer = 0.30;         ///< Tone of the layers, 0..1. Colours only.
     double roughness = 0.80;     ///< Roughness of the rock's surface, 0..1. Colours only.
     double highlights = 0.35;    ///< Strength of the glint on edges, 0..1. Colours only.
-    double peel = 0.20;          ///< How much old paint has flaked off (0 = none), 0..1. Colours only.
+    double peel = 0.20;          ///< How often the outer layer of the rock has broken away (0 = never), 0..1.
     double micro = 0.40;         ///< Fine detail of the pigment, 0..1. Colours only.
 
     bool operator==(const VisualParamsV2&) const = default;
@@ -193,33 +193,51 @@ constexpr std::uint32_t detailSeed(std::uint32_t seed, std::uint64_t surfaceId, 
 /// @details Noise channels (smooth, `N`): 11, 12 compactness zones; 13 hardness of a bed; 31, 32 the warp of
 /// the sampling point; 33, 34 the direction; 35 the elongation; 40..50 the pigment of the painter
 /// (prkos/procgen/terrainPaint/ochre.hpp): 40 wet, 41 the fine grain, 42 the large patches of tone, 43 the
-/// tone of the layers, 44 old paint, 45 oxidation, 46 the peeled coat, 47 the grain of the walk plates, 48
+/// tone of the layers, 44 old paint, 45 oxidation, 47 the grain of the walk plates, 48
 /// the wandering of the secondary layer boundaries, 49 the interruptions of their grooves, 50 the wear of the
-/// visual erosion of the body's front face (ErosionTable); 65 the wandering of the layer boundaries; 78 the
-/// wandering outline of a peeled patch of the body (plates::OchrePeelTable). Cell channels (`random01`, `U`
-/// at a cell's or a layer's index): 21 whether a candidate is kept; 22, 23, 24 an opening's see-through draw,
-/// the draw of its class and its depth within the class, each +64 for every further ring of the same cell;
-/// 61, 62, 63 the thickness, the hardness and the change of hardness at the top of a layer; 71..77 a peeled
-/// patch: whether its candidate cell holds one, the x and the y of its centre, its size, its axis ratio, the
-/// turn of its long axis and the direction of its sharp edge. Plate channels (`U` with detailSeed, at a place
-/// along the plate's slab): 70 the width of a crack between two cap plates (plates::OchreCapTable).
+/// visual erosion of the body's front face (ErosionTable); 65 the wandering of the layer boundaries. Cell
+/// channels (`random01`, `U` at a cell's or a layer's index): 21 whether a candidate is kept; 22, 23, 24 an
+/// opening's see-through draw, the draw of its class and its depth within the class, each +64 for every
+/// further ring of the same cell; 61, 62, 63 the thickness, the hardness and the change of hardness at the
+/// top of a layer. Plate channels (`U` with detailSeed, at a place along the plate's slab): 70 the width of a
+/// crack between two cap plates (plates::OchreCapTable). The peeled rock has seeds of its own and the
+/// channels 121 to 159 (PeelChannels).
 struct VisualChannels {
     static constexpr std::uint32_t zoneLarge = 11, zoneSmall = 12, hardness = 13;
     static constexpr std::uint32_t warpX = 31, warpY = 32, directionLarge = 33, directionSmall = 34,
                                    elongation = 35;
     static constexpr std::uint32_t keepCell = 21, throughDraw = 22, classDraw = 23, depthDraw = 24;
     static constexpr std::uint32_t wet = 40, fine = 41, macroTone = 42, layerTone = 43, oldPaint = 44,
-                                   oxide = 45, peel = 46, plateGrain = 47, secondaryWander = 48, crack = 49,
+                                   oxide = 45, plateGrain = 47, secondaryWander = 48, crack = 49,
                                    erosion = 50;
     static constexpr std::uint32_t layerThickness = 61, layerHardness = 62, layerBand = 63, layerWander = 65;
     static constexpr std::uint32_t capGap = 70;
-    static constexpr std::uint32_t peelKeep = 71, peelX = 72, peelY = 73, peelSize = 74, peelAspect = 75,
-                                   peelTurn = 76, peelLip = 77, peelEdge = 78;
     /// The channel of a cell's i-th ring (rings sorted by centroid, x then y).
     static constexpr std::uint32_t ring(std::uint32_t channel, std::uint32_t i) {
         return channel + 64u * i;
     }
 };
 inline constexpr VisualChannels visualChannels{};
+
+/// @brief The channels of the peeled rock (prkos/procgen/terrainPaint/peel.hpp), with the seeds of a surface,
+/// a class of size and a candidate.
+/// @details Noise: 121 where patches gather, 128 to 130 the outline of a shape, 154 the relief of the floor,
+/// 155 to 157 its minerals, its grain and where its broken edge is light. The rest are draws: 122 to 127 a
+/// candidate, 131 to 135 the breaks at its rim, 136 to 141 an island, 142 to 149 crumbs, 150 to 153 the
+/// profile, 158 and 159 where and in which direction the kinds of edge begin.
+struct PeelChannels {
+    static constexpr std::uint32_t cluster = 121, keep = 122, x = 123, y = 124, length = 125, aspect = 126,
+                                   turn = 127;
+    static constexpr std::uint32_t bend = 128, edgeLarge = 129, edgeSmall = 130;
+    static constexpr std::uint32_t breakCount = 131, breakPlace = 132, breakLength = 133, breakWidth = 134,
+                                   breakTurn = 135;
+    static constexpr std::uint32_t island = 136, islandX = 137, islandY = 138, islandLength = 139,
+                                   islandWidth = 140, islandTurn = 141;
+    static constexpr std::uint32_t crumbs = 142, crumbCount = 143, crumbPlace = 144, crumbOff = 145,
+                                   crumbLength = 146, crumbAspect = 147, crumbTurn = 148, crumbDepth = 149;
+    static constexpr std::uint32_t depth = 150, sharpWidth = 151, softWidth = 152, lipHeight = 153;
+    static constexpr std::uint32_t floor = 154, mineral = 155, floorGrain = 156, fracture = 157;
+    static constexpr std::uint32_t phase = 158, direction = 159;
+};
 } // namespace visual
 } // namespace prkos::terrain

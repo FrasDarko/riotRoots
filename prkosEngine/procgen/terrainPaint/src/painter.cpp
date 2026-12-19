@@ -54,104 +54,19 @@ double reliefSlope(double dist, double R, double H) {
     return (height(dd + w) - height(lower)) / (dd + w - lower);
 }
 
-// SHINGLES (step 2c): the plates of a kind over the part of the rib frame a tile covers. The reference hashes
-// 33 grid cells per pixel; the seeds and the bisectors of a cell are the same for every pixel, so they are
-// computed once per tile and cell (the bisectors when a cell is first the nearest).
-void shingleGrid(ShingleGrid& g, const scene::Shingles& C, int salt, double uMin, double uMax, double vMin,
-                 double vMax) {
-    const double L = C.size[0], W = C.size[1], J = C.jitter;
-    g.i0 = static_cast<int>(std::floor(uMin / L)) - 3;
-    g.j0 = static_cast<int>(std::floor(vMin / W)) - 3;
-    g.w = static_cast<int>(std::floor(uMax / L)) + 4 - g.i0;
-    g.h = static_cast<int>(std::floor(vMax / W)) + 4 - g.j0;
-    g.cells.resize(static_cast<size_t>(g.w) * static_cast<size_t>(g.h));
-    for (int j = 0; j < g.h; j++) {
-        for (int i = 0; i < g.w; i++) {
-            // (cells: per seed hash h bits 0-9 / 10-19 = jitter u / v, 20-25 = tilt, 26-31 = offset; a second
-            // hash: value, twist)
-            const int ci = g.i0 + i, cj = g.j0 + j;
-            const std::uint32_t h = core::ihash(ci, cj, salt), h2 = core::ihash(ci, cj, salt + 1);
-            ShingleCell& c =
-                g.cells[static_cast<size_t>(j) * static_cast<size_t>(g.w) + static_cast<size_t>(i)];
-            c.sU = ci + 0.5 + J * ((h & 1023u) / 1023.0 - 0.5);
-            c.sV = cj + 0.5 + J * (((h >> 10) & 1023u) / 1023.0 - 0.5);
-            c.tilt = C.tilt + C.tiltJitter * (((h >> 20) & 63u) / 31.5 - 1);
-            c.off = C.offset * (((h >> 26) & 63u) / 31.5 - 1);
-            c.twist = C.twist * (((h2 >> 10) & 1023u) / 511.5 - 1);
-            c.value = 1 + C.value * ((h2 & 1023u) / 511.5 - 1);
-            c.lines = false;
-        }
-    }
-}
 // The plate at the rib frame point (u, v); lu, lv, lz = light direction in the frame.
 // Writes out = [dh/du, dh/dv, value factor, shadow].
 void shingleAt(ShingleGrid& g, const scene::Shingles& C, double u, double v, double lu, double lv, double lz,
                double out[4]) {
-    const double L = C.size[0], W = C.size[1], U = u / L, V = v / W;
-    const int iu = static_cast<int>(std::floor(U)) - g.i0, iv = static_cast<int>(std::floor(V)) - g.j0;
+    const double L = C.size[0], W = C.size[1];
     out[0] = out[1] = out[3] = 0;
     out[2] = 1;
-    if (iu < 3 || iv < 3 || iu >= g.w - 3 || iv >= g.h - 3) {
+    const ShingleJoint joint = shingleJoint(g, C, u, v);
+    if (!joint.plate) {
         return; // outside the prepared part of the frame (cannot happen for a pixel of the tile)
     }
-    const size_t gw = static_cast<size_t>(g.w);
-    // pass 1: the nearest seed (in the scaled frame; seeds stay inside their cells)
-    double bd = 1e9;
-    int mi = 0, mj = 0;
-    for (int dj = -1; dj <= 1; dj++) {
-        for (int di = -1; di <= 1; di++) {
-            const ShingleCell& c = g.cells[static_cast<size_t>(iv + dj) * gw + static_cast<size_t>(iu + di)];
-            const double dd = (c.sU - U) * (c.sU - U) + (c.sV - V) * (c.sV - V);
-            if (dd < bd) {
-                bd = dd;
-                mi = iu + di;
-                mj = iv + dj;
-            }
-        }
-    }
-    ShingleCell& m = g.cells[static_cast<size_t>(mj) * gw + static_cast<size_t>(mi)];
-    if (!m.lines) {
-        int k = 0;
-        for (int dj = -2; dj <= 2; dj++) {
-            for (int di = -2; di <= 2; di++) {
-                if (!di && !dj) {
-                    continue;
-                }
-                const ShingleCell& c =
-                    g.cells[static_cast<size_t>(mj + dj) * gw + static_cast<size_t>(mi + di)];
-                const double dU = c.sU - m.sU, dV = c.sV - m.sV, dl = std::sqrt(dU * dU + dV * dV);
-                if (dl < 1e-6) {
-                    m.e0[k] = 1e18;
-                    m.eU[k] = m.eV[k] = 0;
-                } else {
-                    m.eU[k] = dU / dl;
-                    m.eV[k] = dV / dl;
-                    m.e0[k] = ((m.sU + c.sU) / 2 * dU + (m.sV + c.sV) / 2 * dV) / dl;
-                }
-                k++;
-            }
-        }
-        m.lines = true;
-    }
-    // pass 2: the nearest cell edge (distance to the bisector) and the neighbour behind it
-    double eb = 1e9;
-    int best = 0;
-    for (int k = 0; k < 24; k++) {
-        const double bk = m.e0[k] - m.eU[k] * U - m.eV[k] * V;
-        if (bk < eb) {
-            eb = bk;
-            best = k;
-        }
-    }
-    const int slot = best < 12 ? best : best + 1; // (the 5 x 5 block without its centre)
-    const ShingleCell& nb =
-        g.cells[static_cast<size_t>(mj + slot / 5 - 2) * gw + static_cast<size_t>(mi + slot % 5 - 2)];
-    // the edge in the world frame: normal (towards the neighbour) and distance
-    double gu = m.eU[best] / L, gv = m.eV[best] / W;
-    const double gl0 = std::sqrt(gu * gu + gv * gv), gl = gl0 != 0 ? gl0 : 1;
-    gu /= gl;
-    gv /= gl;
-    const double bw = eb / gl;
+    const ShingleCell &m = *joint.plate, &nb = *joint.neighbour;
+    const double bw = joint.distance, gu = joint.gu, gv = joint.gv;
     const double dh = (m.tilt * (v - m.sV * W) + m.twist * (u - m.sU * L) + m.off) -
                       (nb.tilt * (v - nb.sV * W) + nb.twist * (u - nb.sU * L) + nb.off);
     double du = m.twist, dv = m.tilt, val = m.value, shd = 0;
@@ -302,10 +217,12 @@ void castShadows(const Data& d, Buffers& b, const Lattice& LL, int x0l, int y0l,
 }
 
 // Mode::Mask: one mask of the OchreV1 look at the rock's point (x, y) as numbers, unlit. `erosion`: the
-// strength of the visual erosion there; `traces`: the contact layer there; `inside`: the opening the pixel
-// lies in (Data::cavities index + 1), 0 for none.
+// strength of the visual erosion there; `traces`: the contact layer there; `peels`: whether rock can peel off
+// there, and `bare` its peeled rock; `inside`: the opening the pixel lies in (Data::cavities index + 1), 0
+// for none.
 void paintMask(const ochre::Look& look, const Data& d, MaskView view, const ochre::Masks& m, double erosion,
-               const contact::Sample& traces, std::uint32_t inside, double x, double y, std::uint8_t* o) {
+               const contact::Sample& traces, bool peels, const PeelPixel& bare, std::uint32_t inside,
+               double x, double y, std::uint8_t* o) {
     const auto put = [o](double r, double g, double b) {
         o[0] = toByte(r * 255);
         o[1] = toByte(g * 255);
@@ -336,7 +253,7 @@ void paintMask(const ochre::Look& look, const Data& d, MaskView view, const ochr
         }
         return;
     case MaskView::Pigment:
-        put(m.paint, m.oxide, std::max(m.peel, m.peeled));
+        put(m.paint, m.oxide, m.cut);
         return;
     case MaskView::Exposure:
         put(m.E, m.wet, m.groove);
@@ -347,9 +264,122 @@ void paintMask(const ochre::Look& look, const Data& d, MaskView view, const ochr
     case MaskView::Contact:
         put(std::max(traces.excavation, traces.erosion), traces.sediment, traces.minerals);
         return;
+    case MaskView::PeelKind:
+        fixed(!peels                   ? std::array<std::uint8_t, 3>{}
+              : bare.relief.cut >= 0.5 ? MASK_COLOURS[1 + static_cast<size_t>(bare.relief.kind)]
+                                       : MASK_ROCK);
+        return;
+    case MaskView::PeelDistance: {
+        const double g = bare.relief.kind < 0 ? 0 : 0.5 + bare.distanceM / 0.2;
+        put(g, g, g);
+        return;
+    }
+    case MaskView::PeelHeight: {
+        const double g = 0.5 + bare.relief.height / 0.08;
+        put(g, g, g);
+        return;
+    }
+    case MaskView::Normal: // (written where the normal and the albedo are known)
+    case MaskView::Albedo:
+        return;
     }
 }
 } // namespace
+
+// SHINGLES (step 2c): the plates of a kind over the part of the rib frame a tile covers. The reference hashes
+// 33 grid cells per pixel; the seeds and the bisectors of a cell are the same for every pixel, so they are
+// computed once per tile and cell (the bisectors when a cell is first the nearest).
+void shingleGrid(ShingleGrid& g, const scene::Shingles& C, int salt, double uMin, double uMax, double vMin,
+                 double vMax) {
+    const double L = C.size[0], W = C.size[1], J = C.jitter;
+    g.i0 = static_cast<int>(std::floor(uMin / L)) - 3;
+    g.j0 = static_cast<int>(std::floor(vMin / W)) - 3;
+    g.w = static_cast<int>(std::floor(uMax / L)) + 4 - g.i0;
+    g.h = static_cast<int>(std::floor(vMax / W)) + 4 - g.j0;
+    g.cells.resize(static_cast<size_t>(g.w) * static_cast<size_t>(g.h));
+    for (int j = 0; j < g.h; j++) {
+        for (int i = 0; i < g.w; i++) {
+            // (cells: per seed hash h bits 0-9 / 10-19 = jitter u / v, 20-25 = tilt, 26-31 = offset; a second
+            // hash: value, twist)
+            const int ci = g.i0 + i, cj = g.j0 + j;
+            const std::uint32_t h = core::ihash(ci, cj, salt), h2 = core::ihash(ci, cj, salt + 1);
+            ShingleCell& c =
+                g.cells[static_cast<size_t>(j) * static_cast<size_t>(g.w) + static_cast<size_t>(i)];
+            c.sU = ci + 0.5 + J * ((h & 1023u) / 1023.0 - 0.5);
+            c.sV = cj + 0.5 + J * (((h >> 10) & 1023u) / 1023.0 - 0.5);
+            c.tilt = C.tilt + C.tiltJitter * (((h >> 20) & 63u) / 31.5 - 1);
+            c.off = C.offset * (((h >> 26) & 63u) / 31.5 - 1);
+            c.twist = C.twist * (((h2 >> 10) & 1023u) / 511.5 - 1);
+            c.value = 1 + C.value * ((h2 & 1023u) / 511.5 - 1);
+            c.lines = false;
+        }
+    }
+}
+ShingleJoint shingleJoint(ShingleGrid& g, const scene::Shingles& C, double u, double v) {
+    const double L = C.size[0], W = C.size[1], U = u / L, V = v / W;
+    const int iu = static_cast<int>(std::floor(U)) - g.i0, iv = static_cast<int>(std::floor(V)) - g.j0;
+    if (iu < 3 || iv < 3 || iu >= g.w - 3 || iv >= g.h - 3) {
+        return {}; // outside the prepared part of the frame
+    }
+    const size_t gw = static_cast<size_t>(g.w);
+    // pass 1: the nearest seed (in the scaled frame; seeds stay inside their cells)
+    double bd = 1e9;
+    int mi = 0, mj = 0;
+    for (int dj = -1; dj <= 1; dj++) {
+        for (int di = -1; di <= 1; di++) {
+            const ShingleCell& c = g.cells[static_cast<size_t>(iv + dj) * gw + static_cast<size_t>(iu + di)];
+            const double dd = (c.sU - U) * (c.sU - U) + (c.sV - V) * (c.sV - V);
+            if (dd < bd) {
+                bd = dd;
+                mi = iu + di;
+                mj = iv + dj;
+            }
+        }
+    }
+    ShingleCell& m = g.cells[static_cast<size_t>(mj) * gw + static_cast<size_t>(mi)];
+    if (!m.lines) {
+        int k = 0;
+        for (int dj = -2; dj <= 2; dj++) {
+            for (int di = -2; di <= 2; di++) {
+                if (!di && !dj) {
+                    continue;
+                }
+                const ShingleCell& c =
+                    g.cells[static_cast<size_t>(mj + dj) * gw + static_cast<size_t>(mi + di)];
+                const double dU = c.sU - m.sU, dV = c.sV - m.sV, dl = std::sqrt(dU * dU + dV * dV);
+                if (dl < 1e-6) {
+                    m.e0[k] = 1e18;
+                    m.eU[k] = m.eV[k] = 0;
+                } else {
+                    m.eU[k] = dU / dl;
+                    m.eV[k] = dV / dl;
+                    m.e0[k] = ((m.sU + c.sU) / 2 * dU + (m.sV + c.sV) / 2 * dV) / dl;
+                }
+                k++;
+            }
+        }
+        m.lines = true;
+    }
+    // pass 2: the nearest cell edge (distance to the bisector) and the neighbour behind it
+    double eb = 1e9;
+    int best = 0;
+    for (int k = 0; k < 24; k++) {
+        const double bk = m.e0[k] - m.eU[k] * U - m.eV[k] * V;
+        if (bk < eb) {
+            eb = bk;
+            best = k;
+        }
+    }
+    const int slot = best < 12 ? best : best + 1; // (the 5 x 5 block without its centre)
+    const ShingleCell& nb =
+        g.cells[static_cast<size_t>(mj + slot / 5 - 2) * gw + static_cast<size_t>(mi + slot % 5 - 2)];
+    // the edge in the world frame: normal (towards the neighbour) and distance
+    double gu = m.eU[best] / L, gv = m.eV[best] / W;
+    const double gl0 = std::sqrt(gu * gu + gv * gv), gl = gl0 != 0 ? gl0 : 1;
+    gu /= gl;
+    gv /= gl;
+    return {&m, &nb, eb / gl, gu, gv};
+}
 
 PaintContext::PaintContext() : owned(std::make_unique<Buffers>()) {}
 PaintContext::~PaintContext() = default;
@@ -419,6 +449,7 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
     // the OchreV1 look: its pigment instead of a material, or one of its masks (Mode::Mask)
     const bool maskView = d.ochre && view.mode == Mode::Mask;
     const ochre::Look* OC = d.ochre && (view.mode == Mode::Material || maskView) ? &*d.ochre : nullptr;
+    const bool lateMask = maskView && (view.mask == MaskView::Normal || view.mask == MaskView::Albedo);
     const int cw = std::max(1, static_cast<int>(jsm::round(view.worldWidth * S)));
     const int ch = std::max(1, static_cast<int>(jsm::round(view.worldHeight * S)));
     const size_t outSize = static_cast<size_t>(cw) * static_cast<size_t>(ch) * 4;
@@ -527,6 +558,10 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
         walkDistance(d, b, S, fox, foy, fw, fh);
     }
     const size_t ew = static_cast<size_t>(b.erosionLattice.w);
+    const bool peeling = d.peels && (OC || view.mode == Mode::Clay); // (its relief also in clay)
+    if (peeling) {
+        peelField(d, b, S, fox, foy, fw, fh);
+    }
     lap(context.stats.fields);
 
     // ---- step 4: shadows. Only the part under the output (+ the blur border) needs shadow and AO values
@@ -649,35 +684,6 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             });
         }
     }
-    // OchreV1: the peeled patch of the body every pixel lies in, and its distance to the patch's outline
-    const bool peeling = OC && !d.peels.empty();
-    if (peeling) {
-        b.peel.assign(NF, 0);
-        b.peelDist.assign(NF, NO_DISTANCE);
-        const double vx1 = fox + fw / S, vy1 = foy + fh / S;
-        for (size_t k = 0; k < d.peels.size(); k++) {
-            const PeelInfo& P = d.peels[k];
-            if (P.bbox[2] < fox || P.bbox[0] > vx1 || P.bbox[3] < foy || P.bbox[1] > vy1) {
-                continue;
-            }
-            const Ring& ring = d.rings[P.ring];
-            b.scanner.begin();
-            b.scanner.addRing(ring.data(), ring.size(), fox, foy, S);
-            b.scanner.scan(0.5, 1, fh, false, [&](int row, double xa, double xb) {
-                const int xs = raster::centreStart(xa, fw), xe = raster::centreStart(xb, fw);
-                const auto line = b.peel.begin() + static_cast<std::ptrdiff_t>(row) * fw;
-                if (xs < xe) {
-                    std::fill(line + xs, line + xe, static_cast<std::uint32_t>(k + 1));
-                }
-            });
-            scatterDistance(d, d.peelEdges[P.edges], S, fox, foy, fw, fh,
-                            [&](size_t i, double dist, double, double) {
-                                if (dist < b.peelDist[i]) {
-                                    b.peelDist[i] = static_cast<float>(dist);
-                                }
-                            });
-        }
-    }
     // toon: the direct light in `steps` levels with soft transitions of width `soft` (share of a level)
     const double tnS = d.toonSteps, tnW = d.toonSoft;
     const auto toon = [tnS, tnW](double v) {
@@ -736,7 +742,7 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
         }
         for (int kind = 0; kind < 8; kind++) {
             if (d.volumeKind[static_cast<size_t>(kind)]) {
-                shingleGrid(b.shingles[kind], *SHG, 0x5a17 + kind * 7919, uMin, uMax, vMin, vMax);
+                shingleGrid(b.shingles[kind], *SHG, shingleSalt(kind), uMin, uMax, vMin, vMax);
             }
         }
     }
@@ -895,6 +901,11 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                     }
                 }
             }
+            // the peeled rock: its relief here
+            PeelPixel bare;
+            if (peeling && F.peels && b.peelPatch[j]) {
+                bare = peelPixel(d, b, j, S, wxp, wyp);
+            }
             // the traces of the buildings on this face, its fine relief, and the rock broken back from it
             contact::Sample traces;
             double fresh = 0;
@@ -906,7 +917,9 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             } else if (contacts.faces() && b.contactFaces[b.gb[j].face]) {
                 const ContactPixel c = contacts.at(F, wxp, wyp, zc);
                 traces = c.sample;
-                const double gu = traces.slopeU * contacts.detail(), gv = traces.slopeV * contacts.detail();
+                // (where the outer layer is gone its floor shows, not also the traces' fine relief)
+                const double fineRelief = contacts.detail() * (1 - bare.relief.cut);
+                const double gu = traces.slopeU * fineRelief, gv = traces.slopeV * fineRelief;
                 if (F.wall) { // along its edge (to the right of the normal) and back into the depth
                     const double ax0 = nx, ay0 = ny;
                     nx += gu * ay0;
@@ -923,6 +936,8 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                     ny -= gv * nz;
                 }
             }
+            nx -= bare.slopeX * (1 - fresh) * nz;
+            ny -= bare.slopeY * (1 - fresh) * nz;
             const double nl0 = std::sqrt(nx * nx + ny * ny + nz * nz), nl = nl0 != 0 ? nl0 : 1;
             nx /= nl;
             ny /= nl;
@@ -970,8 +985,9 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             std::array<std::uint8_t, 3> maskColour{};
             double rimK = 1, wornZ = 0;
             if (loose) {
-                if (maskView) {
-                    paintMask(*OC, d, view.mask, {}, 0, {.sediment = 1}, 0, wxp, wyp, maskColour.data());
+                if (maskView && !lateMask) {
+                    paintMask(*OC, d, view.mask, {}, 0, {.sediment = 1}, false, {}, 0, wxp, wyp,
+                              maskColour.data());
                     if (picture) {
                         std::uint8_t* o = picture->rgba.data() + pixel * 4;
                         std::copy_n(maskColour.begin(), 3, o);
@@ -990,19 +1006,6 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 const double edge = F.wall                                ? 0
                                     : code > 0 && b.dist[j] < NO_DISTANCE ? b.dist[j] / visual::unitsPerMetre
                                                                           : 1e9;
-                // inside a peeled patch of the body: how far the layer under its coat shows and its edge
-                // shadow
-                ochre::PeelSample peel{};
-                if (peeling && F.body && b.peel[j]) {
-                    const PeelInfo& P = d.peels[b.peel[j] - 1];
-                    const double soft = P.softM * visual::unitsPerMetre;
-                    const double across =
-                        P.to > P.from
-                            ? core::clamp((rx * P.lip[0] + ry * P.lip[1] - P.from) / (P.to - P.from), 0, 1)
-                            : 1;
-                    peel = ochre::peelAt(std::min<double>(b.peelDist[j], soft) / visual::unitsPerMetre,
-                                         across, P.softM, 1 / (S * visual::unitsPerMetre));
-                }
                 // the visual erosion of the body's front face: its strength here, 0 on the walk lines
                 double erosion = 0;
                 if (F.worn) {
@@ -1012,13 +1015,14 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                     }
                 }
                 const bool worn = traces.any() || fresh > 0;
-                ochre::Masks mk = OC->masks(rx, ry, edge, part, detail, peel, erosion);
+                ochre::Masks mk = OC->masks(rx, ry, edge, part, detail, bare.relief, erosion);
                 if (worn && !walk) {
                     mk = mk.wornBy(traces.excavation, traces.erosion, fresh);
                 }
                 const std::uint32_t inside = tagged ? b.cavity[j] : 0;
-                if (maskView) {
-                    paintMask(*OC, d, view.mask, mk, erosion, traces, inside, rx, ry, maskColour.data());
+                if (maskView && !lateMask) {
+                    paintMask(*OC, d, view.mask, mk, erosion, traces, F.peels != 0, bare, inside, rx, ry,
+                              maskColour.data());
                     if (picture) {
                         std::uint8_t* o = picture->rgba.data() + pixel * 4;
                         std::copy_n(maskColour.begin(), 3, o);
@@ -1059,6 +1063,19 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 rimK = walk ? 1 : OC->params().highlights;
                 if (inside && d.cavities[inside - 1].kind != CavityKind::Through) {
                     hHz = 0; // (a blind cavity is opaque: only a see-through opening shows what is behind)
+                }
+            }
+            if (lateMask) { // the views of what the light falls on
+                const std::array<double, 3> n{nx, ny, nz};
+                for (size_t c = 0; c < 3; c++) {
+                    maskColour[c] = view.mask == MaskView::Normal ? toByte((0.5 + 0.5 * n[c]) * 255)
+                                                                  : ochre::toByte(alb[c]);
+                }
+                if (picture) {
+                    std::uint8_t* o = picture->rgba.data() + pixel * 4;
+                    std::copy_n(maskColour.begin(), 3, o);
+                    o[3] = toByte(alpha * 255);
+                    continue;
                 }
             }
             // contact line: a nearer part close by on screen -> this (farther) pixel is at the foot of its

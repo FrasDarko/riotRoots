@@ -15,6 +15,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <sstream>
 
 using namespace prkos::terrain;
@@ -31,7 +32,9 @@ const char* const usage =
     "  --ochre               a golden case generated again from its input in the OchreV1 look\n"
     "  --palette <name>      OchreV1: ochre | slate | terracotta | olive          [ochre]\n"
     "  --mask <view>         OchreV1, mode mask: compactness | zones | openings | depth | pigment | "
-    "exposure | erosion  [pigment]\n"
+    "exposure | erosion |\n"
+    "                        peel-kind | peel-distance | peel-height | normal | albedo  [pigment]\n"
+    "  --peel <0..1>         OchreV1: how often the outer layer of the rock has broken away  [0.2]\n"
     "  --light <angle>       angle of the light from the vertical, + = from the left   [25]\n"
     "  --background <r g b>  composite over this colour (default: keep the alpha)\n"
     "  --tiles <n>           paint as n x n tiles and stitch them (to look for seams)  [1]\n"
@@ -75,7 +78,7 @@ paint::Texture loadPng(const std::string& path) {
 int main(int argc, char** argv) {
     std::string input, materialDir = "assets/materials/terrain/gen", outPath = "terrain.png",
                        mode = "material", palette = "ochre", mask = "pigment";
-    double scale = 1, light = 25, view[4] = {0, 0, 0, 0};
+    double scale = 1, light = 25, peel = VisualParamsV2{}.peel, view[4] = {0, 0, 0, 0};
     int tiles = 1, repeat = 1, background[3] = {-1, -1, -1};
     bool hasView = false, baked = false, withSurface = false, ochre = false;
     for (int i = 1; i < argc; i++) {
@@ -110,6 +113,8 @@ int main(int argc, char** argv) {
             palette = value(1), i++;
         } else if (arg == "--mask") {
             mask = value(1), i++;
+        } else if (arg == "--peel") {
+            peel = std::atof(value(1)), i++;
         } else if (arg == "--baked") {
             baked = true;
         } else if (arg == "--surface") {
@@ -153,6 +158,7 @@ int main(int argc, char** argv) {
         options.lightAngle = light;
         if (const std::optional<std::uint32_t> id = paletteIndex(palette)) {
             options.look.emplace().paletteId = *id;
+            options.look->peel = peel;
         } else {
             throw std::runtime_error("unknown palette " + palette);
         }
@@ -180,13 +186,22 @@ int main(int argc, char** argv) {
                                       : mode == "parts" ? paint::Mode::Parts
                                       : mode == "mask"  ? paint::Mode::Mask
                                                         : paint::Mode::Material;
-        const paint::MaskView maskView = mask == "compactness" ? paint::MaskView::Compactness
-                                         : mask == "zones"     ? paint::MaskView::Zones
-                                         : mask == "openings"  ? paint::MaskView::Openings
-                                         : mask == "depth"     ? paint::MaskView::Depth
-                                         : mask == "exposure"  ? paint::MaskView::Exposure
-                                         : mask == "erosion"   ? paint::MaskView::Erosion
-                                                               : paint::MaskView::Pigment;
+        const std::map<std::string, paint::MaskView> views{{"compactness", paint::MaskView::Compactness},
+                                                           {"zones", paint::MaskView::Zones},
+                                                           {"openings", paint::MaskView::Openings},
+                                                           {"depth", paint::MaskView::Depth},
+                                                           {"pigment", paint::MaskView::Pigment},
+                                                           {"exposure", paint::MaskView::Exposure},
+                                                           {"erosion", paint::MaskView::Erosion},
+                                                           {"peel-kind", paint::MaskView::PeelKind},
+                                                           {"peel-distance", paint::MaskView::PeelDistance},
+                                                           {"peel-height", paint::MaskView::PeelHeight},
+                                                           {"normal", paint::MaskView::Normal},
+                                                           {"albedo", paint::MaskView::Albedo}};
+        if (!views.contains(mask)) {
+            throw std::runtime_error("unknown mask " + mask);
+        }
+        const paint::MaskView maskView = views.at(mask);
         // the picture is cut into tiles of whole pixels, so the tiles lie on one pixel lattice
         const int width = std::max(1, static_cast<int>(view[2] * scale + 0.5)),
                   height = std::max(1, static_cast<int>(view[3] * scale + 0.5));
@@ -259,6 +274,11 @@ int main(int argc, char** argv) {
         std::cout << outPath << ": " << width << " x " << height << " px, " << tiles * tiles
                   << " tile(s), prepare " << prepareMs << " ms, paint " << best << " ms ("
                   << best / (width * 1e-6 * height) << " ms per megapixel)\n"
+                  << "  peeled rock: ";
+        const paint::PeelStats peels = paint::peelStats(prepared);
+        std::cout << peels.candidates[0] << " + " << peels.candidates[1] << " + " << peels.candidates[2]
+                  << " candidates, " << peels.patches << " patches, " << peels.bytes / 1024 << " KiB, "
+                  << peels.milliseconds << " ms\n"
                   << "  raster " << stats.raster << "  relief " << stats.relief << "  fields " << stats.fields
                   << "  shadow " << stats.shadow << "  ao " << stats.ao << "  shade " << stats.shade << '\n';
     } catch (const std::exception& error) {
