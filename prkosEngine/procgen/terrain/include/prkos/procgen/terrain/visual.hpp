@@ -190,19 +190,19 @@ constexpr std::uint32_t detailSeed(std::uint32_t seed, std::uint64_t surfaceId, 
 
 /// @brief The channels of the noise, one for everything that has its own random value, so that a
 /// decision added to one procedure cannot move another.
-/// @details Noise channels (smooth, `N`): 11, 12 compactness zones; 13 hardness of a bed; 31, 32 the warp
-/// of the sampling point; 33, 34 the direction; 35 the elongation; 40..50 the pigment of the painter
+/// @details Noise channels (smooth, `N`): 11, 12 compactness zones; 13 hardness of a bed; 31, 32 the warp of
+/// the sampling point; 33, 34 the direction; 35 the elongation; 40..50 the pigment of the painter
 /// (prkos/procgen/terrainPaint/ochre.hpp): 40 wet, 41 the fine grain, 42 the large patches of tone, 43 the
 /// tone of the layers, 44 old paint, 45 oxidation, 46 the peeled coat, 47 the grain of the walk plates, 48
-/// the wandering of the secondary layer boundaries, 49 the interruptions of their grooves, 50 kept for the
-/// visual erosion of the front faces; 65 the wandering of the layer boundaries; 78 the wandering outline of a
-/// peeled patch of the body (plates::OchrePeelTable). Cell channels (`random01`, `U` at a cell's or a layer's
-/// index): 21 whether a candidate is kept; 22, 23, 24 an opening's see-through draw, the draw of its class
-/// and its depth within the class, each +64 for every further ring of the same cell; 61, 62, 63 the
-/// thickness, the hardness and the change of hardness at the top of a layer; 71..77 a peeled patch: whether
-/// its candidate cell holds one, the x and the y of its centre, its size, its axis ratio, the turn of its
-/// long axis and the direction of its sharp edge. Plate channels (`U` with detailSeed, at a place along the
-/// plate's slab): 70 the width of a crack between two cap plates (plates::OchreCapTable).
+/// the wandering of the secondary layer boundaries, 49 the interruptions of their grooves, 50 the wear of the
+/// visual erosion of the body's front face (ErosionTable); 65 the wandering of the layer boundaries; 78 the
+/// wandering outline of a peeled patch of the body (plates::OchrePeelTable). Cell channels (`random01`, `U`
+/// at a cell's or a layer's index): 21 whether a candidate is kept; 22, 23, 24 an opening's see-through draw,
+/// the draw of its class and its depth within the class, each +64 for every further ring of the same cell;
+/// 61, 62, 63 the thickness, the hardness and the change of hardness at the top of a layer; 71..77 a peeled
+/// patch: whether its candidate cell holds one, the x and the y of its centre, its size, its axis ratio, the
+/// turn of its long axis and the direction of its sharp edge. Plate channels (`U` with detailSeed, at a place
+/// along the plate's slab): 70 the width of a crack between two cap plates (plates::OchreCapTable).
 struct VisualChannels {
     static constexpr std::uint32_t zoneLarge = 11, zoneSmall = 12, hardness = 13;
     static constexpr std::uint32_t warpX = 31, warpY = 32, directionLarge = 33, directionSmall = 34,

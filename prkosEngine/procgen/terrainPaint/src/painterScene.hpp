@@ -29,6 +29,15 @@ struct FaceInfo {
     float frontZ{};
     float cavityDepth{}; ///< OchreV1: > 0 for the floor of a blind cavity, its depth (scene::Floor::cavity).
     bool body{};         ///< OchreV1: the front face of the body, where its peeled patches lie (scene::Peel).
+    /// OchreV1: the front face of a prism of kind BODY (the body or a plate on it), which the visual erosion
+    /// wears (ochre::ErosionTable).
+    bool worn{};
+};
+/// OchreV1: a ring that is air for the visual erosion although the body lies around it: an inner ring of the
+/// body's front face (an opening or a gallery).
+struct AirRing {
+    std::uint32_t ring{}; ///< Index into Data::rings.
+    std::array<double, 4> bbox{};
 };
 /// An opening of the OchreV1 look (scene::Hole::cavity), for the mask views and the inner edges of the blind
 /// cavities.
@@ -128,5 +137,9 @@ struct PreparedScene::Data {
     std::vector<DistanceShape> cavityEdges;
     std::vector<PeelInfo> peels;
     std::vector<DistanceShape> peelEdges;
+    // the visual erosion of the body's front face: the openings and galleries of the body, and the walk lines
+    // as segments [x0, y0, x1, y1]
+    std::vector<AirRing> bodyHoles;
+    std::vector<std::array<double, 4>> walk;
 };
 } // namespace prkos::terrain::paint

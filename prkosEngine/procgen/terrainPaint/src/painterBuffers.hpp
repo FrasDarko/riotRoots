@@ -65,6 +65,16 @@ struct PaintContext::Buffers {
     /// distance to the patch's outline.
     std::vector<std::uint32_t> peel;
     std::vector<float> peelDist;
+    /// OchreV1, the visual erosion of the body's front face (painterErosion.cpp): on its lattice the rock (1)
+    /// and the air (0), the air the body encloses (1), the nearest air node along the row and in all (index,
+    /// -1 none), the intensity of the underside above an air node and the strength (ochre::erosionAt), with
+    /// the scratch of the distance transform and the smoothing; at full resolution the distance to the
+    /// nearest walk line (units).
+    Lattice erosionLattice;
+    std::vector<std::uint8_t> rock, enclosed;
+    std::vector<int> rowAir, nearAir, envelope;
+    std::vector<double> rowSquare, bounds;
+    std::vector<float> under, erosion, weight, smoothA, smoothB, walkDist;
     Lattice volumeLattice, holeLattice;
     KindField volume[8], hole[8];
     ShingleGrid shingles[8];

@@ -31,7 +31,7 @@ const char* const usage =
     "  --ochre               a golden case generated again from its input in the OchreV1 look\n"
     "  --palette <name>      OchreV1: ochre | slate | terracotta | olive          [ochre]\n"
     "  --mask <view>         OchreV1, mode mask: compactness | zones | openings | depth | pigment | "
-    "exposure  [pigment]\n"
+    "exposure | erosion  [pigment]\n"
     "  --light <angle>       angle of the light from the vertical, + = from the left   [25]\n"
     "  --background <r g b>  composite over this colour (default: keep the alpha)\n"
     "  --tiles <n>           paint as n x n tiles and stitch them (to look for seams)  [1]\n"
@@ -185,6 +185,7 @@ int main(int argc, char** argv) {
                                          : mask == "openings"  ? paint::MaskView::Openings
                                          : mask == "depth"     ? paint::MaskView::Depth
                                          : mask == "exposure"  ? paint::MaskView::Exposure
+                                         : mask == "erosion"   ? paint::MaskView::Erosion
                                                                : paint::MaskView::Pigment;
         // the picture is cut into tiles of whole pixels, so the tiles lie on one pixel lattice
         const int width = std::max(1, static_cast<int>(view[2] * scale + 0.5)),

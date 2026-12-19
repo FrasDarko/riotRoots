@@ -617,6 +617,7 @@ Scene build(const Description& terrain, const Options& opts) {
             const double a = p.lip * jsm::PI / 180;
             S.peels.push_back({p.ring, {jsm::cos(a), jsm::sin(a)}, P.body.z});
         }
+        S.walk = terrain.walkable.lines;
     }
     return S;
 }

@@ -26,6 +26,18 @@ int reliefCode(double relief) {
 double length(double x, double y) {
     return std::sqrt(x * x + y * y);
 }
+// whether the ray from (x, y) towards +x crosses the outline of r an odd number of times
+bool insideRing(const Ring& r, double x, double y) {
+    bool in = false;
+    const size_t n = r.size() / 2;
+    for (size_t i = 0, j = n - 1; i < n; j = i++) {
+        const double xi = r[2 * i], yi = r[2 * i + 1], xj = r[2 * j], yj = r[2 * j + 1];
+        if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) {
+            in = !in;
+        }
+    }
+    return in;
+}
 Ring moved(const Ring& r, double tx, double ty) {
     Ring out(r.size());
     for (size_t i = 0; i + 1 < r.size(); i += 2) {
@@ -295,6 +307,27 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material) {
             ochre && p.kind == scene::KIND.BODY && rc > 0 &&
             std::ranges::any_of(scene.peels, [&](const scene::Peel& k) { return k.z == p.z; });
         addFlat(d, front, p.z, p.front, 0, 0);
+        if (ochre && p.kind == scene::KIND.BODY && rc > 0) {
+            // the visual erosion wears it; the openings and galleries of the body (rings inside an odd number
+            // of its other rings) are air for it
+            d.faces[front].worn = true;
+            const std::uint32_t first = d.flats.back().ringBegin;
+            for (size_t k = 0; k < p.front.size(); k++) {
+                const Ring& r = p.front[k];
+                if (r.size() < 6) {
+                    continue;
+                }
+                bool inside = false;
+                for (size_t q = 0; q < p.front.size(); q++) {
+                    if (q != k && p.front[q].size() >= 6 && insideRing(p.front[q], r[0], r[1])) {
+                        inside = !inside;
+                    }
+                }
+                if (inside) {
+                    d.bodyHoles.push_back({first + static_cast<std::uint32_t>(k), core::ringBBox(r)});
+                }
+            }
+        }
         if (rc > 0) {
             // rings for the edge distance: densely traced outlines simplified (fewer edges, same shape);
             // small smooth rings (holes, grooves) are kept as they are (simplifying them facets the rounding)
@@ -382,6 +415,11 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material) {
             info.edges = static_cast<std::uint32_t>(d.peelEdges.size());
             d.peelEdges.push_back(addDistanceShape(d, {k.ring}, info.softM * visual::unitsPerMetre, 0, 0));
             d.peels.push_back(info);
+        }
+        for (const Polyline& line : scene.walk) {
+            for (size_t i = 0; i + 3 < line.size(); i += 2) {
+                d.walk.push_back({line[i], line[i + 1], line[i + 2], line[i + 3]});
+            }
         }
     }
     return PreparedScene(std::move(data));

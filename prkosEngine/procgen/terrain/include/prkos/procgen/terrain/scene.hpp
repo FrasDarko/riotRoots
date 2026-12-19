@@ -463,6 +463,9 @@ struct Scene {
     std::array<std::optional<Rgb8>, paletteRoleCount> colours{};
     /// OchreV1: the patches of the body where its coat has peeled off (Parts::peels). Empty in Legacy.
     std::vector<Peel> peels;
+    /// OchreV1: the walk lines (Walkable::lines), where the visual erosion of the body's front face is 0.
+    /// Empty in Legacy.
+    std::vector<Polyline> walk;
 };
 
 /// @brief Options of scene::build. Every member starts at the reference's default.
@@ -508,10 +511,10 @@ struct Options {
 /// @param opts Light and look; see Options.
 /// A cave (Parts::caves) adds a prism of kind DEEP behind its back wall (DEEP_WALL) and its light
 /// (Scene::caves). Without caves the scene is what it was before caves existed.
-/// In the OchreV1 look (Description::visual) the scene carries the look, the bedding of the rock and its
-/// peeled patches (Scene::visual, bedding, colours, peels); a blind cavity shallower than one unit is not
-/// cut, its funnel alone shades it (normal and occlusion), and the floor of every other one names its class
-/// (Floor::cavity).
+/// In the OchreV1 look (Description::visual) the scene carries the look, the bedding of the rock, its
+/// peeled patches and the walk lines (Scene::visual, bedding, colours, peels, walk); a blind cavity
+/// shallower than one unit is not cut, its funnel alone shades it (normal and occlusion), and the floor of
+/// every other one names its class (Floor::cavity).
 /// The Legacy look gives the scene it always gave.
 /// @return The scene with its prisms sorted far -> near. Parts at (almost) the same depth are sorted
 /// lower ones first, so an upper plate's overhanging lip is drawn over the top face of the plate

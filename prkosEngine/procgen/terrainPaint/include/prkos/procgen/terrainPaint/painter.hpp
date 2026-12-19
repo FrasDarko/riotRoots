@@ -64,7 +64,10 @@ enum class MaskView : std::uint8_t {
     Openings,    ///< The class of the openings: see-through, recess, shallow, deep (MASK_COLOURS 4..7).
     Depth,       ///< Grey: the depth of a blind cavity, 48 units white; see-through openings MASK_COLOURS 4.
     Pigment,     ///< Red: old paint, green: oxidation, blue: the peeled coat.
-    Exposure     ///< Red: the exposure E, green: wet, blue: the grooves of the layers.
+    Exposure,    ///< Red: the exposure E, green: wet, blue: the grooves of the layers.
+    /// Red: the strength of the visual erosion of the body's front face (ochre::erosionAt), green: the move
+    /// of its surface, 0.5 + worn / 2 (into the rock brighter).
+    Erosion
 };
 /// @brief The fixed colours of the mask views (0..255): the four zones, then the four classes of opening.
 /// Rock outside any opening is MASK_ROCK in the views of the openings.

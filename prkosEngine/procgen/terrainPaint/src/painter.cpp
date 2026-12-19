@@ -21,7 +21,6 @@ constexpr double ZFAR = 160;
 constexpr double BIAS = 1.6;         // shadow bias (world units)
 constexpr double REACH = 200;        // the longest shadow (world units along the screen)
 constexpr double RELIEF_HEIGHT = 12; // largest bulge of a relief (world units)
-constexpr float NO_DISTANCE = 1e30f;
 
 double milliseconds(std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {
     return std::chrono::duration<double, std::milli>(b - a).count();
@@ -301,9 +300,10 @@ void castShadows(const Data& d, Buffers& b, const Lattice& LL, int x0l, int y0l,
     }
 }
 
-// Mode::Mask: one mask of the OchreV1 look at the rock's point (x, y) as numbers, unlit. `inside`: the
-// opening the pixel lies in (Data::cavities index + 1), 0 for none.
-void paintMask(const ochre::Look& look, const Data& d, MaskView view, const ochre::Masks& m,
+// Mode::Mask: one mask of the OchreV1 look at the rock's point (x, y) as numbers, unlit. `erosion`: the
+// strength of the visual erosion there; `inside`: the opening the pixel lies in (Data::cavities index + 1), 0
+// for none.
+void paintMask(const ochre::Look& look, const Data& d, MaskView view, const ochre::Masks& m, double erosion,
                std::uint32_t inside, double x, double y, std::uint8_t* o) {
     const auto put = [o](double r, double g, double b) {
         o[0] = toByte(r * 255);
@@ -339,6 +339,9 @@ void paintMask(const ochre::Look& look, const Data& d, MaskView view, const ochr
         return;
     case MaskView::Exposure:
         put(m.E, m.wet, m.groove);
+        return;
+    case MaskView::Erosion:
+        put(erosion, 0.5 + 0.5 * m.worn, 0);
         return;
     }
 }
@@ -511,6 +514,15 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
     lap(context.stats.relief);
     volumeField(d, b, S, ox, oy, cw, ch);
     holeField(d, b, S, ox, oy, cw, ch);
+    // OchreV1: the strength of the visual erosion of the body's front face, and the walk lines where it ends
+    const bool walking = OC && !d.walk.empty();
+    if (OC) {
+        erosionField(d, b, S, ox, oy, cw, ch);
+    }
+    if (walking) {
+        walkDistance(d, b, S, fox, foy, fw, fh);
+    }
+    const size_t ew = static_cast<size_t>(b.erosionLattice.w);
     lap(context.stats.fields);
 
     // ---- step 4: shadows. Only the part under the output (+ the blur border) needs shadow and AO values
@@ -903,7 +915,7 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             // OchreV1: the albedo at the rock's own point (a wall or a floor moved back to where it lies), in
             // linear light, the plate's tone in it; the rock keeps `highlights` of the rim light
             Colour alb{0, 0, 0};
-            double rimK = 1;
+            double rimK = 1, wornZ = 0;
             if (OC) {
                 const double rel = zc - F.frontZ, rx = wxp - ppx * rel, ry = wyp + ppy * rel;
                 const bool walk = kind == scene::KIND.CAP || kind == scene::KIND.CAP_LOW;
@@ -926,13 +938,32 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                     peel = ochre::peelAt(std::min<double>(b.peelDist[j], soft) / visual::unitsPerMetre,
                                          across, P.softM, 1 / (S * visual::unitsPerMetre));
                 }
-                const ochre::Masks mk = OC->masks(rx, ry, edge, part, detail, peel);
+                // the visual erosion of the body's front face: its strength here, 0 on the walk lines
+                double erosion = 0;
+                if (F.worn) {
+                    erosion = tapValue(b.erosion, tapOf(b.erosionLattice, wxp, wyp), ew);
+                    if (walking) {
+                        erosion *= ochre::alongWalk(b.walkDist[j] / visual::unitsPerMetre);
+                    }
+                }
+                const ochre::Masks mk = OC->masks(rx, ry, edge, part, detail, peel, erosion);
                 const std::uint32_t inside = tagged ? b.cavity[j] : 0;
                 if (maskView) {
-                    paintMask(*OC, d, view.mask, mk, inside, rx, ry, picture->rgba.data() + pixel * 4);
+                    paintMask(*OC, d, view.mask, mk, erosion, inside, rx, ry,
+                              picture->rgba.data() + pixel * 4);
                     picture->rgba[pixel * 4 + 3] = toByte(alpha * 255);
                     continue;
                 }
+                // (the worn surface: its normal tilted by the slope of the wear, its depth moved by it)
+                if (mk.wornX != 0 || mk.wornY != 0) {
+                    nx += mk.wornX * nz;
+                    ny += mk.wornY * nz;
+                    const double wl = std::sqrt(nx * nx + ny * ny + nz * nz);
+                    nx /= wl;
+                    ny /= wl;
+                    nz /= wl;
+                }
+                wornZ = mk.worn * ochre::EROSION.depthM * visual::unitsPerMetre;
                 alb = OC->albedo(mk, part, F.cavityDepth);
                 if (b.inner[j] < CAVITY_EDGE_REACH) { // the inner edges of a blind cavity
                     const double dm = b.inner[j] / visual::unitsPerMetre, up = b.innerY[j];
@@ -1004,7 +1035,7 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 }
                 sg[0] = toWord((ou + 1) * 32767.5);
                 sg[1] = toWord((ov + 1) * 32767.5);
-                sg[2] = toWord(std::round((zc - d.zMin) * 16));
+                sg[2] = toWord(std::round((zc + wornZ - d.zMin) * 16));
                 double factor = shV * ink;
                 if (OC) {
                     sm[0] = ochre::toByte(alb[0]);

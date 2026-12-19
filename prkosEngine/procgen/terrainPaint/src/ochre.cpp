@@ -66,7 +66,31 @@ LinearPalette resolvePalette(std::uint32_t paletteId,
 
 Detail detailAt(double pxPerMetre) {
     const auto weight = [pxPerMetre](double metres) { return smoothstep(0.8, 2.5, metres * pxPerMetre); };
-    return {weight(0.16), weight(grooveReach), weight(0.7)};
+    return {weight(0.16), weight(grooveReach), weight(0.7), weight(EROSION.cellM)};
+}
+
+double erosionAt(const AirSample& air) {
+    const ErosionTable& E = EROSION;
+    // beside -> oblique by how far the direction of the air turns from the row (t = |sin|, 0.71 at 45
+    // degrees); past the oblique towards the underside's own intensity where the air is below
+    const double t = std::abs(air.toAir[1]);
+    double k = lerp(E.side, E.oblique, smoothstep(0, 0.7071, t));
+    if (air.toAir[1] > 0) {
+        k = lerp(k, air.under, smoothstep(0.7071, 1, t));
+    }
+    const double reach = 1 - smoothstep(E.reachM[0], E.reachM[1], air.distanceM);
+    const double thickness = smoothstep(E.thicknessM[0], E.thicknessM[1], air.thicknessM);
+    return k * reach * thickness * alongWalk(air.walkM);
+}
+
+double undersideAt(bool enclosed, double farSideM) {
+    return enclosed ? EROSION.ceiling
+                    : lerp(EROSION.arch, EROSION.overhang,
+                           smoothstep(EROSION.archM[0], EROSION.archM[1], farSideM));
+}
+
+double alongWalk(double walkM) {
+    return lerp(EROSION.walk, 1, smoothstep(0, EROSION.walkM, walkM));
 }
 
 double peelSoftM(double sizeM) {
@@ -86,8 +110,8 @@ Look::Look(const VisualInfo& info, std::uint32_t seed, const visual::Bedding& be
     : params_(info.params), seed_(seed), frame_{info.originM[0], info.originM[1]}, bedding_(&bedding),
       palette_(resolvePalette(info.params.paletteId, colours)) {}
 
-Masks Look::masks(double x, double y, double edgeM, Part part, const Detail& detail,
-                  const PeelSample& peel) const {
+Masks Look::masks(double x, double y, double edgeM, Part part, const Detail& detail, const PeelSample& peel,
+                  double erosion) const {
     using visual::N;
     Masks m;
     const double xm = frame_.xM(x), ym = frame_.yM(y);
@@ -121,6 +145,19 @@ Masks Look::masks(double x, double y, double edgeM, Part part, const Detail& det
     m.peeled = peel.reveal;
     m.lip = peel.shadow;
     m.paint *= 1 - m.peeled;
+    // the visual erosion: soft rock wears more; the slope of the wear by a difference over a fiftieth of its
+    // noise's cell (the noise is smooth there)
+    const double wear = erosion * (1 - m.H) * detail.erosion;
+    if (wear > 0) {
+        const double c = EROSION.cellM, step = c / 50;
+        const double n0 = N(seed_, xm / c, ym / c, Channels::erosion);
+        const double nx = N(seed_, (xm + step) / c, ym / c, Channels::erosion);
+        const double ny = N(seed_, xm / c, (ym + step) / c, Channels::erosion);
+        const double slope = 2 * wear * EROSION.depthM * EROSION.tilt / step;
+        m.worn = wear * (2 * n0 - 1);
+        m.wornX = slope * (nx - n0);
+        m.wornY = slope * (ny - n0);
+    }
     if (!layered || detail.groove == 0) {
         return m;
     }
@@ -160,7 +197,8 @@ Colour Look::albedo(const Masks& m, Part part, double cavityDepth) const {
             // (a peeled patch keeps the large patches and the layers of the tone, or it reads as a flat
             // sticker)
             v = lerp(v, L[PaletteRole::Exposed][c] * (1 + PEEL.tone * (m.tone - 0.4)), m.peeled);
-            a[c] = v * (1 - 0.24 * m.groove) * (1 - (1 - PEEL.shadowFactor) * m.lip);
+            a[c] = v * (1 - 0.24 * m.groove) * (1 - (1 - PEEL.shadowFactor) * m.lip) *
+                   (1 - EROSION.shade * m.worn);
         }
         a[c] *= 1 + 0.09 * params_.micro * m.fine;
         if (part == Part::CavityFloor) {

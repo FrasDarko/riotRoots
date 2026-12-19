@@ -20,6 +20,16 @@ void volumeField(const PreparedScene::Data& d, PaintContext::Buffers& b, double 
                  int cw, int ch);
 void holeField(const PreparedScene::Data& d, PaintContext::Buffers& b, double S, double ox, double oy, int cw,
                int ch);
+/// A distance no field reaches (world units).
+inline constexpr float NO_DISTANCE = 1e30f;
+/// OchreV1: the strength of the visual erosion of the body's front face over the view (cw x ch pixels at S,
+/// top-left (ox, oy)) on the lattice b.erosionLattice (b.erosion), from where the air lies around the rock.
+void erosionField(const PreparedScene::Data& d, PaintContext::Buffers& b, double S, double ox, double oy,
+                  int cw, int ch);
+/// OchreV1: the distance of every pixel of a w x h target to the nearest walk line, as far as the erosion's
+/// band along them reaches (b.walkDist; NO_DISTANCE farther).
+void walkDistance(const PreparedScene::Data& d, PaintContext::Buffers& b, double S, double ox, double oy,
+                  int w, int h);
 
 /// @brief Distance of the pixels of a w x h target to the edges of a shape, from the side of the solid.
 /// @details Step 2 of the reference draws this with Canvas2D: a band of width R with a linear gradient along
