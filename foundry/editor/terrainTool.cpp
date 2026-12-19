@@ -10,6 +10,7 @@
 //   Delete                               delete the selected line
 //   green circle                         a line end that joins another line: a ramp between levels
 // The camera controls are shared with every tool (navigation.cpp).
+#include "editor/parameterSlider.hpp"
 #include "levelEditor.hpp"
 #include "prkos/platform/graphicsDevice.hpp"
 #include "toolkit/numericInput.hpp"
@@ -112,9 +113,10 @@ void dashed(SDL_Renderer* renderer, PixelPoint a, PixelPoint b, double dash, dou
     }
 }
 
-/// The terrain a new level gets: flat ground under whatever the level holds already.
+/// The terrain a new level gets: flat ground under whatever the level holds already, in the OchreV1 look.
 prkos::TerrainBrief defaultTerrain(const std::optional<prkos::organic::Bounds>& content) {
     prkos::TerrainBrief brief;
+    brief.look = prkos::TerrainLook::ochre();
     if (content) {
         brief.groundY = std::ceil(content->bottom);
     }
@@ -183,6 +185,7 @@ void LevelEditor::dropTerrainDraft() {
     previewTerrain.reset();
     terrainPreview.cancel();
     pendingTerrain = nullptr;
+    lookEdit = nullptr;
     dirtyCanvas = true;
 }
 
@@ -287,17 +290,18 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
     }
     if (earthLayer && (earthRevision != session.currentRevision() || earthTerrain != terrain.get())) {
         // The rooms or the rock changed: lay the rock over the rooms again. Painting starts over only
-        // when the plates are not the same as before (an edit far from any room keeps them).
+        // when the plates or their colours are not the same as before (an edit far from any room keeps them).
         earthRevision = session.currentRevision();
         earthTerrain = terrain.get();
         std::shared_ptr<const prkos::Earthworks> works;
         if (terrain && terrain->detail == prkos::TerrainDetail::Full) {
             works = prkos::buildEarthworks(*terrain, session.islands());
         }
-        const auto plates = [](const auto& w) {
-            return w ? prkos::terrain::toJson(w->description) : std::string();
+        const auto alike = [](const prkos::Earthworks& a, const prkos::Earthworks& b) {
+            return a.scene.visual == b.scene.visual && a.scene.colours == b.scene.colours &&
+                   prkos::terrain::toJson(a.description) == prkos::terrain::toJson(b.description);
         };
-        if (!earthworks || !works || plates(earthworks) != plates(works)) {
+        if (!earthworks || !works || !alike(*earthworks, *works)) {
             prkos::paint::TerrainPlacement placement;
             if (terrain) {
                 placement.origin = {terrain->extent.left, terrain->extent.top};
@@ -488,6 +492,7 @@ void LevelEditor::drawTerrain(SDL_Renderer* renderer, const prkos::Camera& camer
         return;
     }
     if (lit && terrainLayer) {
+        maskRock();
         terrainLayer->setDetail(appearance.detail);
         // also without terrain, so that it reports itself complete
         rockUploads += terrainLayer->prepare(camera, view).uploaded;
@@ -658,31 +663,6 @@ void LevelEditor::inspectTerrain() {
             commitTerrain(what);
         }
     };
-    // A slider of one parameter (`id` names it for tests); the snapped value while it moves.
-    auto slider = [&](const prkos::TerrainControl& control, double current, const std::string& id,
-                      const char* suffix) -> std::optional<double> {
-        float value = float(current);
-        bool changed;
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        if (control.step >= 1) {
-            int number = int(std::lround(value));
-            changed =
-                ImGui::SliderInt(("##" + id).c_str(), &number, int(control.minimum), int(control.maximum),
-                                 (std::string(control.label) + ": %d" + suffix).c_str());
-            value = float(number);
-        } else {
-            changed = ImGui::SliderFloat(("##" + id).c_str(), &value, float(control.minimum),
-                                         float(control.maximum),
-                                         (std::string(control.label) + ": %.2f" + suffix).c_str());
-        }
-        traceItem(id.c_str());
-        if (!changed) {
-            return std::nullopt;
-        }
-        return std::clamp(control.minimum +
-                              std::round((value - control.minimum) / control.step) * control.step,
-                          control.minimum, control.maximum);
-    };
     auto preview = [&] {
         terrainPreview.request(*terrainDraft, prkos::TerrainDetail::Preview, nullptr, visibleView(),
                                session.document().contentBounds());
@@ -741,8 +721,9 @@ void LevelEditor::inspectTerrain() {
                            prkos::idText(id).c_str());
         for (const auto& control : prkos::terrainCurveControls) {
             const bool own = shown.setsCurveParameter(id, control.name);
-            if (const auto value = slider(control, shown.curveParameter(id, control.name),
-                                          "line " + std::string(control.name), own ? "" : "  (terrain)")) {
+            if (const auto value =
+                    parameterSlider(control, shown.curveParameter(id, control.name),
+                                    "line " + std::string(control.name), own ? "" : "  (terrain)")) {
                 draftTerrain().setCurveParameter(id, control.name, *value);
                 preview();
             }
@@ -776,7 +757,7 @@ void LevelEditor::inspectTerrain() {
     section("SHAPE");
     for (const auto& control : prkos::terrainControls) {
         if (const auto value =
-                slider(control, shown.parameter(control.name), std::string(control.name), "")) {
+                parameterSlider(control, shown.parameter(control.name), std::string(control.name))) {
             draftTerrain().setParameter(control.name, *value);
             preview();
         }
@@ -787,6 +768,8 @@ void LevelEditor::inspectTerrain() {
         draftTerrain().parameters.clear();
         commitTerrain("terrain shape");
     }
+
+    inspectRockLook(shown);
 
     section("GROUND");
     ImGui::TextWrapped(

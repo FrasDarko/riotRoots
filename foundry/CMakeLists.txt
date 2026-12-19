@@ -15,8 +15,8 @@ set(FOUNDRY_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # Everything that changes a level without drawing anything. Tests link this library directly.
 add_library(foundry_editing STATIC editing/boxEditing.cpp editing/buildingMeshes.cpp editing/contactWorker.cpp
-    editing/editSession.cpp editing/roomPlacement.cpp editing/platformEditing.cpp editing/terrainCurves.cpp editing/terrainPreview.cpp
-    editing/tunnelEditing.cpp)
+    editing/editSession.cpp editing/roomPlacement.cpp editing/platformEditing.cpp editing/terrainCurves.cpp
+    editing/terrainLook.cpp editing/terrainPreview.cpp editing/tunnelEditing.cpp)
 find_package(Threads REQUIRED)
 target_include_directories(foundry_editing PUBLIC "${FOUNDRY_SOURCE_DIR}")
 target_link_libraries(foundry_editing PUBLIC prkos::level prkos::terrainContact Threads::Threads)

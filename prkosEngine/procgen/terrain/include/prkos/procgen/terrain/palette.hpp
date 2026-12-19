@@ -35,7 +35,7 @@ enum class PaletteRole : std::uint8_t {
     WalkPlate, ///< The walkable plates.
     Oxide,     ///< Stains of oxidation.
     OldPaint,  ///< The old coat showing through.
-    Exposed    ///< The bare layer under a peeled coat.
+    Exposed    ///< Fresh rock: the light end of what shows where the outer layer broke away.
 };
 inline constexpr std::size_t paletteRoleCount = 7;
 

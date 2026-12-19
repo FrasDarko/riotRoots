@@ -18,7 +18,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
   the back wall and only the light its mouths and shafts let in. Walls higher than 12.5 m are staircases of cliffs
   with walkable benches; two of them facing each other make a canyon. A drop between two cave floors
   under one level opens a shaft between them. Edits show a preview at once and are generated in the
-  background; each is one undo step. The terrain has no authored size: it reaches around its lines
+  background; each is one undo step. The Rock look section switches a terrain between its Legacy look and
+  OchreV1, tunes OchreV1's parameters, palette and colours (what only paints the rock generates nothing)
+  and shows its masks on the canvas. OchreV1 gives the rock openings by its compactness, worn edges and
+  places where its outer layer has broken away. The terrain has no authored size: it reaches around its lines
   and under the rest of the level (`prkos::terrainExtent`), and a line may rise up to 120 m above the
   ground line. The rock is generated in pieces, one per group of lines whose rock touches, with
   plain ground between them: an edit regenerates only the pieces it changes, they build on several
@@ -143,7 +146,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   it. Walkable plates, platforms and anchors only take the colours. Not done: roughness (the rock's
   shader has none to change).
 - Interface tests (label `gui`) drive the real editor window with synthetic input: the Terrain tool,
-  the Building tool and its Tunnel and Platform modes, and an earlier room's shape and tunnel.
+  the Rock look section, the Building tool and its Tunnel and Platform modes, and an earlier room's
+  shape and tunnel.
 
 - Characters move and are animated by the engine's motion modules, ported from the `playerMagic`
   JavaScript prototype and checked against recordings of it (most values to 1e-9): body physics from

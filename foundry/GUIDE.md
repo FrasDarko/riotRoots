@@ -285,11 +285,35 @@ The **Terrain** tab of the inspector holds the rest:
   arches and legs of its own. Those of the other lines stay exactly as they were;
 - the **seed**: the same seed always gives the same rock;
 - the **shape** sliders, with **Default shape** to reset them;
+- the **rock look** (below);
 - the **ground line**, in metres;
 - **Add terrain** and **Remove terrain**.
 
 While a slider moves, the canvas shows a preview. Releasing it generates the rock in the background
 and records one undo step.
+
+**Rock look** chooses how the rock is built and painted. **Legacy** is the look of levels from before
+OchreV1, and such a level keeps it until you switch. **OchreV1**, the look of new terrains, starts with
+every parameter at its default. Switching back to Legacy drops its parameters and colours (undo brings
+them back). OchreV1 needs the Voronoi rib style and holes that are gaps between ribs, as a terrain has by
+default; the section says so when the shape sliders are set otherwise. It holds:
+
+- thirteen sliders, each with a **Reset** to its default. Those from *Compactness* to *Outline warp* change
+  the openings of the whole terrain, so all of its rock is generated again. The others, from *Tone patches*
+  to *Fine detail*, only paint the rock;
+- the **Palette**: ochre, slate, terracotta or olive;
+- a swatch for each of the seven colours of the palette. Click it to choose a colour of your own, which
+  stays when the palette changes; **Reset** takes the palette's colour back;
+- **View**, which paints one of the numbers behind the look on the canvas instead of the rock, and says
+  what its colours mean: compactness, zones, openings, depth, pigment, exposure, erosion, the traces of
+  buildings (contact), the peeled rock with its distance and height, the normals or the albedo. It is a
+  setting of the editor: it is not saved with the level and undo does not change it.
+
+*Peeled rock* sets how often the outer layer of the rock has broken away: 0 leaves it whole, the default bares
+about 4 to 5 % of it, near the edges of plates, cracks, openings and layers.
+
+These sliders show no preview, as none of them changes the outline of the rock: the painted rock follows
+when you let go.
 
 Rock generation runs on a background thread, and so does painting, tile by tile. The editor never
 waits for either. Until the new tiles are painted, the previous picture stays on screen.

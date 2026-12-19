@@ -158,21 +158,19 @@ struct LookControl {
 /// @brief The parameters of the OchreV1 look, in the order an editor shows them. The defaults are those of
 /// terrain::VisualParamsV2.
 inline constexpr std::array<LookControl, 13> terrainLookControls{{
-    {"compactness", "Compactness of the rock", 0, 1, 0.01, &terrain::VisualParamsV2::compactness, true},
-    {"variation", "Variation of the compactness", 0, 1, 0.01, &terrain::VisualParamsV2::variation, true},
-    {"zoneM", "Size of a zone (m)", 8, 30, 0.5, &terrain::VisualParamsV2::zoneM, true},
-    {"holeDensity", "Density of the body's openings", 0, 1.5, 0.05, &terrain::VisualParamsV2::holeDensity,
-     true},
-    {"throughRatio", "See-through share of the openings", 0, 1, 0.05, &terrain::VisualParamsV2::throughRatio,
-     true},
-    {"angleDeg", "Change of direction (degrees)", 0, 25, 1, &terrain::VisualParamsV2::angleDeg, true},
-    {"warpM", "Warp of the outlines (m)", 0, 0.75, 0.05, &terrain::VisualParamsV2::warpM, true},
-    {"macro", "Large patches of tone", 0, 1, 0.05, &terrain::VisualParamsV2::macro, false},
-    {"layer", "Tone of the layers", 0, 1, 0.05, &terrain::VisualParamsV2::layer, false},
+    {"compactness", "Compactness", 0, 1, 0.01, &terrain::VisualParamsV2::compactness, true},
+    {"variation", "Compactness variation", 0, 1, 0.01, &terrain::VisualParamsV2::variation, true},
+    {"zoneM", "Zone size (m)", 8, 30, 0.5, &terrain::VisualParamsV2::zoneM, true},
+    {"holeDensity", "Opening density", 0, 1.5, 0.05, &terrain::VisualParamsV2::holeDensity, true},
+    {"throughRatio", "See-through share", 0, 1, 0.05, &terrain::VisualParamsV2::throughRatio, true},
+    {"angleDeg", "Direction change (deg)", 0, 25, 1, &terrain::VisualParamsV2::angleDeg, true},
+    {"warpM", "Outline warp (m)", 0, 0.75, 0.05, &terrain::VisualParamsV2::warpM, true},
+    {"macro", "Tone patches", 0, 1, 0.05, &terrain::VisualParamsV2::macro, false},
+    {"layer", "Layer tone", 0, 1, 0.05, &terrain::VisualParamsV2::layer, false},
     {"roughness", "Roughness", 0, 1, 0.05, &terrain::VisualParamsV2::roughness, false},
-    {"highlights", "Glint of edges", 0, 1, 0.05, &terrain::VisualParamsV2::highlights, false},
-    {"peel", "Peeled coat", 0, 1, 0.05, &terrain::VisualParamsV2::peel, false},
-    {"micro", "Fine detail of the pigment", 0, 1, 0.05, &terrain::VisualParamsV2::micro, false},
+    {"highlights", "Edge glint", 0, 1, 0.05, &terrain::VisualParamsV2::highlights, false},
+    {"peel", "Peeled rock", 0, 1, 0.05, &terrain::VisualParamsV2::peel, false},
+    {"micro", "Fine detail", 0, 1, 0.05, &terrain::VisualParamsV2::micro, false},
 }};
 
 /// @brief How the rock looks, apart from its shape: the visual procedure, its parameters, the palette and

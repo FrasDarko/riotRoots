@@ -7,15 +7,16 @@ on it.
 foundry/
   app/        main(): command line, window, event loop (waits for input unless something is busy)
   editing/    headless and unit-tested: EditSession (document, undo, generated terrain, islands and
-              buildings), terrainCurves (rules of the Terrain tool), terrainPreview (background
-              generation), boxEditing (rules of every rectangle tool), tunnelEditing and
-              platformEditing (rules of drawing and editing building tunnels and platforms),
-              roomPlacement, buildingMeshes (the buildings' triangles), contactWorker (background
-              traces where buildings meet the rock)
+              buildings), terrainCurves (rules of the Terrain tool), terrainLook (the edits of the
+              rock's look and what they cost), terrainPreview (background generation), boxEditing
+              (rules of every rectangle tool), tunnelEditing and platformEditing (rules of drawing
+              and editing building tunnels and platforms), roomPlacement, buildingMeshes (the
+              buildings' triangles), contactWorker (background traces where buildings meet the rock)
   editor/     LevelEditor, the workspace: one file per concern
                 workspace.cpp     layout, toolbar, canvas input, shortcuts, dialogs
                 navigation.cpp    camera controls, fitting, the minimap
                 terrainTool.cpp   the Terrain tool and the inspector's Terrain tab
+                rockLook.cpp      its Rock look section and the mask views of the rock
                 buildingTool.cpp  the Building tool, the buildings drawn in depth, the Buildings tab
                 buildingContacts.cpp  the traces where buildings meet the rock, and their joints
                 buildingTunnels.cpp  the Building tool's Tunnel mode and tunnel editing
@@ -46,6 +47,12 @@ foundry/
 All edits go through `EditSession`. One call is one undo step, and a call that throws changes
 nothing. The session regenerates the terrain when the terrain brief changes and the islands on its
 ground. The editor never generates anything itself. It only edits the document and shows the results.
+
+An edit of the rock's look that only paints it (palette, colours, the parameters that are not
+`prkos::LookControl::built`) generates no piece again: the session is handed a terrain that shares every
+piece with the one before (`LevelTerrain::piecesBuilt` is 0), and only its tiles are painted anew.
+`foundry.editing.terrain-look` checks that for every control. A mask view (`rockMask`) is the editor's own
+state and goes to the terrain layers only (`TerrainLayer::setMask`).
 
 ## Adding a tool
 
