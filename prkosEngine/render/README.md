@@ -52,7 +52,9 @@ It also paints the rock up to 200 units (about 8 m) beyond the view on the side 
 shadows fall into the view. `PainterlyRenderer::draw` draws the tiles of `Backdrop::behind` before the
 rooms and those of `Backdrop::front` (rock the rooms are dug into) after them and lights them in
 `shaders/terrain.frag`: the painter's shading and colour rule, so the tile looks as painted
-(`engine.render.terrain-shading` compares the two: 99.9 % of the pixels within 3 of 255).
+(`engine.render.terrain-shading` compares the two: 99.9 % of the pixels within 3 of 255). Rock of the
+OchreV1 look (`Shading::ochre`, `misc.z` 2) carries its albedo in the terms instead, which the shader lights
+once in linear light (the same test compares that picture too).
 
 One light, the level's, lights the rock, the rooms and the castings, and the sun's shadows are cast every frame
 (`Appearance::shadows`) for all of them together, as the painter casts the rock's (its step 4) but on a
