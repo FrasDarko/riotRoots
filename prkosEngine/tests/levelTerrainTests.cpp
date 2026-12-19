@@ -496,6 +496,23 @@ void earthworksChecks() {
     prkos::ConstructionIslands empty;
     empty.update(prkos::LevelDocument{}, rock->ground);
     check(prkos::buildEarthworks(*rock, empty)->description.parts.plates.empty(), "no rooms, no earthworks");
+
+    // in the look of the rock they lie on, with its palette and colours
+    prkos::TerrainBrief styled = *document.terrain;
+    styled.look = prkos::TerrainLook::ochre();
+    styled.look.params.paletteId = 2;
+    styled.look.colours[0] = prkos::terrain::Rgb8{9, 9, 9};
+    const auto ochreRock =
+        prkos::generateTerrain(styled, prkos::TerrainDetail::Full, nullptr, {}, document.contentBounds());
+    prkos::ConstructionIslands onOchre;
+    onOchre.update(document, ochreRock->ground);
+    const auto ochreWorks = prkos::buildEarthworks(*ochreRock, onOchre);
+    check(ochreRock->description.visual.version == prkos::terrain::ochreVisualVersion &&
+              ochreWorks->description.visual == ochreRock->description.visual &&
+              ochreWorks->scene.visual.params.paletteId == 2 &&
+              ochreWorks->scene.colours[0] == prkos::terrain::Rgb8{9, 9, 9} &&
+              !ochreWorks->scene.bedding.empty(),
+          "earthworks are painted in the look of the rock");
 }
 
 /// The rock is generated in pieces: groups of curves whose rock may touch, and
@@ -700,6 +717,11 @@ void lookChecks() {
     check(again->piecesBuilt == 0 && again->brief.look == recoloured.look &&
               prkos::terrain::toJson(again->description) == prkos::terrain::toJson(first->description),
           "the palette, the colours and the painting parameters generate nothing");
+    check(again->scene.visual.params.paletteId == 3 && again->scene.visual.params.peel == 0.8 &&
+              again->scene.visual.params.holeDensity == recoloured.look.params.holeDensity &&
+              again->scene.colours[0] == prkos::terrain::Rgb8{9, 9, 9} && !again->scene.bedding.empty(),
+          "they reach the painter in the scene, with the bedding of the rock");
+    check(prkos::generateTerrain(referenceBrief())->scene.bedding.empty(), "a Legacy scene has no bedding");
     prkos::TerrainBrief denser = two;
     denser.look.params.holeDensity = 0.9;
     const auto rebuilt = prkos::generateTerrain(denser, prkos::TerrainDetail::Full, first.get());

@@ -315,7 +315,9 @@ public:
     Perspective view;                 ///< The view it was built and lit for.
     TerrainDetail detail{};           ///< A Preview has an approximate collision and an empty ground.
     terrain::Description description; ///< The rock in generator units (see description.hpp).
-    terrain::scene::Scene scene;      ///< Depth-sorted prisms for prkos::terrainPaint.
+    /// Depth-sorted prisms for prkos::terrainPaint, with the brief's look: its palette, colours and
+    /// painting parameters reach the painter here (the pieces keep only what built them).
+    terrain::scene::Scene scene;
     /// The depth of the front of the walkable plates, in generator units (the scene's z, +z away from the
     /// viewer): characters walk halfway back over them, and the front of every room and of the rock laid
     /// over it (Earthworks) stands here, so that rooms and rock cast their shadows on each other where
