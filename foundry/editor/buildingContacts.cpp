@@ -50,20 +50,21 @@ void LevelEditor::updateContacts() {
         return;
     }
     const auto& s = contact->stats;
-    SDL_Log("Contacts: %.1f ms, %zu of %zu blocks made, %.1f m of joints, %zu breaks, %zu heaps, %zu stones, "
-            "%zu triangles, %.1f MiB of maps, %zu triangles more on the buildings",
-            s.milliseconds, s.made, contact->kept.size(), s.jointM, s.breaks, s.heaps, s.stones, s.triangles,
-            double(s.mapBytes) / (1 << 20), (traces->shell.size() - traces->mesh.vertices.size()) / 3);
+    SDL_Log("Contacts: %.1f ms, %zu of %zu blocks made, %.1f m of joints, %zu fragments, %zu hollows, "
+            "%zu heaps, %zu stones, %zu triangles, %.1f MiB of maps, %zu triangles more on the buildings",
+            s.milliseconds, s.made, contact->kept.size(), s.jointM, s.fragments, s.hollows, s.heaps, s.stones,
+            s.triangles, double(s.mapBytes) / (1 << 20),
+            (traces->shell.size() - traces->mesh.vertices.size()) / 3);
     for (const auto& reason : contact->skipped) {
         SDL_Log("Contacts: %s", reason.c_str());
     }
     if (contactView == ContactView::Joints) {
         const auto refused = [&](prkos::terrainContact::Rejection r) { return s.rejected[size_t(r)]; };
         using enum prkos::terrainContact::Rejection;
-        SDL_Log("Contacts not made: kind %zu, small %zu, thin %zu, walk %zu, passage %zu, anchor %zu, low "
-                "heap %zu, unsupported %zu, overlap %zu",
-                refused(Kind), refused(Small), refused(Thin), refused(Walk), refused(Passage),
-                refused(Anchor), refused(LowHeap), refused(Unsupported), refused(Overlap));
+        SDL_Log("Contacts not made: kind %zu, thin %zu, walk %zu, passage %zu, anchor %zu, unsupported %zu, "
+                "overlap %zu",
+                refused(Kind), refused(Thin), refused(Walk), refused(Passage), refused(Anchor),
+                refused(Unsupported), refused(Overlap));
     }
 }
 
@@ -98,7 +99,7 @@ void LevelEditor::drawContactGuides(SDL_Renderer* renderer, const prkos::Camera&
         }
     }
     // The joints by kind; the normal of every fifth piece, fading with the distance up to the reach of a
-    // trace; how far the rock has broken back.
+    // trace; how far the pieces of broken rock are gone.
     for (size_t k = 0; k < contact.pieces.size(); ++k) {
         const auto& p = contact.pieces[k];
         SDL_Color c = jointColours[size_t(p.joint)];

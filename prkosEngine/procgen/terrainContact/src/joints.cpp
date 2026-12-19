@@ -1,5 +1,5 @@
 // Where the buildings meet the rock (model.hpp): the faces of the rock and the envelope of the buildings in
-// one space, the joints between them by kind, and how far the rock's edge breaks back along each.
+// one space, the joints between them by kind, and how hard the rock breaks along each.
 #include "model.hpp"
 
 #include "prkos/geometry/perspective.hpp"
@@ -21,10 +21,10 @@ constexpr double closeM = .004;
 constexpr double shellM = .030;
 /// How far round an open mouth its rim reaches, metres: the thickness of the shell and a little more.
 constexpr double rimM = .60;
-/// What is left of the rock behind a break at the joint, metres, and the share of its thickness a break may
-/// go into it.
-constexpr double breakShare = .5, breakClearM = .05;
-constexpr double smallestBreakM = .025, rampM = .08;
+/// How deep a break goes at most, metres, as a share of the thickness of the rock behind the face, and what
+/// is left of the rock before the shell ends behind it.
+constexpr double deepestBreakM = .95, breakShare = .60, breakClearM = .05;
+constexpr double smallestBreakM = .10;
 
 bool walkKind(int kind) {
     return kind == scene::KIND.CAP || kind == scene::KIND.CAP_LOW;
@@ -69,10 +69,24 @@ void addRock(Model& m, const Bounds& around, double deepestM) {
         }
         const double down = m.walkFrontM - m.rise * front;
         const Frame frame{m.originXM, m.originYM, down, units};
+        Lean lean;
+        if (prism.shear) {
+            const auto& [xa, ka, xb, kb] = *prism.shear;
+            lean = {{frame.at(xa, 0).x, ka / units, frame.at(xb, 0).x, kb / units}, front, back};
+        }
+        const auto leaning = [&](Hash& hash) {
+            for (const double s : lean.shear) {
+                hash << s;
+            }
+            hash << lean.fromM << lean.toM;
+        };
         const auto add = [&](int slot, const terrain::Rings& rings, double depthM) {
             auto outline = placed(rings, frame);
-            FlatFace face{prism.id, slot, walkKind(prism.kind), depthM, back, down, {}, 0};
-            face.key = (Hash{} << prism.id << slot << prism.kind << depthM << back << keyOf(outline)).value();
+            FlatFace face{prism.id, slot, walkKind(prism.kind), depthM, back, down, {}, lean, 0};
+            Hash hash;
+            hash << prism.id << slot << prism.kind << depthM << back << keyOf(outline);
+            leaning(hash);
+            face.key = hash.value();
             face.region = Region(outline, Fill::EvenOdd);
             if (!face.region.empty() && overlap(face.region.bounds(), around)) {
                 m.faces.push_back(std::move(face));
@@ -109,19 +123,11 @@ void addRock(Model& m, const Bounds& around, double deepestM) {
                     ledge.box = {std::min(ledge.box.left, p.x), std::max(ledge.box.right, p.x),
                                  std::min(ledge.box.top, p.y), std::max(ledge.box.bottom, p.y)};
                 }
-                if (prism.shear) {
-                    const auto& [xa, ka, xb, kb] = *prism.shear;
-                    ledge.shear = {frame.at(xa, 0).x, ka / units, frame.at(xb, 0).x, kb / units};
-                    ledge.shearFromM = front;
-                    ledge.shearToM = back;
-                }
+                ledge.lean = lean;
                 if (ledge.toM > ledge.fromM && overlap(ledge.box, around)) {
                     Hash hash;
-                    hash << ledge.prism << ledge.walk << ledge.fromM << ledge.toM << ledge.shearFromM
-                         << ledge.shearToM << keyOf({ledge.points});
-                    for (const double s : ledge.shear) {
-                        hash << s;
-                    }
+                    hash << ledge.prism << ledge.walk << ledge.fromM << ledge.toM << keyOf({ledge.points});
+                    leaning(hash);
                     ledge.key = hash.value();
                     m.ledges.push_back(std::move(ledge));
                 }
@@ -446,11 +452,11 @@ void openGaps(Model& m) {
     }
 }
 
-/// How much is left on each joint, and how far the rock breaks back from it.
+/// How much is left on each joint, and how the rock breaks there (fracture.hpp makes the pieces).
 void breakBack(Model& m, int threads) {
     const size_t n = m.pieces.size();
-    std::vector<double> limit(n, 0.), raw(n, 0.);
     std::vector<int> why(n, -1);
+    std::vector<double> weak(n, 0.);
     const auto middle = [](const Piece& p) { return (p.a + p.b) * .5; };
     terrain::parallelRanges(
         int(n), 64,
@@ -461,6 +467,7 @@ void breakBack(Model& m, int threads) {
                 const WorldPoint at = middle(piece);
                 const double edge = face.region.edgeDistance(at + piece.outward * contactM, .65);
                 const auto rock = geologyAt(*m.input->scene, at.x, at.y + face.outlineDown, edge);
+                weak[size_t(k)] = m.traces.weak(rock, m.traces.grain(rock));
                 piece.amounts = m.traces.at({at.x, at.y, piece.depthM}, rock, piece.gapM, piece.joint);
             }
         },
@@ -470,99 +477,41 @@ void breakBack(Model& m, int threads) {
         int(n), 64,
         [&](int begin, int end) {
             for (int k = begin; k < end; ++k) {
-                const auto& piece = m.pieces[size_t(k)];
+                auto& piece = m.pieces[size_t(k)];
                 const auto& face = m.faces[size_t(piece.face)];
                 const WorldPoint at = middle(piece);
-                if (face.walk || piece.gapM > 0 || weightsOf(piece.joint).edgeM <= 0) {
+                if (face.walk || piece.gapM > 0 || weightsOf(piece.joint).force <= 0) {
                     why[size_t(k)] = int(Rejection::Kind);
                     continue;
                 }
                 // How much rock there is going away from the joint: to its other edge, an opening or another
                 // building.
                 double thick = 0;
-                for (double s = .0125; s <= 1; s += .0125) {
+                for (double s = .025; s <= 1.75; s += .025) {
                     const WorldPoint q = at + piece.outward * s;
                     if (!face.region.contains(q) || m.built(q, face.frontM)) {
                         break;
                     }
                     thick = s;
                 }
-                limit[size_t(k)] = retreatLimit(piece.joint, thick);
-                if (limit[size_t(k)] < smallestBreakM) {
+                const Point3 p{at.x, at.y, piece.depthM};
+                const double force = m.traces.force(p, piece.joint, weak[size_t(k)]),
+                             deep = std::min((face.backM - face.frontM) * breakShare,
+                                             m.shellAt(piece.depthM)->toM - piece.depthM - breakClearM);
+                if (thick < .15 || deep < smallestBreakM) {
                     why[size_t(k)] = int(Rejection::Thin);
                     continue;
                 }
-                raw[size_t(k)] =
-                    m.traces.retreat({at.x, at.y, piece.depthM}, piece.amounts, limit[size_t(k)]);
+                piece.force = force;
+                piece.zoneM = m.traces.breakZone(p, force);
+                piece.retreatM = m.traces.retreat(p, force, retreatLimit(piece.joint, thick));
+                piece.breakM = std::min(deep, terrain::core::lerp(.18, deepestBreakM, force));
             }
         },
         threads);
-    const auto neighbour = [&](const std::vector<double>& of, int k) { return k < 0 ? 0. : of[size_t(k)]; };
-    std::vector<double> smooth(n, 0.);
-    for (size_t k = 0; k < n; ++k) {
-        const auto& piece = m.pieces[k];
-        double r = std::min(limit[k], .25 * neighbour(raw, piece.before) + .5 * raw[k] +
-                                          .25 * neighbour(raw, piece.after));
-        if (r < smallestBreakM) {
-            if (why[k] < 0) {
-                why[k] = int(Rejection::Small);
-            }
-            continue;
-        }
-        // Nothing of the break may lie where something must stay: half as far, four times, then none.
-        const Rejection* against = nullptr;
-        for (int halved = 0; halved <= 4; ++halved, r /= 2) {
-            against = nullptr;
-            for (const double share : {0., .5, 1.}) {
-                against = against ? against : m.guard.against(middle(piece) + piece.outward * (r * share));
-            }
-            if (!against) {
-                break;
-            }
-        }
-        if (against || r < smallestBreakM) {
-            why[k] = int(against ? *against : Rejection::Small);
-            continue;
-        }
-        smooth[k] = r;
-    }
-    // A break runs out into the whole edge over at least rampM.
-    const auto toWhole = [&](size_t k) {
-        double nearest = rampM;
-        for (const bool forward : {false, true}) {
-            double way = 0;
-            int at = int(k);
-            while (way < nearest) {
-                const auto& here = m.pieces[size_t(at)];
-                const int next = forward ? here.after : here.before;
-                way += length(here.b - here.a) / 2;
-                if (next < 0 || smooth[size_t(next)] == 0) {
-                    nearest = std::min(nearest, way);
-                    break;
-                }
-                way += length(m.pieces[size_t(next)].b - m.pieces[size_t(next)].a) / 2;
-                at = next;
-                if (at == int(k)) {
-                    break;
-                }
-            }
-        }
-        return nearest;
-    };
-    for (size_t k = 0; k < n; ++k) {
-        auto& piece = m.pieces[k];
-        if (smooth[k] > 0) {
-            const auto& face = m.faces[size_t(piece.face)];
-            const WorldPoint at = middle(piece);
-            piece.retreatM = smooth[k] * toWhole(k) / rampM;
-            const double steep =
-                terrain::core::lerp(.70, 1.25, m.traces.noise({at.x, at.y, piece.depthM}, .18, 118));
-            piece.breakM =
-                std::min({piece.retreatM * steep, (face.backM - face.frontM) * breakShare,
-                          std::max(0., m.shellAt(piece.depthM)->toM - piece.depthM - breakClearM)});
-            ++m.stats.breaks;
-        } else if (why[k] >= 0) {
-            ++m.stats.rejected[size_t(why[k])];
+    for (const int w : why) {
+        if (w >= 0) {
+            ++m.stats.rejected[size_t(w)];
         }
     }
 }
@@ -595,13 +544,13 @@ void measure(Model& m) {
 }
 } // namespace
 
-double Ledge::lean(double x, double z) const {
-    if (shearToM <= shearFromM) {
+double Lean::at(double x, double z) const {
+    if (toM <= fromM) {
         return 0;
     }
     const auto& [xa, ka, xb, kb] = shear;
     const double t = xb > xa ? std::clamp((x - xa) / (xb - xa), 0., 1.) : 0.;
-    return (ka + (kb - ka) * t) * (z - shearFromM) / (shearToM - shearFromM);
+    return (ka + (kb - ka) * t) * (z - fromM) / (toM - fromM);
 }
 
 void Guard::build(std::span<const Path> walks, std::span<const buildings::Building> buildings) {
@@ -725,7 +674,8 @@ bool Piece::operator==(const Piece& o) const {
     return a == o.a && b == o.b && outward == o.outward && depthM == o.depthM && gapM == o.gapM &&
            joint == o.joint && prism == o.prism && slot == o.slot && building == o.building &&
            amounts.excavation == o.amounts.excavation && amounts.erosion == o.amounts.erosion &&
-           amounts.minerals == o.amounts.minerals && retreatM == o.retreatM && breakM == o.breakM;
+           amounts.minerals == o.amounts.minerals && force == o.force && zoneM == o.zoneM &&
+           retreatM == o.retreatM && breakM == o.breakM;
 }
 
 Model modelOf(const Input& input, int threads) {

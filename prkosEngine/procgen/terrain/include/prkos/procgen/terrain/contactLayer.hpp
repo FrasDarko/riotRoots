@@ -1,6 +1,6 @@
 /// @file
 /// @brief What the rock shows round the buildings set into it: traces of the excavation, erosion, sediment
-/// and minerals, as numbers laid over a finished scene.
+/// and minerals, as numbers laid over a finished scene, and the rock broken to pieces there.
 /// @details A layer is made by prkos/procgen/terrainContact from a scene and the buildings in it, and read
 /// by the painter (TileRequest::contact). It never holds a colour, so a palette changes nothing here, and it
 /// changes nothing in the scene: a tile painted without it is the rock as it was.
@@ -61,9 +61,6 @@ struct FaceMap {
     int slot{};  ///< 0: its front face; k + 1: its floor k (scene::Prism::floors).
     std::vector<Masks> masks;
     std::vector<Slope> slopes; ///< Along x and y.
-    /// How far the rock has broken back from the face, metres (the face is derived: the scene keeps its own);
-    /// empty where nothing has.
-    std::vector<float> pocket;
     bool operator==(const FaceMap&) const = default;
 };
 /// @brief One column of a strip: a point of the edge and the outward normal there (x right, y down).
@@ -88,21 +85,32 @@ struct StripMap {
 
 /// @brief What a loose triangle is made of.
 enum class Loose : std::uint8_t {
-    Sediment, ///< A heap that has settled: the colour of the dust.
-    Debris    ///< A stone broken off: the colours of the rock under its coats.
+    Sediment, ///< What has settled: the colour of the dust.
+    Debris,   ///< A stone broken off, lying on something: the rock's colours with little of its coats.
+    Fragment, ///< The front of a piece of broken rock still in its place: the face's own colours and layers.
+    Broken ///< Rock laid open by a break: the sides of the pieces and what lies behind them, without coats.
 };
 /// @brief A corner of a loose triangle.
 struct LooseVertex {
     float x{}, y{}, depthM{};
     std::array<float, 3> normal{}; ///< Unit: x right, y down, z towards the viewer.
+    float open{1};                 ///< How much of the sky it sees, 0..1: less deep in a break.
     bool operator==(const LooseVertex&) const = default;
 };
-/// @brief A triangle of a heap or a stone lying on the rock or on a building.
+/// @brief A triangle of derived rock or sediment: a broken piece, the inside of a break, a heap, a stone.
 struct LooseTriangle {
     std::array<LooseVertex, 3> corners;
     Loose kind{};
-    float shade{}; ///< Sediment: -1..1, its brightness; Debris: 0..1, how much of the bare layer it shows.
+    float shade{}; ///< -1..1, how much lighter or darker it is than its kind.
     bool operator==(const LooseTriangle&) const = default;
+};
+/// @brief A triangle of a flat face that is gone: what is seen there are the loose triangles behind it. The
+/// face is derived; the scene keeps its own.
+struct Gone {
+    int prism{}, slot{}; ///< As FaceMap.
+    std::array<std::array<float, 2>, 3> corners{};
+    float depthM{}; ///< The face's.
+    bool operator==(const Gone&) const = default;
 };
 
 /// @brief Everything inside one block of the level, blockM on a side. Immutable once made.
@@ -110,8 +118,9 @@ struct Block {
     int x{}, y{};                       ///< It spans x * blockM to (x + 1) * blockM, and y likewise.
     std::vector<FaceMap> faces;         ///< By prism, then slot.
     std::vector<StripMap> ledges;       ///< The rock's side faces that look up.
-    std::vector<LooseTriangle> loose;   ///< Heaps and stones; each belongs to one block only.
-    std::array<double, 4> looseDrawn{}; ///< Where they are drawn: left, right, top, bottom, level metres.
+    std::vector<LooseTriangle> loose;   ///< Broken rock, heaps, stones; each belongs to one block only.
+    std::vector<Gone> gone;             ///< Where faces are gone.
+    std::array<double, 4> looseDrawn{}; ///< Where both are drawn: left, right, top, bottom, level metres.
 
     /// @return The maps of a flat face, or null.
     const FaceMap* face(int prism, int slot) const {
@@ -148,8 +157,6 @@ struct Layer {
     const Block* at(int x, int y) const;
     /// @return The channels of a point (level metres) of a flat face; zero outside its maps.
     Sample sampleFace(int prism, int slot, double x, double y) const;
-    /// @return How far the rock has broken back from a flat face there, metres.
-    double pocketAt(int prism, int slot, double x, double y) const;
     /// @return The channels of a point of the rock's side faces; zero where none has a map within a texel or
     /// two.
     Sample sampleLedge(int prism, double x, double y, double depthM) const;

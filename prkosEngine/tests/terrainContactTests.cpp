@@ -10,11 +10,13 @@
 #include "prkos/procgen/terrainPaint/painter.hpp"
 #include "prkos/render/buildingVertices.hpp"
 #include "procgen/terrainContact/src/distanceField.hpp"
+#include "procgen/terrainContact/src/fracture.hpp"
 #include "procgen/terrainContact/src/model.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <thread>
 
@@ -102,6 +104,64 @@ std::vector<tc::LooseTriangle> loose(const TerrainContact& c, std::optional<tc::
     }
     return out;
 }
+/// Whether a triangle is a piece of broken rock in its place, not something lying about.
+bool ofRock(tc::Loose kind) {
+    return kind == tc::Loose::Fragment || kind == tc::Loose::Broken;
+}
+/// Everything of the faces that is gone.
+std::vector<tc::Gone> goneOf(const TerrainContact& c) {
+    std::vector<tc::Gone> out;
+    if (c.layer) {
+        for (const auto& block : c.layer->blocks) {
+            out.insert(out.end(), block->gone.begin(), block->gone.end());
+        }
+    }
+    return out;
+}
+/// Triangles by where they lie in a plane, for "what is over this point".
+class Cover {
+public:
+    using Corners = std::array<std::array<double, 2>, 3>;
+    void add(const Corners& c, int id) {
+        const auto [x0, x1] = std::minmax({c[0][0], c[1][0], c[2][0]});
+        const auto [y0, y1] = std::minmax({c[0][1], c[1][1], c[2][1]});
+        for (int y = cell(y0); y <= cell(y1); ++y) {
+            for (int x = cell(x0); x <= cell(x1); ++x) {
+                cells[{x, y}].push_back(int(all.size()));
+            }
+        }
+        all.push_back({c, id});
+    }
+    /// `take(id, weights of its corners)` for every triangle over the point.
+    template <class Take> void at(double x, double y, Take&& take) const {
+        const auto found = cells.find({cell(x), cell(y)});
+        if (found == cells.end()) {
+            return;
+        }
+        for (const int k : found->second) {
+            const auto& [c, id] = all[size_t(k)];
+            const double area =
+                (c[1][0] - c[0][0]) * (c[2][1] - c[0][1]) - (c[2][0] - c[0][0]) * (c[1][1] - c[0][1]);
+            if (std::abs(area) < 1e-9) {
+                continue;
+            }
+            const double b1 = ((x - c[0][0]) * (c[2][1] - c[0][1]) - (c[2][0] - c[0][0]) * (y - c[0][1])) /
+                              area,
+                         b2 = ((c[1][0] - c[0][0]) * (y - c[0][1]) - (x - c[0][0]) * (c[1][1] - c[0][1])) /
+                              area;
+            if (b1 >= -1e-6 && b2 >= -1e-6 && b1 + b2 <= 1 + 1e-6) {
+                take(id, std::array{1 - b1 - b2, b1, b2});
+            }
+        }
+    }
+
+private:
+    static int cell(double v) {
+        return int(std::floor(v / .25));
+    }
+    std::map<std::pair<int, int>, std::vector<int>> cells;
+    std::vector<std::pair<Corners, int>> all;
+};
 /// The most sediment on the buildings inside a box.
 double mostSediment(const TerrainContact& c, const Bounds& in) {
     double most = 0;
@@ -124,14 +184,12 @@ void rules() {
     expect(upOf(-.45) == 0 && upOf(-.92) == 1, "nothing at 63 degrees and steeper");
     expect(band(0, .5) == 1 && band(.5, .5) == 0 && band(.8, .5) == 0, "a band ends at its width");
     expect(near(retreatLimit(Joint::Portal, .15), .03), "15 cm of rock at a portal: 3 cm at most");
-    expect(retreatLimit(Joint::Portal, .12) == 0 && near(retreatLimit(Joint::Portal, 5), .20) &&
-               near(retreatLimit(Joint::Side, 5), .15) && near(retreatLimit(Joint::Roof, 5), .10) &&
-               near(retreatLimit(Joint::Foundation, 5), .05),
+    expect(retreatLimit(Joint::Portal, .12) == 0 && near(retreatLimit(Joint::Portal, 5), .50) &&
+               near(retreatLimit(Joint::Side, 5), .45) && near(retreatLimit(Joint::Roof, 5), .40) &&
+               near(retreatLimit(Joint::Foundation, 5), .25),
            "the most an edge breaks back, by the kind of joint");
     expect(retreatLimit(Joint::Anchor, 5) == 0 && retreatLimit(Joint::Platform, 5) == 0,
            "never at an anchor or a platform");
-    expect(near(heapHeight(1, 1, .06), .09) && heapHeight(1, 1, 0) == 0 && heapHeight(.42, 1, .06) == 0,
-           "the highest heap is 9 cm, and it runs out to nothing at its rim");
 
     const Traces traces(prkos::terrain::visual::mix32(7u ^ 2u));
     const Receiver full{1, 1, 1};
@@ -165,6 +223,32 @@ void rules() {
     expect(alone, "the traces are the product of what brings them, and end 80 cm from the joint");
     expect(whole, "sediment is 1 where everything brings it");
     expect(least == 0 && most == 1, "the gate leaves gaps along a joint");
+
+    // Along a joint the rock is torn open here and all but whole there, within the limits of both.
+    size_t torn = 0, intact = 0, bare = 0, covered = 0;
+    bool within = true;
+    const int places = 2000;
+    for (int k = 0; k < places; ++k) {
+        const Point3 p{k * .37, k * .11 - 40, (k % 7) * .4};
+        const double force = traces.force(p, Joint::Side, .5), zone = traces.breakZone(p, force),
+                     back = traces.retreat(p, force, .45), cover = traces.cover(p),
+                     heap = traces.heap(p, cover);
+        torn += zone > 1;
+        intact += force < .1;
+        bare += cover == 0;
+        covered += heap > .25;
+        within = within && force >= 0 && force <= 1 && (zone == 0 || (zone >= .40 && zone <= reachBreakM)) &&
+                 back >= 0 && back <= .45 && cover >= 0 && cover <= 1 && heap <= highestHeapM &&
+                 (cover > 0 || heap < 0) && traces.force(p, Joint::Anchor, 1) == 0 &&
+                 traces.force(p, Joint::Platform, 1) == 0;
+    }
+    expect(within, "a break reaches 0.40 to 1.50 m, its edge and its heaps stay within their limits");
+    expect(torn > places / 5 && intact > places / 5,
+           "stretches torn open take turns with stretches all but untouched (" + std::to_string(torn) + ", " +
+               std::to_string(intact) + ")");
+    expect(bare > places / 5 && covered > places / 10,
+           "stretches without sediment with stretches under it (" + std::to_string(bare) + ", " +
+               std::to_string(covered) + ")");
 
     // Along a surface, not through a wall standing on it.
     Chart chart;
@@ -254,12 +338,16 @@ void places() {
         const auto c = contactOf(rock, built);
         expect(!c->pieces.empty(), "the walls meet the rock");
         expect(mostSediment(*c, {1, 11, -8, -5}) == 0, "a roof with no rock above it gets no sediment");
-        expect(std::ranges::none_of(loose(*c), [](const auto& t) { return t.corners[0].y < -3.5; }),
+        expect(std::ranges::none_of(loose(*c),
+                                    [](const auto& t) {
+                                        const auto& p = t.corners[0];
+                                        return p.x > 1 && p.x < 11 && p.y < -5;
+                                    }),
                "and no heaps or stones");
     }
     { // a roof fed by the rock standing on it, over many places
         size_t heaps = 0, stones = 0;
-        double most = 0, highest = 0;
+        double most = 0, highest = 0, highestStone = 0;
         for (int k = 0; k < 12; ++k) {
             b::Room room = hall;
             room.bounds = {k * 40., k * 40. + 24, -6, 0};
@@ -272,6 +360,9 @@ void places() {
             const Bounds roof{k * 40. + 2, k * 40. + 22, -8, -5};
             most = std::max(most, mostSediment(*c, roof));
             for (const auto& t : loose(*c)) {
+                if (ofRock(t.kind)) {
+                    continue;
+                }
                 for (const auto& v : t.corners) {
                     if (inside(roof, {v.x, v.y})) {
                         double top = 1e9; // the roof under it
@@ -280,17 +371,20 @@ void places() {
                                 top = std::min(top, piece.a.y);
                             }
                         }
-                        highest = std::max(highest, top - v.y);
+                        auto& high = t.kind == tc::Loose::Sediment ? highest : highestStone;
+                        high = std::max(high, top - v.y);
                     }
                 }
             }
         }
         expect(most > .6 && heaps > 10 && stones > 0,
                "a roof the rock stands on has sediment, heaps, stones");
-        expect(highest > .03 && highest < .20, "heaps of some centimetres, stones a little higher");
-        std::printf("12 roofs of 24 m: %zu heaps, %zu stones, up to %.3f m high\n", heaps, stones, highest);
+        expect(highest > .25 && highest <= highestHeapM && highestStone < highestHeapM + .35,
+               "heaps of some decimetres, stones a little higher");
+        std::printf("12 roofs of 24 m: %zu heaps up to %.2f m high, %zu stones up to %.2f m\n", heaps,
+                    highest, stones, highestStone);
     }
-    { // 15 cm of rock beside a wall: it breaks back 3 cm at most, less than shows as geometry or just so
+    { // 15 cm of rock beside a wall: too little to spare
         auto rock = emptyRock();
         addBox(rock, {-.9, 2, -12, 4}, 1.5, 6);
         const auto c = contactOf(rock, built);
@@ -307,8 +401,10 @@ void places() {
         addBox(rock, {-8, 2, -12, 4}, 1.5, 6, scene::KIND.CAP);
         const auto c = contactOf(rock, built);
         expect(!c->pieces.empty() &&
-                   std::ranges::all_of(c->pieces, [](const Piece& p) { return p.retreatM == 0; }),
-               "a walkable plate never breaks back");
+                   std::ranges::all_of(c->pieces,
+                                       [](const Piece& p) { return p.zoneM == 0 && p.retreatM == 0; }) &&
+                   goneOf(*c).empty(),
+               "a walkable plate never breaks");
     }
     { // a balcony held by the cliff: its supports stay, the rock under them too
         auto rock = emptyRock();
@@ -322,7 +418,7 @@ void places() {
         size_t anchors = 0;
         for (const auto& p : c->pieces) {
             anchors += p.joint == Joint::Anchor;
-            expect(p.joint != Joint::Anchor || p.retreatM == 0, "the rock at an anchor stays where it is");
+            expect(p.joint != Joint::Anchor || p.zoneM == 0, "the rock at an anchor stays where it is");
         }
         std::printf("balcony: %zu supports, %zu pieces, %zu of anchors\n",
                     balcony.empty() ? 0 : balcony[0].supports.size(), c->pieces.size(), anchors);
@@ -368,12 +464,41 @@ double distanceToWalks(const Level& level, WorldPoint p) {
 void holds(const Level& level, const TerrainContact& c, const std::string& name) {
     const auto input = level.input();
     const Model m = modelOf(input, 0);
-    size_t inWall = 0, inRock = 0, floating = 0, inverted = 0, guarded = 0;
+    size_t inWall = 0, inRock = 0, floating = 0, adrift = 0, inverted = 0, guarded = 0;
+    const auto things = loose(c);
+    const auto gone = goneOf(c);
+    Cover pieces, sediment; // of broken rock in x and y, the top of the heaps in x and the depth
+    for (size_t k = 0; k < things.size(); ++k) {
+        const auto& t = things[k].corners;
+        if (ofRock(things[k].kind)) {
+            pieces.add({{{t[0].x, t[0].y}, {t[1].x, t[1].y}, {t[2].x, t[2].y}}}, int(k));
+        } else if (things[k].kind == tc::Loose::Sediment) {
+            sediment.add({{{t[0].x, t[0].depthM}, {t[1].x, t[1].depthM}, {t[2].x, t[2].depthM}}}, int(k));
+        }
+    }
+    // The breaks of the whole level at once: every block must have found the same ones.
+    Fractures fractures(m);
+    for (size_t k = 0; k < m.pieces.size(); ++k) {
+        if (m.pieces[k].breakM > 0) {
+            fractures.add(m.pieces[k].face, std::uint32_t(k));
+        }
+    }
+    // How far back the pieces of a break at the depth `front` are seen at a point.
+    const auto brokenTo = [&](WorldPoint p, double front) {
+        double nearest = 1e9;
+        pieces.at(p.x, p.y, [&](int k, const auto& w) {
+            const auto& t = things[size_t(k)].corners;
+            const double z = w[0] * t[0].depthM + w[1] * t[1].depthM + w[2] * t[2].depthM;
+            if (z > front - 1e-4) {
+                nearest = std::min(nearest, z);
+            }
+        });
+        return nearest;
+    };
     const auto rockAt = [&](WorldPoint p, double z) {
         return std::ranges::any_of(m.faces, [&](const FlatFace& f) {
-            return f.slot == 0 &&
-                   z > f.frontM + .005 + (c.layer ? c.layer->pocketAt(f.prism, 0, p.x, p.y) : 0) &&
-                   z < f.backM - .005 && f.region.contains(p);
+            return f.slot == 0 && f.fills(p, z - .005) && f.fills(p, z + .005) &&
+                   z > f.frontM + fractures.behind(int(&f - m.faces.data()), p) + .005;
         });
     };
     // A point 5 mm inside a wall or the rock, whichever way it is left.
@@ -381,7 +506,7 @@ void holds(const Level& level, const TerrainContact& c, const std::string& name)
         return solid(p) && solid({p.x - .005, p.y}) && solid({p.x + .005, p.y}) && solid({p.x, p.y - .005}) &&
                solid({p.x, p.y + .005});
     };
-    for (const auto& t : loose(c)) {
+    for (const auto& t : things) {
         std::array<double, 3> e{}, f{};
         const auto& [p, q, r] = t.corners;
         e = {double(q.x) - p.x, double(q.y) - p.y, -(double(q.depthM) - p.depthM)};
@@ -390,47 +515,84 @@ void holds(const Level& level, const TerrainContact& c, const std::string& name)
                                       e[0] * f[1] - e[1] * f[0]};
         double facing = 0;
         for (const auto& v : t.corners) {
+            for (size_t k = 0; k < 3; ++k) {
+                facing += n[k] * v.normal[k];
+            }
+            if (ofRock(t.kind)) {
+                continue; // (it may run into a wall and over the edge of its face: both end it)
+            }
             const WorldPoint at{v.x, v.y};
             const double z = v.depthM;
             inWall += deepIn(at, [&](WorldPoint x) { return m.built(x, z); });
             inRock += deepIn(at, [&](WorldPoint x) { return rockAt(x, z); });
+            // Sediment lies on the ground, a stone on that or on the sediment.
+            const double high = t.kind == tc::Loose::Sediment ? highestHeapM + .05 : .42;
             bool held = false;
-            for (double down = 0; down <= .25 && !held; down += .0125) {
+            for (double down = 0; down <= high && !held; down += .0125) {
                 held = m.built({at.x, at.y + down}, z) || rockAt({at.x, at.y + down}, z) ||
-                       rockAt({at.x, at.y + down}, z + .03);
+                       rockAt({at.x, at.y + down}, z + .03) || rockAt({at.x, at.y + down}, z - .03);
+            }
+            if (!held && t.kind == tc::Loose::Debris) {
+                sediment.at(at.x, z, [&](int k, const auto& w) {
+                    const auto& s = things[size_t(k)].corners;
+                    const double top = w[0] * s[0].y + w[1] * s[1].y + w[2] * s[2].y;
+                    held = held || top < at.y + high; // (higher than the point: the stone is sunk in it)
+                });
             }
             floating += !held;
             guarded += distanceToWalks(level, at) < .05;
-            for (size_t k = 0; k < 3; ++k) {
-                facing += n[k] * v.normal[k];
-            }
         }
         inverted += facing <= 0;
+        if (t.kind == tc::Loose::Sediment) { // near where a shell and the rock touch, at any depth
+            const WorldPoint middle{(double(p.x) + q.x + r.x) / 3, (double(p.y) + q.y + r.y) / 3};
+            const double z = (double(p.depthM) + q.depthM + r.depthM) / 3;
+            adrift += std::ranges::none_of(m.columns, [&](const ShellColumn& column) {
+                const WorldPoint off = column.middle - middle;
+                return std::ranges::any_of(column.covers, [&](const auto& cover) {
+                    const double deep = std::max({cover.fromM - z, z - cover.toM, 0.});
+                    return std::hypot(off.x, off.y, deep) < reachSedimentM + .2;
+                });
+            });
+        }
     }
     expect(inWall == 0 && inRock == 0, name + ": nothing loose stands inside a wall or the rock (" +
                                            std::to_string(inWall) + ", " + std::to_string(inRock) + ")");
     expect(floating == 0, name + ": everything loose lies on something (" + std::to_string(floating) + ")");
+    expect(adrift == 0, name + ": no sediment far from the rock (" + std::to_string(adrift) + ")");
     expect(inverted == 0, name + ": every triangle faces out (" + std::to_string(inverted) + ")");
     expect(guarded == 0, name + ": nothing lies on a walking line (" + std::to_string(guarded) + ")");
-    // The rock never breaks at a walking line, and its breaks stay within the reach of an edge.
-    size_t broken = 0, far = 0;
-    if (c.layer) {
-        for (const auto& block : c.layer->blocks) {
-            for (const auto& map : block->faces) {
-                for (size_t k = 0; k < map.pocket.size(); ++k) {
-                    if (map.pocket[k] <= 0) {
-                        continue;
-                    }
-                    const WorldPoint at{
-                        (block->x * tc::blockTexels + int(k % tc::blockTexels) + .5) * tc::texelM,
-                        (block->y * tc::blockTexels + int(k / tc::blockTexels) + .5) * tc::texelM};
-                    broken += distanceToWalks(level, at) < .10;
-                    far += map.pocket[k] > .25f;
-                }
-            }
+    // The rock never breaks at a walking line or far from a joint; where it has, something is seen behind,
+    // neither in front of its face nor through the rock.
+    size_t atWalk = 0, stray = 0, open = 0, others = 0;
+    for (const auto& t : gone) {
+        for (const auto& p : t.corners) {
+            const WorldPoint at{p[0], p[1]};
+            atWalk += !m.built(at, t.depthM) && distanceToWalks(level, at) < .099;
         }
+        const WorldPoint middle{(double(t.corners[0][0]) + t.corners[1][0] + t.corners[2][0]) / 3,
+                                (double(t.corners[0][1]) + t.corners[1][1] + t.corners[2][1]) / 3};
+        stray += std::ranges::none_of(c.pieces, [&](const Piece& p) {
+            return p.prism == t.prism && distanceToSegment(middle, p.a, p.b) < reachBreakM + .5;
+        });
+        const double back = brokenTo(middle, t.depthM);
+        const auto face = std::ranges::find_if(
+            m.faces, [&](const FlatFace& f) { return f.prism == t.prism && f.slot == t.slot; });
+        open += face == m.faces.end() || face->walk || back > t.depthM + 1.05 || back > face->backM;
+        bool same = false; // one of the pieces seen there is the one the whole level has there
+        if (face != m.faces.end()) {
+            const double there = t.depthM + fractures.behind(int(face - m.faces.begin()), middle);
+            pieces.at(middle.x, middle.y, [&](int k, const auto& w) {
+                const auto& c3 = things[size_t(k)].corners;
+                const double z = w[0] * c3[0].depthM + w[1] * c3[1].depthM + w[2] * c3[2].depthM;
+                same = same || (z > there - .005 && z < there + .06);
+            });
+        }
+        others += !same;
     }
-    expect(broken == 0 && far == 0, name + ": no break at a walking line, none deeper than 25 cm");
+    expect(atWalk == 0, name + ": no break at a walking line (" + std::to_string(atWalk) + ")");
+    expect(stray == 0, name + ": none far from a joint (" + std::to_string(stray) + ")");
+    expect(open == 0, name + ": behind every break there is rock (" + std::to_string(open) + ")");
+    expect(others == 0, name + ": the pieces are those of the whole level (" + std::to_string(others) + ")");
     expect(c.stats.unbrokenJoints == 0, name + ": no joint longer than 4 m is traced from end to end");
     expect(c.skipped.empty(), name + ": nothing was left out");
 }
@@ -441,7 +603,21 @@ void level(const char* file) {
     const auto built = here.built;
     const auto rings = here.terrain->ground.solids;
     const auto c = build(here.input());
-    expect(c->layer && c->stats.breaks > 0 && c->stats.heaps > 0, "the example has breaks and heaps");
+    expect(c->layer && c->stats.fragments > 50 && c->stats.hollows > 50 && c->stats.heaps > 3 &&
+               c->stats.stones > 10,
+           "the example has broken rock, heaps and stones");
+    double torn = 0, intact = 0, all = 0;
+    for (const auto& p : c->pieces) {
+        const double l = std::hypot(p.b.x - p.a.x, p.b.y - p.a.y);
+        if (p.breakM > 0) {
+            all += l;
+            torn += p.zoneM > 1 ? l : 0;
+            intact += p.force < .1 ? l : 0;
+        }
+    }
+    std::printf("of %.1f m of joints that may break %.1f m are torn open, %.1f m all but untouched\n", all,
+                torn, intact);
+    expect(torn > .15 * all && intact > .10 * all, "torn stretches and whole ones take turns");
     holds(here, *c, "example");
     expect(built == here.built, "the buildings and their supports are the ones they were");
 
@@ -580,10 +756,11 @@ void seeds(const char* file) {
         holds(here, *many, name);
         worst = std::max(worst, many->stats.longestTraceM);
         const auto& s = many->stats;
-        std::printf("%s: %.1f m of joints, %zu breaks, %zu heaps, %zu stones, longest trace %.2f m, %.0f ms "
+        std::printf("%s: %.1f m of joints, %zu fragments, %zu hollows, %zu heaps, %zu stones, longest trace "
+                    "%.2f m, %.0f ms "
                     "(one thread %.0f)\n",
-                    name.c_str(), s.jointM, s.breaks, s.heaps, s.stones, s.longestTraceM, s.milliseconds,
-                    single->stats.milliseconds);
+                    name.c_str(), s.jointM, s.fragments, s.hollows, s.heaps, s.stones, s.longestTraceM,
+                    s.milliseconds, single->stats.milliseconds);
     }
     std::printf("longest trace without a gap %.2f m\n", worst);
 }

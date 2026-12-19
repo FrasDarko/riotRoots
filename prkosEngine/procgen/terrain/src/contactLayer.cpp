@@ -79,16 +79,6 @@ Sample Layer::sampleFace(int prism, int slot, double x, double y) const {
     return s;
 }
 
-double Layer::pocketAt(int prism, int slot, double x, double y) const {
-    double depth = 0;
-    around(*this, prism, slot, x, y, [&](const FaceMap& map, size_t at, double w) {
-        if (!map.pocket.empty()) {
-            depth += double(map.pocket[at]) * w;
-        }
-    });
-    return depth;
-}
-
 std::optional<OnEdge> nearestOnEdge(const StripMap& strip, double x, double y, double nearM) {
     double best = nearM * nearM, column = -1;
     for (int i = 0; i + 1 < int(strip.columns.size()); i++) {

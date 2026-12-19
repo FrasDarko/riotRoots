@@ -1,12 +1,15 @@
-// What lies loose on a strip (strip.hpp): the heaps the sediment makes where there is enough of it, and the
-// stones that broke off the rock above.
+// What lies loose on a strip (strip.hpp): the sediment that has come to rest against the rock behind it and
+// in its hollows, and the stones that broke off the rock above.
+#include "facets.hpp"
 #include "strip.hpp"
 
+#include "prkos/procgen/terrain/core.hpp"
 #include "prkos/procgen/terrain/jsMath.hpp"
 #include "prkos/procgen/terrain/visual.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 
 namespace prkos::terrainContact {
@@ -14,329 +17,534 @@ namespace {
 using terrain::contact::Loose;
 using terrain::contact::LooseTriangle;
 using terrain::contact::LooseVertex;
+using terrain::core::lerp;
+using terrain::core::smoothstep;
 namespace jsm = terrain::jsm;
 
-constexpr double smallestHeapM2 = .012, lowestHeapM = .015;
-/// Smaller triangles are left out, square metres: their corners are closer than a level's floats tell apart.
-constexpr double smallestTriangleM2 = 1e-6;
+/// Ground up to this steep (the y of its normal) carries sediment; anything steeper is a wall to it.
+constexpr double levelUp = .78;
+/// The sides of a heap rise this much per metre, and fall off to an edge or a guard by this much at most.
+constexpr double reposeSlope = .62, edgeSlope = .85;
+constexpr double lowestHeapM = .04;        ///< Lower ones stay material.
+constexpr int nodeRows = 3;                ///< The surface of a heap has a corner every so many rows,
+constexpr double nodeM = nodeRows * stepM; ///< and about as far apart along the edge.
+/// Nothing lies nearer to the front edge of a roof or a ledge, metres.
+constexpr double frontEdgeM = .07;
+/// A rim is drawn this far above the ground, so that it never sinks into it.
+constexpr double rimHeightM = .002;
 /// The ground itself is asked about this far above it, metres: on it, it would be in what it belongs to.
 constexpr double groundM = .004;
-constexpr double stoneCellM = .16; ///< One stone at most in each.
+constexpr double none = -1e9;
 
-LooseVertex vertexOf(const Point3& p, const std::array<double, 3>& n) {
-    const double l = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-    return {float(p.x), float(p.y), float(p.z), {float(n[0] / l), float(n[1] / l), float(n[2] / l)}};
-}
-/// The normal of a triangle (x right, y down, z towards the viewer), not of unit length.
-std::array<double, 3> faceNormal(const Point3& a, const Point3& b, const Point3& c) {
-    const double ux = b.x - a.x, uy = b.y - a.y, uz = -(b.z - a.z), vx = c.x - a.x, vy = c.y - a.y,
-                 vz = -(c.z - a.z);
-    return {uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx};
-}
-double dot3(const std::array<double, 3>& a, const std::array<double, 3>& b) {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-Point3 pointOf(const LooseVertex& v) {
-    return {v.x, v.y, v.depthM};
-}
-
-/// The part of a strip heaps may stand on, and how high.
-struct Ground {
-    const Model& m;
-    const Strip& strip;
-    std::vector<float> room;             ///< Per column: how high something may stand there, metres.
-    std::vector<const Rejection*> never; ///< Per column: what forbids it.
-    std::vector<const FlatFace*> rock;   ///< The faces anything here may come up against.
-
-    Ground(const Model& model, const Strip& s)
-        : m(model), strip(s), room(s.columns.size(), 0.f), never(s.columns.size(), nullptr) {
+/// The heaps on a strip: how high the sediment stands over each of its cells, upright.
+class Heaps {
+public:
+    Heaps(const Model& model, const Strip& s, Fractures& breaks) : m(model), strip(s), fractures(breaks) {
+        const auto& c = strip.columns;
         Bounds box{1e9, -1e9, 1e9, -1e9};
-        for (const auto& c : s.columns) {
-            box = {std::min(box.left, c.at.x), std::max(box.right, c.at.x), std::min(box.top, c.at.y),
-                   std::max(box.bottom, c.at.y)};
+        for (const auto& column : c) {
+            box = {std::min(box.left, column.at.x), std::max(box.right, column.at.x),
+                   std::min(box.top, column.at.y), std::max(box.bottom, column.at.y)};
         }
         for (const auto& face : m.faces) {
-            if (face.slot == 0 && overlap(face.region.bounds(), grown(box, .2))) {
+            if (face.slot == 0 && overlap(face.region.bounds(), grown(box, 1))) {
                 rock.push_back(&face);
             }
         }
-        for (size_t i = 0; i < s.columns.size(); ++i) {
-            const auto& c = s.columns[i];
-            if (upOf(c.outward.y) <= 0) {
-                continue;
-            }
-            never[i] = m.guard.against(c.at);
-            if (never[i]) {
-                continue;
-            }
-            for (const double h : {highestHeapM, .06, .03}) {
-                const WorldPoint top = c.at + c.outward * h;
-                if (!m.guard.against(top) && !m.built(top, 0)) {
-                    room[i] = float(h);
-                    break;
+        limit.assign(c.size(), none);
+        never.assign(c.size(), nullptr);
+        corner.assign(c.size(), {});
+        hollow.assign(c.size(), 0);
+        if (strip.onRock) {
+            for (size_t f = 0; f < m.faces.size(); ++f) {
+                if (m.faces[f].prism != strip.owner || m.faces[f].slot != 0) {
+                    continue;
                 }
-            }
-        }
-    }
-    /// A point `heightM` above the surface, the share `across` of the way from a column to the one beside it.
-    Point3 point(int i, int beside, double across, double depthM, double heightM) const {
-        const Point3 a = strip.point(i, depthM, heightM), b = strip.point(beside, depthM, heightM);
-        return {a.x + (b.x - a.x) * across, a.y + (b.y - a.y) * across, a.z + (b.z - a.z) * across};
-    }
-    bool clear(int i, int beside, double across, double depthM, double heightM) const {
-        const Point3 there = point(i, beside, across, depthM, heightM);
-        return clear(i, {there.x, there.y}, depthM, heightM);
-    }
-    /// Whether a point that lies `heightM` above the surface at a column is out of the rock and the walls.
-    bool clear(int i, WorldPoint p, double depthM, double heightM) const {
-        if (heightM > .002 && m.built(p, depthM)) {
-            return false;
-        }
-        return std::ranges::none_of(rock, [&](const FlatFace* face) {
-            if (depthM <= face->frontM + 1e-4 || depthM >= face->backM || !face->region.contains(p)) {
-                return false;
-            }
-            if (!strip.breaks.empty()) {
-                for (const auto& b : strip.breaks[size_t(i)]) {
-                    if (&m.faces[size_t(b.face)] == face) {
-                        return depthM > face->frontM + b.breakM * (1 - heightM / b.retreatM);
+                for (size_t i = 0; i < c.size(); ++i) {
+                    for (const double under : {.02, .12, .30}) {
+                        hollow[i] =
+                            std::max(hollow[i], fractures.behind(int(f), {c[i].at.x, c[i].at.y + under}));
                     }
                 }
             }
-            return true;
-        });
+        }
+        findRoom();
+        findCorners();
     }
-    /// The most of a height that fits under the rock there.
+    const Rejection* forbidden(int i) const {
+        return never[size_t(i)];
+    }
+    bool carries(int i) const {
+        return limit[size_t(i)] > none;
+    }
+    /// How high the sediment stands over a cell; below 0 where there is none, so that its rim lies between.
+    double wanted(int i, int j) const {
+        if (i < 0 || j < 0 || i >= strip.chart.columns() || j >= strip.chart.rows()) {
+            return -1;
+        }
+        const double v = strip.chart.v[size_t(j)];
+        double h = -1;
+        const Point3 p = strip.point(i, v);
+        const double cover = m.traces.cover(p);
+        if (level(i)) { // against the rock behind it
+            const double most = m.traces.heap(p, cover);
+            for (const int way : {-1, 1}) {
+                for (int k = way < 0 ? i : i + 1; k >= 0 && k < strip.chart.columns(); k += way) {
+                    const double along = std::abs(strip.chart.u[size_t(k)] - strip.chart.u[size_t(i)]);
+                    if (most - reposeSlope * along <= h) {
+                        break;
+                    }
+                    for (const auto& b : strip.joints[size_t(k)]) {
+                        const double deep = std::max({b.from - v, v - b.to, 0.});
+                        const double kind = std::min(1., .30 + weightsOf(b.joint).sediment);
+                        h = std::max(h, kind * most - reposeSlope * std::sqrt(along * along + deep * deep));
+                    }
+                }
+            }
+        }
+        double near = -1; // how much the rock still feeds here; below 0: not asked yet
+        for (const Corner& at : corner[size_t(i)]) { // in a corner: level with its foot and higher
+            if (at.heightM > 0) {
+                if (near < 0) {
+                    near = 1 - smoothstep(.45 * reachSedimentM, reachSedimentM, fromRock(i, v));
+                }
+                const double top =
+                    near * at.heightM * (.30 + .70 * cover) * (.80 + .40 * m.traces.noise(p, .7, 128));
+                const double there = strip.columns[size_t(i)].at.y - at.y + top - reposeSlope * at.awayM;
+                const double apart = std::abs(there - h); // (the two run into each other)
+                h = std::max(there, h) + (apart < .16 ? (.16 - apart) * (.16 - apart) / .64 : 0);
+            }
+        }
+        if (h > 0) {
+            h *= .84 + .32 * m.traces.noise(p, .42, 129);
+        }
+        return std::min({h, limit[size_t(i)], (v - from(i)) * edgeSlope});
+    }
+    /// How far a cell is from where the strip runs under the rock, metres; no further than is asked for.
+    double fromRock(int i, double v) const {
+        double nearest = reachSedimentM;
+        for (const int way : {-1, 1}) {
+            for (int k = way < 0 ? i : i + 1; k >= 0 && k < strip.chart.columns(); k += way) {
+                const double along = std::abs(strip.chart.u[size_t(k)] - strip.chart.u[size_t(i)]);
+                if (along >= nearest) {
+                    break;
+                }
+                for (const auto& b : strip.joints[size_t(k)]) {
+                    const double deep = std::max({b.from - v, v - b.to, 0.});
+                    nearest = std::min(nearest, std::sqrt(along * along + deep * deep));
+                }
+            }
+        }
+        return nearest;
+    }
+    /// The depth at a column in front of which nothing lies: the edge, or the rock of a ledge broken away.
+    double from(int i) const {
+        return std::max(0., strip.frontM) + hollow[size_t(i)] + frontEdgeM;
+    }
+    /// A point of the ground at the share t of the way from one column to another, raised.
+    Point3 point(int a, int b, double t, double depthM, double heightM) const {
+        Point3 p = strip.point(a, depthM);
+        if (a != b && t > 0) {
+            const auto& u = strip.chart.u;
+            const double at = u[size_t(a)] + (u[size_t(b)] - u[size_t(a)]) * t;
+            const int step = b > a ? 1 : -1;
+            int k = a;
+            while (k + step != b && (u[size_t(k + step)] - at) * step < 0) {
+                k += step;
+            }
+            const Point3 q0 = strip.point(k, depthM), q1 = strip.point(k + step, depthM);
+            const double part =
+                std::clamp((at - u[size_t(k)]) / (u[size_t(k + step)] - u[size_t(k)]), 0., 1.);
+            p = {q0.x + (q1.x - q0.x) * part, q0.y + (q1.y - q0.y) * part, depthM};
+        }
+        return {p.x, p.y - heightM, p.z};
+    }
+    /// Whether a point is out of the rock, as broken as it is, and out of the buildings.
+    bool clear(const Point3& p) const {
+        const WorldPoint at{p.x, p.y};
+        if (m.built(at, p.z)) {
+            return false;
+        }
+        return std::ranges::none_of(rock, [&](const FlatFace* face) { return within(*face, p); });
+    }
+    /// A point moved forward until no rock is in front of it: the pieces of a break do not lie even, and the
+    /// sediment ends at them.
+    Point3 before(const Point3& p) const {
+        const auto open = [&](double by) {
+            return std::ranges::none_of(
+                rock, [&](const FlatFace* face) { return within(*face, {p.x, p.y, p.z - by}); });
+        };
+        if (open(0)) {
+            return p;
+        }
+        double low = 0, high = .02;
+        while (high < 1.3 && !open(high)) {
+            low = high;
+            high += .02;
+        }
+        for (int k = 0; k < 4; ++k) {
+            const double mid = (low + high) / 2;
+            (open(mid) ? high : low) = mid;
+        }
+        return {p.x, p.y, p.z - high};
+    }
+    /// Whether a point is clear a little away from the ground it stands on.
+    bool clearOver(int column, const Point3& p) const {
+        const auto& out = strip.columns[size_t(column)].outward;
+        return clear({p.x + out.x * groundM, p.y + out.y * groundM, p.z});
+    }
+    /// The most of a height that fits under the rock over a column.
     double fitting(int i, double depthM, double heightM) const {
-        if (clear(i, i, 0, depthM, heightM)) {
+        const auto free = [&](double h) { return clearOver(i, point(i, i, 0, depthM, h)); };
+        if (heightM <= rimHeightM || free(heightM)) {
             return heightM;
         }
         double low = 0, high = heightM;
-        for (int k = 0; k < 6; ++k) {
+        for (int k = 0; k < 7; ++k) {
             const double mid = (low + high) / 2;
-            (clear(i, i, 0, depthM, mid) ? low : high) = mid;
+            (free(mid) ? low : high) = mid;
         }
         return low;
     }
-    /// How much of the way to a covered column beside it both the ground and a height keep clear: as far as
-    /// the joint.
-    double reaching(int i, int beside, double depthM, double heightM) const {
-        double low = 0, high = 1;
-        for (int k = 0; k < 6; ++k) {
-            const double mid = (low + high) / 2;
-            const bool free = clear(i, beside, mid, depthM, groundM) &&
-                              (heightM <= groundM || clear(i, beside, mid, depthM, heightM));
-            (free ? low : high) = mid;
+
+    const Model& m;
+    const Strip& strip;
+
+private:
+    struct Corner {
+        double heightM{}, awayM{}, y{}; ///< Its height, how far it is, where its foot lies.
+    };
+    bool level(int i) const {
+        return strip.columns[size_t(i)].outward.y <= -levelUp;
+    }
+    /// Whether a point lies in the rock behind a face, as broken as it is.
+    bool within(const FlatFace& face, const Point3& p) const {
+        const WorldPoint at{p.x, p.y};
+        return face.fills(at, p.z - 1e-4) &&
+               p.z > face.frontM + fractures.behind(int(&face - m.faces.data()), at) + 1e-4;
+    }
+    void findRoom() {
+        const auto& c = strip.columns;
+        for (int i = 0; i < int(c.size()); ++i) {
+            if (c[size_t(i)].outward.y > -.02) {
+                continue; // it looks down: nothing stands on it
+            }
+            never[size_t(i)] = m.guard.against(c[size_t(i)].at);
+            double room = -.05;
+            for (double h = 0;
+                 h <= highestHeapM && !m.guard.against({c[size_t(i)].at.x, c[size_t(i)].at.y - h});
+                 h += .05) {
+                room = h;
+            }
+            limit[size_t(i)] = room;
         }
-        return low;
+        if (strip.onRock) { // (what comes after the end of a ledge is not known here)
+            limit.front() = std::min(limit.front(), 0.);
+            limit.back() = std::min(limit.back(), 0.);
+        }
+        // Down to nothing at a guard and where the ground drops away, not cut off there.
+        const auto fall = [&](int i, int from) {
+            const auto &a = c[size_t(from)].at, &b = c[size_t(i)].at;
+            const bool drops = level(i) && !level(from) && a.y > b.y + .4 * std::abs(a.x - b.x);
+            const double there = drops ? 0 : limit[size_t(from)];
+            if (there > none) {
+                const double way = std::abs(strip.chart.u[size_t(i)] - strip.chart.u[size_t(from)]);
+                limit[size_t(i)] = std::min(limit[size_t(i)], std::max(0., there) + edgeSlope * way);
+            }
+        };
+        for (int i = 1; i < int(c.size()); ++i) {
+            fall(i, i - 1);
+        }
+        for (int i = int(c.size()) - 2; i >= 0; --i) {
+            fall(i, i + 1);
+        }
     }
-    bool holds(int i, int j) const {
-        return i >= 0 && j >= 0 && i < strip.chart.columns() && j < strip.chart.rows() &&
-               strip.chart.valid[strip.index(i, j)] && room[size_t(i)] > 0;
+    /// Where level ground ends at something that rises: the sediment gathers there.
+    void findCorners() {
+        const auto& c = strip.columns;
+        const int n = int(c.size());
+        for (int foot = 0; foot < n; ++foot) {
+            for (const int way : {-1, 1}) {
+                const int next = foot + way;
+                if (!level(foot) || next < 0 || next >= n || level(next) || limit[size_t(next)] == none ||
+                    c[size_t(next)].at.y > c[size_t(foot)].at.y) {
+                    continue;
+                }
+                double rises = 0; // how high what stands there is
+                for (int k = next; k >= 0 && k < n && c[size_t(k)].outward.y < .10 && rises < .9; k += way) {
+                    rises = std::max(rises, c[size_t(foot)].at.y - c[size_t(k)].at.y);
+                }
+                double wide = 0; // and how wide the ground before it
+                for (int k = foot; k >= 0 && k < n && level(k) && wide < 1.4; k -= way) {
+                    wide = std::abs(c[size_t(k)].at.x - c[size_t(foot)].at.x);
+                }
+                const double height = std::min({highestHeapM, rises * .85, wide * .70});
+                if (height < .10) {
+                    continue;
+                }
+                for (int k = foot; k >= 0 && k < n; k -= way) {
+                    const double away = std::abs(c[size_t(k)].at.x - c[size_t(foot)].at.x);
+                    if (away > 1.6 || limit[size_t(k)] == none) {
+                        break;
+                    }
+                    put(k, {height, away, c[size_t(foot)].at.y});
+                }
+                for (int k = next; k >= 0 && k < n && limit[size_t(k)] > none &&
+                                   c[size_t(k)].at.y > c[size_t(foot)].at.y - highestHeapM * 1.4;
+                     k += way) {
+                    put(k, {height, 0, c[size_t(foot)].at.y});
+                }
+            }
+        }
     }
+    void put(int i, const Corner& at) { // the two highest there
+        auto& two = corner[size_t(i)];
+        const auto value = [](const Corner& k) {
+            return k.heightM > 0 ? k.heightM - reposeSlope * k.awayM : none;
+        };
+        const size_t low = value(two[0]) < value(two[1]) ? 0 : 1;
+        if (value(at) > value(two[low])) {
+            two[low] = at;
+        }
+    }
+
+    Fractures& fractures;
+    std::vector<const FlatFace*> rock; ///< The faces anything here may come up against.
+    std::vector<double> limit;         ///< Per column: how high something may stand there; `none`: nothing.
+    std::vector<const Rejection*> never;
+    std::vector<double> hollow; ///< Per column: how far the rock under a ledge has broken away.
+    std::vector<std::array<Corner, 2>> corner;
 };
 
-/// The height of the heaps over every cell of a strip, 0 where there is none.
-std::vector<float> heapHeights(const Ground& g, const Bounds& core, KeptBlock& kept) {
-    const auto& strip = g.strip;
-    const auto& chart = strip.chart;
-    const int n = chart.columns(), rows = chart.rows();
-    std::vector<float> height(chart.valid.size(), 0.f);
-    std::vector<std::uint8_t> member(chart.valid.size(), 0);
-    std::array<bool, rejections> refused{};
-    bool some = false;
-    for (int j = 0; j < rows; ++j) {
-        for (int i = 0; i < n; ++i) {
-            const size_t cell = strip.index(i, j);
-            if (strip.sediment[cell] < heapFrom) {
-                continue;
+/// The surface of the heaps: marching squares between every third cell, its rim on the ground.
+class HeapSurface {
+public:
+    HeapSurface(const Heaps& all, const Bounds& coreBox) : heaps(all), strip(all.strip), core(coreBox) {
+        // (by the level's own grid, so that every block has the same corners)
+        const auto& c = strip.columns;
+        const auto in = [](double v) { return std::floor(v / nodeM); };
+        for (int i = 0; i < int(c.size()); ++i) {
+            if (i == 0 || i + 1 == int(c.size()) || in(c[size_t(i)].at.x) != in(c[size_t(i) - 1].at.x) ||
+                in(c[size_t(i)].at.y) != in(c[size_t(i) - 1].at.y)) {
+                columns.push_back(i);
             }
-            if (!g.holds(i, j)) {
-                if (const auto* why = g.never[size_t(i)]; why && inside(core, strip.columns[size_t(i)].at)) {
-                    refused[size_t(*why)] = true;
-                }
-                continue;
-            }
-            member[cell] = 1;
-            some = true;
         }
-    }
-    for (size_t k = 0; k < rejections; ++k) {
-        kept.rejected[k] += refused[k];
-    }
-    if (!some) {
-        return height;
-    }
-    for (int j = 0; j < rows; ++j) {
-        for (int i = 0; i < n; ++i) {
-            const size_t cell = strip.index(i, j);
-            if (!member[cell]) {
-                continue;
+        for (int j = 0; j < strip.chart.rows(); ++j) {
+            if (j == 0 || j + 1 == strip.chart.rows() || (strip.firstRow + j) % nodeRows == 0) {
+                rows.push_back(j);
             }
-            // To the rim, which is where the sediment thins out; not the joint it leans against.
-            double rim = 1;
-            for (int dj = -3; dj <= 3; ++dj) {
-                for (int di = -3; di <= 3; ++di) {
-                    const int a = i + di, b = j + dj;
-                    if (b < 0 || b >= rows || a < 0 || a >= n) {
-                        continue;
-                    }
-                    const size_t other = strip.index(a, b);
-                    if (!member[other] && !strip.covers[other].joint) {
-                        rim = std::min(rim, std::hypot(chart.u[size_t(a)] - chart.u[size_t(i)],
-                                                       chart.v[size_t(b)] - chart.v[size_t(j)]) -
-                                                stepM / 2);
-                    }
-                }
-            }
-            const double h = std::min(heapHeight(strip.sediment[cell], strip.pocket[cell], rim),
-                                      double(g.room[size_t(i)]));
-            height[cell] = float(g.fitting(i, chart.v[size_t(j)], h));
         }
-    }
-    // Pieces too small or too low stay material. (Asked of what lies within 20 cm, so that a block need not
-    // know how far a heap runs.)
-    const auto tops = height;
-    std::vector<std::uint8_t> known(member.size(), 0);
-    for (int j = 0; j < rows; ++j) {
-        for (int i = 0; i < n; ++i) {
-            if (!member[strip.index(i, j)] || known[strip.index(i, j)]) {
-                continue;
-            }
-            std::vector<std::pair<int, int>> heap{{i, j}};
-            known[strip.index(i, j)] = 1;
-            double area = 0;
-            bool here = false;
-            for (size_t k = 0; k < heap.size(); ++k) {
-                const auto [a, b] = heap[k];
-                const double wide = a + 1 < n ? chart.u[size_t(a) + 1] - chart.u[size_t(a)]
-                                              : chart.u[size_t(a)] - chart.u[size_t(a) - 1];
-                area += wide * stepM;
-                here = here || inside(core, strip.columns[size_t(a)].at);
-                for (const auto& [di, dj] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                    const int c = a + di, d = b + dj;
-                    if (c >= 0 && d >= 0 && c < n && d < rows && member[strip.index(c, d)] &&
-                        !known[strip.index(c, d)]) {
-                        known[strip.index(c, d)] = 1;
-                        heap.emplace_back(c, d);
-                    }
-                }
-            }
-            bool stands = false;
-            for (const auto& [a, b] : heap) {
-                float top = 0;
-                for (int dj = -8; dj <= 8; ++dj) {
-                    for (int di = -8; di <= 8; ++di) {
-                        if (a + di >= 0 && a + di < n && b + dj >= 0 && b + dj < rows) {
-                            top = std::max(top, tops[strip.index(a + di, b + dj)]);
-                        }
-                    }
-                }
-                if (area < smallestHeapM2 || top < float(lowestHeapM)) {
-                    height[strip.index(a, b)] = 0;
-                } else {
-                    stands = true;
-                }
-            }
-            if (here) {
-                stands ? ++kept.heaps : ++kept.rejected[size_t(Rejection::LowHeap)];
+        want.assign(columns.size() * rows.size(), -1);
+        for (size_t b = 0; b < rows.size(); ++b) {
+            for (size_t a = 0; a < columns.size(); ++a) {
+                const bool free = strip.chart.valid[strip.index(columns[a], rows[b])];
+                want[b * columns.size() + a] = free ? heaps.wanted(columns[a], rows[b]) : none;
             }
         }
     }
-    return height;
-}
+    void emit(terrain::contact::Block& block, KeptBlock& kept) {
+        std::vector<std::uint8_t> in(want.size(), 0);
+        for (size_t b = 0; b + 1 < rows.size(); ++b) {
+            for (size_t a = 0; a + 1 < columns.size(); ++a) {
+                const auto &c0 = strip.columns[size_t(columns[a])].at,
+                           &c1 = strip.columns[size_t(columns[a + 1])].at;
+                const WorldPoint middle = (c0 + c1) * .5;
+                if (!inside(core, middle) || middle.x == core.right || middle.y == core.bottom) {
+                    continue;
+                }
+                if (!stands(a, b)) {
+                    continue;
+                }
+                in[b * columns.size() + a] = square(a, b, block);
+            }
+        }
+        count(in, kept);
+    }
 
-/// The surface of the heaps: marching squares between the cells, its rim on the ground.
-void emitHeaps(const Ground& g, const Bounds& core, const std::vector<float>& height,
-               terrain::contact::Block& block) {
-    const auto& strip = g.strip;
-    const auto& chart = strip.chart;
-    const int n = chart.columns(), rows = chart.rows();
-    /// A corner of a square between four cells. A cell that is covered lies on the joint: the heap beside it
-    /// runs on to there and ends.
-    struct Node {
-        int i, j;      ///< The cell whose heap it has.
-        int beside;    ///< The covered column the joint runs before; i itself: the corner lies in its own.
-        double across; ///< The share of the way there.
-        double v, sediment, heightM;
-    };
-    const auto point = [&](const Node& at, double heightM) {
-        return g.point(at.i, at.beside, at.across, at.v, heightM);
-    };
-    // The corner at (i, j) of the square that also has the column `oi` and the row `oj`.
-    const auto node = [&](int i, int j, int oi, int oj) -> std::optional<Node> {
-        const auto free = [&](int a, int b) { return chart.valid[strip.index(a, b)] != 0; };
-        const auto edge = [&](int a) { // where the joint of a covered cell crosses the square
-            const auto& c = strip.covers[strip.index(a, j)];
-            return std::clamp(double(j > oj ? c.from : c.to), chart.v[size_t(std::min(j, oj))],
-                              chart.v[size_t(std::max(j, oj))]);
+    /// How high the surface stands over a cell at least; 0 at its rim and where there is none.
+    double over(int i, int j) const {
+        const auto square = [](const std::vector<int>& of, int at) {
+            return size_t(std::ranges::upper_bound(of, at) - of.begin());
         };
-        const auto from = [&](int a, int b, int beside, double v) {
-            const size_t cell = strip.index(a, b);
-            const double h = height[cell] > 0 ? g.fitting(a, v, height[cell]) : 0;
-            return Node{a,      b,
-                        beside, a == beside ? 0 : g.reaching(a, beside, v, h),
-                        v,      height[cell] > 0 ? strip.sediment[cell] : 0.,
-                        h};
-        };
-        if (free(i, j)) {
-            const size_t cell = strip.index(i, j);
-            return Node{
-                i, j, i, 0, chart.v[size_t(j)], height[cell] > 0 ? strip.sediment[cell] : 0., height[cell]};
+        const size_t a = square(columns, i), b = square(rows, j);
+        if (a == 0 || b == 0 || a >= columns.size() || b >= rows.size() || !stands(a - 1, b - 1)) {
+            return 0;
         }
+        const int i0 = columns[a - 1], i1 = columns[a], j0 = rows[b - 1], j1 = rows[b];
+        double least = 1e9;
+        for (const auto& n :
+             {node(i0, j0, i1, j1), node(i1, j0, i0, j1), node(i1, j1, i0, j0), node(i0, j1, i1, j0)}) {
+            least = std::min(least, n ? n->heightM : 0);
+        }
+        return std::max(0., least);
+    }
+
+private:
+    /// A corner of a square. One that is covered lies on the joint: the heap beside it runs on to there.
+    struct Node {
+        int i{}, beside{};
+        double across{}, v{}, heightM{}; ///< Below 0: outside the heap.
+        int row{};
+    };
+    double wantAt(int a, int b) const {
+        return a < 0 || b < 0 || a >= int(columns.size()) || b >= int(rows.size())
+                   ? none
+                   : want[size_t(b) * columns.size() + size_t(a)];
+    }
+    /// Whether anything within a hand or two of a square is high enough to be seen as a heap.
+    bool stands(size_t a, size_t b) const {
+        for (int db = -3; db <= 4; ++db) {
+            for (int da = -3; da <= 4; ++da) {
+                if (wantAt(int(a) + da, int(b) + db) >= lowestHeapM) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    bool free(int i, int j) const {
+        return strip.chart.valid[strip.index(i, j)] != 0;
+    }
+    Node at(int i, int j, double v, int beside = -1) const {
+        Node n{i, beside < 0 ? i : beside, 0, v, heaps.wanted(i, j), j};
+        if (n.heightM > 0) {
+            n.heightM = std::max(rimHeightM, heaps.fitting(i, v, n.heightM));
+        }
+        if (n.beside != i) { // as far towards the covered column as the rock leaves free
+            double low = 0, high = 1;
+            for (int k = 0; k < 6; ++k) {
+                const double mid = (low + high) / 2;
+                const double h = std::max(groundM, n.heightM);
+                const bool open = heaps.clearOver(i, heaps.point(i, beside, mid, v, groundM)) &&
+                                  heaps.clearOver(i, heaps.point(i, beside, mid, v, h));
+                (open ? low : high) = mid;
+            }
+            n.across = low;
+        }
+        return n;
+    }
+    /// The corner at (i, j) of the square that also has the column `oi` and the row `oj`.
+    std::optional<Node> node(int i, int j, int oi, int oj) const {
+        if (free(i, j)) {
+            return at(i, j, strip.chart.v[size_t(j)]);
+        }
+        // The last free cell of a column on the way to its covered one, and where the joint runs behind it.
+        const auto ending = [&](int column, int beside) {
+            int k = oj;
+            const int step = j > oj ? 1 : -1;
+            while (k + step != j && free(column, k + step)) {
+                k += step;
+            }
+            const auto& c = strip.covers[strip.index(column, k + step)];
+            const double v =
+                std::clamp(double(step > 0 ? c.from : c.to), strip.chart.v[size_t(std::min(j, oj))],
+                           strip.chart.v[size_t(std::max(j, oj))]);
+            return at(column, k, v, beside);
+        };
         if (free(i, oj)) {
-            return from(i, oj, i, edge(i));
+            return ending(i, -1);
         }
         if (free(oi, j)) {
-            return from(oi, j, i, chart.v[size_t(j)]);
+            return at(oi, j, strip.chart.v[size_t(j)], i);
         }
         if (free(oi, oj)) {
-            return from(oi, oj, i, edge(oi));
+            return ending(oi, i);
         }
         return std::nullopt;
-    };
-    const auto normalAt = [&](const Node& at) {
-        const auto& c = strip.columns[size_t(at.i)];
-        // Level towards a joint, down to the ground towards a rim.
-        const auto there = [&](int i, int j) {
-            if (i < 0 || j < 0 || i >= n || j >= rows) {
-                return 0.f;
+    }
+    Point3 pointAt(const Node& n, double heightM) const {
+        return heaps.point(n.i, n.beside, n.across, n.v, heightM);
+    }
+    LooseVertex corner(const Node& n) const {
+        // The slope of its top from the cells round it.
+        const auto& chart = strip.chart;
+        const auto top = [&](int i, int j) -> std::optional<Point3> {
+            if (i < 0 || j < 0 || i >= chart.columns() || j >= chart.rows() || !free(i, j)) {
+                return std::nullopt;
             }
-            return strip.covers[strip.index(i, j)].joint && !chart.valid[strip.index(i, j)]
-                       ? height[strip.index(at.i, at.j)]
-                       : height[strip.index(i, j)];
+            const double h = heaps.wanted(i, j);
+            return h > -.05 ? std::optional(heaps.point(i, i, 0, chart.v[size_t(j)], h)) : std::nullopt;
         };
-        const double wide =
-            at.i > 0 && at.i + 1 < n ? chart.u[size_t(at.i) + 1] - chart.u[size_t(at.i) - 1] : 2 * stepM;
-        const double up = double(there(at.i + 1, at.j) - there(at.i - 1, at.j)) / wide,
-                     back = double(there(at.i, at.j + 1) - there(at.i, at.j - 1)) / (2 * stepM);
+        const auto slope = [&](int di, int dj, double Point3::* along) {
+            const auto here = top(n.i, n.row), a = top(n.i - di, n.row - dj), b = top(n.i + di, n.row + dj);
+            const auto &from = a ? a : here, &to = b ? b : here;
+            if (!from || !to || std::abs((*to).*along - (*from).*along) < .02) {
+                return 0.;
+            }
+            return std::clamp((to->y - from->y) / ((*to).*along - (*from).*along), -1.4, 1.4);
+        };
         // The grain of what lies there, on the normal only.
-        const Point3 p = point(at, 0);
-        const double grain = .022 *
-                             (g.m.traces.noise({p.x + .0125, p.y, p.z}, .13, 117) -
-                              g.m.traces.noise({p.x - .0125, p.y, p.z}, .13, 117)) /
-                             .025;
-        const double lift = up + grain;
-        return std::array<double, 3>{c.outward.x + c.outward.y * lift, c.outward.y - c.outward.x * lift,
-                                     back};
-    };
-    const auto corner = [&](const Node& at) { return vertexOf(point(at, at.heightM), normalAt(at)); };
-    const auto between = [&](const Node& in, const Node& out) { // where the sediment falls to heapFrom
+        const Point3 p = pointAt(n, n.heightM);
+        const auto grain = [&](double dx, double dz) {
+            return .010 *
+                   (heaps.m.traces.noise({p.x + dx, p.y, p.z + dz}, .11, 117) -
+                    heaps.m.traces.noise({p.x - dx, p.y, p.z - dz}, .11, 117)) /
+                   .03;
+        };
+        return vertexOf(heaps.before(p), {slope(nodeRows, 0, &Point3::x) + grain(.015, 0), -1,
+                                          -slope(0, nodeRows, &Point3::z) + grain(0, .015)});
+    }
+    LooseVertex rim(const Node& in, const Node& out) const { // where its height falls to nothing
         const double t =
-            std::clamp((in.sediment - heapFrom) / std::max(1e-9, in.sediment - out.sediment), 0., 1.);
-        const Point3 a = point(in, 0), b = point(out, 0);
-        const auto& c = strip.columns[size_t(in.i)];
-        return vertexOf({a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t},
-                        {c.outward.x, c.outward.y, 0});
-    };
-    const auto emit = [&](const std::vector<LooseVertex>& polygon) {
-        for (size_t k = 1; k + 1 < polygon.size(); ++k) {
-            LooseTriangle t{{polygon[0], polygon[k], polygon[k + 1]}, Loose::Sediment, 0};
+            std::clamp(in.heightM / std::max(1e-9, in.heightM - std::max(-1., out.heightM)), 0., 1.);
+        const double v = in.v + (out.v - in.v) * t;
+        Point3 p{};
+        if (in.beside == in.i && out.beside == out.i) {
+            p = heaps.point(in.i, out.i, in.i == out.i ? 0 : t, v, rimHeightM);
+        } else {
+            const Point3 a = pointAt(in, rimHeightM), b = pointAt(out, rimHeightM);
+            p = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, v};
+        }
+        const auto& n = corner(in).normal;
+        return vertexOf(heaps.before(p), {n[0], n[1], n[2]}, .85);
+    }
+    bool square(size_t a, size_t b, terrain::contact::Block& block) const {
+        const int i0 = columns[a], i1 = columns[a + 1], j0 = rows[b], j1 = rows[b + 1];
+        const std::array corners{node(i0, j0, i1, j1), node(i1, j0, i0, j1), node(i1, j1, i0, j0),
+                                 node(i0, j1, i1, j0)};
+        std::array<bool, 4> in{};
+        int count = 0;
+        for (size_t k = 0; k < 4; ++k) {
+            if (!corners[k]) {
+                return false; // all of it covered
+            }
+            in[k] = corners[k]->heightM > 0;
+            count += in[k];
+        }
+        if (count == 0) {
+            return false;
+        }
+        if (count == 2 && in[0] == in[2]) { // two opposite corners: each ends by itself
+            for (size_t k = 0; k < 4; ++k) {
+                if (in[k]) {
+                    polygon({corner(*corners[k]), rim(*corners[k], *corners[(k + 1) % 4]),
+                             rim(*corners[k], *corners[(k + 3) % 4])},
+                            block);
+                }
+            }
+            return true;
+        }
+        std::vector<LooseVertex> ring;
+        for (size_t k = 0; k < 4; ++k) {
+            const size_t next = (k + 1) % 4;
+            if (in[k]) {
+                ring.push_back(corner(*corners[k]));
+            }
+            if (in[k] != in[next]) {
+                ring.push_back(in[k] ? rim(*corners[k], *corners[next]) : rim(*corners[next], *corners[k]));
+            }
+        }
+        polygon(ring, block);
+        return true;
+    }
+    void polygon(const std::vector<LooseVertex>& ring, terrain::contact::Block& block) const {
+        for (size_t k = 1; k + 1 < ring.size(); ++k) {
+            LooseTriangle t{{ring[0], ring[k], ring[k + 1]}, Loose::Sediment, 0};
             const auto face = faceNormal(pointOf(t.corners[0]), pointOf(t.corners[1]), pointOf(t.corners[2]));
             if (std::sqrt(dot3(face, face)) / 2 < smallestTriangleM2) {
                 continue;
             }
-            std::array<double, 3> outward{};
+            Normal outward{};
             for (const auto& v : t.corners) {
                 for (size_t a = 0; a < 3; ++a) {
                     outward[a] += v.normal[a];
@@ -345,95 +553,83 @@ void emitHeaps(const Ground& g, const Bounds& core, const std::vector<float>& he
             if (dot3(face, outward) < 0) {
                 std::swap(t.corners[1], t.corners[2]);
             }
-            const Point3 p = pointOf(t.corners[0]);
-            t.shade = float(2 * g.m.traces.noise(p, .30, 121) - 1);
+            t.shade = float(2 * heaps.m.traces.noise(pointOf(t.corners[0]), .30, 121) - 1);
             block.loose.push_back(t);
         }
-    };
-    for (int j = 0; j + 1 < rows; ++j) {
-        for (int i = 0; i + 1 < n; ++i) {
-            const auto &c0 = strip.columns[size_t(i)].at, &c1 = strip.columns[size_t(i) + 1].at;
-            if (!inside(core, (c0 + c1) * .5) || ((c0 + c1) * .5).x == core.right ||
-                ((c0 + c1) * .5).y == core.bottom) {
+    }
+    /// How many heaps the squares that were made belong to.
+    void count(std::vector<std::uint8_t>& in, KeptBlock& kept) const {
+        const size_t w = columns.size();
+        for (size_t first = 0; first < in.size(); ++first) {
+            if (!in[first]) {
                 continue;
             }
-            const std::array corners{node(i, j, i + 1, j + 1), node(i + 1, j, i, j + 1),
-                                     node(i + 1, j + 1, i, j), node(i, j + 1, i + 1, j)};
-            if (!corners[0] || !corners[1] || !corners[2] || !corners[3]) {
-                continue; // all of it covered
-            }
-            const std::array<Node, 4> q{*corners[0], *corners[1], *corners[2], *corners[3]};
-            std::array<bool, 4> in{};
-            int count = 0;
-            for (size_t k = 0; k < 4; ++k) {
-                in[k] = q[k].sediment >= heapFrom;
-                count += in[k];
-            }
-            if (count == 0) {
-                continue;
-            }
-            const bool split = count == 2 && in[0] == in[2] &&
-                               (q[0].sediment + q[1].sediment + q[2].sediment + q[3].sediment) / 4 < heapFrom;
-            if (split) { // two opposite corners with nothing between them
-                for (size_t k = 0; k < 4; ++k) {
-                    if (in[k]) {
-                        emit({corner(q[k]), between(q[k], q[(k + 1) % 4]), between(q[k], q[(k + 3) % 4])});
+            ++kept.heaps;
+            std::vector<size_t> next{first};
+            in[first] = 0;
+            while (!next.empty()) {
+                const size_t k = next.back();
+                next.pop_back();
+                for (const size_t o : {k % w ? k - 1 : k, k % w + 1 < w ? k + 1 : k, k >= w ? k - w : k,
+                                       k + w < in.size() ? k + w : k}) {
+                    if (in[o]) {
+                        in[o] = 0;
+                        next.push_back(o);
                     }
                 }
-                continue;
             }
-            std::vector<LooseVertex> polygon;
-            for (size_t k = 0; k < 4; ++k) {
-                const size_t next = (k + 1) % 4;
-                if (in[k]) {
-                    polygon.push_back(corner(q[k]));
-                }
-                if (in[k] != in[next]) {
-                    polygon.push_back(in[k] ? between(q[k], q[next]) : between(q[next], q[k]));
-                }
-            }
-            emit(polygon);
         }
     }
-}
+
+    const Heaps& heaps;
+    const Strip& strip;
+    Bounds core;
+    std::vector<int> columns, rows;
+    std::vector<double> want;
+};
+
+constexpr double stoneCellM = .32;   ///< One stone at most in each.
+constexpr double stoneReachM = 1.25; ///< How far from a joint stones lie.
 
 /// A stone that may lie in a cell of the level's grid.
 struct Stone {
     int cellX{}, cellZ{};
     int column{};
     double x{}, v{}, radius{};
+    double sunkM{};   ///< How high over the ground it lies: the least sediment under its foot.
+    int from{}, to{}; ///< The columns of the stretch it lies on.
     double order{};
 };
 
 class Stones {
 public:
-    Stones(const Ground& ground, const Bounds& coreBox, std::span<const std::uint32_t> near,
-           const std::vector<float>& heaps)
-        : g(ground), core(coreBox), pieces(near), height(heaps) {}
+    Stones(const Heaps& all, const HeapSurface& top, const Bounds& coreBox,
+           std::span<const std::uint32_t> near)
+        : heaps(all), surface(top), strip(all.strip), m(all.m), core(coreBox), pieces(near) {}
 
     void lay(terrain::contact::Block& block, KeptBlock& kept) {
-        const auto& columns = g.strip.columns;
+        const auto& columns = strip.columns;
         std::vector<Stone> found;
         for (int i = 0; i < int(columns.size()); ++i) { // along every stretch that carries anything
-            if (upOf(columns[size_t(i)].outward.y) <= 0) {
+            if (!carries(i)) {
                 continue;
             }
             int end = i;
-            while (end + 1 < int(columns.size()) && upOf(columns[size_t(end) + 1].outward.y) > 0) {
+            while (end + 1 < int(columns.size()) && carries(end + 1)) {
                 ++end;
             }
             search(i, end, found, kept);
             i = end;
         }
         for (const auto& s : found) {
-            if (!inside(core, g.strip.columns[size_t(s.column)].at)) {
+            if (!inside(core, columns[size_t(s.column)].at)) {
                 continue;
             }
             const bool behind = std::ranges::any_of(found, [&](const Stone& o) {
                 const bool first = o.order != s.order
                                        ? o.order < s.order
                                        : std::pair{o.cellX, o.cellZ} < std::pair{s.cellX, s.cellZ};
-                return first && std::hypot(o.x - s.x, o.v - s.v) < o.radius + s.radius;
+                return first && std::hypot(o.x - s.x, o.v - s.v) < (o.radius + s.radius) * .9;
             });
             if (behind) {
                 ++kept.rejected[size_t(Rejection::Overlap)];
@@ -445,28 +641,15 @@ public:
     }
 
 private:
-    /// The plane a stone lies on.
-    struct Frame {
-        WorldPoint origin, along, up;
-        double v;
-        Frame(const Strip& strip, const Stone& s) : up(strip.columns[size_t(s.column)].outward), v(s.v) {
-            along = {-up.y, up.x};
-            const Point3 at = strip.point(s.column, s.v);
-            const double off = s.x - strip.columns[size_t(s.column)].at.x;
-            origin = WorldPoint{at.x, at.y} + along * (std::abs(along.x) > .3 ? off / along.x : 0.);
-        }
-        /// A point of its foot (x along the edge, y the depth) raised by a height.
-        Point3 point(WorldPoint p, double heightM) const {
-            return {origin.x + along.x * p.x + up.x * heightM, origin.y + along.y * p.x + up.y * heightM,
-                    v + p.y};
-        }
-    };
+    bool carries(int i) const {
+        return strip.columns[size_t(i)].outward.y <= -levelUp;
+    }
     double U(const Stone& s, std::uint32_t channel) const {
-        return g.m.traces.cell(s.cellX, s.cellZ, channel);
+        return m.traces.cell(s.cellX, s.cellZ, channel);
     }
     /// The column nearest to x between two; -1 beyond them.
     int columnAt(double x, int from, int to) const {
-        const auto& c = g.strip.columns;
+        const auto& c = strip.columns;
         if (x < c[size_t(from)].at.x - stepM / 2 || x > c[size_t(to)].at.x + stepM / 2) {
             return -1;
         }
@@ -478,19 +661,31 @@ private:
         }
         return i;
     }
-    /// The corners of its foot, round its middle: x along the edge and the depth.
-    std::vector<WorldPoint> foot(const Stone& s) const {
-        const int corners = 5 + int(U(s, 119) * 4);
+    /// The corners of its outline round its middle: x and the depth.
+    std::vector<WorldPoint> outline(const Stone& s) const {
+        const int corners = 4 + int(U(s, 119) * 3);
+        const double deep = .70 + .30 * U(s, 120); // (its breadth is 1)
         std::vector<WorldPoint> out;
         for (int k = 0; k < corners; ++k) {
-            const double turn = (k + .7 * (U(s, 130 + std::uint32_t(k)) - .5)) / corners * 2 * jsm::PI;
-            const double r = s.radius * (.72 + .28 * U(s, 140 + std::uint32_t(k)));
-            out.push_back({r * jsm::cos(turn), r * jsm::sin(turn)});
+            const double turn = (k + .8 * (U(s, 170 + std::uint32_t(k)) - .5)) / corners * 2 * jsm::PI;
+            const double r = s.radius * (.76 + .24 * U(s, 180 + std::uint32_t(k)));
+            out.push_back({r * jsm::cos(turn), r * deep * jsm::sin(turn)});
         }
         return out;
     }
+    /// A point of it, p from its middle and raised: it lies as the ground does.
+    Point3 pointOn(const Stone& s, WorldPoint p, double heightM) const {
+        const auto& c = strip.columns;
+        const int i = std::max(s.from, columnAt(s.x + p.x, s.from, s.to));
+        const auto& at = c[size_t(i)];
+        // (between the middles of two columns the ground runs on at the slope of the nearer)
+        const double y = at.at.y - (s.x + p.x - at.at.x) * at.outward.x / at.outward.y;
+        return {s.x + p.x, y - s.sunkM - heightM, s.v + p.y};
+    }
+    double tallOf(const Stone& s) const {
+        return 2 * s.radius * (.48 + .34 * U(s, 118));
+    }
     void search(int from, int to, std::vector<Stone>& found, KeptBlock& kept) const {
-        const auto& strip = g.strip;
         const auto& c = strip.columns;
         const int x0 = int(std::floor(c[size_t(from)].at.x / stoneCellM)),
                   x1 = int(std::floor(c[size_t(to)].at.x / stoneCellM));
@@ -503,32 +698,28 @@ private:
                 s.cellZ = cz;
                 s.x = (cx + .15 + .70 * U(s, 112)) * stoneCellM;
                 s.v = (cz + .15 + .70 * U(s, 113)) * stoneCellM;
+                s.from = from;
+                s.to = to;
                 s.column = columnAt(s.x, from, to);
                 const int row = int(std::floor(s.v / stepM)) - strip.firstRow;
                 if (s.column < 0 || row < 0 || row >= strip.chart.rows()) {
                     continue;
                 }
-                const double sediment = strip.sediment[strip.index(s.column, row)], chance = U(s, 114);
-                if (chance >= .26 * sediment) {
-                    continue;
-                }
                 const WorldPoint at = c[size_t(s.column)].at;
-                double dug = 0; // the strongest trace of digging it may have come from
+                double torn = 0; // how hard the rock near here broke: that is what lies about
                 for (const auto k : pieces) {
-                    const auto& p = g.m.pieces[k];
+                    const auto& p = m.pieces[k];
                     const WorldPoint q = (p.a + p.b) * .5;
-                    if (p.amounts.excavation > dug &&
-                        std::hypot(q.x - at.x, q.y - at.y, p.depthM - s.v) <= reachM) {
-                        dug = p.amounts.excavation;
-                    }
+                    const double away = std::hypot(q.x - at.x, q.y - at.y, p.depthM - s.v);
+                    torn = std::max(torn, p.force * (1 - smoothstep(.35, stoneReachM, away)));
                 }
-                if (chance >= .26 * sediment * (.35 + .65 * dug)) {
+                if (U(s, 114) >= .55 * torn) {
                     continue;
                 }
                 const double size = U(s, 115);
-                s.radius = (.04 + .14 * size * size) / 2;
+                s.radius = (.12 + .28 * size * (.4 + .6 * size)) / 2;
                 s.order = U(s, 116);
-                if (const auto why = refusal(s, from, to)) {
+                if (const auto why = refusal(s)) {
                     kept.rejected[size_t(*why)] += inside(core, at);
                     continue;
                 }
@@ -536,94 +727,115 @@ private:
             }
         }
     }
-    std::optional<Rejection> refusal(const Stone& s, int from, int to) const {
-        const auto& strip = g.strip;
-        const auto& middle = strip.columns[size_t(s.column)];
-        const Frame frame(strip, s);
-        auto corners = foot(s);
-        corners.push_back({0, 0});
-        for (const auto& p : corners) {
-            const int i = columnAt(s.x + p.x * -middle.outward.y, from, to);
+    std::optional<Rejection> refusal(Stone& s) const {
+        const WorldPoint middle = strip.columns[size_t(s.column)].at;
+        const double tall = tallOf(s);
+        auto foot = outline(s);
+        foot.push_back({0, 0});
+        s.sunkM = 1e9;
+        double most = 0;
+        for (const auto& p : foot) {
+            const int i = columnAt(s.x + p.x, s.from, s.to);
             const int row = int(std::floor((s.v + p.y) / stepM)) - strip.firstRow;
-            if (i < 0 || row < 0 || row >= strip.chart.rows() || !strip.chart.valid[strip.index(i, row)] ||
-                std::abs(dot(strip.columns[size_t(i)].at - middle.at, middle.outward)) > .005) {
+            if (i < 0 || row < 0 || row >= strip.chart.rows() || s.v + p.y < heaps.from(i) ||
+                !strip.chart.valid[strip.index(i, row)]) {
                 return Rejection::Unsupported;
             }
-            if (g.never[size_t(i)]) {
-                return *g.never[size_t(i)];
+            if (const auto* why = heaps.forbidden(i)) {
+                return *why;
             }
-            for (const double h : {groundM, highestHeapM + s.radius}) {
-                const Point3 q = frame.point(p, h);
-                if (!g.holds(i, row) || !g.clear(i, {q.x, q.y}, q.z, h)) {
+            const double h = surface.over(i, row);
+            s.sunkM = std::min(s.sunkM, h);
+            most = std::max(most, h);
+        }
+        if (most - s.sunkM > tall * .75) {
+            return Rejection::Unsupported; // most of it would be buried
+        }
+        for (const auto& p : foot) {
+            for (const double h : {.03, .35, .7, 1.}) {
+                if (!heaps.clear(pointOn(s, p, tall * h))) {
                     return Rejection::Unsupported;
                 }
             }
         }
-        if (const auto* why = g.m.guard.against(middle.at, s.radius)) {
+        if (const auto* why = m.guard.against({middle.x, middle.y - s.sunkM - tall / 2}, s.radius)) {
             return *why;
         }
         return std::nullopt;
     }
     void emit(const Stone& s, terrain::contact::Block& block) const {
-        const auto& strip = g.strip;
-        const Frame frame(strip, s);
-        const int row = int(std::floor(s.v / stepM)) - strip.firstRow;
-        // It sits in the heap it came down with, if there is one.
-        const double sunk = height[strip.index(s.column, row)] * .7;
-        const double tall = 2 * s.radius * (.25 + .30 * U(s, 118));
-        const auto corners = foot(s);
-        std::vector<Point3> low, high;
-        const WorldPoint shift{(U(s, 122) - .5) * s.radius * .4, (U(s, 123) - .5) * s.radius * .4};
-        for (size_t k = 0; k < corners.size(); ++k) {
-            low.push_back(frame.point(corners[k], sunk));
-            const double in = .50 + .30 * U(s, 150 + std::uint32_t(k));
-            high.push_back(frame.point(corners[k] * in + shift,
-                                       sunk + tall * (.70 + .30 * U(s, 160 + std::uint32_t(k)))));
-        }
-        const Point3 top = frame.point(shift, sunk + tall), heart = frame.point({0, 0}, sunk + tall * .3);
-        const float shade = float(U(s, 124));
-        const auto face = [&](const Point3& a, const Point3& b, const Point3& d) {
+        // A lump with a flat, tilted top: its foot, its widest, its shoulder and the top.
+        const double tall = tallOf(s);
+        const auto corners = outline(s);
+        const size_t n = corners.size();
+        const WorldPoint lean{.5 * (U(s, 122) - .5), .5 * (U(s, 123) - .5)};
+        const auto ring = [&](double size, double share, double tilt, std::uint32_t channel) {
+            std::vector<Point3> out;
+            for (size_t k = 0; k < n; ++k) {
+                const WorldPoint p = corners[k] * (size * (.78 + .22 * U(s, channel + std::uint32_t(k))));
+                const double h = std::clamp(share * tall + tilt * (lean.x * p.x + lean.y * p.y), 0., tall);
+                out.push_back(pointOn(s, p, std::max(h, rimHeightM)));
+            }
+            return out;
+        };
+        const auto low = ring(.88, 0, 0, 190), wide = ring(1, .34, .8, 200), high = ring(.80, .84, 1.6, 210);
+        const Point3 top = pointOn(s, {0, 0}, tall * .93), heart = pointOn(s, {0, 0}, tall * .4);
+        const float shade = float(2 * U(s, 124) - 1);
+        const auto face = [&](const Point3& a, const Point3& b, const Point3& d, double openA, double openB,
+                              double openD) {
             auto normal = faceNormal(a, b, d);
             if (std::sqrt(dot3(normal, normal)) / 2 < smallestTriangleM2) {
                 return;
             }
-            const std::array<double, 3> out{(a.x + b.x + d.x) / 3 - heart.x, (a.y + b.y + d.y) / 3 - heart.y,
-                                            -((a.z + b.z + d.z) / 3 - heart.z)};
+            const Normal out{(a.x + b.x + d.x) / 3 - heart.x, (a.y + b.y + d.y) / 3 - heart.y,
+                             -((a.z + b.z + d.z) / 3 - heart.z)};
             const bool turned = dot3(normal, out) < 0;
             if (turned) {
                 normal = {-normal[0], -normal[1], -normal[2]};
             }
             block.loose.push_back(
-                {{vertexOf(a, normal), vertexOf(turned ? d : b, normal), vertexOf(turned ? b : d, normal)},
+                {{vertexOf(a, normal, openA), vertexOf(turned ? d : b, normal, turned ? openD : openB),
+                  vertexOf(turned ? b : d, normal, turned ? openB : openD)},
                  Loose::Debris,
                  shade});
         };
-        for (size_t k = 0; k < low.size(); ++k) {
-            const size_t next = (k + 1) % low.size();
-            face(low[k], low[next], high[next]);
-            face(low[k], high[next], high[k]);
-            face(high[k], high[next], top);
+        const auto band = [&](const std::vector<Point3>& under, const std::vector<Point3>& over,
+                              double openUnder, double openOver) {
+            for (size_t k = 0; k < n; ++k) {
+                const size_t next = (k + 1) % n;
+                face(under[k], under[next], over[next], openUnder, openUnder, openOver);
+                face(under[k], over[next], over[k], openUnder, openOver, openOver);
+            }
+        };
+        band(low, wide, .55, .9);
+        band(wide, high, .9, 1);
+        for (size_t k = 0; k < n; ++k) {
+            face(high[k], high[(k + 1) % n], top, 1, 1, 1);
         }
     }
 
-    const Ground& g;
+    const Heaps& heaps;
+    const HeapSurface& surface;
+    const Strip& strip;
+    const Model& m;
     Bounds core;
     std::span<const std::uint32_t> pieces;
-    const std::vector<float>& height;
 };
 } // namespace
 
 void addLoose(const Model& m, const Bounds& core, const Strip& strip, std::span<const std::uint32_t> pieces,
-              terrain::contact::Block& block, KeptBlock& kept) {
+              Fractures& fractures, terrain::contact::Block& block, KeptBlock& kept) {
     // A walkable plate keeps its edge and a platform its top; on both the sediment stays a tint.
     const bool platform =
         std::ranges::all_of(strip.sources, [](const Source& s) { return s.joint == Joint::Platform; });
-    if (strip.walk || platform || std::ranges::none_of(strip.sediment, [](float s) { return s > 0; })) {
+    const bool holds =
+        std::ranges::any_of(strip.columns, [](const Strip::Column& c) { return c.outward.y <= -levelUp; });
+    if (strip.walk || platform || !holds) {
         return;
     }
-    const Ground ground(m, strip);
-    const auto height = heapHeights(ground, core, kept);
-    emitHeaps(ground, core, height, block);
-    Stones(ground, core, pieces, height).lay(block, kept);
+    const Heaps heaps(m, strip, fractures);
+    HeapSurface surface(heaps, core);
+    surface.emit(block, kept);
+    Stones(heaps, surface, core, pieces).lay(block, kept);
 }
 } // namespace prkos::terrainContact

@@ -46,10 +46,16 @@ struct ShingleGrid {
     std::vector<ShingleCell> cells;
 };
 
-/// A pixel of a heap or a stone of a contact layer (TileRequest::contact), `z` far away where there is none.
+/// A pixel of the loose triangles of a contact layer (TileRequest::contact), `z` far away where there is
+/// none.
 struct LoosePixel {
-    float z, nx, ny, nz, shade;
+    float z, nx, ny, nz, shade, open;
     contact::Loose kind;
+};
+/// The flat face that is gone at a pixel (contact::Gone), `prism` -1 where none is.
+struct GonePixel {
+    int prism, slot;
+    float depthM;
 };
 
 struct PaintContext::Buffers {
@@ -68,6 +74,7 @@ struct PaintContext::Buffers {
     std::vector<float> inner, innerY;
     std::vector<std::uint32_t> cavity;
     std::vector<LoosePixel> loose;          ///< The tile's pixels, when a contact layer has any there.
+    std::vector<GonePixel> gone;            ///< Likewise.
     std::vector<std::uint8_t> contactFaces; ///< Per face: whether the contact layer has maps of it here.
     Lattice volumeLattice, holeLattice;
     KindField volume[8], hole[8];

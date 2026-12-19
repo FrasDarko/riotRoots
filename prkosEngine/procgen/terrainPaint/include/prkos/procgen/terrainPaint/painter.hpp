@@ -99,8 +99,9 @@ struct TileRequest {
     bool shadows{true};
     MaskView mask{MaskView::Pigment}; ///< What Mode::Mask shows.
     /// What the buildings set into the rock left on it (prkos/procgen/terrainContact), for a scene of the
-    /// OchreV1 look: its traces are mixed into the pigment, the rock broken back at the cut and the heaps and
-    /// stones lying there are painted as rock, with their own depth and normal. Null: the scene alone, to the
+    /// OchreV1 look: its traces are mixed into the pigment, and where a face is gone the pieces and the rock
+    /// behind it are painted in its place, the heaps and stones in front of it, each with its own depth and
+    /// normal. Null: the scene alone, to the
     /// byte. Borrowed for the call; its frame must be the scene's.
     const contact::Layer* contact{};
 };

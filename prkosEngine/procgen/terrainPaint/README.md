@@ -83,10 +83,13 @@ recolours: the masks stay the same bytes. Not implemented: the visual erosion of
 channel 50 is kept for it) and a specular term (`roughness` has no shader term to drive).
 
 Traces where buildings meet the rock (`TileRequest::contact`, a `terrain::contact::Layer`) come last in
-the material and first in the shape: a broken edge is a pocket in the depth and the normals of its face, a
-heap or a stone is triangles rasterised among the prisms (`painterContact.cpp`), so both are lit, shaded and
-shadowed like the rest, with no draw call of their own. Their colours come from the ground they lie on
-(`ochre::settled`, `ochre::worn`). Without a layer the tile is the same bytes; `MaskView::Contact` shows the
+the material and first in the shape. Two small buffers are filled before the pixels
+(`painterContact.cpp`): where a face is gone (`contact::Gone`), and the nearest loose triangle. A pixel of a
+face that is gone takes its depth and normal from the piece or the hollow behind it but keeps the pigment of
+the face, so the layers of the rock run on through the rubble; a piece never shows where its face is whole, so
+the pieces end at the outline of the rock by themselves. A heap or a stone covers whatever lies behind it, in
+the colour of the rock it came from (`ochre::looseAlbedo`). All of it is lit, shaded and shadowed like the
+rest, with no draw call of its own. Without a layer the tile is the same bytes; `MaskView::Contact` shows the
 masks.
 
 ## The material

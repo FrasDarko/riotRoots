@@ -153,8 +153,9 @@ the open air gets an opening there; an end in solid rock stays closed. The **Wal
 Terrain tab show what characters walk on: the rock's tops outside what the buildings take, the
 buildings' floors and the drawn paths.
 
-Where rock and building meet, the rock keeps traces of it: fresh, broken stone from the excavation, worn
-edges, sediment and small heaps on roofs and ledges, a few stones, stains of minerals on both. They
+Where rock and building meet, the rock keeps traces of it: round the edge it is broken to pieces, smaller
+ones nearer the building, and some have fallen out, while other stretches stay almost untouched. Sediment
+lies against the rock over roofs and fills the corners, with stones among it, and minerals stain both. They
 appear by themselves a moment after the painted rock, follow the buildings and leave nothing behind when
 one moves. They are only for the eye: what characters walk on and what carries a platform stay exactly as
 they were, so the rock never breaks at a walking line, an opening or a support. There is nothing to set

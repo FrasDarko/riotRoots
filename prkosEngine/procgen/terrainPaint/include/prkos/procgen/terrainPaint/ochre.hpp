@@ -98,8 +98,9 @@ enum class Ground : std::uint8_t { Rock, WalkPlate, Shell };
 /// @return The albedo with minerals and sediment (0..1) on it, in linear light; the same colour without any.
 Colour settled(const Colour& albedo, double minerals, double sediment, Ground ground,
                const LinearPalette& palette);
-/// @return The albedo of a heap or a stone (contact::LooseTriangle), in linear light.
-Colour looseAlbedo(contact::Loose kind, double shade, const LinearPalette& palette);
+/// @return The albedo of sediment or a stone (contact::LooseTriangle) that came from rock of the albedo
+/// `rock`, in linear light.
+Colour looseAlbedo(contact::Loose kind, double shade, const Colour& rock, const LinearPalette& palette);
 
 /// @brief The weights of the details at one scale (detailAt): 1 where a detail is a few pixels wide or more.
 struct Detail {

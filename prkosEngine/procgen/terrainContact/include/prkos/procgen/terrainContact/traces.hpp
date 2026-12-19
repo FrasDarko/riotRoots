@@ -17,13 +17,26 @@
 ///   M = kM gate band(d, wm) (0.30 + 0.70 wet) SS(0.32, 0.69, N3(p / 0.17, 109))
 ///   S = kS gate band(d, ws) up feed (0.30 + 0.70 pocket) SS(0.22, 0.58, N3(p / 0.24, 110))
 /// @endverbatim
-/// I and E are 0 on anything but rock; at an anchor every channel is multiplied by band(d, 0.18).
+/// I and E are 0 on anything but rock; at an anchor every channel is multiplied by band(d, 0.18). These are
+/// colours and a relief of millimetres. What changes the shape of the rock reaches further:
+/// @verbatim
+///   force = kF (0.06 + 0.94 SS(0.40, 0.56, 0.68 N3(p / 2.6, 130) + 0.32 N3(p / 0.9, 131)))
+///              (0.80 + 0.45 weak)                                              torn and whole stretches
+///   zone  = 0.40..1.50 m by force (0.75 + 0.50 N3(p / 0.8, 132)), 0 below a force of 0.05
+///   back  = limit SS(0.12, 0.60, force) (0.45 + 0.55 SS(0.25, 0.65, N3(p / 0.6, 111)))
+///   cover = SS(0.40, 0.60, 0.68 N3(p / 1.9, 125) + 0.32 N3(p / 0.7, 126))       bare and covered stretches
+///   heap  = cover (0.20..0.64 m by N3(p / 1.1, 127)) - 0.06 (1 - cover)
+/// @endverbatim
+/// The rock is in pieces as far as `zone` from the joint, the pieces are gone as far as `back`, and sediment
+/// stands `heap` high against the rock behind a roof or a ledge.
 ///
 /// @code
 ///   const Traces traces(scene.noiseSeed);
 ///   const Geology rock = geologyAt(scene, x, y, edgeM);              // the rock's own hardness, beds, wet
 ///   const Amounts a = traces.at({x, y, z}, rock, d, Joint::Side);    // I, E and M, 0..1
 ///   const double s = traces.sediment({x, y, z}, d, Joint::Roof, {.up = 1, .feed = 1, .pocket = .5});
+///   const double force = traces.force({x, y, z}, Joint::Side, traces.weak(rock, traces.grain(rock)));
+///   const double zone = traces.breakZone({x, y, z}, force);          // metres of broken rock from there
 /// @endcode
 #pragma once
 #include "prkos/procgen/terrain/scene.hpp"
@@ -32,8 +45,12 @@
 #include <cstdint>
 
 namespace prkos::terrainContact {
-/// No trace reaches further from a joint than this, metres.
+/// No channel reaches further from a joint than this, metres.
 inline constexpr double reachM = .80;
+/// No rock is broken further from a joint than this, metres.
+inline constexpr double reachBreakM = 1.50;
+/// No heap reaches further from the rock it lies against than this, metres.
+inline constexpr double reachSedimentM = 1.50;
 
 /// @brief What meets the rock where. In the order that decides where two lie equally near: the first wins.
 enum class Joint : std::uint8_t {
@@ -46,19 +63,20 @@ enum class Joint : std::uint8_t {
     Threshold   ///< The inner rim of an open opening, on the building's inside.
 };
 inline constexpr std::size_t jointKinds = 7;
-/// @brief How much a kind of joint leaves of each channel, and how far the rock's edge may break back.
+/// @brief How much a kind of joint leaves of each channel, how hard the rock breaks there (0..1) and how far
+/// its edge may move back, metres.
 struct Weights {
-    double excavation, sediment, erosion, minerals, edgeM;
+    double excavation, sediment, erosion, minerals, force, edgeM;
 };
 /// @return The weights of a kind; the closed inside of a building has none.
 constexpr Weights weightsOf(Joint joint) {
-    constexpr std::array<Weights, jointKinds> table{{{.45, 0, .15, 1.00, 0},
-                                                     {1.20, .60, 1.10, .70, .20},
-                                                     {.60, 1.00, .40, .85, .05},
-                                                     {.65, 1.00, .65, .75, .10},
-                                                     {.25, .45, .25, .45, 0},
-                                                     {1.00, .35, 1.00, .85, .15},
-                                                     {0, .15, 0, .25, 0}}};
+    constexpr std::array<Weights, jointKinds> table{{{.45, 0, .15, 1.00, 0, 0},
+                                                     {1.20, .60, 1.10, .70, 1.00, .50},
+                                                     {.60, 1.00, .40, .85, .60, .25},
+                                                     {.65, 1.00, .65, .75, .90, .40},
+                                                     {.25, .45, .25, .45, 0, 0},
+                                                     {1.00, .35, 1.00, .85, 1.00, .45},
+                                                     {0, .15, 0, .25, 0, 0}}};
     return table[static_cast<std::size_t>(joint)];
 }
 
@@ -90,11 +108,9 @@ struct Receiver {
 double upOf(double normalY);
 /// @return 1 - SS(0, w, d).
 double band(double d, double w);
-/// The sediment a heap begins at, and the height of the highest one, metres.
-inline constexpr double heapFrom = .42, highestHeapM = .09;
-/// @return The height of a heap `rimM` from its rim, metres.
-double heapHeight(double sediment, double pocket, double rimM);
-/// @return How far the edge of rock `thicknessM` thick may break back at a joint, metres.
+/// No heap is higher, metres.
+inline constexpr double highestHeapM = .70;
+/// @return How far from a joint pieces may be gone where the rock is `thicknessM` wide, metres.
 double retreatLimit(Joint joint, double thicknessM);
 
 /// @brief The noise of one level's traces.
@@ -112,8 +128,17 @@ public:
     Amounts at(Point3 p, const Geology& rock, double d, Joint joint, bool onRock = true) const;
     /// @return S there. A foundation's wedge (1 - SS(0, 0.35, d)) is in it.
     double sediment(Point3 p, double d, Joint joint, const Receiver& receiver) const;
-    /// @return How far the edge breaks back there, 0..`limitM`, before it is smoothed along the joint.
-    double retreat(Point3 p, const Amounts& amounts, double limitM) const;
+    /// @return How hard the rock breaks at a joint there, 0..1: stretches of some metres where it is all but
+    /// untouched take turns with stretches where it is torn open.
+    double force(Point3 p, Joint joint, double weak) const;
+    /// @return How far from the joint there the rock is broken to pieces, 0 or 0.40..1.50 m.
+    double breakZone(Point3 p, double force) const;
+    /// @return How far from it the pieces are gone, 0..`limitM`.
+    double retreat(Point3 p, double force, double limitM) const;
+    /// @return How much sediment has gathered there, 0..1: whole stretches lie bare, others under heaps.
+    double cover(Point3 p) const;
+    /// @return How high it stands against the rock behind it, metres (below 0: not at all).
+    double heap(Point3 p, double cover) const;
     /// @return The height of the fine relief of the traces, metres: the rock's, or a shell's (4 mm at most).
     double relief(Point3 p, const Amounts& amounts, double sediment, double weak, bool onRock) const;
 

@@ -43,10 +43,6 @@ double upOf(double normalY) {
 double band(double d, double w) {
     return 1 - smoothstep(0, w, d);
 }
-double heapHeight(double sediment, double pocket, double rimM) {
-    return highestHeapM * smoothstep(heapFrom, .90, sediment) * (.55 + .45 * pocket) *
-           smoothstep(0, .06, std::max(0., rimM));
-}
 double retreatLimit(Joint joint, double thicknessM) {
     return std::min({weightsOf(joint).edgeM, 0.30 * thicknessM, std::max(0.0, thicknessM - 0.12)});
 }
@@ -128,9 +124,25 @@ double Traces::sediment(Point3 p, double d, Joint joint, const Receiver& r) cons
                  0, 1);
 }
 
-double Traces::retreat(Point3 p, const Amounts& a, double limitM) const {
-    const double strength = smoothstep(0.24, 0.72, 0.55 * a.excavation + 0.80 * a.erosion);
-    return strength > 0 ? limitM * strength * (0.50 + 0.50 * noise(p, 0.18, 111)) : 0;
+double Traces::force(Point3 p, Joint joint, double weakThere) const {
+    const double n = 0.68 * noise(p, 2.6, 130) + 0.32 * noise(p, 0.9, 131);
+    return clamp(
+        weightsOf(joint).force * (0.06 + 0.94 * smoothstep(0.40, 0.56, n)) * (0.80 + 0.45 * weakThere), 0, 1);
+}
+double Traces::breakZone(Point3 p, double force) const {
+    return force < 0.05 ? 0
+                        : lerp(0.40, reachBreakM, clamp(force * (0.75 + 0.50 * noise(p, 0.8, 132)), 0, 1));
+}
+double Traces::retreat(Point3 p, double force, double limitM) const {
+    return limitM * smoothstep(0.12, 0.60, force) *
+           (0.45 + 0.55 * smoothstep(0.25, 0.65, noise(p, 0.6, 111)));
+}
+
+double Traces::cover(Point3 p) const {
+    return smoothstep(0.40, 0.60, 0.68 * noise(p, 1.9, 125) + 0.32 * noise(p, 0.7, 126));
+}
+double Traces::heap(Point3 p, double cover) const {
+    return cover * lerp(0.20, 0.64, noise(p, 1.1, 127)) - 0.06 * (1 - cover);
 }
 
 double Traces::relief(Point3 p, const Amounts& a, double sedimentThere, double weakThere, bool onRock) const {

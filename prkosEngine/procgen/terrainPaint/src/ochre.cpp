@@ -85,13 +85,13 @@ Colour settled(const Colour& albedo, double minerals, double sediment, Ground gr
     return out;
 }
 
-Colour looseAlbedo(contact::Loose kind, double shade, const LinearPalette& palette) {
+Colour looseAlbedo(contact::Loose kind, double shade, const Colour& rock, const LinearPalette& palette) {
     const Colour &body = palette[PaletteRole::Body], &exposed = palette[PaletteRole::Exposed];
+    const bool dust = kind == contact::Loose::Sediment;
     Colour out{};
     for (std::size_t c = 0; c < 3; c++) {
-        out[c] = kind == contact::Loose::Sediment
-                     ? clamp(lerp(body[c], exposed[c], 0.38) * (1 + 0.06 * shade), 0, 1)
-                     : lerp(body[c], exposed[c], 0.20 + 0.40 * shade);
+        const double there = dust ? lerp(rock[c], lerp(body[c], exposed[c], 0.38), 0.18) : rock[c];
+        out[c] = clamp(there * (1 + (dust ? 0.06 : 0.14) * shade), 0, 1);
     }
     return out;
 }
