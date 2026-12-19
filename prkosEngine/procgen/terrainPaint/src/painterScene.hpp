@@ -2,13 +2,18 @@
 // not depend on the view, laid out for drawing. Built once by prepare() (painterPrepare.cpp), read by
 // paintTile() (painter.cpp) from any number of threads.
 #pragma once
+#include "prkos/procgen/terrainPaint/ochre.hpp"
 #include "prkos/procgen/terrainPaint/painter.hpp"
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace prkos::terrain::paint {
+/// OchreV1: the inner edges of a blind cavity are shaded this far from its outline, world units (0.24 m).
+inline constexpr double CAVITY_EDGE_REACH = 0.24 * visual::unitsPerMetre;
+
 /// What a pixel of the G-buffer is: the face that owns it. The reference packs this into the bytes of its
 /// Z target (kind * 40 + 4 + relief code ...); here a pixel stores the index of its face.
 struct FaceInfo {
@@ -19,6 +24,18 @@ struct FaceInfo {
     float tone{};        ///< Tone of the prism (0 = none).
     std::array<double, 3> normal{0, 0, 1};
     int material{}; ///< Face kind for the material when it is not a wall: Face::Front or Face::Floor.
+    /// Depth of the front face of its prism: a point of the face at depth z lies at the screen point moved
+    /// back by the projection of `z - frontZ` (OchreV1 samples its pigment there, on the rock itself).
+    float frontZ{};
+    float cavityDepth{}; ///< OchreV1: > 0 for the floor of a blind cavity, its depth (scene::Floor::cavity).
+};
+/// An opening of the OchreV1 look (scene::Hole::cavity), for the mask views and the inner edges of the blind
+/// cavities.
+struct CavityInfo {
+    std::uint32_t ring{}; ///< Index into Data::rings: its outline.
+    CavityKind kind{};
+    double depth{}; ///< Units; 0 for a see-through opening.
+    std::array<double, 4> bbox{};
 };
 /// A flat face parallel to the picture plane: back face, floor or front face. Rings in world units, already
 /// moved by the projection of their depth; even-odd.
@@ -93,5 +110,11 @@ struct PreparedScene::Data {
     std::vector<DistanceShape> holes;
     std::vector<PreparedPrism> prisms; ///< Far -> near.
     std::vector<PreparedVolume> volumes;
+    // the OchreV1 look (scene::Scene::visual version 2): the layers of the rock, the rule of the pigment
+    // (it references `bedding`), the openings and the outlines of the blind ones seen from inside
+    visual::Bedding bedding;
+    std::optional<ochre::Look> ochre;
+    std::vector<CavityInfo> cavities;
+    std::vector<DistanceShape> cavityEdges;
 };
 } // namespace prkos::terrain::paint

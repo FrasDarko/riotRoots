@@ -57,6 +57,10 @@ struct PaintContext::Buffers {
     std::vector<float> mask, hgt, blurA, blurB, t0, tt;
     std::vector<double> column;
     std::vector<std::uint8_t> written; ///< Surface pixels the rock covers (1); 2 = taken from a neighbour.
+    /// OchreV1, full resolution: the distance to the outline of a blind cavity from inside and the y of the
+    /// direction away from it; the opening (Data::cavities index + 1, 0 = none) a pixel lies in.
+    std::vector<float> inner, innerY;
+    std::vector<std::uint32_t> cavity;
     Lattice volumeLattice, holeLattice;
     KindField volume[8], hole[8];
     ShingleGrid shingles[8];

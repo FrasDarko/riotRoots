@@ -43,7 +43,7 @@ paint::paintTile(prepared, {.worldX = 512, .worldY = 0, .worldWidth = 512, .worl
   tiles of one `PreparedScene` at once. All scratch memory lives in the `PaintContext`.
 - A picture does not depend on how the world is cut into tiles (see below), and painting is deterministic.
 - `Mode::Material` paints with the material, `Mode::Clay` the bare shading, `Mode::Parts` the kinds of
-  the parts in fixed colours (debugging).
+  the parts in fixed colours (debugging), `Mode::Mask` one mask of the OchreV1 look (below).
 - `paintSurface` paints a tile's `Surface` instead of its picture, for a renderer that lights the tile
   itself on the GPU (`prkosEngine/render`, `shaders/terrain.frag`): per pixel the normal (octahedral, 16
   bits), the depth, the value factor (shingles, contact line, the material's value and detail), the
@@ -57,6 +57,30 @@ paint::paintTile(prepared, {.worldX = 512, .worldY = 0, .worldWidth = 512, .worl
   `finishColour(colourTerms(...), v)`, bit for bit.
 - `TileRequest::shadows` off paints without step 4 (the shadows the scene casts) and without its wide
   margin on the side of the light.
+
+## The OchreV1 look
+
+A scene built from a description of the OchreV1 look (`scene::Scene::visual`, version 2; see
+`procgen/terrain/visual.hpp`) is painted with the pigment of `ochre.hpp` instead of a material: `prepare`
+ignores the material (and keeps the scene's light colours), and per pixel the painter
+
+1. finds the rock's own point (a wall or a floor moved back by the projection of its depth below the front
+   face), the distance D of a front face pixel to the edges of its face (the relief's edge distance, measured
+   at least 16 units in), and whether it is a walk plate (kinds CAP, CAP_LOW) or the floor of a blind cavity;
+2. asks the masks there (`ochre::Look::masks`: exposure, wet, the fine grain, tone, old paint, oxidation,
+   peeled coat, the grooves of the layers; all sampled in the level's metres through `visual::WorldFrame`)
+   and maps them through the palette (`ochre::Look::albedo`, linear RGB);
+3. darkens the albedo inside a blind cavity under its upper rim (up to 30 % over 0.12 m) and lifts it a
+   little over its lower rim, adds the plate's tone, and keeps `highlights` of the rim light on the rock;
+4. lights it once, in linear light (the shading value times the light's colour) and writes sRGB.
+
+The details fade with the camera footprint (`ochre::detailAt`), never the masses, openings or edges. A
+blind cavity stays opaque also when the tunnels have haze. `Mode::Mask` shows the numbers instead
+(`TileRequest::mask`: compactness, zones, the classes and depths of the openings, the pigment masks, the
+exposure), unlit. A `Surface` of such a scene holds the albedo in sRGB and the share of the rim light
+(`Surface::material`, `Shading::ochre`), and `terrain.frag` lights it the same way. A palette change only
+recolours: the masks stay the same bytes. Not implemented: the visual erosion of the front faces (noise
+channel 50 is kept for it) and a specular term (`roughness` has no shader term to drive).
 
 ## The material
 
@@ -157,6 +181,7 @@ keep their resolution in world units and the margins stay 200 units wide.
 | --- | --- |
 | `include/.../material.hpp` | descriptor, compiled material, colour rule, baked textures |
 | `include/.../painter.hpp` | `prepare`, `PaintContext`, `paintTile`, `paintSurface`, `shading`, `shadowRay` |
+| `include/.../ochre.hpp`, `src/ochre.cpp` | the OchreV1 pigment: masks, palette, linear light |
 | `src/material.cpp`, `src/materialBake.cpp` | the ports of `material.js` and `materialbake.js` |
 | `src/raster.hpp` | polygon and convex scanners, the coverage plane |
 | `src/painterScene.hpp`, `src/painterPrepare.cpp` | the prepared scene |
@@ -166,4 +191,7 @@ keep their resolution in world units and the margins stay 200 units wide.
 
 Tests and tools (in `prkosEngine/tests/terrain`): `terrain_paint_tests` (test `engine.terrain.paint`) checks
 the material against its fixture and the painter for determinism, thread safety, tile independence and
-alpha; `terrain_paint_probe` paints a description or a golden case to a PNG (`--help` lists the options).
+alpha; `terrain_ochre_paint_tests` (test `engine.terrain.ochre-paint`) the OchreV1 look: palettes, masks
+that do not follow the palette, threads, the seam of two pieces, opaque blind cavities and its surface lit
+again; `terrain_paint_probe` paints a description or a golden case to a PNG (`--help` lists the options,
+`--ochre` builds a golden case again in the OchreV1 look).
