@@ -22,6 +22,7 @@ layout(set = 3, binding = 1, std140) uniform Sun {
     vec4 daylightFrame;
 };
 vec3 lampLight(int i, vec2 positionM, float z, out vec3 towards);
+vec3 compressed(vec3 c);
 void latticeShadows(sampler2D sunSoft, sampler2D lampSoft, sampler2D depth, vec4 lattice, vec2 size,
                     vec2 position, float z, bool lamps, out float sun, out vec4 lamp);
 
@@ -91,9 +92,5 @@ vec3 specularLight(vec3 n, vec3 reflectance, float rough, float sunLit) {
 vec3 painted(vec3 c, float shade) {
     float y = dot(c, vec3(.2126, .7152, .0722));
     c = y + (c - y) * inversesqrt(clamp(shade, .4, 1.));
-    float m = max(max(c.r, c.g), c.b), knee = .85;
-    if (m > knee) {
-        c *= (knee + (1. - knee) * (1. - exp((knee - m) / (1. - knee)))) / m;
-    }
-    return max(c, 0.);
+    return max(compressed(c), 0.);
 }

@@ -119,6 +119,10 @@ struct BuildingVertex {
     /// As it is lit in full sun (prkos::buildings::neutralColour), 0..255; the fourth how much of that is the
     /// sun's light (prkos::buildings::directShare), which the shadows take from.
     std::array<std::uint8_t, 4> colour{};
+    /// The surface's normal (x right, y down, z towards the viewer) times 127, and how brightly it is lit in
+    /// full sun (prkos::buildings::lightness), 0..127: the colour over that is the material's own, which the
+    /// lamps light.
+    std::array<std::int8_t, 4> normal{};
     bool operator==(const BuildingVertex&) const = default;
 };
 /// @brief The level around the rooms and castings: the rock drawn with them, lit as they are and shadowing
@@ -140,7 +144,7 @@ struct Backdrop {
     /// after the rooms and castings and before the rock laid over them (`front`), each pixel only where it
     /// lies in front of the rock that is left: the rock covers what of them lies in it, and the outer edge of
     /// their shells where they meet it (the contact the cut leaves). They cast shadows with the rock and the
-    /// rooms and lie in the sun's shadows as these do; lamps do not light them. Null: none. Uploaded when it
+    /// rooms, lie in the sun's shadows as these do, and the lamps light them. Null: none. Uploaded when it
     /// is another object than the last frame's.
     std::shared_ptr<const std::vector<BuildingVertex>> buildings{};
 };

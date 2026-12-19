@@ -45,8 +45,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   sun of the rock and the rooms alike. Characters walk as deep behind the front of a floor as behind
   the front of the rock: rooms are drawn a third of a metre below their gameplay outline, as the
   rock's walkable plates are.
-- Lamps light rooms, castings and the rock and cast their shadows as the sun does (up to four a frame);
-  one follows the pointer in Foundry (Display tab, K), to see their relief, normal maps and gloss answer
+- Lamps light rooms, castings, buildings and the rock and cast their shadows as the sun does (up to four a
+  frame); one follows the pointer in Foundry (Display tab, K), to see their relief, normal maps and gloss answer
   to light. The rock and the rooms are drawn in one GPU pass;
   the rock is lit there from its painted surface with the painter's own shading. One light, the level's
   sun and ambient light, lights it all, each surface answering by its material, and the sun's shadows
@@ -186,8 +186,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   (`gait.cpp`, `slopeFeet.cpp`, `slopeArms.cpp`), one shared layer for foot placement, bat handling
   and transitions, one callable-reference type instead of three, the bat grip for any held item,
   smaller motion fixtures (21 MB).
-- Buildings have no stairs, equipment, foundations, textures or lighting of their own yet (they lie in the
-  sun's shadows, but lamps do not light them) and have no navigation. The game casts them and plays on the
+- Buildings have no stairs, equipment, foundations, textures or lighting of their own yet (they take the
+  level's shadows and lamps, on a neutral concrete) and have no navigation. The game casts them and plays on the
   ground with them set into the rock (`prkos::BuiltGround` in its arena), but does not draw them yet.
   Without a GPU, Foundry draws them over the rock with no cut; a buried room's rear windows show the
   backdrop, since the rock is known only to its front surface. Supports: slabs and buildings hold

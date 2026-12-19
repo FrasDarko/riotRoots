@@ -1,6 +1,7 @@
 #include "gpuResources.hpp"
 #include "modelPass.hpp"
 #include "paintLayout.hpp"
+#include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/procgen/terrain/scene.hpp"
 #include "prkos/procgen/terrainPaint/painter.hpp"
 #include <algorithm>
@@ -64,13 +65,14 @@ Pipeline rockCutPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUSh
     return result;
 }
 // The vertex attributes of BuildingVertex (building.vert).
-const std::array<SDL_GPUVertexAttribute, 2> buildingAttributes{{
+const std::array<SDL_GPUVertexAttribute, 3> buildingAttributes{{
     {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(BuildingVertex, x)},
     {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(BuildingVertex, colour)},
+    {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, offsetof(BuildingVertex, normal)},
 }};
 const SDL_GPUVertexBufferDescription buildingBuffer{0, sizeof(BuildingVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX,
                                                     0};
-static_assert(sizeof(BuildingVertex) == 16 && offsetof(BuildingVertex, depthM) == 8);
+static_assert(sizeof(BuildingVertex) == 20 && offsetof(BuildingVertex, depthM) == 8);
 // The buildings set into the rock (building.vert): in their own order, each pixel where it lies in front of
 // the rock's depth, which they leave as it is.
 Pipeline buildingPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
@@ -367,7 +369,7 @@ struct PainterlyRenderer::Impl {
             loadShader(dev, shaders / "building.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         buildingPaint = buildingPipeline(
             dev, buildingVertex.get(),
-            loadShader(dev, shaders / "building.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1).get(),
+            loadShader(dev, shaders / "building.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1).get(),
             stencilFormat);
         buildingDepth = latticePipeline(
             dev, buildingVertex.get(),
@@ -576,12 +578,13 @@ struct PainterlyRenderer::Impl {
     }
     /// Draw the buildings set into the rock into the active pass (its depth cleared): the depth of the rock
     /// left in front of them first (rockCut.frag, the contact in front of their fronts), then their
-    /// triangles in their own order where they lie in front of it, in the sun's shadows castShadows cast.
-    /// Depths as the models' (paintModels).
-    /// @param light The level's light (levelLight()): how much of the sun's a shadow takes.
+    /// triangles in their own order where they lie in front of it, lit by the lamps too, in the shadows
+    /// castShadows cast. Depths as the models' (paintModels).
+    /// @param light The level's light (levelLight()).
+    /// @param sun Towards the level's sun (sunlight()).
     void drawBuildings(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, std::span<const TerrainQuad> tiles,
                        const Camera& camera, const Viewport& viewport, const std::array<float, 4>& light,
-                       RenderStats& stats) {
+                       const std::array<float, 3>& sun, RenderStats& stats) {
         const double ppm = camera.pixelsPerMeter(viewport);
         const double zLo = lampDepth() - Lattice::span / 2;
         const std::array<float, 4> frame{float(camera.center.x), float(camera.center.y),
@@ -609,14 +612,21 @@ struct PainterlyRenderer::Impl {
             ++stats.draws;
         }
         SDL_BindGPUGraphicsPipeline(pass, buildingPaint.get());
-        std::array<float, 12> shadowed{}; // the lattice in level metres, then the level's light
-        std::ranges::copy(latticeBlock({}, 1), shadowed.begin());
-        std::ranges::copy(light, shadowed.begin() + 8);
-        SDL_PushGPUFragmentUniformData(cmd, 0, shadowed.data(), sizeof(shadowed));
+        std::array<float, 48> lit{}; // the lattice, the light of the neutral material and the lamps
+        std::ranges::copy(latticeBlock({}, 1), lit.begin());
+        // What a lamp as strong as the sun adds to a surface facing it: against a face turned to the viewer
+        // in full sun as much as on the rock and the rooms (levelLight in surfaceLight.glsl).
+        const buildings::MeshVertex front{.normal = {0, 0, 1}, .face = buildings::Face::Front};
+        lit[9] = light[1] / std::max(light[0] + light[1] * std::max(sun[2], 0.f), 1e-4f) *
+                 buildings::lightness(front, sun);
+        lit[10] = light[2];
+        std::ranges::copy(lampBlock({}, 1), lit.begin() + 12);
+        SDL_PushGPUFragmentUniformData(cmd, 0, lit.data(), sizeof(lit));
         const SDL_GPUTextureSamplerBinding cast[] = {
             {lattice.cast ? lattice.soft.get() : noTexture.get(), nearestSampler.get()},
-            {lattice.cast ? lattice.depth.get() : noTexture.get(), nearestSampler.get()}};
-        SDL_BindGPUFragmentSamplers(pass, 0, cast, 2);
+            {lattice.cast ? lattice.depth.get() : noTexture.get(), nearestSampler.get()},
+            {lattice.lampsCast ? lattice.lampSoft.get() : noTexture.get(), nearestSampler.get()}};
+        SDL_BindGPUFragmentSamplers(pass, 0, cast, 3);
         drawBuildingTriangles(cmd, pass, frame, zLo, stats);
         stats.vertices += buildingCount;
     }
@@ -1757,7 +1767,8 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
     // The buildings set into the rock, in front of the rock left and behind the rock laid over the rooms.
     if (impl->buildingCount) {
         auto* pass = impl->beginPass(cmd, first, true);
-        impl->drawBuildings(cmd, pass, rock.behind, camera, viewport, light, stats);
+        impl->drawBuildings(cmd, pass, rock.behind, camera, viewport, light, sunlight(look.perspective),
+                            stats);
         SDL_EndGPURenderPass(pass);
         first = false;
     }

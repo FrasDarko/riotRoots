@@ -6,10 +6,11 @@
 // rock shadows it, down and away from the sun, and its roof shadows its rear wall, as deeply as the rock's
 // shadows and keeping the paint's colour, from the sun and from a lamp above it. The rock dug out of a room
 // does not shadow it. A building set into the rock (Backdrop::buildings) shadows the rock and itself as a
-// room does, and the rock shadows it. Daylight (prkos/geometry/daylight.hpp) darkens a room where it lets in
-// less light, changes nothing where it lets in all of it, and leaves its lamps' light. The lamp brightens the
-// rock near it and leaves the rest as it was. Prints what the shadows cost in a 1920 x 1080 view, from afar
-// and close up, also with four lamps and with buildings.
+// room does, the rock shadows it, and lamps light it as they light a room. Daylight
+// (prkos/geometry/daylight.hpp) darkens a room where it lets in less light, changes nothing where it lets in
+// all of it, and leaves its lamps' light. The lamp brightens the rock near it and leaves the rest as it was.
+// Prints what the shadows cost in a 1920 x 1080 view, from afar and close up, also with four lamps and with
+// buildings.
 //
 //     terrain_shading_tests <terrain fixtures> <terrain material folder> <staged assets>
 //
@@ -226,19 +227,21 @@ double brightening(const std::vector<std::uint8_t>& dark, const std::vector<std:
     return sum / double((x1 - x0) * (y1 - y0));
 }
 
-/// The room of room({2, 1}) under a lamp above it and in front of it, drawn with and without the shadows,
-/// each with and without the lamp. The roof shadows the rear wall from the lamp, so the lamp brightens the
-/// wall less with the shadows than without them; it lights the face running back from the roof alike.
-void checkLampShadow(const std::vector<std::uint8_t>& shadowedLamp, const std::vector<std::uint8_t>& shadowed,
-                     const std::vector<std::uint8_t>& lamp, const std::vector<std::uint8_t>& plain) {
-    // 16 pixels per metre: the rear wall from 2.5 to 7.5 m across and 2.75 to 5 m down, the roof's top
-    // face from 0.6 to 1 m down
-    const double wall = brightening(shadowed, shadowedLamp, 40, 44, 120, 80),
-                 openWall = brightening(plain, lamp, 40, 44, 120, 80),
-                 roof = brightening(shadowed, shadowedLamp, 40, 10, 120, 15),
-                 openRoof = brightening(plain, lamp, 40, 10, 120, 15);
-    std::cout << "lamp above a room: its rear wall " << wall << " brighter with the shadows, " << openWall
-              << " without; its roof " << roof << " and " << openRoof << "\n";
+/// The room of room({2, 1}), or the building in its place, under a lamp above it and in front of it, drawn
+/// with and without the shadows, each with and without the lamp. The roof shadows the rear wall from the
+/// lamp, so the lamp brightens the wall less with the shadows than without them; it lights the face running
+/// back from the roof alike.
+/// @param top The first of the three rows of pixels in the middle of the roof's top face.
+void checkLampShadow(const std::string& what, int top, const std::vector<std::uint8_t>& shadowedLamp,
+                     const std::vector<std::uint8_t>& shadowed, const std::vector<std::uint8_t>& lamp,
+                     const std::vector<std::uint8_t>& plain) {
+    // 16 pixels per metre: from 4 to 6 m across, the rear wall from 2.75 to 5 m down
+    const double wall = brightening(shadowed, shadowedLamp, 64, 44, 96, 80),
+                 openWall = brightening(plain, lamp, 64, 44, 96, 80),
+                 roof = brightening(shadowed, shadowedLamp, 64, top, 96, top + 3),
+                 openRoof = brightening(plain, lamp, 64, top, 96, top + 3);
+    std::cout << "lamp above a " << what << ": its rear wall " << wall << " brighter with the shadows, "
+              << openWall << " without; its roof " << roof << " and " << openRoof << "\n";
     if (!(openWall > 4)) {
         fail("the lamp does not light the rear wall");
     } else if (!(wall < .4 * openWall)) {
@@ -643,10 +646,14 @@ int main(int argc, char** argv) {
             above.strength = 8;
             Appearance lampLit, openLamp = unshadowed;
             lampLit.lamps = openLamp.lamps = {above};
-            checkLampShadow(draw(painter, renderer, standing, lampLit, building),
+            checkLampShadow("room", 12, draw(painter, renderer, standing, lampLit, building),
                             draw(painter, renderer, standing, {}, building),
                             draw(painter, renderer, standing, openLamp, building),
                             draw(painter, renderer, standing, unshadowed, building));
+            const auto hallDark = draw(painter, renderer, ahead, {}, {}, {}, concrete);
+            checkLampShadow("building", 21, draw(painter, renderer, ahead, lampLit, {}, {}, concrete),
+                            hallDark, draw(painter, renderer, ahead, openLamp, {}, {}, concrete),
+                            draw(painter, renderer, ahead, unshadowed, {}, {}, concrete));
 
             // -- that room with daylight: all of it everywhere, and dark inside (the light thrown about,
             // no sun), with and without a lamp in it
@@ -656,6 +663,13 @@ int main(int argc, char** argv) {
             inside.strength = 4;
             Appearance roomLamp;
             roomLamp.lamps = {inside};
+            // in the building the same lamp lights the rear wall behind it, with nothing between them
+            const double inHall = brightening(
+                hallDark, draw(painter, renderer, ahead, roomLamp, {}, {}, concrete), 64, 44, 96, 80);
+            std::cout << "lamp in a building: its rear wall " << inHall << " brighter\n";
+            if (!(inHall > 20)) {
+                fail("a lamp in a building does not light its rear wall");
+            }
             const auto darkInside = daylightOver({2, 8, 1.4, 5.6}, .4, 0);
             checkDaylight(draw(painter, renderer, standing, {}, building),
                           draw(painter, renderer, standing, {}, building, daylightOver({0, 0, 0, 0}, 1, 1)),
@@ -736,7 +750,8 @@ int main(int argc, char** argv) {
                           << " ms with the shadows, " << without << " ms without, " << withLamps
                           << " ms with four lamps' too; " << cost({}, houses) << " ms with "
                           << houses->size() / 3 << " triangles of buildings and the shadows, "
-                          << cost(unshadowed, houses) << " ms without (GPU, median)\n";
+                          << cost(unshadowed, houses) << " ms without, " << cost(lamps, houses)
+                          << " ms with the four lamps too (GPU, median)\n";
             }
             SDL_SetRenderTarget(renderer, target);
             SDL_DestroyTexture(wide);

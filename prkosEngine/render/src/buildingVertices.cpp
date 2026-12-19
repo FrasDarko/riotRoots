@@ -6,10 +6,17 @@
 namespace prkos::paint {
 namespace ochre = terrain::paint::ochre;
 namespace {
-// `direct` of the light `rgb` was lit with is the sun's.
-std::array<std::uint8_t, 4> bytes(const std::array<float, 3>& rgb, float direct) {
+// A surface at `x`, `y`, `depth` in the colour `rgb` it has under `light`, of which the share `direct` is the
+// sun's.
+BuildingVertex vertex(float x, float y, float depth, const std::array<float, 3>& rgb, float light,
+                      float direct, const std::array<float, 3>& normal) {
     const auto byte = [](float c) { return std::uint8_t(std::lround(std::clamp(c, 0.f, 1.f) * 255)); };
-    return {byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), byte(direct)};
+    const auto sign = [](float c) { return std::int8_t(std::lround(std::clamp(c, -1.f, 1.f) * 127)); };
+    return {x,
+            y,
+            depth,
+            {byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), byte(direct)},
+            {sign(normal[0]), sign(normal[1]), sign(normal[2]), sign(light)}};
 }
 } // namespace
 
@@ -17,8 +24,8 @@ std::vector<BuildingVertex> buildingVertices(const buildings::Mesh& mesh, const 
     std::vector<BuildingVertex> out;
     out.reserve(mesh.vertices.size());
     for (const auto& v : mesh.vertices) {
-        out.push_back(
-            {v.x, v.y, v.depth, bytes(buildings::neutralColour(v, sun), buildings::directShare(v, sun))});
+        out.push_back(vertex(v.x, v.y, v.depth, buildings::neutralColour(v, sun),
+                             buildings::lightness(v, sun), buildings::directShare(v, sun), v.normal));
     }
     return out;
 }
@@ -29,7 +36,7 @@ std::vector<BuildingVertex> buildingVertices(const buildings::Mesh& mesh, const 
     std::vector<BuildingVertex> out;
     out.reserve(shell.size());
     for (const auto& v : shell) {
-        std::array<float, 3> rgb{};
+        std::array<float, 3> rgb{}, normal{};
         double light = 0, direct = 0;
         for (size_t k = 0; k < 3; ++k) { // the light of the triangle, as it would be interpolated over it
             if (v.weights[k] == 0) {
@@ -39,6 +46,7 @@ std::vector<BuildingVertex> buildingVertices(const buildings::Mesh& mesh, const 
             const auto c = buildings::neutralColour(corner, sun);
             for (size_t channel = 0; channel < 3; ++channel) {
                 rgb[channel] += v.weights[k] * c[channel];
+                normal[channel] += v.weights[k] * corner.normal[channel];
             }
             const double lit = double(v.weights[k]) * buildings::lightness(corner, sun);
             light += lit;
@@ -54,7 +62,8 @@ std::vector<BuildingVertex> buildingVertices(const buildings::Mesh& mesh, const 
                 rgb[channel] = float(ochre::toSrgb(albedo[channel]) * light);
             }
         }
-        out.push_back({v.x, v.y, v.depth, bytes(rgb, light > 0 ? float(direct / light) : 0.f)});
+        out.push_back(
+            vertex(v.x, v.y, v.depth, rgb, float(light), light > 0 ? float(direct / light) : 0.f, normal));
     }
     return out;
 }

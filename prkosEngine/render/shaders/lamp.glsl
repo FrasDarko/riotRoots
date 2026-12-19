@@ -3,6 +3,12 @@
 // units per metre of its frame, the number of lamps; and `lamps`, two for each lamp: where it is drawn in
 // the frame's metres, its depth in the terrain's units and its reach; its linear colour times its strength.
 
+// A colour in the display's values that lamps may have lit above white: compressed, keeping its hue, instead of
+// clipped to white.
+vec3 compressed(vec3 c) {
+    float m = max(max(c.r, c.g), c.b), knee = .85;
+    return m > knee ? c * (knee + (1. - knee) * (1. - exp((knee - m) / (1. - knee)))) / m : c;
+}
 // Light lamp `i` sends to a surface drawn at `positionM`, `z` deep, and the direction towards it (+z towards
 // the viewer): by the inverse square of its distance, fading out at its reach. A point d metres further
 // back is drawn rise x d higher (prkos::Perspective).

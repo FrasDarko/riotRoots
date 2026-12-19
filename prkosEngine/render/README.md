@@ -75,9 +75,9 @@ as the painter at half its resolution; `terrain.frag` and `casting.frag` sample 
 (`shadow.glsl`), as the painter does. Without rock the sun's ray is the one the painter would cast with
 (`prkos::terrain::paint::shadowRay`). In a 1920 x 1080 view the shadows cost about 0.6 ms on the
 development machine's integrated GPU with the level seen from afar (16 pixels per metre) and 0.8 ms as a
-player sees it (64), and 0.2 ms more at most with 114 000 triangles of buildings; the test above prints
-them, and checks that they fall where the painter's do and that rooms, buildings and the rock shadow each
-other.
+player sees it (64), and 0.3 ms more at most with 114 000 triangles of buildings (0.5 ms with four lamps);
+the test above prints them, and checks that they fall where the painter's do and that rooms, buildings and
+the rock shadow each other.
 
 Lamps (`Appearance::lamps`, at most `maxLamps` a frame: the first that are on and reach the view) are
 point lights hanging where they are drawn in the plane characters move in, as if one of them carried
@@ -103,7 +103,7 @@ sky's. Lamps are not changed: a closed room is lit by its lamps. The rock is not
 painter lights it in its caves (`terrain::scene::CaveLight`).
 
 Buildings set into the terrain (`prkos/procgen/buildings`: `Backdrop::buildings`, their triangles as
-`extrude` orders them and lit on the CPU, and `Backdrop::cut`, what they take of the rock as
+`extrude` orders them in the colours they have in full sun, and `Backdrop::cut`, what they take of the rock as
 `buildings::cutField` samples it) are drawn against the rock in depth. The field is uploaded as one
 four-float texture when it is another object than the last frame's, and every shader that draws the rock
 looks it up (`shaders/terrainCut.glsl`): a point of the rock is mapped to where a building at its depth
@@ -126,8 +126,10 @@ them the rock, the rooms and the models, from the sun and from the lamps. They l
 well: a vertex carries its colour in full sun and in alpha how much of that is the sun's light
 (`buildings::directShare`), and `building.frag` takes a shadow's share of it (`TerrainShading::light`), so
 that without shadows the colours are those of the vertices. In the contact the lattice keeps the rock, as the
-picture does: the rock over the shell's edge takes the shadow of where it lies. Lamps do not light the
-buildings yet.
+picture does: the rock over the shell's edge takes the shadow of where it lies. The lamps light them with the
+code the rock and the rooms use (`lamp.glsl`), by the vertex's normal, in the lamps' shadows: the fourth
+component of the normal is how brightly the colour is lit, which gives the material's own colour back. A lamp
+adds as much, against a face turned to the viewer in full sun, as on a room.
 
 What the buildings leave where they meet the rock (`prkos/procgen/terrainContact`) needs no pass and no
 shader of its own. On the rock it is painted into the tiles: `TerrainLayer::show` takes the layer, and when
