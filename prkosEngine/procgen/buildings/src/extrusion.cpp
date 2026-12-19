@@ -29,6 +29,10 @@ constexpr float hollowShade = .38f;
 constexpr int roundSteps = 4, coveSteps = 4;
 /// The structure is probed for its thickness this far in from an edge, at most.
 constexpr double thickestM = 3;
+/// How far along an edge reaches what happens at its end: a thinner rounding, a cove running out.
+constexpr double endReachM = .5;
+/// The points along that reach: more than the two neighbours whose rounding a point's is smoothed with.
+constexpr int endSteps = 4;
 /// A jamb is this many wall thicknesses wide either side of the wall's middle, its front end round by this
 /// share of that, drawn in this many steps across.
 constexpr double jambShare = .53, jambRound = .89;
@@ -73,6 +77,37 @@ bool insideEvenOdd(std::span<const Ring> rings, WorldPoint p) {
         }
     }
     return inside;
+}
+
+/// The section with `endSteps` points more along the first and the last `endReachM` of every edge longer than
+/// both together. What is measured at a ring's points runs evenly along its edges: without these, what
+/// happens at the end of a long straight edge would show along all of it.
+std::vector<SectionRing> withEndPoints(std::span<const SectionRing> section) {
+    std::vector<SectionRing> refined;
+    refined.reserve(section.size());
+    for (const auto& part : section) {
+        auto& out = refined.emplace_back();
+        const size_t count = part.ring.size();
+        for (size_t k = 0; k < count; ++k) {
+            const auto a = part.ring[k], b = part.ring[(k + 1) % count];
+            const auto add = [&](WorldPoint p) {
+                out.ring.push_back(p);
+                out.inner.push_back(part.inner[k]);
+                out.depth.push_back(part.depth[k]);
+            };
+            add(a);
+            if (std::hypot(b.x - a.x, b.y - a.y) > 2 * endReachM) {
+                const auto direction = unit({b.x - a.x, b.y - a.y});
+                for (int step = 1; step <= endSteps; ++step) {
+                    add(along(a, direction, endReachM * step / endSteps));
+                }
+                for (int step = endSteps; step >= 1; --step) {
+                    add(along(b, direction, -endReachM * step / endSteps));
+                }
+            }
+        }
+    }
+    return refined;
 }
 
 /// How thick the structure of a section is at each point of its rings.
@@ -265,7 +300,6 @@ struct Builder {
         // a cove that stopped short would show as a cut. Per vertex, so that it also fades along an edge.
         std::vector<double> coveShare(count, 1.);
         {
-            constexpr double reachM = .5;
             const auto length = [&](size_t e) {
                 return std::hypot(ring[(e + 1) % count].x - ring[e].x, ring[(e + 1) % count].y - ring[e].y);
             };
@@ -278,11 +312,11 @@ struct Builder {
                 for (const int direction : {1, -1}) {
                     double walked = 0;
                     size_t at = v;
-                    for (size_t step = 0; step < count && walked < reachM; ++step) {
+                    for (size_t step = 0; step < count && walked < endReachM; ++step) {
                         const size_t side = direction > 0 ? at : (at + count - 1) % count;
                         walked += length(side);
                         at = direction > 0 ? (at + 1) % count : (at + count - 1) % count;
-                        coveShare[at] = std::min(coveShare[at], std::min(1., walked / reachM));
+                        coveShare[at] = std::min(coveShare[at], std::min(1., walked / endReachM));
                         if (!smooth[at]) {
                             break;
                         }
@@ -632,11 +666,12 @@ Mesh extrude(std::span<const Building> buildings, const Style& style, const Pers
         for (const auto& support : building.supports) {
             builder.support(support);
         }
-        const Thickness thickness(building.section);
+        const auto refined = withEndPoints(building.section);
+        const Thickness thickness(refined);
         std::vector<const Ring*> section;
         for (size_t r = 0; r < building.section.size(); ++r) {
             section.push_back(&building.section[r].ring);
-            builder.edges(building.section, r, thickness, building.interior);
+            builder.edges(refined, r, thickness, building.interior);
         }
         builder.fill(section, 0, Face::Front, builder.front);
     }

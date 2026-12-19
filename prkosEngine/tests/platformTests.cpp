@@ -1155,12 +1155,17 @@ void curvedSurfaces() {
     // Alone in the air: as round at its ends as along it, by its thickness and not by its length.
     const auto lone = platform(u"slab", {{0, 0}, {12, 0}}, .5);
     const auto slab = extrude(generate({}, Style{}, {}, {}, {}, std::span{&lone, 1}), Style{}, {});
-    float deepest = 0;
+    float deepest = 0, between = 0; // between: away from the ends
     for (const auto& v : slab.vertices) {
-        deepest = v.face == Face::Bevel ? std::max(deepest, v.depth) : deepest;
+        if (v.face == Face::Bevel) {
+            deepest = std::max(deepest, v.depth);
+            between = v.x > .6f && v.x < 11.4f ? std::max(between, v.depth) : between;
+        }
     }
     expect(deepest > .1f && deepest < .436f * .5f * 1.05f,
            "a slab's edges are rounded by its thickness, " + std::to_string(deepest) + " m deep");
+    expect(between > .436f * .5f * .98f,
+           "its thinner ends leave the edges between them as round, " + std::to_string(between) + " m deep");
     // A slab out of the middle of a room's wall: round where it leaves the wall, its curves run from inside
     // to outside. Corners of two faces at one place and with one normal are lit alike there, whatever the
     // faces' kinds (looked at before the cove, which has its own curve).
