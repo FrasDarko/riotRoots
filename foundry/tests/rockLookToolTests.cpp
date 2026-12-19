@@ -1,7 +1,9 @@
 // Interface test of the Rock look section (inspector, Terrain tab). It drives a hidden Foundry window with
 // synthetic SDL input on a level from before OchreV1: gives it the OchreV1 look, moves and resets a
 // parameter, chooses a palette and a colour, and checks the level saved after every step; shows a mask on the
-// canvas, which the saved level knows nothing of; and takes every edit back with one undo each.
+// canvas, which the saved level knows nothing of; and takes every edit back with one undo each. Then it
+// recolours a level with rooms in the rock (tunnels.json beside the given one): the canvas shows what the
+// saved level shows when it is opened afresh, so the rock laid over the rooms has the new colours too.
 //
 //   rock_look_tool_tests <rock-gallery.json> <scratch folder>
 //
@@ -9,6 +11,10 @@
 // skipped.
 #include "editorDriver.hpp"
 #include "prkos/procgen/terrainPaint/painter.hpp"
+
+#include <algorithm>
+#include <cstdlib>
+#include <vector>
 
 namespace {
 using namespace foundry::testing;
@@ -42,24 +48,36 @@ void choose(EditorDriver& d, const std::string& combo, const std::string& entry)
     d.settle();
 }
 
-/// How many pixels of the window have exactly one of the colours of the zones (Mode::Mask).
-size_t zonePixels(EditorDriver& d) {
+/// The middle of the canvas, 560 x 400 points around its centre, as the window shows it: rgb, row by row.
+std::vector<std::uint8_t> canvas(EditorDriver& d) {
+    d.measure();
     d.editor->draw(*d.graphics, d.camera, d.viewport(), 1);
     SDL_Surface* read = SDL_RenderReadPixels(d.graphics->drawTarget(), nullptr);
     SDL_Surface* rgba = read ? SDL_ConvertSurface(read, SDL_PIXELFORMAT_RGBA32) : nullptr;
     SDL_DestroySurface(read);
     requireThat(rgba, "the window can be read back");
-    size_t count = 0;
-    for (int y = 0; y < rgba->h; ++y) {
+    const auto view = d.viewport();
+    const double density = double(view.pixelWidth) / view.windowWidth;
+    std::vector<std::uint8_t> rgb;
+    for (int y = int((d.centreY - 200) * density); y < int((d.centreY + 200) * density); ++y) {
         const auto* row = static_cast<const std::uint8_t*>(rgba->pixels) + size_t(y) * size_t(rgba->pitch);
-        for (int x = 0; x < rgba->w; ++x) {
-            for (size_t zone = 0; zone < 4; ++zone) {
-                const auto& c = prkos::terrain::paint::MASK_COLOURS[zone];
-                count += row[x * 4] == c[0] && row[x * 4 + 1] == c[1] && row[x * 4 + 2] == c[2];
-            }
+        for (int x = int((d.centreX - 280) * density); x < int((d.centreX + 280) * density); ++x) {
+            rgb.insert(rgb.end(), row + size_t(x) * 4, row + size_t(x) * 4 + 3);
         }
     }
     SDL_DestroySurface(rgba);
+    return rgb;
+}
+/// How many of its pixels have exactly one of the colours of the zones (Mode::Mask).
+size_t zonePixels(EditorDriver& d) {
+    const auto rgb = canvas(d);
+    size_t count = 0;
+    for (size_t i = 0; i < rgb.size(); i += 3) {
+        for (size_t zone = 0; zone < 4; ++zone) {
+            const auto& c = prkos::terrain::paint::MASK_COLOURS[zone];
+            count += std::equal(c.begin(), c.end(), rgb.begin() + std::ptrdiff_t(i));
+        }
+    }
     return count;
 }
 
@@ -120,8 +138,67 @@ void run(EditorDriver& d) {
     d.undo(1);
     requireThat(d.save().at("terrain") == opened, "and the switch, which brings the opened level back");
 }
+
+/// Run `body` on another editor, opened on `level` in the window of `d`. An editor expects to be the only one
+/// with a Dear ImGui context, so that of `d` is put aside meanwhile.
+void open(EditorDriver& d, const std::filesystem::path& level,
+          const std::function<void(EditorDriver&)>& body) {
+    ImGuiContext* const context = ImGui::GetCurrentContext();
+    ImGui::SetCurrentContext(nullptr);
+    {
+        foundry::LevelEditor editor(level.string().c_str(), d.window, *d.graphics);
+        EditorDriver own;
+        own.window = d.window;
+        own.graphics = d.graphics;
+        own.editor = &editor;
+        own.level = level;
+        activeDriver() = &own;
+        own.settle();
+        body(own);
+    }
+    ImGui::SetCurrentContext(context);
+    activeDriver() = &d;
+}
+void recolourRooms(EditorDriver& d, const std::filesystem::path& rooms) {
+    const auto level = d.level.parent_path() / "rock-look-rooms.json";
+    std::filesystem::copy_file(rooms, level, std::filesystem::copy_options::overwrite_existing);
+    std::vector<std::uint8_t> before, recoloured, reopened;
+    open(d, level, [&](EditorDriver& own) {
+        own.measure();
+        const auto [tabX, tabY] = own.controls.at("Terrain"); // the inspector's tab, traced after the tool
+        own.click(tabX, tabY);
+        const auto [x, y] = find(own, "OchreV1");
+        own.click(x, y);
+        own.save();
+        before = canvas(own);
+        choose(own, "Palette", "Slate");
+        own.save();
+        recoloured = canvas(own);
+    });
+    open(d, level, [&](EditorDriver& own) { reopened = canvas(own); });
+    const auto differing = [](const auto& a, const auto& b) {
+        size_t count = 0;
+        for (size_t i = 0; i < std::min(a.size(), b.size()); i += 3) {
+            int most = 0;
+            for (size_t c = i; c < i + 3; ++c) {
+                most = std::max(most, std::abs(int(a[c]) - int(b[c])));
+            }
+            count += most > 8;
+        }
+        return count;
+    };
+    std::printf("recoloured rock with rooms: %zu pixels change, %zu differ from the level opened afresh\n",
+                differing(before, recoloured), differing(recoloured, reopened));
+    requireThat(recoloured.size() == reopened.size() && differing(before, recoloured) > 5000,
+                "the palette colours the rock");
+    requireThat(differing(recoloured, reopened) < 50,
+                "the rock laid over the rooms has the palette's colours too");
+}
 } // namespace
 
 int main(int argc, char** argv) {
-    return runEditorTest(argc, argv, "rock look", "rock-look.json", run);
+    return runEditorTest(argc, argv, "rock look", "rock-look.json", [&](EditorDriver& d) {
+        run(d);
+        recolourRooms(d, std::filesystem::path(argv[1]).parent_path() / "tunnels.json");
+    });
 }
