@@ -593,6 +593,17 @@ int main() {
             "with no ground level with it, a room gets an entrance where ground lies a step below its floor");
         expect(generate(rooms, style, {}, drop).front().openings.empty(),
                "ground far below the floor gets none");
+        // On uneven ground: half a metre over or under the floor is a step, on either side.
+        for (const double y : {-.5, -.4, .4, .5}) {
+            const std::vector<prkos::Path> rough{{u"path", {{-10, y}, {12, y}}}};
+            b = generate(rooms, style, {}, rough).front();
+            expect(b.openings.size() == 2 && find(b, OpeningKind::Entrance, u"hut", Wall::Left) &&
+                       find(b, OpeningKind::Entrance, u"hut", Wall::Right),
+                   "ground a step over or under a floor leads in on both sides");
+        }
+        const std::vector<prkos::Path> bank{{u"path", {{-10, -.6}, {12, -.6}}}};
+        expect(generate(rooms, style, {}, bank).front().openings.empty(),
+               "ground higher than a step does not");
         auto both = level;
         both.push_back(step[0]);
         b = generate(rooms, style, {}, both).front();

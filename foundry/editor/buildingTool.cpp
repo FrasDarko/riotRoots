@@ -883,9 +883,9 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     toggle("Automatic hatches", style.autoHatches,
            "Propose a hatch through the deck between rooms one above the other.");
     toggle("Automatic entrances", style.autoEntrances,
-           "Propose an entrance through an outer wall where ground outside meets a room's floor: a "
-           "terrain line, a path or another roof. Rooms with no such ground get one where ground lies a "
-           "step below, if any does.");
+           "Propose an entrance through an outer wall where ground outside lies within a step of a room's "
+           "floor: a walkable surface of the terrain, a path or another roof. Rooms with no such ground "
+           "get one where ground lies further below, if any does.");
     slider("Passage height (m)", style.passageHeightM, .5f, 6.f,
            "How tall a passage or an entrance in a wall is. Where less than half a metre would be left "
            "above it, it takes all the height.");

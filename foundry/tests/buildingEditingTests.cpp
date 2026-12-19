@@ -720,6 +720,24 @@ void sessionTerrainOrder() {
     require(cast(loaded) == before && sameGround(loaded, rockFirst), "a reloaded level casts the same");
 }
 
+// A room on the flat ground past the last terrain line opens onto it on both sides, as on another building's
+// roof, and follows the terrain.
+void sessionGroundEntrances() {
+    foundry::EditSession session;
+    session.setTerrain(cliff());
+    session.addBuildingRoom({100, 106, 18, 22});
+    const auto open = [&] {
+        return std::ranges::count_if(session.buildings().at(0).openings, [](const auto& c) {
+            return c.proposed && !c.opening.closed &&
+                   c.opening.kind == prkos::buildings::OpeningKind::Entrance;
+        });
+    };
+    require(open() == 2, "a room put on the ground has an entrance on either side");
+    session.setTerrain(std::nullopt);
+    require(open() == 0, "without the terrain it has none");
+    require(session.undo() && open() == 2, "undo brings the ground and the entrances back");
+}
+
 int main() {
     try {
         boxRules();
@@ -732,6 +750,7 @@ int main() {
         sessionFootUndo();
         sessionWindows();
         sessionTerrainOrder();
+        sessionGroundEntrances();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "building editing: %s\n", error.what());
         return 1;

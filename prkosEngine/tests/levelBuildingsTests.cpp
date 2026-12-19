@@ -1,6 +1,9 @@
 // The level document keeps the rooms, tunnels and platforms of cast buildings, their style, their material
-// and the designer's openings (buildingsV1), and the regions set aside.
+// and the designer's openings (buildingsV1), and the regions set aside. Cast on the level's terrain, a room
+// opens onto whatever the terrain lets characters walk on.
+#include "prkos/level/levelBuildings.hpp"
 #include "prkos/level/levelDocument.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <stdexcept>
 #include <string>
@@ -21,9 +24,41 @@ bool rejected(const std::string& json) {
         return true;
     }
 }
+// How many entrances from outside a room with its floor at `floor` gets, standing alone on the terrain.
+size_t entrances(prkos::LevelDocument doc, const std::shared_ptr<const prkos::LevelTerrain>& terrain,
+                 double middle, double floor) {
+    doc.buildingRooms = {{u"room-1", {middle - 3, middle + 3, floor - 4, floor}}};
+    const auto built = prkos::castBuildings(doc, terrain);
+    return size_t(std::ranges::count_if(built.at(0).openings, [](const prkos::buildings::Cut& c) {
+        return c.proposed && !c.opening.closed && c.opening.kind == prkos::buildings::OpeningKind::Entrance;
+    }));
+}
+// A hill of one line on flat ground, solid throughout. The ground beside it has no line of its own.
+void roomsOnTerrain() {
+    prkos::LevelDocument doc;
+    doc.terrain.emplace();
+    doc.terrain->seed = 37;
+    doc.terrain->groundY = 10;
+    doc.terrain->curves = {{u"hill", {{2, 6}, {22, 6}}}};
+    for (const auto* open : {"arches", "legs", "holeDensity"}) {
+        doc.terrain->setParameter(open, 0);
+    }
+    const auto terrain = prkos::generateTerrain(*doc.terrain, prkos::TerrainDetail::Full, nullptr,
+                                                doc.perspective, prkos::Bounds{-30, 60, -10, 10});
+    expect(prkos::buildingGround(doc, terrain.get()) == terrain->ground.walks &&
+               prkos::buildingGround(doc, nullptr).empty(),
+           "buildings meet the ground the terrain was generated with, not the lines it was drawn with");
+    expect(entrances(doc, terrain, 45, 10) == 2, "a room on the flat ground opens on both sides");
+    expect(entrances(doc, terrain, 45, 10.5) == 2 && entrances(doc, terrain, 45, 9.5) == 2,
+           "and so does one set a step into it or over it");
+    expect(entrances(doc, terrain, 12, 6) == 2, "a room on the hill opens on both sides");
+    expect(entrances(doc, terrain, 45, 5) == 0, "one high over the ground does not open");
+    expect(entrances(doc, terrain, 12, 9) == 0, "nor one inside the rock");
+}
 } // namespace
 
 int main() {
+    roomsOnTerrain();
     const std::string head = R"({"version": 3, "units": "m", "paths": [], "foundationY": 0,
         "generation": {"seed": 5, "structure": "4.2", "space": "3.2", "assets": "slikarski-c-1",
                        "architecture": "industrija-1.3"},

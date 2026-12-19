@@ -88,9 +88,10 @@ H stays an H.
 Buildings get their openings by themselves, as proposals. Where two rooms side by side have the height
 for one, a **passage** is cut through their partition from the higher floor up, with a rounded lintel;
 one that would leave less than half a metre of partition above it takes all the height. Where ground
-outside (a terrain line, a path or another building's roof) meets a room's floor beside an outer wall,
-an **entrance** is cut through that wall; rooms joined by passages that have no such ground get one
-where ground lies at most 1.2 m below a floor, and none where nothing is near. **Hatches** through the
+outside (any walkable surface of the terrain, a path or another building's roof) lies at most half a
+metre over or under a room's floor beside an outer wall, an **entrance** is cut through that wall; rooms
+joined by passages that have no such ground get one where ground lies at most 1.2 m below a floor, and
+none where nothing is near or where the rock stands before the wall. **Hatches** through the
 decks are proposed only when asked for. There are no stairs, ladders or doors: an opening is a gap in
 the mass. Behind a passage or a hatch the rear wall runs on; an entrance opens to what lies behind the
 building.

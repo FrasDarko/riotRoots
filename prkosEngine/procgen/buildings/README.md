@@ -51,13 +51,13 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
    partition between two rooms that have three quarters of `passageHeightM` in common, from the
    higher of their floors up: no steps, no ramps. A hatch goes through a deck (`autoHatches`, off by
    default). An entrance goes through a room's outer side wall at its floor where ground outside
-   meets the floor: the walking lines the caller passes and every building's roofs, within 0.3 m of
-   the floor and 1.5 m of the wall; a group of rooms that open into each other with none of those
-   gets one where ground lies at most 1.2 m below a floor. No opening leaves a piece of structure
-   shorter than half a metre: it runs on to the end instead. All of these are proposals: an
-   authored `Opening` at the same place moves, resizes or closes one, and one where nothing is
-   proposed adds it, through the roof too. `openingPlaces` lists every place an opening can go,
-   for an editor that adds them.
+   meets the floor: the walking lines the caller passes and every building's roofs, at most a step
+   of 0.5 m over or under the floor and 1.5 m from the wall; a group of rooms that open into each
+   other with none of those gets one where ground lies at most 1.2 m below a floor. No opening
+   leaves a piece of structure shorter than half a metre: it runs on to the end instead. All of
+   these are proposals: an authored `Opening` at the same place moves, resizes or closes one, and
+   one where nothing is proposed adds it, through the roof too. `openingPlaces` lists every place an
+   opening can go, for an editor that adds them.
 7. **Section.** The solid left (the footprint less the hollows and the open openings) is cast as one
    piece: its outer faces as in steps 4 and 5, the walls and ceilings inside following them a wall's
    thickness away, so straight walls keep their thickness; partitions, decks and floors straight.

@@ -31,6 +31,7 @@ using detail::outward;
 using detail::PlatformShape;
 using detail::Region;
 using detail::ringControls;
+using detail::stepM;
 using detail::TunnelGroup;
 using detail::TunnelShape;
 using geometry::BooleanOp;
@@ -789,7 +790,7 @@ struct Openings {
         return found;
     }
     double groundGap(double x0, double x1, double floor) const {
-        return detail::groundGap(ground, x0, x1, floor);
+        return detail::groundGap(ground, x0, x1, floor, stepM);
     }
     // Every place an opening can go, in order: passages through the partitions, hatches through the
     // decks, then each room's entrances (left wall, right wall, roof), then the entrances from tunnels by
@@ -872,7 +873,7 @@ struct Openings {
                         blocked(place.key, lay(place, place.key, false, false).box)) {
                         place.gap = std::numeric_limits<double>::infinity();
                     }
-                    place.proposed = style.autoEntrances && place.gap <= levelM;
+                    place.proposed = style.autoEntrances && place.gap <= stepM;
                 }
                 found.push_back(place);
             }
@@ -972,8 +973,8 @@ struct Openings {
                 unite(place.room, place.other);
             }
         }
-        // Rooms that open into each other with no level entrance, and none authored, get one where the
-        // ground comes nearest their floors, within a step down.
+        // Rooms that open into each other with no such entrance, and none authored, get one where the
+        // ground comes nearest their floors, further down.
         std::vector<bool> served(rooms.size(), false);
         for (const auto& place : all) {
             if (place.key.kind == OpeningKind::Entrance && !place.tunnel &&

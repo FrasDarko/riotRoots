@@ -100,9 +100,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
   the structure thickening round corners and where rooms join, one partition between neighbours and
   one deck between storeys, rooms drawn over each other one open space; gaps between rooms stay open.
   Openings are proposed by themselves: passages through partitions, entrances where ground outside
-  meets a floor (or lies a step below, so every group of joined rooms near ground gets one) and, on
-  request, hatches through decks. The designer moves, resizes, closes and adds them in Foundry; the
-  level keeps only those decisions. Buildings are drawn in the level's view: the
+  lies within half a metre of a floor, on any walkable surface of the terrain, a path or a roof (or
+  further below, so every group of joined rooms near ground gets one) and, on request, hatches through
+  decks. The designer moves, resizes, closes and adds them in Foundry; the level keeps only those
+  decisions. Buildings are drawn in the level's view: the
   front cross-section, every room's rear wall with its windows, the tops of roofs and floors, and the
   front's edges rounded back into the depth (profile E: by the local thickness, with coves at the rear
   wall, jambs in side openings and soft window edges; or flat with a bevel). The cast outline never changes the rooms' floors

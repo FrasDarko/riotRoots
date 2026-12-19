@@ -18,13 +18,17 @@ using Region = std::vector<LabelledRing>;
 
 /// Ground at most this far beyond a wall or a tunnel's end leads to it.
 inline constexpr double groundReachM = 1.5;
-/// Ground within this of a floor, above or below, is level with it.
+/// Ground within this of a tunnel's floor, above or below, is level with it.
 inline constexpr double levelM = .3;
+/// Ground within this of a room's floor, above or below, is a step from it: an entrance leads there. Rock is
+/// uneven and rooms snap to a grid of half a metre, so ground a room was put on lies this far off. Half a
+/// metre, and a centimetre for the millimetres by which generated ground misses its height.
+inline constexpr double stepM = .51;
 /// A group of rooms with no level entrance gets one where ground lies at most this far below a floor.
 inline constexpr double stepDownM = 1.2;
 /// @return How near a floor at `floor` the ground between `x0` and `x1` comes: 0 when it meets it, else
-/// how far above or below it lies; infinity when none lies within levelM over or stepDownM under it.
-double groundGap(std::span<const Ring> walks, double x0, double x1, double floor);
+/// how far above or below it lies; infinity when none lies within `overM` over or stepDownM under it.
+double groundGap(std::span<const Ring> walks, double x0, double x1, double floor, double overM);
 
 /// @brief Which part of a tunnel an edge of its exact shapes comes from.
 enum class Rim : std::uint32_t {

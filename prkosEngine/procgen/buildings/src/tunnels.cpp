@@ -271,7 +271,7 @@ Region castRegion(const Region& region, const Reach& reach, const Relabel& relab
 }
 } // namespace
 
-double groundGap(std::span<const Ring> walks, double x0, double x1, double floor) {
+double groundGap(std::span<const Ring> walks, double x0, double x1, double floor, double overM) {
     double best = std::numeric_limits<double>::infinity();
     for (const auto& walk : walks) {
         for (size_t k = 0; k + 1 < walk.size(); ++k) {
@@ -288,7 +288,7 @@ double groundGap(std::span<const Ring> walks, double x0, double x1, double floor
                 y1 = std::max(p, q);
             }
             // Positive below the floor.
-            const double g0 = std::max(y0 - floor, -levelM), g1 = std::min(y1 - floor, stepDownM);
+            const double g0 = std::max(y0 - floor, -overM), g1 = std::min(y1 - floor, stepDownM);
             if (g0 <= g1) {
                 best = std::min(best, g0 > 0 ? g0 : g1 < 0 ? -g1 : 0.);
             }
@@ -429,7 +429,7 @@ TunnelShape tunnelShape(std::span<const Tunnel> tunnels, size_t index, const Sty
             const auto foot = e1.y > e2.y ? e1 : e2;
             const bool right = (end == 0 ? -b.along.x : b.along.x) >= 0;
             open[end] = std::isfinite(groundGap(walks, right ? foot.x : foot.x - groundReachM,
-                                                right ? foot.x + groundReachM : foot.x, foot.y));
+                                                right ? foot.x + groundReachM : foot.x, foot.y, levelM));
         }
         if (rock) {
             open[end] = opensInRock(rock, tunnels, index, cells, p, end == 0 ? times(b.along, -1.) : b.along,

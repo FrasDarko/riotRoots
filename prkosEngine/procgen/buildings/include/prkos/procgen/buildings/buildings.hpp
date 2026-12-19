@@ -526,11 +526,11 @@ struct Surroundings {
 /// tunnel that no longer passes) is left out.
 /// @param ground Where characters walk outside the buildings, such as the terrain's walking lines;
 /// every building's roofs are ground too. With `Style::autoEntrances` an entrance is proposed through
-/// every side wall whose room's floor ground meets: ground within 0.3 m of the floor, at most 1.5 m
-/// outside the wall. A group of rooms that open into each other with no such entrance gets one where
-/// ground lies at most 1.2 m below a floor, the nearest; one with no ground near gets none. An end of a
-/// tunnel is open where ground meets its floor as it does an entrance's, unless the rock (`around`) fills
-/// the space past it.
+/// every side wall whose room's floor ground meets: ground at most a step of 0.5 m over or under the floor,
+/// at most 1.5 m outside the wall. A group of rooms that open into each other with no such entrance gets one
+/// where ground lies at most 1.2 m below a floor, the nearest; one with no ground near gets none. An end of a
+/// tunnel is open where ground lies at most 0.3 m over or 1.2 m under its floor, as near as an entrance's,
+/// unless the rock (`around`) fills the space past it.
 /// @param tunnels Authored tunnels; an entrance is proposed where one passes through a room's outer wall,
 /// roof or floor slab, unless an opening there already lets it through.
 /// @param platforms Authored platforms. A platform that reaches a room's structure, a tunnel's or
