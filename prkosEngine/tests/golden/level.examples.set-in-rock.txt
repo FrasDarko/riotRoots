@@ -1,5 +1,5 @@
 document count=0 hash=114a4d5116ef6572
-terrain count=90 hash=7dffa78f26357f4b
+terrain count=104 hash=0e70b21cdcf16ccb
 terrain-ground count=8 hash=fa33ff941652ca51
 structures count=0 hash=cbf29ce484222325
 structure-parts count=0 hash=cbf29ce484222325
