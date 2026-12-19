@@ -363,6 +363,15 @@ Frame voronoiOchre(const layout::Layout& L, const FrameOptions& o, const OchreOp
             }
         }
     });
+    // A grid coarser than a full build's (a preview) measures an opening less exactly: counted in nodes of
+    // q x q a small opening comes out up to twice its size, and its depth comes out deeper from the coarser
+    // distances. Such a grid keeps an opening only with a margin - its boundary nodes counted at half their
+    // area beyond what a full build's node covers, its depth `coarseInner` per unit of extra grid deeper - so
+    // that it shows the openings the full build has and not those the full build closes as too small. At
+    // the full build's grid both margins are 0.
+    const double coarse = std::max(0.0, g - OCHRE.fullGrid), fullQ = 2 * OCHRE.fullGrid;
+    const double boundaryShare = coarse > 0 ? (q * q - fullQ * fullQ) / 2 : 0;
+    const double minInner = OCHRE.minInner + OCHRE.coarseInner * coarse;
     std::vector<std::uint8_t> seen(m.size());
     std::vector<int> st;
     int count = 0;
@@ -392,9 +401,10 @@ Frame voronoiOchre(const layout::Layout& L, const FrameOptions& o, const OchreOp
                 }
             }
         }
-        // the deepest node: how far from the edge the opening gets, where its ceiling is measured
+        // the deepest node: how far from the edge the opening gets, where its ceiling is measured; and the
+        // nodes on its boundary (a neighbour outside it)
         double inner = 0, best = -INF, band = 0;
-        int kb = comp[0];
+        int kb = comp[0], boundary = 0;
         for (const int k : comp) {
             const double a = airM[static_cast<std::size_t>(k)];
             inner = jsMax(inner, a);
@@ -403,7 +413,13 @@ Frame voronoiOchre(const layout::Layout& L, const FrameOptions& o, const OchreOp
                 kb = k;
             }
             band = jsMax(band, D[bodyNode(k % mx, k / mx)]);
+            const int i = k % mx, j = k / mx;
+            const bool edge = i == 0 || j == 0 || i == mx - 1 || j == my - 1 ||
+                              !m[static_cast<std::size_t>(k - 1)] || !m[static_cast<std::size_t>(k + 1)] ||
+                              !m[static_cast<std::size_t>(k - mx)] || !m[static_cast<std::size_t>(k + mx)];
+            boundary += edge ? 1 : 0;
         }
+        const double area = static_cast<double>(comp.size()) * q * q - boundary * boundaryShare;
         // minThick: a gallery ceiling thinner than that keeps no opening (see struts)
         double thick = INF;
         {
@@ -428,8 +444,7 @@ Frame voronoiOchre(const layout::Layout& L, const FrameOptions& o, const OchreOp
             }
         }
         const bool bandFails = truthy(o.minBand) && band < OCHRE.ribBand;
-        if (static_cast<double>(comp.size()) * q * q < OCHRE.minArea || inner < OCHRE.minInner || bandFails ||
-            thick < OCHRE.minThick) {
+        if (area < OCHRE.minArea || inner < minInner || bandFails || thick < OCHRE.minThick) {
             for (const int k : comp) {
                 m[static_cast<std::size_t>(k)] = 0;
             }

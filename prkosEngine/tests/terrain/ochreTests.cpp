@@ -1,5 +1,6 @@
 // The openings of the OchreV1 look: the opening ratio and see-through share over the seeds 0..19, the
-// density and see-through controls, and that nothing but the openings' look changes.
+// openings of a preview against those of the full build, the density and see-through controls, and that
+// nothing but the openings' look changes.
 #include "prkos/procgen/terrain/build.hpp"
 #include "prkos/procgen/terrain/description.hpp"
 #include "prkos/procgen/terrain/layout.hpp"
@@ -8,8 +9,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 
 using namespace prkos::terrain;
@@ -43,17 +46,49 @@ double areaOf(const Description& d) {
     }
     return A;
 }
-Description built(const layout::Layout& L, double density, double through) {
-    BuildOptions o;
+Description built(const layout::Layout& L, double density, double through, BuildOptions o = {}) {
     o.visual = VisualParamsV2{};
     o.visual.holeDensity = density;
     o.visual.throughRatio = through;
     return build(L, o);
 }
 
+/// The openings of a preview (previewOptions: a three times coarser grid) against those of the full build.
+struct PreviewCount {
+    int openings = 0; ///< In the previews.
+    int found = 0;    ///< Of them, in a cell that holds an opening in the full build too.
+};
+
+/// A preview shows the openings of the full build: where both have the same opening (cell and ring) it is of
+/// the same class, and an opening of the preview grew in a cell that holds one in the full build too. The
+/// coarser grid loses small openings, so the full build has more; and where the coarse outline of the body
+/// itself is thicker than the full one (a narrow gap it does not resolve), it may hold an opening the full
+/// build does not have - rarely, see harness().
+void previewAgrees(std::uint32_t seed, const layout::Layout& L, const Description& full,
+                   PreviewCount& count) {
+    const Description preview = built(L, 0.45, 0.20, previewOptions());
+    std::set<std::pair<int, int>> cells;
+    std::map<std::tuple<int, int, std::uint32_t>, CavityKind> classes;
+    for (const Hole& h : holesOf(full)) {
+        cells.insert({h.cavity->cellI, h.cavity->cellJ});
+        classes[{h.cavity->cellI, h.cavity->cellJ, h.cavity->ring}] = h.cavity->kind;
+    }
+    for (const Hole& h : holesOf(preview)) {
+        const Cavity& c = *h.cavity;
+        const auto same = classes.find({c.cellI, c.cellJ, c.ring});
+        check(same == classes.end() || same->second == c.kind,
+              "seed " + std::to_string(seed) + ", cell (" + std::to_string(c.cellI) + ", " +
+                  std::to_string(c.cellJ) + ") ring " + std::to_string(c.ring) +
+                  ": an opening is of the same class in the preview and in the full build");
+        count.openings++;
+        count.found += cells.contains({c.cellI, c.cellJ}) ? 1 : 0;
+    }
+}
+
 void harness() {
     double legacyArea = 0, area = 0;
     int openings = 0, through = 0;
+    PreviewCount previewed;
     for (std::uint32_t s = 0; s < 20; s++) {
         const layout::Layout L = layoutOf(s);
         const Description a = build(L), b = built(L, 0.45, 0.20);
@@ -67,7 +102,16 @@ void harness() {
             openings++;
             through += h.through ? 1 : 0;
         }
+        previewAgrees(s, L, b, previewed);
     }
+    // Measured: 1077 of the previews' 1082 openings are in the full build (where the other 5 lie, the coarse
+    // grid sees the body thicker or the opening larger than the full one does), and they are 89 per cent of
+    // the full builds' 1213.
+    const std::string shown = std::to_string(previewed.found) + " of " + std::to_string(previewed.openings);
+    check(previewed.found * 100 >= previewed.openings * 99,
+          "the previews' openings are the full build's: " + shown);
+    check(previewed.found * 100 >= openings * 85, "the previews show most of the openings: " + shown +
+                                                      ", the full builds " + std::to_string(openings));
     check(openings >= 1000, "enough openings: " + std::to_string(openings));
     const double share = 100.0 * through / openings;
     check(std::abs(share - 20) < 4, "see-through share " + std::to_string(share) + " per cent");

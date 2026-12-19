@@ -122,7 +122,11 @@ lines, layout, arches, galleries and talus do not change.
 - **World anchored.** Candidate cells lie on a lattice in the level's world (`ribsOchre.cpp`), the noise is
   evaluated at level metres (`visual::WorldFrame`), the layers of the rock come from the curves
   (`visual::Bedding`). A candidate has the same direction, shape, decision and class in every piece, at every
-  resolution and in a preview.
+  resolution and in a preview. Whether its opening is large and deep enough is measured on the build's grid:
+  a coarser one than a full build's (a preview) keeps an opening only with a margin (`OchreTable::fullGrid`,
+  `coarseInner`), so that it shows the full build's openings, fewer of the small ones, and almost never one
+  the full build closes (1077 of 1082 on the seeds 0..19; the others lie where the coarse grid sees the body
+  thicker than it is).
 - **One decision per cell.** A candidate is kept with a probability from the compactness of the rock at its
   centre (`visual::compactnessAt`) times `OCHRE_GAIN`; closed candidates still bound their neighbours. The
   gain is calibrated on the seeds 0..19 so the openings cover 0.60 of the Legacy area.
@@ -145,10 +149,11 @@ lines, layout, arches, galleries and talus do not change.
   noise channel 50); the layout's erosion mask, the outline, the collision and the walk lines stay as they
   are. The scene hands it the walk lines (`scene::Scene::walk`), where the wear is 0.
 
-`engine.terrain.ochre` checks the area ratio, the see-through share, the controls and that collision and walk
-lines match Legacy; `engine.terrain.ochre-plates` the cap; `engine.terrain.ochre-erosion` the peeled patches
-(size, clearance, density, JSON, merge) and the visual erosion; `engine.terrain.visual` the noise, bedding,
-compactness and the description.
+`engine.terrain.ochre` checks the area ratio, the see-through share, the controls, that collision and walk
+lines match Legacy and that a preview's openings are the full build's, of the same class;
+`engine.terrain.ochre-plates` the cap; `engine.terrain.ochre-erosion` the peeled patches (size, clearance,
+density, JSON, merge) and the visual erosion; `engine.terrain.visual` the noise, bedding, compactness and the
+description.
 
 ## Tests
 

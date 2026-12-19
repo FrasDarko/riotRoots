@@ -196,6 +196,11 @@ struct OchreTable {
     std::array<double, 2> width{18, 26};
     double round = 12, flare = 16, rim = 14, capRim = 18, base = 24;
     double minInner = 6, minThick = 90, ribBand = 20, minArea = 600, oval = 10;
+    /// The body grid of a full build (BuildOptions::grid by default), units. A coarser grid (a preview) keeps
+    /// an opening only with a margin, so that it shows no opening the full build closes: its boundary nodes
+    /// count half the area they cover beyond a full build's node, and it must be `coarseInner` deeper per
+    /// unit of grid beyond this one.
+    double fullGrid = 2, coarseInner = 0.5;
     /// A candidate stays with `probability = clamp01(gain * density * (openFloor + openSlope * openWeight))`,
     /// `openWeight = 1 - smoothstep(openFrom, openTo, C)`; `density = clamp(holeDensity / densityOne, 0,
     /// densityMax)`.
