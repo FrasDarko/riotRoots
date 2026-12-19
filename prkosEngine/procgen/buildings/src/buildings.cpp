@@ -2025,12 +2025,12 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
             for (const auto& ring : cast.solid) {
                 building.section.push_back(sectionCaster.cast(ring));
             }
-            // The inside: the holes of the section, or where an entrance joins one to the outside, the
-            // hollows, the openings between them and the entrances cast as the section's holes are (an
-            // entrance's outer end closed off square), less the entrances from the inner face of their
-            // wall out: the rear wall ends on the edge of such an entrance, and what lies behind the
-            // building shows through it.
-            if (outward.empty()) {
+            // The inside: the holes of the section, or where an entrance joins one to the outside or to a
+            // tunnel (the section then has no hole there), the hollows, the openings between them and the
+            // entrances cast as the section's holes are (an entrance's outer end closed off square), less
+            // the entrances from outside from the inner face of their wall out: the rear wall ends on the
+            // edge of such an entrance, and what lies behind the building shows through it.
+            if (outward.empty() && cast.doors.empty()) {
                 for (const auto& part : building.section) {
                     if (std::ranges::all_of(part.inner, [](bool in) { return in; })) {
                         cast.interior.push_back(part.ring);

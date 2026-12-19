@@ -838,6 +838,37 @@ int main() {
                    shaft.floors[1].points.front().x == 7.2,
                "the room's floor stops at the shaft");
         checkTunnels(rooms, std::span{&down, 1}, "shaft from a room");
+        // A building dug into the rock, its only way out a tunnel down from one of two rooms that open into
+        // each other: both keep their rear walls, and nothing of the tunnel's structure stands in the room.
+        const std::vector<Room> dug{{u"big", {0, 29, -19.5, 0}}, {u"side", {29, 42.5, -6.5, 0}}};
+        Tunnel chute{u"c", {{{32.8, 0}}, {{42.9, 4.5}}, {{56.9, 8}}}};
+        chute.clearWidthM = 3;
+        const auto buried = generate(dug, style, {}, {}, std::span{&chute, 1}).front();
+        const auto closedBehind = [&](WorldPoint q) {
+            return std::ranges::any_of(buried.interior, [&](const prkos::buildings::Interior& inside) {
+                return inside.depthM == style.depthM &&
+                       std::ranges::count_if(
+                           inside.rings, [&](const Ring& ring) { return prkos::insidePolygon(q, ring); }) %
+                               2 ==
+                           1;
+            });
+        };
+        expect(closedBehind({14, -10}) && closedBehind({38, -3}) && closedBehind({36, .1}) &&
+                   closedBehind({46, 4}),
+               "rooms whose only way out is a tunnel keep their rear walls, as the tunnel does");
+        bool empty = true;
+        for (double x = 30.5; x <= 41; x += .1) {
+            for (double y = -5; y <= -.5; y += .1) {
+                empty = empty && std::ranges::count_if(buried.section,
+                                                       [&](const auto& part) {
+                                                           return prkos::insidePolygon({x, y}, part.ring);
+                                                       }) %
+                                         2 ==
+                                     0;
+            }
+        }
+        expect(empty, "nothing of a tunnel's structure stands in the room it leaves");
+        checkTunnels(dug, std::span{&chute, 1}, "chute from a buried building");
         // A tunnel sloping down onto the room's floor, past its roof (3 m clear, 4 m at its bend): its
         // walking line runs on level into the room and never under it, no opening is cut in the floor slab,
         // the slope's floor is carried through the wall, and nothing of the wall or of the corner between
