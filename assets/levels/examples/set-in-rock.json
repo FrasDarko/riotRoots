@@ -87,6 +87,10 @@
       "legs": 0,
       "holeDensity": 0,
       "undercut": 0.3
+    },
+    "look": {
+      "version": 2,
+      "palette": "ochre"
     }
   },
   "buildingsV1": {
@@ -116,7 +120,8 @@
           },
           {
             "x": 22,
-            "y": 12
+            "y": 12,
+            "widthM": 4
           },
           {
             "x": 28.25,

@@ -122,6 +122,57 @@ void contact() {
            "the contact never reaches into the passage, nor more than clearM short of it");
 }
 
+// The rock covers the edge only where it lies against it: a slab laid level with the top of a cliff shows
+// none of the cliff's surface along its top, while the cliff covers its underside and its end.
+void bareEdges() {
+    const Style style;
+    const Platform ledge{.id = u"ledge", .points = {{-3, 0}, {8, 0}}};
+    const auto cliff = rockWhere([](WorldPoint p) { return p.x < 0 && p.y > 0; });
+    const auto built = generate({}, style, {}, {}, {}, std::span{&ledge, 1}, cliff);
+    expect(built.size() == 1 && built[0].cut.size() == 1 && built[0].cut[0].covered &&
+               !built[0].cut[0].covered->empty(),
+           "the stretches the rock lies against are found");
+    if (built.empty() || built[0].cut.empty()) {
+        return;
+    }
+    const auto field = cutField(built, style);
+    const double contact = built[0].cut[0].contactM;
+    double top = 1, bottom = -1;
+    for (double y = -.5; y < 1; y += .005) {
+        if (cuts(built[0], {-1.5, y})) {
+            top = std::min(top, y);
+            bottom = std::max(bottom, y);
+        }
+    }
+    expect(field.distanceAt({-1.5, top + contact / 2}) < 0, "along the top the rock is cut right up to it");
+    expect(field.distanceAt({-1.5, bottom - contact / 2}) > 0, "the cliff covers its underside");
+    expect(field.distanceAt({-3 + contact / 4, (top + bottom) / 2}) > 0, "and its end in the cliff");
+    expect(field.distanceAt({5, bottom - contact / 2}) < 0, "over the open air nothing covers it");
+    // Without the rock known, the rock covers every edge as before.
+    const auto unknown = generate({}, style, {}, {}, {}, std::span{&ledge, 1});
+    expect(!unknown.empty() && !unknown[0].cut.empty() && !unknown[0].cut[0].covered &&
+               cutField(unknown, style).distanceAt({-1.5, top + contact / 2}) > 0,
+           "with no rock given, a contact all round");
+}
+
+// A room's cut holds its structure where the cast face rounds off a corner that an entrance leaves square:
+// the end of the floor slab under an entrance at the corner.
+void structureInCut() {
+    const Style style;
+    const Room shed{u"shed", {0, 6, -3, 0}};
+    const std::vector<prkos::Path> ground{{u"street", {{-10, 0}, {0, 0}}}};
+    const auto built = generate(std::span{&shed, 1}, style, {}, ground);
+    expect(built.size() == 1 && !built[0].outline.empty(), "one building");
+    if (built.empty() || built[0].outline.empty()) {
+        return;
+    }
+    const auto& b = built[0];
+    const WorldPoint slabEnd{-style.wallM / 2 + .05, style.wallM / 2};
+    expect(std::ranges::any_of(b.openings, [](const Cut& c) { return c.opening.wall == Wall::Left; }) &&
+               !prkos::insidePolygon(slabEnd, b.outline[0]) && covers(b.taken, slabEnd) && cuts(b, slabEnd),
+           "the end of the floor slab, outside the face's rounding, is cut out of the rock");
+}
+
 // Supports stand on the rock the buildings leave. A gallery in a hall dug into the rock is no longer
 // carried by the rock cut out of the hall: it asks for a support, and as the hall's inside stays free the
 // place is reported; with the rock kept, the rock carries it. A slab that lies on the ground gets no
@@ -250,6 +301,8 @@ void collision() {
 int main() {
     roomInRock();
     contact();
+    bareEdges();
+    structureInCut();
     supportsOnWhatIsLeft();
     tunnelEnds();
     buriedEntrance();

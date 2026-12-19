@@ -3,12 +3,14 @@
 #include "platforms.hpp"
 #include "prkos/core/localSeed.hpp"
 #include "prkos/geometry/contours.hpp"
+#include "prkos/procgen/buildings/terrainCut.hpp"
 #include "tunnels.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <numbers>
 #include <numeric>
 #include <stdexcept>
@@ -55,6 +57,8 @@ constexpr double pinchSlope = .08;
 constexpr double stubM = .5;
 /// No opening is shorter along its track than this, unless its track is.
 constexpr double shortestOpeningM = .5;
+/// A piece of the cast smaller than this, square metres, is a sliver left between two curves: no structure.
+constexpr double sliverM2 = 2e-3;
 /// An entrance from outside is blocked where this share of the space past its outer face, from
 /// blockedFromM to blockedToM out, lies in the rock.
 constexpr double blockedShare = .6, blockedFromM = .5, blockedToM = 1.2;
@@ -1447,20 +1451,59 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
             building.outline.push_back(r.ring);
         }
         if (std::ranges::any_of(space.members, [&](size_t t) { return tunnels[t].terrainMasking; })) {
-            building.cut.push_back({detail::plain(space.face), space.depthM, style.contactM});
+            building.cut.push_back({detail::plain(space.face), space.depthM, style.contactM, {}});
         }
     }
-    // Exact: the rooms' solid with the tunnels' structure, less the rooms' hollows and the entrances.
+    // Where a tunnel runs into a room through open entrances, what of the room's structure lies in the
+    // tunnel's free space there goes, the corner between two such entrances with it: one passage, no stub
+    // of wall left standing in it. Everywhere else the walls stay, closed openings and all.
+    std::map<std::pair<Id, Id>, Bounds> joints; // by room and tunnel: the box round its open entrances
+    for (const auto& cut : building.openings) {
+        const auto& o = cut.opening;
+        if (o.kind == OpeningKind::Entrance && !o.other.empty() && !o.closed) {
+            auto [joint, fresh] = joints.try_emplace({o.room, o.other}, cut.box);
+            if (!fresh) {
+                auto& b = joint->second;
+                b = {std::min(b.left, cut.box.left), std::max(b.right, cut.box.right),
+                     std::min(b.top, cut.box.top), std::max(b.bottom, cut.box.bottom)};
+            }
+        }
+    }
+    // A wall round the entrances: the cast structure swells and rounds a little past the exact boxes.
+    Region jointZones;
+    for (const auto& [roomAndTunnel, box] : joints) {
+        const double m = style.wallM;
+        jointZones.push_back(boxRing({box.left - m, box.right + m, box.top - m, box.bottom + m},
+                                     detail::sectionLabel(true, false, 0)));
+    }
+    const auto throughJoints = [&](const Region& free) {
+        return jointZones.empty() || free.empty() ? Region{}
+                                                  : combine(free, jointZones, BooleanOp::Intersection);
+    };
+    // Exact: the rooms' solid with the tunnels' structure, less the rooms' hollows. The tunnels' structure
+    // stays in the entrances they run through: a box round a sloping tunnel's way through a wall reaches
+    // under its floor and over its ceiling, and what is there carries them on into the room.
     std::vector<Bounds> clear;
     for (const auto i : group.members) {
         if (width(rooms.hollows[i]) > touchM && height(rooms.hollows[i]) > touchM) {
             clear.push_back(rooms.hollows[i]);
         }
     }
-    clear.insert(clear.end(), rooms.doors.begin(), rooms.doors.end());
     const auto hollowRegion = labelledAll(geometry::boxOutlines(clear), 0);
     structure = combine(structure, hollowRegion, BooleanOp::Difference);
-    auto solid = combine(labelledAll(rooms.solid, 0), structure, BooleanOp::Union);
+    const auto doorRegion = labelledAll(geometry::boxOutlines(rooms.doors), 0);
+    // What of the entrances lies outside the tunnels' spaces: structure, not a hole.
+    auto pastSpaces = doorRegion.empty()
+                          ? Region{}
+                          : combine(doorRegion, labelledAll(building.tunnelSpace, 0), BooleanOp::Difference);
+    for (auto& r : pastSpaces) {
+        std::ranges::fill(r.labels, detail::sectionLabel(true, false, 0));
+    }
+    auto roomSolid = labelledAll(rooms.solid, 0);
+    if (const auto through = throughJoints(labelledAll(building.tunnelSpace, 0)); !through.empty()) {
+        roomSolid = combine(roomSolid, through, BooleanOp::Difference);
+    }
+    auto solid = combine(roomSolid, structure, BooleanOp::Union);
     base = solid;
     // The platforms' slabs join it, leaving the tunnels' spaces and the open openings free.
     auto keepOpen = labelledAll(building.tunnelSpace, 0);
@@ -1477,9 +1520,23 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
         solid = combine(solid, slabs, BooleanOp::Union);
     }
     building.solid = detail::plain(solid);
+    // The rooms' floors where nothing stands on them: a sloping tunnel's floor, carried through the
+    // entrance, covers the room's there.
+    std::vector<Path> roomFloors;
+    for (const auto& floor : building.floors) {
+        for (auto& piece : geometry::trimPath(floor.points, solid, [&](WorldPoint m, bool) {
+                 return !geometry::covers(solid, {m.x, m.y - probeM});
+             })) {
+            if (piece.size() >= 2) {
+                roomFloors.push_back({floor.id, std::move(piece)});
+            }
+        }
+    }
+    building.floors = std::move(roomFloors);
     // The tunnels' floors where nothing stands on them and no room's floor takes over.
     Region cutters = solid;
     cutters.insert(cutters.end(), hollowRegion.begin(), hollowRegion.end());
+    cutters.insert(cutters.end(), doorRegion.begin(), doorRegion.end());
     for (const auto i : group.members) {
         cutters.push_back(boxRing(rooms.cells[i], 0));
     }
@@ -1583,12 +1640,30 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
             }
             section.push_back(std::move(r));
         }
+        if (!holes.empty() && !pastSpaces.empty()) {
+            holes = combine(holes, pastSpaces, BooleanOp::Difference);
+        }
         if (!holes.empty()) {
             cast = combine(cast, holes, BooleanOp::Difference);
             detail::fillet(cast, reach, &patches);
             for (auto& [depth, region] : insides) {
                 region = combine(region, holes, BooleanOp::Difference);
             }
+        }
+        // The rooms' cast gives way to the tunnels' insides where they run into them.
+        Region tunnelInside;
+        for (const auto& [depth, region] : insides) {
+            tunnelInside.insert(tunnelInside.end(), region.begin(), region.end());
+        }
+        if (auto through = throughJoints(tunnelInside); !through.empty()) {
+            for (auto& r : through) {
+                std::ranges::fill(r.labels, detail::sectionLabel(true, false, 0));
+            }
+            section = combine(section, through, BooleanOp::Difference);
+            // What is left where the two casts' curves all but meet is a sliver: no structure.
+            std::erase_if(section, [](const detail::LabelledRing& r) {
+                return std::abs(geometry::area(std::span(&r, 1))) < sliverM2;
+            });
         }
         cast = combine(section, cast, BooleanOp::Union);
         detail::fillet(cast, reach, &patches);
@@ -1615,8 +1690,10 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
                 building.outline.push_back(r.ring);
             }
             if (platforms[p].terrainMasking) {
-                building.cut.push_back({detail::plain(slab), depths[tunnels.size() + 1 + p],
-                                        std::min(style.contactM, platforms[p].thicknessM / 4)});
+                building.cut.push_back({detail::plain(slab),
+                                        depths[tunnels.size() + 1 + p],
+                                        std::min(style.contactM, platforms[p].thicknessM / 4),
+                                        {}});
             }
             slabs.insert(slabs.end(), slab.begin(), slab.end());
         }
@@ -1647,15 +1724,14 @@ void takeRock(Building& building, const Level& level, const Cluster& cluster, co
     const auto& rooms = level.rooms;
     // Where elements that keep the rock lie: exact for the collision, grown for the cast by as far as a
     // room's face may swell (never into the elements that cut it).
-    Region keeps, keepsExact, cuts;
+    Region keeps, keepsExact, cuts, roomCells;
     const auto add = [](Region& to, const Region& what) { to.insert(to.end(), what.begin(), what.end()); };
     const double grow = style.maxSwellM + style.wallM;
-    bool roomsCut = false;
     for (const auto i : group.members) {
         const auto c = cell(rooms[i].bounds, style.wallM);
         if (rooms[i].terrainMasking) {
-            roomsCut = true;
             cuts.push_back(boxRing(c, 0));
+            roomCells.push_back(boxRing(c, 0));
         } else {
             keepsExact.push_back(boxRing(c, 0));
             keeps.push_back(boxRing({c.left - grow, c.right + grow, c.top - grow, c.bottom + grow}, 0));
@@ -1673,10 +1749,23 @@ void takeRock(Building& building, const Level& level, const Cluster& cluster, co
             add(keeps, level.slabs[p].slab);
         }
     }
-    if (roomsCut) {
-        std::vector<Ring> rings(building.outline.begin(),
-                                building.outline.begin() + std::ptrdiff_t(building.footprint.size()));
-        building.cut.insert(building.cut.begin(), CutPart{std::move(rings), style.depthM, style.contactM});
+    if (!roomCells.empty()) {
+        // The rooms' faces, and their structure where it runs on past them: the face rounds a corner off
+        // that an entrance next to it leaves square, as the end of a floor slab under it.
+        auto faces = labelledAll(
+            std::vector<Ring>(building.outline.begin(),
+                              building.outline.begin() + std::ptrdiff_t(building.footprint.size())),
+            0);
+        Region section;
+        for (const auto& part : building.section) {
+            section.push_back(geometry::labelled(part.ring, 0));
+        }
+        if (!section.empty()) {
+            add(faces, combine(section, roomCells, BooleanOp::Intersection));
+        }
+        building.cut.insert(
+            building.cut.begin(),
+            CutPart{detail::plain(combine(faces, {}, BooleanOp::Union)), style.depthM, style.contactM, {}});
     }
     std::vector<Ring> open;
     for (const auto& c : building.openings) {
@@ -1685,7 +1774,7 @@ void takeRock(Building& building, const Level& level, const Cluster& cluster, co
         }
     }
     if (!building.cut.empty() && !open.empty()) {
-        building.cut.push_back({open, style.depthM, style.contactM});
+        building.cut.push_back({open, style.depthM, style.contactM, {}});
     }
     if (!keeps.empty()) {
         if (!cuts.empty()) {
@@ -1709,6 +1798,64 @@ void takeRock(Building& building, const Level& level, const Cluster& cluster, co
     add(whole, labelledAll(open, 0));
     building.taken = detail::plain(keepsExact.empty() ? combine(whole, {}, BooleanOp::Union)
                                                       : combine(whole, keepsExact, BooleanOp::Difference));
+}
+// The stretches of a cut part's edges that `rock` lies against outside (CutPart::covered): sampled every
+// tenth of a metre along each edge, as far out as the contact is wide and a little more, there and as far
+// to either side, so that rock whose surface only reaches the edge, or runs into it, leaves it bare.
+std::vector<std::vector<WorldPoint>> coveredStretches(const CutPart& part,
+                                                      const std::function<bool(WorldPoint)>& rock) {
+    constexpr double step = .1;
+    const double reach = part.contactM + clearM;
+    std::vector<std::vector<WorldPoint>> lines;
+    std::vector<WorldPoint> line;
+    const auto close = [&] {
+        if (line.size() >= 2) {
+            lines.push_back(std::move(line));
+        }
+        line.clear();
+    };
+    for (const auto& ring : part.rings) {
+        for (size_t k = 0; k < ring.size(); ++k) {
+            const auto a = ring[k], b = ring[(k + 1) % ring.size()];
+            const double length = std::hypot(b.x - a.x, b.y - a.y);
+            if (length < 1e-9) {
+                continue;
+            }
+            const auto out = outward(a, b);
+            const int pieces = std::max(1, int(std::ceil(length / step)));
+            const auto at = [&](int i) {
+                const double t = double(i) / pieces;
+                return WorldPoint{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
+            };
+            const WorldPoint side{-out.y * reach, out.x * reach};
+            const auto against = [&](WorldPoint p) {
+                const WorldPoint q{p.x + out.x * reach, p.y + out.y * reach};
+                return rock(q) && rock({q.x + side.x, q.y + side.y}) && rock({q.x - side.x, q.y - side.y});
+            };
+            bool before = against(a), along = false; // along: the line's last point lies on this edge
+            for (int i = 1; i <= pieces; ++i) {
+                const auto p = at(i);
+                const bool here = against(p);
+                if (before && here) {
+                    if (line.empty()) {
+                        line.push_back(at(i - 1));
+                    }
+                    if (along) {
+                        line.back() = p;
+                    } else {
+                        line.push_back(p);
+                        along = true;
+                    }
+                } else {
+                    close();
+                    along = false;
+                }
+                before = here;
+            }
+        }
+        close();
+    }
+    return lines;
 }
 // A window, inside the hollow of its room, its corners round: the window's side on the right.
 Ring windowRing(const Window& window, const Bounds& hollow) {
@@ -1960,9 +2107,11 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
         }
         cutBoxes[o] = cutRegions[o].empty() ? Bounds{} : detail::boundsOf(cutRegions[o]);
     }
-    const auto takenAt = [&](WorldPoint q) {
+    // Whether another building than `except` takes the rock at a point.
+    const auto takenAt = [&](WorldPoint q, size_t except = std::numeric_limits<size_t>::max()) {
         for (size_t o = 0; o < built.size(); ++o) {
-            if (!cutRegions[o].empty() && contains(cutBoxes[o], q) && geometry::covers(cutRegions[o], q)) {
+            if (o != except && !cutRegions[o].empty() && contains(cutBoxes[o], q) &&
+                geometry::covers(cutRegions[o], q)) {
                 return true;
             }
         }
@@ -1971,6 +2120,15 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
     Surroundings left = around;
     if (around.rock) {
         left.rock = [&](WorldPoint q) { return around.rock(q) && !takenAt(q); };
+        // The rock left covers the edge of what a building takes only where it lies against it. Past an
+        // edge that lies inside another part of the same building the cut goes on anyway, so the rock the
+        // building takes itself is not looked at.
+        for (size_t b = 0; b < built.size(); ++b) {
+            const auto rockBeside = [&](WorldPoint q) { return around.rock(q) && !takenAt(q, b); };
+            for (auto& part : built[b].cut) {
+                part.covered = coveredStretches(part, rockBeside);
+            }
+        }
     }
     const auto rockKey = [&](const Bounds& box) {
         std::uint64_t key = 14695981039346656037ull ^ around.rockRevision;

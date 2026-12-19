@@ -140,7 +140,8 @@ taken back by undo gives the rock back as it was, caves included. Changing the t
 building moves the cut, the contact and the supports with it. Where the rock meets the front of the
 mass it closes over its edge in a thin seam, **Rock contact** in the casting settings (0.22 m; a slab
 gets a quarter of its thickness at most, and a seam never reaches into a room or a passage), so the
-building reads as set into the rock, not pasted onto it. Where the rock lies deep behind the front,
+building reads as set into the rock, not pasted onto it. The seam is only where the rock lies against
+the edge: a slab laid level with the top of a cliff shows none of the cliff's surface along its top. Where the rock lies deep behind the front,
 the seam fades out.
 
 A room's or a platform's **Terrain masking**, on by default (and a tunnel's, in its inspector), sets

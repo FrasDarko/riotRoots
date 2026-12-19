@@ -312,21 +312,43 @@ TunnelShape tunnelShape(std::span<const Tunnel> tunnels, size_t index, const Sty
         }
     }
     TunnelShape shape;
-    const size_t n = at.size();
-    if (n < 2) {
+    if (at.size() < 2) {
         return shape;
     }
-    // An end in a room is joined to it: drawn on through the room's wall into its hollow, never open.
-    const auto inCell = [&](WorldPoint p) {
-        return std::ranges::any_of(cells, [&](const Bounds& c) { return inBox(c, p); });
+    // An end in a room is joined to it: drawn on through the room's wall into its hollow, never open. A
+    // floor that ends on the room's floor runs on along it, level, so the two floors meet without a step
+    // and the tunnel never reaches under the room's floor; otherwise the end runs on as it points, no
+    // lower than the floor.
+    const auto cellOf = [&](WorldPoint p) {
+        const auto it = std::ranges::find_if(cells, [&](const Bounds& c) { return inBox(c, p); });
+        return it == cells.end() ? nullptr : &*it;
     };
-    const std::array joined{inCell(at.front()), inCell(at.back())};
-    if (joined[0]) {
-        at.front() = minus(at.front(), times(unit(minus(at[1], at[0])), 1.5 * style.wallM));
+    const std::array<const Bounds*, 2> rooms{cellOf(at.front()), cellOf(at.back())};
+    const std::array joined{rooms[0] != nullptr, rooms[1] != nullptr};
+    for (size_t end = 0; end < 2; ++end) {
+        if (!rooms[end]) {
+            continue;
+        }
+        const size_t k = end == 0 ? 0 : at.size() - 1, before = end == 0 ? 1 : at.size() - 2;
+        const auto way = unit(minus(at[k], at[before]));
+        const double into = 1.5 * style.wallM;
+        const double floor = rooms[end]->bottom - style.wallM; // a room's cell holds its floor slab
+        const bool onFloor = std::abs(at[k].y - floor) < touchM;
+        if (onFloor && tunnel.line == TunnelLine::Floor && way.y > 1e-9 && !isShaft(at[before], at[k])) {
+            const WorldPoint on{at[k].x + (way.x >= 0 ? into : -into), at[k].y};
+            if (end == 0) {
+                at.insert(at.begin(), on);
+                width.insert(width.begin(), width.front());
+            } else {
+                at.push_back(on);
+                width.push_back(width.back());
+            }
+            continue;
+        }
+        const double reach = way.y > 1e-9 ? std::min(into, (floor - at[k].y) / way.y) : into;
+        at[k] = plus(at[k], times(way, std::max(0., reach)));
     }
-    if (joined[1]) {
-        at.back() = plus(at.back(), times(unit(minus(at[n - 1], at[n - 2])), 1.5 * style.wallM));
-    }
+    const size_t n = at.size();
     // One band per segment: across it from `low` to `high` at each end, in units of `across`.
     struct Band {
         WorldPoint a, b, along, across;

@@ -132,7 +132,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   `prkos/level/builtGround.hpp`). Rooms and tunnels take the rock their envelope covers, with the free
   space of their openings; a platform takes what its slab covers, supports none. Foundry's lit view
   draws them against the rock's real depth, the rock closing over the edge of the mass in a thin
-  contact seam that never enters a free space; the walkable lines are the rock's less what buildings
+  contact seam where it lies against it, never entering a free space; the walkable lines are the rock's less what buildings
   take, plus their floors and the drawn paths. Supports stand only on rock that is left; an entrance
   into solid rock is marked and not dug; a tunnel end in a cave or the open air opens, one in solid
   rock stays closed. A room or platform can keep the rock whole (Terrain masking off).
@@ -183,7 +183,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   highest slab down so that loads run straight down; a building in the air stands on columns of its
   own), but two supports are never joined into one trunk, the rib between a bridge's two sides runs
   straight under a curved slab, and a support's surface is made on the editing thread
-  (reused while its outline stays). Jambs are drawn only in side openings.
+  (reused while its outline stays). Jambs are drawn only in side openings, not where a tunnel runs
+  in.
 - Nothing has been measured on the target hardware (`docs/PERFORMANCE.md`).
 - The rock's tiles bake the shadow of their own detail (shingles, tunnel walls) for the level's sun; a lamp
   casts none at that scale. Without a GPU, Foundry shows rock and rooms as flat silhouettes.

@@ -80,11 +80,12 @@ template <class Fill> void scan(const Grid& g, const Window& w, std::span<const 
         }
     }
 }
-/// The distance from every texel of the window to the nearest edge of the rings, up to `band`.
+/// The distance from every texel of the window to the nearest edge of the rings (or with `open`, of the
+/// lines), up to `band`.
 void edgeDistance(const Grid& g, const Window& w, std::span<const Ring> rings, double band,
-                  std::vector<float>& d) {
+                  std::vector<float>& d, bool open = false) {
     for (const auto& ring : rings) {
-        for (size_t k = 0; k < ring.size(); ++k) {
+        for (size_t k = 0; k + (open ? 1 : 0) < ring.size(); ++k) {
             const auto a = ring[k], b = ring[(k + 1) % ring.size()];
             const auto e = minus(b, a);
             const double squared = dot(e, e);
@@ -195,8 +196,10 @@ CutField cutField(std::span<const Building> buildings, const Style& style, doubl
         scan(grid, w, t.free, [&](int i, int j) { inFree[index(i, j)] = 1; });
         edgeDistance(grid, w, t.envelope, field.bandM, toEnvelope);
         edgeDistance(grid, w, t.free, field.bandM, toFree);
-        // Each part less its own contact, so that a thin slab keeps a thin one: the least of them.
-        std::vector<float> eroded(n, band);
+        // Each part less its own contact, so that a thin slab keeps a thin one: the least of them. Only
+        // along the stretches of its edge that the rock lies against (CutPart::covered); along the rest it
+        // is cut right up to the edge.
+        std::vector<float> eroded(n, band), toCovered(n, band);
         for (const auto& part : t.building->cut) {
             std::ranges::fill(inPart, std::uint8_t{0});
             std::ranges::fill(toPart, band);
@@ -206,8 +209,15 @@ CutField cutField(std::span<const Building> buildings, const Style& style, doubl
                 back = std::max(back, float(part.depthM));
             });
             edgeDistance(grid, w, part.rings, field.bandM, toPart);
+            const auto& toContact = part.covered ? toCovered : toPart;
+            if (part.covered) {
+                std::ranges::fill(toCovered, band);
+                edgeDistance(grid, w, *part.covered, field.bandM, toCovered, true);
+            }
+            const auto contact = float(part.contactM);
             for (size_t k = 0; k < n; ++k) {
-                eroded[k] = std::min(eroded[k], (inPart[k] ? -toPart[k] : toPart[k]) + float(part.contactM));
+                eroded[k] = std::min(eroded[k], inPart[k] ? -std::min(toContact[k] - contact, toPart[k])
+                                                          : std::min(toContact[k] + contact, toPart[k]));
             }
         }
         for (int j = w.j0; j < w.j0 + w.h; ++j) {

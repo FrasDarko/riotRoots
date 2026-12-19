@@ -4,7 +4,8 @@
 /// @details A building set into the terrain takes the rock of its envelope (Building::cut): T = T0 - (E u
 /// O u P), with real depth. The rock is cut back to each part of the envelope less its contact
 /// (CutPart::contactM: Style::contactM, a quarter of a slab's thickness at most), so that the rock covers
-/// the outer edge of the shell where the two meet (the rounded edge of profile E disappears into it), but
+/// the outer edge of the shell where the two meet (the rounded edge of profile E disappears into it): along
+/// the stretches of the edge the rock lies against (CutPart::covered), and right up to it elsewhere, but
 /// never nearer than `clearM` to the spaces the building keeps free: its hollows, its tunnels' space and
 /// its open openings. So the contact never fills a passage or moves a floor.
 ///

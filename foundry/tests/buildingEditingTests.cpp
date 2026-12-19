@@ -593,12 +593,12 @@ prkos::TerrainBrief cliff(double edge = 44) {
     brief.setCurveParameter(u"cliff", "tiers", 0);
     return brief;
 }
-// A hall partly in the cliff, a lower room under it, a tunnel down from the cave and one between the rooms,
-// and a 12 m ledge out of the cliff's top over the hall.
+// A hall partly in the cliff, a lower room under it, a tunnel down from the cave (4 m clear at its bend) and
+// one between the rooms, and a 12 m ledge out of the cliff's top over the hall.
 void drawBuildings(foundry::EditSession& session) {
     session.addBuildingRoom({28, 36, 17.5, 21.5});
     session.addBuildingRoom({40, 52, 9, 21.5});
-    prkos::buildings::Tunnel descent{{}, {{{18, 12}}, {{22, 12}}, {{28.25, 21.5}}}};
+    prkos::buildings::Tunnel descent{{}, {{{18, 12}}, {{22, 12}, 4.}, {{28.25, 21.5}}}};
     descent.clearWidthM = 3;
     session.addBuildingTunnel(descent);
     prkos::buildings::Tunnel passage{{}, {{{35.75, 21.5}}, {{40.25, 21.5}}}};
@@ -649,6 +649,15 @@ void sessionTerrainOrder() {
         supports += building.supports.size();
     }
     require(supports >= 1, "the ledge has a support");
+    // The rock covers the edge of what is taken only where it lies against it: not along the ledge's top.
+    const auto& top = set.back().cut;
+    require(!top.empty() && top[0].covered &&
+                std::ranges::none_of(*top[0].covered,
+                                     [](const std::vector<prkos::WorldPoint>& line) {
+                                         return std::ranges::all_of(
+                                             line, [](prkos::WorldPoint p) { return p.y < 4.1; });
+                                     }),
+            "no contact along the ledge's top");
 
     // The lower room moved out of the rock, and deleted: the rock comes back; Undo gives the same again.
     const auto before = cast(rockFirst);

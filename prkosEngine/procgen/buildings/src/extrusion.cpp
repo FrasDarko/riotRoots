@@ -538,13 +538,14 @@ Mesh extrude(std::span<const Building> buildings, const Style& style, const Pers
     for (const auto& building : buildings) {
         builder.building = std::uint16_t(mesh.origins.size());
         mesh.origins.push_back(building.origin);
-        // Behind the doorways through side walls, the wall returns at the back.
+        // Behind the doorways through side walls, the wall returns at the back; not where a tunnel runs
+        // into the room, whose space goes on behind the entrance.
         if (style.rounded) {
             for (const auto& cut : building.openings) {
                 const auto& o = cut.opening;
                 const bool side =
-                    o.kind == OpeningKind::Passage ||
-                    (o.kind == OpeningKind::Entrance && (o.wall == Wall::Left || o.wall == Wall::Right));
+                    o.kind == OpeningKind::Passage || (o.kind == OpeningKind::Entrance && o.other.empty() &&
+                                                       (o.wall == Wall::Left || o.wall == Wall::Right));
                 if (side && !o.closed) {
                     builder.jamb(cut.box, style.depthM);
                 }

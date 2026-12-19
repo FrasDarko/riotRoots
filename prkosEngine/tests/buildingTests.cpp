@@ -827,6 +827,54 @@ int main() {
                    shaft.floors[1].points.front().x == 7.2,
                "the room's floor stops at the shaft");
         checkTunnels(rooms, std::span{&down, 1}, "shaft from a room");
+        // A tunnel sloping down onto the room's floor, past its roof (3 m clear, 4 m at its bend): its
+        // walking line runs on level into the room and never under it, no opening is cut in the floor slab,
+        // the slope's floor is carried through the wall, and nothing of the wall or of the corner between
+        // the two entrances stands in the tunnel's space.
+        Tunnel descent{u"s", {{{-12, -9.5}}, {{-6.25, -9.5}, 4.}, {{wall / 2, 0}}}};
+        descent.clearWidthM = 3;
+        const auto slope = generate(rooms, style, {}, {}, std::span{&descent, 1}).front();
+        expect(find(slope, OpeningKind::Entrance, u"hall", Wall::Left) &&
+                   find(slope, OpeningKind::Entrance, u"hall", Wall::Roof) &&
+                   !find(slope, OpeningKind::Entrance, u"hall", Wall::Floor),
+               "a slope onto the floor enters through the wall and the roof, not the floor");
+        expect(std::ranges::all_of(slope.floors,
+                                   [](const auto& f) {
+                                       return std::ranges::all_of(f.points,
+                                                                  [](WorldPoint q) { return q.y < 1e-9; });
+                                   }) &&
+                   std::ranges::any_of(slope.floors,
+                                       [&](const auto& f) {
+                                           return std::ranges::any_of(f.points, [&](WorldPoint q) {
+                                               return std::abs(q.y) < 1e-9 && q.x <= wall / 2 + 1e-9;
+                                           });
+                                       }),
+               "its walking line comes down onto the room's floor and runs on along it");
+        expect(std::ranges::all_of(slope.floors,
+                                   [&](const auto& f) {
+                                       for (size_t k = 0; k + 1 < f.points.size(); ++k) {
+                                           const WorldPoint m{(f.points[k].x + f.points[k + 1].x) / 2,
+                                                              (f.points[k].y + f.points[k + 1].y) / 2 - .01};
+                                           if (inSolid(slope, m)) {
+                                               return false;
+                                           }
+                                       }
+                                       return true;
+                                   }),
+               "no floor runs on under the slope's");
+        const double atWall = -9.5 + 9.5 * (0 + 6.25) / (6.25 + wall / 2); // the slope's floor at x = 0
+        expect(inSolid(slope, {0, atWall + .05}) && !inSolid(slope, {0, atWall - .05}),
+               "the slope's floor is carried through the wall");
+        bool clear = true;
+        for (double x = -wall / 2; x <= wall / 2 + 1e-9; x += .05) {
+            for (double y = -6; y < 0; y += .05) {
+                const bool deep = inTunnel(slope, {x, y}) && inTunnel(slope, {x - .03, y - .03}) &&
+                                  inTunnel(slope, {x + .03, y + .03});
+                clear = clear && !(deep && inSolid(slope, {x, y}));
+            }
+        }
+        expect(clear, "no wall stands in the tunnel's space where it enters");
+        checkTunnels(rooms, std::span{&descent, 1}, "slope onto a room's floor");
         const auto places = prkos::buildings::openingPlaces(rooms, style, std::span{&down, 1});
         expect(std::ranges::any_of(
                    places,

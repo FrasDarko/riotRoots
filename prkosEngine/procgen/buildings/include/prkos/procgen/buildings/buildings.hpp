@@ -427,6 +427,11 @@ struct CutPart {
     /// How far the rock left covers its outer edge, metres (cutField()): Style::contactM, for a platform's
     /// slab a quarter of its thickness at most, so that the slab shows.
     double contactM{};
+    /// Where it does: the stretches of the rings' edges that the rock (Surroundings::rock, less what the
+    /// buildings take) lies against outside, as lines. Along the rest the rock is cut right up to the edge,
+    /// so that none of its surface shows on the shell where the rock only reaches the edge, as on a slab
+    /// laid on it. Unset when the rock is not known: along every edge.
+    std::optional<std::vector<std::vector<WorldPoint>>> covered;
     bool operator==(const CutPart&) const = default;
 };
 /// @brief One building: rooms that touch, and the tunnels that reach them or each other, cast as one piece.

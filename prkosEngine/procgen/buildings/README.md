@@ -81,8 +81,13 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
    rock given one that leaves the rock into free space too (step 12); an end in a room is joined to it. A tunnel that reaches a room is cast with the room's building in one
    piece: an entrance is proposed where it passes through the room's wall, roof or floor slab (none
    where an open entrance already lets half of it through), from the room's floor up where the
-   floors meet, and every corner where tunnel and room cross is rounded. Its floors, cut where a
-   room's floor or a junction takes over, are gameplay like the rooms'.
+   floors meet, and every corner where tunnel and room cross is rounded. Where it runs in through
+   open entrances it makes one passage with the room: what of the room's walls, and of the corner
+   between two such entrances, lies in its space goes, no jamb stands in the back of it, and its own
+   structure stays in the entrance (the floor of a slope is carried through the wall). A floor that
+   comes down onto the room's floor runs on along it, level, never under it and without an opening
+   in the floor slab. Its floors, cut where a room's floor or a junction takes over, are gameplay like
+   the rooms'; a room's floor gives way where the tunnel's structure stands on it.
 9. **Platforms** (`Platform`). A line of points is the top of a slab, exactly where characters walk,
    running one way across and no segment steeper than 70°; every drawn point stays where it is. The
    slab hangs `thicknessM` under it, square to each segment, its underside joined in mitres. A slab
@@ -171,7 +176,7 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     `Style::rounded` (profile E, the default) the edge where the section turns back is a quarter of
     a superellipse whose radius follows the local thickness, the rear wall meets floors and ceilings
     in a cove (`rearCoveM`) and a side opening's wall returns as a jamb in the back of the depth
-    (`jambM`); without it, the faces are flat with a bevel (`bevelM`). The whole building is one
+    (`jambM`), but not where a tunnel runs in, whose space goes on behind it; without it, the faces are flat with a bevel (`bevelM`). The whole building is one
     material: inside a hollow a surface is lit less the deeper it lies, continuously, so no edge of
     light shows where one kind of surface turns into another, and every vertex gives back where it lies
     before the projection in the building's own frame (`materialPosition`, from `Building::origin`, the
@@ -183,14 +188,18 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     whenever either changes, so it does not matter which was drawn first, and moving or deleting a
     building gives the rock back, caves and all. E is the whole cast envelope of the rooms and tunnels
     set into it (`terrainMasking`, on by default): walls, roofs, floor slabs and the space inside, as
-    far back as each reaches; O the open openings through it; P the slabs of its platforms, which take
+    far back as each reaches (a room's cast face with its structure where that runs on past the face,
+    as the square end of a floor slab under an entrance at a corner); O the open openings through it; P the slabs of its platforms, which take
     the rock they overlap and dig no passage over their tops. An element that keeps the rock takes
     nothing: its exact place (a room's grown by `maxSwellM` and a wall) stays out of its building's cut,
     it is drawn behind the rock and makes no space in it. `taken` is the same in the gameplay plane,
     exact; `prkos::BuiltGround` (`prkos::level`) takes it out of the terrain's collision. `cutField`
     samples the cut for a renderer: the rock is cut back to each part of the envelope less its contact
     (`CutPart::contactM`: `Style::contactM`, 0.22 m, a quarter of a slab's thickness at most), so that it
-    covers the shell's rounded outer edge where the two meet, but never nearer
+    covers the shell's rounded outer edge where the two meet: only along the stretches of the edge the
+    rock left lies against (`CutPart::covered`: rock past the contact and beside it), so that rock whose
+    surface only reaches the edge, as a cliff's top under a slab laid level with it, is cut right up to
+    the edge and none of its surface shows on the shell; but never nearer
     than `clearM` (4 cm) to a hollow, a tunnel's space or an open opening, and never beyond the
     envelope. What the buildings take matters to the rest: supports anchor in and stand on the rock
     that is left (a gallery in a hall dug into the rock is no longer carried by the rock dug out of the
