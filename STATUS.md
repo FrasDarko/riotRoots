@@ -126,6 +126,16 @@ One page: what works, what is in progress, what is missing. Update it when that 
   deck or a roof its trunk widens into that top and stops short of a free end. A slab nothing can
   carry is marked. They are shown in outline while the designer
   drags and in depth after, and are for the eye only.
+- Buildings are set into the terrain they stand in, worked out again from the terrain and the
+  buildings as they are, so the order they were drawn in does not matter and moving or deleting one
+  gives the rock back, caves included (`Building::cut`, `prkos/procgen/buildings/terrainCut.hpp`,
+  `prkos/level/builtGround.hpp`). Rooms and tunnels take the rock their envelope covers, with the free
+  space of their openings; a platform takes what its slab covers, supports none. Foundry's lit view
+  draws them against the rock's real depth, the rock closing over the edge of the mass in a thin
+  contact seam that never enters a free space; the walkable lines are the rock's less what buildings
+  take, plus their floors and the drawn paths. Supports stand only on rock that is left; an entrance
+  into solid rock is marked and not dug; a tunnel end in a cave or the open air opens, one in solid
+  rock stays closed. A room or platform can keep the rock whole (Terrain masking off).
 - Interface tests (label `gui`) drive the real editor window with synthetic input: the Terrain tool,
   the Building tool and its Tunnel and Platform modes, and an earlier room's shape and tunnel.
 
@@ -165,9 +175,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
   (`gait.cpp`, `slopeFeet.cpp`, `slopeArms.cpp`), one shared layer for foot placement, bat handling
   and transitions, one callable-reference type instead of three, the bat grip for any held item,
   smaller motion fixtures (21 MB).
-- Buildings have no stairs, equipment, foundations, textures or lighting of their own yet, are not
-  drawn with the rock in the GPU pass (Foundry draws them over it, or behind it for tunnels that leave
-  the rock whole), have no navigation and are not in the game. Supports: slabs and buildings hold
+- Buildings have no stairs, equipment, foundations, textures or lighting of their own yet, have no
+  navigation and are not in the game (the rock's collision with buildings set into it is used by
+  Foundry and the tests only). Without a GPU, Foundry draws them over the rock with no cut; a buried
+  room's rear windows show the backdrop, since the rock is known only to its front surface. Supports: slabs and buildings hold
   each other up (a row of columns under each free run, as many as its height asks for, placed from the
   highest slab down so that loads run straight down; a building in the air stands on columns of its
   own), but two supports are never joined into one trunk, the rib between a bridge's two sides runs

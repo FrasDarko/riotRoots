@@ -14,8 +14,8 @@
 /// @code
 ///   const auto& built = session.buildings();                  // prkos::buildings::generate(...)
 ///   const prkos::BuiltGround ground(terrain->ground, built);  // terrain: a prkos::LevelTerrain
-///   for (const prkos::Path& walk : ground.walks) { /* the rock's tops outside the buildings, then floors */
-///   } bool blocked = ground.solid({12, 4});                     // rock not taken, or a building's solid
+///   for (const prkos::Path& walk : ground.walks) { /* rock tops, then floors, then paths */ }
+///   bool blocked = ground.solid({12, 4});                     // rock not taken, or a building's solid
 /// @endcode
 #pragma once
 #include "prkos/level/groundSurvey.hpp"

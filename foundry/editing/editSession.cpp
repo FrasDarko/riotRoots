@@ -328,15 +328,17 @@ void EditSession::refreshBuildings() {
         ground = current.terrain->curves;
     }
     ground.insert(ground.end(), current.authored.paths.begin(), current.authored.paths.end());
-    // Supports stand on the rock: a new one is another revision.
+    // The buildings stand in the rock: supports anchor in what they leave of it, tunnels open out of it and
+    // entrances are not proposed into it. A new rock is another revision, and the buildings are cast again
+    // with it, whichever changed first.
     if (rock != castRock) {
         castRock = rock;
         ++castRockRevision;
     }
     if (current.buildingRooms == castRooms && current.buildingTunnels == castTunnels &&
         current.buildingPlatforms == castPlatforms && current.buildingStyle == castStyle &&
-        current.buildingOpenings == castOpenings && ground == castGround &&
-        (current.buildingPlatforms.empty() || castWith == castRockRevision)) {
+        current.buildingOpenings == castOpenings && ground == castGround && castWith == castRockRevision &&
+        built) {
         return;
     }
     cast = prkos::buildings::generate(current.buildingRooms, current.buildingStyle, current.buildingOpenings,
@@ -349,6 +351,7 @@ void EditSession::refreshBuildings() {
     castStyle = current.buildingStyle;
     castOpenings = current.buildingOpenings;
     castGround = std::move(ground);
+    built.emplace(rock ? rock->ground : prkos::GroundSurvey{}, cast, current.authored.paths);
 }
 prkos::buildings::Surroundings EditSession::surroundings(bool draft) const {
     prkos::buildings::Surroundings around;
@@ -666,6 +669,15 @@ void EditSession::setBuildingWindows(const prkos::organic::Id& id,
             doc.validate();
         },
         {}, false, amend);
+}
+void EditSession::setBuildingRoomMasking(const prkos::organic::Id& id, bool masking) {
+    edit([&](auto& doc) {
+        const auto room = std::ranges::find(doc.buildingRooms, id, &prkos::buildings::Room::id);
+        if (room == doc.buildingRooms.end()) {
+            throw std::invalid_argument("Select an existing building room.");
+        }
+        room->terrainMasking = masking;
+    });
 }
 prkos::organic::Id EditSession::addBuildingPlatform(prkos::buildings::Platform platform) {
     if (!platform.valid()) {

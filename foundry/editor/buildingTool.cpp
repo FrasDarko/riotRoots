@@ -21,7 +21,7 @@ using prkos::organic::Bounds;
 
 constexpr SDL_Color roomColour{150, 205, 168, 255}, chosenColour{255, 213, 128, 255},
     snapColour{100, 210, 247, 255}, proposedColour{120, 190, 255, 255}, decidedColour{240, 150, 90, 255},
-    closedColour{150, 150, 150, 255}, previewColour{140, 255, 160, 255};
+    closedColour{150, 150, 150, 255}, previewColour{140, 255, 160, 255}, blockedColour{235, 96, 96, 255};
 using prkos::buildings::OpeningKind;
 using prkos::buildings::Wall;
 
@@ -554,6 +554,7 @@ void LevelEditor::drawBuildingGuides(SDL_Renderer* renderer, const prkos::Camera
                 color(renderer, previewed            ? previewColour
                                 : chosen             ? chosenColour
                                 : cut.opening.closed ? closedColour
+                                : cut.blocked        ? blockedColour
                                 : cut.authored       ? decidedColour
                                                      : proposedColour);
                 const auto& b = cut.box;
@@ -640,7 +641,21 @@ void LevelEditor::inspectBuildingRoom(prkos::Camera& camera) {
         } catch (const std::exception& error) {
             message = error.what();
         }
+        return; // the room was replaced
     }
+    bool masking = room->terrainMasking;
+    if (ImGui::Checkbox("Terrain masking##room", &masking)) {
+        editStart = SDL_GetTicksNS();
+        const auto id = room->id;
+        session.setBuildingRoomMasking(id, masking);
+        editName = "building room";
+        message = masking ? "Room set into the terrain." : "The rock stays whole over the room.";
+        dirtyCanvas = true;
+        return;
+    }
+    traceItem("Terrain masking##room");
+    tip("Set the room into the terrain where it lies in it: its envelope, the space inside and all, takes "
+        "the rock. Off: the rock stays whole over it, it is drawn behind the rock and makes no space in it.");
     // Windows through the rear wall: where it shows, and only there.
     section("WINDOWS");
     auto windows = room->windows;
@@ -831,6 +846,10 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     slider("Vault", style.vault, 0.f, .5f,
            "How round the upper corners inside a room are, as a share of its smaller side.");
     slider("Depth (m)", style.depthM, .5f, 20.f, "How far back from the front the buildings reach.");
+    slider(
+        "Rock contact (m)", style.contactM, 0.f, .5f,
+        "How far the rock covers the outer edge of a building set into it, a slab's no more than a quarter "
+        "of its thickness; never nearer than 4 cm to the space inside.");
     ImGui::Checkbox("Rounded edges (profile E)", &style.rounded);
     traceItem("Rounded edges (profile E)");
     tip("Round the edges of the front cross-section into the depth, with a cove where the rear wall meets a "
@@ -932,6 +951,11 @@ void LevelEditor::inspectBuildingOpening() {
                               : !cut->proposed ? "Added by hand"
                               : cut->authored  ? "Proposed, adjusted"
                                                : "Proposed");
+    if (cut->blocked) {
+        ImGui::TextWrapped(
+            "It leads into solid rock: the rock outside is not cut away for it. Close it, move "
+            "it, or reach it with a tunnel.");
+    }
     const bool vertical = upright(o);
     auto at = *o.at, size = *o.size;
     const char* atLabel = vertical ? "Above its foot (m)" : "From the left (m)";

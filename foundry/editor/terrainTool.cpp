@@ -539,7 +539,8 @@ void LevelEditor::drawTerrainGuides(SDL_Renderer* renderer, const prkos::Camera&
 
     const auto& terrain = session.terrain();
     if (showWalks && terrain && !terrainDraft) {
-        for (const auto& walk : terrain->ground.walks) {
+        // What characters walk on: the rock's tops outside what the buildings take, their floors, the paths.
+        for (const auto& walk : session.builtGround().walks) {
             const auto points = projected(walk.points);
             polyline(renderer, points, 5 * px, walkShadow);
             polyline(renderer, points, 2.5f * px, walkLine);
@@ -692,7 +693,8 @@ void LevelEditor::inspectTerrain() {
         "drag pans. D");
     ImGui::SameLine();
     ImGui::Checkbox("Walkable", &showWalks);
-    tip("Show the lines a character can walk on, as the generator found them.");
+    tip("Show the lines a character can walk on: the tops of the rock the generator found, less where "
+        "buildings set into it take it, the buildings' floors and the drawn paths.");
     if (shown.curves.empty()) {
         ImGui::TextWrapped("No lines: the terrain is flat ground. Draw a line to raise rock.");
     }

@@ -499,6 +499,10 @@ void LevelEditor::inspectBuildingPlatform(prkos::Camera& camera) {
     }
     traceItem("No supports");
     tip("No supports: the slab stays as drawn, its joints kept.");
+    ImGui::Checkbox("Terrain masking##platform", &next.terrainMasking);
+    traceItem("Terrain masking##platform");
+    tip("Set the slab into the terrain where it lies in it: it takes the rock it overlaps, and digs nothing "
+        "over its top. Off: the rock stays whole over it.");
     ImGui::Checkbox("Inherit building settings##platform", &next.inherit);
     traceItem("Inherit building settings##platform");
     tip("Take the depth from what the platform joins and the supports' rib width from the casting style.");

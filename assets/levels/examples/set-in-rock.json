@@ -1,0 +1,159 @@
+{
+  "version": 3,
+  "units": "m",
+  "generation": {
+    "structure": "4.2",
+    "space": "3.2",
+    "assets": "slikarski-c-1",
+    "architecture": "industrija-1.3",
+    "seed": 37
+  },
+  "paths": [],
+  "nextObjectId": 1,
+  "terrain": {
+    "seed": 11,
+    "groundY": 22.0,
+    "curves": [
+      {
+        "id": "cliff",
+        "points": [
+          {
+            "x": 0,
+            "y": 4
+          },
+          {
+            "x": 14,
+            "y": 3.75
+          },
+          {
+            "x": 30,
+            "y": 4.25
+          },
+          {
+            "x": 44,
+            "y": 4
+          }
+        ],
+        "parameters": {
+          "tiers": 0,
+          "holes": 0,
+          "arches": 0,
+          "legs": 0,
+          "undercut": 0.3
+        }
+      },
+      {
+        "id": "cave",
+        "points": [
+          {
+            "x": 8,
+            "y": 12
+          },
+          {
+            "x": 15,
+            "y": 12.25
+          },
+          {
+            "x": 22,
+            "y": 12
+          }
+        ],
+        "parameters": {
+          "holes": 0,
+          "arches": 0,
+          "legs": 0
+        }
+      },
+      {
+        "id": "ground",
+        "points": [
+          {
+            "x": 44,
+            "y": 21.5
+          },
+          {
+            "x": 70,
+            "y": 21.5
+          },
+          {
+            "x": 96,
+            "y": 21.5
+          }
+        ]
+      }
+    ],
+    "parameters": {
+      "arches": 0,
+      "legs": 0,
+      "holeDensity": 0,
+      "undercut": 0.3
+    }
+  },
+  "buildingsV1": {
+    "rooms": [
+      {
+        "id": "vault",
+        "left": 28,
+        "right": 36,
+        "top": 17.5,
+        "bottom": 21.5
+      },
+      {
+        "id": "hall",
+        "left": 40,
+        "right": 52,
+        "top": 9,
+        "bottom": 21.5
+      }
+    ],
+    "tunnels": [
+      {
+        "id": "descent",
+        "points": [
+          {
+            "x": 18,
+            "y": 12
+          },
+          {
+            "x": 22,
+            "y": 12
+          },
+          {
+            "x": 28.25,
+            "y": 21.5
+          }
+        ],
+        "clearWidthM": 3
+      },
+      {
+        "id": "passage",
+        "points": [
+          {
+            "x": 35.75,
+            "y": 21.5
+          },
+          {
+            "x": 40.25,
+            "y": 21.5
+          }
+        ],
+        "clearWidthM": 3
+      }
+    ],
+    "platforms": [
+      {
+        "id": "ledge",
+        "points": [
+          {
+            "x": 40,
+            "y": 4
+          },
+          {
+            "x": 52,
+            "y": 4
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -130,6 +130,28 @@ A room's **Windows** (in its section of the tab) go through its rear wall: **Add
 its upper middle, and its sides and corner radius are set in metres. A window shows only where the rear
 wall is, and moves with its room.
 
+#### Buildings in the rock
+
+A building drawn into the terrain is set into it. The rock its mass covers, and the free space of its
+openings, are taken out: from the picture, at the depth the building really reaches, and from what
+characters meet there. The rock itself is never changed: it is worked out again from the terrain and
+the buildings as they are, so it does not matter which was drawn first, and a room moved, deleted or
+taken back by undo gives the rock back as it was, caves included. Changing the terrain under a
+building moves the cut, the contact and the supports with it. Where the rock meets the front of the
+mass it closes over its edge in a thin seam, **Rock contact** in the casting settings (0.22 m; a slab
+gets a quarter of its thickness at most, and a seam never reaches into a room or a passage), so the
+building reads as set into the rock, not pasted onto it. Where the rock lies deep behind the front,
+the seam fades out.
+
+A room's or a platform's **Terrain masking**, on by default (and a tunnel's, in its inspector), sets
+it into the rock; off, the rock stays whole over it and covers it where it lies in front, and no
+passable space appears there. A platform takes only the rock its slab covers; supports take none. An
+entrance that leads into solid rock is outlined in red: the rock outside is not dug away for it, so
+close it, move it or reach it with a tunnel. A tunnel whose end comes out of the rock into a cave or
+the open air gets an opening there; an end in solid rock stays closed. The **Walkable** lines of the
+Terrain tab show what characters walk on: the rock's tops outside what the buildings take, the
+buildings' floors and the drawn paths.
+
 #### Tunnels
 
 A tunnel is drawn as a line of points, and one tunnel can be a corridor, a slope and a shaft in turn.
@@ -162,8 +184,8 @@ point to move it, a segment to move both its ends, a width handle (the diamond a
 widen or narrow the tunnel there; widths change evenly between points, and a floor stays where it is.
 A double click on its line inserts a point. **Delete** removes the chosen point, or the tunnel when it
 is selected as a whole. The inspector sets the tunnel's line, clear width, wall thickness, depth, how
-round its bends and junctions are, **Auto connect**, **Terrain masking** (a tunnel in the rock cuts it
-so that the passage shows; without it the rock covers it) and **Inherit building settings** (the
+round its bends and junctions are, **Auto connect**, **Terrain masking** (see Buildings in the rock)
+and **Inherit building settings** (the
 buildings' wall thickness and depth); for the chosen point its position and its own width. Every
 change is one undo step.
 
@@ -195,7 +217,8 @@ another platform, few tall ones high over the ground, each straight under a colu
 slab where it can. A building drawn in the air gets such columns under it too. On the ground a column's
 foot spreads under the surface;
 on another platform, a deck or a roof it widens into that top and keeps clear of a free end, moving in
-from the end by itself when the lower platform is drawn shorter. Where
+from the end by itself when the lower platform is drawn shorter. Supports stand only on what is left:
+on rock no building takes, never on their own slab, and never through a room's free space. Where
 nothing can carry it, the slab stays and the place is marked with a red cross, **no support**.
 **No supports** keeps the slab and its joints alone.
 
@@ -230,8 +253,9 @@ it.
 
 - A **green circle** marks a line end that joins another line. The generator builds a ramp there,
   between the two levels.
-- The **green lines** are where a character can actually walk, as the generator found them. Turn
-  them off with **Walkable** in the Terrain tab.
+- The **green lines** are where a character can actually walk: the rock's tops as the generator
+  found them, less what buildings set into the rock take, with the buildings' floors and the drawn
+  paths. Turn them off with **Walkable** in the Terrain tab.
 - The **dashed line** is the ground line: everything below it is solid. The terrain has no size of
   its own. It reaches a few metres beyond its lines and under everything else the level holds,
   growing in 10 m steps. A line may rise at most 120 m above the ground line. Moving the terrain's
