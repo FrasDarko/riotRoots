@@ -126,7 +126,7 @@ lines, layout, arches, galleries and talus do not change.
   a coarser one than a full build's (a preview) keeps an opening only with a margin (`OchreTable::fullGrid`,
   `coarseInner`), so that it shows the full build's openings, fewer of the small ones, and almost never one
   the full build closes (1077 of 1082 on the seeds 0..19; the others lie where the coarse grid sees the body
-  thicker than it is).
+  thicker, or the opening larger, than it is).
 - **One decision per cell.** A candidate is kept with a probability from the compactness of the rock at its
   centre (`visual::compactnessAt`) times `OCHRE_GAIN`; closed candidates still bound their neighbours. The
   gain is calibrated on the seeds 0..19 so the openings cover 0.60 of the Legacy area.
