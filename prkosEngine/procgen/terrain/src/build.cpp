@@ -153,6 +153,15 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
     const std::size_t count = val.size();
     const auto code = [&](std::size_t k) { return static_cast<Region>(val[k] & trace::CODE_MASK); };
     const auto inWorld = [&](double x, double y) { return x >= 0 && x <= W && y >= 0 && y <= H; };
+    // the OchreV1 look (visual.hpp): its noise seed and the persistent identity of every surface, in the
+    // order of L.surfs (a curve dropped as too short leaves a gap in the input)
+    const bool ochreLook = visualV2Active(L.P, opts.visual);
+    const std::uint32_t noiseSeed = visual::noiseSeed(jsm::toUint32(L.seed));
+    std::vector<std::uint64_t> surfaceIds;
+    for (const layout::Surface& S : L.surfs) {
+        const std::size_t in = static_cast<std::size_t>(S.inputIndex);
+        surfaceIds.push_back(in < opts.surfaceIds.size() ? opts.surfaceIds[in] : 0);
+    }
 
     // recessed layers are dilated 2 nodes under the front rock -> no gap along the shared edge
     const auto dilate = [&](const std::function<bool(Region)>& isBack) {
@@ -318,17 +327,11 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         o.ny = F.ny;
         o.g = g;
         o.y0 = F.y0;
-        if (visualV2Active(L.P, opts.visual)) {
-            std::vector<std::uint64_t> ids;
-            for (const layout::Surface& S : L.surfs) {
-                const std::size_t in = static_cast<std::size_t>(S.inputIndex);
-                ids.push_back(in < opts.surfaceIds.size() ? opts.surfaceIds[in] : 0);
-            }
-            const std::uint32_t noise = visual::noiseSeed(jsm::toUint32(L.seed));
-            const visual::Bedding bedding(L.curves, ids, noise);
+        if (ochreLook) {
+            const visual::Bedding bedding(L.curves, surfaceIds, noiseSeed);
             ribs::OchreOptions ochre;
             ochre.look = opts.visual.forBuild();
-            ochre.seed = noise;
+            ochre.seed = noiseSeed;
             ochre.frame = {opts.worldOriginM[0], opts.worldOriginM[1]};
             ochre.bedding = &bedding;
             ochre.partDepth = BODY.depth;
@@ -678,6 +681,12 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         }
     }
 
+    // (from the collision alone)
+    Walkable walkable; // headroom 46, maxStep 14
+    if (opts.walk) {
+        walkable.lines = walkLines(collRings, fColl, walkable.headroom, walkable.maxStep);
+    }
+
     // plates (cap, talus and the flakes on the body)
     // (the lower beds leave the strut openings open: they reach up to the cap)
     // (the cap's front lies just in front of the body's: plates::BEDS.lip)
@@ -715,11 +724,6 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         std::vector<Plate> slabs = plates::ground(L, o);
         plates.insert(plates.end(), std::make_move_iterator(slabs.begin()),
                       std::make_move_iterator(slabs.end()));
-    }
-
-    Walkable walkable; // headroom 46, maxStep 14
-    if (opts.walk) {
-        walkable.lines = walkLines(collRings, fColl, walkable.headroom, walkable.maxStep);
     }
 
     Description terrain;
@@ -775,16 +779,12 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         stats->cells = static_cast<int>(F.act.size());
     }
     terrain.projection = opts.projection;
-    if (visualV2Active(L.P, opts.visual)) {
+    if (ochreLook) {
         terrain.visual.version = ochreVisualVersion;
         terrain.visual.params = opts.visual.forBuild();
         terrain.visual.originM = opts.worldOriginM;
-        // one surface per surviving curve, in the order of `source.curves`; the identity of each is the one
-        // given for the curve it came from (a curve dropped as too short leaves a gap in the input)
-        for (const layout::Surface& S : L.surfs) {
-            const std::size_t in = static_cast<std::size_t>(S.inputIndex);
-            terrain.visual.surfaceIds.push_back(in < opts.surfaceIds.size() ? opts.surfaceIds[in] : 0);
-        }
+        // one surface per surviving curve, in the order of `source.curves`
+        terrain.visual.surfaceIds = std::move(surfaceIds);
     }
     return terrain;
 }
