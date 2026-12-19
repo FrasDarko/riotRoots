@@ -5,7 +5,7 @@ and a camera, and a different game can feed it its own data.
 
 | Header | Gives you |
 | --- | --- |
-| `prkos/render/painterlyRenderer.hpp` | `prkos::paint::PainterlyRenderer`: draws castings and building envelopes with the registered materials on the SDL GPU device. `Instance` is one thing to draw and `Appearance` sets the level's view and sun, the shadows, the lamps (`Lamp`: point lights), the detail, the weathering and the inspection channel; `Backdrop` the rock drawn with them, the daylight inside rooms and caves, and the buildings set into the rock (`BuildingVertex`) with what they take of it. |
+| `prkos/render/painterlyRenderer.hpp` | `prkos::paint::PainterlyRenderer`: draws castings and building envelopes with the registered materials on the SDL GPU device. `Instance` is one thing to draw and `Appearance` sets the level's view and sun or the sky's light (`SkyLight`: a day that passes), the shadows, the lamps (`Lamp`: point lights), the detail, the weathering and the inspection channel; `Backdrop` the rock drawn with them, the daylight inside rooms and caves, and the buildings set into the rock (`BuildingVertex`) with what they take of it. |
 | `prkos/render/models.hpp` | `prkos::paint::ModelHandle` and `ModelInstance`: any `prkos::model::Model` (a skinned character, a held item, a prop) uploaded once and drawn every frame among the rooms and rock, lit and shadowed as they are (`PainterlyRenderer::uploadModel`, `draw`, `drawModels`) |
 | `prkos/render/painterlyMesh.hpp` | the CPU side of that renderer: meshes and material slots, without SDL |
 | `prkos/render/skinLibrary.hpp` | `prkos::paint::SkinLibrary`: editable surface treatments of the architecture, and their PNGs |
@@ -44,15 +44,16 @@ SDL_RenderPresent(renderer);
 `prkosEngine/runtime/README.md`).
 
 The terrain layer paints every tile of the rock as its surface, not as the painter's lit picture
-(`prkos::terrain::paint::Surface`: normal, depth and value factor in an RGBA16 texture; occlusion,
-the shadow of its own detail, hole sky and coverage; the colour rule's terms) and uploads the three
-textures to the GPU device at once, with the terrain's shading constants (`TerrainShading`: the light,
-the sky, the holes, the shadow rays, the material's ramp and tints, one uniform block under SDL's 4 KiB).
-It also paints the rock up to 200 units (about 8 m) beyond the view on the side of the light, whose
-shadows fall into the view. `PainterlyRenderer::draw` draws the tiles of `Backdrop::behind` before the
-rooms and those of `Backdrop::front` (rock the rooms are dug into) after them and lights them in
-`shaders/terrain.frag`: the painter's shading and colour rule, so the tile looks as painted
-(`engine.render.terrain-shading` compares the two: 99.9 % of the pixels within 3 of 255). Rock of the
+(`prkos::terrain::paint::Surface`: normal, depth and value factor in an RGBA16 texture; occlusion, the
+shadow of its own detail, hole sky and coverage; the colour rule's terms) and uploads the three textures to
+the GPU device at once, with the terrain's shading constants (`TerrainShading`: the light, the sky, the
+holes, the shadow rays, the material's ramp and tints, one uniform block under SDL's 4 KiB). It also paints
+the rock as far beyond the view towards the light as the shadow rays reach (200 units, about 8 m, along the
+ray), whose shadows fall into the view, and lists the tiles it paints ahead of the view, so that the shadows
+the renderer keeps have their depth before they come into view. `PainterlyRenderer::draw` draws the tiles of
+`Backdrop::behind` before the rooms and those of `Backdrop::front` (rock the rooms are dug into) after them
+and lights them in `shaders/terrain.frag`: the painter's shading and colour rule, so the tile looks as
+painted (`engine.render.terrain-shading` compares the two: 99.9 % of the pixels within 3 of 255). Rock of the
 OchreV1 look (`Shading::ochre`, `misc.z` 2) carries its albedo in the terms instead, which the shader lights
 once in linear light (the same test compares that picture too). `TerrainLayer::setMask` paints one of the
 masks of that look instead, for inspection, which the shader shows as it is (`misc.z` 3).
@@ -60,24 +61,26 @@ masks of that look instead, for inspection, which the shader shows as it is (`mi
 A tile's resolution follows from the camera's pixels per metre (`terrainTileLevel` in `detail.hpp`): at Full
 detail each of its pixels covers 0.7 to 1.43 of the screen's, and the painter fades the rock's details by it.
 
-One light, the level's, lights the rock, the rooms and the castings, and the sun's shadows are cast every frame
-(`Appearance::shadows`) for all of them together, as the painter casts the rock's (its step 4) but on a
-lattice at the screen's resolution (at most eight texels per unit), fixed in the level and reaching as
-far beyond the view as the rock painted for it. `shaders/rockDepth.frag` draws the rock's depth,
-`castingDepth.frag` that of the rooms and castings within their parity mask (those up to 8 m beyond the
-view on the side of the sun too) and `modelDepth.frag` that of the buildings set into the rock, the nearest
-staying. A room dug into the rock first clears the rock's
-depth within its mask (`castingCut.frag`): the rock dug out of it casts no shadows, while the rock laid
-over its edges (`Backdrop::front`) still does. `shadowMin.frag` keeps the nearest depth of its
-4 x 4 and 16 x 16 blocks (`fullscreen.vert`), so that `shadowMarch.frag` skips what cannot shadow a ray,
-and `shadowSoften.frag` softens the edges, along the rows and then the columns, as softly on the screen
-as the painter at half its resolution; `terrain.frag` and `casting.frag` sample them depth-aware
-(`shadow.glsl`), as the painter does. Without rock the sun's ray is the one the painter would cast with
-(`prkos::terrain::paint::shadowRay`). In a 1920 x 1080 view the shadows cost about 0.6 ms on the
-development machine's integrated GPU with the level seen from afar (16 pixels per metre) and 0.8 ms as a
-player sees it (64), and 0.3 ms more at most with 114 000 triangles of buildings (0.5 ms with four lamps);
-the test above prints them, and checks that they fall where the painter's do and that rooms, buildings and
-the rock shadow each other.
+One light, the level's, lights the rock, the rooms and the castings, and the sun's shadows are cast on the
+GPU (`Appearance::shadows`) for all of them together, as the painter casts the rock's (its step 4) but on a
+lattice at the screen's resolution (at most eight texels per unit; `Appearance::shadowDetail` takes half or
+a quarter of that), fixed in the level and reaching as far beyond the view as the rock painted for it. The
+lattice keeps what the rock, the rooms and the buildings cast from frame to frame: it casts them again only
+where a tile or a room comes or goes or the buildings or what they take of the rock are replaced, where it
+comes to lie anew as the view moves (in steps of 128 texels, with as many to spare around the view), or all
+over when the light, the resolution or the depths change. `shaders/rockDepth.frag` draws the rock's depth,
+`castingDepth.frag` that of the rooms and castings within their parity mask (those up to 8 m beyond the view
+on the side of the sun too) and `buildingDepth.frag` that of the buildings set into the rock, the nearest
+staying. A room dug into the rock first clears the rock's depth within its mask (`castingCut.frag`): the rock
+dug out of it casts no shadows, while the rock laid over its edges (`Backdrop::front`) still does.
+`shadowMin.frag` keeps the nearest depth of its 4 x 4 and 16 x 16 blocks (`fullscreen.vert`), so that
+`shadowMarch.frag` skips what cannot shadow a ray (the march is `shaders/latticeMarch.glsl`, shared with the
+lamps and the models), and `shadowSoften.frag` softens the edges, along the rows and then the columns, as
+softly on the screen as the painter at half its resolution; `terrain.frag`, `casting.frag` and
+`building.frag` sample them depth-aware (`shadow.glsl`), as the painter does. Without rock the sun's ray is
+the one the painter would cast with (`prkos::terrain::paint::shadowRay`). The test above prints what the
+shadows cost and checks that they fall where the painter's do, that rooms, buildings and the rock shadow each
+other, and that those kept are the ones cast anew after a building came, changed or went.
 
 Lamps (`Appearance::lamps`, at most `maxLamps` a frame: the first that are on and reach the view) are
 point lights hanging where they are drawn in the plane characters move in, as if one of them carried
@@ -88,9 +91,23 @@ light's colour towards its own, and a room's material answers it as it answers t
 shadows on the same lattice: `lampMarch.frag` sends a ray from each texel within a lamp's reach to the
 lamp (its depth changing in a straight line on the way), with the sun's skipping and bias, a lamp to a
 channel, and `shadowSoften.frag` softens them. A shadow takes as much of a lamp's light as of the sun's.
-Four lamps add about 0.25 ms to a 1920 x 1080 view; the test above checks that a room's roof shadows its
-rear wall from a lamp above it. A tile painted for `draw` shows its
-picture until its replacement is ready.
+A lamp a model carries (`Lamp::carrier`) casts no shadow of that model: the hand that holds it does not
+darken its light. Four lamps add about 0.25 ms to a 1920 x 1080 view on the development machine's
+integrated GPU, and about 20 ms to the game's 1280 x 720 on a GeForce GT 710 (`docs/PERFORMANCE.md`); the
+test above checks that a room's roof shadows its rear wall from a lamp above it. A tile painted for `draw`
+shows its picture until its replacement is ready.
+
+The sky's light (`Appearance::sky`, `SkyLight`) stands for the level's sun and ambient light when a day
+passes: a sun or a moon whose direction lights the rock (each tile's `TerrainShading` is pushed with it
+instead of the direction it was painted in), the rooms, the castings, the buildings set into the rock (their
+colours hold how much of the ambient light each surface takes, `BuildingVertex`) and the models and casts the
+shadows,
+and whose strengths and colours scale and tint the ambient light and the sun's (`skyLight` and `sunLight`
+in `terrain.frag` and `surfaceLight.glsl`); the lamps' light stays as it is. The rock keeps the small
+shadows of its own detail as they were painted in the level's sun, and the daylight lets the sun into the
+rooms where it let the level's in. Without it the picture is the level's own to the pixel. A light that
+turns from frame to frame makes the lattice cast everything again in every frame: about 33 ms of a frame on
+a GeForce GT 710 (`docs/PERFORMANCE.md`).
 
 Daylight (`Backdrop::daylight`, `prkos/geometry/daylight.hpp`; for a level `prkos::LevelDaylight`) says how
 much of the sky and the sun reaches each point: inside a room only what its openings and windows let in,
@@ -195,8 +212,8 @@ tint. Nothing is allocated or uploaded for them but uniforms; `releaseModel` fre
 metres behind the gameplay plane is drawn at `(x, y - rise × dz)` and lies at depth `lampDepth + dz ×
 unitsPerMetre`, the depth the rooms and the rock use for the shadows (the gameplay plane is
 `Perspective::gameplayDepthM` behind the rock's front). `shaders/model.frag` lights the model with the same
-code as `casting.frag`, shared through `shaders/surfaceLight.glsl` (the `Sun` block, daylight, the sun's and
-the lamps' shadows from the lattice, the diffuse and specular light, the paint's colour in shadow): base
+code as `casting.frag`, shared through `shaders/surfaceLight.glsl` (the `Sun` block, daylight, the diffuse
+and specular light, the paint's colour in shadow), in the shadows `model.vert` finds for each vertex: base
 colour, normal map, roughness and metal, occlusion and emission, and alpha masked or blended as the
 material says. Daylight is looked up where the fragment lies in the level's plane, as for rooms.
 
@@ -206,17 +223,27 @@ rooms and rock that bound the plane it walks in. They are drawn in one more pass
 with a depth buffer of their own, so that models in front of others hide them and a model's own limbs
 are sorted (opaque parts first, blended ones after).
 
-They cast their shadows into the same lattice as the rock and the rooms: their depth is drawn into it
-(`castingDepth.frag` built as `modelDepth.frag`) after the rooms', so the sun's and the lamps' marches
-find them like anything else. The lattice holds only the nearest depth and treats everything as solid
-behind it, as rock is; a figure is thin, and its shadow would run back as far as the ray can see. So where
-a model is the nearest thing (stencil bit 2) a second pass keeps the depth of its farthest back faces in
-`back` (R16F, made with the first model that casts), and the marches stop a ray there only between the
-front and the back. With no model casting this pass, the texture and the test are skipped. A model
-shadows itself through the same march: its fragment looks the lattice up at its own depth, and the
-march's bias (1.6 units, about 7 cm, larger than a texel's depth slope at the lattice's resolution) keeps a
-surface from shadowing itself; a face turned from the sun gets no direct light anyway, so the terminator
-shows no acne.
+Their shadows are an approximation, found where they fall instead of drawn into the lattice: a figure is
+thin and moves by less than a texel from frame to frame, and the shadow of every polygon it has, cast on
+the lattice, flickered at its fingers, hair and edges. `ModelPass::upload` fits a capsule round the
+vertices each joint moves most (along the direction they spread most in, as thick as their root mean
+square distance from it), keeps the 32 largest and drops those thinner than a sixth of the thickest (a
+figure's fingers): the batter has 25, her bat one. Each frame `ModelPass::capsules` moves them by their
+joints' matrices, for at most 16 models and 96 capsules (`shaders/capsules.glsl`, a uniform block under
+SDL's 4 KiB). A capsule's shadow is found analytically for any point and any light: where the ray towards
+the light passes nearest to the capsule's segment, it takes all of the light within the capsule and less
+over a soft edge as wide as the lattice's softening where it leaves the capsule, and three centimetres
+wider per metre on. `modelShadow.frag` lays them over the shadow the rock and the rooms cast, into a copy
+of it over the view (only where the boxes round the models can shadow, swept away from the sun as far as
+its rays go, are the capsules looked at), and `lampModelShadow.frag` over the lamps'; the rock and the
+rooms are drawn in those. A model takes the other models' shadows from their capsules too (not its own: a
+face turned from the light gets none of it anyway). What the rock and the rooms cast on a model is found
+at both ends of each of its capsules (`modelSamples.frag`): an end takes what the lattice holds where its
+ray, followed on away from the light, comes to lie behind the rock (it is the same ray, so softened as the
+lattice is), or where that leaves the lattice first, whether the ray towards the light meets anything.
+`model.vert` spreads them over the model along each capsule, mixed by how near each lies. On a GeForce
+GT 710 the game's demo (1280 x 720) draws a frame in about 9 ms with the models' shadows and 7 ms without
+them; drawn into the lattice they took it to about 14.5 ms.
 
 `drawModels` draws models alone in a `PlainLight` (a sun, an ambient light, lamps; no rock, rooms,
 shadows or daylight), through the same pipelines and shaders: a tool's test course or an inventory.

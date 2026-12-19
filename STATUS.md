@@ -50,8 +50,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   to light. The rock and the rooms are drawn in one GPU pass;
   the rock is lit there from its painted surface with the painter's own shading. One light, the level's
   sun and ambient light, lights it all, each surface answering by its material, and the sun's shadows
-  are cast on the GPU every frame: rock, rooms, castings and the buildings set into the rock shadow each
-  other, each at its real depth (every room is 3.8 m deep, as deep as the rock's walkable plates); the
+  are cast on the GPU and kept while nothing changes: rock, rooms, castings and the buildings set into the
+  rock shadow each other, each at its real depth (every room is 3.8 m deep, as deep as the rock's walkable plates); the
   rock dug out of a room casts none. Painted rooms keep their colour in shadow and are not burnt white by
   the sun. Inside a room only the light its openings let in reaches it (`prkos/geometry/daylight.hpp`): a
   room whose rear windows see the sky is lit as in the open, a room without windows gets light by its
@@ -166,7 +166,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   Crawlers, each driven by a control source through input actions (keyboard, gamepad); seed kinds as
   data; anything can be made strikeable by the bat; the batting help; exact replay.
 - The game plays in Foundry levels: a batter and a Crawler start on the level's first walkable line
-  (`--spawn x y` overrides), the camera follows, seeds are thrown and batted.
+  (`--spawn x y` overrides), the camera follows, seeds are thrown and batted. A day and a night pass
+  every minute (the sun and the moon go round and light the level, `prkos::paint::SkyLight`), lanterns
+  hang along the ground and the batter carries one.
 - Puppetworks, the character workbench: a Course page (the course edited with the mouse while
   playing, players and who drives what, panels of every tuning, the reaction test), a Rig page (poses,
   gaits, style, joint editor, self tests) and a Curves page (speed, jump and climb graphs with live
@@ -180,8 +182,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - Not compared with the prototype, which has one batter: a Crawler steered by a player, hits in the
   air, two batters at once. The game's play smoke tests need a GPU.
 - Skins: `protagonistica-b` has about 120 000 triangles and one flat hair colour (the renderer has no
-  vertex colours). Two models that overlap cast one shadow slab; a model casts no shadow on itself
-  closer than about 7 cm.
+  vertex colours). A model casts no shadow on itself; on others it casts that of a few capsules along
+  its joints.
 - Later: a refactor of the ported motion code's content, not its shape — the three long functions
   (`gait.cpp`, `slopeFeet.cpp`, `slopeArms.cpp`), one shared layer for foot placement, bat handling
   and transitions, one callable-reference type instead of three, the bat grip for any held item,
@@ -197,9 +199,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
   straight under a curved slab, and a support's surface is made on the editing thread
   (reused while its outline stays). Jambs are drawn only in side openings, not where a tunnel runs
   in.
-- Nothing has been measured on the target hardware (`docs/PERFORMANCE.md`).
-- The rock's tiles bake the shadow of their own detail (shingles, tunnel walls) for the level's sun; a lamp
-  casts none at that scale. Without a GPU, Foundry shows rock and rooms as flat silhouettes.
+- The target hardware is not chosen yet. On a GeForce GT 710 the game's demo takes about 9 ms a frame
+  with the level's own sun, 30 ms with four lamps, 46 ms with the day passing and 66 ms with both
+  (`docs/PERFORMANCE.md`, which proposes what to do about it).
+- The rock's tiles bake the shadow of their own detail (shingles, tunnel walls) for the level's sun, and
+  keep it as the day's sun moves; a lamp casts none at that scale. The daylight inside rooms lets the
+  day's sun in where it let the level's. Without a GPU, Foundry shows rock and rooms as flat silhouettes.
 - The terrain painter has visible artefacts: thin olive lines on some plate joints and a bright
   sliver on the rim of a hole. There is no pixel-exact reference for the painter yet, only
   structural checks, so these are not caught by a test.

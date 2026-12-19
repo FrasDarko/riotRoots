@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 
@@ -23,13 +25,9 @@ const SDL_GPUVertexBufferDescription vertexBuffer{0, sizeof(model::Vertex), SDL_
 // glTF triangles wind counter-clockwise seen from outside. The level's axes (x right, y down, z away) are
 // right-handed as the model's are, and the target's y runs up, so a face turned to the viewer winds
 // counter-clockwise on the target too.
-// How a pipeline uses the stencil: not at all, marking the texels where a model is nearest in the shadow
-// lattice (stencil bit 2), or drawing only there.
-enum class Marks { None, Set, Within };
 Pipeline modelPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
                        const SDL_GPUColorTargetDescription& target, SDL_GPUTextureFormat depthStencil,
-                       SDL_GPUCullMode cull, SDL_GPUCompareOp compare, bool writeDepth,
-                       Marks marks = Marks::None) {
+                       SDL_GPUCullMode cull, SDL_GPUCompareOp compare, bool writeDepth) {
     SDL_GPUGraphicsPipelineCreateInfo info{};
     info.vertex_shader = vertex;
     info.fragment_shader = fragment;
@@ -44,15 +42,6 @@ Pipeline modelPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShad
     info.depth_stencil_state.enable_depth_test = true;
     info.depth_stencil_state.enable_depth_write = writeDepth;
     info.depth_stencil_state.compare_op = compare;
-    if (marks != Marks::None) {
-        auto& ds = info.depth_stencil_state;
-        ds.enable_stencil_test = true;
-        ds.compare_mask = 2;
-        ds.write_mask = marks == Marks::Set ? 2 : 0;
-        ds.front_stencil_state = {SDL_GPU_STENCILOP_KEEP, SDL_GPU_STENCILOP_REPLACE, SDL_GPU_STENCILOP_KEEP,
-                                  marks == Marks::Set ? SDL_GPU_COMPAREOP_ALWAYS : SDL_GPU_COMPAREOP_EQUAL};
-        ds.back_stencil_state = ds.front_stencil_state;
-    }
     Pipeline result{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
     requireGpu(bool(result), "Create model pipeline");
     return result;
@@ -64,25 +53,64 @@ Texture texel(SDL_GPUDevice* device, std::vector<Uint8> rgba, bool srgb) {
 float length3(float x, float y, float z) {
     return std::sqrt(x * x + y * y + z * z);
 }
+using Vec3 = std::array<double, 3>;
+double dot(const Vec3& a, const Vec3& b) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+// A capsule around `points` (at least two): along the direction they spread most in (the covariance's
+// leading eigenvector, by power iteration), as thick as their root mean square distance from that line, and
+// as long as they reach along it less that thickness at each end (a sphere when they reach no further).
+Capsule fitCapsule(std::span<const Vec3> points) {
+    Vec3 mean{};
+    for (const auto& p : points) {
+        for (size_t i = 0; i < 3; ++i) {
+            mean[i] += p[i] / double(points.size());
+        }
+    }
+    std::array<Vec3, 3> spread{};
+    for (const auto& p : points) {
+        for (size_t i = 0; i < 3; ++i) {
+            for (size_t k = 0; k < 3; ++k) {
+                spread[i][k] += (p[i] - mean[i]) * (p[k] - mean[k]);
+            }
+        }
+    }
+    size_t widest = 0;
+    for (size_t i = 1; i < 3; ++i) {
+        widest = spread[i][i] > spread[widest][widest] ? i : widest;
+    }
+    Vec3 axis{};
+    axis[widest] = 1;
+    for (int k = 0; k < 32; ++k) {
+        const Vec3 next{dot(spread[0], axis), dot(spread[1], axis), dot(spread[2], axis)};
+        const double n = std::sqrt(dot(next, next));
+        if (!(n > 0)) {
+            break;
+        }
+        axis = {next[0] / n, next[1] / n, next[2] / n};
+    }
+    double lo = INFINITY, hi = -INFINITY, square = 0;
+    for (const auto& p : points) {
+        const Vec3 d{p[0] - mean[0], p[1] - mean[1], p[2] - mean[2]};
+        const double along = dot(d, axis);
+        lo = std::min(lo, along);
+        hi = std::max(hi, along);
+        square += std::max(0.0, dot(d, d) - along * along);
+    }
+    const double r = std::sqrt(square / double(points.size()));
+    const double from = std::min(lo + r, (lo + hi) / 2), to = std::max(hi - r, (lo + hi) / 2);
+    const auto at = [&](double s) {
+        return Vec3{mean[0] + s * axis[0], mean[1] + s * axis[1], mean[2] + s * axis[2]};
+    };
+    return {at(from), at(to), r};
+}
 } // namespace
 
 ModelPass::ModelPass(SDL_GPUDevice* dev, const std::filesystem::path& shaders,
                      SDL_GPUTextureFormat depthStencil)
     : device(dev) {
-    const auto vertex = loadShader(dev, shaders / "model.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 2);
+    const auto vertex = loadShader(dev, shaders / "model.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 1, 4);
     const auto fragment = loadShader(dev, shaders / "model.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 9, 2);
-    const auto depthFragment =
-        loadShader(dev, shaders / "modelDepth.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
-    // The lattice keeps the nearest depth: both sides of every triangle, so that an open mesh casts too.
-    // Where a model is nearest it is marked, and its back faces' depth kept there: the farthest of them.
-    SDL_GPUColorTargetDescription lattice{};
-    lattice.format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
-    SDL_GPUColorTargetDescription behind{};
-    behind.format = SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
-    back = modelPipeline(dev, vertex.get(), depthFragment.get(), behind, depthStencil, SDL_GPU_CULLMODE_FRONT,
-                         SDL_GPU_COMPAREOP_GREATER, true, Marks::Within);
-    depth = modelPipeline(dev, vertex.get(), depthFragment.get(), lattice, depthStencil,
-                          SDL_GPU_CULLMODE_NONE, SDL_GPU_COMPAREOP_LESS, true, Marks::Set);
     const auto paint = paintTarget(false);
     for (size_t k = 0; k < colour.size(); ++k) {
         const bool twoSided = k & 1, blended = k & 2;
@@ -120,14 +148,66 @@ ModelHandle ModelPass::upload(const model::Model& m) {
     }
     GpuModel g;
     g.joints = m.joints.size();
+    // the box around the vertices each joint moves, then the sphere round its centre (reach)
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    std::vector<std::array<double, 6>> boxes(g.joints, {inf, inf, inf, -inf, -inf, -inf});
+    const auto moved = [](const model::Vertex& v, size_t k) { return v.weights[k] > 0; };
     for (const auto& v : m.vertices) {
         for (size_t k = 0; k < 4; ++k) {
             if (v.joints[k] >= m.joints.size()) {
                 refuse("a vertex follows joint " + std::to_string(v.joints[k]) + " of " +
                        std::to_string(m.joints.size()));
             }
+            if (moved(v, k)) {
+                auto& box = boxes[v.joints[k]];
+                for (size_t i = 0; i < 3; ++i) {
+                    box[i] = std::min(box[i], double(v.position[i]));
+                    box[i + 3] = std::max(box[i + 3], double(v.position[i]));
+                }
+            }
         }
-        g.radius = std::max(g.radius, double(length3(v.position[0], v.position[1], v.position[2])));
+    }
+    g.spheres.resize(g.joints);
+    for (size_t j = 0; j < g.joints; ++j) {
+        const auto& box = boxes[j];
+        g.spheres[j].centre = {(box[0] + box[3]) / 2, (box[1] + box[4]) / 2, (box[2] + box[5]) / 2};
+    }
+    for (const auto& v : m.vertices) {
+        for (size_t k = 0; k < 4; ++k) {
+            if (moved(v, k)) {
+                auto& [centre, radius] = g.spheres[v.joints[k]];
+                radius = std::max(radius, std::hypot(v.position[0] - centre[0], v.position[1] - centre[1],
+                                                     v.position[2] - centre[2]));
+            }
+        }
+    }
+    // the capsules of its shadow: one round the vertices each joint moves most, the largest of them
+    std::vector<std::vector<Vec3>> most(g.joints);
+    for (const auto& v : m.vertices) {
+        size_t k = 0;
+        for (size_t i = 1; i < 4; ++i) {
+            k = v.weights[i] > v.weights[k] ? i : k;
+        }
+        if (moved(v, k)) {
+            most[v.joints[k]].push_back({v.position[0], v.position[1], v.position[2]});
+        }
+    }
+    double thickest = 0;
+    for (size_t j = 0; j < g.joints; ++j) {
+        if (most[j].size() >= 4) {
+            g.bones.push_back({std::uint32_t(j), fitCapsule(most[j])});
+            thickest = std::max(thickest, g.bones.back().capsule.radius);
+        }
+    }
+    // those thinner than a sixth of the thickest (a figure's fingers) are too small to see in its shadow
+    std::erase_if(g.bones, [&](const GpuModel::Bone& b) { return b.capsule.radius < thickest / 6; });
+    const auto volume = [](const GpuModel::Bone& b) {
+        const auto& [a, e, r] = b.capsule;
+        return r * r * (std::hypot(e[0] - a[0], e[1] - a[1], e[2] - a[2]) + 4 * r / 3);
+    };
+    std::ranges::stable_sort(g.bones, [&](const auto& x, const auto& y) { return volume(x) > volume(y); });
+    if (g.bones.size() > capsulesPerModel) {
+        g.bones.resize(capsulesPerModel);
     }
 
     // Each image once per way it is sampled: colour (base colour, emission) as sRGB, data linear.
@@ -224,28 +304,66 @@ const ModelPass::GpuModel* ModelPass::find(const ModelInstance& instance) const 
     return it == models.end() || instance.palette.size() < it->second.joints ? nullptr : &it->second;
 }
 
-std::optional<ModelPass::Reach> ModelPass::reach(const ModelInstance& instance, double rise) const {
+std::optional<Bounds> ModelPass::reach(const ModelInstance& instance, double rise) const {
     const GpuModel* g = find(instance);
     if (!g) {
         return std::nullopt;
     }
-    // Every vertex lies within the joints' images of the sphere round the model's origin that holds it: at
-    // most a joint's translation plus the radius stretched by its matrix (bounded by its Frobenius norm).
-    double r = 0;
-    for (const auto& m : instance.palette.first(g->joints)) {
-        double frobenius = 0;
-        for (const size_t k : {0, 1, 2, 4, 5, 6, 8, 9, 10}) {
-            frobenius += double(m[k]) * m[k];
+    // A vertex is moved by its joints' matrices, blended by weights that add up to 1: it lies within the box
+    // around the images of the spheres round the vertices each joint moves. Along an axis a matrix stretches
+    // a sphere by the length of its row there.
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    std::array<double, 3> lo{inf, inf, inf}, hi{-inf, -inf, -inf};
+    const auto palette = instance.palette.first(g->joints);
+    for (size_t j = 0; j < g->joints; ++j) {
+        const auto& [c, radius] = g->spheres[j];
+        if (radius < 0) {
+            continue;
         }
-        r = std::max(r, double(length3(m[3], m[7], m[11])) + std::sqrt(frobenius) * g->radius);
+        const auto& m = palette[j];
+        for (size_t i = 0; i < 3; ++i) {
+            const float* row = &m[4 * i];
+            const double centre = row[0] * c[0] + row[1] * c[1] + row[2] * c[2] + row[3];
+            const double extent = radius * length3(row[0], row[1], row[2]);
+            lo[i] = std::min(lo[i], centre - extent);
+            hi[i] = std::max(hi[i], centre + extent);
+        }
     }
     const auto [x, y] = instance.origin;
     const double d = instance.depthM;
-    return Reach{{x - r, x + r, y - r - rise * (d + r), y + r - rise * (d - r)}, d - r};
+    // drawn rise x its depth higher (model.vert)
+    const double nearer = rise * (d + lo[2]), farther = rise * (d + hi[2]);
+    return Bounds{x + lo[0], x + hi[0], y + lo[1] - std::max(nearer, farther),
+                  y + hi[1] - std::min(nearer, farther)};
+}
+
+void ModelPass::capsules(const ModelInstance& instance, std::vector<Capsule>& out) const {
+    const GpuModel* g = find(instance);
+    if (!g) {
+        return;
+    }
+    // a matrix moves the capsule's ends and stretches its radius by at most its rows' longest length
+    const Vec3 origin{instance.origin.x, instance.origin.y, instance.depthM};
+    for (const auto& [joint, c] : g->bones) {
+        const auto& m = instance.palette[joint];
+        const auto moved = [&](const Vec3& p) {
+            Vec3 q{};
+            for (size_t i = 0; i < 3; ++i) {
+                const float* row = &m[4 * i];
+                q[i] = origin[i] + row[0] * p[0] + row[1] * p[1] + row[2] * p[2] + row[3];
+            }
+            return q;
+        };
+        double stretch = 0;
+        for (size_t i = 0; i < 3; ++i) {
+            stretch = std::max(stretch, double(length3(m[4 * i], m[4 * i + 1], m[4 * i + 2])));
+        }
+        out.push_back({moved(c.a), moved(c.b), c.radius * stretch});
+    }
 }
 
 void ModelPass::place(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const ModelInstance& instance,
-                      const GpuModel& g, const ModelFrame& frame) const {
+                      const GpuModel& g, const ModelFrame& frame, int caster) const {
     const std::array<float, 12> placement{float(instance.origin.x - frame.centre.x),
                                           float(instance.origin.y - frame.centre.y),
                                           float(frame.scale[0]),
@@ -256,7 +374,7 @@ void ModelPass::place(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const 
                                           float(1 / frame.zSpan),
                                           float(frame.rise),
                                           float(instance.depthM),
-                                          0,
+                                          float(caster),
                                           0};
     SDL_PushGPUVertexUniformData(cmd, 0, placement.data(), sizeof(placement));
     SDL_PushGPUVertexUniformData(cmd, 1, instance.palette.data(),
@@ -267,33 +385,18 @@ void ModelPass::place(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const 
     SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
 }
 
-void ModelPass::drawDepth(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
-                          std::span<const ModelInstance* const> instances, const ModelFrame& frame,
-                          bool backFaces, RenderStats& stats) const {
-    SDL_BindGPUGraphicsPipeline(pass, (backFaces ? back : depth).get());
-    for (const ModelInstance* instance : instances) {
-        const GpuModel* g = find(*instance);
-        if (!g) {
-            continue;
-        }
-        place(cmd, pass, *instance, *g, frame);
-        for (const Part& part : g->parts) {
-            if (!g->surfaces[part.surface].blended) {
-                SDL_DrawGPUIndexedPrimitives(pass, part.indexCount, 1, part.firstIndex, 0, 0);
-                ++stats.draws;
-            }
-        }
-    }
-}
-
 void ModelPass::drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
-                           std::span<const ModelInstance* const> instances, const ModelFrame& frame,
-                           const std::array<float, 56>& sun, const std::array<float, 4>& lightMode,
+                           std::span<const ModelInstance* const> instances, std::span<const int> casters,
+                           const ModelFrame& frame, const std::array<float, sunFloats>& sun,
+                           std::span<const float> shadows, const std::array<float, 4>& lightMode,
                            const ModelLightMaps& light, RenderStats& stats) const {
     SDL_PushGPUFragmentUniformData(cmd, 1, sun.data(), sizeof(sun));
+    SDL_PushGPUVertexUniformData(cmd, 2, sun.data(), sizeof(sun));
+    SDL_PushGPUVertexUniformData(cmd, 3, shadows.data(), Uint32(shadows.size_bytes()));
     const SDL_GPUGraphicsPipeline* bound = nullptr;
     for (const bool blendedPass : {false, true}) {
-        for (const ModelInstance* instance : instances) {
+        for (size_t n = 0; n < instances.size(); ++n) {
+            const ModelInstance* instance = instances[n];
             const GpuModel* g = find(*instance);
             if (!g) {
                 continue;
@@ -307,11 +410,12 @@ void ModelPass::drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
                 const auto& pipeline = colour[(s.twoSided ? 1 : 0) + (s.blended ? 2 : 0)];
                 if (pipeline.get() != bound) {
                     SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
-                    SDL_BindGPUFragmentSamplers(pass, 5, light.data(), Uint32(light.size()));
+                    SDL_BindGPUFragmentSamplers(pass, 5, light.data(), 4);
+                    SDL_BindGPUVertexSamplers(pass, 0, &light[4], 1);
                     bound = pipeline.get();
                 }
                 if (!placed) {
-                    place(cmd, pass, *instance, *g, frame);
+                    place(cmd, pass, *instance, *g, frame, n < casters.size() ? casters[n] : -1);
                     placed = true;
                     stats.models += !blendedPass;
                 }

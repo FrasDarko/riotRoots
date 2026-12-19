@@ -49,6 +49,13 @@ public:
     std::span<prkos::paint::ModelInstance> instances() {
         return instances_;
     }
+    /// @return The index in instances() of batter `batter`'s body (her bat follows it), or -1 when she is not
+    /// shown.
+    int batterInstance(int batter) const {
+        return batter >= 0 && static_cast<std::size_t>(batter) < batterInstances_.size()
+                   ? batterInstances_[static_cast<std::size_t>(batter)]
+                   : -1;
+    }
     /// @return The characters' placements of the last `dress` (a batter, her bat; or a Crawler), for a view
     /// that transforms their palettes before drawing (Puppetworks' oblique picture). The instances point
     /// into them.
@@ -62,6 +69,8 @@ private:
     SeedModels& pods_;
     std::vector<Placement> placements_;
     std::size_t used_ = 0;
+    std::vector<int> batterInstances_; ///< For each batter, the index of her body in instances_ or -1.
+    std::vector<int> firstInstances_;  ///< For each placement, the index of its first instance or -1.
     std::vector<prkos::model::JointMatrix> seedPalettes_;
     std::vector<prkos::paint::ModelInstance> instances_;
 };

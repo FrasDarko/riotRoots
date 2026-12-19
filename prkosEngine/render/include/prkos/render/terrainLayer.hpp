@@ -7,10 +7,12 @@
 /// does not depend on the light) and keeps it on the GPU device. Every frame it
 /// lists the finished tiles that cover the view in quads(), with the constants
 /// that light them, and asks the workers for the missing ones, nearest to the
-/// centre of the view first. PainterlyRenderer::draw lights them (terrain.frag)
-/// with the level's sun and lamps, in the shadows rock and rooms cast. Until a
-/// tile is ready the previous tiles stay listed: zooming, panning and replacing
-/// the terrain never show a hole.
+/// centre of the view first, then for those around the view, more of them on the
+/// side it moves to, so that they are ready when they come into it. They paint at
+/// low priority, so that they never hold up the frames. PainterlyRenderer::draw
+/// lights the tiles (terrain.frag) with the level's sun and lamps, in the shadows
+/// rock and rooms cast. Until a tile is ready the previous tiles stay listed:
+/// zooming, panning and replacing the terrain never show a hole.
 ///
 /// What buildings set into the rock leave on it (prkos::terrain::contact::Layer) is painted with it. Showing
 /// the same scene with another contact layer paints only the tiles again in which a block of it changed.
@@ -149,11 +151,14 @@ public:
     /// one is complete, and the tiles of both are kept within the memory budget.
     void setMask(std::optional<terrain::paint::MaskView> mask);
     /// @brief List the painted tiles covering the view in quads() and request the
-    /// missing ones. They reach as far beyond the view as the longest shadow on
-    /// the side of the light, so that the rock there casts its shadows into the view.
+    /// missing ones, then those ahead of the view. They reach as far beyond the view
+    /// as the longest shadow on the side of the light, so that the rock there casts
+    /// its shadows into the view; the uploads of finished tiles are submitted together.
     TerrainLayerStats prepare(const Camera& camera, const Viewport& viewport);
     /// @return The tiles the last prepare() chose, to be drawn in this order (the
-    /// last complete set underneath while tiles are missing).
+    /// last complete set underneath while tiles are missing), and those painted ahead
+    /// of the view, so that the shadows the renderer keeps have their depth before
+    /// they come into view.
     std::span<const TerrainQuad> quads() const;
     /// @return Whether the last prepare() listed what the last show() asked for: every tile of that
     /// terrain at full resolution, or nothing after show(nullptr) (also before the first show).

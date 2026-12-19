@@ -15,12 +15,12 @@
 // 1920 x 1080 view, waiting for the GPU each time, with no model and with two batters, and prints the median
 // and 95th percentile.
 //
-// --check tests that a level drawn with no model, before any is uploaded, after, and with one far out of
-// view, is the same to the byte; that a model of more joints than the pass takes is refused; and that two
-// pictures match the golden file within a tolerance: her standing at x = -14 in the level (in the sun, her
-// shadow on the ground) and her in plain light with a lamp. The golden holds each as the mean colour of 20 x
-// 20 pixel cells. --write rewrites it; look at the pictures it saves into the output folder before committing
-// it.
+// --check tests that no tile of the rock is painted twice; that a level drawn with no model, before any is
+// uploaded, after, and with one far out of view, is the same to the byte; that a model of more joints than
+// the pass takes is refused; and that two pictures match the golden file within a tolerance: her standing at
+// x = -14 in the level (in the sun, her shadow on the ground) and her in plain light with a lamp. The golden
+// holds each as the mean colour of 20 x 20 pixel cells. --write rewrites it; look at the pictures it saves
+// into the output folder before committing it.
 //
 // It needs an SDL GPU device (no window) and exits with 77 without one.
 #include "prkos/character/bipedSkin.hpp"
@@ -311,12 +311,29 @@ int checkPictures(Studio& studio, paint::PainterlyRenderer& painter, paint::Terr
         return studio.pixels();
     };
 
+    int failures = 0;
+    // Each tile of the rock is painted and uploaded once: while it waits for its upload it is not asked for
+    // again.
+    {
+        const auto first = rock.prepare(camera, studio.viewport());
+        size_t uploaded = first.textures;
+        paint::TerrainLayerStats tiles = first;
+        for (int frame = 0; frame < 100 && uploaded == tiles.textures; ++frame) {
+            SDL_Delay(5);
+            tiles = rock.prepare(camera, studio.viewport());
+            uploaded += tiles.uploaded;
+        }
+        if (uploaded != tiles.textures) {
+            std::cout << "FAIL: " << uploaded << " uploads for " << tiles.textures << " tiles of rock\n";
+            ++failures;
+        }
+    }
+
     // No model leaves the picture as it was: before any is uploaded, after, and with one out of view.
     const auto before = drawn({});
     Batter batter(painter, sources);
     const auto away = batter.stand("stand", x + 200, ground, true, 0); // the instances point into it
     const auto far = batter.instances(away);
-    int failures = 0;
     const auto same = [&](const char* what, const std::vector<std::uint8_t>& after) {
         if (after != before) {
             std::size_t differing = 0;

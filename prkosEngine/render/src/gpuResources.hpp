@@ -3,6 +3,8 @@
 #pragma once
 #include "prkos/render/painterlyRenderer.hpp"
 #include <SDL3/SDL.h>
+
+#include <vector>
 namespace prkos::paint {
 /// @brief Releases an object through its creating device after SDL retires pending uses.
 template <auto release> struct GpuDelete {
@@ -34,6 +36,33 @@ Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Ui
 /// a new sampled texture; submitted at once, as uploadTexture().
 Texture uploadPixels(SDL_GPUDevice* device, const void* pixels, Uint32 w, Uint32 h,
                      SDL_GPUTextureFormat format, Uint32 pixelBytes, size_t& allocated);
+/// @brief Uploads of many textures recorded into one copy pass and submitted together: one command buffer
+/// for all of them instead of one each, which a frame that uploads dozens of textures cannot afford.
+/// @code
+///   TextureUploads uploads(device);
+///   Texture a = uploads.add(pixelsA, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, bytes);
+///   Texture b = uploads.add(pixelsB, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, bytes);
+///   uploads.submit(); // a pass recorded after this sees both
+/// @endcode
+class TextureUploads {
+public:
+    explicit TextureUploads(SDL_GPUDevice* gpu) : device(gpu) {}
+    /// Submits what is still recorded.
+    ~TextureUploads();
+    TextureUploads(const TextureUploads&) = delete;
+    TextureUploads& operator=(const TextureUploads&) = delete;
+    /// @brief Record the upload of one level of texels to a new sampled texture, as uploadPixels().
+    Texture add(const void* pixels, Uint32 w, Uint32 h, SDL_GPUTextureFormat format, Uint32 pixelBytes,
+                size_t& allocated);
+    /// @brief Submit the uploads recorded so far.
+    void submit();
+
+private:
+    SDL_GPUDevice* device{};
+    SDL_GPUCommandBuffer* cmd{};
+    SDL_GPUCopyPass* copy{};
+    std::vector<SDL_GPUTransferBuffer*> staged; ///< Released once submitted.
+};
 /// @brief Device-local static triangles uploaded via a temporary transfer buffer.
 Buffer uploadMesh(SDL_GPUDevice* device, std::span<const Vertex> vertices);
 /// @brief Device-local static data (vertices or indices, by `usage`) uploaded via a temporary transfer

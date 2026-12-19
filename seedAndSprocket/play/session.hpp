@@ -128,6 +128,9 @@ public:
     ControlAssignment& controls() {
         return controls_;
     }
+    const ControlAssignment& controls() const {
+        return controls_;
+    }
     const PlayActions& actions() const {
         return actions_;
     }

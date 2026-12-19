@@ -438,9 +438,9 @@ in, as if one of them carried it, to see how the rock's and the rooms' relief, n
 answer to light. Its sliders set how far it reaches and how strong it is. It lights rooms, castings,
 buildings set into the rock and the rock as the sun does, and they cast its shadows: a frame post in
 front of a rear wall leaves the wall behind it dark. On the rock it brightens along the stone's own
-colours. The shadows are cast anew in every frame; the rock and rooms up
-to about 8 m beyond the canvas on the side of the sun are drawn into them as well, because their shadows
-fall into view.
+colours. The sun's shadows are kept and cast again where the level changes or the view moves on, the lamp's
+in every frame; the rock and rooms up to about 8 m beyond the canvas on the side of the sun are drawn into
+them as well, because their shadows fall into view.
 
 **Weathering** shows the rooms' surfaces cleaner or more worn: **Stains** (colour stains and grime in
 joints), **Damage** (chips and scratches through paint and glaze to the primer, cement, brick, wood

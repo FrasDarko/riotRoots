@@ -20,6 +20,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 struct SDL_GPUDevice;
 struct SDL_Renderer;
@@ -56,26 +57,51 @@ struct Lamp {
     float reachM = 4;      ///< It lights nothing further away; its light fades out towards here.
     float strength = 0;    ///< 0 switches it off; 1 lights a surface facing it from 1 m like the sun.
     std::array<float, 3> colour{1, .78f, .52f}; ///< Linear, warm by default.
+    /// The model that carries it (an index into PainterlyRenderer::draw's models), or -1: its light passes
+    /// the hand that holds it, so that model casts no shadow of it.
+    int carrier = -1;
     bool operator==(const Lamp&) const = default;
 };
 /// The most lamps that light a frame: the first of Appearance::lamps that are on and reach the view.
 inline constexpr size_t maxLamps = 4;
+/// @brief The light of the sky when it is not the level's own: a sun or a moon that moves and changes as a
+/// day passes. It lights the rock, the rooms, the castings, the buildings and the models alike and casts
+/// their shadows.
+/// @details The rock keeps the small shadows of its own detail (shingles, the walls of a tunnel) as it was
+/// painted in the level's sun, and the daylight inside rooms and caves (Backdrop::daylight) lets the sun in
+/// where it let the level's in.
+struct SkyLight {
+    /// Towards the light: x right, y down, z towards the viewer (any length), as sunlight() gives the
+    /// level's.
+    std::array<float, 3> towards{-.39262f, -.84197f, .37f};
+    float direct = 1;  ///< How strong its light is, as a share of the level's sun (TerrainShading::light).
+    float ambient = 1; ///< How strong the ambient light is, as a share of the level's.
+    /// The colours of the two, linear; only their hue counts (each is taken at a luma of one).
+    std::array<float, 3> directColour{1, 1, 1}, ambientColour{1, 1, 1};
+    bool operator==(const SkyLight&) const = default;
+};
 /// @brief How a view is drawn. Rooms, castings and rock are lit by one light, the level's: its sun
 /// (Perspective::sunDeg, as the terrain painter lights the rock: sunlight()) and its ambient light (the
-/// rock's, TerrainShading::light), and by the lamps, and shadow each other in it.
+/// rock's, TerrainShading::light), or the sky's (SkyLight), and by the lamps, and shadow each other in it.
 struct Appearance {
     View view = View::Lit;
     float relief = 1;
     /// The level's view: how far the faces running back from rooms rise, and where its sun stands.
     Perspective perspective{};
+    /// The light of the sky instead of the level's sun and ambient light; empty: the level's, as they are.
+    std::optional<SkyLight> sky{};
     Detail detail = Detail::Full; ///< Repeating surfaces load at up to 256 texels per metre at Full.
     std::vector<Lamp> lamps{};    ///< At most maxLamps of them light a frame.
     /// How weathered layered bases look: stains, damage, corrosion and peel (old coats showing through the
     /// paint). One half shows each skin's own amount, zero none and one the most (weathered()).
     std::array<float, 4> weathering{.5f, .5f, .5f, .5f};
-    /// The shadows that rock, rooms, castings and buildings cast on each other in the sun's and the lamps'
-    /// light, cast on the GPU every frame (Backdrop); off: none.
+    /// The shadows that rock, rooms, castings, buildings and models cast on each other in the sun's and the
+    /// lamps' light, cast on the GPU (Backdrop): those of the rock, the rooms and the buildings once and kept
+    /// while they stay as they are, those of the models every frame from a few capsules each; off: none.
     bool shadows = true;
+    /// The resolution of the shadows: Full at about the screen's, Half at half that in each direction (a
+    /// quarter of the texels to cast, softer edges), Quarter at a quarter.
+    Detail shadowDetail = Detail::Full;
     bool operator==(const Appearance&) const = default;
 };
 /// @brief The light of PainterlyRenderer::drawModels, for models drawn without a level (a tool's test
@@ -182,12 +208,14 @@ public:
     /// @param scene Immutable structures in stable order within each plane. Omitted structures retire.
     /// @param camera Metric centre and positive zoom of the preview.
     /// @param viewport Positive drawable pixel extent, independent of logical window coordinates.
-    /// @param appearance Inspection mode, the level's view and sun, relief strength in [0,1], the lamp.
+    /// @param appearance Inspection mode, the level's view and sun or the sky's light, relief strength in
+    /// [0,1], the lamps.
     /// @param synchronize Wait for the GPU pass only during explicit profiling or verification.
     /// @param rock Terrain tiles to draw behind and in front of the structures, lit as they are.
     /// @param models Models standing in the level (prkos/render/models.hpp), drawn after everything else
     /// (the rock in front of the rooms included, as the earthworks ask), in front of all of it and depth
-    /// tested among themselves, lit by the same light. They cast their shadows with the rock and the rooms.
+    /// tested among themselves, lit by the same light. They cast their shadows on the rock, the rooms and
+    /// each other, from a few capsules that follow their joints.
     /// Instances whose handle is not live or whose palette does not have a matrix for every joint are not
     /// drawn. Borrowed for the call.
     /// @return Stage timings and resource counts. Normal drawing performs no readback or fence wait.

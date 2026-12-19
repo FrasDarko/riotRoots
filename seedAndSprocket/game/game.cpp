@@ -1,6 +1,8 @@
 #include "game/game.hpp"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <stdexcept>
 
 namespace seedAndSprocket {
@@ -103,6 +105,17 @@ Game::Game(const Options& requested)
                                                           session.crawler(0).pose().position.y});
         camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
     }
+    look.detail = options.detail;
+    look.perspective = world.perspective();
+    if (options.daySeconds > 0) {
+        day.emplace(options.daySeconds, options.dayStart);
+    }
+    if (options.lamps) {
+        lanterns.emplace(levelArena, session.batterCount() > 0
+                                         ? levelArena.toMetres(session.batter(0).drawnPosition)
+                                         : levelArena.toMetres({session.crawler(0).pose().position.x,
+                                                                session.crawler(0).pose().position.y}));
+    }
     if (const auto& terrain = world.terrain()) {
         // the layer keeps the terrain alive through an aliasing pointer to its scene
         const prkos::paint::TerrainPlacement placement{.origin = {terrain->extent.left, terrain->extent.top},
@@ -115,8 +128,8 @@ Game::Game(const Options& requested)
                 terrain->piecesMs + terrain->joinMs + terrain->surveyMs, terrain->pieces.size(),
                 terrain->piecesMs, terrain->joinMs, terrain->surveyMs);
     }
-    // Play in step with the display; measure without that limit.
-    if (!SDL_SetRenderVSync(graphics.renderer(), options.frames > 0 ? 0 : 1)) {
+    // No vertical sync: run() holds play to frameLimitHz, and a measurement runs unlimited.
+    if (!SDL_SetRenderVSync(graphics.renderer(), 0)) {
         SDL_Log("Vertical sync could not be set: %s", SDL_GetError());
     }
     SDL_Log("Level ready in %.1f ms: %zu things to draw", world.loadMs(), world.scene().size());
@@ -124,6 +137,8 @@ Game::Game(const Options& requested)
 
 int Game::run() {
     Uint64 previous = SDL_GetTicksNS();
+    Uint64 deadline = previous; // when the next frame may start, for the frame limit
+    frameRate.since = previous;
     double accumulator = 0;
     bool running = true;
     while (running) {
@@ -162,6 +177,16 @@ int Game::run() {
         if (options.frames > 0 && static_cast<int>(frameMs.size()) >= options.frames) {
             running = false;
         }
+        const Uint64 done = SDL_GetTicksNS();
+        countFrame(done, static_cast<double>(done - now) * 1e-6);
+        if (options.frames == 0) {
+            deadline += static_cast<Uint64>(1e9 / frameLimitHz);
+            if (deadline > done) {
+                SDL_DelayPrecise(deadline - done);
+            } else {
+                deadline = done; // late: the next frame keeps time from now, it does not catch up
+            }
+        }
     }
     if (options.frames > 0) {
         reportTimings();
@@ -180,6 +205,9 @@ bool Game::handleEvents() {
         case SDL_EVENT_KEY_DOWN:
             if (event.key.key == SDLK_ESCAPE) {
                 return false;
+            }
+            if (event.key.key == SDLK_F3 && !event.key.repeat) {
+                frameRate.shown = !frameRate.shown;
             }
             if (event.key.key == SDLK_F) {
                 camera.frame(world.bounds());
@@ -213,6 +241,9 @@ void Game::runSession(double frameSeconds) {
     }
     session.step(frameSeconds,
                  std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
+    if (day) {
+        day->advance(frameSeconds);
+    }
 
     // The camera aims at the character the keyboard drives, a little above its feet.
     if (!freeCameraOn) {
@@ -252,21 +283,28 @@ bool Game::draw(double alpha) {
         return true;
     }
     SDL_Renderer* renderer = graphics.renderer();
-    checkSdl(SDL_SetRenderDrawColor(renderer, 18, 27, 33, 255), "Set background colour");
-    checkSdl(SDL_RenderClear(renderer), "Clear frame");
+    if (day) {
+        day->drawSky(renderer, viewport);
+    } else {
+        checkSdl(SDL_SetRenderDrawColor(renderer, 18, 27, 33, 255), "Set background colour");
+        checkSdl(SDL_RenderClear(renderer), "Clear frame");
+    }
     const prkos::Camera view = camera.interpolated(alpha);
     terrainLayer.setDetail(options.detail);
     earthLayer.setDetail(options.detail);
     // The rock behind the structures and in front of them where they are dug in, drawn and lit with them.
-    terrainLayer.prepare(view, viewport);
-    earthLayer.prepare(view, viewport);
-    prkos::paint::Appearance look;
-    look.detail = options.detail;
-    look.perspective = world.perspective();
+    frameRate.rockMissing =
+        terrainLayer.prepare(view, viewport).missing + earthLayer.prepare(view, viewport).missing;
     cast.dress(session, levelArena.originM());
+    look.sky = day ? std::optional(day->light()) : std::nullopt;
+    if (lanterns) {
+        lanterns->gather(session, lanternCarrier(), cast, levelArena.originM(), look.perspective.rise,
+                         view.center, look.lamps);
+    }
     const auto stats =
-        painter.draw(world.scene(), view, viewport, look, false,
+        painter.draw(world.scene(), view, viewport, look, options.synchronize,
                      {terrainLayer.quads(), earthLayer.quads(), world.daylight()}, cast.instances());
+    Lanterns::drawGlows(renderer, view, viewport, look.lamps);
     const bool finished =
         !stats.pending && (!world.terrain() || (terrainLayer.complete() && earthLayer.complete()));
     const bool lastFrame = options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;
@@ -276,8 +314,56 @@ bool Game::draw(double alpha) {
         checkSdl(pixels != nullptr, "Read frame for capture");
         checkSdl(SDL_SavePNG(pixels.get(), options.capture.string().c_str()), "Save capture");
     }
+    if (frameRate.shown && options.frames == 0) { // a measurement's frames and captures stay as they were
+        drawFrameRate(renderer);
+    }
     checkSdl(SDL_RenderPresent(renderer), "Present frame");
     return finished;
+}
+
+int Game::lanternCarrier() const {
+    if (const auto who = session.controls().driven(0); who && who->kind == play::CharacterKind::Batter) {
+        return who->index;
+    }
+    return session.batterCount() > 0 ? 0 : -1;
+}
+
+void Game::countFrame(Uint64 now, double workMs) {
+    auto& f = frameRate;
+    f.frames++;
+    f.workMs += workMs;
+    f.worstMs = std::max(f.worstMs, workMs);
+    const double seconds = static_cast<double>(now - f.since) * 1e-9;
+    if (seconds < frameRateSeconds) {
+        return;
+    }
+    const int length = std::snprintf(f.text.data(), f.text.size(), "%.0f fps  frame %.1f ms, slowest %.1f ms",
+                                     f.frames / seconds, f.workMs / f.frames, f.worstMs);
+    if (f.rockMissing > 0 && length > 0 && static_cast<size_t>(length) < f.text.size()) {
+        std::snprintf(f.text.data() + length, f.text.size() - length, "  rock: %zu tiles missing",
+                      f.rockMissing);
+    }
+    f.since = now;
+    f.frames = 0;
+    f.workMs = f.worstMs = 0;
+}
+
+void Game::drawFrameRate(SDL_Renderer* renderer) const {
+    const char* text = frameRate.text.data();
+    if (!*text) {
+        return; // the first period has not ended yet
+    }
+    constexpr float scale = 2, margin = 4, glyph = SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE;
+    const SDL_FRect back{0, 0, glyph * static_cast<float>(std::strlen(text)) + 2 * margin,
+                         glyph + 2 * margin};
+    checkSdl(SDL_SetRenderScale(renderer, scale, scale), "Scale the frame rate");
+    checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND), "Blend the frame rate");
+    checkSdl(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 170), "Colour the frame rate's ground");
+    checkSdl(SDL_RenderFillRect(renderer, &back), "Draw the frame rate's ground");
+    checkSdl(SDL_SetRenderDrawColor(renderer, 235, 240, 235, 255), "Colour the frame rate");
+    checkSdl(SDL_RenderDebugText(renderer, margin, margin, text), "Write the frame rate");
+    checkSdl(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE), "Blend no more");
+    checkSdl(SDL_SetRenderScale(renderer, 1, 1), "Scale back");
 }
 
 void Game::reportTimings() const {

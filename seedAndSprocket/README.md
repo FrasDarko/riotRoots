@@ -13,10 +13,18 @@ build/release/bin/seed-and-sprocket --focus 22 42 16                         # f
 build/release/bin/seed-and-sprocket --spawn 31 14 --batters 2 --crawlers 2   # start at (31, 14) m; a second batter and Crawler for the first gamepad
 build/release/bin/seed-and-sprocket --skin protagonistica-b                  # another skin of the batter
 build/release/bin/seed-and-sprocket --demo --frames 75 --hidden --capture a.png   # a scripted player: a pitch, a swing, a run, a jump
+build/release/bin/seed-and-sprocket --day 30 --day-start .75                 # a day and a night in 30 s, starting at midnight
+build/release/bin/seed-and-sprocket --day 0 --no-lamps                       # the level's own sun, standing still, and no lamps
+build/release/bin/seed-and-sprocket --demo --frames 300 --hidden --sync      # frame timings with the GPU's work in them
 ```
 
 You play a batter and a Crawler standing on the level's ground. The camera follows the one the keyboard
 drives. Characters start at `--spawn`, otherwise at the start of the level's first walkable line.
+
+A day and a night pass every minute (`--day`): the sun rises on the left, crosses the sky and sets on the
+right, then the moon does, and the light, its colour and the sky behind the level follow them. Six
+lanterns hang along the ground around where play starts, and the batter carries one in her left hand
+(`--no-lamps` takes them away). On a weak GPU both are expensive; see `docs/PERFORMANCE.md`.
 
 | Keys | |
 | --- | --- |
@@ -30,6 +38,7 @@ drives. Characters start at `--spawn`, otherwise at the start of the level's fir
 | V | free camera (arrows or WASD fly it, the characters stand); V again to follow |
 | F | frame the whole level (free camera) |
 | mouse wheel, Q / E | zoom |
+| F3 | hide or show the frame rate (top left: frames a second, the time a frame takes, rock tiles still painted) |
 | Esc | quit |
 
 A gamepad plays too: the d-pad or left stick runs, South jumps, East lets go, West or the right trigger
@@ -45,6 +54,9 @@ seedAndSprocket/
   game/options.*      the command line
   game/world.*        a loaded level: document → terrain → structures → drawable scene
   game/freeCamera.hpp camera movement (flown or following) with interpolation between simulation steps
+  game/dayCycle.*     the day passing: the sun's and the moon's light, the sky drawn behind the level
+  game/lanterns.*     the lamps: lanterns hung along the ground, the one the batter carries, their glow
+  game/glow.*         a round patch of light drawn on the SDL renderer (the sun, the moon, a lamp's glow)
   game/game.*         window, renderer, input, the play session, the frame loop
   play/               the play rules, headless: batters, Crawlers, seeds, hits, the batting help,
                       the session that steps them (see play/README.md)
@@ -72,7 +84,8 @@ every frame:
 ```
 
 The simulation always advances in equal steps, so the game behaves the same at 30, 60 or 144
-frames per second and can be replayed exactly. Drawing never changes game state.
+frames per second and can be replayed exactly. Drawing never changes game state. There is no vertical
+sync: play shows at most 120 frames a second, a measurement (`--frames`) as many as it can.
 
 Loading generates the level once: the terrain first (its rock is the ground the structures stand
 on), then the structures and the buildings, cast as Foundry casts them (`prkos::castBuildings`). The

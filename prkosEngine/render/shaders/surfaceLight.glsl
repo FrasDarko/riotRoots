@@ -4,8 +4,10 @@
 //
 // The including shader declares before it: the samplers castShadow, latticeDepth and lampShadow (shadow.glsl)
 // and daylightMap, and a uniform block at set 3, binding 0 with `lightMode`: the direction towards the sun in
-// xyz (x right, y down, z towards the viewer), the view (prkos::paint::View) in w. It includes lamp.glsl and
+// xyz (x right, y down, z towards the viewer; the sky's under prkos::paint::SkyLight), the view
+// (prkos::paint::View) in w. It includes lamp.glsl and
 // shadow.glsl after this file, which uses them through the declarations below (includes stay one level deep).
+// A shader given the shadows on its surface (model.frag, from model.vert) takes the light through receiveCast.
 layout(set = 3, binding = 1, std140) uniform Sun {
     // The sun's shadow lattice: its corner in the mesh's metres, texels per metre, 1 when cast.
     vec4 lattice;
@@ -20,6 +22,9 @@ layout(set = 3, binding = 1, std140) uniform Sun {
     // running back from an upper edge looks up its light.
     vec4 daylight;
     vec4 daylightFrame;
+    // The sky's light (prkos::paint::SkyLight; all ones in the level's own): of the ambient light and of the
+    // sun's, the colour at a luma of one and the strength.
+    vec4 skyLight, sunLight;
 };
 vec3 lampLight(int i, vec2 positionM, float z, out vec3 towards);
 vec3 compressed(vec3 c);
@@ -47,18 +52,23 @@ vec3 displayColor(vec3 linearColor) {
 vec3 lampReceived[4], lampTowards[4];
 vec4 lampLit;
 // The light that reaches a surface drawn at `positionM` (the mesh's metres), `z` deep (the terrain's units),
-// where the daylight lets `daySun` of the sun in: what the shadows rock, rooms and models cast leave of the
-// sun's (returned) and of each lamp's (lampLit), and what the lamps send (lampReceived, lampTowards).
-float receiveLight(vec2 positionM, float z, float daySun) {
-    float sunCast;
-    vec4 lampCast;
-    latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
-                   latticeSize.z != 0., sunCast, lampCast);
+// where the daylight lets `daySun` of the sun in and the shadows on it are `sunCast` of the sun's and
+// `lampCast` of each lamp's (0 to 1): what those leave of the sun's light (returned) and of each lamp's
+// (lampLit), and what the lamps send (lampReceived, lampTowards).
+float receiveCast(vec2 positionM, float z, float daySun, float sunCast, vec4 lampCast) {
     lampLit = 1. - light.z * lampCast;
     for (int i = 0; i < int(lampFrame.z); i++) {
         lampReceived[i] = lampLight(i, positionM, z, lampTowards[i]);
     }
     return (1. - light.z * sunCast) * daySun;
+}
+// receiveCast in the shadows rock, rooms and models cast there, as the lattice holds them.
+float receiveLight(vec2 positionM, float z, float daySun) {
+    float sunCast;
+    vec4 lampCast;
+    latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
+                   latticeSize.z != 0., sunCast, lampCast);
+    return receiveCast(positionM, z, daySun, sunCast, lampCast);
 }
 // The level's light on a surface of normal `n` reached by `visibility` of the ambient light and `sunLit` of
 // the sun's, and the lamps' light (receiveLight): the rock's shading value, lifted as the rock's ramp lifts it
@@ -67,7 +77,8 @@ float receiveLight(vec2 positionM, float z, float daySun) {
 // the rock.
 vec3 levelLight(vec3 n, float visibility, float sunLit) {
     vec3 l = normalize(lightMode.xyz);
-    vec3 v = vec3(light.x * visibility + light.y * max(dot(n, l), 0.) * sunLit);
+    vec3 v = light.x * visibility * skyLight.w * skyLight.rgb +
+             light.y * max(dot(n, l), 0.) * sunLit * sunLight.w * sunLight.rgb;
     for (int i = 0; i < int(lampFrame.z); i++) {
         v += lampReceived[i] * light.y * max(dot(n, lampTowards[i]), 0.) * lampLit[i];
     }
@@ -77,8 +88,8 @@ vec3 levelLight(vec3 n, float visibility, float sunLit) {
 // from the front, in linear light: as sharp as it is smooth, and taken by the shadows as the light is.
 vec3 specularLight(vec3 n, vec3 reflectance, float rough, float sunLit) {
     vec3 halfway = normalize(normalize(lightMode.xyz) + vec3(0, 0, 1));
-    vec3 spec =
-        reflectance * pow(max(dot(n, halfway), 0.), mix(95., 5., rough * rough)) * (1. - rough * .72) * sunLit;
+    vec3 spec = reflectance * pow(max(dot(n, halfway), 0.), mix(95., 5., rough * rough)) * (1. - rough * .72) *
+                sunLit * sunLight.w * sunLight.rgb;
     for (int i = 0; i < int(lampFrame.z); i++) {
         float gloss = pow(max(dot(n, normalize(lampTowards[i] + vec3(0, 0, 1))), 0.), mix(95., 5., rough * rough));
         spec += reflectance * gloss * (1. - rough * .72) * lampReceived[i] * lampLit[i];

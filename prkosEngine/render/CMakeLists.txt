@@ -9,12 +9,15 @@ prkos_engine_module(render
 #   The renderer loads them from <asset root>/shaders at start-up, so pass <staged assets>/shaders.
 #   One fragment source is compiled twice: plain castings and rooms (transmission and skins). Every
 #   source may include the shared lamp.glsl, shadow.glsl and surfaceLight.glsl (the light model of rooms,
-#   castings and models) and terrainCut.glsl (the rock buildings set into the terrain take). The sun's
-#   shadows take a few small passes: the depth of rock, rooms and models (rockDepth, castingDepth,
-#   modelDepth; castingCut takes the rock out of rooms dug into it), then fullscreen.vert with shadowMin,
-#   shadowMarch and shadowSoften. model.vert skins a model and places it in the level's oblique view for
-#   model.frag and modelDepth. building.vert and building.frag draw the buildings set into the terrain
-#   against the depth rockCut leaves of the rock.
+#   castings and models), latticeMarch.glsl (the rays through the shadow lattice), capsules.glsl (the
+#   models' shadows) and terrainCut.glsl (the rock buildings set into the terrain take). The sun's shadows
+#   take a few small passes: the depth of rock, rooms and buildings (rockDepth, castingDepth,
+#   buildingDepth; castingCut takes the rock out of rooms dug into it), then fullscreen.vert with
+#   shadowMin, shadowMarch and shadowSoften, lampMarch for the lamps, modelShadow (and
+#   lampModelShadow) laying the models' shadows over theirs, and modelSamples finding theirs on the
+#   models. model.vert skins a model and places it in the level's oblique view for model.frag.
+#   building.vert and building.frag draw the buildings set into the terrain against the depth rockCut
+#   leaves of the rock.
 #
 #   Example:
 #       prkos_compile_shaders(game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")
@@ -38,13 +41,16 @@ function(prkos_compile_shaders target output_dir)
         "building.frag|building.frag|"
         "castingDepth.frag|castingDepth.frag|"
         "castingCut.frag|castingDepth.frag|-DCUT=1"
+        "buildingDepth.frag|castingDepth.frag|-DBUILDINGS=1"
         "shadowMin.frag|shadowMin.frag|"
         "shadowMarch.frag|shadowMarch.frag|"
         "shadowSoften.frag|shadowSoften.frag|"
         "lampMarch.frag|lampMarch.frag|"
         "model.vert|model.vert|"
         "model.frag|model.frag|"
-        "modelDepth.frag|castingDepth.frag|-DMODEL=1")
+        "modelShadow.frag|modelShadow.frag|"
+        "lampModelShadow.frag|modelShadow.frag|-DLAMPS=1"
+        "modelSamples.frag|modelSamples.frag|")
     foreach(variant IN LISTS variants)
         string(REPLACE "|" ";" fields "${variant}")
         list(GET fields 0 name)
@@ -55,7 +61,8 @@ function(prkos_compile_shaders target output_dir)
             COMMAND "${GLSLANG_VALIDATOR}" --quiet -V ${define} "${source_dir}/${source}"
                 -o "${output_dir}/${name}.spv"
             DEPENDS "${source_dir}/${source}" "${source_dir}/lamp.glsl" "${source_dir}/shadow.glsl"
-                "${source_dir}/surfaceLight.glsl" "${source_dir}/terrainCut.glsl" VERBATIM)
+                "${source_dir}/surfaceLight.glsl" "${source_dir}/latticeMarch.glsl"
+                "${source_dir}/capsules.glsl" "${source_dir}/terrainCut.glsl" VERBATIM)
         list(APPEND outputs "${output_dir}/${name}.spv")
     endforeach()
     add_custom_target(${target} ALL DEPENDS ${outputs})

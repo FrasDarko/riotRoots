@@ -1,7 +1,8 @@
 // The lamps (prkos::paint::Lamp), shared by every shader that lights a surface with them: rooms and rock.
 // The including shader declares among its uniforms `lampFrame`: the view's rise, one over the terrain's
 // units per metre of its frame, the number of lamps; and `lamps`, two for each lamp: where it is drawn in
-// the frame's metres, its depth in the terrain's units and its reach; its linear colour times its strength.
+// the frame's metres, its depth in the terrain's units and its reach; its linear colour times its strength,
+// and the model that carries it (capsules.glsl) or -1.
 
 // A colour in the display's values that lamps may have lit above white: compressed, keeping its hue, instead of
 // clipped to white.

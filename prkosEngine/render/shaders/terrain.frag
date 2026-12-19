@@ -4,8 +4,10 @@
 // (with the material's colour rule, or for the OchreV1 look the albedo of the surface in linear light)
 // under the level's sun, the same picture to within the rounding of the surface (the terrain tests light it
 // again the same way) and the shadows rock and rooms cast on the GPU, with the lamps' light added to the
-// shading value as the sun's is, in their shadows. What buildings set into the terrain take of the rock
-// (terrainCut.glsl) is not drawn. A tile painted as a mask of that look is shown as it is.
+// shading value as the sun's is, in their shadows. Under the sky's light (prkos::paint::SkyLight) the sun's
+// direction is the sky's and its light and the ambient light take the sky's strengths and colours. What
+// buildings set into the terrain take of the rock (terrainCut.glsl) is not drawn. A tile painted as a mask of
+// that look is shown as it is.
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec2 positionM;
 layout(location = 0) out vec4 pixel;
@@ -23,6 +25,8 @@ layout(set = 3, binding = 0, std140) uniform Light {
     vec4 latticeSize; // Its texels in use; 1 when the lamps' shadows are cast.
     vec4 lampFrame;   // The lamps (lamp.glsl), in level metres.
     vec4 lamps[8];
+    // The sky's light: of the ambient light and of the sun's, the colour at a luma of one and the strength.
+    vec4 skyLight, sunLight;
 };
 layout(set = 3, binding = 1, std140) uniform Shading { // prkos::paint::TerrainShading
     vec4 sun;     // Towards the light; w: the length of its x and y (1 when 0).
@@ -99,7 +103,20 @@ void main() {
         }
     }
     float up = 1. - hole.y + hole.y * max(-n.y, 0.), hv = hole.x * through * up;
-    float v0 = light.x * oc + light.y * dl * (1. - light.z * shade) * (.6 + .4 * oc) + bv + rv + hv;
+    // The ambient light, the sky's rim and the sky through a hole come from the sky; the direct light and
+    // its bounce from the sun.
+    float ambient = light.x * oc * skyLight.w, direct = light.y * dl * (1. - light.z * shade) * (.6 + .4 * oc);
+    direct *= sunLight.w;
+    bv *= sunLight.w;
+    rv *= skyLight.w;
+    hv *= skyLight.w;
+    float v0 = ambient + direct + bv + rv + hv;
+    float iv = v0 > 1e-4 ? 1. / v0 : 0.;
+    // the colour of the sky's light, white in the level's own
+    vec3 hue = vec3(1);
+    if (skyLight != vec4(1) || sunLight != vec4(1)) {
+        hue = ((ambient + rv + hv) * skyLight.rgb + (direct + bv) * sunLight.rgb) * iv;
+    }
     // The lamps' light, in the units of the shading value: as the sun's, in their shadows.
     vec3 lamped = vec3(0);
     for (int i = 0; i < int(lampFrame.z); i++) {
@@ -109,14 +126,14 @@ void main() {
     }
     vec3 colour;
     if (misc.z == 0.) { // Clay
-        colour = (v0 + lamped) * factor * vec3(238, 230, 218);
+        colour = (v0 * hue + lamped) * factor * vec3(238, 230, 218);
     } else {
-        // The colour of the light: white, tinted by the shares of the bounce, the sky and the hole, and the
-        // lamp's.
-        float iv = v0 > 1e-4 ? 1. / v0 : 0.;
-        float ss = (light.x * oc * sky.x + rv) * (1. - hole.z * through) * iv;
+        // The colour of the light: white, tinted by the shares of the bounce, the sky and the hole, by the sky's
+        // light, and the lamp's.
+        float ss = (ambient * sky.x + rv) * (1. - hole.z * through) * iv;
         vec3 tint = 1. + bv * iv * (bounceColour.rgb - 1.) + ss * (skyColour.rgb - 1.) + hv * iv * (holeColour.rgb - 1.);
         tint += (holeColour.rgb - tint) * min(1., hole.w * through * up);
+        tint *= hue;
         float lv = luma(lamped);
         if (lv > 0.) {
             tint = (tint * v0 + lamped) / (v0 + lv);

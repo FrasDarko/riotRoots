@@ -241,8 +241,8 @@ void main() {
         float fade = 1. - smoothstep(0., 1., capTransition.x);
         float a = int(lightMode.w) == 0 ? clamp(surface.w, 0., 1.) * fade * sunLit : 0.;
         // A rim's tangent slot carries its outward normal: only edges facing the sun catch it.
-        a *= smoothstep(.15, .75, dot(normalize(surface.xy), normalize(lightMode.xy)));
-        pixel = vec4(1., .96, .88, a);
+        a *= smoothstep(.15, .75, dot(normalize(surface.xy), normalize(lightMode.xy))) * min(sunLight.w, 1.);
+        pixel = vec4(vec3(1., .96, .88) * sunLight.rgb, a);
         return;
     }
 #endif
@@ -331,7 +331,7 @@ void main() {
         // Height and roughness soften the rolled glass without painting over its master pigment.
         float haze=mix(.84,1.08,response.r);
         vec3 transmitted = mix(vec3(.33,.44,.47),vec3(.98,.61,.30),crown) * sky * haze *
-                           finishOptics.y * (.68 + .32 * max(l.z, 0.)) * day.x;
+                           finishOptics.y * (.68 + .32 * max(l.z, 0.)) * day.x * skyLight.w * skyLight.rgb;
         // Two soft diagonal reflections across each pane, and grime settled towards the sill.
         float d = pane.x + .55 * pane.y;
         float sheen = .55 * exp(-pow((d - .42) / .07, 2.)) + .35 * exp(-pow((d - .58) / .025, 2.));

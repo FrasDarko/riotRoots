@@ -10,10 +10,11 @@ std::string usage() {
     return "usage: seed-and-sprocket [level.json] [--detail quarter|half|full] [--focus x y widthM] "
            "[--frames N] "
            "[--capture file.png] [--hidden] [--spawn x y] [--batters N] [--crawlers N] [--skin id] "
-           "[--demo] [--version] [--help]\n"
+           "[--demo] [--day S] [--day-start F] [--no-lamps] [--sync] [--version] [--help]\n"
            "\n"
            "  level.json    a level saved from Foundry (default: the staged example level)\n"
-           "  --frames N    stop after N frames and print frame timings (vertical sync off)\n"
+           "  --frames N    stop after N frames and print frame timings (no frame limit; play is held\n"
+           "                to 120 frames a second)\n"
            "  --capture F   with --frames: save the last frame as a PNG picture\n"
            "  --detail D    paint the rock and load room surfaces at a quarter, half or the full\n"
            "                (default) resolution of the screen\n"
@@ -24,12 +25,17 @@ std::string usage() {
            "  --crawlers N  Crawlers in the session (default 1)\n"
            "  --skin ID     the batter's skin (default design-b)\n"
            "  --demo        a script plays the keyboard's part (a pitch, a swing, a run, a jump)\n"
+           "  --day S       a day and a night last S seconds (default 60); 0 keeps the level's own sun\n"
+           "  --day-start F start at F of the day: 0 sunrise, .25 noon, .5 sunset, .75 midnight (default "
+           ".1)\n"
+           "  --no-lamps    no lanterns along the ground and none in the batter's hand\n"
            "  --hidden      do not show the window\n"
+           "  --sync        wait for the GPU every frame, so that --frames times its work too\n"
            "\n"
            "  A D / arrows run, W / up / Z / K / Space jump, J / X swing, B throw, C aerial, Shift walk,\n"
            "  R respawn, Tab switches batter and Crawler; a gamepad plays as well.\n"
-           "  V free camera (arrows / WASD fly it), F frames the level, mouse wheel or Q / E zoom, Esc "
-           "quits\n";
+           "  V free camera (arrows / WASD fly it), F frames the level, mouse wheel or Q / E zoom, F3 hides "
+           "the frame rate, Esc quits\n";
 }
 
 namespace {
@@ -116,6 +122,20 @@ Options parseOptions(int argc, char** argv) {
             options.skin = argv[++i];
         } else if (argument == "--demo") {
             options.demo = true;
+        } else if (argument == "--day") {
+            options.daySeconds = numberAfter("--day", argc, argv, i);
+            if (options.daySeconds < 0) {
+                throw std::invalid_argument("--day needs zero or more seconds");
+            }
+        } else if (argument == "--day-start") {
+            options.dayStart = numberAfter("--day-start", argc, argv, i);
+            if (options.dayStart < 0 || options.dayStart >= 1) {
+                throw std::invalid_argument("--day-start needs a share of the day from 0 up to 1");
+            }
+        } else if (argument == "--no-lamps") {
+            options.lamps = false;
+        } else if (argument == "--sync") {
+            options.synchronize = true;
         } else if (argument == "--capture") {
             if (i + 1 >= argc) {
                 throw std::invalid_argument("--capture needs a file name");

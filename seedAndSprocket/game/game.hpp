@@ -6,7 +6,8 @@
 /// `play::Session` on the level's ground (`arena::LevelArena`): each frame it is given the keyboard's and
 /// the gamepad's actions, which run it in fixed steps of its own, and `stage::Cast` turns it into model
 /// instances the renderer lights and shadows with the level. The camera follows the character the
-/// keyboard drives, or flies free (V).
+/// keyboard drives, or flies free (V). A day passes over the level as play goes on (DayCycle), lanterns hang
+/// along the ground and the batter carries one (Lanterns).
 ///
 /// @code
 ///   seedAndSprocket::Options options = seedAndSprocket::parseOptions(argc, argv);
@@ -15,7 +16,9 @@
 /// @endcode
 #pragma once
 #include "arena/levelArena.hpp"
+#include "game/dayCycle.hpp"
 #include "game/freeCamera.hpp"
+#include "game/lanterns.hpp"
 #include "game/options.hpp"
 #include "game/world.hpp"
 #include "play/session.hpp"
@@ -27,6 +30,7 @@
 #include "stage/cast.hpp"
 
 #include <array>
+#include <optional>
 #include <vector>
 
 namespace seedAndSprocket {
@@ -49,6 +53,10 @@ private:
     static constexpr double longestFrameSeconds = 0.25;
     /// A bounded run (`--frames`) waits this long for background loading before counting frames anyway.
     static constexpr double loadingAllowanceSeconds = 30;
+    /// Play shows at most so many frames a second (there is no vertical sync); a bounded run is not limited.
+    static constexpr double frameLimitHz = 120;
+    /// The frame rate in the corner is worked out over so many seconds.
+    static constexpr double frameRateSeconds = 0.5;
 
     bool handleEvents();
     /// One drawn frame of play: the actions of the keyboard (or the demo's script) and the gamepad run the
@@ -57,6 +65,13 @@ private:
     void simulate(double seconds);
     /// @return False while the picture is incomplete because materials are still loading.
     bool draw(double alpha);
+    /// @return The batter who carries the lantern: the one the keyboard drives, else the first; -1 for none.
+    int lanternCarrier() const;
+    /// @brief Count a frame that took `workMs` to make (without the wait for the frame limit), ended at
+    /// `now`, for the frame rate in the corner.
+    void countFrame(Uint64 now, double workMs);
+    /// @brief Write the frame rate in the top left corner.
+    void drawFrameRate(SDL_Renderer* renderer) const;
     void reportTimings() const;
 
     Options options;
@@ -82,10 +97,23 @@ private:
     prkos::input::Controls scripted; ///< The demo's script, as source 0.
     prkos::input::ActionScript demoScript;
     double demoSeconds = 0;
-    bool freeCameraOn = false;      ///< The keyboard flies the camera; the characters stand.
-    bool lastFrameComplete = false; ///< The last picture was complete (no material was still loading).
+    std::optional<DayCycle> day;      ///< The day passing, unless the level's own sun stands still.
+    std::optional<Lanterns> lanterns; ///< The lamps, when there are any.
+    prkos::paint::Appearance look;    ///< How the level is drawn: its view, the sky's light and the lamps.
+    bool freeCameraOn = false;        ///< The keyboard flies the camera; the characters stand.
+    bool lastFrameComplete = false;   ///< The last picture was complete (no material was still loading).
     FreeCamera camera;
     std::vector<double> frameMs; ///< One entry per counted frame, for the timing report.
     double loadingSeconds{};     ///< Time spent showing incomplete frames, see loadingAllowanceSeconds.
+    /// The frame rate shown in the corner while playing (F3 hides it): the frames since `since` and the work
+    /// in them, the text of the last period.
+    struct FrameRate {
+        bool shown = true;
+        Uint64 since{};
+        int frames{};
+        double workMs{}, worstMs{};
+        size_t rockMissing{}; ///< Rock tiles in view still being painted, at the last frame.
+        std::array<char, 128> text{};
+    } frameRate;
 };
 } // namespace seedAndSprocket

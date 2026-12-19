@@ -27,7 +27,12 @@ using Clock = std::chrono::steady_clock;
 
 constexpr int tilePixels = 256;
 constexpr size_t textureBudgetBytes = size_t{96} << 20;
-constexpr double uploadBudgetMs = 4; ///< Texture uploads per frame stop after this much time.
+constexpr double uploadBudgetMs = 2; ///< Texture uploads per frame stop after this much time.
+/// Tiles are painted ahead of a moving view as far as it moves in so many seconds (at most its own size),
+/// so that they are ready when they come into it.
+constexpr double leadSeconds = 0.6;
+/// How quickly the view's velocity, from which the lead is taken, follows the camera, seconds.
+constexpr double velocitySmoothing = 0.2;
 
 double millisecondsSince(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
@@ -178,6 +183,7 @@ struct TerrainLayer::Impl {
     bool pendingClear = false;
     std::shared_ptr<const Generation> current;
     std::deque<TileKey> wanted; ///< Nearest to the view first.
+    /// Being painted, or painted and waiting in `finished` to be uploaded: not asked for again.
     std::set<TileKey> painting;
     std::vector<Painted> finished;
     std::vector<std::jthread> workers;
@@ -195,8 +201,13 @@ struct TerrainLayer::Impl {
     std::uint64_t frame = 0;
     size_t textureBytes = 0;
     bool wasComplete = true; // nothing has been asked for yet
+    /// Where the view was at the last update, and how fast it moves (metres per second, smoothed).
+    std::optional<std::pair<WorldPoint, Clock::time_point>> lastView;
+    WorldPoint velocity{};
 
     void work(std::stop_token stop) {
+        // Painting must never take the processor from the thread that draws the frames.
+        SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
         tp::PaintContext context;
         tp::Surface surface;
         std::unique_lock lock(mutex);
@@ -281,7 +292,6 @@ struct TerrainLayer::Impl {
             request.contact = generation->contact.get();
             tp::paintSurface(generation->prepared, request, context, surface);
             lock.lock();
-            painting.erase(key);
             finished.push_back(
                 {key, surface, key.mask == noMask ? generation->shading : generation->maskShading});
         }
@@ -301,6 +311,7 @@ struct TerrainLayer::Impl {
         }
         const auto start = Clock::now();
         size_t count = 0;
+        TextureUploads uploads(device); // one command buffer for all of them, submitted below
         for (size_t i = 0; i < ready.size(); i++) {
             if (millisecondsSince(start) > uploadBudgetMs) { // the rest next frame
                 std::lock_guard lock(mutex);
@@ -309,6 +320,10 @@ struct TerrainLayer::Impl {
                 break;
             }
             Painted& p = ready[i];
+            {
+                std::lock_guard lock(mutex);
+                painting.erase(p.key);
+            }
             Tile tile;
             tile.lastDrawn = frame;
             const auto& alphas = p.surface.light;
@@ -321,12 +336,12 @@ struct TerrainLayer::Impl {
                 const auto w = static_cast<Uint32>(p.surface.width),
                            h = static_cast<Uint32>(p.surface.height);
                 try {
-                    tile.geometry = uploadPixels(device, p.surface.geometry.data(), w, h,
-                                                 SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM, 8, tile.bytes);
-                    tile.light = uploadPixels(device, p.surface.light.data(), w, h,
-                                              SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, tile.bytes);
-                    tile.material = uploadPixels(device, p.surface.material.data(), w, h,
-                                                 SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, tile.bytes);
+                    tile.geometry = uploads.add(p.surface.geometry.data(), w, h,
+                                                SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM, 8, tile.bytes);
+                    tile.light = uploads.add(p.surface.light.data(), w, h,
+                                             SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, tile.bytes);
+                    tile.material = uploads.add(p.surface.material.data(), w, h,
+                                                SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, tile.bytes);
                 } catch (const std::exception& failure) {
                     SDL_Log("Terrain tile texture: %s", failure.what());
                     continue;
@@ -340,6 +355,7 @@ struct TerrainLayer::Impl {
             tiles[p.key] = std::move(tile);
             count++;
         }
+        uploads.submit();
         return count;
     }
 
@@ -558,7 +574,7 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
         std::lock_guard lock(m.mutex);
         g = m.current;
     }
-    std::vector<TileKey> visible;
+    std::vector<TileKey> visible, ahead;
     if (g) {
         const double upm = g->placement.unitsPerMetre;
         const int level = terrainTileLevel(camera.pixelsPerMeter(viewport) / upm, m.detail);
@@ -566,32 +582,70 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
         WorldPoint a = camera.unproject({0, 0}, viewport);
         WorldPoint b = camera.unproject(
             {static_cast<double>(viewport.pixelWidth), static_cast<double>(viewport.pixelHeight)}, viewport);
+        // how fast the view moves, from where it was at the last update
+        const WorldPoint centre{(a.x + b.x) / 2, (a.y + b.y) / 2};
+        const double viewW = b.x - a.x, viewH = b.y - a.y;
+        if (m.lastView) {
+            const double seconds = std::chrono::duration<double>(start - m.lastView->second).count();
+            if (seconds > 0 && seconds < 0.25) {
+                const double k = std::min(1.0, seconds / velocitySmoothing);
+                m.velocity.x += ((centre.x - m.lastView->first.x) / seconds - m.velocity.x) * k;
+                m.velocity.y += ((centre.y - m.lastView->first.y) / seconds - m.velocity.y) * k;
+            } else {
+                m.velocity = {}; // a pause or a jump of the view: no motion to go by
+            }
+        }
+        m.lastView = {centre, start};
         const double size = tileUnits(level);
         const auto cell = [&](double metres, double origin) { return (metres - origin) * upm / size; };
         const double cx = (cell(a.x, g->placement.origin.x) + cell(b.x, g->placement.origin.x)) / 2;
         const double cy = (cell(a.y, g->placement.origin.y) + cell(b.y, g->placement.origin.y)) / 2;
-        // the rock that casts shadows into the view, on the side of the light (as the painter)
+        // the rock that casts shadows into the view: as far towards the light as the rays go (as the painter)
         const auto ray = g->shading->shadowRay();
         const double reach = g->shading->shadowLimits()[2] / upm;
-        a.x -= ray[0] < -0.05f ? reach : 0;
-        b.x += ray[0] > 0.05f ? reach : 0;
-        a.y -= ray[1] < -0.05f ? reach : 0;
-        b.y += ray[1] > 0.05f ? reach : 0;
-        const int ix0 = std::max(0, static_cast<int>(std::floor(cell(a.x, g->placement.origin.x))));
-        const int iy0 = std::max(0, static_cast<int>(std::floor(cell(a.y, g->placement.origin.y))));
-        const int ix1 = std::min(static_cast<int>(std::ceil(g->width / size)) - 1,
-                                 static_cast<int>(std::floor(cell(b.x, g->placement.origin.x))));
-        const int iy1 = std::min(static_cast<int>(std::ceil(g->height / size)) - 1,
-                                 static_cast<int>(std::floor(cell(b.y, g->placement.origin.y))));
+        a.x += std::min(0.0, ray[0] * reach);
+        b.x += std::max(0.0, ray[0] * reach);
+        a.y += std::min(0.0, ray[1] * reach);
+        b.y += std::max(0.0, ray[1] * reach);
+        const int columns = static_cast<int>(std::ceil(g->width / size)),
+                  rows = static_cast<int>(std::ceil(g->height / size));
+        const auto cells = [&](WorldPoint from, WorldPoint to) {
+            return std::array{
+                std::max(0, static_cast<int>(std::floor(cell(from.x, g->placement.origin.x)))),
+                std::max(0, static_cast<int>(std::floor(cell(from.y, g->placement.origin.y)))),
+                std::min(columns - 1, static_cast<int>(std::floor(cell(to.x, g->placement.origin.x)))),
+                std::min(rows - 1, static_cast<int>(std::floor(cell(to.y, g->placement.origin.y))))};
+        };
+        const auto [ix0, iy0, ix1, iy1] = cells(a, b);
         for (int iy = iy0; iy <= iy1; iy++) {
             for (int ix = ix0; ix <= ix1; ix++) {
                 visible.push_back({g->contents(level, ix, iy), m.mask, level, ix, iy});
             }
         }
-        std::ranges::sort(visible, [&](const TileKey& p, const TileKey& q) {
-            return std::hypot(p.ix + 0.5 - cx, p.iy + 0.5 - cy) <
-                   std::hypot(q.ix + 0.5 - cx, q.iy + 0.5 - cy);
-        });
+        // Painted ahead, not shown yet: a tile's width all round, and as far as the view moves in leadSeconds
+        // on the side it moves to.
+        const double tileM = size / upm;
+        const double leadX = std::clamp(m.velocity.x * leadSeconds, -viewW, viewW);
+        const double leadY = std::clamp(m.velocity.y * leadSeconds, -viewH, viewH);
+        const auto [jx0, jy0, jx1, jy1] =
+            cells({a.x - tileM + std::min(0.0, leadX), a.y - tileM + std::min(0.0, leadY)},
+                  {b.x + tileM + std::max(0.0, leadX), b.y + tileM + std::max(0.0, leadY)});
+        for (int iy = jy0; iy <= jy1; iy++) {
+            for (int ix = jx0; ix <= jx1; ix++) {
+                if (ix < ix0 || ix > ix1 || iy < iy0 || iy > iy1) {
+                    ahead.push_back({g->contents(level, ix, iy), m.mask, level, ix, iy});
+                }
+            }
+        }
+        const auto nearest = [](double x, double y) {
+            return [x, y](const TileKey& p, const TileKey& q) {
+                return std::hypot(p.ix + 0.5 - x, p.iy + 0.5 - y) <
+                       std::hypot(q.ix + 0.5 - x, q.iy + 0.5 - y);
+            };
+        };
+        std::ranges::sort(visible, nearest(cx, cy));
+        // those the view moves towards first
+        std::ranges::sort(ahead, nearest(cx + leadX * upm / size, cy + leadY * upm / size));
     }
     std::vector<TileKey> missing;
     for (const TileKey& key : visible) {
@@ -599,6 +653,7 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
             missing.push_back(key);
         }
     }
+    bool asked = false;
     {
         std::lock_guard lock(m.mutex);
         m.wanted.clear();
@@ -607,8 +662,14 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
                 m.wanted.push_back(key);
             }
         }
+        for (const TileKey& key : ahead) {
+            if (!m.tiles.contains(key) && !m.painting.contains(key)) {
+                m.wanted.push_back(key);
+            }
+        }
+        asked = !m.wanted.empty();
     }
-    if (!missing.empty()) {
+    if (asked) {
         m.wake.notify_all();
     }
 
@@ -627,8 +688,10 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
     }
     if (g) {
         std::ranges::for_each(visible, show);
+        std::ranges::for_each(ahead, show); // out of view: for the depth of the shadows cast into it
     }
     std::set<TileKey> keep(visible.begin(), visible.end());
+    keep.insert(ahead.begin(), ahead.end());
     if (missing.empty() && g) {
         m.lastComplete = visible;
         std::erase_if(m.tiles, [&](const auto& entry) { // what was replaced is no longer needed

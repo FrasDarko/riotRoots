@@ -6,7 +6,9 @@
 // rock shadows it, down and away from the sun, and its roof shadows its rear wall, as deeply as the rock's
 // shadows and keeping the paint's colour, from the sun and from a lamp above it. The rock dug out of a room
 // does not shadow it. A building set into the rock (Backdrop::buildings) shadows the rock and itself as a
-// room does, the rock shadows it, and lamps light it as they light a room. Daylight
+// room does, the rock shadows it, and lamps light it as they light a room; it takes the shadows of the
+// models, and the sky's light when a day passes. The shadows kept from frame to frame are those cast anew
+// after a building, or what buildings take of the rock, came, changed or went. Daylight
 // (prkos/geometry/daylight.hpp) darkens a room where it lets in less light, changes nothing where it lets in
 // all of it, and leaves its lamps' light. The lamp brightens the rock near it and leaves the rest as it was.
 // Prints what the shadows cost in a 1920 x 1080 view, from afar and close up, also with four lamps and with
@@ -95,7 +97,8 @@ std::vector<std::uint8_t> draw(PainterlyRenderer& painter, SDL_Renderer* rendere
                                std::span<const TerrainQuad> tiles, const Appearance& look,
                                std::span<const Instance> scene = {},
                                std::shared_ptr<const geometry::Daylight> daylight = {},
-                               Buildings buildings = {}) {
+                               Buildings buildings = {}, std::shared_ptr<const buildings::CutField> cut = {},
+                               std::span<const ModelInstance> models = {}) {
     const Viewport viewport{SIZE, SIZE, SIZE, SIZE};
     const Camera camera{{8, 8}, 1}; // 16 pixels per metre
     requireGpu(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) && SDL_RenderClear(renderer), "Clear the target");
@@ -103,7 +106,9 @@ std::vector<std::uint8_t> draw(PainterlyRenderer& painter, SDL_Renderer* rendere
                  Backdrop{.behind = tiles,
                           .front = {},
                           .daylight = std::move(daylight),
-                          .buildings = std::move(buildings)});
+                          .cut = std::move(cut),
+                          .buildings = std::move(buildings)},
+                 models);
     SDL_Surface* read = SDL_RenderReadPixels(renderer, nullptr);
     requireGpu(read != nullptr, "Read the target back");
     SDL_Surface* rgba = SDL_ConvertSurface(read, SDL_PIXELFORMAT_RGBA32);
@@ -409,6 +414,118 @@ Buildings cast(std::span<const buildings::Room> rooms) {
         buildingVertices(buildings::extrude(buildings::generate(rooms, style), style, view), sunlight(view)));
 }
 
+/// What a building taking `box` of the rock, `depthM` deep, would: four texels per metre.
+std::shared_ptr<const buildings::CutField> cutOut(const Bounds& box, double depthM) {
+    auto field = std::make_shared<buildings::CutField>();
+    field->origin = {box.left - 1, box.top - 1};
+    field->perMetre = 4;
+    field->width = int((box.right - box.left + 2) * 4) + 1;
+    field->height = int((box.bottom - box.top + 2) * 4) + 1;
+    field->bandM = 1;
+    for (int j = 0; j < field->height; j++) {
+        for (int i = 0; i < field->width; i++) {
+            const double x = field->origin.x + i / 4., y = field->origin.y + j / 4.;
+            const double outside = std::max({box.left - x, x - box.right, box.top - y, y - box.bottom});
+            field->distance.push_back(float(std::clamp(outside, -1., 1.)));
+            field->envelope.push_back(field->distance.back());
+            field->depth.push_back(outside < 0 ? float(depthM) : 0.f);
+        }
+    }
+    return field;
+}
+
+/// An upright post of `width` x `height` metres round its origin, of one joint.
+model::Model post(float width, float height) {
+    model::Model made;
+    made.name = "post";
+    made.joints = {{"root", -1, {}, {}}};
+    for (int axis = 0; axis < 3; axis++) {
+        for (const float side : {-1.f, 1.f}) {
+            const auto first = std::uint32_t(made.vertices.size());
+            for (const auto& [u, v] : {std::pair{-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f}}) {
+                std::array<float, 3> at{}, normal{};
+                at[size_t(axis)] = normal[size_t(axis)] = side;
+                at[size_t(axis + 1) % 3] = side * u; // counter-clockwise from outside
+                at[size_t(axis + 2) % 3] = v;
+                model::Vertex vertex;
+                vertex.position = {at[0] * width / 2, at[1] * height / 2, at[2] * width / 2};
+                vertex.normal = normal;
+                made.vertices.push_back(vertex);
+            }
+            for (const std::uint32_t corner : {0, 1, 2, 0, 2, 3}) {
+                made.indices.push_back(first + corner);
+            }
+        }
+    }
+    made.parts = {{"post", 0, std::uint32_t(made.indices.size()), -1}};
+    model::measure(made);
+    return made;
+}
+
+/// A building without a model in front of it and with it, with the shadows and without them (which tells
+/// where the model itself is drawn): the model shadows the building beside itself, and lights it nowhere.
+void checkModelOnBuilding(const std::string& light, const std::vector<std::uint8_t>& alone,
+                          const std::vector<std::uint8_t>& with, const std::vector<std::uint8_t>& openAlone,
+                          const std::vector<std::uint8_t>& openWith, const Bounds& buildingPx) {
+    size_t covered = 0, darker = 0, lighter = 0;
+    for (int y = int(buildingPx.top); y < int(buildingPx.bottom); y++) {
+        for (int x = int(buildingPx.left); x < int(buildingPx.right); x++) {
+            const size_t i = (size_t(y) * SIZE + size_t(x)) * 4;
+            if (!std::equal(&openAlone[i], &openAlone[i] + 4, &openWith[i])) {
+                covered++;
+                continue;
+            }
+            darker += luma(&alone[i]) - luma(&with[i]) > 12;
+            lighter += luma(&with[i]) - luma(&alone[i]) > 4;
+        }
+    }
+    std::cout << "a model in a building, " << light << ": drawn over " << covered << " pixels, its shadow on "
+              << darker << " beside them\n";
+    if (!covered) {
+        fail("the model in a building is not drawn (" + light + ")");
+    } else if (darker < covered / 4) {
+        fail("a model casts no shadow on a building (" + light + ")");
+    } else if (lighter) {
+        fail("a model lights a building (" + light + ")");
+    }
+}
+
+/// The inside of a building in the level's own light (`own`), in the same light given as the sky's (`same`),
+/// and at night with no sun or moon (`night`: `ambient` of the level's, bluish): the same picture, then as
+/// much darker as the ambient light is, and bluer.
+void checkSky(const std::vector<std::uint8_t>& own, const std::vector<std::uint8_t>& same,
+              const std::vector<std::uint8_t>& night, double ambient, const Bounds& insidePx) {
+    size_t pixels = 0, apart = 0;
+    std::vector<double> left, bluer;
+    for (int y = int(insidePx.top); y < int(insidePx.bottom); y++) {
+        for (int x = int(insidePx.left); x < int(insidePx.right); x++) {
+            const size_t i = (size_t(y) * SIZE + size_t(x)) * 4;
+            pixels++;
+            int most = 0;
+            for (size_t c = 0; c < 3; c++) {
+                most = std::max(most, std::abs(int(own[i + c]) - int(same[i + c])));
+            }
+            apart += most > 3;
+            left.push_back(luma(&night[i]) / std::max(luma(&own[i]), 1.));
+            bluer.push_back((double(night[i + 2]) / std::max<double>(night[i], 1)) /
+                            (double(own[i + 2]) / std::max<double>(own[i], 1)));
+        }
+    }
+    const double dark = median(left), blue = median(bluer);
+    std::cout << "a building in the sky's light: " << 100 * double(apart) / double(pixels)
+              << "% of it apart from the level's own light, at night " << dark << " of it, " << blue
+              << " as blue\n";
+    if (double(apart) > .01 * double(pixels)) {
+        fail("the level's light given as the sky's lights a building differently");
+    }
+    if (!(dark > .5 * ambient && dark <= 1.1 * ambient)) {
+        fail("a building does not darken with the sky");
+    }
+    if (!(blue > 1.2)) {
+        fail("a building does not take the sky's colour");
+    }
+}
+
 /// The building of cast() drawn where the rock round it lies behind it (`clear`) and in front of it (`sunk`):
 /// in the second the rock shadows it. Where it is drawn it has nothing in front of it in either.
 void checkRockOnBuilding(const std::vector<std::uint8_t>& clear, const std::vector<std::uint8_t>& sunk) {
@@ -627,6 +744,44 @@ int main(int argc, char** argv) {
             checkRockOnBuilding(roundIt(ahead[0].frontZ),
                                 roundIt(sceneData.zMin + 4 * quads[0].unitsPerMetre));
 
+            // -- the shadows kept from frame to frame: after the buildings, or what they take of the rock,
+            // change, they are those cast anew (as after a frame at another resolution)
+            Appearance coarse;
+            coarse.shadowDetail = Detail::Half;
+            const std::array<buildings::Room, 1> shed{{{.id = u"shed", .bounds = {9, 13, 3, 7}}}};
+            const auto other = cast(shed);
+            struct Built {
+                Buildings buildings;
+                std::shared_ptr<const buildings::CutField> cut;
+            };
+            const auto keeps = [&](const std::string& what, std::span<const TerrainQuad> tiles,
+                                   const Built& first, const Built& then) {
+                const auto before = draw(painter, renderer, tiles, {}, {}, {}, first.buildings, first.cut);
+                const auto kept = draw(painter, renderer, tiles, {}, {}, {}, then.buildings, then.cut);
+                draw(painter, renderer, tiles, coarse, {}, {}, then.buildings, then.cut);
+                if (kept == before) {
+                    fail("nothing changes when " + what);
+                } else if (kept != draw(painter, renderer, tiles, {}, {}, {}, then.buildings, then.cut)) {
+                    fail("the shadows kept are not those cast anew when " + what);
+                }
+            };
+            const auto level = at(sceneData.zMin);
+            const auto hole = cutOut({3, 7, 4, 8}, 30), larger = cutOut({3, 11, 4, 8}, 30);
+            keeps("a building comes", ahead, {}, {concrete, {}});
+            keeps("a building changes", ahead, {concrete, {}}, {other, {}});
+            keeps("a building goes", ahead, {other, {}}, {});
+            keeps("a cut comes", level, {}, {{}, hole});
+            keeps("a cut changes", level, {{}, hole}, {{}, larger});
+            keeps("a cut goes", level, {{}, larger}, {});
+
+            // -- that building in the sky's light: the level's own, and a night without a moon
+            Appearance same, night;
+            same.sky = SkyLight{.towards = sunlight(Perspective{})};
+            night.sky = SkyLight{.direct = 0, .ambient = .35f, .ambientColour = {.5f, .64f, 1}};
+            checkSky(draw(painter, renderer, ahead, {}, {}, {}, concrete),
+                     draw(painter, renderer, ahead, same, {}, {}, concrete),
+                     draw(painter, renderer, ahead, night, {}, {}, concrete), .35, {40, 120, 40, 88});
+
             // -- a room dug into that rock, over all of the tile in the view: its front at the nearest rock,
             // its rear wall 2.5 m behind it, so that most of the rock lies in front of that wall
             std::vector<TerrainQuad> around = quads;
@@ -670,6 +825,28 @@ int main(int argc, char** argv) {
             if (!(inHall > 20)) {
                 fail("a lamp in a building does not light its rear wall");
             }
+            // -- a model in that building takes the light from its rear wall: that of a sun standing low in
+            // front of it, which reaches the wall under the roof, and a lamp's
+            Appearance lowSun;
+            lowSun.sky = SkyLight{.towards = {-.5f, -.1f, .85f}};
+            const auto uploaded = painter.uploadModel(post(.6f, 2));
+            const auto upright = model::restPalette(post(.6f, 2));
+            const auto onBuilding = [&](const std::string& light, const Appearance& look, WorldPoint where,
+                                        double depthM) {
+                const ModelInstance instance{
+                    .model = uploaded, .origin = where, .depthM = depthM, .palette = upright};
+                Appearance open = look;
+                open.shadows = false;
+                const auto drawn = [&](const Appearance& as, std::span<const ModelInstance> models) {
+                    return draw(painter, renderer, ahead, as, {}, {}, concrete, {}, models);
+                };
+                checkModelOnBuilding(light, drawn(look, {}), drawn(look, {&instance, 1}), drawn(open, {}),
+                                     drawn(open, {&instance, 1}), {34, 126, 26, 100});
+            };
+            onBuilding("in a low sun", lowSun, {6, 4.2}, 2);
+            onBuilding("in a lamp's light", roomLamp, {5, 3.5}, 1);
+            painter.releaseModel(uploaded);
+
             const auto darkInside = daylightOver({2, 8, 1.4, 5.6}, .4, 0);
             checkDaylight(draw(painter, renderer, standing, {}, building),
                           draw(painter, renderer, standing, {}, building, daylightOver({0, 0, 0, 0}, 1, 1)),
