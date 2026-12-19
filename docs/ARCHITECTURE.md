@@ -84,7 +84,8 @@ the table below on every test run.
 | terrainPaint | `procgen/terrainPaint/` | turns a terrain into painted image tiles on the CPU | terrain | no |
 | architecture | `procgen/architecture/` | buildings: rooms, walls, roofs, openings | core, geometry, structure | no |
 | buildings | `procgen/buildings/` | buildings cast in one piece from drawn rectangles, and drawn in depth | core, geometry | no |
-| level | `level/` | the level document (load, save, validate) and what is generated from it | all of the above except terrainPaint | no |
+| terrainContact | `procgen/terrainContact/` | what buildings set into the rock leave on it and on themselves: traces, broken edges, heaps, stones | core, geometry, terrain, buildings | no |
+| level | `level/` | the level document (load, save, validate) and what is generated from it | all of the above except terrainPaint and terrainContact | no |
 | render | `render/` | GPU renderer: meshes, materials, terrain tiles, 3D models | all `procgen` layers, model (and math), geometry, core | yes |
 | runtime | `runtime/` | glue: from a generated level to a drawable scene | level, render and what they use | no |
 | platform | `platform/` | window, GPU device, input devices, asset folder (thin SDL wrappers) | core, geometry, input | yes |

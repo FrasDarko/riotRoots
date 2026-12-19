@@ -1,6 +1,6 @@
 # render: CPU paint-mesh preparation, the SDL GPU renderer, the terrain tile layer and the model pass.
 prkos_engine_module(render
-    DEPENDS prkos::architecture prkos::buildings prkos::terrainPaint prkos::model SDL3::SDL3
+    DEPENDS prkos::architecture prkos::buildings prkos::terrainContact prkos::terrainPaint prkos::model SDL3::SDL3
     PRIVATE_DEPENDS nlohmann_json::nlohmann_json Threads::Threads)
 
 # prkos_compile_shaders(<target> <output directory>)

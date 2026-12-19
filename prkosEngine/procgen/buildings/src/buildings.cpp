@@ -1451,7 +1451,8 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
             building.outline.push_back(r.ring);
         }
         if (std::ranges::any_of(space.members, [&](size_t t) { return tunnels[t].terrainMasking; })) {
-            building.cut.push_back({detail::plain(space.face), space.depthM, style.contactM, {}});
+            building.cut.push_back(
+                {detail::plain(space.face), space.depthM, style.contactM, {}, CutOf::Tunnels});
         }
     }
     // Where a tunnel runs into a room through open entrances, what of the room's structure lies in the
@@ -1693,7 +1694,8 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
                 building.cut.push_back({detail::plain(slab),
                                         depths[tunnels.size() + 1 + p],
                                         std::min(style.contactM, platforms[p].thicknessM / 4),
-                                        {}});
+                                        {},
+                                        CutOf::Platform});
             }
             slabs.insert(slabs.end(), slab.begin(), slab.end());
         }
@@ -1763,9 +1765,11 @@ void takeRock(Building& building, const Level& level, const Cluster& cluster, co
         if (!section.empty()) {
             add(faces, combine(section, roomCells, BooleanOp::Intersection));
         }
-        building.cut.insert(
-            building.cut.begin(),
-            CutPart{detail::plain(combine(faces, {}, BooleanOp::Union)), style.depthM, style.contactM, {}});
+        building.cut.insert(building.cut.begin(), CutPart{detail::plain(combine(faces, {}, BooleanOp::Union)),
+                                                          style.depthM,
+                                                          style.contactM,
+                                                          {},
+                                                          CutOf::Rooms});
     }
     std::vector<Ring> open;
     for (const auto& c : building.openings) {
@@ -1774,7 +1778,7 @@ void takeRock(Building& building, const Level& level, const Cluster& cluster, co
         }
     }
     if (!building.cut.empty() && !open.empty()) {
-        building.cut.push_back({open, style.depthM, style.contactM, {}});
+        building.cut.push_back({open, style.depthM, style.contactM, {}, CutOf::Openings});
     }
     if (!keeps.empty()) {
         if (!cuts.empty()) {
