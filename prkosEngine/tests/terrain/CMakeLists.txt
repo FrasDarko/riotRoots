@@ -88,6 +88,9 @@ if(TARGET prkos::terrainPaint)
     # of the rock is bare over 20 seeds, what the light, the palette and the tiles do to it).
     terrain_test(terrain_ochre_erosion_tests ochreErosionTests.cpp engine.terrain.ochre-erosion)
     terrain_test(terrain_ochre_peel_tests ochrePeelTests.cpp engine.terrain.ochre-peel)
+    # The whole look, from the layout to the picture: on one, three and all threads, and far from the
+    # level's origin.
+    terrain_test(terrain_ochre_build_tests ochreBuildTests.cpp engine.terrain.ochre-build)
     # By hand: paint a terrain description to a PNG.  terrain_paint_probe --help
     set(terrain_test_extra_libs prkos::terrainPaint SDL3::SDL3)
     terrain_test(terrain_paint_probe paintProbe.cpp "")
