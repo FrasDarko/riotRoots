@@ -29,7 +29,8 @@
 /// @endverbatim
 /// `peeled` and `lip` come from a peeled patch of the body (terrain::Peel, scene::Peel): the warm layer under
 /// the coat shows inside it, its old paint gone, its sharp edge darkened by a narrow shadow (0.06 m, the
-/// albedo times 0.78 at the edge) and its opposite edge blending into the coat (peelAt). `worn` is the visual
+/// albedo times 0.78 at the edge, over the broken edge of the coat and then the layer) and its opposite edge
+/// blending into the coat (peelAt). `worn` is the visual
 /// erosion of the body's front face where it meets the air (ErosionTable): the painter moves the face by
 /// `0.12 worn` metres into the rock (the depth of its surface) and tilts its normal by the slope of that.
 /// `detail(d) = smoothstep(0.8, 2.5, d * pxPerMetre)` fades a detail of d metres out where it would be
@@ -111,6 +112,9 @@ struct PeelTable {
     double shadowM = 0.06;      ///< Width of the shadow along the sharp edge, metres.
     double shadowFactor = 0.78; ///< The albedo at the sharp edge, under the shadow.
     double sharpM = 0.02;       ///< The coat ends this abruptly at the sharp edge, metres (at least a pixel).
+    /// The broken edge of the coat: at the sharp edge the coat still shows this far, metres (at least a
+    /// pixel), under the shadow, a dark line between the coat and the layer it has come off: the step reads.
+    double edgeM = 0.02;
     /// The opposite edge blends into the coat over this share of the patch's size, metres within [lo, hi].
     double soft = 0.15;
     std::array<double, 2> softM{0.08, 0.35};
@@ -129,8 +133,9 @@ double peelSoftM(double sizeM);
 /// @param towardsLip Where the point lies across the patch towards its sharp edge: 0 the far side, 1 the
 /// edge.
 /// @param softM peelSoftM of the patch.
-/// @param pixelM The size of a pixel, metres: the sharp edge and its shadow are never narrower, and the
-/// shadow keeps its darkness over the area it would have had (fainter, never lost, when zoomed out).
+/// @param pixelM The size of a pixel, metres: the sharp edge, the coat's broken edge and the shadow are never
+/// narrower, and the shadow keeps its darkness over the area it would have had (fainter, never lost, when
+/// zoomed out).
 PeelSample peelAt(double edgeM, double towardsLip, double softM, double pixelM);
 
 /// @brief The visual erosion of the body's front face: how far its surface is worn where it meets the air.

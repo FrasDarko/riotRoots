@@ -100,9 +100,12 @@ double peelSoftM(double sizeM) {
 PeelSample peelAt(double edgeM, double towardsLip, double softM, double pixelM) {
     const double sharp = smoothstep(PEEL.sharpFrom[0], PEEL.sharpFrom[1], towardsLip);
     const double width = lerp(softM, std::max(PEEL.sharpM, pixelM), sharp);
-    // (the shadow at least a pixel wide, as dark over its area as 0.06 m of it would be)
-    const double shadowW = std::max(PEEL.shadowM, pixelM), strength = PEEL.shadowM / shadowW;
-    return {smoothstep(0, width, edgeM), sharp * strength * (1 - smoothstep(0.5 * shadowW, shadowW, edgeM))};
+    // (along the sharp edge the layer shows only past the coat's broken edge; the shadow at least a pixel
+    // wide, as dark over its area as 0.06 m of it would be)
+    const double from = sharp * std::max(PEEL.edgeM, pixelM);
+    const double shadowW = std::max(PEEL.shadowM, from + pixelM), strength = PEEL.shadowM / shadowW;
+    return {smoothstep(from, from + width, edgeM),
+            sharp * std::min(1.0, strength) * (1 - smoothstep(0.5 * shadowW, shadowW, edgeM))};
 }
 
 Look::Look(const VisualInfo& info, std::uint32_t seed, const visual::Bedding& bedding,

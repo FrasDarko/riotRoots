@@ -210,8 +210,11 @@ void peelRule() {
     const double soft = ochre::peelSoftM(2), pixel = 1 / 58.5;
     check(ochre::peelAt(0, 1, soft, pixel).reveal == 0 && ochre::peelAt(0, 0, soft, pixel).reveal == 0,
           "at its outline a patch still has its coat");
-    check(ochre::peelAt(0.03, 1, soft, pixel).reveal == 1,
-          "at the sharp edge the layer under it shows at once");
+    check(ochre::peelAt(0.015, 1, soft, pixel).reveal == 0 &&
+              ochre::peelAt(0.015, 1, soft, pixel).shadow == 1,
+          "at the sharp edge first the coat's broken edge, in the shadow");
+    check(ochre::peelAt(0.04, 1, soft, pixel).reveal == 1 && ochre::peelAt(0.04, 1, soft, pixel).shadow > 0.5,
+          "then at once the layer under it, still in the shadow");
     check(ochre::peelAt(0.03, 0, soft, pixel).reveal < 0.5 && ochre::peelAt(soft, 0, soft, pixel).reveal == 1,
           "the opposite edge blends in over its width");
     check(ochre::peelAt(0.01, 1, soft, pixel).shadow == 1 &&
