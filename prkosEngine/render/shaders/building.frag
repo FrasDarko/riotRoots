@@ -17,6 +17,7 @@ layout(set = 2, binding = 1) uniform sampler2D latticeDepth;   // Far where empt
 layout(set = 2, binding = 2) uniform sampler2D lampShadow;     // The lamps', one in each channel.
 layout(set = 2, binding = 3) uniform sampler2D ceramicSurface; // Tone; nothing; the slopes of its height.
 layout(set = 2, binding = 4) uniform sampler2D ceramicWear;    // Growth of chips and scratches; the chips' slopes.
+layout(set = 2, binding = 5) uniform sampler2D ceramicSkin;    // The slopes of its skin, as drawn (buildingSkin.frag).
 layout(set = 3, binding = 0, std140) uniform Light {
     vec4 lattice;     // The shadow lattice: its corner in level metres, texels per metre, 1 when it is cast.
     vec4 latticeSize; // Its texels in use; 1 when the lamps' shadows are cast.
@@ -38,7 +39,7 @@ vec3 displayColor(vec3 linearColor) {
 }
 void main() {
     vec3 n = normalize(facing.xyz);
-    vec3 own = displayColor(ceramicAt(materialAt, n, facing.w, settledThere));
+    vec3 own = displayColor(ceramicAt(materialAt, n, facing.w, settledThere, positionM));
     float sunCast;
     vec4 lampCast;
     latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,

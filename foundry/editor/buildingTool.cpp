@@ -947,10 +947,12 @@ void LevelEditor::inspectBuildingMaterial() {
     }
     traceItem("Pattern seed");
     tip("Where the patches of colour lie. Enter applies it.");
-    const auto slider = [&](const char* label, double& field, float low, float high, const char* hint) {
-        float shown = float(field);
-        if (ImGui::SliderFloat(label, &shown, low, high, "%.2f")) {
-            field = std::clamp(shown, low, high);
+    // `low` and `high` are the field's; it is shown in `unit`s. (Clamped as doubles: 1.2f lies above 1.2.)
+    const auto slider = [&](const char* label, double& field, double low, double high, const char* hint,
+                            double unit = 1) {
+        float shown = float(field / unit);
+        if (ImGui::SliderFloat(label, &shown, float(low / unit), float(high / unit), "%.2f")) {
+            field = std::clamp(shown * unit, low, high);
         }
         traceItem(label);
         tip(hint);
@@ -960,9 +962,22 @@ void LevelEditor::inspectBuildingMaterial() {
     slider("Pattern strength", material.strength, 0, 1,
            "How far the other colours stand off the main one. 0 is a ceramic of one colour.");
     slider("Relief", material.relief, 0, 2,
-           "How strong the fine relief of the surface is. Only the light sees it: the shape stays.");
+           "How strong all of the surface's relief is: its grain, cells and cracks. Only the light sees it: "
+           "the shape stays.");
     slider("Wear", material.wear, 0, 1,
            "How much of the surface is chipped and scratched, more outside and along front edges.");
+    slider("Cell size (m)", material.cellM, .6, 1.2,
+           "About how far apart the large, shallow cells of the ceramic's skin lie.");
+    slider("Cell relief (mm)", material.cellReliefM, 0, .006,
+           "How far a cell's inside lies below its border. 0 leaves the skin flat.", .001);
+    slider("Crackle size (m)", material.crackleM, .08, .2,
+           "About how far apart the fine cracks in the glaze run, where it is crackled.");
+    slider(
+        "Crackle strength", material.crackleStrength, 0, 2,
+        "How deep the cracks are, the fine ones and those along the cells' borders. 0 is an unbroken glaze.");
+    slider("Crackle coverage", material.crackleCoverage, 0, 1,
+           "How much of the buildings is crackled, in soft zones. Elsewhere only the cells' borders show a "
+           "faint crack.");
     if (material != doc.buildingMaterial) {
         try {
             editStart = SDL_GetTicksNS();

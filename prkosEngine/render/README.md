@@ -146,7 +146,15 @@ linear light. Its fine surface is one repeating tile (`assets/materials/ceramic`
 on square to the three axes and weighted by the normal. The tile holds the slopes of its height, not normals:
 along an axis's projection they are components of the gradient in space, so the three add up without tangent
 frames, a level tile leaves the geometry's normal exactly as it is, and mipmaps average slopes. The relief
-turns only the normal the light takes, never the depth, the outline or the shadows. Wear (chips, and fine
+turns only the normal the light takes, never the depth, the outline or the shadows. The relief of the skin,
+large cells with cracks along their borders and zones of fine crackle, is `buildings::reliefAt` in GLSL
+(`shaders/buildingSkin.frag`; the same test holds the two together). Its search for the nearest borders is
+too dear for every pixel of every frame, so it is kept: the level's view only ever moves over the buildings
+as they are drawn, and their slopes are drawn once into texels of a grid fixed in the level
+(`PainterlyRenderer::Impl::Skin`), at the screen's resolution or up to half an octave finer, with the mean
+over a texel, so that cracks narrower than one fade instead of flickering. As the view moves only the strip
+that comes into it is drawn; a change of the buildings, the material or the zoom's half octave draws the view
+anew. `building.frag` looks the slopes up and adds them to the tile's. Wear (chips, and fine
 scratches) takes the layered pack's growth fields, more outside, on tops and along front edges, in patches.
 A change of the material uploads nothing. In Foundry `--focus x y width --channel albedo` captures the colour
 without light, `uv` slanting bands cut through space, which break where a surface's place does, and `normal`

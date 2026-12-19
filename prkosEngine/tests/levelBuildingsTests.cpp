@@ -146,20 +146,27 @@ int main() {
                doc.serialize().find("material") == std::string::npos,
            "a level that says nothing of the material has the default one, and does not write it");
     const auto coloured = prkos::LevelDocument::parse(head + R"("buildingsV1": {"rooms": [],
-        "material": {"palette": "rose-petrol", "seed": 4000000000, "patchM": 3.5, "wear": 0}}})");
+        "material": {"palette": "rose-petrol", "seed": 4000000000, "patchM": 3.5, "wear": 0, "cellM": 1.1,
+                     "cellReliefM": 0.002, "crackleM": 0.1, "crackleStrength": 0.5, "crackleCoverage": 1}}})");
     prkos::buildings::Material petrol;
     petrol.palette = prkos::buildings::paletteIndex("rose-petrol").value();
     petrol.seed = 4000000000;
     petrol.patchM = 3.5;
     petrol.wear = 0;
+    petrol.cellM = 1.1;
+    petrol.cellReliefM = .002;
+    petrol.crackleM = .1;
+    petrol.crackleStrength = .5;
+    petrol.crackleCoverage = 1;
     expect(coloured.buildingMaterial == petrol, "the material is read, the rest of it as by default");
     expect(prkos::LevelDocument::parse(coloured.serialize()).buildingMaterial == petrol &&
-               coloured.serialize().find("relief") == std::string::npos,
+               coloured.serialize().find("\"relief\"") == std::string::npos,
            "and survives saving");
     expect(rejected(head + R"("buildingsV1": {"rooms": [], "material": {"palette": "mauve"}}})") &&
                rejected(head + R"("buildingsV1": {"rooms": [], "material": {"palette": 1}}})") &&
                rejected(head + R"("buildingsV1": {"rooms": [], "material": {"patchM": 20}}})") &&
                rejected(head + R"("buildingsV1": {"rooms": [], "material": {"wear": "much"}}})") &&
+               rejected(head + R"("buildingsV1": {"rooms": [], "material": {"cellReliefM": 3}}})") &&
                rejected(head + R"("buildingsV1": {"rooms": [], "material": {"seed": -1}}})") &&
                rejected(head + R"("buildingsV1": {"rooms": [], "material": []}})"),
            "an unknown palette, a value outside its range or of another kind is refused");

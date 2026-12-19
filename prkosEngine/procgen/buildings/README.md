@@ -12,7 +12,7 @@ platforms that need them, and draws it all in depth in the level's oblique view.
 | `prkos/procgen/buildings/supports.hpp` | The geometry of supports: `bridgeGraph`, `cantileverGraph` and `treeGraph` (layouts as graphs of ribs), `supportOutline` (the rings a graph casts) and `supportSurface` (its rounded face in depth) |
 | `prkos/procgen/buildings/terrainCut.hpp` | `cutField`: the rock the buildings take as a field a renderer samples (the signed distance to the edge of the cut, the contact with the shell left in, and how far back it reaches) |
 | `prkos/procgen/buildings/extrusion.hpp` | `extrude`: a building as triangles in draw order (the rear wall with its windows, the supports, faces running back, the front cross-section with its rounded or bevelled edge), where each vertex lies in the material and how much of the light gets there |
-| `prkos/procgen/buildings/material.hpp` | `Material`: what a level's buildings are cast from, a ceramic with pigment of four colours in its mass; its `palettes`, and `pigmentShares`, which pigment lies at a place |
+| `prkos/procgen/buildings/material.hpp` | `Material`: what a level's buildings are cast from, a ceramic with pigment of four colours in its mass and a skin of shallow, cracked cells; its `palettes`, `pigmentShares`, which pigment lies at a place, and `reliefAt`, the height and slope of its skin there |
 
 Internal: `src/casting.hpp` (the control polygon of a cast ring, shared by rooms, tunnels and
 platforms), `src/tunnels.hpp` (a tunnel's exact space and structure, and their casting) and
@@ -200,6 +200,16 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     `pigmentShares` defines the pattern; the renderer draws it per pixel with the same arithmetic, held
     together by a test (`prkosEngine/render/README.md`), with the fine relief, the wear and what settles
     at the rock.
+
+    The skin's relief (`reliefAt`, its numbers in `ReliefField`) is a height over the same space, from
+    two networks of borders between Voronoi cells, each displaced by a smooth noise: large cells
+    (`Material::cellM`, 0.85 m) lie 3 mm lower inside than along their borders, where a crack 1 mm deep
+    runs, and a fine crackle (`crackleM`, 0.13 m) comes up in soft zones that take `crackleCoverage` of
+    space (`zoneThreshold` turns that into a threshold by a fixed table, never by what a level shows).
+    The distance to a border is exact, so cracks are as wide everywhere, and its gradient comes with it:
+    the slope needs one evaluation, with the displacement and the zones in it. Nothing of this is in the
+    mesh, the outline or the collision; its patterns have seeds of their own, so its borders do not follow
+    the colours'.
 
 12. **Set into the terrain** (`Building::cut`, `Building::taken`, `cutField`). The terrain itself is
     never changed: T = T0 − (E ∪ O ∪ P) is derived from the terrain and the buildings as they are,

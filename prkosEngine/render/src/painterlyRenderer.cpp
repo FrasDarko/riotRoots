@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <future>
 #include <iterator>
+#include <numbers>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -208,8 +209,9 @@ const std::array<SDL_GPUVertexAttribute, 4> vertexAttributes{{
 const SDL_GPUVertexBufferDescription vertexBuffer{0, sizeof(Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0};
 // How a pass of the shadow lattice uses its depth and stencil: not at all (a value per texel), the
 // depth test of rock tiles or of the buildings set into the rock, the parity mask of a casting or room and
-// its depth clipped to it, or that mask cleared of all depth (a room dug into the rock: Cut).
-enum class LatticeUse { Texels, Rock, Building, Mask, Clip, Cut };
+// its depth clipped to it, or that mask cleared of all depth (a room dug into the rock: Cut). Or the
+// buildings one over the other in their own order, without depths (Overlaid).
+enum class LatticeUse { Texels, Rock, Building, Mask, Clip, Cut, Overlaid };
 // The passes of the shadow lattice: one value per texel into a target of `format`, no blending.
 Pipeline latticePipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
                          SDL_GPUTextureFormat format, LatticeUse use = LatticeUse::Texels,
@@ -228,16 +230,17 @@ Pipeline latticePipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUSh
     if (mesh) {
         info.vertex_input_state = {&vertexBuffer, 1, vertexAttributes.data(),
                                    Uint32(vertexAttributes.size())};
-    } else if (use == LatticeUse::Building) {
+    } else if (use == LatticeUse::Building || use == LatticeUse::Overlaid) {
         info.vertex_input_state = {&buildingBuffer, 1, buildingAttributes.data(),
                                    Uint32(buildingAttributes.size())};
     }
-    if (use != LatticeUse::Texels) {
+    const bool depths = use != LatticeUse::Texels && use != LatticeUse::Overlaid;
+    if (depths) {
         info.target_info.has_depth_stencil_target = true;
         info.target_info.depth_stencil_format = depthStencil;
     }
     auto& ds = info.depth_stencil_state;
-    if (use != LatticeUse::Texels && use != LatticeUse::Mask) {
+    if (depths && use != LatticeUse::Mask) {
         // the nearest depth stays; a cut leaves none
         ds.enable_depth_test = true;
         ds.enable_depth_write = true;
@@ -351,7 +354,7 @@ struct PainterlyRenderer::Impl {
     /// against, their triangles, and the depth of these in the shadow lattice; the field of what they take
     /// (four floats a texel: the distance to the cut, the depth, the distance to the envelope) and the
     /// object it was uploaded from.
-    Pipeline rockCut, buildingPaint, buildingDepth;
+    Pipeline rockCut, buildingPaint, buildingDepth, buildingSkin, buildingSkinNone;
     Texture cut;
     std::shared_ptr<const buildings::CutField> cutShown;
     /// Triangles of buildings on the GPU, and the object they were uploaded from: those set into the rock,
@@ -370,6 +373,32 @@ struct PainterlyRenderer::Impl {
         size_t bytes{};
     };
     std::optional<Ceramic> ceramic;
+    /// The relief of the material's skin as buildingSkin.frag takes it (its uniform block Skin).
+    struct SkinBlock {
+        std::array<float, 4> cellNet, crackleNet, cellRelief, crackle, zones, fading;
+        std::array<std::uint32_t, 4> seeds;
+        bool operator==(const SkinBlock&) const = default;
+    };
+    /// The slopes of that relief (keepSkin), which takes a search for the nearest borders at every place: too
+    /// much for every pixel of every frame. The level's view only ever moves over the buildings as they are
+    /// drawn, so the slopes are worked out once into texels of a grid fixed in the level. Texel (x, y) of the
+    /// level lies at (x mod w, y mod h), so that nothing is copied as the view moves: what comes into it
+    /// replaces what left it on the other side. Worked out anew where the view comes to lie, or all over
+    /// when the buildings, the material, the view's rise or the texels' size change. 4 bytes a texel, 17
+    /// MiB for a target of 1920 x 1080.
+    struct Skin {
+        Texture slopes;
+        int w{}, h{}; ///< Multiples of `step`.
+        Sampler sampler;
+        Area held;         ///< What they hold, in texels of the level.
+        double perMetre{}; ///< Texels per metre: the screen's pixels, up to the next half octave.
+        double rise{};
+        SkinBlock block{};
+        std::array<std::shared_ptr<const std::vector<BuildingVertex>>, 2> shown;
+        bool used{}; ///< In this frame.
+        /// The view gets new texels in strips of so many.
+        static constexpr int step = 64;
+    } skin;
     /// For the shadows the lattice keeps (castersOf): how many times each was uploaded, the box round the
     /// buildings as drawn, and how far back the deepest of what they take reaches, metres.
     std::uint32_t cutUploads{}, buildingUploads{};
@@ -543,14 +572,22 @@ struct PainterlyRenderer::Impl {
             loadShader(dev, shaders / "building.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         buildingPaint = buildingPipeline(
             dev, buildingVertex.get(),
-            loadShader(dev, shaders / "building.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 2).get(),
+            loadShader(dev, shaders / "building.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 2).get(),
             stencilFormat);
         buildingDepth = latticePipeline(
             dev, buildingVertex.get(),
             loadShader(dev, shaders / "buildingDepth.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0).get(),
             SDL_GPU_TEXTUREFORMAT_R32_FLOAT, LatticeUse::Building, stencilFormat);
+        buildingSkin = latticePipeline(
+            dev, buildingVertex.get(),
+            loadShader(dev, shaders / "buildingSkin.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1).get(),
+            SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, LatticeUse::Overlaid);
         const auto texelVertex =
             loadShader(dev, shaders / "fullscreen.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0);
+        buildingSkinNone = latticePipeline(
+            dev, texelVertex.get(),
+            loadShader(dev, shaders / "buildingSkinNone.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0).get(),
+            SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
         const auto fragment = [&](const char* name, unsigned samplers) {
             return loadShader(dev, shaders / name, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, 1);
         };
@@ -808,7 +845,7 @@ struct PainterlyRenderer::Impl {
     /// the look shows it.
     struct CeramicBlock {
         std::array<std::array<float, 4>, 4> pigments;
-        std::array<float, 4> scales, weights, thresholds, tile, chipping, minerals, sediment;
+        std::array<float, 4> scales, weights, thresholds, tile, chipping, minerals, sediment, skin;
         std::array<std::uint32_t, 4> seeds;
     };
     CeramicBlock ceramicBlock(const Backdrop& backdrop, const Appearance& look) const {
@@ -840,6 +877,10 @@ struct PainterlyRenderer::Impl {
         };
         block.minerals = settles(backdrop.settling.minerals, backdrop.settling.mineralShare);
         block.sediment = settles(backdrop.settling.sediment, backdrop.settling.sedimentShare);
+        if (skin.used) {
+            block.skin = {float(skin.perMetre / skin.w), float(skin.perMetre / skin.h),
+                          float(buildings::reliefField.steepest), 0};
+        }
         block.seeds = {m.seed, 0, 0, 0};
         return block;
     }
@@ -880,6 +921,114 @@ struct PainterlyRenderer::Impl {
         SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
         SDL_DrawGPUPrimitives(pass, set.count, 1, 0, 0);
         ++stats.draws;
+    }
+    SkinBlock skinBlock(const buildings::Material& m) const {
+        constexpr auto& f = buildings::reliefField;
+        const auto sizes = buildings::reliefSizes(m);
+        const auto net = [](const buildings::ReliefSizes::Network& network) {
+            return std::array<float, 4>{float(1 / network.cellM), float(network.warpM),
+                                        float(1 / network.warpScaleM), float(network.reachM)};
+        };
+        return {
+            .cellNet = net(sizes.cells),
+            .crackleNet = net(sizes.crackle),
+            .cellRelief = {float(sizes.riseM), float(m.cellReliefM), float(f.crackM),
+                           float(m.crackleStrength * f.crackDepthM)},
+            .crackle = {float(sizes.fineCrackM), float(m.crackleStrength * f.fineCrackDepthM),
+                        float(f.restCracks), float(f.steepest)},
+            .zones = {float(1 / f.zoneM), float(sizes.zonesAbove), float(f.zoneEdge), float(f.finestM)},
+            .fading = {float(f.fadeFrom), float(f.fadeTo), 0, 0},
+            .seeds = {m.seed, f.cells.seed, f.crackle.seed, f.zoneSeed},
+        };
+    }
+    /// Make the kept slopes of the material's skin hold what `view` shows of the buildings, for
+    /// drawBuildings.
+    void keepSkin(SDL_GPUCommandBuffer* cmd, const Backdrop& backdrop, const Camera& camera,
+                  const Viewport& viewport, const Appearance& look, const organic::Bounds& view,
+                  RenderStats& stats) {
+        const auto& m = backdrop.buildingMaterial;
+        skin.used = (buildingsSet.count || buildingsBehind.count) && m.relief * look.relief > 0 &&
+                    (m.cellReliefM > 0 || m.crackleStrength > 0);
+        if (!skin.used) {
+            return;
+        }
+        constexpr int step = Skin::step;
+        // (a hair less than the next half octave, so that one the view is at stays it)
+        const double perMetre =
+            std::exp2(std::ceil(2 * std::log2(camera.pixelsPerMeter(viewport)) - 1e-6) / 2);
+        // Room for any view of this target at any zoom, which takes up to sqrt(2) texels a pixel, with a
+        // texel more around it for the filter, wherever it lies among the strips.
+        const auto room = [](int pixels) {
+            return (ceilDiv(int(std::ceil(pixels * std::numbers::sqrt2)) + 3, step) + 1) * step;
+        };
+        if (skin.w != room(width) || skin.h != room(height)) {
+            skin.w = room(width);
+            skin.h = room(height);
+            SDL_GPUTextureCreateInfo info{};
+            info.type = SDL_GPU_TEXTURETYPE_2D;
+            info.width = Uint32(skin.w);
+            info.height = Uint32(skin.h);
+            info.layer_count_or_depth = 1;
+            info.num_levels = 1;
+            info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+            info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+            skin.slopes = {SDL_CreateGPUTexture(device, &info), {device}};
+            requireGpu(bool(skin.slopes), "Create the buildings' skin");
+            skin.held = {};
+        }
+        if (!skin.sampler) {
+            SDL_GPUSamplerCreateInfo sampler{};
+            sampler.min_filter = sampler.mag_filter = SDL_GPU_FILTER_LINEAR;
+            sampler.address_mode_u = sampler.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+            skin.sampler = {SDL_CreateGPUSampler(device, &sampler), {device}};
+            requireGpu(bool(skin.sampler), "Create the skin's sampler");
+        }
+        stats.textureBytes += size_t(skin.w) * size_t(skin.h) * 4;
+        const auto block = skinBlock(m);
+        const std::array shown{buildingsBehind.shown, buildingsSet.shown};
+        if (skin.perMetre != perMetre || skin.rise != rise || skin.block != block || skin.shown != shown) {
+            skin.held = {};
+            skin.perMetre = perMetre;
+            skin.rise = rise;
+            skin.block = block;
+            skin.shown = shown;
+        }
+        const Area strips =
+            Area{int(std::floor(view.left * perMetre)) - 1, int(std::floor(view.top * perMetre)) - 1,
+                 int(std::ceil(view.right * perMetre)) + 1, int(std::ceil(view.bottom * perMetre)) + 1}
+                .blocks(step);
+        const Area needed{strips.x0 * step, strips.y0 * step, strips.x1 * step, strips.y1 * step};
+        if (skin.held.contains(needed)) {
+            return;
+        }
+        auto* pass = latticePass(cmd, skin.slopes.get(), skin.w, skin.h, 0, nullptr, false, true);
+        SDL_PushGPUFragmentUniformData(cmd, 0, &block, sizeof(block));
+        for (const Area& fresh : without(needed, skin.held)) {
+            // the parts of it in each repeat of the texture
+            const Area repeats{floorDiv(fresh.x0, skin.w), floorDiv(fresh.y0, skin.h),
+                               ceilDiv(fresh.x1, skin.w), ceilDiv(fresh.y1, skin.h)};
+            for (int j = repeats.y0; j < repeats.y1; j++) {
+                for (int i = repeats.x0; i < repeats.x1; i++) {
+                    const Area repeat{i * skin.w, j * skin.h, (i + 1) * skin.w, (j + 1) * skin.h};
+                    const SDL_Rect scissor = fresh.meet(repeat).shifted(-repeat.x0, -repeat.y0).rect();
+                    SDL_SetGPUScissor(pass, &scissor);
+                    SDL_BindGPUGraphicsPipeline(pass, buildingSkinNone.get());
+                    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+                    ++stats.draws;
+                    SDL_BindGPUGraphicsPipeline(pass, buildingSkin.get());
+                    const std::array<float, 4> frame{
+                        float((i + .5) * skin.w / perMetre), float((j + .5) * skin.h / perMetre),
+                        float(2 * perMetre / skin.w), float(-2 * perMetre / skin.h)};
+                    for (const auto* set : {&buildingsBehind, &buildingsSet}) { // as they are drawn
+                        if (set->count) {
+                            drawBuildingTriangles(cmd, pass, *set, frame, 0, stats);
+                        }
+                    }
+                }
+            }
+        }
+        SDL_EndGPURenderPass(pass);
+        skin.held = needed;
     }
     /// Draw a set of buildings into the active pass (its depth cleared), lit by the lamps too. Those set into
     /// the rock (buildingsSet): the depth of the rock left in front of them first (rockCut.frag, the contact
@@ -947,8 +1096,10 @@ struct PainterlyRenderer::Impl {
             {lattice.cast ? kept.depth.get() : noTexture.get(), nearestSampler.get()},
             {lampShadows(), nearestSampler.get()},
             {ceramic->surface.get(), ceramic->sampler.get()},
-            {ceramic->wear.get(), ceramic->sampler.get()}};
-        SDL_BindGPUFragmentSamplers(pass, 0, maps, 5);
+            {ceramic->wear.get(), ceramic->sampler.get()},
+            {skin.used ? skin.slopes.get() : noTexture.get(),
+             skin.used ? skin.sampler.get() : nearestSampler.get()}};
+        SDL_BindGPUFragmentSamplers(pass, 0, maps, 6);
         drawBuildingTriangles(cmd, pass, set, frame, zLo, stats);
         stats.vertices += set.count;
     }
@@ -2463,6 +2614,7 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
     auto* cmd = SDL_AcquireGPUCommandBuffer(impl->device);
     requireGpu(cmd != nullptr, "Acquire material command");
     impl->showBuildings(rock, stats);
+    impl->keepSkin(cmd, rock, camera, viewport, look, view, stats);
     impl->castShadows(cmd, rock, camera, viewport, stats);
     impl->showDaylight(rock.daylight, stats);
     bool first = true;

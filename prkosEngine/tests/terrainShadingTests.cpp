@@ -8,7 +8,8 @@
 // does not shadow it. A building set into the rock (Backdrop::buildings) shadows the rock and itself as a
 // room does, the rock shadows it, and lamps light it as they light a room; it takes the shadows of the
 // models, and the sky's light when a day passes; its colours are those prkos::buildings::pigmentShares()
-// gives for the places its surface lies at, in every palette's and pattern's order. The shadows kept from
+// gives for the places its surface lies at, in every palette's and pattern's order, and its normals those of
+// prkos::buildings::reliefAt(), from close up and over the coarser pixels of afar. The shadows kept from
 // frame to frame are those cast anew after a building, or what buildings take of the rock, came, changed or
 // went. Daylight (prkos/geometry/daylight.hpp) darkens a room where it lets in less light, changes nothing
 // where it lets in all of it, and leaves its lamps' light. The lamp brightens the rock near it and leaves the
@@ -420,41 +421,54 @@ Buildings cast(std::span<const buildings::Room> rooms) {
         buildingVertices(buildings::extrude(buildings::generate(rooms, style), style, view)));
 }
 
+/// A surface of the buildings across 16 x 16 m that slants back through the material.
+struct SlantingSurface {
+    buildings::Mesh mesh;
+    Buildings shown;
+    SlantingSurface() {
+        mesh.rise = Perspective{}.rise;
+        for (const auto& [x, y] :
+             {std::pair{0., 0.}, {16., 0.}, {16., 16.}, {0., 0.}, {16., 16.}, {0., 16.}}) {
+            mesh.vertices.push_back(vertex(x, y));
+        }
+        shown = std::make_shared<const std::vector<BuildingVertex>>(buildingVertices(mesh));
+    }
+    static buildings::MeshVertex vertex(double x, double y) {
+        return {float(x), float(y), float(.3 + .22 * x + .11 * y), {0, 0, 1}, buildings::Face::Front};
+    }
+    /// Where in the material the place drawn at (x, y) lies.
+    std::array<float, 3> at(double x, double y) const {
+        return buildings::materialPosition(mesh, vertex(x, y));
+    }
+    std::vector<std::uint8_t> draw(PainterlyRenderer& painter, SDL_Renderer* renderer, const Appearance& look,
+                                   const buildings::Material& made, const Camera& camera) const {
+        requireGpu(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) && SDL_RenderClear(renderer),
+                   "Clear the target");
+        painter.draw({}, camera, {SIZE, SIZE, SIZE, SIZE}, look, true,
+                     Backdrop{.behind = {}, .front = {}, .buildings = shown, .buildingMaterial = made});
+        return readBack(renderer);
+    }
+};
+
 /// The shader's pigment (buildingMaterial.glsl) against its definition: a surface across the whole view that
 /// slants back through the material, unlit, each pixel against the colour of the pigment that
 /// buildings::pigmentShares() says lies there. Pixels on or next to an edge between two pigments are left
 /// out (the shader widens those to a pixel), and a tone as strong as the tile may have is allowed for. And
 /// the same surface lit: without relief and shadows the light is even.
 void checkPigment(PainterlyRenderer& painter, SDL_Renderer* renderer, const buildings::Material& material) {
-    const Perspective perspective;
-    buildings::Mesh mesh;
-    mesh.rise = perspective.rise;
-    const auto depthAt = [](double x, double y) { return .3 + .22 * x + .11 * y; };
-    for (const auto& [x, y] : {std::pair{0., 0.}, {16., 0.}, {16., 16.}, {0., 0.}, {16., 16.}, {0., 16.}}) {
-        mesh.vertices.push_back(
-            {float(x), float(y), float(depthAt(x, y)), {0, 0, 1}, buildings::Face::Front});
-    }
-    const auto surface = std::make_shared<const std::vector<BuildingVertex>>(buildingVertices(mesh));
+    const SlantingSurface surface;
     Appearance unlit;
     unlit.view = View::Albedo;
     unlit.shadows = false;
-    unlit.perspective = perspective;
-    const Viewport viewport{SIZE, SIZE, SIZE, SIZE};
     const auto show = [&](const Appearance& look, const buildings::Material& made, const Camera& camera) {
-        requireGpu(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) && SDL_RenderClear(renderer),
-                   "Clear the target");
-        painter.draw({}, camera, viewport, look, true,
-                     Backdrop{.behind = {}, .front = {}, .buildings = surface, .buildingMaterial = made});
-        return readBack(renderer);
+        return surface.draw(painter, renderer, look, made, camera);
     };
     const auto picture = show(unlit, material, {{8, 8}, 1});
 
     std::vector<std::array<float, buildings::pigmentCount>> shares;
     for (int j = 0; j < SIZE; j++) {
         for (int i = 0; i < SIZE; i++) {
-            const double x = (i + .5) / 16, y = (j + .5) / 16;
-            const buildings::MeshVertex there{float(x), float(y), float(depthAt(x, y))};
-            shares.push_back(buildings::pigmentShares(material, buildings::materialPosition(mesh, there)));
+            shares.push_back(buildings::pigmentShares(material, surface.at((i + .5) / 16, (j + .5) / 16)));
         }
     }
     const auto pigment = [&](int i, int j) {
@@ -532,6 +546,85 @@ void checkPigment(PainterlyRenderer& painter, SDL_Renderer* renderer, const buil
     }
     if (share < .998) {
         fail("the pigment of " + name + " is not drawn where its definition has it");
+    }
+}
+
+/// The shader's relief of the skin (buildingSkin.frag) against its definition: the same surface's normals,
+/// less those the tile alone gives, each pixel against the slope buildings::reliefAt() has over that pixel.
+/// And the slopes the renderer keeps while the view moves are those it works out anew.
+void checkRelief(PainterlyRenderer& painter, SDL_Renderer* renderer, buildings::Material material) {
+    material.wear = 0;
+    material.relief = 2; // the pictures have steps of a 127th
+    buildings::Material plain = material;
+    plain.cellReliefM = plain.crackleStrength = 0;
+    const SlantingSurface surface;
+    Appearance normals;
+    normals.view = View::Normal;
+    normals.shadows = false;
+    for (const double zoom : {16., 4., 1.}) {
+        const double perPixel = 1 / (16 * zoom);
+        const WorldPoint centre = zoom > 1 ? WorldPoint{6.25, 10.75} : WorldPoint{8, 8};
+        const auto rough = surface.draw(painter, renderer, normals, material, {centre, zoom}),
+                   level = surface.draw(painter, renderer, normals, plain, {centre, zoom});
+        const auto origin = surface.at(0, 0), right = surface.at(1, 0), below = surface.at(0, 1);
+        buildings::PixelOnSurface pixel;
+        for (size_t k = 0; k < 3; k++) {
+            pixel.across[k] = float((right[k] - origin[k]) * perPixel);
+            pixel.down[k] = float((below[k] - origin[k]) * perPixel);
+        }
+        // the slopes along x and y that give a normal of the picture
+        const auto slopeAt = [](const std::uint8_t* p) {
+            const double z = p[2] / 127.5 - 1;
+            return std::array{-(p[0] / 127.5 - 1) / z, (p[1] / 127.5 - 1) / z};
+        };
+        size_t alike = 0, steep = 0;
+        for (int j = 0; j < SIZE; j++) {
+            for (int i = 0; i < SIZE; i++) {
+                const auto there = surface.at(centre.x + (i + .5 - SIZE / 2) * perPixel,
+                                              centre.y + (j + .5 - SIZE / 2) * perPixel);
+                const auto slope = buildings::reliefAt(material, there, pixel).slope;
+                const double steepness = std::hypot(slope[0], slope[1]);
+                const double held = std::min(1., buildings::reliefField.steepest / std::max(steepness, 1e-9));
+                const size_t at = (size_t(j) * SIZE + size_t(i)) * 4;
+                const auto a = slopeAt(&rough[at]), b = slopeAt(&level[at]);
+                alike += std::hypot((a[0] - b[0]) / material.relief - held * slope[0],
+                                    (a[1] - b[1]) / material.relief - held * slope[1]) < .012;
+                steep += steepness > .03;
+            }
+        }
+        const double all = double(SIZE) * SIZE, share = double(alike) / all;
+        std::cout << "relief at " << 1 / perPixel << " px per metre, pattern " << material.seed << ": "
+                  << 100 * share << "% of the pixels as defined, " << 100 * double(steep) / all
+                  << "% steeper than 0.03\n";
+        if (share < .995) {
+            fail("the relief of the buildings is not drawn as defined");
+        }
+        if (zoom > 1 && double(steep) / all < .03) {
+            fail("too little relief of the buildings to compare");
+        }
+    }
+    // Over the kept texels and past where they repeat, in both directions and back.
+    buildings::Material other = material;
+    other.seed++;
+    const auto at = [&](const buildings::Material& made, const WorldPoint& centre) {
+        return surface.draw(painter, renderer, normals, made, {centre, 4});
+    };
+    at(other, {3, 3});
+    for (const WorldPoint centre : {WorldPoint{3, 3},
+                                    {4.3, 3.2},
+                                    {5.5, 4.9},
+                                    {7.1, 7.2},
+                                    {10, 8},
+                                    {12.7, 11},
+                                    {11.9, 12.6},
+                                    {10.2, 9.4}}) {
+        const auto kept = at(material, centre);
+        if (centre.x == 5.5 || centre.x == 12.7 || centre.x == 10.2) {
+            at(other, centre);
+            if (at(material, centre) != kept) {
+                fail("the relief kept while the view moved is not the one worked out anew");
+            }
+        }
     }
 }
 
@@ -874,6 +967,16 @@ int main(int argc, char** argv) {
                 pigmented.wear = 0;
                 checkPigment(painter, renderer, pigmented);
             }
+            buildings::Material cracked;
+            cracked.crackleCoverage = 1;
+            checkRelief(painter, renderer, cracked);
+            cracked.seed = 7919;
+            cracked.cellM = .6;
+            cracked.cellReliefM = .006;
+            cracked.crackleM = .2;
+            cracked.crackleStrength = 2; // held to the steepest slope in places
+            cracked.crackleCoverage = .8;
+            checkRelief(painter, renderer, cracked);
 
             // -- the shadows kept from frame to frame: after the buildings, or what they take of the rock,
             // change, they are those cast anew (as after a frame at another resolution)
@@ -1034,12 +1137,21 @@ int main(int argc, char** argv) {
             const Viewport hd{1920, 1080, 1920, 1080};
             for (const double ppm : {16., 64.}) { // the level from afar, and as a player sees it
                 const Camera camera{{60, 33.75}, ppm / 108};
-                const auto cost = [&](const Appearance& look, const Buildings& built = {}) {
+                // `movedM`: how far the view moves from frame to frame; `anew`: with another pattern each
+                const auto cost = [&](const Appearance& look, const Buildings& built = {}, double movedM = 0,
+                                      bool anew = false) {
                     std::vector<double> ms;
                     for (int frame = 0; frame < 12; frame++) {
+                        Camera seen = camera;
+                        seen.center.x += movedM * frame;
+                        buildings::Material made;
+                        made.seed = anew ? std::uint32_t(frame) : 0;
                         ms.push_back(painter
-                                         .draw({}, camera, hd, look, true,
-                                               Backdrop{.behind = view, .front = {}, .buildings = built})
+                                         .draw({}, seen, hd, look, true,
+                                               Backdrop{.behind = view,
+                                                        .front = {},
+                                                        .buildings = built,
+                                                        .buildingMaterial = made})
                                          .fenceMs);
                         SDL_RenderPresent(renderer);
                     }
@@ -1059,7 +1171,11 @@ int main(int argc, char** argv) {
                           << " ms with four lamps' too; " << cost({}, houses) << " ms with "
                           << houses->size() / 3 << " triangles of buildings and the shadows, "
                           << cost(unshadowed, houses) << " ms without, " << cost(lamps, houses)
-                          << " ms with the four lamps too (GPU, median)\n";
+                          << " ms with the four lamps too; without shadows "
+                          << cost(unshadowed, houses, 64 / ppm)
+                          << " ms when every frame uncovers a strip of 64 pixels of them, "
+                          << cost(unshadowed, houses, 0, true)
+                          << " ms when the relief of all in view is worked out anew (GPU, median)\n";
             }
             SDL_SetRenderTarget(renderer, target);
             SDL_DestroyTexture(wide);

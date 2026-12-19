@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <tuple>
 
 namespace {
 using namespace foundry::testing;
@@ -109,6 +110,25 @@ void run(EditorDriver& d) {
     d.undo(1);
     saved = d.save();
     requireThat(!saved.at("buildingsV1").contains("material"), "undo restores the default material");
+    // The ends of the sliders whose ranges are no whole numbers are values a level takes.
+    for (int i = 0;
+         i < 12 && (!d.controls.contains("Crackle coverage") || d.controls["Crackle coverage"].second > 600);
+         ++i) {
+        d.wheel(sliderX, sliderY, -2);
+        d.measure();
+    }
+    for (const auto& [label, field, to, value] : {std::tuple{"Cell size (m)", "cellM", 400, 1.2},
+                                                  {"Cell relief (mm)", "cellReliefM", 400, .006},
+                                                  {"Crackle size (m)", "crackleM", -400, .08},
+                                                  {"Crackle coverage", "crackleCoverage", 400, 1.}}) {
+        requireThat(d.controls.contains(label), label);
+        const auto [x, y] = d.controls[label];
+        d.drag(x - 20, y, x + to, y);
+        saved = d.save();
+        requireThat(saved.at("buildingsV1").at("material") == Json{{field, value}}, label);
+        d.undo(1);
+        saved = d.save();
+    }
 
     // The Select tool picks a room too; Delete removes it.
     d.press(SDLK_V, SDL_SCANCODE_V);

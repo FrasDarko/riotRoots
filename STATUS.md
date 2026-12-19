@@ -113,7 +113,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
 - All buildings of a level are cast from one ceramic with patches of four colours in its mass
   (`prkos/procgen/buildings/material.hpp`): a pattern in space that runs on over coves, rounded edges, tunnels,
   platforms and supports, in five palettes, with a fine relief, light wear and the minerals the rock leaves on
-  it. The designer sets the palette, the seed, the patch size and the strengths in Foundry's Buildings tab.
+  it. Its skin has large shallow cells, cracked along their borders and finely crackled in places, as relief
+  the light sees (kept on the GPU as the view moves). The designer sets the palette, the seed, the patch size,
+  the cells, the crackle and the strengths in Foundry's Buildings tab.
 - Buildings also have tunnels: the designer clicks their points in the Building tool's Tunnel mode,
   with snapping (tunnel ends, openings, tunnel lines, room floors, the grid), 15 degree steps and a
   live cast. One tunnel is a corridor, a slope and a shaft in turn; its line is its floor (exactly

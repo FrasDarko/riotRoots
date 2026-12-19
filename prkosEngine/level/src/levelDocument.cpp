@@ -588,11 +588,16 @@ buildings::Platform buildingPlatformFrom(const Json& record) {
     return platform;
 }
 // The numbers of a buildings::Material by their names in the file.
-constexpr std::array<std::pair<const char*, double buildings::Material::*>, 4> materialFields{{
+constexpr std::array<std::pair<const char*, double buildings::Material::*>, 9> materialFields{{
     {"patchM", &buildings::Material::patchM},
     {"strength", &buildings::Material::strength},
     {"relief", &buildings::Material::relief},
     {"wear", &buildings::Material::wear},
+    {"cellM", &buildings::Material::cellM},
+    {"cellReliefM", &buildings::Material::cellReliefM},
+    {"crackleM", &buildings::Material::crackleM},
+    {"crackleStrength", &buildings::Material::crackleStrength},
+    {"crackleCoverage", &buildings::Material::crackleCoverage},
 }};
 Json buildingMaterialJson(const buildings::Material& material) {
     const buildings::Material defaults;
