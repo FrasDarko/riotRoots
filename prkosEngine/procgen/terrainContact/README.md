@@ -85,5 +85,5 @@ The result is the same bytes with or without it.
 ## Looking at it
 
 `build/release/bin/foundry --open assets/levels/examples/set-in-rock.json --contacts joints` draws the
-joints by kind with their normals and reach, how far the pieces of broken rock are gone
+joints by kind with their normals, how far the rock is in pieces (amber) and how far they are gone (white),
 and everything that is guarded, and logs what was refused. `--contacts off` gives the picture without it.

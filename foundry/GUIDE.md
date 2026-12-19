@@ -455,7 +455,7 @@ Saving keeps their original records.
 | `--hidden` | do not show the window; use with `--capture` |
 | `--focus x y width` | capture a clean canvas centred at (x, y), `width` metres wide |
 | `--view clean\|diagnostic\|collision`, `--channel …` | what a capture shows |
-| `--contacts off\|on\|joints` | the traces where buildings meet the rock: hidden, shown (the default), or with the joints by kind, their reach and what is kept clear |
+| `--contacts off\|on\|joints` | the traces where buildings meet the rock: hidden, shown (the default), or with the joints by kind, how far the rock is broken (amber) and gone (white), and what is kept clear |
 | `--trace` | log timings of edits, frames and material uploads |
 | `--legacy-rooms` | show the tools of the earlier rooms (Region tool, room and tunnel inspectors, Skins) |
 | `--case A..I [--seed 7\|37\|144]`, `--metric` | the generator labs instead of the editor |
