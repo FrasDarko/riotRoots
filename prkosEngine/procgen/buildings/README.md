@@ -190,7 +190,9 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     set into it (`terrainMasking`, on by default): walls, roofs, floor slabs and the space inside, as
     far back as each reaches (a room's cast face with its structure where that runs on past the face,
     as the square end of a floor slab under an entrance at a corner); O the open openings through it; P the slabs of its platforms, which take
-    the rock they overlap and dig no passage over their tops. An element that keeps the rock takes
+    the rock they overlap and what stands on their ends lower than 2 m (`detail::landing`): the edge of a
+    ledge a little higher than a bridge, with a stump up to a metre wide past the end, so that the end
+    lies open on the ledge. They dig no passage into a cliff they run into, nor past their ends. An element that keeps the rock takes
     nothing: its exact place (a room's grown by `maxSwellM` and a wall) stays out of its building's cut,
     it is drawn behind the rock and makes no space in it. `taken` is the same in the gameplay plane,
     exact; `prkos::BuiltGround` (`prkos::level`) takes it out of the terrain's collision. `cutField`

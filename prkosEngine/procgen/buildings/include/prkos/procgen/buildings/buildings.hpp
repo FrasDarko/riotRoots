@@ -279,8 +279,9 @@ struct Platform {
     /// Take the depth from the building it joins (the style's for rooms, the deepest tunnel's for
     /// tunnels alone, else the style's) and the rib width from the style.
     bool inherit = true;
-    /// Set into the terrain where its slab lies in it: the slab takes the rock it overlaps, and nothing
-    /// more (it digs no passage over its top). Off: the rock stays whole over it.
+    /// Set into the terrain where its slab lies in it: the slab takes the rock it overlaps and what stands
+    /// on its ends lower than 2 m (the edge of a ledge a little higher than it), and nothing more: it digs
+    /// no passage into a cliff it runs into. Off: the rock stays whole over it.
     bool terrainMasking = true;
     /// @return The width of its supports' end ribs, as cast with `style`.
     double rib(const Style& style) const {

@@ -1195,6 +1195,7 @@ struct Level {
     std::vector<Ring> walks;                   ///< Where characters walk outside: the ground and every roof.
     std::vector<TunnelShape> shapes;           ///< By tunnel.
     std::vector<PlatformShape> slabs;          ///< By platform.
+    std::vector<detail::Landing> landings;     ///< By platform: the rock standing on its ends.
     std::vector<Cluster> clusters;             ///< In the order of the buildings.
 };
 Level levelOf(std::span<const Room> drawn, const Style& style, std::span<const Path> ground,
@@ -1268,6 +1269,17 @@ Level levelOf(std::span<const Room> drawn, const Style& style, std::span<const P
                    (rock && rock(q));
         };
         level.slabs.push_back(detail::platformShape(platforms[p], tunnels.size() + 1 + p, reaches));
+    }
+    const auto bareRock = [&](WorldPoint q) {
+        return rock(q) && std::ranges::none_of(everyCell, [&](const Bounds& c) { return contains(c, q); }) &&
+               std::ranges::none_of(level.shapes, [&](const TunnelShape& t) {
+                   return contains(t.box, q) && geometry::covers(t.outer, q);
+               });
+    };
+    for (size_t p = 0; p < platforms.size(); ++p) {
+        level.landings.push_back(rock && platforms[p].terrainMasking
+                                     ? detail::landing(level.slabs[p], bareRock)
+                                     : detail::Landing{});
     }
     // A tunnel joins the rooms whose structure it reaches, and the tunnels whose structure it meets; a
     // platform the rooms, tunnels and platforms its slab reaches.
@@ -1691,7 +1703,13 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
                 building.outline.push_back(r.ring);
             }
             if (platforms[p].terrainMasking) {
-                building.cut.push_back({detail::plain(slab),
+                auto taken = slab;
+                const auto& standing = level.landings[p].cast;
+                if (!standing.empty()) {
+                    taken.insert(taken.end(), standing.begin(), standing.end());
+                    taken = combine(taken, {}, BooleanOp::Union);
+                }
+                building.cut.push_back({detail::plain(taken),
                                         depths[tunnels.size() + 1 + p],
                                         std::min(style.contactM, platforms[p].thicknessM / 4),
                                         {},
@@ -1800,6 +1818,9 @@ void takeRock(Building& building, const Level& level, const Cluster& cluster, co
     }
     add(whole, labelledAll(building.tunnelSpace, 0));
     add(whole, labelledAll(open, 0));
+    for (const auto p : cluster.platforms) {
+        add(whole, level.landings[p].exact);
+    }
     building.taken = detail::plain(keepsExact.empty() ? combine(whole, {}, BooleanOp::Union)
                                                       : combine(whole, keepsExact, BooleanOp::Difference));
 }

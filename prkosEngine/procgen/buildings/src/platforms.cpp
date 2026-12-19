@@ -106,6 +106,107 @@ Region castSlab(const Ring& top, double d, double endRounding, bool joinedStart,
 /// A joined end of a slab's cast runs on into the cast of what it joins at most this far, in steps this long;
 /// one that would show in a space behind what it joins is drawn back at most `castBackM`.
 constexpr double castOnM = 4, castStepM = .05, castBackM = 1.5;
+
+/// What stands on a slab's end is measured in columns this far apart, in steps this high.
+constexpr double columnM = .1, stackM = .1;
+/// Rock this much higher than the end is a step up onto the ledge that goes on there, not a stump.
+constexpr double stepUpM = .3;
+/// The widest stump past an end, metres.
+constexpr double stumpM = 1;
+/// Cleared this far over the rock's collision, and this far along the slab past it, where that is free: the
+/// plates drawn on a ledge stand out over its collision, the furthest at the ledge's edge.
+constexpr double platesM = .5, edgePlatesM = 1;
+/// What is cleared reaches this far into the slab, so that the two are one region.
+constexpr double intoSlabM = .02;
+
+// The rock standing on one end of the line of a slab's top (landing()).
+Region standingOn(const Ring& line, bool start, const std::function<bool(WorldPoint)>& rock) {
+    const auto end = start ? line.front() : line.back();
+    const double out = start ? -1 : 1;
+    const int columns = int(std::floor((line.back().x - line.front().x) / columnM));
+    // The column `k` steps past the end (inwards below 0): where it stands, and how high rock rises in it.
+    const auto foot = [&](int k) -> WorldPoint {
+        const double x = end.x + out * k * columnM;
+        if (k >= 0) {
+            return {x, end.y};
+        }
+        size_t s = 0;
+        while (s + 2 < line.size() && line[s + 1].x < x) {
+            ++s;
+        }
+        const auto a = line[s], b = line[s + 1];
+        return {x, a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)};
+    };
+    const auto height = [&](int k) {
+        const auto at = foot(k);
+        double h = 0;
+        while (h < looseRockM - 1e-9 && rock({at.x, at.y - h - stackM / 2})) {
+            h += stackM;
+        }
+        return h;
+    };
+    const auto cliff = [](double h) { return h >= looseRockM - 1e-9; };
+    // Past the end: up to where the rock comes down to the end's level, or where that is further than a
+    // stump reaches, to where it is no more than a step.
+    int outer = 0;
+    bool stump = false;
+    for (int k = 1; k * columnM <= stumpM + 1e-9; ++k) {
+        const double h = height(k);
+        const bool step = h <= stepUpM + 1e-9;
+        if (cliff(h) || (step && !stump)) {
+            break;
+        }
+        stump = true;
+        if (step && outer == 0) {
+            outer = k;
+        }
+        if (h == 0) {
+            outer = k;
+            break;
+        }
+    }
+    // Inwards, as long as the slab lies in the rock or under it: a ledge may rise over it only some way in.
+    int inner = 0;
+    bool loose = false, under = false;
+    for (; inner <= columns; ++inner) {
+        const double h = height(-inner);
+        const auto at = foot(-inner);
+        under = cliff(h);
+        if (under || (h == 0 && !rock({at.x, at.y + stackM}))) {
+            break;
+        }
+        loose = loose || h > 0;
+    }
+    if (cliff(height(0)) || (!loose && outer == 0)) {
+        return {};
+    }
+    inner = under ? inner - 1 : std::min(columns, inner + int(std::lround(edgePlatesM / columnM)));
+    // All of it to one height over the highest rock that goes: past the rock's edge, where the slab may
+    // already be lower, the plates of the ledge are as high as over the rock.
+    double crest = std::numeric_limits<double>::infinity();
+    for (int k = -inner; k <= outer; ++k) {
+        crest = std::min(crest, foot(k).y - height(k));
+    }
+    Ring top, bottom;
+    for (int k = -inner; k <= outer; ++k) {
+        const auto at = foot(k);
+        double h = height(k);
+        while (at.y - h > crest - platesM + 1e-9 && !rock({at.x, at.y - h - stackM / 2})) {
+            h += stackM;
+        }
+        top.push_back({at.x, at.y - h});
+        bottom.push_back({at.x, at.y + (k <= 0 ? intoSlabM : 0)});
+    }
+    if (top.size() < 2) {
+        return {};
+    }
+    if (start) {
+        std::ranges::reverse(top);
+        std::ranges::reverse(bottom);
+    }
+    top.insert(top.end(), bottom.rbegin(), bottom.rend());
+    return geometry::combine(Region{geometry::labelled(std::move(top), 0)}, {}, BooleanOp::Union);
+}
 } // namespace
 
 Ring platformLine(const Platform& platform) {
@@ -181,6 +282,21 @@ PlatformShape platformShape(const Platform& platform, size_t owner,
     shape.box = boundsOf(shape.slab);
     shape.cast = castSlab(top, d, platform.endRoundingM, shape.joinedStart, shape.joinedEnd, owner);
     return shape;
+}
+
+Landing landing(const PlatformShape& shape, const std::function<bool(WorldPoint)>& rock) {
+    Landing found;
+    if (shape.top.size() < 2) {
+        return found;
+    }
+    const auto add = [](Region& to, const Region& what) { to.insert(to.end(), what.begin(), what.end()); };
+    for (const bool start : {true, false}) {
+        if (start ? shape.joinedStart : shape.joinedEnd) {
+            add(found.exact, standingOn(shape.top, start, rock));
+            add(found.cast, standingOn(shape.joined, start, rock));
+        }
+    }
+    return found;
 }
 
 Region castInto(const PlatformShape& shape, const Platform& platform, size_t owner, const Region& mass,
