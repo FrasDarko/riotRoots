@@ -97,7 +97,16 @@ void freeSlab() {
     }
     const auto& b = built.front();
     expect(b.platforms == std::vector<prkos::Id>{u"deck"} && b.rooms.empty(), "it holds the platform");
-    expect(!b.masksTerrain, "a platform on its own lies behind the rock");
+    expect(b.masksTerrain && b.cut.size() == 1 && b.cut[0].rings == b.outline,
+           "a platform on its own takes the rock of its slab, and no more");
+    {
+        auto kept = slab;
+        kept.terrainMasking = false;
+        const auto behind = generate({}, style, {}, {}, {}, std::span{&kept, 1});
+        expect(behind.size() == 1 && !behind[0].masksTerrain && behind[0].cut.empty() &&
+                   behind[0].taken.empty(),
+               "one that keeps the rock lies behind it");
+    }
     expect(b.floors.size() == 1 && b.floors[0].id == u"deck" &&
                b.floors[0].points == Ring{{0, 0}, {6, 0}, {12, -1}},
            "its floor is the drawn line, exactly, left to right");
@@ -907,10 +916,12 @@ void slabsOverSlabs() {
     // wall, each of the others stands on the one below it, beside that one's free end.
     const auto scene = [](double mirror, double endA, double endB = -20.5) {
         const Room tower{u"tower", mirror > 0 ? prkos::Bounds{0, 8, -34, 0} : prkos::Bounds{-8, 0, -34, 0}};
-        const std::vector<Platform> slabs{
+        std::vector<Platform> slabs{
             platform(u"a", {{mirror * 8, -13.5}, {mirror * endA, -13.5 - 1.5 * (endA - 8) / 17}}),
             platform(u"b", {{mirror * 14, -18.5}, {mirror * 35.5, endB}}),
             platform(u"c", {{mirror * 21.5, -26}, {mirror * 42.5, -26}})};
+        // B and C keep the rock: they are drawn in front only by what they stand on.
+        slabs[1].terrainMasking = slabs[2].terrainMasking = false;
         return generate(std::span{&tower, 1}, Style{}, {}, {}, {}, slabs);
     };
     struct Column {

@@ -821,7 +821,9 @@ void finish(Support& support, const SupportSite& site, const Line& line, const R
         depth.joined = plain(geometry::combine(local, Region{boxRing(box, 0)}, BooleanOp::Intersection));
     }
     const auto& around = *site.around;
-    support.rockRevision = around.rockRevision;
+    support.rockRevision = site.rockKey && !support.outline.empty()
+                               ? site.rockKey(grown(boundsOf(labelledAll(support.outline, 0)), joinedMarginM))
+                               : around.rockRevision;
     if (around.draft || support.outline.empty()) {
         return;
     }

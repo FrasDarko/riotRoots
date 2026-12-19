@@ -8,8 +8,9 @@ platforms that need them, and draws it all in depth in the level's oblique view.
 
 | Header | Gives you |
 | --- | --- |
-| `prkos/procgen/buildings/buildings.hpp` | `Room` (with its `Window`s), `Tunnel`, `Platform` and `Opening` (authored), `Style` (how buildings are cast), `Surroundings` (the rock, and the previous cast to reuse), `generate` and its `Building`: the exact footprint, the cast outline, the hollows, the partitions and decks rooms share, the tunnels' space, the openings (`Cut`), the floors, the gameplay solid, its cast section, the supports and the places left `Unsupported` |
+| `prkos/procgen/buildings/buildings.hpp` | `Room` (with its `Window`s), `Tunnel`, `Platform` and `Opening` (authored), `Style` (how buildings are cast), `Surroundings` (the rock, and the previous cast to reuse), `generate` and its `Building`: the exact footprint, the cast outline, the hollows, the partitions and decks rooms share, the tunnels' space, the openings (`Cut`), the floors, the gameplay solid, its cast section, the supports and the places left `Unsupported`, and what it takes of the rock (`cut`, `taken`) |
 | `prkos/procgen/buildings/supports.hpp` | The geometry of supports: `bridgeGraph`, `cantileverGraph` and `treeGraph` (layouts as graphs of ribs), `supportOutline` (the rings a graph casts) and `supportSurface` (its rounded face in depth) |
+| `prkos/procgen/buildings/terrainCut.hpp` | `cutField`: the rock the buildings take as a field a renderer samples (the signed distance to the edge of the cut, the contact with the shell left in, and how far back it reaches) |
 | `prkos/procgen/buildings/extrusion.hpp` | `extrude`: a building as triangles in draw order (the rear wall with its windows, the supports, faces running back, the front cross-section with its rounded or bevelled edge), and the neutral material's shading |
 
 Internal: `src/casting.hpp` (the control polygon of a cast ring, shared by rooms, tunnels and
@@ -76,8 +77,8 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
    by `Tunnel::cornerRadiusM`, concentric outside, the structure thickening towards the bend's middle
    as round a room's corner; floors stay exactly as drawn with a cove where a wall rises. Tunnels that
    cross join their spaces (`autoConnect`), their junctions rounded by `junctionRadiusM`. An end
-   where ground meets its floor (or passes the mouth of a shaft) is open and cut off square; an end
-   in a room is joined to it. A tunnel that reaches a room is cast with the room's building in one
+   where ground meets its floor (or passes the mouth of a shaft) is open and cut off square, and with
+   rock given one that leaves the rock into free space too (step 12); an end in a room is joined to it. A tunnel that reaches a room is cast with the room's building in one
    piece: an entrance is proposed where it passes through the room's wall, roof or floor slab (none
    where an open entrance already lets half of it through), from the room's floor up where the
    floors meet, and every corner where tunnel and room cross is rounded. Its floors, cut where a
@@ -176,6 +177,28 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     before the projection in the building's own frame (`materialPosition`, from `Building::origin`, the
     first room's corner), so that a pattern laid on it runs over the joints and stays put when a
     platform is lengthened.
+
+12. **Set into the terrain** (`Building::cut`, `Building::taken`, `cutField`). The terrain itself is
+    never changed: T = T0 − (E ∪ O ∪ P) is derived from the terrain and the buildings as they are,
+    whenever either changes, so it does not matter which was drawn first, and moving or deleting a
+    building gives the rock back, caves and all. E is the whole cast envelope of the rooms and tunnels
+    set into it (`terrainMasking`, on by default): walls, roofs, floor slabs and the space inside, as
+    far back as each reaches; O the open openings through it; P the slabs of its platforms, which take
+    the rock they overlap and dig no passage over their tops. An element that keeps the rock takes
+    nothing: its exact place (a room's grown by `maxSwellM` and a wall) stays out of its building's cut,
+    it is drawn behind the rock and makes no space in it. `taken` is the same in the gameplay plane,
+    exact; `prkos::BuiltGround` (`prkos::level`) takes it out of the terrain's collision. `cutField`
+    samples the cut for a renderer: the rock is cut back to the envelope less `Style::contactM`
+    (0.22 m), so that it covers the shell's rounded outer edge where the two meet, but never nearer
+    than `clearM` (4 cm) to a hollow, a tunnel's space or an open opening, and never beyond the
+    envelope. What the buildings take matters to the rest: supports anchor in and stand on the rock
+    that is left (a gallery in a hall dug into the rock is no longer carried by the rock dug out of the
+    hall; as the hall's inside stays free, the place is reported), and a support's `rockRevision`
+    covers what is cut near it, so moving one building recasts only the supports whose rock changed. A
+    tunnel's end opens where it leaves the rock into free space (more than 60 % of the space past it
+    free, the rock lying round its last metres) and stays blind where it ends in the rock, with ground
+    there or not. An entrance that would lead into the rock is not proposed; an authored one there
+    stays, `Cut::blocked`, so the designer sees it.
 
 What a player collides with is exact and does not depend on the casting: `Building::floors`,
 `Building::solid`, `Building::tunnelSpace` and the openings' boxes.

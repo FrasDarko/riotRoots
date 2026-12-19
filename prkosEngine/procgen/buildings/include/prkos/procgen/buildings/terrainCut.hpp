@@ -1,0 +1,62 @@
+/// @file
+/// @brief The rock buildings take, as a field a renderer samples: for every point of the level near a
+/// building, how far it lies inside the cut and how far back the cut reaches there.
+/// @details A building set into the terrain takes the rock of its envelope (Building::cut): T = T0 - (E u
+/// O u P), with real depth. The rock is cut back to the envelope less Style::contactM, so that the rock
+/// covers the outer edge of the shell where the two meet (the rounded edge of profile E disappears into
+/// it), but never nearer than `clearM` to the spaces the building keeps free: its hollows, its tunnels'
+/// space and its open openings. So the contact never fills a passage or moves a floor.
+///
+/// The field holds, per texel, the signed distance to the edge of what is cut (negative inside, so a
+/// renderer interpolates a smooth edge at any zoom) and how far back from the buildings' front it reaches
+/// (the deepest part there). A renderer takes a point of the rock off where its distance is negative and
+/// it lies less deep than that: the rock in front of the building and inside its envelope goes, the rock
+/// behind it stays (seen through its windows). The terrain itself is not touched: the field is made again
+/// from the buildings whenever they change.
+///
+/// @code
+///   const auto built = prkos::buildings::generate(rooms, style, {}, ground, tunnels, platforms, around);
+///   const auto field = prkos::buildings::cutField(built, style);
+///   if (!field.empty()) {
+///       float d = field.distance[0];   // metres: < 0 inside the cut
+///       float back = field.depth[0];   // metres behind the front, where it is cut
+///   }
+/// @endcode
+#pragma once
+#include "prkos/procgen/buildings/buildings.hpp"
+#include <span>
+#include <vector>
+
+namespace prkos::buildings {
+/// The cut keeps at least this far from the spaces a building keeps free, metres.
+inline constexpr double clearM = .04;
+
+/// @brief The rock buildings take, sampled on a grid in the level's plane.
+struct CutField {
+    /// Where the centre of texel (0, 0) lies, level metres; texel (i, j) lies at origin + (i, j) / perMetre.
+    WorldPoint origin{};
+    double perMetre{}; ///< Texels per metre.
+    int width{}, height{};
+    /// Per texel, row by row: the signed distance to the edge of what is cut, metres, negative inside;
+    /// clamped to +-`bandM` (further away, the sign alone is right).
+    std::vector<float> distance;
+    /// Per texel: how far back from the buildings' front the cut reaches, metres; 0 where nothing is cut.
+    std::vector<float> depth;
+    double bandM{}; ///< How far from the edge the distance is exact.
+    /// @return Whether it covers nothing.
+    bool empty() const {
+        return width == 0 || height == 0;
+    }
+    /// @return The distance at a point of the level, interpolated between the texels; `bandM` off the grid.
+    double distanceAt(WorldPoint p) const;
+    bool operator==(const CutField&) const = default;
+};
+
+/// @brief Sample what the buildings that cut the terrain take of it.
+/// @param finestPerMetre The most texels per metre; fewer when the cut spans so much that `maxTexels`
+/// would not hold it.
+/// @return A field over every building's cut and a margin round it; empty where none cuts the terrain.
+/// Pure: the same buildings give the same field. Linear in the texels near the cuts' edges.
+CutField cutField(std::span<const Building> buildings, const Style& style, double finestPerMetre = 16,
+                  size_t maxTexels = size_t{1} << 21);
+} // namespace prkos::buildings

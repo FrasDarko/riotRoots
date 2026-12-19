@@ -47,6 +47,10 @@ constexpr double mitreWidths = 4;
 constexpr double mitreWalls = 3;
 /// The outer face's corners are rounded at least this much, metres.
 constexpr double smallestRadiusM = .15;
+// With rock: an end opens where rock lies against the tunnel within this of it and at least `exitShare` of
+// the space past it is free; it stays blind where no more than `blindShare` is. Rock is looked for this far
+// outside the structure.
+constexpr double exitReachM = 4, exitShare = .6, blindShare = .25, besideM = .25;
 
 // Whether an edge of a space (space on its right) is a floor: the space lies above it and it is no
 // steeper than a shaft.
@@ -124,6 +128,63 @@ void mergeStraight(Region& region) {
     for (auto& r : region) {
         mergeStraight(r);
     }
+}
+// The share of the space past a tunnel's end that is free: not rock, or in a room's structure or another
+// tunnel, which take its end over. `way` points out of the tunnel, `across` square to it; `low` and `high`
+// are the space's extent across it at the end.
+double freeBeyond(const std::function<bool(WorldPoint)>& rock, std::span<const Tunnel> tunnels, size_t index,
+                  std::span<const Bounds> cells, WorldPoint end, WorldPoint way, WorldPoint across,
+                  double low, double high) {
+    const auto taken = [&](WorldPoint q) {
+        if (std::ranges::any_of(cells, [&](const Bounds& c) { return inBox(c, q); })) {
+            return true;
+        }
+        for (size_t t = 0; t < tunnels.size(); ++t) {
+            const auto& other = tunnels[t];
+            for (size_t k = 0; t != index && k + 1 < other.points.size(); ++k) {
+                const auto a = other.points[k].at, e = minus(other.points[k + 1].at, a);
+                const double s = std::clamp(dot(minus(q, a), e) / std::max(dot(e, e), 1e-18), 0., 1.);
+                if (length(minus(q, plus(a, times(e, s)))) <=
+                    std::max(other.widthAt(k), other.widthAt(k + 1))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    int free = 0, all = 0;
+    for (const double d : {.35, .75, 1.25}) {
+        for (const double share : {.15, .38, .62, .85}) {
+            const auto q = plus(plus(end, times(way, d)), times(across, low + share * (high - low)));
+            free += !rock(q) || taken(q);
+            ++all;
+        }
+    }
+    return double(free) / all;
+}
+// Whether rock lies against a tunnel's structure (from `low` to `high` across it) within exitReachM of its
+// end, but not further back than `run`, the length of its last segment.
+bool rockBeside(const std::function<bool(WorldPoint)>& rock, WorldPoint end, WorldPoint way,
+                WorldPoint across, double low, double high, double run) {
+    for (double d = .3; d <= std::min(exitReachM, run); d += .5) {
+        const auto at = minus(end, times(way, d));
+        if (rock(plus(at, times(across, low - besideM))) || rock(plus(at, times(across, high + besideM)))) {
+            return true;
+        }
+    }
+    return false;
+}
+// Whether an end of a tunnel is open, with the rock: blind where the space past it is mostly rock, open
+// where it leaves the rock into free space; otherwise as `byGround` says.
+bool opensInRock(const std::function<bool(WorldPoint)>& rock, std::span<const Tunnel> tunnels, size_t index,
+                 std::span<const Bounds> cells, WorldPoint end, WorldPoint way, WorldPoint across, double low,
+                 double high, double wall, double run, bool byGround) {
+    const auto beyond = freeBeyond(rock, tunnels, index, cells, end, way, across, low, high);
+    if (beyond <= blindShare) {
+        return false;
+    }
+    return byGround ||
+           (beyond >= exitShare && rockBeside(rock, end, way, across, low - wall, high + wall, run));
 }
 // Whether ground passes between `x0` and `x1` anywhere from `top` to `bottom`.
 bool groundNear(std::span<const Ring> walks, double x0, double x1, double top, double bottom) {
@@ -237,7 +298,8 @@ double groundGap(std::span<const Ring> walks, double x0, double x1, double floor
 }
 
 TunnelShape tunnelShape(std::span<const Tunnel> tunnels, size_t index, const Style& style,
-                        std::span<const Bounds> cells, std::span<const Ring> walks) {
+                        std::span<const Bounds> cells, std::span<const Ring> walks,
+                        const std::function<bool(WorldPoint)>& rock) {
     const auto& tunnel = tunnels[index];
     const double wall = tunnel.wall(style);
     std::vector<WorldPoint> at;
@@ -346,6 +408,10 @@ TunnelShape tunnelShape(std::span<const Tunnel> tunnels, size_t index, const Sty
             const bool right = (end == 0 ? -b.along.x : b.along.x) >= 0;
             open[end] = std::isfinite(groundGap(walks, right ? foot.x : foot.x - groundReachM,
                                                 right ? foot.x + groundReachM : foot.x, foot.y));
+        }
+        if (rock) {
+            open[end] = opensInRock(rock, tunnels, index, cells, p, end == 0 ? times(b.along, -1.) : b.along,
+                                    b.across, low, high, wall, length(minus(b.b, b.a)), open[end]);
         }
         if (!open[end]) {
             continue;

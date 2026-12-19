@@ -83,8 +83,13 @@ struct TunnelShape {
 /// @param cells The rooms of the level with their structure: an end inside one is drawn on through its
 /// wall, joined to the room, never open.
 /// @param walks Where characters walk outside: an end where they meet its floor is open.
+/// @param rock The terrain's rock (Surroundings::rock), or none. With it an end is also open where the
+/// tunnel leaves the rock into free space (a cave, the open air: rock lies against its structure near the
+/// end, and the space past the end is mostly free), and blind where the space past it is mostly rock,
+/// whatever ground meets it there.
 TunnelShape tunnelShape(std::span<const Tunnel> tunnels, size_t index, const Style& style,
-                        std::span<const Bounds> cells, std::span<const Ring> walks);
+                        std::span<const Bounds> cells, std::span<const Ring> walks,
+                        const std::function<bool(WorldPoint)>& rock = {});
 
 /// @brief Tunnels whose spaces join (Tunnel::autoConnect), exact and cast.
 struct TunnelGroup {

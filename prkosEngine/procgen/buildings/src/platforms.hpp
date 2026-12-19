@@ -103,6 +103,9 @@ struct SupportSite {
     /// It is carried where something lies this near under it. A slab: within its bearing; a building:
     /// further, so that one standing on uneven ground gets no supports for the hollows under it.
     double heldWithinM = bearingM;
+    /// The revision of the rock round a box (Support::rockRevision): of the terrain and of what the
+    /// buildings cut out of it there. None: the surroundings' revision.
+    std::function<std::uint64_t(const Bounds&)> rockKey{};
 };
 /// @return How far behind the gameplay plane a support under a slab `slabDepthM` deep reaches at its ribs
 /// (`ribM` wide): what it is seated in must reach as far back, or the support passes behind it.

@@ -9,6 +9,7 @@ The results are immutable and cached, so an edit regenerates only what it touche
 | `prkos/level/levelDocument.hpp` | `prkos::LevelDocument`: the level file (load, save, validate, allocate identifiers) |
 | `prkos/level/levelTerrain.hpp` | `prkos::TerrainBrief` (the authored terrain), `prkos::generateTerrain` and `prkos::LevelTerrain` (the rock, its collision, its ground survey and the depth at which rooms stand, `frontZ`), `prkos::terrainControls` (the parameters an editor shows; `prkos::terrainCurveControls` those a single curve may set for the rock under it and for the cave it is the floor of, holes and tiers among them, `TerrainBrief::curveParameters`, saved in the curve's `parameters`), `prkos::terrainExtent` (where the generator builds: around the curves, with room for the benches of a tall free end, and under the rest of the level), `prkos::TerrainPiece` (the pieces the rock is generated in: each group of curves whose rock touches in a world of its own, plain ground between them, joined into one terrain; an edit regenerates only the pieces it changes, on several threads). The rock is built for the level's `Perspective` (`LevelDocument::perspective`, saved as `view`) |
 | `prkos/level/groundSurvey.hpp` | `prkos::GroundSurvey`: solid regions and walkable lines that structures avoid and stand on, from whichever generator made them |
+| `prkos/level/builtGround.hpp` | `prkos::BuiltGround`: what characters meet where buildings are set into the rock: the terrain's walk lines and solid less what the buildings take (`Building::taken`), the buildings' own floors and solid, and the lines the designer drew, kept whole |
 | `prkos/level/excavation.hpp` | `prkos::Excavator`: digs the rooms drawn into rock out of the ground, so they stand on the rock under their floor, and digs tunnels so that rooms in rock can be reached |
 | `prkos/level/earthworks.hpp` | `prkos::buildEarthworks`: rock laid over the rooms where they meet the terrain (lips over their edges, earth and stones at their feet), as terrain plates drawn after the rooms and standing a little in front of them |
 | `prkos/level/constructionIslands.hpp` | `prkos::ConstructionIslands`: the cache of generated structures and rooms, updated per edit |
@@ -78,8 +79,10 @@ document.save("my-level.json");
   where they differ from their defaults. Tunnels themselves are derived and never saved; their
   settings outlive them, so a tunnel that is dug again keeps its settings.
 - Building rooms, tunnels, platforms and how they are cast (`buildingsV1`: its `rooms` with their
-  `windows`, its `tunnels` and `platforms` with their points and the settings that differ from their
-  defaults, and the `style` values that differ from their defaults) are decisions; the buildings
-  themselves (`prkos/procgen/buildings`), the platforms' supports among them, are cast again from them. Building tunnels are drawn paths and have nothing to do with the dug tunnels of
-  `tunnelsV1`.
+  `windows` and, when off, `terrainMasking`, its `tunnels` and `platforms` with their points and the
+  settings that differ from their defaults, and the `style` values that differ from their defaults,
+  `contactM` among them) are decisions; the buildings themselves (`prkos/procgen/buildings`), the
+  platforms' supports and what they take of the rock among them, are cast again from them, so the
+  terrain is never saved cut. Building tunnels are drawn paths and have nothing to do with the dug
+  tunnels of `tunnelsV1`.
 - `generateTerrain` may run on any thread. `ConstructionIslands` belongs to one thread at a time.
