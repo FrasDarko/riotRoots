@@ -60,6 +60,13 @@
 /// the buildings; where nothing can anchor one, the place is reported (`Unsupported`). Supports are for
 /// the eye only, like the casting. A room's windows (`Window`) go through its rear wall.
 ///
+/// Buildings are set into the terrain: each room, tunnel and platform that asks to (`terrainMasking`, on
+/// by default) takes the rock of its cast envelope (Building::cut; Building::taken in the gameplay plane),
+/// derived again from the terrain and the buildings whenever either changes, so the terrain is never cut
+/// for good and the order in which the two were drawn does not matter. Supports stand on the rock that
+/// is left, a tunnel's end opens where the tunnel leaves the rock, and an entrance into the rock is not
+/// proposed. terrainCut.hpp samples the cut for a renderer, prkos/level/builtGround.hpp the collision.
+///
 /// @code
 ///   std::vector<prkos::buildings::Room> rooms{{u"hall", {0, 12, -5, 0}}, {u"store", {12, 18, -3, 0}}};
 ///   prkos::buildings::Style style;                         // 0.5 m walls, 0.4 m partitions
@@ -114,6 +121,10 @@ struct Room {
     Id id;
     Bounds bounds{};               ///< Its place in the level; `bottom` is its floor.
     std::vector<Window> windows{}; ///< Through its rear wall: the background shows through them.
+    /// Set into the terrain where it lies in it: its envelope, inside and all, takes the rock
+    /// (Building::cut). Off: the rock stays whole over it and it is drawn behind the rock, with no space
+    /// of its own in the rock's collision.
+    bool terrainMasking = true;
     bool operator==(const Room&) const = default;
 };
 
@@ -178,6 +189,11 @@ struct Style {
     /// scale their ribs by it, cantilevers are drawn in it.
     double ribM = .36;
     std::uint32_t seed{}; ///< Varies how far each side swells and where.
+    /// How far the rock a building is set into covers its outer edge, metres: the contact. The rock is cut
+    /// back to the building's envelope less this (Building::cut), so the rounded edge of the shell (profile
+    /// E) disappears into it, but never nearer the building's inside, its openings and its tunnels' space
+    /// than 4 cm: it never fills a passage. For the eye only; the terrain itself does not change.
+    double contactM = .22;
     /// @return Whether every value is finite and inside the range Foundry offers.
     bool valid() const;
     bool operator==(const Style&) const = default;
@@ -254,7 +270,8 @@ struct Platform {
     std::vector<WorldPoint> points;
     double thicknessM = .4;    ///< Square to each segment; the same however far it spans.
     double endRoundingM = .15; ///< How round the lower corner of a free end is.
-    /// How far its underside blends into the wall or the structure it joins, along the joint.
+    /// How far it blends into the wall or the structure it joins, along the joint: its underside, and its
+    /// top where a face rises from it. Two slabs that cross blend their tops by half of it.
     double jointRadiusM = .8;
     SupportMode supports = SupportMode::Auto;
     double depthM = defaultDepthM; ///< How far back it reaches; what it joins decides when `inherit`.
@@ -262,6 +279,9 @@ struct Platform {
     /// Take the depth from the building it joins (the style's for rooms, the deepest tunnel's for
     /// tunnels alone, else the style's) and the rib width from the style.
     bool inherit = true;
+    /// Set into the terrain where its slab lies in it: the slab takes the rock it overlaps, and nothing
+    /// more (it digs no passage over its top). Off: the rock stays whole over it.
+    bool terrainMasking = true;
     /// @return The width of its supports' end ribs, as cast with `style`.
     double rib(const Style& style) const {
         return inherit ? style.ribM : ribM;
@@ -275,12 +295,12 @@ struct Platform {
 enum class SupportLayout {
     Bridge,     ///< bridgeGraph(): a free span between two bearings.
     Cantilever, ///< cantileverGraph(): a span from one bearing, its end free.
-    Column,     ///< treeGraph(): a column from the ground under a slab nothing else carries.
+    Column,     ///< treeGraph(): a column under what no face holds, from what lies straight below it.
 };
-/// @brief A support the generator placed under a platform. Derived, for the eye only: it adds no walk
-/// surfaces and no solid; characters walk on the slab.
+/// @brief A support the generator placed under a platform or under a building that hangs over the open.
+/// Derived, for the eye only: it adds no walk surfaces and no solid; characters walk on the slab.
 struct Support {
-    Id platform;
+    Id platform; ///< The platform it carries; none for a support of the building's own underside.
     SupportLayout layout{};
     SupportGraph graph; ///< In the level's frame.
     /// supportOutline() of the graph, its joints with the buildings it is seated in rounded.
@@ -290,7 +310,13 @@ struct Support {
     /// (SurfaceSettings::joined) hide left out, blended into that structure at its joints; empty in a
     /// draft (Surroundings::draft).
     std::vector<SurfaceVertex> surface;
-    std::uint64_t rockRevision{}; ///< Of the rock the surface was made with.
+    /// Of the rock the surface was made with: the terrain's revision (Surroundings::rockRevision) and what
+    /// the buildings cut out of it near the support.
+    std::uint64_t rockRevision{};
+    /// A column whose foot stands on the top of a building (a slab, a deck, a roof) rather than on the
+    /// ground: that building, into generate()'s result. SupportGraph::feet holds the foot and the stretch
+    /// of that top it covers. None for a column on the ground and for the other layouts.
+    std::optional<size_t> standsOn{};
     bool operator==(const Support&) const = default;
 };
 /// @brief Where a platform needs a support and nothing could anchor one: shown to the designer.
@@ -343,6 +369,10 @@ struct Cut {
     /// wall's track starts at its lowest such stretch.
     Bounds track{};
     Bounds box{}; ///< What it takes away from the structure, exact, inside `track`; nothing when closed.
+    /// It leads into solid rock (Surroundings::rock), not out: the rock that lies against it outside is not
+    /// cut away for it. Only a side or roof entrance from outside can be; a proposal is never made where it
+    /// would be, an authored opening stays, so the designer sees it. Derived.
+    bool blocked{};
     bool operator==(const Cut&) const = default;
 };
 
@@ -390,6 +420,23 @@ struct Interior {
     double depthM{}; ///< Where the rear wall stands.
     bool operator==(const Interior&) const = default;
 };
+/// @brief What a part of a building's cut is the envelope of.
+enum class CutOf { Rooms, Tunnels, Platform, Openings };
+/// @brief A part of the rock a building takes: its envelope there, and how far back it reaches.
+struct CutPart {
+    std::vector<Ring> rings; ///< Solid on the right, filled by non-zero winding. For the eye only.
+    double depthM{};         ///< How far back from the front of the building it reaches, metres.
+    /// How far the rock left covers its outer edge, metres (cutField()): Style::contactM, for a platform's
+    /// slab a quarter of its thickness at most, so that the slab shows.
+    double contactM{};
+    /// Where it does: the stretches of the rings' edges that the rock (Surroundings::rock, less what the
+    /// buildings take) lies against outside, as lines. Along the rest the rock is cut right up to the edge,
+    /// so that none of its surface shows on the shell where the rock only reaches the edge, as on a slab
+    /// laid on it. Unset when the rock is not known: along every edge.
+    std::optional<std::vector<std::vector<WorldPoint>>> covered{};
+    CutOf of{}; ///< Its elements.
+    bool operator==(const CutPart&) const = default;
+};
 /// @brief One building: rooms that touch, and the tunnels that reach them or each other, cast as one piece.
 struct Building {
     std::vector<Id> rooms;   ///< In document order; none for tunnels on their own.
@@ -428,14 +475,28 @@ struct Building {
     /// outside them, deepest first. Behind each lies its rear wall; an entrance or a tunnel's open end
     /// opens to the outside, the rear wall ending on the inner edge of the entrance. For the eye only.
     std::vector<Interior> interior;
-    std::vector<Id> platforms;            ///< In document order.
-    std::vector<Support> supports;        ///< By platform, along each from left to right.
-    std::vector<Unsupported> unsupported; ///< By platform, along each from left to right.
+    std::vector<Id> platforms; ///< In document order.
+    /// By platform in document order, along each from left to right; then the building's own, under
+    /// its rooms (Support::platform empty).
+    std::vector<Support> supports;
+    std::vector<Unsupported> unsupported; ///< In the order of `supports`.
     /// The windows through the rear walls of its rooms: the rooms' windows inside their hollows, their
     /// corners round, solid on the right as a hollow's box is. For the eye only.
     std::vector<Ring> windows;
-    /// It cuts the terrain where it lies in it: it has rooms, or a tunnel that does (Tunnel::terrainMasking).
-    /// Platforms on their own lie behind the rock, which keeps its cliffs.
+    /// The rock it takes where it is set into the terrain (Room::terrainMasking, Tunnel::terrainMasking,
+    /// Platform::terrainMasking), as cast: the whole envelope of its rooms and of its tunnels (walls, floors,
+    /// roofs and the space inside them, to the rear wall), the open openings through it and the slabs of its
+    /// platforms, part by part with how far back each reaches; less the parts of the elements that keep the
+    /// rock (their exact place, a room's grown by Style::maxSwellM). The terrain itself is never changed:
+    /// T = T0 - cut, recomputed whenever either changes, so the order in which they were drawn does not
+    /// matter. Its supports stand on the rock that is left. For the eye only.
+    std::vector<CutPart> cut;
+    /// What it takes of the rock in the gameplay plane, exact: the footprint with its hollows and open
+    /// openings, the tunnels' structure and space and the slabs, of the same elements as `cut` (solid on the
+    /// right). Gameplay: the terrain's collision less this, with `solid` and `floors`, is what characters
+    /// meet.
+    std::vector<Ring> taken;
+    /// It cuts the terrain where it lies in it (`cut` is not empty): it has an element that does.
     bool masksTerrain{};
     Bounds bounds{}; ///< Of the cast outline and the supports.
     /// Where the coordinates of its material start, one frame for all it casts (walls, roofs, floors,
@@ -448,8 +509,11 @@ struct Building {
 
 /// @brief What the buildings stand in: the rock, and what an editor already has.
 struct Surroundings {
-    /// Whether a point lies in the rock: supports anchor in it and stand on it, and what of them lies
-    /// in it is left out. None: no rock. Must be pure (the same point, the same answer).
+    /// Whether a point lies in the rock as the terrain has it, with its own caves (T0): supports anchor in
+    /// what of it the buildings leave (Building::cut) and stand on it, and what of them lies in it is left
+    /// out; a tunnel's end opens where the tunnel leaves it into free space and stays blind where it ends
+    /// in it; an entrance that leads into it is `blocked`. None: no rock. Must be pure (the same point, the
+    /// same answer).
     std::function<bool(WorldPoint)> rock;
     /// Changes whenever `rock` does: supports cast with another revision are not reused.
     std::uint64_t rockRevision{};
@@ -469,22 +533,36 @@ struct Surroundings {
 /// every side wall whose room's floor ground meets: ground within 0.3 m of the floor, at most 1.5 m
 /// outside the wall. A group of rooms that open into each other with no such entrance gets one where
 /// ground lies at most 1.2 m below a floor, the nearest; one with no ground near gets none. An end of a
-/// tunnel is open where ground meets its floor as it does an entrance's.
+/// tunnel is open where ground meets its floor as it does an entrance's, unless the rock (`around`) fills
+/// the space past it.
 /// @param tunnels Authored tunnels; an entrance is proposed where one passes through a room's outer wall,
 /// roof or floor slab, unless an opening there already lets it through.
 /// @param platforms Authored platforms. A platform that reaches a room's structure, a tunnel's or
-/// another platform's is cast with it in one piece: the seam goes, the openings stay open (a platform
-/// never fills a tunnel's space or an open opening), and its underside blends into what it joins by
-/// Platform::jointRadiusM; where what it joins is cast rounded away at the joint, the slab's cast runs on
-/// into it and fills the notch under the drawn end, so only the joint is rounded. Touching a closed wall
-/// opens no entrance, but its top is ground for the open end of a tunnel: level with the tunnel's floor, the
-/// two are one floor. A free end is rounded from below by Platform::endRoundingM, its top kept to the drawn
-/// point. With SupportMode::Auto, where nothing lies under the slab (within 0.3 m of its underside: the rock,
-/// other buildings and platforms, not rooms that stand on it), a stretch held at both ends is a bridge, one
-/// held at one end a cantilever, and a platform held nowhere a column from the first ground straight below;
-/// short stretches the slab spans alone. A stretch with nothing to anchor its support is left free and listed
-/// in Building::unsupported.
-/// @param around The rock and what an editor already has (see Surroundings).
+/// another platform's, or lies on one, is cast with it in one piece: the seam goes, the openings stay open
+/// (a platform never fills a tunnel's space or an open opening), and it blends into what it joins by
+/// Platform::jointRadiusM, under the slab and above it, where a wall rises from its top in a cove; the tops
+/// of two slabs that cross blend by half as much. The floors stay the drawn lines: the coves are cast, not
+/// walked on. Where what it joins is cast rounded away at the joint, the slab's cast runs on into it and
+/// fills the notch under the drawn end, so only the joint is rounded; where the wall it joins is cast
+/// thinner than drawn, the slab ends inside the wall and never shows in the room behind. Touching a closed
+/// wall opens no entrance, but its top is ground for the open end of a tunnel: level with the tunnel's floor,
+/// the two are one floor. A free end is rounded from below by Platform::endRoundingM, its top kept to the
+/// drawn point. With SupportMode::Auto, where nothing lies under the slab (within 0.3 m of its underside: the
+/// rock, other buildings and platforms, not rooms that stand on it), a stretch held at both ends is a bridge,
+/// one held at one end a cantilever, and what no face holds stands on columns, each from what lies straight
+/// below it: as many as the stretch's height asks for (a crown is about one and a half times as wide as
+/// its column is tall), chosen for the least height in all. On the ground a column's foot spreads in ribs
+/// the rock buries; on the top of another slab, a deck or a roof that reaches as far back, the trunk widens
+/// into that top with no ribs along it (Support::standsOn, SupportFoot), its foot moved along the top where
+/// the axis leaves the footprint no room. The slabs are taken from the highest down and each puts a column
+/// under those it carries, so a load runs straight down from slab to slab; no column crosses another
+/// structure or another support. With rock given, a building that hangs over the open is carried the same
+/// way under its own underside (Support::platform empty), its columns 1.8 times as wide and under what
+/// stands on its roofs. Short stretches the slab spans alone. A stretch that nothing under it can carry is
+/// left free and listed in Building::unsupported.
+/// @param around The rock as the terrain has it (T0) and what an editor already has (see Surroundings):
+/// supports anchor in what the buildings leave of the rock, a tunnel's end opens only where it leaves the
+/// rock into free space, and no entrance is proposed into it (Cut::blocked).
 /// @return One building per group of touching rooms, joined by the tunnels and platforms that reach
 /// them, in the order of each group's first room; then the tunnels on their own, joined by the platforms
 /// that reach them, in the order of their first tunnel; then the platforms on their own. Pure and

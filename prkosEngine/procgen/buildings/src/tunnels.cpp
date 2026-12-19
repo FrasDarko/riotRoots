@@ -47,6 +47,10 @@ constexpr double mitreWidths = 4;
 constexpr double mitreWalls = 3;
 /// The outer face's corners are rounded at least this much, metres.
 constexpr double smallestRadiusM = .15;
+// With rock: an end opens where rock lies against the tunnel within this of it and at least `exitShare` of
+// the space past it is free; it stays blind where no more than `blindShare` is. Rock is looked for this far
+// outside the structure.
+constexpr double exitReachM = 4, exitShare = .6, blindShare = .25, besideM = .25;
 
 // Whether an edge of a space (space on its right) is a floor: the space lies above it and it is no
 // steeper than a shaft.
@@ -124,6 +128,63 @@ void mergeStraight(Region& region) {
     for (auto& r : region) {
         mergeStraight(r);
     }
+}
+// The share of the space past a tunnel's end that is free: not rock, or in a room's structure or another
+// tunnel, which take its end over. `way` points out of the tunnel, `across` square to it; `low` and `high`
+// are the space's extent across it at the end.
+double freeBeyond(const std::function<bool(WorldPoint)>& rock, std::span<const Tunnel> tunnels, size_t index,
+                  std::span<const Bounds> cells, WorldPoint end, WorldPoint way, WorldPoint across,
+                  double low, double high) {
+    const auto taken = [&](WorldPoint q) {
+        if (std::ranges::any_of(cells, [&](const Bounds& c) { return inBox(c, q); })) {
+            return true;
+        }
+        for (size_t t = 0; t < tunnels.size(); ++t) {
+            const auto& other = tunnels[t];
+            for (size_t k = 0; t != index && k + 1 < other.points.size(); ++k) {
+                const auto a = other.points[k].at, e = minus(other.points[k + 1].at, a);
+                const double s = std::clamp(dot(minus(q, a), e) / std::max(dot(e, e), 1e-18), 0., 1.);
+                if (length(minus(q, plus(a, times(e, s)))) <=
+                    std::max(other.widthAt(k), other.widthAt(k + 1))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    int free = 0, all = 0;
+    for (const double d : {.35, .75, 1.25}) {
+        for (const double share : {.15, .38, .62, .85}) {
+            const auto q = plus(plus(end, times(way, d)), times(across, low + share * (high - low)));
+            free += !rock(q) || taken(q);
+            ++all;
+        }
+    }
+    return double(free) / all;
+}
+// Whether rock lies against a tunnel's structure (from `low` to `high` across it) within exitReachM of its
+// end, but not further back than `run`, the length of its last segment.
+bool rockBeside(const std::function<bool(WorldPoint)>& rock, WorldPoint end, WorldPoint way,
+                WorldPoint across, double low, double high, double run) {
+    for (double d = .3; d <= std::min(exitReachM, run); d += .5) {
+        const auto at = minus(end, times(way, d));
+        if (rock(plus(at, times(across, low - besideM))) || rock(plus(at, times(across, high + besideM)))) {
+            return true;
+        }
+    }
+    return false;
+}
+// Whether an end of a tunnel is open, with the rock: blind where the space past it is mostly rock, open
+// where it leaves the rock into free space; otherwise as `byGround` says.
+bool opensInRock(const std::function<bool(WorldPoint)>& rock, std::span<const Tunnel> tunnels, size_t index,
+                 std::span<const Bounds> cells, WorldPoint end, WorldPoint way, WorldPoint across, double low,
+                 double high, double wall, double run, bool byGround) {
+    const auto beyond = freeBeyond(rock, tunnels, index, cells, end, way, across, low, high);
+    if (beyond <= blindShare) {
+        return false;
+    }
+    return byGround ||
+           (beyond >= exitShare && rockBeside(rock, end, way, across, low - wall, high + wall, run));
 }
 // Whether ground passes between `x0` and `x1` anywhere from `top` to `bottom`.
 bool groundNear(std::span<const Ring> walks, double x0, double x1, double top, double bottom) {
@@ -237,7 +298,8 @@ double groundGap(std::span<const Ring> walks, double x0, double x1, double floor
 }
 
 TunnelShape tunnelShape(std::span<const Tunnel> tunnels, size_t index, const Style& style,
-                        std::span<const Bounds> cells, std::span<const Ring> walks) {
+                        std::span<const Bounds> cells, std::span<const Ring> walks,
+                        const std::function<bool(WorldPoint)>& rock) {
     const auto& tunnel = tunnels[index];
     const double wall = tunnel.wall(style);
     std::vector<WorldPoint> at;
@@ -250,21 +312,43 @@ TunnelShape tunnelShape(std::span<const Tunnel> tunnels, size_t index, const Sty
         }
     }
     TunnelShape shape;
-    const size_t n = at.size();
-    if (n < 2) {
+    if (at.size() < 2) {
         return shape;
     }
-    // An end in a room is joined to it: drawn on through the room's wall into its hollow, never open.
-    const auto inCell = [&](WorldPoint p) {
-        return std::ranges::any_of(cells, [&](const Bounds& c) { return inBox(c, p); });
+    // An end in a room is joined to it: drawn on through the room's wall into its hollow, never open. A
+    // floor that ends on the room's floor runs on along it, level, so the two floors meet without a step
+    // and the tunnel never reaches under the room's floor; otherwise the end runs on as it points, no
+    // lower than the floor.
+    const auto cellOf = [&](WorldPoint p) {
+        const auto it = std::ranges::find_if(cells, [&](const Bounds& c) { return inBox(c, p); });
+        return it == cells.end() ? nullptr : &*it;
     };
-    const std::array joined{inCell(at.front()), inCell(at.back())};
-    if (joined[0]) {
-        at.front() = minus(at.front(), times(unit(minus(at[1], at[0])), 1.5 * style.wallM));
+    const std::array<const Bounds*, 2> rooms{cellOf(at.front()), cellOf(at.back())};
+    const std::array joined{rooms[0] != nullptr, rooms[1] != nullptr};
+    for (size_t end = 0; end < 2; ++end) {
+        if (!rooms[end]) {
+            continue;
+        }
+        const size_t k = end == 0 ? 0 : at.size() - 1, before = end == 0 ? 1 : at.size() - 2;
+        const auto way = unit(minus(at[k], at[before]));
+        const double into = 1.5 * style.wallM;
+        const double floor = rooms[end]->bottom - style.wallM; // a room's cell holds its floor slab
+        const bool onFloor = std::abs(at[k].y - floor) < touchM;
+        if (onFloor && tunnel.line == TunnelLine::Floor && way.y > 1e-9 && !isShaft(at[before], at[k])) {
+            const WorldPoint on{at[k].x + (way.x >= 0 ? into : -into), at[k].y};
+            if (end == 0) {
+                at.insert(at.begin(), on);
+                width.insert(width.begin(), width.front());
+            } else {
+                at.push_back(on);
+                width.push_back(width.back());
+            }
+            continue;
+        }
+        const double reach = way.y > 1e-9 ? std::min(into, (floor - at[k].y) / way.y) : into;
+        at[k] = plus(at[k], times(way, std::max(0., reach)));
     }
-    if (joined[1]) {
-        at.back() = plus(at.back(), times(unit(minus(at[n - 1], at[n - 2])), 1.5 * style.wallM));
-    }
+    const size_t n = at.size();
     // One band per segment: across it from `low` to `high` at each end, in units of `across`.
     struct Band {
         WorldPoint a, b, along, across;
@@ -346,6 +430,10 @@ TunnelShape tunnelShape(std::span<const Tunnel> tunnels, size_t index, const Sty
             const bool right = (end == 0 ? -b.along.x : b.along.x) >= 0;
             open[end] = std::isfinite(groundGap(walks, right ? foot.x : foot.x - groundReachM,
                                                 right ? foot.x + groundReachM : foot.x, foot.y));
+        }
+        if (rock) {
+            open[end] = opensInRock(rock, tunnels, index, cells, p, end == 0 ? times(b.along, -1.) : b.along,
+                                    b.across, low, high, wall, length(minus(b.b, b.a)), open[end]);
         }
         if (!open[end]) {
             continue;
@@ -576,10 +664,12 @@ void fillet(Region& rings, const std::function<double(std::uint32_t, std::uint32
         std::vector<int> insertAfter(n, -1);
         for (size_t q = 0; q < rounds.size(); ++q) {
             auto& round = rounds[q];
-            // Half way to the next crossing either way, and never onto a floor.
+            // Half way to the next crossing either way, and never onto a floor but the one the crossing
+            // itself lies on (`reach` decides whether that one is rounded at all).
+            const auto leaves = r.labels[(round.at + n - 1) % n], meets = r.labels[round.at];
             double ahead = 0, behind = 0, limitAhead = perimeter / 4, limitBehind = perimeter / 4;
             for (size_t k = 0, j = round.at; k < n && ahead < limitAhead; ++k, j = (j + 1) % n) {
-                if (r.labels[j] & floorBit) {
+                if ((r.labels[j] & floorBit) && r.labels[j] != meets) {
                     limitAhead = ahead;
                     break;
                 }
@@ -590,7 +680,7 @@ void fillet(Region& rings, const std::function<double(std::uint32_t, std::uint32
             }
             for (size_t k = 0, j = round.at; k < n && behind < limitBehind; ++k, j = (j + n - 1) % n) {
                 const size_t e = (j + n - 1) % n;
-                if (r.labels[e] & floorBit) {
+                if ((r.labels[e] & floorBit) && r.labels[e] != leaves) {
                     limitBehind = behind;
                     break;
                 }
@@ -656,8 +746,28 @@ void fillet(Region& rings, const std::function<double(std::uint32_t, std::uint32
                 continue;
             }
             const auto& round = rounds[size_t(insertAfter[v])];
-            const auto p = r.ring[round.at];
-            const int pieces = std::max(2, int(std::ceil(std::abs(round.turn) / arcStep)));
+            // The curve leaves the ring along it and meets it along it: its control point is where those
+            // two lines cross. Between two straight sides that is the crossing itself; where a side bends
+            // within the curve's reach (a cast face, the corner of a slab's end) it is not, and the curve
+            // would meet the ring at an angle.
+            auto p = r.ring[round.at];
+            if (round.fromEdge != (round.at + n - 1) % n || round.toEdge != round.at) {
+                const auto u = minus(r.ring[(round.fromEdge + 1) % n], r.ring[round.fromEdge]),
+                           w = minus(r.ring[(round.toEdge + 1) % n], r.ring[round.toEdge]);
+                const double den = cross(u, w), most = 2 * round.reach;
+                if (std::abs(den) > 1e-9 * length(u) * length(w)) {
+                    const auto across = minus(round.to, round.from);
+                    const double a = cross(across, w) / den * length(u),
+                                 b = -cross(across, u) / den * length(w);
+                    if (a > 0 && b > 0 && a <= most && b <= most) {
+                        p = plus(round.from, times(u, a / length(u)));
+                    }
+                }
+            }
+            // As many pieces as the curve turns by: more than the ring turns at the crossing where a side
+            // bends within the curve's reach.
+            const double swept = std::max(std::abs(round.turn), std::abs(turnAt(round.from, p, round.to)));
+            const int pieces = std::max(2, int(std::ceil(swept / arcStep)));
             const auto in = r.labels[round.fromEdge], outLabel = r.labels[round.toEdge];
             Ring curve{round.from};
             for (int k = 1; k < pieces; ++k) {

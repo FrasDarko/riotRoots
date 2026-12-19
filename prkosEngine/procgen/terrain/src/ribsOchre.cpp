@@ -1,8 +1,8 @@
 // The openings of the body in the OchreV1 look (ribs::voronoiOchre). The candidate cells lie on a lattice
 // anchored in the level's world, so a candidate has the same position, direction, shape, decision and class
 // in every piece, at every resolution and in a preview. See ribs.hpp (OchreTable) and DETERMINISM.md.
-#include "parallel.hpp"
 #include "prkos/procgen/terrain/jsMath.hpp"
+#include "prkos/procgen/terrain/parallel.hpp"
 #include "prkos/procgen/terrain/ribs.hpp"
 #include "prkos/procgen/terrain/trace.hpp"
 #include "ribsInternal.hpp"

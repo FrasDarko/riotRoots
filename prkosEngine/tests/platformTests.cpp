@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 #include <string>
 
 namespace {
@@ -57,6 +58,14 @@ bool solidAt(const Building& b, WorldPoint p) {
     }
     return prkos::geometry::covers(region, p);
 }
+// Whether a point lies in the building's section as it is cast.
+bool castAt(const Building& b, WorldPoint p) {
+    std::vector<prkos::geometry::LabelledRing> region;
+    for (const auto& part : b.section) {
+        region.push_back(prkos::geometry::labelled(part.ring, 0));
+    }
+    return prkos::geometry::covers(region, p);
+}
 Platform platform(std::u16string id, std::vector<WorldPoint> points, double thickness = .4) {
     Platform p;
     p.id = std::move(id);
@@ -88,7 +97,16 @@ void freeSlab() {
     }
     const auto& b = built.front();
     expect(b.platforms == std::vector<prkos::Id>{u"deck"} && b.rooms.empty(), "it holds the platform");
-    expect(!b.masksTerrain, "a platform on its own lies behind the rock");
+    expect(b.masksTerrain && b.cut.size() == 1 && b.cut[0].rings == b.outline,
+           "a platform on its own takes the rock of its slab, and no more");
+    {
+        auto kept = slab;
+        kept.terrainMasking = false;
+        const auto behind = generate({}, style, {}, {}, {}, std::span{&kept, 1});
+        expect(behind.size() == 1 && !behind[0].masksTerrain && behind[0].cut.empty() &&
+                   behind[0].taken.empty(),
+               "one that keeps the rock lies behind it");
+    }
     expect(b.floors.size() == 1 && b.floors[0].id == u"deck" &&
                b.floors[0].points == Ring{{0, 0}, {6, 0}, {12, -1}},
            "its floor is the drawn line, exactly, left to right");
@@ -227,6 +245,39 @@ void column() {
             right = std::max(right, node.x);
         }
         expect(right < 10.5, "no column under the slab reaching on past the right room");
+        const auto base = g.nodes[0];
+        const auto footRib = [&](WorldPoint end) {
+            return std::ranges::any_of(g.edges, [&](const SupportEdge& e) {
+                return e.from == 0 && near(g.nodes[e.to], end, 1e-3) && std::abs(e.widthM - 1.5 * .36) < 1e-9;
+            });
+        };
+        expect(footRib({base.x - 5, base.y + .6}) && footRib({base.x + 5, base.y + .6}) && g.feet.empty() &&
+                   !b.supports[0].standsOn,
+               "on the ground its foot keeps the two ribs the rock buries, 5 m either way");
+        // The ground ends in an edge beside the column: a rib is only as long as the rock buries its end,
+        // and is left out where not even a metre of it is.
+        const auto feetBeside = [&](double edge) {
+            Surroundings ledge;
+            ledge.rock = [edge](WorldPoint p) { return p.y > 13 && p.x < edge; };
+            const auto on = generate(rooms, Style{}, {}, {}, {}, std::span{&slab, 1}, ledge);
+            std::vector<double> reach;
+            if (on.size() == 1 && on[0].supports.size() == 1) {
+                const auto& graph = on[0].supports[0].graph;
+                for (const auto& e : graph.edges) {
+                    if (e.from == 0 && graph.nodes[e.to].y > graph.nodes[0].y) {
+                        reach.push_back(graph.nodes[e.to].x - graph.nodes[0].x);
+                    }
+                }
+            }
+            std::ranges::sort(reach);
+            return reach;
+        };
+        const auto shortened = feetBeside(base.x + 1.4), dropped = feetBeside(base.x + .9);
+        expect(shortened.size() == 2 && std::abs(shortened[0] + 5) < 1e-3 &&
+                   std::abs(shortened[1] - 1) < 1e-3,
+               "1.4 m before the ground's edge the rib towards it is a metre long, its end buried");
+        expect(dropped.size() == 1 && std::abs(dropped[0] + 5) < 1e-3,
+               "0.9 m before the edge no rib fits that side: the column stands without it");
     }
     // The floors: the rooms' own, and the slab where no room stands.
     bool outside = false, underRoom = false;
@@ -256,30 +307,26 @@ void roomJoint() {
     expect(std::ranges::none_of(
                b.openings, [](const Cut& c) { return c.opening.wall == Wall::Right && !c.opening.closed; }),
            "touching a closed wall opens no entrance");
-    // The room's cast foot curves in under its wall: the slab runs on into it, its top meeting the wall
-    // sharp, on the drawn line, its underside flowing into the foot.
-    bool corner = false;
-    for (const auto& part : b.section) {
-        for (const auto p : part.ring) {
-            corner = corner || (std::abs(p.y) < 1e-9 && p.x > 9.8 && p.x < 10.3);
-        }
-    }
-    expect(corner && nearest(b, {20, 0}) < 1e-9, "the top meets the wall on the drawn line");
+    // The room's cast foot curves in under its wall: the slab runs on into it. Its top meets the wall in a
+    // cove as long as its joint, and lies on the drawn line from there to its free end; its underside
+    // flows into the foot. Where characters walk stays as drawn, up to the wall.
+    expect(sharpest(b, {10.3, -.3}, 1) < 20 && castAt(b, {10.45, -.05}) && !castAt(b, {10.45, -.5}),
+           "the top meets the wall in a cove");
+    expect(!castAt(b, {11.2, -.02}) && castAt(b, {11.2, .02}) && nearest(b, {20, 0}) < 1e-9,
+           "past the cove the top lies on the drawn line");
     for (double x = 10.4; x < 19.8; x += .5) {
         expect(solidAt(b, {x, .02}) && !solidAt(b, {x, -.02}), "the top stays as drawn");
     }
+    expect(std::ranges::any_of(b.floors,
+                               [](const prkos::Path& f) {
+                                   return f.id == u"balcony" && f.points.front().x < 10.45 &&
+                                          std::abs(f.points.front().y) < 1e-9 && f.points.back().x == 20;
+                               }),
+           "the floor is the drawn line, the cove no part of it");
     expect(sharpest(b, {10.05, .45}, .3) < 20, "the underside blends into the wall");
     expect(solidAt(b, {10.2, .3}) && solidAt(b, {10.3, .3}), "no seam: the slab and the wall are one solid");
     expect(b.supports.size() == 1 && b.supports[0].layout == SupportLayout::Cantilever,
            "a cantilever under it");
-}
-
-bool castAt(const Building& b, WorldPoint p) {
-    std::vector<prkos::geometry::LabelledRing> region;
-    for (const auto& part : b.section) {
-        region.push_back(prkos::geometry::labelled(part.ring, 0));
-    }
-    return prkos::geometry::covers(region, p);
 }
 
 bool inCavity(const Building& b, WorldPoint p) {
@@ -464,8 +511,14 @@ void depthContact() {
     Surroundings around;
     around.rock = [](WorldPoint p) { return p.y > 0; };
     const auto built = generate(std::span{&tall, 1}, Style{}, {}, {}, {}, std::span{&slab, 1}, around);
-    expect(built.size() == 1 && built[0].supports.empty() && !built[0].unsupported.empty(),
-           "a support behind the room is not seated in its wall");
+    expect(built.size() == 1 && !built[0].supports.empty() &&
+               std::ranges::all_of(built[0].supports,
+                                   [](const Support& s) {
+                                       return s.layout == SupportLayout::Column && !s.standsOn &&
+                                              std::abs(s.graph.nodes[0].y) < .01;
+                                   }) &&
+               built[0].unsupported.empty(),
+           "a support behind the room is not seated in its wall: columns from the ground carry the slab");
 }
 
 void materialFrame() {
@@ -614,6 +667,445 @@ bool covered(const Mesh& mesh, Face face, float x, float y) {
     return false;
 }
 
+// The face of the triangle drawn last over a drawn point: what is seen there. None where nothing is drawn.
+std::optional<Face> seenAt(const Mesh& mesh, double x, double y) {
+    std::optional<Face> seen;
+    for (size_t t = 0; t + 2 < mesh.vertices.size(); t += 3) {
+        const auto &a = mesh.vertices[t], &b = mesh.vertices[t + 1], &c = mesh.vertices[t + 2];
+        const auto side = [&](const MeshVertex& p, const MeshVertex& q) {
+            return (double(q.x) - p.x) * (y - p.y) - (double(q.y) - p.y) * (x - p.x);
+        };
+        const double d0 = side(a, b), d1 = side(b, c), d2 = side(c, a);
+        if ((d0 >= 0 && d1 >= 0 && d2 >= 0) || (d0 <= 0 && d1 <= 0 && d2 <= 0)) {
+            seen = a.face;
+        }
+    }
+    return seen;
+}
+
+// The ribs of a support that hang free: all but the rib in the slab, which runs between two contacts.
+struct Rib {
+    WorldPoint from, to;
+};
+std::vector<Rib> freeRibs(const Support& s) {
+    const auto contact = [&](size_t n) {
+        return std::ranges::find(s.graph.contacts, n) != s.graph.contacts.end();
+    };
+    std::vector<Rib> ribs;
+    for (const auto& e : s.graph.edges) {
+        if (!contact(e.from) || !contact(e.to)) {
+            ribs.push_back({s.graph.nodes[e.from], s.graph.nodes[e.to]});
+        }
+    }
+    return ribs;
+}
+bool cross(const Rib& a, const Rib& b) {
+    const auto side = [](WorldPoint p, WorldPoint q, WorldPoint r) {
+        return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    };
+    return side(a.from, a.to, b.from) * side(a.from, a.to, b.to) < 0 &&
+           side(b.from, b.to, a.from) * side(b.from, b.to, a.to) < 0;
+}
+// The x of the trunk of a column of `id` (of the building's own underside when empty), each once.
+std::vector<double> trunks(const std::vector<Building>& built, const prkos::Id& id) {
+    std::vector<double> at;
+    for (const auto& b : built) {
+        for (const auto& s : b.supports) {
+            if (s.platform == id && s.layout == SupportLayout::Column) {
+                at.push_back(s.graph.nodes[0].x);
+            }
+        }
+    }
+    std::ranges::sort(at);
+    return at;
+}
+
+void columnRows() {
+    // A long slab over flat ground: a row of columns, as many as its height asks for. A crown is about one
+    // and a half times as wide as its column is tall, so a low slab stands on many short columns and a
+    // high one on few tall ones.
+    const auto slab = platform(u"long", {{0, 0}, {60, 0}});
+    for (const double height : {6., 20.}) {
+        Surroundings around;
+        around.rock = [=](WorldPoint p) { return p.y > height; };
+        around.draft = true;
+        const auto built = generate({}, Style{}, {}, {}, {}, std::span{&slab, 1}, around);
+        expect(built.size() == 1 && built[0].unsupported.empty(), "the long slab is carried whole");
+        if (built.size() != 1) {
+            continue;
+        }
+        const auto& supports = built[0].supports;
+        expect(supports.size() == (height < 10 ? 5u : 2u), "as many columns as its height asks for");
+        double covered = 0;
+        for (const auto& s : supports) {
+            double left = 1e300, right = -1e300;
+            for (const auto c : s.graph.contacts) {
+                left = std::min(left, s.graph.nodes[c].x);
+                right = std::max(right, s.graph.nodes[c].x);
+            }
+            expect(s.layout == SupportLayout::Column && !s.standsOn && s.graph.nodes[0].y >= height - .01,
+                   "each a column standing on the ground");
+            expect(right - left > .9 * height && right - left < 1.6 * height,
+                   "a crown about as wide as one and a half heights of its column");
+            covered += right - left;
+            for (const auto& rib : freeRibs(s)) {
+                const double dx = std::abs(rib.to.x - rib.from.x), dy = std::abs(rib.to.y - rib.from.y);
+                expect(rib.from.y > height - .01 || rib.to.y > height - .01 || dy >= dx * std::tan(.6),
+                       "no rib above the ground shallower than 35 degrees");
+            }
+        }
+        expect(covered > .6 * 60, "the crowns carry most of the slab between them");
+    }
+}
+
+void heldTogether() {
+    // Two rooms in the air beside each other and three slabs over them, none touching another, high over
+    // flat ground: every slab and the building itself is carried, each by what lies under it.
+    const std::vector<Room> rooms{{u"hall", {126, 154.5, 2.5, 22}}, {u"annex", {154.5, 166, 12, 22}}};
+    const std::vector<Platform> slabs{platform(u"low", {{157.5, 3.9}, {170, 3.9}}),
+                                      platform(u"middle", {{161.05, -4.6}, {190.05, -2.45}}),
+                                      platform(u"high", {{130.5, -9.05}, {156, -9.5}, {181.6, -9.95}})};
+    Surroundings around;
+    around.rock = [](WorldPoint p) { return p.y > 46; };
+    around.draft = true;
+    const auto built = generate(rooms, Style{}, {}, {}, {}, slabs, around);
+    expect(built.size() == 4, "the rooms and each slab apart");
+    if (built.size() != 4) {
+        return;
+    }
+    expect(std::ranges::all_of(built, [](const Building& b) { return b.unsupported.empty(); }),
+           "nothing is left unsupported");
+    // The building hangs over the ground: columns of its own, under its underside, down to the ground.
+    const auto own = trunks(built, {});
+    expect(own.size() == 2, "the building in the air stands on two columns of its own");
+    for (const auto& b : built) {
+        for (const auto& s : b.supports) {
+            expect(s.layout == SupportLayout::Column, "every support here is a column");
+            if (s.platform.empty()) {
+                expect(!b.rooms.empty() && !s.standsOn && s.graph.nodes[0].y >= 46 - .01,
+                       "the building's own columns stand on the ground");
+            }
+        }
+    }
+    // From the highest slab down, each puts a column under those it carries: the loads run straight down.
+    const auto high = trunks(built, u"high"), middle = trunks(built, u"middle");
+    expect(high.size() == 4 && middle.size() == 2 && trunks(built, u"low").size() == 1,
+           "four columns under the high slab, two under the middle one, one under the low one");
+    if (high.size() == 4 && middle.size() == 2 && own.size() == 2) {
+        expect(std::abs(high[0] - own[0]) < .05 && std::abs(high[1] - own[1]) < .05,
+               "the building's columns stand under those the high slab puts on its roof");
+        expect(std::abs(high[2] - middle[0]) < .05 && std::abs(high[3] - middle[1]) < .05,
+               "the middle slab's columns stand under those the high slab puts on it");
+    }
+    // No rib runs through another structure, and no two supports cross.
+    std::vector<std::pair<const Building*, Rib>> ribs;
+    for (const auto& b : built) {
+        for (const auto& s : b.supports) {
+            for (const auto& rib : freeRibs(s)) {
+                ribs.emplace_back(&b, rib);
+                const double l = std::hypot(rib.to.x - rib.from.x, rib.to.y - rib.from.y);
+                for (double at = .8; at < l - .8; at += .1) {
+                    const WorldPoint p{rib.from.x + (rib.to.x - rib.from.x) * at / l,
+                                       rib.from.y + (rib.to.y - rib.from.y) * at / l};
+                    expect(std::ranges::none_of(built, [&](const Building& o) { return solidAt(o, p); }),
+                           "no rib runs through a structure");
+                }
+            }
+        }
+    }
+    size_t crossings = 0;
+    for (size_t i = 0; i < ribs.size(); ++i) {
+        for (size_t j = i + 1; j < ribs.size(); ++j) {
+            crossings += ribs[i].first != ribs[j].first && cross(ribs[i].second, ribs[j].second);
+        }
+    }
+    expect(crossings == 0, "no support crosses another building's");
+
+    // A building that stands on the ground needs none.
+    const Room grounded{u"hut", {0, 10, -5, 0}};
+    around.rock = [](WorldPoint p) { return p.y > 0; };
+    const auto hut = generate(std::span{&grounded, 1}, Style{}, {}, {}, {}, {}, around);
+    expect(hut.size() == 1 && hut[0].supports.empty() && hut[0].unsupported.empty(),
+           "a building on the ground gets no support");
+}
+
+void joints() {
+    // Two slabs that cross: one piece, the valley between their tops lightly rounded. Where characters
+    // walk stays the drawn lines, up to the crossing.
+    {
+        std::vector<Platform> slabs{platform(u"down", {{0, 0}, {12, 4}}), platform(u"up", {{0, 4}, {12, 0}})};
+        for (auto& slab : slabs) {
+            slab.supports = SupportMode::None;
+        }
+        const auto built = generate({}, Style{}, {}, {}, {}, slabs);
+        expect(built.size() == 1 && built[0].platforms.size() == 2, "two slabs that cross are one building");
+        if (built.size() == 1) {
+            const auto& b = built[0];
+            expect(castAt(b, {6, 1.95}) && !castAt(b, {6, 1.85}) && sharpest(b, {6, 2}, .6) < 20,
+                   "the valley between two crossing tops is lightly rounded");
+            const auto floorTo = [&](const char16_t* id, WorldPoint end) {
+                return std::ranges::any_of(b.floors, [&](const prkos::Path& f) {
+                    return f.id == id &&
+                           (near(f.points.front(), end, 1e-6) || near(f.points.back(), end, 1e-6));
+                });
+            };
+            expect(floorTo(u"down", {6, 2}) && floorTo(u"up", {6, 2}),
+                   "both floors run on the drawn lines up to the crossing");
+        }
+    }
+    // A slab that lies on a roof is part of the building; one a hand above it is not.
+    {
+        const Room hall{u"hall", {0, 10, -5, 0}};
+        Surroundings around;
+        around.rock = [](WorldPoint p) { return p.y > 0; };
+        around.draft = true;
+        const auto lying = platform(u"terrace", {{2, -5.4}, {16, -5.4}});
+        const auto on = generate(std::span{&hall, 1}, Style{}, {}, {}, {}, std::span{&lying, 1}, around);
+        expect(on.size() == 1 && on[0].platforms.size() == 1, "a slab lying on a roof joins the building");
+        const auto raised = platform(u"terrace", {{2, -5.6}, {16, -5.6}});
+        const auto over = generate(std::span{&hall, 1}, Style{}, {}, {}, {}, std::span{&raised, 1}, around);
+        expect(over.size() == 2, "a slab above the roof stays apart");
+    }
+    // A slab out of the middle of a wall, which is cast thinner than it is drawn: the slab ends in the wall
+    // and the room behind it is as it was.
+    {
+        const Room hall{u"hall", {0, 10, -8, 0}};
+        auto slab = platform(u"balcony", {{10, -4}, {18, -4}});
+        slab.supports = SupportMode::None;
+        Surroundings around;
+        around.rock = [](WorldPoint p) { return p.y > 0; };
+        const auto with = generate(std::span{&hall, 1}, Style{}, {}, {}, {}, std::span{&slab, 1}, around);
+        const auto without = generate(std::span{&hall, 1}, Style{}, {}, {}, {}, {}, around);
+        expect(with.size() == 1 && without.size() == 1 && with[0].platforms.size() == 1,
+               "the slab joins the wall it is drawn from");
+        if (with.size() == 1 && without.size() == 1) {
+            bool same = true;
+            for (double y = -5.2; y < -2.8; y += .05) {
+                for (double x = 9; x < 9.95; x += .01) {
+                    same = same && castAt(with[0], {x, y}) == castAt(without[0], {x, y});
+                }
+            }
+            expect(same, "nothing of the slab shows inside the room");
+            expect(castAt(with[0], {10.5, -3.8}) && castAt(with[0], {10.6, -4.1}) &&
+                       !castAt(with[0], {10.6, -4.5}) && sharpest(with[0], {10.6, -4.3}, .9) < 20,
+                   "outside, the wall rises from its top in a cove");
+        }
+    }
+    // A ramp drawn up to a deck's top from below ends in the deck: nothing of it shows above that top.
+    {
+        std::vector<Platform> slabs{platform(u"deck", {{0, 0}, {20, 0}}),
+                                    platform(u"ramp", {{4, 5}, {10, 0}})};
+        for (auto& slab : slabs) {
+            slab.supports = SupportMode::None;
+        }
+        const auto built = generate({}, Style{}, {}, {}, {}, slabs);
+        expect(built.size() == 1 && built[0].platforms.size() == 2, "the ramp joins the deck over it");
+        if (built.size() == 1) {
+            bool above = false;
+            for (double x = 8; x < 12; x += .02) {
+                above = above || castAt(built[0], {x, -.02});
+            }
+            expect(!above, "a ramp from below does not come through the deck");
+            expect(sharpest(built[0], {9.6, .45}, 1.2) < 20, "and blends into its underside");
+        }
+    }
+}
+
+void slabsOverSlabs() {
+    // Three slabs over one another out of a tower's wall, no ground under them: the first hangs from the
+    // wall, each of the others stands on the one below it, beside that one's free end.
+    const auto scene = [](double mirror, double endA, double endB = -20.5) {
+        const Room tower{u"tower", mirror > 0 ? prkos::Bounds{0, 8, -34, 0} : prkos::Bounds{-8, 0, -34, 0}};
+        std::vector<Platform> slabs{
+            platform(u"a", {{mirror * 8, -13.5}, {mirror * endA, -13.5 - 1.5 * (endA - 8) / 17}}),
+            platform(u"b", {{mirror * 14, -18.5}, {mirror * 35.5, endB}}),
+            platform(u"c", {{mirror * 21.5, -26}, {mirror * 42.5, -26}})};
+        // B and C keep the rock: they are drawn in front only by what they stand on.
+        slabs[1].terrainMasking = slabs[2].terrainMasking = false;
+        return generate(std::span{&tower, 1}, Style{}, {}, {}, {}, slabs);
+    };
+    struct Column {
+        const Support* support{};
+        size_t building{};
+    };
+    const auto columnOf = [](const std::vector<Building>& built, const prkos::Id& id) {
+        for (size_t b = 0; b < built.size(); ++b) {
+            for (const auto& s : built[b].supports) {
+                if (s.platform == id && s.layout == SupportLayout::Column) {
+                    return Column{&s, b};
+                }
+            }
+        }
+        return Column{};
+    };
+    const auto holds = [](const std::vector<Building>& built, const prkos::Id& id) {
+        for (size_t b = 0; b < built.size(); ++b) {
+            if (std::ranges::find(built[b].platforms, id) != built[b].platforms.end()) {
+                return b;
+            }
+        }
+        return built.size();
+    };
+    const double r = 1.55 * .36 * std::sqrt(2.) / 2; // the trunk's half width
+    const auto topA = [](double x) { return -13.5 - 1.5 * (x - 8) / 17; };
+    const auto topB = [](double x) { return -18.5 - 2 * (x - 14) / 21.5; };
+    const auto built = scene(1, 25);
+    const auto b = columnOf(built, u"b"), c = columnOf(built, u"c");
+    expect(built.size() == 3 && b.support && c.support &&
+               std::ranges::all_of(built, [](const Building& o) { return o.unsupported.empty(); }),
+           "each slab over another gets its column");
+    if (!b.support || !c.support) {
+        return;
+    }
+    expect(b.support->standsOn == holds(built, u"a") && c.support->standsOn == holds(built, u"b"),
+           "a column knows the building it stands on");
+    expect(drawnInFront(built) == std::vector<bool>{true, true, true} && !built[b.building].masksTerrain,
+           "what stands on a building in front is drawn in front with it");
+    for (const auto* s : {b.support, c.support}) {
+        const auto& g = s->graph;
+        expect(g.feet.size() == 1 && g.feet[0].node == 0 &&
+                   std::ranges::count_if(g.edges, [](const SupportEdge& e) { return e.from == 0; }) == 1,
+               "standing on a slab, only the trunk leaves the foot: no ribs along the slab");
+    }
+    // B's column: its axis lies a quarter of a metre before A's end, so the foot moves in.
+    {
+        const auto& g = b.support->graph;
+        const auto foot = g.nodes[0];
+        expect(std::abs(foot.y - topA(foot.x)) < .01 && foot.x < 24.75 - .3 && foot.x > 24.75 - .8,
+               "its foot stands on A's top, moved in from the axis by what the footprint needs");
+        expect(std::abs(g.nodes[1].x - 24.75) < 1e-9, "the first fork stays on the axis");
+        const auto& stretch = g.feet[0].surface;
+        expect(stretch.back().x < 25 - .1 && stretch.back().x > foot.x + r &&
+                   stretch.front().x < foot.x - r - .75,
+               "the flank towards A's end is as long as A leaves room for, the other whole");
+        bool beyond = false, through = false;
+        for (const auto& ring : b.support->outline) {
+            for (const auto p : ring) {
+                beyond = beyond || (p.x > 25 && p.y > -15 - .3);
+                through = through || (p.x > 8 && p.x <= 25 && p.y > topA(p.x) + .2);
+            }
+        }
+        expect(!beyond, "nothing of it lies beyond A's free end at the height of A");
+        expect(!through, "its foot ends inside A, short of A's underside");
+    }
+    // C's column: B goes on either way under it, so the foot stands on the axis with both flanks whole.
+    {
+        const auto& g = c.support->graph;
+        const auto foot = g.nodes[0];
+        const auto& stretch = g.feet[0].surface;
+        expect(near(foot, {32, topB(32)}, .01),
+               "with room either way the foot stands where the axis meets B");
+        expect(stretch.front().x < 32 - r - .75 && stretch.back().x > 32 + r + .75 && stretch.back().x < 35.5,
+               "both flanks run out a joint's radius along B");
+        bool beyond = false, through = false;
+        for (const auto& ring : c.support->outline) {
+            for (const auto p : ring) {
+                beyond = beyond || (p.x > 35.5 && p.y > -20.5 - .3);
+                through = through || (p.x > 14 && p.x <= 35.5 && p.y > topB(p.x) + .2);
+            }
+        }
+        expect(!beyond && !through, "nothing of it lies beyond B's free end or under B");
+    }
+    // The foot follows A's end as A is drawn shorter and longer; the rest of the column stays.
+    {
+        const auto nearer = scene(1, 24.8), longer = scene(1, 28), missed = scene(1, 24.6);
+        const auto close = columnOf(nearer, u"b"), free = columnOf(longer, u"b");
+        expect(close.support && close.support->graph.nodes[0].x < b.support->graph.nodes[0].x - .05 &&
+                   close.support->graph.feet[0].surface.back().x < 24.8,
+               "A shorter by 0.2 m: the foot moves in with its end");
+        expect(free.support && std::abs(free.support->graph.nodes[0].x - 24.75) < 1e-6 &&
+                   free.support->graph.feet[0].surface.back().x > 24.75 + r + .75,
+               "A longer by 3 m: the foot stands on the axis, both flanks whole");
+        if (close.support && free.support) {
+            const auto &n = b.support->graph.nodes, &m = close.support->graph.nodes,
+                       &w = free.support->graph.nodes;
+            bool same = n.size() == m.size() && n.size() == w.size();
+            for (size_t k = 1; same && k < n.size(); ++k) {
+                same = std::abs(n[k].x - m[k].x) < 1e-9 && std::abs(n[k].x - w[k].x) < 1e-9 &&
+                       std::abs(n[k].y - m[k].y) < .05 && std::abs(n[k].y - w[k].y) < .05;
+            }
+            expect(same, "the forks and the contacts under B stay where they were");
+        }
+        const auto on = holds(missed, u"b");
+        expect(!columnOf(missed, u"b").support && on < missed.size() && missed[on].unsupported.size() == 1,
+               "A ending before the axis holds no column: B is marked as unsupported");
+    }
+    // Another slope of B: C's foot follows its top.
+    {
+        const auto level = scene(1, 25, -18.5);
+        const auto flat = columnOf(level, u"c");
+        expect(flat.support && near(flat.support->graph.nodes[0], {32, -18.5}, .01) &&
+                   flat.support->graph.feet.size() == 1,
+               "on a level B the foot stands on its top");
+    }
+    // Mirrored: the mirror image.
+    {
+        const auto mirrored = scene(-1, 25);
+        for (const auto* id : {u"b", u"c"}) {
+            const auto one = columnOf(built, id), other = columnOf(mirrored, id);
+            bool same = one.support && other.support &&
+                        one.support->graph.nodes.size() == other.support->graph.nodes.size();
+            for (size_t k = 0; same && k < one.support->graph.nodes.size(); ++k) {
+                const auto p = one.support->graph.nodes[k];
+                same = std::ranges::any_of(other.support->graph.nodes,
+                                           [&](WorldPoint q) { return near(q, {-p.x, p.y}, 1e-6); });
+            }
+            expect(same, "mirrored, a column on a slab is the mirror image");
+        }
+    }
+    // Drawn: a slab's sloping top covers what hangs under it and carries what stands on it.
+    const Style style;
+    const prkos::Perspective view;
+    const auto mesh = extrude(built, style, view);
+    const auto drawnY = [&](double y, double back) { return y - view.rise * back + prkos::walkFrontM; };
+    int covered = 0, samples = 0;
+    for (const double back : {.1, .2, .3, .45, .6, 1., 1.89, 2.6, 3.2}) {
+        for (double x = 14.5; x < 35.2; x += .1) {
+            if (back > .4 && std::abs(x - 32) < 1.6) {
+                continue; // C's foot stands there
+            }
+            ++samples;
+            covered += seenAt(mesh, x, drawnY(topB(x), back)) == Face::Support;
+        }
+        for (double x = 8.6; x < 24.8; x += .1) {
+            if (back > .4 && std::abs(x - b.support->graph.nodes[0].x) < 1.6) {
+                continue; // B's foot stands there
+            }
+            ++samples;
+            covered += seenAt(mesh, x, drawnY(topA(x), back)) == Face::Support;
+        }
+    }
+    expect(samples > 2000 && covered == 0,
+           "no support shows through the top of a sloping slab: " + std::to_string(covered));
+    // The foot's front, just above the top it stands on, is seen: the top is not drawn over it.
+    for (const auto* s : {b.support, c.support}) {
+        const auto foot = s->graph.nodes[0];
+        const bool onA = s == b.support;
+        const SurfaceVertex* front = nullptr;
+        for (const auto& v : s->surface) {
+            const double above = (onA ? topA(v.x) : topB(v.x)) - v.y;
+            if (std::abs(v.x - foot.x) < .15 && above > .03 && above < .12 &&
+                (!front || v.depth < front->depth)) {
+                front = &v;
+            }
+        }
+        expect(front && seenAt(mesh, front->x, drawnY(front->y, front->depth)) == Face::Support,
+               "the foot is seen down to the top it stands on");
+    }
+    // A flat face is lit evenly: the top of a slab has one normal from end to end.
+    bool even = true;
+    int lit = 0;
+    for (const auto& v : mesh.vertices) {
+        const double y = v.y + view.rise * v.depth - prkos::walkFrontM; // where it lies in the level
+        if (v.face == Face::Side && v.normal[1] < -.9f && std::abs(y - topB(v.x)) < .01) {
+            ++lit;
+            even = even && std::abs(v.normal[0] + 2 / std::hypot(21.5, 2)) < 1e-4 &&
+                   std::abs(v.normal[1] + 21.5 / std::hypot(21.5, 2)) < 1e-4;
+        }
+    }
+    expect(lit > 100 && even, "a flat top is shaded with its own normal from end to end");
+}
+
 void drawn() {
     Room hall{u"hall", {0, 10, -5, 0}};
     hall.windows.push_back({{2, 5, -4, -1}, .5});
@@ -663,7 +1155,11 @@ int main() {
     bridge();
     cantilever();
     column();
+    columnRows();
+    heldTogether();
+    slabsOverSlabs();
     roomJoint();
+    joints();
     roundedCornerJoint();
     wallAnchor();
     lowerRoofAnchor();

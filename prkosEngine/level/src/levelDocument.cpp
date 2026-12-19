@@ -378,7 +378,8 @@ constexpr std::pair<const char*, double buildings::Style::*> styleFields[] = {
     {"rearCoveM", &buildings::Style::rearCoveM},
     {"jambM", &buildings::Style::jambM},
     {"windowEdgeM", &buildings::Style::windowEdgeM},
-    {"ribM", &buildings::Style::ribM}};
+    {"ribM", &buildings::Style::ribM},
+    {"contactM", &buildings::Style::contactM}};
 constexpr std::pair<const char*, bool buildings::Style::*> styleSwitches[] = {
     {"autoPassages", &buildings::Style::autoPassages},
     {"autoHatches", &buildings::Style::autoHatches},
@@ -549,6 +550,9 @@ Json buildingPlatformJson(const buildings::Platform& platform) {
     if (platform.inherit != defaults.inherit) {
         record["inherit"] = platform.inherit;
     }
+    if (platform.terrainMasking != defaults.terrainMasking) {
+        record["terrainMasking"] = platform.terrainMasking;
+    }
     return record;
 }
 buildings::Platform buildingPlatformFrom(const Json& record) {
@@ -577,6 +581,10 @@ buildings::Platform buildingPlatformFrom(const Json& record) {
         ensure(record.at("inherit").is_boolean(), "Platform inherit must be true or false");
         platform.inherit = record.at("inherit").get<bool>();
     }
+    if (record.contains("terrainMasking")) {
+        ensure(record.at("terrainMasking").is_boolean(), "Platform terrainMasking must be true or false");
+        platform.terrainMasking = record.at("terrainMasking").get<bool>();
+    }
     return platform;
 }
 Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::Style& style,
@@ -603,6 +611,9 @@ Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::S
                                    {"radiusM", window.radiusM}});
             }
             saved["windows"] = std::move(windows);
+        }
+        if (!room.terrainMasking) {
+            saved["terrainMasking"] = false;
         }
         list.push_back(std::move(saved));
     }
@@ -665,6 +676,10 @@ void buildingsFrom(const Json& record, std::vector<buildings::Room>& rooms, buil
                 }
                 room.windows.push_back(w);
             }
+        }
+        if (item.contains("terrainMasking")) {
+            ensure(item.at("terrainMasking").is_boolean(), "A room's terrainMasking must be true or false");
+            room.terrainMasking = item.at("terrainMasking").get<bool>();
         }
         rooms.push_back(std::move(room));
     }

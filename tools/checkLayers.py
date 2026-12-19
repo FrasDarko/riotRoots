@@ -42,12 +42,14 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "procgen/terrainPaint": {"procgen/terrain"},
     "procgen/architecture": {"core", "geometry", "procgen/structure"},
     "procgen/buildings": {"core", "geometry"},
+    "procgen/terrainContact": {"core", "geometry", "procgen/terrain", "procgen/buildings"},
     "level": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/architecture",
               "procgen/buildings"},
     "render": {"core", "math", "model", "geometry", "procgen/structure", "procgen/terrain",
-               "procgen/terrainPaint", "procgen/architecture", "procgen/buildings"},
+               "procgen/terrainPaint", "procgen/architecture", "procgen/buildings",
+               "procgen/terrainContact"},
     "runtime": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/terrainPaint",
-                "procgen/architecture", "procgen/buildings", "level", "render"},
+                "procgen/architecture", "procgen/buildings", "procgen/terrainContact", "level", "render"},
     "platform": {"core", "geometry", "input"},
 }
 

@@ -13,15 +13,18 @@
 ///   the two sides are joined along the underside of the slab. Each side keeps two closed openings.
 /// - **cantileverGraph**: a slab reaching out from a cliff or a wall, the same ribs on one side, its end
 ///   left free.
-/// - **treeGraph**: a column from the ground whose crown forks, group by group, towards the stretches of
-///   slab it carries, and opens one rounded window under each.
+/// - **treeGraph**: a column whose crown forks, group by group, towards the stretches of slab it carries,
+///   and opens one rounded window under each. On the ground its foot spreads in two ribs that the ground
+///   buries; on the top of a slab, a deck or a roof (StandingSurface) it has no such ribs: the trunk widens
+///   into the surface and ends there (SupportFoot).
 ///
 /// Every layout is drawn in a local frame: x along the slab from the anchor (the cliff's edge at the
 /// underside of the slab), y square to it, downwards. A caller maps the nodes into the level.
 ///
 /// supportOutline casts any such graph into rings: at every node the space between two neighbouring ribs is
 /// closed by one cubic curve (sharp sectors with a long, soft curve, the outer side of a bend with a short
-/// one), a free end by a round cap, and the straight stretches between. supportSurface gives the outline
+/// one), a free end by a round cap, a foot by its two flanks running out into the surface it stands on, and
+/// the straight stretches between. supportSurface gives the outline
 /// its depth: the half thickness grows from nothing at the rim with the distance field of the whole outline
 /// (one field for the whole tree, so a fork swells without a ridge), and near the slab the support bends
 /// towards the viewer (the C bend), so that it seems to grow out of the slab. Where it is joined to its slab
@@ -34,6 +37,14 @@
 ///   SupportGraph bridge = bridgeGraph(96, straight, {10, straight.face}, .36);
 ///   std::vector<prkos::Ring> outline = supportOutline(bridge);     // the outer ring, then 4 openings
 ///
+///   // A column under a slab from x = 0 to 20, standing 0.3 m from the right end of a deck 6 m below it:
+///   const SupportArea carried{0, 20, .32};
+///   const StandingSurface deck{{{2, 6}, {10.3, 6}}};               // free as far as its end at x = 10.3
+///   auto column = treeGraph({10, 6}, deck, {&carried, 1}, .36);    // the foot moved in from the end
+///   if (column) {
+///       outline = supportOutline(*column);                         // nothing of it beyond x = 10.3
+///   }
+///
 ///   SurfaceSettings depth;                                         // for a slab 3.8 m deep
 ///   depth.cellM = .06;
 ///   auto triangles = supportSurface(outline, depth, {});           // three vertices per triangle
@@ -42,6 +53,7 @@
 #include "prkos/geometry/shapes.hpp"
 #include <array>
 #include <functional>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -52,6 +64,18 @@ struct SupportEdge {
     double widthM{};     ///< The full width across it, in the level's plane.
     bool operator==(const SupportEdge&) const = default;
 };
+/// @brief The end of a rib that stands on the top of what holds it (a slab, a deck, a roof): a contact, not
+/// a free end. It gets no cap: the rib widens into the surface, and its outline closes inside what it
+/// stands on, where that hides it.
+struct SupportFoot {
+    size_t node{}; ///< Into SupportGraph::nodes: on the surface, the end of one rib.
+    /// The stretch of the surface the foot covers, left to right through the node: from where its left
+    /// flank lands on the surface to where its right flank does. A flank has the length the stretch leaves
+    /// beyond the rib's own footprint; none where the stretch ends at the footprint.
+    std::vector<WorldPoint> surface;
+    double sinkM{}; ///< How far below the surface the outline closes: less than what it stands on is thick.
+    bool operator==(const SupportFoot&) const = default;
+};
 /// @brief The centre lines of a support.
 struct SupportGraph {
     std::vector<WorldPoint> nodes;
@@ -59,6 +83,7 @@ struct SupportGraph {
     /// The nodes that lie on the slab (the contacts), in the order of `nodes`: what is drawn on the slab's
     /// real underside once the graph is placed, and where a rib that comes up to the slab bends (the C bend).
     std::vector<size_t> contacts;
+    std::vector<SupportFoot> feet{}; ///< The rib ends that stand on a surface, in the order of `nodes`.
     bool operator==(const SupportGraph&) const = default;
 };
 
@@ -95,14 +120,16 @@ struct SupportArea {
     /// How far its outer ribs may reach: the free ends of the slab over it. They stop a rib width inside.
     double slabLeft = -1e300, slabRight = 1e300;
 };
-/// @brief Where a column stands.
+/// @brief Where a column stands on the ground.
 struct ColumnBase {
-    WorldPoint at;                ///< On the ground.
-    WorldPoint along{1, 0};       ///< The ground's direction there, to the right.
-    double leftM = 5, rightM = 5; ///< How far its foot spreads along the ground either way.
+    WorldPoint at;          ///< On the ground.
+    WorldPoint along{1, 0}; ///< The ground's direction there, to the right.
+    /// How far its foot spreads along the ground either way: two ribs that only solid ground hides. A side
+    /// shorter than 0.3 m gets none.
+    double leftM = 5, rightM = 5;
     bool operator==(const ColumnBase&) const = default;
 };
-/// @brief The graph of a column carrying `areas` from one base, in the level's frame.
+/// @brief The graph of a column carrying `areas` from one base on the ground, in the level's frame.
 /// @details The areas, sorted by x, form one group: from the node P before (first the base), the next
 /// fork J lies at Jx = Px + α (X − Px), Jy = Y + β (Py − Y), where X is the mean of the group's middles
 /// and Y its lowest contact (the largest y); α is 0.15 out of the base and 0.85 after, β 0.58 for a group
@@ -110,9 +137,38 @@ struct ColumnBase {
 /// several splits after its first floor(N/2) areas and each half goes on from J. An area of width W and
 /// middle X is reached by two ribs of one width from J to the slab at X ± 0.31 W, joined along the slab
 /// and run on outwards to X ± 0.45 W at 0.8 widths, so that one rounded window opens under it. The foot
-/// spreads from the base along the ground to `leftM` and `rightM` and 0.6 m into it, 1.5 widths wide.
+/// spreads from the base along the ground to `leftM` and `rightM`, 1.5 widths wide, and 0.6 m into it
+/// (0.75 widths + 0.3 m where that is more, so that the ground buries a wide rib's end too).
 /// @return The base, then forks and contacts in the order made; contacts as listed.
 SupportGraph treeGraph(const ColumnBase& base, std::span<const SupportArea> areas, double ribM);
+
+/// @brief The top of what a column stands on when that is no ground: a slab, a deck or a roof.
+struct StandingSurface {
+    /// The top, left to right, as far as a foot may stand on it either way: it ends where the top does (a
+    /// free end, less the room its rounding takes; an opening; a wall; a sharp bend), not where the
+    /// structure's outline goes on round a corner.
+    std::vector<WorldPoint> line;
+    /// How far each flank of the foot runs out along the top beyond the trunk's own footprint, where the
+    /// top has that much room: the radius of a joint (Platform::jointRadiusM).
+    double flareM = .8;
+    /// How far below the top the foot's outline closes (SupportFoot::sinkM).
+    double sinkM = .15;
+    bool operator==(const StandingSurface&) const = default;
+};
+/// @brief The graph of a column carrying `areas`, standing on the top of a slab, a deck or a roof.
+/// @details Its crown is treeGraph()'s from a base at `axis`; it has no ribs along what it stands on. The
+/// trunk of half width r, running up along the unit vector v, covers r / |v · n| of the top either side of
+/// its centre line, n the top's normal there (its footprint: wider on a slope). The foot stands where the
+/// column's axis meets the top if the footprint has room there with min(flareM, r / 2) either side for a
+/// joint; else it alone moves along the top, by the least that gives it that room, and the trunk leans
+/// from it to the first fork: the crown and its contacts stay. A trunk that would meet the top at less
+/// than 30 degrees moves likewise to where it meets it more squarely. Each flank then runs out
+/// min(flareM, the room on its side) beyond the footprint, the two independently.
+/// @param axis Where the column's axis meets the top: on `on.line`.
+/// @return The graph, its base the foot (SupportGraph::feet); none where the top has no room for the
+/// footprint, or no areas are given.
+std::optional<SupportGraph> treeGraph(WorldPoint axis, const StandingSurface& on,
+                                      std::span<const SupportArea> areas, double ribM);
 
 /// @brief Cast the outline of a graph.
 /// @details At each node the directions of its ribs are taken in the order of atan2(y, x). Between two
@@ -126,6 +182,13 @@ SupportGraph treeGraph(const ColumnBase& base, std::span<const SupportArea> area
 /// two ribs is left out if the graph stays connected without it. Ribs in one direction from a node are
 /// one, the widest. Every sector is walked once; of each connected part, the loop of the largest area is
 /// its outline and the others its openings.
+///
+/// A foot (SupportGraph::feet) is no free end. Each side of its rib meets the surface at F; its flank
+/// lands at the end Q of the foot's stretch on that side, L along the surface from F, and leaves the rib
+/// h = min(L, 0.48 La) up from F: one cubic curve F + h a, F + 0.4 h a, Q − 0.6 L τ, Q, τ the surface's
+/// direction at Q away from the rib, so the flank is tangent to the rib and to the surface. From Q the
+/// outline drops SupportFoot::sinkM into what the foot stands on and runs under the surface to the other
+/// flank. With no room on a side (L = 0) the rib's side runs straight into the surface.
 /// @return Rings, solid on the right: the outline of each part, then its openings; overlaps joined.
 std::vector<Ring> supportOutline(const SupportGraph& graph);
 

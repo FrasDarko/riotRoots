@@ -74,25 +74,78 @@ tp::Material loadMaterial(const std::filesystem::path& folder) {
     return tp::compile(descriptor, &detail, &facets);
 }
 
-/// One terrain as the workers paint it. Immutable once published.
-struct Generation {
-    int id{};
-    tp::PreparedScene prepared;
-    std::shared_ptr<const TerrainShading> shading, maskShading; ///< As it looks, and as a mask.
-    TerrainPlacement placement;
-    double width{}, height{}; ///< World size in units: no tiles outside it.
-};
-
 constexpr int noMask = -1; ///< TileKey::mask of the terrain as it looks.
 
-/// A tile: which terrain, as it looks or as which mask, which resolution, which cell of the tile lattice.
+/// A tile: which contents (Generation::contents), as it looks or as which mask, which resolution, which cell
+/// of the tile lattice.
 struct TileKey {
-    int generation, mask, level, ix, iy;
+    int contents, mask, level, ix, iy;
     auto operator<=>(const TileKey&) const = default;
 };
 double tileUnits(int level) {
     return tilePixels / tilePixelsPerUnit(level);
 }
+
+/// One terrain as the workers paint it. Immutable once published.
+struct Generation {
+    int id{};
+    std::shared_ptr<const terrain::scene::Scene> scene;
+    tp::PreparedScene prepared;
+    std::shared_ptr<const TerrainShading> shading, maskShading; ///< As it looks, and as a mask.
+    TerrainPlacement placement;
+    double width{}, height{};                               ///< World size in units: no tiles outside it.
+    std::shared_ptr<const terrain::contact::Layer> contact; ///< Null: none.
+    int sceneId{};                                          ///< The generation that first had this scene.
+    /// Where the contact layer changed since then, and the generation it last did.
+    struct Change {
+        std::array<double, 4> box{}; ///< Left, right, top, bottom, level metres.
+        int id{};
+    };
+    std::map<std::pair<int, int>, Change> changes; ///< By block.
+
+    /// Take the changes of the generation this one replaces, of the same scene, and add its own.
+    void follow(const Generation& old) {
+        sceneId = old.sceneId;
+        changes = old.changes;
+        const auto blocks = [](const auto& layer) {
+            return layer ? std::span(layer->blocks) : decltype(std::span(layer->blocks)){};
+        };
+        const auto changed = [&](const terrain::contact::Layer& layer, const terrain::contact::Block& block) {
+            const auto b = layer.drawn(block);
+            auto& c = changes.try_emplace({block.x, block.y}, Change{b, 0}).first->second;
+            c.box = {std::min(c.box[0], b[0]), std::max(c.box[1], b[1]), std::min(c.box[2], b[2]),
+                     std::max(c.box[3], b[3])};
+            c.id = id;
+        };
+        const auto compare = [&](const auto& layer, const auto& other) {
+            for (const auto& block : blocks(layer)) {
+                const auto* there = other ? other->at(block->x, block->y) : nullptr;
+                if (there != block.get()) {
+                    changed(*layer, *block);
+                }
+            }
+        };
+        compare(contact, old.contact);
+        compare(old.contact, contact);
+    }
+    /// The generation in which what a tile shows last changed: tiles with the same one are the same.
+    int contents(int level, int ix, int iy) const {
+        const double size = tileUnits(level) / placement.unitsPerMetre;
+        const double left = placement.origin.x + ix * size, top = placement.origin.y + iy * size;
+        int last = sceneId;
+        for (const auto& [block, change] : changes) {
+            const auto& b = change.box;
+            if (b[1] >= left && b[0] <= left + size && b[3] >= top && b[2] <= top + size) {
+                last = std::max(last, change.id);
+            }
+        }
+        return last;
+    }
+    /// Whether a tile shows this terrain as it is now.
+    bool has(const TileKey& key) const {
+        return key.contents == contents(key.level, key.ix, key.iy);
+    }
+};
 
 struct Painted {
     TileKey key;
@@ -119,6 +172,7 @@ struct TerrainLayer::Impl {
     bool stopping = false;
     /// A scene waiting to be prepared, with the id its generation will get.
     std::shared_ptr<const terrain::scene::Scene> pendingScene;
+    std::shared_ptr<const terrain::contact::Layer> pendingContact;
     TerrainPlacement pendingPlacement;
     int pendingId = 0;
     bool pendingClear = false;
@@ -153,13 +207,24 @@ struct TerrainLayer::Impl {
             }
             if (pendingScene || pendingClear) { // a new terrain comes first
                 const auto scene = std::move(pendingScene);
+                const auto contact = std::move(pendingContact);
                 const TerrainPlacement placement = pendingPlacement;
                 const int id = pendingId;
                 pendingScene.reset();
+                pendingContact.reset();
                 pendingClear = false;
                 wanted.clear();
                 if (!scene) {
                     current.reset();
+                    continue;
+                }
+                if (current && current->scene == scene && current->placement == placement) {
+                    // the same rock: only what the buildings leave on it may have changed
+                    auto next = std::make_shared<Generation>(*current);
+                    next->id = id;
+                    next->contact = contact;
+                    next->follow(*current);
+                    current = std::move(next);
                     continue;
                 }
                 lock.unlock();
@@ -175,7 +240,9 @@ struct TerrainLayer::Impl {
                     }
                 }
                 auto generation = std::make_shared<Generation>();
-                generation->id = id;
+                generation->id = generation->sceneId = id;
+                generation->scene = scene;
+                generation->contact = contact;
                 generation->prepared = tp::prepare(*scene, materialValue ? &*materialValue : nullptr);
                 generation->shading =
                     std::make_shared<const TerrainShading>(terrainShading(generation->prepared));
@@ -193,7 +260,7 @@ struct TerrainLayer::Impl {
             const TileKey key = wanted.front();
             wanted.pop_front();
             const auto generation = current;
-            if (!generation || generation->id != key.generation) {
+            if (!generation || !generation->has(key)) {
                 continue;
             }
             painting.insert(key);
@@ -209,6 +276,7 @@ struct TerrainLayer::Impl {
                 request.mode = tp::Mode::Mask;
                 request.mask = static_cast<tp::MaskView>(key.mask);
             }
+            request.contact = generation->contact.get();
             tp::paintSurface(generation->prepared, request, context, surface);
             lock.lock();
             painting.erase(key);
@@ -435,10 +503,12 @@ TerrainLayer::~TerrainLayer() {
     impl->workers.clear(); // joins
 }
 
-void TerrainLayer::show(std::shared_ptr<const terrain::scene::Scene> scene, TerrainPlacement placement) {
+void TerrainLayer::show(std::shared_ptr<const terrain::scene::Scene> scene, TerrainPlacement placement,
+                        std::shared_ptr<const terrain::contact::Layer> contact) {
     {
         std::lock_guard lock(impl->mutex);
         impl->pendingScene = std::move(scene);
+        impl->pendingContact = std::move(contact);
         impl->pendingClear = !impl->pendingScene;
         impl->pendingPlacement = placement;
         impl->pendingId = impl->nextId++;
@@ -513,7 +583,7 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
                                  static_cast<int>(std::floor(cell(b.y, g->placement.origin.y))));
         for (int iy = iy0; iy <= iy1; iy++) {
             for (int ix = ix0; ix <= ix1; ix++) {
-                visible.push_back({g->id, m.mask, level, ix, iy});
+                visible.push_back({g->contents(level, ix, iy), m.mask, level, ix, iy});
             }
         }
         std::ranges::sort(visible, [&](const TileKey& p, const TileKey& q) {
@@ -559,8 +629,8 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
     std::set<TileKey> keep(visible.begin(), visible.end());
     if (missing.empty() && g) {
         m.lastComplete = visible;
-        std::erase_if(m.tiles, [&](const auto& entry) { // a replaced terrain is no longer needed
-            const bool stale = entry.first.generation != g->id;
+        std::erase_if(m.tiles, [&](const auto& entry) { // what was replaced is no longer needed
+            const bool stale = !g->has(entry.first);
             m.textureBytes -= stale ? entry.second.bytes : 0;
             return stale;
         });

@@ -115,7 +115,8 @@ bool handleEvent(const SDL_Event& event, Controls& controls, const prkos::Viewpo
 }
 
 int run(const char* capturePath, bool trace, int example, unsigned seed, const char* filename,
-        const CaptureView& captureView, bool hidden, bool legacyRooms) {
+        const CaptureView& captureView, bool hidden, bool legacyRooms,
+        foundry::LevelEditor::ContactView contacts) {
     const prkos::platform::VideoSession video;
     foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow(
         "Seed & Sprocket Foundry", example == -2 ? 1200 : 960, example == -2 ? 720 : 600,
@@ -130,6 +131,7 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
     if (example == -2) {
         editor.emplace(filename, window.get(), graphics);
         editor->showLegacyRooms(legacyRooms);
+        editor->showContacts(contacts);
     }
     if (example >= 0) {
         lab.emplace(example, seed);
@@ -240,6 +242,7 @@ int main(int argc, char** argv) {
     unsigned seed = 37;
     bool hidden = false;
     bool legacyRooms = false;
+    auto contacts = foundry::LevelEditor::ContactView::On;
     CaptureView captureView;
     for (int i = 1; i < argc; ++i) {
         const std::string_view option = argv[i];
@@ -310,6 +313,13 @@ int main(int argc, char** argv) {
             trace = true;
         } else if (option == "--legacy-rooms") {
             legacyRooms = true; // the tools of the earlier rooms (LevelEditor::showLegacyRooms)
+        } else if (option == "--contacts" && i + 1 < argc) {
+            const std::array<std::string_view, 3> names{"off", "on", "joints"};
+            const auto it = std::find(names.begin(), names.end(), argv[++i]);
+            if (it == names.end()) {
+                return 2;
+            }
+            contacts = static_cast<foundry::LevelEditor::ContactView>(it - names.begin());
         } else if (option == "--hidden") {
             hidden = true; // with --capture: render and save a frame without showing a window
         } else if (option == "--metric") {
@@ -329,7 +339,7 @@ int main(int argc, char** argv) {
                        "[--channel lit|silhouette|coverage|albedo|uv|normal|height|roughness] "
                        "[--lamp x y] [--detail quarter|half|full] [--weathering "
                        "stains damage corrosion peel] [--seed uint32] "
-                       "[--trace] [--legacy-rooms] "
+                       "[--trace] [--legacy-rooms] [--contacts off|on|joints] "
                        "[--capture image.png] [--hidden]\n",
                        stderr);
             return 2;
@@ -340,7 +350,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     try {
-        return run(capture, trace, example, seed, filename, captureView, hidden, legacyRooms);
+        return run(capture, trace, example, seed, filename, captureView, hidden, legacyRooms, contacts);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Foundry: %s\n", error.what());
         return 1;

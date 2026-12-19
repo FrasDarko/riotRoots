@@ -2,7 +2,7 @@
 // which cells are visited (it is the order of the returned rings): see DETERMINISM.md.
 #include "prkos/procgen/terrain/trace.hpp"
 
-#include "parallel.hpp"
+#include "prkos/procgen/terrain/parallel.hpp"
 
 #include <algorithm>
 #include <cmath>

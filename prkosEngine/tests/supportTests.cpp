@@ -41,6 +41,24 @@ double widthOf(const SupportGraph& g, size_t a, size_t b) {
 Cliff straight(double height) {
     return {height, [](double) { return 0.; }};
 }
+// How far above the level `top` the outline lies at `x`: its highest crossing of the vertical there within
+// a metre above the top, as a height (0 on the top).
+double heightAt(const std::vector<Ring>& outline, double x, double top) {
+    double highest = top;
+    for (const auto& ring : outline) {
+        for (size_t k = 0; k < ring.size(); ++k) {
+            const auto a = ring[k], b = ring[(k + 1) % ring.size()];
+            if ((a.x - x) * (b.x - x) > 0 || a.x == b.x) {
+                continue;
+            }
+            const double y = a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
+            if (y > top - 1 && y < highest) {
+                highest = y;
+            }
+        }
+    }
+    return top - highest;
+}
 } // namespace
 
 int main() {
@@ -154,6 +172,120 @@ int main() {
             holes += area(ring) < 0;
         }
         expect(holes == 2, "one rounded window under each area: " + std::to_string(holes));
+        // On the ground its foot spreads in two ribs, which only the ground hides.
+        const size_t last = g.nodes.size() - 1;
+        expect(near(g.nodes[last - 1], {-8, 13.6}, 1e-9) && near(g.nodes[last], {2, 13.6}, 1e-9) &&
+                   std::abs(widthOf(g, 0, last - 1) - 1.5 * .36) < 1e-12 &&
+                   std::abs(widthOf(g, 0, last) - 1.5 * .36) < 1e-12 && g.feet.empty(),
+               "on the ground the foot spreads 5 m either way and 0.6 m into it, 1.5 rib widths wide");
+    }
+    // The same column standing on the top of a slab: no ribs along the top, the trunk widens into it.
+    {
+        const std::vector<SupportArea> areas{{-16, -4, .42}, {-2, 10, .42}};
+        const double r = 1.55 * .36 * std::sqrt(2.) / 2; // the trunk's half width
+        const auto ground = treeGraph(ColumnBase{{-3, 13}}, areas, .36);
+        // A level top with room either way.
+        const StandingSurface level{{{-10, 13}, {4, 13}}};
+        const auto wide = treeGraph({-3, 13}, level, areas, .36);
+        expect(wide.has_value(), "a top with room holds the column");
+        if (wide) {
+            expect(wide->nodes.size() == ground.nodes.size() - 2 &&
+                       wide->edges.size() == ground.edges.size() - 2 &&
+                       std::equal(wide->nodes.begin(), wide->nodes.end(), ground.nodes.begin()) &&
+                       wide->contacts == ground.contacts,
+                   "it is the column on the ground without the ribs along what it stands on");
+            expect(std::ranges::count_if(wide->edges, [](const SupportEdge& e) { return e.from == 0; }) == 1,
+                   "only the trunk leaves the foot");
+            expect(wide->feet.size() == 1 && wide->feet[0].node == 0 && wide->feet[0].sinkM == .15 &&
+                       near(wide->feet[0].surface.front(), {-3 - r - .8, 13}, 1e-6) &&
+                       near(wide->feet[0].surface.back(), {-3 + r + .8, 13}, 1e-6),
+                   "the foot covers the trunk's footprint and a joint's radius either side");
+            const auto outline = supportOutline(*wide);
+            double lowest = -1e300, left = 1e300, right = -1e300;
+            for (const auto& ring : outline) {
+                for (const auto p : ring) {
+                    lowest = std::max(lowest, p.y);
+                    if (p.y > 13 - .5) {
+                        left = std::min(left, p.x);
+                        right = std::max(right, p.x);
+                    }
+                }
+            }
+            expect(std::abs(lowest - 13.15) < 1e-6, "the outline closes 0.15 m inside the top: no cap");
+            expect(std::abs(left - (-3 - r - .8)) < 1e-6 && std::abs(right - (-3 + r + .8)) < 1e-6,
+                   "near the top the outline is as wide as the foot's stretch, no wider");
+            // The flanks: the trunk's own width a metre up, landing on the top along its direction.
+            expect(std::abs(heightAt(outline, -3 - r - .7, 13)) < .012 &&
+                       std::abs(heightAt(outline, -3 + r + .7, 13)) < .012,
+                   "0.1 m inside its landing a flank lies within a centimetre of the top: tangent to it");
+            expect(heightAt(outline, -3 - r - .1, 13) > .3 && heightAt(outline, -3 + r + .1, 13) > .3,
+                   "beside the trunk a flank stands well above the top");
+        }
+        // The top ends half a metre right of the axis: the foot moves in by the least that gives its
+        // footprint and a joint room, the trunk leans to the first fork, the crown stays.
+        const StandingSurface ending{{{-10, 13}, {-2.5, 13}}};
+        const auto moved = treeGraph({-3, 13}, ending, areas, .36);
+        expect(moved.has_value(), "a top that ends beside the axis still holds the column");
+        if (moved && wide) {
+            expect(near(moved->nodes[0], {-2.5 - 1.5 * r, 13}, 2e-3),
+                   "the foot moves in until its footprint and half its half width fit before the end");
+            expect(std::equal(moved->nodes.begin() + 1, moved->nodes.end(), wide->nodes.begin() + 1) &&
+                       moved->contacts == wide->contacts && moved->edges == wide->edges,
+                   "the forks and the contacts on the slab above stay where they were");
+            expect(moved->feet.size() == 1 && near(moved->feet[0].surface.back(), {-2.5, 13}, 1e-9) &&
+                       moved->feet[0].surface.front().x < moved->nodes[0].x - r - .79,
+                   "the short flank ends with the top, the other keeps its length");
+            double right = -1e300, lowest = -1e300;
+            for (const auto& ring : supportOutline(*moved)) {
+                for (const auto p : ring) {
+                    lowest = std::max(lowest, p.y);
+                    if (p.y > 13 - .5) {
+                        right = std::max(right, p.x);
+                    }
+                }
+            }
+            expect(right <= -2.5 + 1e-6 && lowest < 13.15 + 1e-6,
+                   "nothing of the foot reaches past the end of the top or deeper into it");
+        }
+        // No room for the footprint anywhere: no column.
+        const StandingSurface narrow{{{-3.3, 13}, {-2.7, 13}}};
+        expect(!treeGraph({-3, 13}, narrow, areas, .36), "a top narrower than the footprint holds none");
+        expect(!treeGraph({-3, 13}, level, {}, .36), "nothing to carry: none");
+        // A sloping top: the vertical trunk stays vertical and covers more of it.
+        const StandingSurface slope{{{-10, 14.4}, {4, 11.6}}};
+        const auto sloped = treeGraph({-3, 13}, slope, areas, .36);
+        expect(sloped.has_value(), "a sloping top holds the column");
+        if (sloped) {
+            const double length = std::hypot(1, .2);
+            const WorldPoint t{1 / length, -.2 / length}, n{-.2 / length, -1 / length}; // along it, out of it
+            const double half = r * length + .8;                                        // r / |v · n|
+            expect(near(sloped->nodes[0], {-3, 13}, 1e-6), "a vertical column does not tilt");
+            expect(sloped->feet.size() == 1 &&
+                       near(sloped->feet[0].surface.front(), {-3 - half * t.x, 13 - half * t.y}, 1e-6) &&
+                       near(sloped->feet[0].surface.back(), {-3 + half * t.x, 13 + half * t.y}, 1e-6),
+                   "on a slope the footprint is r / |v . n| either side");
+            bool within = true;
+            for (const auto& ring : supportOutline(*sloped)) {
+                for (const auto p : ring) {
+                    const double out = (p.x + 3) * n.x + (p.y - 13) * n.y,
+                                 by = (p.x + 3) * t.x + (p.y - 13) * t.y;
+                    within = within && out > -.15 - 1e-6 && (out > .5 || std::abs(by) < half + 1e-6);
+                }
+            }
+            expect(within, "the outline stays within the foot's stretch near the top, and 0.15 m inside it");
+        }
+        // Mirrored, the mirror image.
+        std::vector<SupportArea> flipped{{-10, 2, .42}, {4, 16, .42}};
+        const StandingSurface endingLeft{{{2.5, 13}, {10, 13}}};
+        const auto mirrored = treeGraph({3, 13}, endingLeft, flipped, .36);
+        expect(mirrored && moved && mirrored->nodes.size() == moved->nodes.size() &&
+                   std::ranges::all_of(mirrored->nodes,
+                                       [&](WorldPoint p) {
+                                           return std::ranges::any_of(moved->nodes, [&](WorldPoint q) {
+                                               return near(p, {-q.x, q.y}, 1e-9);
+                                           });
+                                       }),
+               "mirrored, the foot and the crown are the mirror image");
     }
     // A free end: the cap reaches half a width past the last node.
     {

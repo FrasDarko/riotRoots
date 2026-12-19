@@ -1,5 +1,7 @@
 #include "game/world.hpp"
 
+#include "prkos/level/levelBuildings.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <limits>
@@ -31,23 +33,8 @@ private:
 
 prkos::Bounds authoredExtent(const prkos::LevelDocument& document) {
     Extent extent;
-    for (const auto& path : document.authored.paths) {
-        for (const auto point : path.points) {
-            extent.include(point);
-        }
-    }
-    for (const auto& anchor : document.authored.anchors) {
-        extent.include(anchor.position);
-    }
-    for (const auto& reservation : document.authored.reservations) {
-        extent.include(reservation.bounds);
-    }
-    for (const auto& region : document.regions) {
-        extent.include(region.bounds);
-    }
-    for (const auto& bed : document.beds) {
-        extent.include(prkos::WorldPoint{bed.left, bed.top});
-        extent.include(prkos::WorldPoint{bed.right, bed.top + bed.depth});
+    if (const auto content = document.contentBounds()) {
+        extent.include(*content);
     }
     if (document.terrain) {
         extent.include(prkos::terrainExtent(*document.terrain, document.contentBounds()));
@@ -64,6 +51,8 @@ World::World(const std::filesystem::path& levelFile) {
                                                   document.perspective, document.contentBounds());
     }
     islands.update(document, generatedTerrain ? generatedTerrain->ground : prkos::GroundSurvey{});
+    buildings = prkos::castBuildings(document, generatedTerrain);
+    builtGround.emplace(islands.ground(), buildings, document.authored.paths);
     if (generatedTerrain) {
         generatedEarthworks = prkos::buildEarthworks(*generatedTerrain, islands);
     }

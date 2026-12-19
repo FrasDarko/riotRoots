@@ -2,7 +2,7 @@
 // snapping), the rules of drawing tunnels (snapping, 15 degree steps, width handles, parts under the
 // pointer) and platforms (snapping, the slope and the run across kept, parts under the pointer), and the
 // building commands of an EditSession (rooms, windows, tunnels and platforms drawn, moved, changed and
-// deleted, the style, a draft cast, undo).
+// deleted, the style, a draft cast, undo), and buildings set into the terrain whichever came first.
 //
 //   building_editing_tests
 #include "editing/boxEditing.hpp"
@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <numbers>
 #include <stdexcept>
 #include <vector>
@@ -530,6 +531,173 @@ void sessionWindows() {
 }
 } // namespace
 
+void sessionFootUndo() {
+    // A slab standing on another beside that one's free end: its column widens into the lower slab's top,
+    // with no ribs along it. The lower slab drawn shorter moves the foot in with its end; Undo and Redo
+    // derive each foot again as it was.
+    foundry::EditSession session;
+    session.addBuildingRoom({0, 8, -34, 0});
+    prkos::buildings::Platform lower, upper;
+    lower.points = {{8, -13.5}, {25, -15}};
+    upper.points = {{14, -18.5}, {35.5, -20.5}};
+    session.addBuildingPlatform(lower);
+    const auto carried = session.addBuildingPlatform(upper);
+    const auto column = [&] {
+        for (const auto& building : session.buildings()) {
+            for (const auto& support : building.supports) {
+                if (support.platform == carried) {
+                    return support;
+                }
+            }
+        }
+        throw std::runtime_error("the upper slab has no support");
+    };
+    const auto onlyTrunk = [](const prkos::buildings::Support& support) {
+        size_t fromFoot = 0;
+        for (const auto& rib : support.graph.edges) {
+            fromFoot += rib.from == 0;
+        }
+        return support.layout == prkos::buildings::SupportLayout::Column && support.standsOn &&
+               support.graph.feet.size() == 1 && fromFoot == 1;
+    };
+    const auto before = column();
+    require(onlyTrunk(before), "a slab over another stands on it, with no ribs along the lower slab");
+    auto shorter = session.document().buildingPlatforms[0];
+    shorter.points = {{8, -13.5}, {24.8, -13.5 - 1.5 * 16.8 / 17}};
+    session.setBuildingPlatform(shorter);
+    const auto after = column();
+    require(onlyTrunk(after) && after.graph.nodes[0].x < before.graph.nodes[0].x - .05 &&
+                after.graph.feet[0].surface.back().x < 24.8,
+            "the lower slab drawn shorter, the foot moves in with its end");
+    require(session.undo() && column() == before, "undo derives the foot as it was");
+    require(session.redo() && column() == after, "redo derives the shorter slab's foot again");
+}
+
+// A cliff with a cave in it, its foot on the ground to the right: solid rock, a single wall.
+prkos::TerrainBrief cliff(double edge = 44) {
+    prkos::TerrainBrief brief;
+    brief.seed = 11;
+    brief.groundY = 22;
+    brief.curves = {{u"cliff", {{0, 4}, {14, 3.75}, {30, 4.25}, {edge, 4}}},
+                    {u"cave", {{8, 12}, {15, 12.25}, {22, 12}}},
+                    {u"ground", {{edge, 21.5}, {70, 21.5}, {96, 21.5}}}};
+    brief.setParameter("arches", 0);
+    brief.setParameter("legs", 0);
+    brief.setParameter("holeDensity", 0);
+    brief.setParameter("undercut", .3);
+    for (const auto* curve : {u"cliff", u"cave"}) {
+        brief.setCurveParameter(curve, "holes", 0);
+        brief.setCurveParameter(curve, "arches", 0);
+        brief.setCurveParameter(curve, "legs", 0);
+    }
+    brief.setCurveParameter(u"cliff", "tiers", 0);
+    return brief;
+}
+// A hall partly in the cliff, a lower room under it, a tunnel down from the cave (4 m clear at its bend) and
+// one between the rooms, and a 12 m ledge out of the cliff's top over the hall.
+void drawBuildings(foundry::EditSession& session) {
+    session.addBuildingRoom({28, 36, 17.5, 21.5});
+    session.addBuildingRoom({40, 52, 9, 21.5});
+    prkos::buildings::Tunnel descent{{}, {{{18, 12}}, {{22, 12}, 4.}, {{28.25, 21.5}}}};
+    descent.clearWidthM = 3;
+    session.addBuildingTunnel(descent);
+    prkos::buildings::Tunnel passage{{}, {{{35.75, 21.5}}, {{40.25, 21.5}}}};
+    passage.clearWidthM = 3;
+    session.addBuildingTunnel(passage);
+    prkos::buildings::Platform ledge;
+    ledge.points = {{40, 4}, {52, 4}};
+    session.addBuildingPlatform(ledge);
+}
+// The buildings as cast, but for the revision of the rock their supports were made with, which counts the
+// rocks a session has seen.
+std::vector<prkos::buildings::Building> cast(const foundry::EditSession& session) {
+    auto buildings = session.buildings();
+    for (auto& building : buildings) {
+        for (auto& support : building.supports) {
+            support.rockRevision = 0;
+        }
+    }
+    return buildings;
+}
+bool sameGround(const foundry::EditSession& a, const foundry::EditSession& b) {
+    return a.builtGround().walks == b.builtGround().walks && a.builtGround().taken == b.builtGround().taken;
+}
+
+void sessionTerrainOrder() {
+    // The rock first, then the buildings; the buildings first, then the rock: the same.
+    foundry::EditSession rockFirst, buildingsFirst;
+    rockFirst.setTerrain(cliff());
+    drawBuildings(rockFirst);
+    drawBuildings(buildingsFirst);
+    const auto bare = cast(buildingsFirst);
+    buildingsFirst.setTerrain(cliff());
+    const auto set = cast(rockFirst);
+    require(set == cast(buildingsFirst) && sameGround(rockFirst, buildingsFirst),
+            "rock then buildings, or buildings then rock: the same cast, cut, supports and collision");
+    require(set != bare, "the rock changes the cast: what is cut, the ends of the tunnels, the supports");
+    const auto& rooms = set[0];
+    require(rooms.masksTerrain && rooms.rooms.size() == 2 && rooms.tunnels.size() == 2,
+            "the rooms and tunnels are one building, set into the rock");
+    const auto& ground = rockFirst.builtGround();
+    const auto& rock = *rockFirst.terrain();
+    require(rock.solid({32, 19.5}) && !ground.solid({32, 19.5}) && ground.solid({32, 23}),
+            "inside the lower room the rock is taken; under its floor it stays");
+    require(std::ranges::any_of(ground.walks, [](const prkos::Path& w) { return w.id == u"room-1"; }),
+            "the lower room's floor is walked on");
+    size_t supports = 0;
+    for (const auto& building : set) {
+        supports += building.supports.size();
+    }
+    require(supports >= 1, "the ledge has a support");
+    // The rock covers the edge of what is taken only where it lies against it: not along the ledge's top.
+    const auto& top = set.back().cut;
+    require(!top.empty() && top[0].covered &&
+                std::ranges::none_of(*top[0].covered,
+                                     [](const std::vector<prkos::WorldPoint>& line) {
+                                         return std::ranges::all_of(
+                                             line, [](prkos::WorldPoint p) { return p.y < 4.1; });
+                                     }),
+            "no contact along the ledge's top");
+
+    // The lower room moved out of the rock, and deleted: the rock comes back; Undo gives the same again.
+    const auto before = cast(rockFirst);
+    rockFirst.setBuildingRoom(u"room-1", {60, 68, 17.5, 21.5});
+    require(rockFirst.builtGround().solid({32, 19.5}) && cast(rockFirst) != before,
+            "the room moved away, the rock where it stood is whole again");
+    require(rockFirst.undo() && cast(rockFirst) == before && sameGround(rockFirst, buildingsFirst),
+            "undo sets it into the rock again as it was");
+    rockFirst.erase(u"room-1");
+    require(rockFirst.builtGround().solid({32, 19.5}), "the room deleted, the rock is whole again");
+    require(rockFirst.undo() && cast(rockFirst) == before && sameGround(rockFirst, buildingsFirst),
+            "undo brings the room back into the rock as it was");
+    require(rockFirst.redo() && rockFirst.undo() && cast(rockFirst) == before, "redo and undo again");
+
+    // The cliff under the ledge changed: its support is derived again; Undo gives it back.
+    const auto ledge = [](const foundry::EditSession& session) {
+        for (const auto& building : session.buildings()) {
+            for (const auto& support : building.supports) {
+                if (!support.platform.empty()) {
+                    return support.outline;
+                }
+            }
+        }
+        return std::vector<prkos::Ring>{};
+    };
+    const auto anchored = ledge(rockFirst);
+    rockFirst.setTerrain(cliff(46));
+    require(ledge(rockFirst) != anchored, "the cliff under the ledge moved out, its support changes");
+    require(rockFirst.undo() && ledge(rockFirst) == anchored && cast(rockFirst) == before,
+            "undo gives the cliff and the support back");
+
+    // Saved and loaded: the same.
+    const auto file = std::filesystem::temp_directory_path() / "foundry-set-in-rock.json";
+    rockFirst.document().save(file);
+    foundry::EditSession loaded;
+    loaded.replace(prkos::LevelDocument::load(file));
+    std::filesystem::remove(file);
+    require(cast(loaded) == before && sameGround(loaded, rockFirst), "a reloaded level casts the same");
+}
+
 int main() {
     try {
         boxRules();
@@ -539,7 +707,9 @@ int main() {
         sessionTunnels();
         sessionPlatforms();
         sessionSupportUndo();
+        sessionFootUndo();
         sessionWindows();
+        sessionTerrainOrder();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "building editing: %s\n", error.what());
         return 1;

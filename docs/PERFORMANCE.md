@@ -86,6 +86,9 @@ Development machine: AMD Ryzen 7 260 (8 cores, 16 threads) with its integrated R
 | `seed-and-sprocket examples/showcase.json --focus 22 42 16 --frames 600` (80 px/m in 1280 × 720, Full detail) | start to finished picture 2.2 s, 850 MB peak; first frame 11.6 ms, median 0.38 ms, p95 2.3 ms, max 15.4 ms |
 | the same, 20.5 m across (62 px/m) | 2.1 s, 760 MB; first frame 7.1 ms, median 0.34 ms, p95 2.3 ms, max 7.1 ms |
 | the same, Half detail | 2.0 s, 670 MB; median 0.38–0.44 ms, p95 2.2 ms, max 6–9 ms |
+| buildings set into the rock, `examples/set-in-rock.json` (2 rooms, 2 tunnels, 1 platform) | generation 18 ms with the supports solved, 12 ms reusing them (15 and 9.5 ms before the tunnels' joints were merged and the contact limited to where the rock lies against the edge); cut field 10.2 ms (569 × 306 texels; 7.6 ms before); building surface 6.2 ms (101 871 vertices) |
+| traces where buildings meet the rock, `examples/set-in-rock.json` (77 m of joints, 35 blocks of 4 × 4 m) | on a worker thread: 234 ms whole (1.47 s on one thread), 83 ms after an edit of one room (17 blocks), 8 ms when nothing near a building changed; 90 ms to cut the buildings' surface finer (34 602 to 96 696 triangles). 9 MiB of maps and 3 184 triangles on the rock; the finished picture comes 0.1–0.3 s later, at 140 MB more at the peak. Nothing per frame |
+| a frame of Foundry with the GPU waited for, the same level, 1200 × 720 window, without and with the traces | 1.4 and 1.5 ms at 16 px/m, 1.9 and 2.0 ms at 58 px/m; on the GeForce RTX 5050 of the same machine no difference (0.4 and 0.6 ms) |
 | shadows on the GPU, 1920 × 1080 (`engine.render.terrain-shading`) | sun 0.6 ms at 16 px/m, 0.8 ms at 64 px/m; with four lamps 0.8 and 1.1 ms; 0.15 ms without shadows |
 
 Frame cost does not grow with rock detail because the rock is painted once into tiles (rule 2).
@@ -99,5 +102,9 @@ silhouette at once and the full terrain is generated on a worker thread, then co
 - Full terrain generation (~120 ms for a 75 × 25 m level) is above the 100 ms preview budget. It
   runs off the frame loop, so it costs latency, not frames; the description stage is where the
   time goes and the first place to look.
+- Foundry makes the buildings' cut field (`buildings::cutField`) and their drawn surface on the
+  editing thread when the buildings change, and reuses them otherwise. About 17 ms for the example
+  above; it grows with the area the buildings cover. Moving it to a worker is the first step when
+  levels with many buildings make dragging stutter.
 - The target hardware has not been measured yet. Before tuning anything further, run the two
   commands above on the weakest machine the game should support and record the result here.

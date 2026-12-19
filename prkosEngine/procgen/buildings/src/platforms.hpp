@@ -3,20 +3,39 @@
 /// under it.
 /// @details A platform's slab lies under its drawn line, Platform::thicknessM thick square to each
 /// segment; its underside's segments meet in mitres. An end that reaches something (a room's structure, a
-/// tunnel's, another slab or the rock) is drawn on a little into it, so that the two join; a free end is
-/// cut off square. The cast keeps the drawn line exactly, rounds the underside's bends concentric with
-/// the line (convex) or twice as wide (concave), and the lower corner of a free end by
-/// Platform::endRoundingM. A joined end of the cast runs on into what it joins as that is cast
-/// (castInto()), so that no end face of the slab shows where the structure it joins is rounded away.
+/// tunnel's, another slab or the rock) is drawn on a little into it, so that the two join, and no further
+/// than its whole end section still lies in what it joins (an end drawn on through a thin deck would show
+/// on its far side); a free end is cut off square. The cast keeps the drawn line exactly, rounds the
+/// underside's bends concentric with the line (convex) or twice as wide (concave), and the lower corner of a
+/// free end by Platform::endRoundingM. A joined end of the cast runs on into what it joins as that is cast
+/// (castInto()), so that no end face of the slab shows where the structure it joins is rounded away, and
+/// stops short of a space kept free behind it. The crossings of the slab with what it is cast with are
+/// rounded by fillet(): by Platform::jointRadiusM under the slab and where a face rises from its top, by
+/// half of that between the tops of two slabs.
 #pragma once
 #include "prkos/procgen/buildings/buildings.hpp"
 #include "tunnels.hpp"
 #include <cstdint>
 #include <functional>
+#include <optional>
 
 namespace prkos::buildings::detail {
 /// An end of a slab is probed this far beyond it for what it joins or what carries it.
 inline constexpr double endProbeM = .15;
+/// A slab is carried where something lies this close under its underside.
+inline constexpr double bearingM = .3;
+/// The foot of a column stands on a slab where it lies this near the slab's drawn line.
+inline constexpr double loadNearM = .75;
+/// The supports under a building are cast this many times as wide as those under a slab: it is that much
+/// more to carry.
+inline constexpr double buildingRibs = 1.8;
+/// The underside of a building is followed in steps this long, this far inside it, to where its cast rounds
+/// a corner away; a stretch shorter than `shortestUndersideM` gets no supports of its own.
+inline constexpr double undersideProbeM = .1, shortestUndersideM = 2;
+/// A building is carried where the ground or another structure lies this near under it.
+inline constexpr double buildingHeldWithinM = 1.5;
+/// A support keeps this far from the ribs of the supports placed before it.
+inline constexpr double supportClearM = .2;
 /// @brief One platform, exact and cast.
 struct PlatformShape {
     Ring top;    ///< The drawn line, left to right; empty for a platform with no length.
@@ -36,7 +55,8 @@ Region slabUnder(std::span<const WorldPoint> top, double thickness);
 PlatformShape platformShape(const Platform& platform, size_t owner,
                             const std::function<bool(WorldPoint)>& reaches);
 /// @brief The cast of a slab joined to what `mass` casts. A joined end runs on into `mass`, square to its
-/// line, until the whole end lies in it, so no end face is left where the structure is rounded away; where
+/// line, until the whole end lies in it, so no end face is left where the structure is rounded away; one
+/// that would show in a space kept free behind a wall cast thinner than drawn stops inside the wall; where
 /// the structure is rounded away under the drawn end (a slab leaving a rounded corner), the notch is
 /// filled up to the line square down from the drawn end, so only the joint is rounded there.
 /// @param open The spaces that must stay free (hollows, tunnels, open openings): nothing is filled in
@@ -52,7 +72,7 @@ enum class Mass : std::uint8_t {
     Structure, ///< A building's cast section: a wall, a roof, a tunnel's lining, a slab.
     Cavity,    ///< A space a building keeps free: a room, a tunnel, an open opening.
 };
-/// @brief What the supports of one platform are placed with.
+/// @brief What the supports of one platform, or of one stretch of a building's underside, are placed with.
 struct SupportSite {
     const Platform* platform{};
     const PlatformShape* shape{};
@@ -65,10 +85,27 @@ struct SupportSite {
     /// What lies at a point as the buildings are cast: the faces a support is anchored to, and how deep
     /// a rib may go into one before it reaches a space that must stay free.
     std::function<Mass(WorldPoint)> mass;
+    /// Which building's cast section lies at a point, of those `mass` counts as structure: into generate()'s
+    /// result. None in the open, in the rock and in a space kept free.
+    std::function<std::optional<size_t>(WorldPoint)> holder;
     /// The cast sections of the buildings over a box, cut to it: what a rib seated in a building is
     /// blended into.
     std::function<Region(const Bounds&)> structure;
+    /// The same sections whole, those that touch a box: where a column looks for the top it stands on.
+    std::function<std::vector<const Region*>(const Bounds&)> sections;
     const Surroundings* around{};
+    /// Where the columns that stand on this slab bear on it, along x: a column of its own goes under each
+    /// where it can, so that a load runs straight down.
+    std::span<const double> loads{};
+    /// Whether a point lies in a support placed before, of any slab or building, or close beside one: a
+    /// new support keeps clear of those, so that no two cross. None: no other supports.
+    std::function<bool(WorldPoint)> occupied{};
+    /// It is carried where something lies this near under it. A slab: within its bearing; a building:
+    /// further, so that one standing on uneven ground gets no supports for the hollows under it.
+    double heldWithinM = bearingM;
+    /// The revision of the rock round a box (Support::rockRevision): of the terrain and of what the
+    /// buildings cut out of it there. None: the surroundings' revision.
+    std::function<std::uint64_t(const Bounds&)> rockKey{};
 };
 /// @return How far behind the gameplay plane a support under a slab `slabDepthM` deep reaches at its ribs
 /// (`ribM` wide): what it is seated in must reach as far back, or the support passes behind it.
@@ -82,8 +119,14 @@ double supportBackM(double slabDepthM, double ribM);
 /// nothing shows beyond the face but the rib; what runs along the face stays hidden in it or is left
 /// out, and the joints are blended into the face by Platform::jointRadiusM in the plane and by the
 /// joints' smooth union in depth (SurfaceSettings::joints). `mass` and `structure` count a building
-/// only where it reaches as far back as the support (supportBackM()). The steps are described with the
-/// placement, in supportPlacement.cpp.
+/// only where it reaches as far back as the support (supportBackM()). What no face holds stands on
+/// columns: the row of them that carries the stretch for the least height in all, each with a crown about
+/// one and a half times as wide as it is tall, under the `loads` where it can and clear of what is
+/// `occupied`. A column stands on the first thing under its axis that carries it: on the ground with the
+/// ribs of its foot as long as the rock buries them; on the top of a structure (`holder` says which:
+/// Support::standsOn) with no such ribs, its trunk widened into that top as far as the top goes on either
+/// side (treeGraph() on a StandingSurface), or not at all where the top leaves its footprint no room. The
+/// steps are described with the placement, in supportPlacement.cpp.
 void placeSupports(const SupportSite& site, std::vector<Support>& supports,
                    std::vector<Unsupported>& unsupported);
 } // namespace prkos::buildings::detail

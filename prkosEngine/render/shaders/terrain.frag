@@ -4,7 +4,8 @@
 // (with the material's colour rule, or for the OchreV1 look the albedo of the surface in linear light)
 // under the level's sun, the same picture to within the rounding of the surface (the terrain tests light it
 // again the same way) and the shadows rock and rooms cast on the GPU, with the lamps' light added to the
-// shading value as the sun's is, in their shadows. A tile painted as a mask of that look is shown as it is.
+// shading value as the sun's is, in their shadows. What buildings set into the terrain take of the rock
+// (terrainCut.glsl) is not drawn. A tile painted as a mask of that look is shown as it is.
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec2 positionM;
 layout(location = 0) out vec4 pixel;
@@ -16,6 +17,7 @@ layout(set = 2, binding = 2) uniform sampler2D terms;    // Warmth, stain, satur
 layout(set = 2, binding = 3) uniform sampler2D castShadow;
 layout(set = 2, binding = 4) uniform sampler2D latticeDepth;
 layout(set = 2, binding = 5) uniform sampler2D lampShadow;
+layout(set = 2, binding = 6) uniform sampler2D cutField; // terrainCut.glsl, sampled texel by texel.
 layout(set = 3, binding = 0, std140) uniform Light {
     vec4 lattice;     // The shadow lattice: its corner in level metres, texels per metre, 1 when it is cast.
     vec4 latticeSize; // Its texels in use; 1 when the lamps' shadows are cast.
@@ -35,8 +37,12 @@ layout(set = 3, binding = 1, std140) uniform Shading { // prkos::paint::TerrainS
     vec4 depths;    // The nearest depth, the depth of the surface's zero, the shadow's reach.
     vec4 ramp[192]; // The material's ramp: 256 colours (0..255), r g b one after another.
 };
+layout(set = 3, binding = 2, std140) uniform Cut { // terrainCut.glsl
+    vec4 cutFrame, cutSize, cutView;
+};
 #include "lamp.glsl"
 #include "shadow.glsl"
+#include "terrainCut.glsl"
 
 float luma(vec3 c) {
     return dot(c, vec3(.299, .587, .114));
@@ -73,6 +79,9 @@ void main() {
     vec3 n = octahedral(g.xy * 2. - 1.);
     float factor = g.w * 4., oc = l.x, through = l.z;
     float z = g.z * (65535. / 16.) + depths.y, sunCast;
+    if (rockCut(cutField, cutFrame, cutSize, cutView, positionM, z) == rockTaken) {
+        discard;
+    }
     vec4 lampCast;
     latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
                    latticeSize.z != 0., sunCast, lampCast);

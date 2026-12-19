@@ -1,16 +1,17 @@
 # seedAndSprocket/arena — a level as the arena characters play in
 
 Headless, like `play/` (no SDL, no drawing). It turns what Foundry's level generators give the game, the
-ground (`prkos::GroundSurvey`: solid regions with the rooms dug in, and walkable lines), into a
-`play::Arena` for a `play::Session`, and decides where characters start.
+ground (`prkos::BuiltGround`: the rock's solid regions with the earlier rooms dug in, less what the buildings
+set into the rock take, the buildings' own solid, and walkable lines), into a `play::Arena` for a
+`play::Session`, and decides where characters start.
 
 | Header | What it is |
 | --- | --- |
 | `levelArena.hpp` | `LevelArena`: the ground rasterised once into a bitmap of 2 cm cells (two to a game unit, as a course's), its `play::Arena`, the conversion between level metres and game units, and the spawns (`StartOptions`) |
 
 The exact ground is too slow to ask thousands of times a step, so it is filled once by scanlines (a cell is
-solid when its centre is inside a region and outside its holes; overlapping regions are united) and probed
-from the bitmap. Cost: about 3 ms and 0.8 MiB for a 90 x 30 m level (`rock-gallery`); one bit a cell, so a
+solid when its centre is inside a region and outside its holes, overlapping regions united; then the cells
+the buildings take are cleared and their solid filled, non-zero winding) and probed from the bitmap. Cost: about 3 ms and 0.8 MiB for a 90 x 30 m level (`rock-gallery`); one bit a cell, so a
 level of 500 x 100 m would take about 20 MiB.
 
 Start rules, until a level document has spawn points: the given point dropped onto the ground, else the
@@ -18,10 +19,11 @@ start of the first walkable line, else the centre of the top edge dropped onto t
 metres beside the batter on the same ground, more batters and Crawlers beside them.
 
 ```cpp
-arena::LevelArena level(world.ground(), world.bounds(), {.batters = 1, .crawlers = 1});
+arena::LevelArena level(world.ground(), world.bounds(), {.batters = 1, .crawlers = 1});   // a BuiltGround
 play::Session session(level.arena(), tuning, kinds, behaviours, {.batters = 1, .crawlers = 1});
 prkos::WorldPoint feet = level.toMetres(session.batter(0).drawnPosition);
 ```
 
-Tests: `ctest -R game.arena` (holes, edges, spawns, the bitmap against `SolidRegion::contains` on the example
-levels, a session standing and running on one).
+Tests: `ctest -R game.arena` (holes, edges, spawns, the bitmap against `BuiltGround::solid` on the example
+levels, a session standing and running on one, and on `set-in-rock` a batter running from the room dug
+into the cliff through the tunnel into the hall).

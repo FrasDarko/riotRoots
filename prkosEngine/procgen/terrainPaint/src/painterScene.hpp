@@ -32,6 +32,10 @@ struct FaceInfo {
     /// OchreV1: the front face of a prism of kind BODY (the body or a plate on it), which the visual erosion
     /// wears (ochre::ErosionTable).
     bool worn{};
+    /// Which maps of a contact layer are this face's (contact::FaceMap, StripMap): the prism's identity and
+    /// the slot of a flat face; a wall's slot is wallSlot, the back's backSlot (no maps).
+    int prism{-1}, slot{};
+    static constexpr int wallSlot = -1, backSlot = -2;
 };
 /// OchreV1: a ring that is air for the visual erosion although the body lies around it: an inner ring of the
 /// body's front face (an opening or a gallery).

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -28,7 +29,7 @@ const prkos::Bounds& checked(const prkos::Bounds& b) {
 }
 } // namespace
 
-LevelArena::LevelArena(const prkos::GroundSurvey& ground, const prkos::Bounds& boundsM,
+LevelArena::LevelArena(const prkos::BuiltGround& ground, const prkos::Bounds& boundsM,
                        const StartOptions& start)
     : origin_{checked(boundsM).left, boundsM.top},
       columns_(std::max(1, static_cast<int>(std::lround((boundsM.right - boundsM.left) * cellsPerMetre)))),
@@ -45,54 +46,92 @@ LevelArena::LevelArena(const prkos::GroundSurvey& ground, const prkos::Bounds& b
     chooseSpawns(ground, start);
 }
 
-void LevelArena::fill(const prkos::GroundSurvey& ground) {
-    std::vector<double> crossings;
-    for (const auto& [id, region] : ground.solids) {
+void LevelArena::fill(const prkos::BuiltGround& ground) {
+    // The rock: each region with its holes, even-odd, so that a hole is empty whichever way it winds.
+    std::vector<const prkos::Ring*> rings;
+    for (const auto& region : ground.rock) {
         if (!region || region->exterior.size() < 3) {
             continue;
         }
-        // Rows whose centre line can meet the region.
-        const int firstRow =
-            std::max(0, static_cast<int>(std::floor((region->bounds.top - origin_.y) * cellsPerMetre)));
-        const int lastRow = std::min(
-            rows_ - 1, static_cast<int>(std::ceil((region->bounds.bottom - origin_.y) * cellsPerMetre)));
-        const int firstColumn =
-            static_cast<int>(std::floor((region->bounds.left - origin_.x) * cellsPerMetre)) - 1;
-        const int lastColumn =
-            static_cast<int>(std::ceil((region->bounds.right - origin_.x) * cellsPerMetre)) + 1;
-        for (int row = firstRow; row <= lastRow; ++row) {
-            const double y = origin_.y + (row + 0.5) / cellsPerMetre;
-            crossings.clear();
-            // The exterior and every hole together: between an odd and the next even crossing it is
-            // inside the region (even-odd), so a hole is empty whichever way it winds.
-            const auto cross = [&](const prkos::Ring& ring) {
-                for (std::size_t i = 0; i < ring.size(); ++i) {
-                    const prkos::WorldPoint a = ring[i];
-                    const prkos::WorldPoint b = ring[(i + 1) % ring.size()];
-                    // Half-open in y: a vertex on the line belongs to one of its two edges only.
-                    if ((a.y <= y) != (b.y <= y)) {
-                        crossings.push_back(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
-                    }
+        rings.assign({&region->exterior});
+        for (const prkos::Ring& hole : region->holes) {
+            rings.push_back(&hole);
+        }
+        paint(rings, Rule::EvenOdd, true);
+    }
+    // Less what the buildings take of it; then the buildings' own solid, whatever lies there.
+    rings.clear();
+    for (const prkos::Ring& ring : ground.taken) {
+        rings.push_back(&ring);
+    }
+    paint(rings, Rule::NonZero, false);
+    for (const auto& structure : ground.structures) {
+        rings.clear();
+        for (const prkos::Ring& ring : structure) {
+            rings.push_back(&ring);
+        }
+        paint(rings, Rule::NonZero, true);
+    }
+}
+
+void LevelArena::paint(std::span<const prkos::Ring* const> rings, Rule rule, bool solid) {
+    double top = std::numeric_limits<double>::infinity(), bottom = -top, left = top, right = -top;
+    for (const prkos::Ring* ring : rings) {
+        for (const prkos::WorldPoint p : *ring) {
+            top = std::min(top, p.y);
+            bottom = std::max(bottom, p.y);
+            left = std::min(left, p.x);
+            right = std::max(right, p.x);
+        }
+    }
+    if (!(top <= bottom)) {
+        return;
+    }
+    // Rows whose centre line can meet the rings.
+    const int firstRow = std::max(0, static_cast<int>(std::floor((top - origin_.y) * cellsPerMetre)));
+    const int lastRow =
+        std::min(rows_ - 1, static_cast<int>(std::ceil((bottom - origin_.y) * cellsPerMetre)));
+    const int firstColumn = static_cast<int>(std::floor((left - origin_.x) * cellsPerMetre)) - 1;
+    const int lastColumn = static_cast<int>(std::ceil((right - origin_.x) * cellsPerMetre)) + 1;
+    struct Crossing {
+        double x;
+        int winding; ///< +1 where the edge runs down the screen, -1 up.
+    };
+    std::vector<Crossing> crossings;
+    for (int row = firstRow; row <= lastRow; ++row) {
+        const double y = origin_.y + (row + 0.5) / cellsPerMetre;
+        crossings.clear();
+        for (const prkos::Ring* ring : rings) {
+            for (std::size_t i = 0; i < ring->size(); ++i) {
+                const prkos::WorldPoint a = (*ring)[i];
+                const prkos::WorldPoint b = (*ring)[(i + 1) % ring->size()];
+                // Half-open in y: a vertex on the line belongs to one of its two edges only.
+                if ((a.y <= y) != (b.y <= y)) {
+                    crossings.push_back({a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y), b.y > a.y ? 1 : -1});
                 }
-            };
-            cross(region->exterior);
-            for (const prkos::Ring& hole : region->holes) {
-                cross(hole);
             }
-            std::sort(crossings.begin(), crossings.end());
-            const std::size_t rowStart = static_cast<std::size_t>(row) * static_cast<std::size_t>(columns_);
-            for (std::size_t i = 0; i + 1 < crossings.size(); i += 2) {
-                // Cells whose centre lies in [x0, x1).
-                const int from =
-                    std::max({0, firstColumn,
-                              static_cast<int>(std::ceil((crossings[i] - origin_.x) * cellsPerMetre - 0.5))});
-                const int to = std::min(
-                    {columns_ - 1, lastColumn,
-                     static_cast<int>(std::ceil((crossings[i + 1] - origin_.x) * cellsPerMetre - 0.5)) - 1});
-                for (int column = from; column <= to; ++column) {
-                    const std::size_t cell = rowStart + static_cast<std::size_t>(column);
-                    bits_[cell >> 3] = static_cast<std::uint8_t>(bits_[cell >> 3] | (1u << (cell & 7)));
-                }
+        }
+        std::sort(crossings.begin(), crossings.end(),
+                  [](const Crossing& p, const Crossing& q) { return p.x < q.x; });
+        const std::size_t rowStart = static_cast<std::size_t>(row) * static_cast<std::size_t>(columns_);
+        int winding = 0;
+        for (std::size_t i = 0; i + 1 < crossings.size(); ++i) {
+            winding += rule == Rule::EvenOdd ? 1 : crossings[i].winding;
+            if (rule == Rule::EvenOdd ? (winding & 1) == 0 : winding == 0) {
+                continue;
+            }
+            // Cells whose centre lies in [x0, x1).
+            const int from =
+                std::max({0, firstColumn,
+                          static_cast<int>(std::ceil((crossings[i].x - origin_.x) * cellsPerMetre - 0.5))});
+            const int to = std::min(
+                {columns_ - 1, lastColumn,
+                 static_cast<int>(std::ceil((crossings[i + 1].x - origin_.x) * cellsPerMetre - 0.5)) - 1});
+            for (int column = from; column <= to; ++column) {
+                const std::size_t cell = rowStart + static_cast<std::size_t>(column);
+                const auto bit = static_cast<std::uint8_t>(1u << (cell & 7));
+                bits_[cell >> 3] =
+                    static_cast<std::uint8_t>(solid ? bits_[cell >> 3] | bit : bits_[cell >> 3] & ~bit);
             }
         }
     }
@@ -133,7 +172,7 @@ std::optional<double> LevelArena::dropOnto(double x, double fromY, double liftUn
     return std::nullopt;
 }
 
-void LevelArena::chooseSpawns(const prkos::GroundSurvey& ground, const StartOptions& start) {
+void LevelArena::chooseSpawns(const prkos::BuiltGround& ground, const StartOptions& start) {
     // A batter's spawn is the bottom centre of her box, one unit above the floor (the courses' FLOOR - 1).
     const auto standing = [](double floorY) { return floorY - 1; };
     prkos::math::Vec2 first{arena_.width / 2, 0};

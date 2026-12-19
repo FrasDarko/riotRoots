@@ -3,7 +3,7 @@
 // (`pieces` of the reference is not ported: nothing calls it.)
 #include "prkos/procgen/terrain/plates.hpp"
 
-#include "parallel.hpp"
+#include "prkos/procgen/terrain/parallel.hpp"
 
 #include "prkos/procgen/terrain/trace.hpp"
 #include "prkos/procgen/terrain/visual.hpp"

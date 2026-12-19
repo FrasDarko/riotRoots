@@ -28,6 +28,7 @@
 #     terrainPaint   paints terrain scenes into pictures on the CPU -> terrain
 #     architecture   procedural rooms and buildings                 -> structure
 #     buildings      buildings cast in one piece from rectangles    -> geometry
+#     terrainContact what buildings set into the rock leave on it  -> buildings, terrain
 #     level          level document, terrain, generation cache      -> architecture, terrain
 #     render         paint meshes, terrain tiles, SDL GPU renderer  -> architecture, terrainPaint
 #     runtime        level -> render scene assembly                 -> level, render
@@ -67,6 +68,7 @@ add_subdirectory(procgen/terrain)
 add_subdirectory(procgen/terrainPaint)
 add_subdirectory(procgen/architecture)
 add_subdirectory(procgen/buildings)
+add_subdirectory(procgen/terrainContact)
 add_subdirectory(level)
 add_subdirectory(render)
 add_subdirectory(runtime)
@@ -77,7 +79,7 @@ add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
     prkos::core prkos::math prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::ballistics prkos::strike
     prkos::input prkos::model prkos::figures prkos::character prkos::geometry prkos::structure prkos::terrain prkos::terrainPaint prkos::architecture
-    prkos::buildings prkos::level prkos::render prkos::runtime prkos::platform)
+    prkos::buildings prkos::terrainContact prkos::level prkos::render prkos::runtime prkos::platform)
 add_library(prkos::engine ALIAS prkos_engine)
 
 if(BUILD_TESTING)

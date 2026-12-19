@@ -12,6 +12,9 @@
 /// tile is ready the previous tiles stay listed: zooming, panning and replacing
 /// the terrain never show a hole.
 ///
+/// What buildings set into the rock leave on it (prkos::terrain::contact::Layer) is painted with it. Showing
+/// the same scene with another contact layer paints only the tiles again in which a block of it changed.
+///
 /// Tiles are 256 pixels square at one of seven resolutions (1/8 .. 8 pixels per
 /// generator unit), chosen from the camera zoom and the detail (terrainTileLevel() in
 /// prkos/render/detail.hpp: Full by default, tiles at about the screen's resolution), so a
@@ -48,6 +51,9 @@ namespace prkos::terrain::paint {
 class PreparedScene;
 enum class MaskView : std::uint8_t;
 } // namespace prkos::terrain::paint
+namespace prkos::terrain::contact {
+struct Layer;
+}
 
 namespace prkos::paint {
 /// @brief Where a terrain lies in the level: its generator world (units, origin
@@ -58,6 +64,7 @@ struct TerrainPlacement {
     /// The depth, in generator units, at which the fronts of the rooms stand (prkos::LevelTerrain::frontZ),
     /// so that the renderer casts the shadows of rooms and rock on each other where they lie.
     double frontZ = 0;
+    bool operator==(const TerrainPlacement&) const = default;
 };
 
 /// @brief What the last prepare() did.
@@ -131,7 +138,9 @@ public:
     /// is prepared in the background; the current tiles stay until the new ones
     /// are painted.
     /// @param scene The scene to paint; null shows nothing.
-    void show(std::shared_ptr<const terrain::scene::Scene> scene, TerrainPlacement placement);
+    /// @param contact What buildings leave on this scene, or null: nothing.
+    void show(std::shared_ptr<const terrain::scene::Scene> scene, TerrainPlacement placement,
+              std::shared_ptr<const terrain::contact::Layer> contact = nullptr);
     /// @brief Paint tiles at this detail from the next prepare() on. Tiles already
     /// painted at another resolution stay listed until their replacements are.
     void setDetail(Detail detail);

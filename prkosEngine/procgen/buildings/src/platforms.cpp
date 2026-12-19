@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -37,8 +38,9 @@ bool Platform::valid() const {
 namespace detail {
 namespace {
 using geometry::BooleanOp;
-/// A joined end is drawn on this share of the slab's thickness into what it joins, at most `joinDepthM`.
-constexpr double joinShare = .5, joinDepthM = .25;
+/// A joined end is drawn on this share of the slab's thickness into what it joins, at most `joinDepthM`;
+/// less, in steps of `joinStepM`, where it would come out on the far side.
+constexpr double joinShare = .5, joinDepthM = .25, joinStepM = .05;
 
 // offsets meeting in mitres.
 Ring undersideOf(std::span<const WorldPoint> top, double thickness) {
@@ -101,8 +103,9 @@ Region castSlab(const Ring& top, double d, double endRounding, bool joinedStart,
     return geometry::combine(Region{std::move(cast)}, {}, BooleanOp::Union);
 }
 
-/// A joined end of a slab's cast runs on into the cast of what it joins at most this far, in steps this long.
-constexpr double castOnM = 4, castStepM = .05;
+/// A joined end of a slab's cast runs on into the cast of what it joins at most this far, in steps this long;
+/// one that would show in a space behind what it joins is drawn back at most `castBackM`.
+constexpr double castOnM = 4, castStepM = .05, castBackM = 1.5;
 } // namespace
 
 Ring platformLine(const Platform& platform) {
@@ -144,12 +147,32 @@ PlatformShape platformShape(const Platform& platform, size_t owner,
     shape.joinedStart = joins(top.front(), times(first, -1), downward(first));
     shape.joinedEnd = joins(top.back(), last, downward(last));
     shape.top = top;
-    const double into = std::min(joinShare * d, joinDepthM);
+    // A joined end is drawn on into what it joins, but only as far as the whole of it still lies there:
+    // through something thin that it meets at a slant (a ramp from a deck, the next slab of a path that
+    // bends), a corner of it would show on the far side. Where no part of the way keeps it inside, it is
+    // drawn on the least, or not at all where it lies in what it joins as it is.
+    const auto drawnOn = [&](WorldPoint end, WorldPoint out, WorldPoint down) {
+        const double most = std::min(joinShare * d, joinDepthM);
+        const auto within = [&](double into, std::initializer_list<double> shares) {
+            const auto at = plus(end, times(out, into));
+            return std::ranges::all_of(
+                shares, [&](double share) { return reaches(plus(at, times(down, share * d))); });
+        };
+        double into = most;
+        for (; into > 1.5 * joinStepM; into -= joinStepM) {
+            if (within(into, {0., .5, 1.})) {
+                return plus(end, times(out, into));
+            }
+        }
+        // Nowhere whole. An end drawn up to a top from below already lies in what it joins, all but its
+        // upper corner: drawn on at all, that corner would come through the top.
+        return plus(end, times(out, within(0, {.5, 1.}) ? 0. : into));
+    };
     if (shape.joinedStart) {
-        top.front() = plus(top.front(), times(first, -into));
+        top.front() = drawnOn(top.front(), times(first, -1), downward(first));
     }
     if (shape.joinedEnd) {
-        top.back() = plus(top.back(), times(last, into));
+        top.back() = drawnOn(top.back(), last, downward(last));
     }
     shape.joined = top;
     shape.bottom = undersideOf(top, d);
@@ -184,17 +207,32 @@ Region castInto(const PlatformShape& shape, const Platform& platform, size_t own
             return std::ranges::all_of(std::array{0., .25, .5, .75, 1.},
                                        [&](double s) { return test(plus(at, times(down, s * d))); });
         };
-        if (!section(end, inMass)) {
-            for (double on = castStepM; on <= castOnM + 1e-9; on += castStepM) {
-                const auto at = plus(end, times(out, on));
-                if (!section(at, [&](WorldPoint p) { return !isOpen(p); })) {
-                    break; // never across a space that stays free
+        const auto clear = [&](WorldPoint at) {
+            return section(at, [&](WorldPoint p) { return !isOpen(p); });
+        };
+        // The end moved along the slab, on (`way` 1) or back, to the nearest place within `most` where the
+        // whole of it lies in the structure; on, never across a space that stays free.
+        const auto moveEnd = [&](double way, double most) {
+            for (double by = castStepM; by <= most + 1e-9; by += castStepM) {
+                const auto at = plus(end, times(out, way * by));
+                if (way > 0 && !clear(at)) {
+                    return false;
                 }
                 if (section(at, inMass)) {
                     (start ? top.front() : top.back()) = at;
                     moved = true;
-                    break;
+                    return true;
                 }
+            }
+            return false;
+        };
+        if (!section(end, inMass)) {
+            if (!clear(end)) {
+                // What it joins is cast thinner there than it is drawn (a wall that bulges outwards), and
+                // the end would show in the space behind it: it stops where it lies in the structure.
+                moveEnd(-1, castBackM);
+            } else {
+                moveEnd(1, castOnM);
             }
         }
         // Under the drawn end, where the structure is rounded away below the slab (a rounded corner the

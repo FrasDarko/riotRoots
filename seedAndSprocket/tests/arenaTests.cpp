@@ -4,14 +4,17 @@
 //   edges      walls left and right of the arena, open sky above, an open pit below
 //   spawns     the start rules: a given point dropped onto the ground, the start of the first walkable line,
 //              the centre of the top edge; the Crawler on the same ground beside the batter
-//   level      <level.json>...: on a level's real ground the bitmap agrees with `SolidRegion::contains` at
+//   level      <level.json>...: on a level's real ground the bitmap agrees with `BuiltGround::solid` at
 //              sample points not within a cell of an edge; prints the time and the memory it took
 //   session    <level.json>: a batter dropped on the level stands on it, and runs right when asked
+//   built      set-in-rock: the rock a building set into it takes is open, its walls are solid; a batter
+//              in the room dug into the cliff stands on its floor and runs through the tunnel into the hall
 // Usage: arena_tests <case> <assets folder> [level names in levels/examples]
 #include "arena/levelArena.hpp"
 #include "play/session.hpp"
 #include "prkos/input/controls.hpp"
 #include "prkos/level/constructionIslands.hpp"
+#include "prkos/level/levelBuildings.hpp"
 #include "prkos/level/levelDocument.hpp"
 #include "prkos/level/levelTerrain.hpp"
 
@@ -22,6 +25,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -45,6 +49,11 @@ prkos::GroundSurvey block(prkos::Ring exterior, std::vector<prkos::Ring> holes =
     return ground;
 }
 
+// The ground alone, with no buildings set into it.
+prkos::BuiltGround rockOnly(const prkos::GroundSurvey& ground) {
+    return prkos::BuiltGround(ground, {});
+}
+
 // Level metres from the arena's units: a 20 x 10 m arena whose top left is (0, 0).
 constexpr prkos::Bounds twenty{0, 20, 0, 10};
 
@@ -56,7 +65,7 @@ void holes() {
             std::reverse(room.begin(), room.end());
         }
         const prkos::GroundSurvey ground = block({{0, 6}, {20, 6}, {20, 10}, {0, 10}}, {room});
-        const arena::LevelArena level(ground, twenty);
+        const arena::LevelArena level(rockOnly(ground), twenty);
         const auto at = [&](double xM, double yM) { return level.solid(xM * 25, yM * 25); };
         require(!at(10, 3), "air above the slab is empty");
         require(at(2, 8), "the slab is solid left of the room");
@@ -70,14 +79,14 @@ void holes() {
         block({{0, 6}, {20, 6}, {20, 10}, {0, 10}}, {{{4, 7}, {10, 7}, {10, 9}, {4, 9}}});
     both.solids[u"b"] =
         std::make_shared<const prkos::SolidRegion>(prkos::solidRegion({{6, 8}, {8, 8}, {8, 9}, {6, 9}}));
-    const arena::LevelArena level(both, twenty);
+    const arena::LevelArena level(rockOnly(both), twenty);
     require(level.solid(7 * 25, 8.5 * 25), "a region in the room fills it");
     require(!level.solid(5 * 25, 8.5 * 25), "the rest of the room stays empty");
     std::puts("  holes: ok");
 }
 
 void edges() {
-    const arena::LevelArena level(block({{0, 6}, {20, 6}, {20, 10}, {0, 10}}), twenty);
+    const arena::LevelArena level(rockOnly(block({{0, 6}, {20, 6}, {20, 10}, {0, 10}})), twenty);
     const play::Arena& arena = level.arena();
     require(arena.width == 500 && arena.height == 250, "20 x 10 m is 500 x 250 units");
     require(level.originM().x == 0 && level.originM().y == 0, "the origin is the rectangle's top left");
@@ -86,7 +95,8 @@ void edges() {
     require(!arena.solid(100, -5), "open sky above");
     require(!arena.solid(100, 260), "an open pit below");
     // A rectangle of another place: the origin moves, the units follow.
-    const arena::LevelArena shifted(block({{100, 56}, {120, 56}, {120, 60}, {100, 60}}), {100, 120, 50, 60});
+    const arena::LevelArena shifted(rockOnly(block({{100, 56}, {120, 56}, {120, 60}, {100, 60}})),
+                                    {100, 120, 50, 60});
     require(shifted.originM().x == 100 && shifted.originM().y == 50,
             "the origin is where the rectangle starts");
     require(shifted.solid(10 * 25, 7 * 25) && !shifted.solid(10 * 25, 3 * 25), "units are metres from it");
@@ -96,7 +106,7 @@ void edges() {
     require(metres.x == 105 && metres.y == 52, "toMetres");
     bool refused = false;
     try {
-        arena::LevelArena(block({{0, 0}, {1, 0}, {1, 1}}), {0, 0, 0, 5});
+        arena::LevelArena(rockOnly(block({{0, 0}, {1, 0}, {1, 1}})), {0, 0, 0, 5});
     } catch (const std::invalid_argument&) {
         refused = true;
     }
@@ -110,7 +120,7 @@ void spawns() {
     ground.walks.push_back({u"top", {{2, 6}, {18, 6}}});
     const auto standsOnFloor = [](const prkos::math::Vec2& at) { return std::abs(at.y - 149) < 0.6; };
     {
-        const arena::LevelArena level(ground, twenty, {.batters = 2, .crawlers = 1});
+        const arena::LevelArena level(rockOnly(ground), twenty, {.batters = 2, .crawlers = 1});
         const auto& spawns = level.arena().spawns;
         require(spawns.batters.size() == 2 && spawns.crawlers.size() == 1, "a spawn for each character");
         require(standsOnFloor(spawns.batters[0]), "the batter stands one unit above the floor");
@@ -123,18 +133,18 @@ void spawns() {
         require(std::abs(crawler.x - spawns.batters[0].x - 3 * 25) < 1, "three metres beside her");
     }
     {
-        const arena::LevelArena level(ground, twenty, {.spawnM = prkos::WorldPoint{12, 2}});
+        const arena::LevelArena level(rockOnly(ground), twenty, {.spawnM = prkos::WorldPoint{12, 2}});
         const auto at = level.arena().spawns.batters[0];
         require(std::abs(at.x - 300) < 1e-9 && standsOnFloor(at),
                 "a point in the air is dropped onto the floor");
     }
     {
-        const arena::LevelArena level(ground, twenty, {.spawnM = prkos::WorldPoint{12, 8}});
+        const arena::LevelArena level(rockOnly(ground), twenty, {.spawnM = prkos::WorldPoint{12, 8}});
         require(standsOnFloor(level.arena().spawns.batters[0]), "a point in the ground is lifted out of it");
     }
     {
         prkos::GroundSurvey bare = block({{0, 6}, {20, 6}, {20, 10}, {0, 10}});
-        const arena::LevelArena level(bare, twenty);
+        const arena::LevelArena level(rockOnly(bare), twenty);
         const auto at = level.arena().spawns.batters[0];
         require(std::abs(at.x - 250) < 1e-9 && standsOnFloor(at),
                 "without a walkable line: the centre, dropped");
@@ -143,7 +153,7 @@ void spawns() {
         // Next to a wall: the Crawler goes to the other side when there is no ground the same height.
         prkos::GroundSurvey ledge = block({{0, 6}, {8, 6}, {8, 10}, {0, 10}});
         ledge.walks.push_back({u"top", {{6, 6}, {7.9, 6}}});
-        const arena::LevelArena level(ledge, twenty);
+        const arena::LevelArena level(rockOnly(ledge), twenty);
         const auto& s = level.arena().spawns;
         require(s.crawlers[0].x < s.batters[0].x, "the Crawler stands on the ground there is, left of her");
         require(std::abs(s.crawlers[0].y - s.batters[0].y) < 0.6, "on the same ground");
@@ -156,6 +166,8 @@ struct LoadedLevel {
     prkos::LevelDocument document;
     std::shared_ptr<const prkos::LevelTerrain> terrain;
     prkos::ConstructionIslands islands;
+    std::vector<prkos::buildings::Building> buildings;
+    std::optional<prkos::BuiltGround> ground;
     prkos::Bounds bounds{};
 
     explicit LoadedLevel(const fs::path& file) : document(prkos::LevelDocument::load(file)) {
@@ -164,6 +176,8 @@ struct LoadedLevel {
                                              document.perspective, document.contentBounds());
         }
         islands.update(document, terrain ? terrain->ground : prkos::GroundSurvey{});
+        buildings = prkos::castBuildings(document, terrain);
+        ground.emplace(islands.ground(), buildings, document.authored.paths);
         bounds = document.terrain ? prkos::terrainExtent(*document.terrain, document.contentBounds())
                                   : document.contentBounds().value_or(prkos::Bounds{-8, 8, -5, 5});
     }
@@ -172,7 +186,7 @@ struct LoadedLevel {
 void level(const fs::path& assets, const std::vector<std::string>& names) {
     for (const std::string& name : names) {
         const LoadedLevel loaded(assets / "levels/examples" / (name + ".json"));
-        const prkos::GroundSurvey& ground = loaded.islands.ground();
+        const prkos::BuiltGround& ground = *loaded.ground;
         const arena::LevelArena arena(ground, loaded.bounds);
         // Sample points on a lattice no regular with the cells; skip those within 1.5 cm of an edge, where
         // the answer may fall either way (a cell is judged by its centre).
@@ -188,10 +202,7 @@ void level(const fs::path& assets, const std::vector<std::string>& names) {
         for (int i = 0; i < 40000; ++i) {
             const prkos::WorldPoint p{loaded.bounds.left + random() * width,
                                       loaded.bounds.top + random() * height};
-            const auto inside = [&](prkos::WorldPoint q) {
-                return std::any_of(ground.solids.begin(), ground.solids.end(),
-                                   [&](const auto& s) { return s.second && s.second->contains(q); });
-            };
+            const auto inside = [&](prkos::WorldPoint q) { return ground.solid(q); };
             const bool here = inside(p);
             const bool steady = inside({p.x + near, p.y}) == here && inside({p.x - near, p.y}) == here &&
                                 inside({p.x, p.y + near}) == here && inside({p.x, p.y - near}) == here;
@@ -214,7 +225,7 @@ void level(const fs::path& assets, const std::vector<std::string>& names) {
 
 void session(const fs::path& assets, const std::string& name) {
     const LoadedLevel loaded(assets / "levels/examples" / (name + ".json"));
-    const arena::LevelArena arena(loaded.islands.ground(), loaded.bounds);
+    const arena::LevelArena arena(*loaded.ground, loaded.bounds);
     const play::SeedBehaviours behaviours;
     const play::SeedKinds kinds = play::loadSeedKinds(assets / "seeds/kinds.json", behaviours);
     play::SessionTuning tuning;
@@ -250,6 +261,53 @@ void session(const fs::path& assets, const std::string& name) {
                 "%.1f and %.1f\n",
                 name.c_str(), startX, session.batter(0).drawnPosition.x, highest, lowest);
 }
+
+void built(const fs::path& assets) {
+    // A cliff with a room dug into its foot (the vault, x 28 to 36 m, floor 21.5 m), a tunnel from it into a
+    // hall half in the cliff (x 40 to 52 m), all three floors at one height.
+    const LoadedLevel loaded(assets / "levels/examples/set-in-rock.json");
+    const arena::LevelArena arena(*loaded.ground, loaded.bounds, {.spawnM = prkos::WorldPoint{31, 20}});
+    const arena::LevelArena whole(rockOnly(loaded.islands.ground()), loaded.bounds);
+    const auto at = [](const arena::LevelArena& a, double xM, double yM) {
+        const prkos::math::Vec2 units = a.toUnits({xM, yM});
+        return a.solid(units.x, units.y);
+    };
+    require(at(whole, 32, 19.5), "without the buildings the room dug into the cliff is rock");
+    require(!at(arena, 32, 19.5), "the room dug into the cliff is open");
+    require(!at(arena, 38, 20.5), "the tunnel from it to the hall is open");
+    require(!at(arena, 42, 15), "the hall, half in the cliff, is open");
+    require(at(arena, 39.75, 15), "the hall's wall in the cliff is solid");
+    require(at(arena, 32, 21.7), "the room's floor is solid");
+    require(at(arena, 10, 18), "the rock no building takes stays solid");
+
+    const play::SeedBehaviours behaviours;
+    const play::SeedKinds kinds = play::loadSeedKinds(assets / "seeds/kinds.json", behaviours);
+    play::SessionTuning tuning;
+    play::Session session(arena.arena(), tuning, kinds, behaviours,
+                          {.batters = 1, .crawlers = 1, .sources = 1});
+    const prkos::WorldPoint start = arena.toMetres(session.batter(0).drawnPosition);
+    require(std::abs(start.y - 21.5) < 0.1 && start.x > 28 && start.x < 36,
+            "she starts on the floor of the room dug into the cliff, at (" + std::to_string(start.x) + ", " +
+                std::to_string(start.y) + ") m");
+    prkos::input::ActionScript script;
+    script.hold(session.actions().right, 0.5, 4);
+    prkos::input::Controls scripted(session.actions().set);
+    double lowest = start.y, highest = start.y;
+    for (int frame = 0; frame < 60 * 4; ++frame) {
+        const prkos::input::ActionFrame input = scripted.update(script.valuesAt(frame / 60.0));
+        session.step(1.0 / 60, std::span(&input, 1));
+        const double y = arena.toMetres(session.batter(0).drawnPosition).y;
+        lowest = std::max(lowest, y);
+        highest = std::min(highest, y);
+    }
+    const prkos::WorldPoint end = arena.toMetres(session.batter(0).drawnPosition);
+    require(end.x > 41, "she ran through the tunnel into the hall, to x " + std::to_string(end.x) + " m");
+    require(lowest - start.y < 0.1 && start.y - highest < 0.5, "she ran on one floor, between y " +
+                                                                   std::to_string(highest) + " and " +
+                                                                   std::to_string(lowest) + " m");
+    std::printf("  built: she ran from (%.2f, %.2f) to (%.2f, %.2f) m, y between %.2f and %.2f\n", start.x,
+                start.y, end.x, end.y, highest, lowest);
+}
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -270,9 +328,11 @@ int main(int argc, char** argv) try {
         level(assets, names);
     } else if (which == "session" && !names.empty()) {
         session(assets, names[0]);
+    } else if (which == "built") {
+        built(assets);
     } else {
         std::fprintf(stderr,
-                     "usage: arena_tests holes|edges|spawns|level|session <assets folder> [levels]\n");
+                     "usage: arena_tests holes|edges|spawns|level|session|built <assets folder> [levels]\n");
         return 2;
     }
     std::printf("game.arena.%s: passed\n", which.c_str());

@@ -256,6 +256,7 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         terrainLayer.reset();
         earthLayer.reset();
         shownTerrain = nullptr;
+        shownLayer = nullptr;
         earthworks.reset();
         earthRevision.reset();
     } else if (!terrainLayer) {
@@ -264,8 +265,15 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         earthLayer = std::make_unique<prkos::paint::TerrainLayer>(graphics.gpuDevice(),
                                                                   prkos::platform::assetRoot(), 2);
     }
-    if (terrainLayer && terrain.get() != shownTerrain) {
+    updateContacts();
+    // A terrain with buildings replaces the one shown together with what they leave on it.
+    const bool waits = shownTerrain && terrain && contactRevision && !(traces && traces->terrain == terrain);
+    const auto layer =
+        traces && traces->terrain == terrain && traces->contact ? traces->contact->layer : nullptr;
+    const auto same = [](const auto& a, const auto& b) { return a == b || (a && b && *a == *b); };
+    if (terrainLayer && !waits && (terrain.get() != shownTerrain || !same(layer, shownLayer))) {
         shownTerrain = terrain.get();
+        shownLayer = layer;
         std::shared_ptr<const prkos::terrain::scene::Scene> picture;
         prkos::paint::TerrainPlacement placement;
         if (terrain) {
@@ -274,7 +282,7 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
             placement.unitsPerMetre = prkos::terrainUnitsPerMetre;
             placement.frontZ = terrain->frontZ;
         }
-        terrainLayer->show(std::move(picture), placement);
+        terrainLayer->show(std::move(picture), placement, layer);
         dirtyCanvas = true;
     }
     if (earthLayer && (earthRevision != session.currentRevision() || earthTerrain != terrain.get())) {
@@ -345,7 +353,8 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
 
 bool LevelEditor::busy() const {
     return renderStats.pending || (terrainLayer && !terrainLayer->complete()) ||
-           (earthLayer && !earthLayer->complete()) || terrainPreview.busy();
+           (earthLayer && !earthLayer->complete()) || terrainPreview.busy() ||
+           (contactRevision && contacts.busy());
 }
 
 void LevelEditor::terrainInput(prkos::Camera& camera, WorldPoint point, float scale, bool hovered) {
@@ -507,6 +516,8 @@ prkos::paint::Backdrop LevelEditor::backdrop() const {
         rock.front = earthLayer->quads();
     }
     rock.daylight = light;
+    rock.cut = buildingCut;
+    rock.buildings = buildingVertices;
     return rock;
 }
 
@@ -537,7 +548,8 @@ void LevelEditor::drawTerrainGuides(SDL_Renderer* renderer, const prkos::Camera&
 
     const auto& terrain = session.terrain();
     if (showWalks && terrain && !terrainDraft) {
-        for (const auto& walk : terrain->ground.walks) {
+        // What characters walk on: the rock's tops outside what the buildings take, their floors, the paths.
+        for (const auto& walk : session.builtGround().walks) {
             const auto points = projected(walk.points);
             polyline(renderer, points, 5 * px, walkShadow);
             polyline(renderer, points, 2.5f * px, walkLine);
@@ -690,7 +702,8 @@ void LevelEditor::inspectTerrain() {
         "drag pans. D");
     ImGui::SameLine();
     ImGui::Checkbox("Walkable", &showWalks);
-    tip("Show the lines a character can walk on, as the generator found them.");
+    tip("Show the lines a character can walk on: the tops of the rock the generator found, less where "
+        "buildings set into it take it, the buildings' floors and the drawn paths.");
     if (shown.curves.empty()) {
         ImGui::TextWrapped("No lines: the terrain is flat ground. Draw a line to raise rock.");
     }

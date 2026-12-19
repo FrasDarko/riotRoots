@@ -64,6 +64,47 @@ LinearPalette resolvePalette(std::uint32_t paletteId,
     return out;
 }
 
+Colour settled(const Colour& albedo, double minerals, double sediment, Ground ground,
+               const LinearPalette& palette) {
+    double m = minerals * (ground == Ground::Shell ? 0.12 : 0.24);
+    double s = sediment * (ground == Ground::Shell ? 0.32 : 0.54);
+    if (ground == Ground::WalkPlate) {
+        m = std::min(m, 0.06);
+        s = std::min(s, 0.08);
+    }
+    if (m <= 0 && s <= 0) {
+        return albedo;
+    }
+    const Colour &body = palette[PaletteRole::Body], &exposed = palette[PaletteRole::Exposed],
+                 &oxide = palette[PaletteRole::Oxide];
+    Colour out{};
+    for (std::size_t c = 0; c < 3; c++) {
+        out[c] =
+            lerp(lerp(albedo[c], lerp(exposed[c], oxide[c], 0.28), m), lerp(body[c], exposed[c], 0.38), s);
+    }
+    return out;
+}
+
+Colour looseAlbedo(contact::Loose kind, double shade, const LinearPalette& palette) {
+    const Colour &body = palette[PaletteRole::Body], &exposed = palette[PaletteRole::Exposed];
+    Colour out{};
+    for (std::size_t c = 0; c < 3; c++) {
+        out[c] = kind == contact::Loose::Sediment
+                     ? clamp(lerp(body[c], exposed[c], 0.38) * (1 + 0.06 * shade), 0, 1)
+                     : lerp(body[c], exposed[c], 0.20 + 0.40 * shade);
+    }
+    return out;
+}
+
+Masks Masks::wornBy(double excavation, double erosion, double fresh) const {
+    const double wear = clamp(0.65 * excavation + 0.50 * erosion, 0, 1);
+    Masks m = *this;
+    m.paint *= (1 - 0.72 * wear) * (1 - fresh);
+    m.oxide *= (1 - 0.35 * wear) * (1 - fresh);
+    m.peel = std::max(m.peel, 0.58 * wear);
+    return m;
+}
+
 Detail detailAt(double pxPerMetre) {
     const auto weight = [pxPerMetre](double metres) { return smoothstep(0.8, 2.5, metres * pxPerMetre); };
     return {weight(0.16), weight(grooveReach), weight(0.7), weight(EROSION.cellM)};

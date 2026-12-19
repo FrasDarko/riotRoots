@@ -46,9 +46,12 @@ Ring moved(const Ring& r, double tx, double ty) {
     }
     return out;
 }
-std::uint32_t addFace(Data& d, const scene::Prism& p, int code, bool wall,
+std::uint32_t addFace(Data& d, const scene::Prism& p, int slot, int code,
                       const std::array<double, 3>& normal) {
+    const bool wall = slot == FaceInfo::wallSlot;
     FaceInfo f;
+    f.prism = p.id;
+    f.slot = slot;
     f.kind = static_cast<std::uint8_t>(std::clamp(p.kind, 0, 7));
     f.code = static_cast<std::uint8_t>(code);
     f.wall = wall;
@@ -273,13 +276,15 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material) {
         out.flatBegin = static_cast<std::uint32_t>(d.flats.size());
         out.reliefBegin = static_cast<std::uint32_t>(d.relief.size());
         // back face
-        addFlat(d, addFace(d, p, 0, false, {0, 0, 1}), p.z + p.depth, p.back, px * p.depth, -py * p.depth);
+        addFlat(d, addFace(d, p, FaceInfo::backSlot, 0, {0, 0, 1}), p.z + p.depth, p.back, px * p.depth,
+                -py * p.depth);
         // floors of blind holes, deepest first (the terraces of stepped holes - floors with an inner ring -
         // count as front faces: they are the weathered front surface, stepped back; see FLOOR_RELIEF)
+        int slot = 0; // the front face's; the floors follow
         for (const scene::Floor& f : p.floors) {
             const double tx = px * f.depth, ty = -py * f.depth;
             const int fr = rc > 0 && f.rings.size() > 1 ? std::min(rc, FLOOR_RELIEF) : 0;
-            const std::uint32_t face = addFace(d, p, fr, false, {0, 0, 1});
+            const std::uint32_t face = addFace(d, p, ++slot, fr, {0, 0, 1});
             if (f.cavity && f.depth > 0) {
                 d.faces[face].cavityDepth = static_cast<float>(f.depth);
             }
@@ -299,10 +304,10 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material) {
         out.floorCount = static_cast<std::uint32_t>(p.floors.size());
         // walls of edges whose outward normal points along the extrusion (top faces, tunnel floors)
         out.quadBegin = static_cast<std::uint32_t>(d.quads.size());
-        addWalls(d, p, addFace(d, p, 0, true, {0, 0, 0}));
+        addWalls(d, p, addFace(d, p, FaceInfo::wallSlot, 0, {0, 0, 0}));
         out.quadEnd = static_cast<std::uint32_t>(d.quads.size());
         // front face (OchreV1: the body's carries the peeled patches)
-        const std::uint32_t front = addFace(d, p, rc, false, p.normal);
+        const std::uint32_t front = addFace(d, p, 0, rc, p.normal);
         d.faces[front].body =
             ochre && p.kind == scene::KIND.BODY && rc > 0 &&
             std::ranges::any_of(scene.peels, [&](const scene::Peel& k) { return k.z == p.z; });

@@ -1,12 +1,14 @@
 /// @file
 /// @brief A Foundry level as the arena characters play in: its ground rasterised once into a bitmap in game
 /// units, and where the characters start.
-/// @details A level's ground (`prkos::GroundSurvey`: solid regions with holes where rooms are dug in, and
-/// the walkable lines on them) is exact but slow to ask: collision probes are made many times in every
-/// step. `LevelArena` therefore fills a bitmap of 2 cm cells (two to a game unit of 4 cm, as the play
-/// library's courses are) once, by scanlines, and answers `play::Arena`'s solid query from it: a cell is
-/// solid when its centre is inside a region and outside that region's holes. Beyond the left and right edges
-/// are walls, above is open sky and below an open pit, as on a course.
+/// @details A level's ground (`prkos::BuiltGround`: the rock's solid regions, with holes where the earlier
+/// rooms are dug in, less what buildings set into the rock take of it, the buildings' own solid, and the
+/// walkable lines) is exact but slow to ask: collision probes are made many times in every step.
+/// `LevelArena` therefore fills a bitmap of 2 cm cells (two to a game unit of 4 cm, as the play library's
+/// courses are) once, by scanlines, and answers `play::Arena`'s solid query from it: a cell is solid when its
+/// centre is inside a region and outside that region's holes and what the buildings take, or inside a
+/// building's solid. Beyond the left and right edges are walls, above is open sky and below an open pit, as
+/// on a course.
 ///
 /// Units. The level is in metres, y down, from anywhere; the arena is in game units (25 to a metre), x to the
 /// right, y down, from the top left of the rectangle it was made for. `originM` is where unit (0, 0) lies in
@@ -19,17 +21,19 @@
 ///
 /// @code
 ///   seedAndSprocket::arena::LevelArena level(world.ground(), world.bounds(), {.batters = 1, .crawlers = 1});
+///   // without buildings: LevelArena(prkos::BuiltGround(survey, {}), bounds)
 ///   play::Session session(level.arena(), tuning, kinds, behaviours, {.batters = 1, .crawlers = 1});
 ///   prkos::WorldPoint feet = level.toMetres(session.batter(0).drawnPosition);   // for drawing
 /// @endcode
 #pragma once
 #include "play/course.hpp"
 #include "prkos/geometry/shapes.hpp"
-#include "prkos/level/groundSurvey.hpp"
+#include "prkos/level/builtGround.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace seedAndSprocket::arena {
@@ -46,10 +50,11 @@ struct StartOptions {
 /// the arena borrows the bitmap.
 class LevelArena {
 public:
-    /// @param ground The rock with the rooms dug in, and its walkable lines.
+    /// @param ground The rock with the rooms dug in and the buildings set into it, and the walkable lines.
+    /// Borrowed for this call.
     /// @param boundsM The rectangle the arena covers, level metres: batters are kept inside it.
     /// @throws std::invalid_argument for an empty or non-finite rectangle.
-    LevelArena(const prkos::GroundSurvey& ground, const prkos::Bounds& boundsM,
+    LevelArena(const prkos::BuiltGround& ground, const prkos::Bounds& boundsM,
                const StartOptions& start = {});
     LevelArena(const LevelArena&) = delete;
     LevelArena& operator=(const LevelArena&) = delete;
@@ -95,8 +100,11 @@ public:
     }
 
 private:
-    void fill(const prkos::GroundSurvey& ground);
-    void chooseSpawns(const prkos::GroundSurvey& ground, const StartOptions& start);
+    enum class Rule { EvenOdd, NonZero };
+    void fill(const prkos::BuiltGround& ground);
+    /// Sets (or clears) every cell whose centre the rings enclose by `rule`.
+    void paint(std::span<const prkos::Ring* const> rings, Rule rule, bool solid);
+    void chooseSpawns(const prkos::BuiltGround& ground, const StartOptions& start);
 
     prkos::WorldPoint origin_{};
     int columns_ = 0;

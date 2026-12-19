@@ -3,13 +3,16 @@
 /// rectangles with the rules of every rectangle tool (editing/boxEditing), their openings moved, resized,
 /// closed and added, the buildings drawn in depth in the level's view, and the inspector's Buildings tab.
 #include "editing/boxEditing.hpp"
+#include "editing/buildingMeshes.hpp"
 #include "editor/levelEditor.hpp"
-#include "prkos/render/painterlyRenderer.hpp"
+#include "prkos/procgen/buildings/terrainCut.hpp"
+#include "prkos/render/buildingVertices.hpp"
 #include "toolkit/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <imgui.h>
 
 namespace foundry {
@@ -19,7 +22,7 @@ using prkos::organic::Bounds;
 
 constexpr SDL_Color roomColour{150, 205, 168, 255}, chosenColour{255, 213, 128, 255},
     snapColour{100, 210, 247, 255}, proposedColour{120, 190, 255, 255}, decidedColour{240, 150, 90, 255},
-    closedColour{150, 150, 150, 255}, previewColour{140, 255, 160, 255};
+    closedColour{150, 150, 150, 255}, previewColour{140, 255, 160, 255}, blockedColour{235, 96, 96, 255};
 using prkos::buildings::OpeningKind;
 using prkos::buildings::Wall;
 
@@ -465,22 +468,31 @@ void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& cam
                       visibleView()};
     if (meshKey != key) {
         const auto& shown = castingDraft() ? draftCast : session.buildings();
-        if (std::ranges::all_of(shown, &prkos::buildings::Building::masksTerrain)) {
-            buildingMesh = prkos::buildings::extrude(shown, doc.buildingStyle, key.view);
-            hiddenMesh = {};
-        } else {
-            // Tunnels that leave the terrain whole lie behind the rock.
-            std::vector<prkos::buildings::Building> front, back;
-            for (const auto& building : shown) {
-                (building.masksTerrain ? front : back).push_back(building);
-            }
-            buildingMesh = prkos::buildings::extrude(front, doc.buildingStyle, key.view);
-            hiddenMesh = prkos::buildings::extrude(back, doc.buildingStyle, key.view);
-        }
+        auto meshes = buildingMeshes(shown, doc.buildingStyle, key.view);
+        buildingMesh = std::move(meshes.front);
+        hiddenMesh = std::move(meshes.hidden);
         meshKey = key;
+        buildingVertices = nullptr;
+        auto cut = prkos::buildings::cutField(shown, doc.buildingStyle);
+        buildingCut =
+            cut.empty() ? nullptr : std::make_shared<const prkos::buildings::CutField>(std::move(cut));
+    }
+    if (!buildingMesh.vertices.empty() && (!buildingVertices || verticesOf != traces.get())) {
+        // For the material renderer: the same triangles lit the same way, with what settled on them when
+        // the last finished traces are those of this mesh.
+        namespace ochre = prkos::terrain::paint::ochre;
+        verticesOf = traces.get();
+        const auto sunlit = prkos::paint::sunlight(key.view);
+        buildingVertices = std::make_shared<const std::vector<prkos::paint::BuildingVertex>>(
+            traces && traces->contact && traces->mesh == buildingMesh
+                ? prkos::paint::buildingVertices(
+                      buildingMesh, sunlit, traces->shell,
+                      ochre::resolvePalette(traces->terrain->scene.visual.params.paletteId,
+                                            traces->terrain->scene.colours))
+                : prkos::paint::buildingVertices(buildingMesh, sunlit));
     }
     const auto& mesh = behind ? hiddenMesh : buildingMesh;
-    if (mesh.vertices.empty()) {
+    if (mesh.vertices.empty() || (!behind && buildingsPainted)) {
         return;
     }
     const auto sun = prkos::paint::sunlight(key.view);
@@ -537,6 +549,7 @@ void LevelEditor::drawBuildingGuides(SDL_Renderer* renderer, const prkos::Camera
                 color(renderer, previewed            ? previewColour
                                 : chosen             ? chosenColour
                                 : cut.opening.closed ? closedColour
+                                : cut.blocked        ? blockedColour
                                 : cut.authored       ? decidedColour
                                                      : proposedColour);
                 const auto& b = cut.box;
@@ -623,7 +636,21 @@ void LevelEditor::inspectBuildingRoom(prkos::Camera& camera) {
         } catch (const std::exception& error) {
             message = error.what();
         }
+        return; // the room was replaced
     }
+    bool masking = room->terrainMasking;
+    if (ImGui::Checkbox("Terrain masking##room", &masking)) {
+        editStart = SDL_GetTicksNS();
+        const auto id = room->id;
+        session.setBuildingRoomMasking(id, masking);
+        editName = "building room";
+        message = masking ? "Room set into the terrain." : "The rock stays whole over the room.";
+        dirtyCanvas = true;
+        return;
+    }
+    traceItem("Terrain masking##room");
+    tip("Set the room into the terrain where it lies in it: its envelope, the space inside and all, takes "
+        "the rock. Off: the rock stays whole over it, it is drawn behind the rock and makes no space in it.");
     // Windows through the rear wall: where it shows, and only there.
     section("WINDOWS");
     auto windows = room->windows;
@@ -814,6 +841,10 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     slider("Vault", style.vault, 0.f, .5f,
            "How round the upper corners inside a room are, as a share of its smaller side.");
     slider("Depth (m)", style.depthM, .5f, 20.f, "How far back from the front the buildings reach.");
+    slider(
+        "Rock contact (m)", style.contactM, 0.f, .5f,
+        "How far the rock covers the outer edge of a building set into it, a slab's no more than a quarter "
+        "of its thickness; never nearer than 4 cm to the space inside.");
     ImGui::Checkbox("Rounded edges (profile E)", &style.rounded);
     traceItem("Rounded edges (profile E)");
     tip("Round the edges of the front cross-section into the depth, with a cove where the rear wall meets a "
@@ -915,6 +946,11 @@ void LevelEditor::inspectBuildingOpening() {
                               : !cut->proposed ? "Added by hand"
                               : cut->authored  ? "Proposed, adjusted"
                                                : "Proposed");
+    if (cut->blocked) {
+        ImGui::TextWrapped(
+            "It leads into solid rock: the rock outside is not cut away for it. Close it, move "
+            "it, or reach it with a tunnel.");
+    }
     const bool vertical = upright(o);
     auto at = *o.at, size = *o.size;
     const char* atLabel = vertical ? "Above its foot (m)" : "From the left (m)";

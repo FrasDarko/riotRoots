@@ -1,9 +1,11 @@
 /// @file
 /// @brief Native authoring transactions and history, independent of display or input devices.
 #pragma once
+#include "prkos/level/builtGround.hpp"
 #include "prkos/level/constructionIslands.hpp"
 #include "prkos/level/levelTerrain.hpp"
 #include <functional>
+#include <optional>
 namespace foundry {
 /// @brief Owns one working document, its generated terrain and islands, and authored-only undo states.
 /// @details Each edit validates and builds before publication. A failed edit leaves the current
@@ -73,6 +75,10 @@ public:
     /// @throws std::invalid_argument for an unknown room or a window the level document refuses.
     void setBuildingWindows(const prkos::organic::Id& id, std::vector<prkos::buildings::Window> windows,
                             bool amend = false);
+    /// @brief Set whether a building room is set into the terrain (prkos::buildings::Room::terrainMasking)
+    /// as one undo step: on, its envelope takes the rock; off, the rock stays whole over it.
+    /// @throws std::invalid_argument for an unknown room.
+    void setBuildingRoomMasking(const prkos::organic::Id& id, bool masking);
     /// @brief Draw a tunnel of the level's buildings as one undo step. Its identifier is replaced by a
     /// new one.
     /// @return Its new identifier.
@@ -110,6 +116,13 @@ public:
     /// change; supports whose outline stays keep their surface. Borrowed until the next edit, undo or redo.
     const std::vector<prkos::buildings::Building>& buildings() const {
         return cast;
+    }
+    /// @return What characters meet (prkos::BuiltGround): the terrain's walking lines and solid less what the
+    /// buildings take of the rock, the buildings' floors and solid, and the level's drawn paths as drawn.
+    /// Made again with the buildings; borrowed until the next edit, undo or redo. Empty before a document.
+    const prkos::BuiltGround& builtGround() const {
+        static const prkos::BuiltGround none(prkos::GroundSurvey{}, {});
+        return built ? *built : none;
     }
     /// @return The buildings as they would be cast from these parts with the published style, walking
     /// lines and rock, quickly: supports in outline (prkos::buildings::Surroundings::draft). What an editor
@@ -254,6 +267,7 @@ private:
     prkos::buildings::Style castStyle{};
     std::vector<prkos::buildings::Opening> castOpenings;
     std::vector<prkos::Path> castGround;
+    std::optional<prkos::BuiltGround> built; ///< Of `cast` and the rock it was made with.
     std::vector<Snapshot> past, future;
     prkos::UpdateStats latest;
     std::uint64_t revision{}, savedRevision{}, sequence{};

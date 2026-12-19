@@ -5,7 +5,7 @@ and a camera, and a different game can feed it its own data.
 
 | Header | Gives you |
 | --- | --- |
-| `prkos/render/painterlyRenderer.hpp` | `prkos::paint::PainterlyRenderer`: draws castings and building envelopes with the registered materials on the SDL GPU device. `Instance` is one thing to draw and `Appearance` sets the level's view and sun, the shadows, the lamps (`Lamp`: point lights), the detail, the weathering and the inspection channel; `Backdrop` the rock drawn with them and the daylight inside rooms and caves. |
+| `prkos/render/painterlyRenderer.hpp` | `prkos::paint::PainterlyRenderer`: draws castings and building envelopes with the registered materials on the SDL GPU device. `Instance` is one thing to draw and `Appearance` sets the level's view and sun, the shadows, the lamps (`Lamp`: point lights), the detail, the weathering and the inspection channel; `Backdrop` the rock drawn with them, the daylight inside rooms and caves, and the buildings set into the rock (`BuildingVertex`) with what they take of it. |
 | `prkos/render/models.hpp` | `prkos::paint::ModelHandle` and `ModelInstance`: any `prkos::model::Model` (a skinned character, a held item, a prop) uploaded once and drawn every frame among the rooms and rock, lit and shadowed as they are (`PainterlyRenderer::uploadModel`, `draw`, `drawModels`) |
 | `prkos/render/painterlyMesh.hpp` | the CPU side of that renderer: meshes and material slots, without SDL |
 | `prkos/render/skinLibrary.hpp` | `prkos::paint::SkinLibrary`: editable surface treatments of the architecture, and their PNGs |
@@ -13,7 +13,7 @@ and a camera, and a different game can feed it its own data.
 | `prkos/render/terrainLayer.hpp` | `prkos::paint::TerrainLayer`: paints a terrain scene (`prkos::terrainPaint`) in tiles on worker threads as its surface, and lists them for `PainterlyRenderer` to light and draw (`Backdrop`) |
 | `prkos/render/detail.hpp` | `prkos::paint::Detail`: how many pixels terrain tiles and room surfaces are made with (Full, Half, Quarter), and the resolution of the terrain tiles for a camera |
 
-Depends on: `prkos::architecture`, `prkos::terrainPaint`, `prkos::model`, `prkos::platform`, SDL3. Target:
+Depends on: `prkos::architecture`, `prkos::buildings`, `prkos::terrainPaint`, `prkos::model`, `prkos::platform`, SDL3. Target:
 `prkos::render`. Every class belongs to the thread that owns the SDL renderer. Background work
 (material loading, terrain tiles) runs on threads the objects own and join.
 
@@ -99,6 +99,31 @@ lower as they are drawn higher for lying further back, and a room's `walkFrontM`
 back from an upper edge looks a little above itself, so a floor takes its room's light and a roof the
 sky's. Lamps are not changed: a closed room is lit by its lamps. The rock is not changed either; the
 painter lights it in its caves (`terrain::scene::CaveLight`).
+
+Buildings set into the terrain (`prkos/procgen/buildings`: `Backdrop::buildings`, their triangles as
+`extrude` orders them and lit on the CPU, and `Backdrop::cut`, what they take of the rock as
+`buildings::cutField` samples it) are drawn against the rock in depth. The field is uploaded as one
+four-float texture when it is another object than the last frame's, and every shader that draws the rock
+looks it up (`shaders/terrainCut.glsl`): a point of the rock is mapped to where a building at its depth
+would be drawn (a building lies `walkFrontM` lower and rises with depth, as the rock does), and where it
+lies in what a building takes, less deep than that part reaches, `terrain.frag` does not draw it and
+`rockDepth.frag` casts no shadow with it. The rock behind the building stays. After the rooms and castings
+the buildings get a pass of their own: `rockCut.frag` (rockDepth.frag compiled with `BUILDINGS`) writes the
+depth of the rock left, then `building.vert` and `building.frag` draw the triangles in their order where they
+lie in front of it, so the rock covers what of them is buried in it. At the edge of the envelope lies the
+contact (`CutPart::contactM`): looked up where the building's front is drawn, it is drawn in front of the
+building there, so that the rock covers the outer edge of the shell; all of it where the rock's face lies at
+the building's front, less of it the further back the face lies, none from `contactReachM` (0.75 m) back,
+where the building honestly stands out of a recessed face. The terrain the tiles were painted from is not
+changed, so moving a building gives the rock back at once. Without a GPU device the caller draws the
+buildings itself.
+
+What the buildings leave where they meet the rock (`prkos/procgen/terrainContact`) needs no pass and no
+shader of its own. On the rock it is painted into the tiles: `TerrainLayer::show` takes the layer, and when
+only the layer changes, only the tiles that touch changed blocks are painted again, the old ones staying
+until then. On the buildings it is in the colours of the vertices (`buildingVertices.hpp`:
+`buildingVertices(mesh, sun, shell, palette)`). The material has one roughness for all rock, so the traces
+do not change it.
 
 Rooms are drawn in the level's oblique projection (`prkos::Perspective`, `Appearance::perspective`):
 a point `d` metres further back is drawn `rise × d` higher (tan 10°, about 0.18, by default), as the rock is. A
