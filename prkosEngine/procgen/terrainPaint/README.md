@@ -82,6 +82,13 @@ exposure), unlit. A `Surface` of such a scene holds the albedo in sRGB and the s
 recolours: the masks stay the same bytes. Not implemented: the visual erosion of the front faces (noise
 channel 50 is kept for it) and a specular term (`roughness` has no shader term to drive).
 
+Traces where buildings meet the rock (`TileRequest::contact`, a `terrain::contact::Layer`) come last in
+the material and first in the shape: a broken edge is a pocket in the depth and the normals of its face, a
+heap or a stone is triangles rasterised among the prisms (`painterContact.cpp`), so both are lit, shaded and
+shadowed like the rest, with no draw call of their own. Their colours come from the ground they lie on
+(`ochre::settled`, `ochre::worn`). Without a layer the tile is the same bytes; `MaskView::Contact` shows the
+masks.
+
 ## The material
 
 `parseDescriptor` reads `material.jsonc` (comments and trailing commas allowed), fills in the defaults and

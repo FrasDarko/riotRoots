@@ -15,6 +15,7 @@ prototype, which is no longer used (DETERMINISM.md, section 1).
 | `prkos/procgen/terrain/build.hpp` | `build(layout, options)` → `Description`; `previewOptions()`; `walkLines` |
 | `prkos/procgen/terrain/description.hpp` | `Description` (the result: parts, collision rings, walkable lines), `toJson` / `fromJson`, `Collider` |
 | `prkos/procgen/terrain/scene.hpp` | `scene::build(description)` → depth-sorted prisms for a renderer; in the OchreV1 look (`visual.hpp`) also the look, its palette colours and the bedding the painter's pigment follows |
+| `prkos/procgen/terrain/contactLayer.hpp` | `contact::Layer`: traces on the rock and loose things on it, as another module found them (`procgen/terrainContact`) and the painter reads them; the generator itself never uses it |
 | `prkos/procgen/terrain/merge.hpp` | `merge(pieces, world)`: terrains generated side by side joined into one description, the ground and its walkable line whole across the seams |
 | `prkos/procgen/terrain/trace.hpp`, `plates.hpp`, `ribs.hpp`, `strata.hpp` | the layers `build` is made of; needed only to work on the generator |
 | `prkos/procgen/terrain/core.hpp`, `jsMath.hpp`, `jsFormat.hpp` | seeded random numbers, noise, ring helpers; the portable arithmetic and number formatting |
@@ -108,7 +109,7 @@ All functions are pure and keep no state: build different terrains, or the same 
 threads at once. Nothing here is fast enough to run per frame — generate after an edit, on a worker
 thread, and keep the result (see `docs/PERFORMANCE.md` for the measured times). Inside one build the
 large grid loops (erosion, field sampling, the strut frame, body plate bedding) are spread over all
-cores with `src/parallel.hpp`; every cell is written by one thread only and nothing random is drawn
+cores with `parallel.hpp`; every cell is written by one thread only and nothing random is drawn
 there, so the result is the same on any number of cores.
 
 ## The OchreV1 look

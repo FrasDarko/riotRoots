@@ -1,7 +1,7 @@
 // Port of src/scene.js (Rock.scene). Keep the order of floating-point operations: see DETERMINISM.md.
 #include "prkos/procgen/terrain/scene.hpp"
 
-#include "parallel.hpp"
+#include "prkos/procgen/terrain/parallel.hpp"
 
 #include <algorithm>
 #include <cmath>

@@ -111,6 +111,29 @@ Bedding::Bedding(std::span<const std::vector<Point>> curves, std::span<const std
     }
 }
 
+std::uint64_t Bedding::key() const {
+    std::uint64_t state = 14695981039346656037ull;
+    const auto add = [&state](const auto& value) {
+        const auto* bytes = reinterpret_cast<const unsigned char*>(&value);
+        for (std::size_t k = 0; k < sizeof value; k++) {
+            state = (state ^ bytes[k]) * 1099511628211ull;
+        }
+    };
+    for (const Surface& surface : surfaces_) {
+        add(surface.x0);
+        add(surface.step);
+        add(surface.seed);
+        for (const std::vector<double>* values :
+             {&surface.y, &surface.s, &surface.top, &surface.hard, &surface.band}) {
+            add(values->size());
+            for (const double v : *values) {
+                add(v);
+            }
+        }
+    }
+    return state;
+}
+
 BedSample Bedding::at(double x, double y) const {
     BedSample sample;
     // the surface whose datum is nearest above the point; failing that the highest one that covers x

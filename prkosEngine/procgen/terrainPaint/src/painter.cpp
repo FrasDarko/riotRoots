@@ -2,6 +2,7 @@
 // src/render/gbuffer.js step by step (see ARCHITECTURE.md of terrainGen, section 6); the Canvas2D parts
 // are replaced by the scanners of raster.hpp. Deliberate deviations are marked "DEVIATION" where they
 // happen and listed in README.md.
+#include "painterContact.hpp"
 #include "painterInternal.hpp"
 
 #include "prkos/procgen/terrain/core.hpp"
@@ -304,7 +305,7 @@ void castShadows(const Data& d, Buffers& b, const Lattice& LL, int x0l, int y0l,
 // Mode::Mask: one mask of the OchreV1 look at the rock's point (x, y) as numbers, unlit. `inside`: the
 // opening the pixel lies in (Data::cavities index + 1), 0 for none.
 void paintMask(const ochre::Look& look, const Data& d, MaskView view, const ochre::Masks& m,
-               std::uint32_t inside, double x, double y, std::uint8_t* o) {
+               const contact::Sample& traces, std::uint32_t inside, double x, double y, std::uint8_t* o) {
     const auto put = [o](double r, double g, double b) {
         o[0] = toByte(r * 255);
         o[1] = toByte(g * 255);
@@ -339,6 +340,9 @@ void paintMask(const ochre::Look& look, const Data& d, MaskView view, const ochr
         return;
     case MaskView::Exposure:
         put(m.E, m.wet, m.groove);
+        return;
+    case MaskView::Contact:
+        put(std::max(traces.excavation, traces.erosion), traces.sediment, traces.minerals);
         return;
     }
 }
@@ -750,11 +754,20 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
     const std::ptrdiff_t around[4] = {-static_cast<std::ptrdiff_t>(fw), static_cast<std::ptrdiff_t>(fw), -1,
                                       1};
     const double reliefScale = d.style.reliefScale;
+    // what the buildings set into the rock left on it (an OchreV1 scene); nothing far from them
+    const ContactTile contacts(OC ? view.contact : nullptr, d, b, S, ox, oy, cw, ch);
     for (int y = 0; y < ch; y++) {
         const double wyp = oy + (y + 0.5) / S, fy = (wyp - loy) * Ss - 0.5;
         for (int x = 0; x < cw; x++) {
-            const int a = b.cover.samples(x, y);
-            if (a == 0) {
+            int a = b.cover.samples(x, y);
+            const LoosePixel* loose =
+                contacts.loose()
+                    ? &b.loose[static_cast<size_t>(y) * static_cast<size_t>(cw) + static_cast<size_t>(x)]
+                    : nullptr;
+            if (loose && !std::isfinite(loose->z)) {
+                loose = nullptr;
+            }
+            if (a == 0 && !loose) {
                 continue;
             }
             // a pixel that the rock covers only partly and whose centre lies outside every face takes the
@@ -770,12 +783,19 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                         break;
                     }
                 }
-                if (!found) {
+                if (!found && !loose) {
                     continue;
                 }
             }
-            const FaceInfo& F = d.faces[b.gb[j].face];
-            const double zc = b.gb[j].z;
+            // a heap or a stone lying in front of the rock there covers the pixel: it is no face of the scene
+            if (loose && a > 0 && b.gb[j].face && b.gb[j].z <= loose->z) {
+                loose = nullptr;
+            }
+            if (loose) {
+                a = raster::CoveragePlane::full();
+            }
+            const FaceInfo& F = d.faces[loose ? 0 : b.gb[j].face];
+            double zc = loose ? loose->z : b.gb[j].z;
             const int kind = F.kind, code = F.code;
             // (the rock behind a cave's back wall is painted in the back wall's material)
             const int matKind = kind == scene::KIND.DEEP ? scene::KIND.RECESS : kind;
@@ -834,6 +854,34 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                     }
                 }
             }
+            // the traces of the buildings on this face, its fine relief, and the rock broken back from it
+            contact::Sample traces;
+            double fresh = 0;
+            const double zBase = zc;
+            if (loose) {
+                nx = loose->nx;
+                ny = loose->ny;
+                nz = loose->nz;
+            } else if (contacts.faces() && b.contactFaces[b.gb[j].face]) {
+                const ContactPixel c = contacts.at(F, wxp, wyp, zc);
+                traces = c.sample;
+                const double gu = traces.slopeU * contacts.detail(), gv = traces.slopeV * contacts.detail();
+                if (F.wall) { // along its edge (to the right of the normal) and back into the depth
+                    const double ax0 = nx, ay0 = ny;
+                    nx += gu * ay0;
+                    ny -= gu * ax0;
+                    nz += gv;
+                } else {
+                    if (c.back > 0) {
+                        fresh = core::smoothstep(0, 0.02, c.back / visual::unitsPerMetre);
+                        nx = nx * (1 - 0.6 * fresh) + c.slopeX * nz;
+                        ny = ny * (1 - 0.6 * fresh) + c.slopeY * nz;
+                        zc += c.back;
+                    }
+                    nx -= gu * nz;
+                    ny -= gv * nz;
+                }
+            }
             const double nl0 = std::sqrt(nx * nx + ny * ny + nz * nz), nl = nl0 != 0 ? nl0 : 1;
             nx /= nl;
             ny /= nl;
@@ -853,7 +901,9 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 ny = nv[1];
                 nz = nv[2];
             }
-            bilateral((wxp - lox) * Ss - 0.5, fy, zc);
+            bilateral((wxp - lox) * Ss - 0.5, fy, zBase);
+            // (a heap in front of the sky: no rock near it closes or shades it)
+            const bool open = loose && std::ranges::all_of(BI, [&](size_t i) { return zf[i] != zf[i]; });
             // in a cave (scene::CaveLight): its back wall, the rock behind it and what is seen in its open
             // space take the sky and the sun its mouths and shafts let in, not the front faces around it
             double caveSky = 1, caveSun = 1;
@@ -866,8 +916,10 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                     hSk *= caveSky;
                 }
             }
-            const double s = std::max({shS, static_cast<double>(sampled(b.shs)), hdShade * hSk, 1 - caveSun}),
-                         oc = sampled(b.ao) * hAO * caveSky;
+            const double s = open ? 1 - caveSun
+                                  : std::max({shS, static_cast<double>(sampled(b.shs)), hdShade * hSk,
+                                              1 - caveSun}),
+                         oc = (open ? 1 : static_cast<double>(sampled(b.ao))) * hAO * caveSky;
             const double tn = F.tone;
             double alpha = a / static_cast<double>(full);
             const size_t pixel = static_cast<size_t>(y) * static_cast<size_t>(cw) + static_cast<size_t>(x);
@@ -875,7 +927,16 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             // linear light, the plate's tone in it; the rock keeps `highlights` of the rim light
             Colour alb{0, 0, 0};
             double rimK = 1;
-            if (OC) {
+            if (loose) {
+                if (maskView) {
+                    paintMask(*OC, d, view.mask, {}, {.sediment = 1}, 0, wxp, wyp,
+                              picture->rgba.data() + pixel * 4);
+                    picture->rgba[pixel * 4 + 3] = 255;
+                    continue;
+                }
+                alb = ochre::looseAlbedo(loose->kind, loose->shade, OC->palette());
+                rimK = OC->params().highlights;
+            } else if (OC) {
                 const double rel = zc - F.frontZ, rx = wxp - ppx * rel, ry = wyp + ppy * rel;
                 const bool walk = kind == scene::KIND.CAP || kind == scene::KIND.CAP_LOW;
                 const ochre::Part part = walk                ? ochre::Part::WalkPlate
@@ -884,10 +945,15 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 const double edge = F.wall                                ? 0
                                     : code > 0 && b.dist[j] < NO_DISTANCE ? b.dist[j] / visual::unitsPerMetre
                                                                           : 1e9;
-                const ochre::Masks mk = OC->masks(rx, ry, edge, part, detail);
+                const bool worn = traces.any() || fresh > 0;
+                ochre::Masks mk = OC->masks(rx, ry, edge, part, detail);
+                if (worn && !walk) {
+                    mk = mk.worn(traces.excavation, traces.erosion, fresh);
+                }
                 const std::uint32_t inside = tagged ? b.cavity[j] : 0;
                 if (maskView) {
-                    paintMask(*OC, d, view.mask, mk, inside, rx, ry, picture->rgba.data() + pixel * 4);
+                    paintMask(*OC, d, view.mask, mk, traces, inside, rx, ry,
+                              picture->rgba.data() + pixel * 4);
                     picture->rgba[pixel * 4 + 3] = toByte(alpha * 255);
                     continue;
                 }
@@ -905,6 +971,11 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                     for (double& c : alb) {
                         c = std::max(0.0, std::min(1.0, c + Y * tn));
                     }
+                }
+                if (worn) {
+                    alb =
+                        ochre::settled(alb, traces.minerals, traces.sediment,
+                                       walk ? ochre::Ground::WalkPlate : ochre::Ground::Rock, OC->palette());
                 }
                 rimK = walk ? 1 : OC->params().highlights;
                 if (inside && d.cavities[inside - 1].kind != CavityKind::Through) {

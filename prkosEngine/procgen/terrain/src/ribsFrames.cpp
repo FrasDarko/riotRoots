@@ -1,7 +1,7 @@
 // Port of the rib gap frames of src/ribs.js (Rock.ribs.struts, voronoi, ribFrame). The closures of
 // the reference that the opening potential `air` captures become a struct per frame (StrutField,
 // RibField), shared by the returned Frame. Keep the order of floating-point operations: see DETERMINISM.md.
-#include "parallel.hpp"
+#include "prkos/procgen/terrain/parallel.hpp"
 #include "prkos/procgen/terrain/ribs.hpp"
 #include "prkos/procgen/terrain/trace.hpp"
 #include "ribsInternal.hpp"

@@ -37,6 +37,7 @@
 ///   const paint::Shading constants = paint::shading(prepared);
 /// @endcode
 #pragma once
+#include "prkos/procgen/terrain/contactLayer.hpp"
 #include "prkos/procgen/terrain/scene.hpp"
 #include "prkos/procgen/terrainPaint/material.hpp"
 
@@ -64,7 +65,8 @@ enum class MaskView : std::uint8_t {
     Openings,    ///< The class of the openings: see-through, recess, shallow, deep (MASK_COLOURS 4..7).
     Depth,       ///< Grey: the depth of a blind cavity, 48 units white; see-through openings MASK_COLOURS 4.
     Pigment,     ///< Red: old paint, green: oxidation, blue: the peeled coat.
-    Exposure     ///< Red: the exposure E, green: wet, blue: the grooves of the layers.
+    Exposure,    ///< Red: the exposure E, green: wet, blue: the grooves of the layers.
+    Contact      ///< TileRequest::contact: red: excavation or erosion, green: sediment, blue: minerals.
 };
 /// @brief The fixed colours of the mask views (0..255): the four zones, then the four classes of opening.
 /// Rock outside any opening is MASK_ROCK in the views of the openings.
@@ -96,6 +98,11 @@ struct TileRequest {
     /// never has them: the renderer that lights it casts them itself (Shading::shadows).
     bool shadows{true};
     MaskView mask{MaskView::Pigment}; ///< What Mode::Mask shows.
+    /// What the buildings set into the rock left on it (prkos/procgen/terrainContact), for a scene of the
+    /// OchreV1 look: its traces are mixed into the pigment, the rock broken back at the cut and the heaps and
+    /// stones lying there are painted as rock, with their own depth and normal. Null: the scene alone, to the
+    /// byte. Borrowed for the call; its frame must be the scene's.
+    const contact::Layer* contact{};
 };
 
 /// @brief An RGBA8 picture with STRAIGHT (not premultiplied) alpha, rows top to bottom.

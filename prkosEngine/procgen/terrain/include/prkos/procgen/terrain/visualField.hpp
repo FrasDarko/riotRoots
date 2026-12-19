@@ -70,6 +70,8 @@ public:
     bool empty() const {
         return surfaces_.empty();
     }
+    /// @return A hash of everything at() depends on: equal for equal layers.
+    std::uint64_t key() const;
 
 private:
     struct Surface {

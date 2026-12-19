@@ -46,6 +46,12 @@ struct ShingleGrid {
     std::vector<ShingleCell> cells;
 };
 
+/// A pixel of a heap or a stone of a contact layer (TileRequest::contact), `z` far away where there is none.
+struct LoosePixel {
+    float z, nx, ny, nz, shade;
+    contact::Loose kind;
+};
+
 struct PaintContext::Buffers {
     raster::PolygonScanner scanner;
     raster::CoveragePlane cover;
@@ -61,6 +67,8 @@ struct PaintContext::Buffers {
     /// direction away from it; the opening (Data::cavities index + 1, 0 = none) a pixel lies in.
     std::vector<float> inner, innerY;
     std::vector<std::uint32_t> cavity;
+    std::vector<LoosePixel> loose;          ///< The tile's pixels, when a contact layer has any there.
+    std::vector<std::uint8_t> contactFaces; ///< Per face: whether the contact layer has maps of it here.
     Lattice volumeLattice, holeLattice;
     KindField volume[8], hole[8];
     ShingleGrid shingles[8];

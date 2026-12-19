@@ -33,6 +33,16 @@
 /// 48)`. The noise channels are listed in visual::VisualChannels; N is visual::N, with the level's noise seed
 /// for p and the seed of the surface whose layers they are for q.
 ///
+/// Where buildings are set into the rock (contact::Layer), the excavation I, the sediment S, the erosion E
+/// and the minerals M change that once, before the light:
+/// @verbatim
+///   wear  = clamp01(0.65 I + 0.50 E)                                             on the rock only
+///   paint = paint (1 - 0.72 wear); oxide = oxide (1 - 0.35 wear); peel = max(peel, 0.58 wear)
+///   albedo = lerp(lerp(albedo, lerp(exposed, oxide, 0.28), m), lerp(body, exposed, 0.38), s)
+/// @endverbatim
+/// with m = 0.24 M and s = 0.54 S on the rock, at most 0.06 and 0.08 on a walk plate (its edge must stay
+/// readable), 0.12 M and 0.32 S on a building's shell.
+///
 /// @code
 ///   using namespace prkos::terrain;
 ///   const scene::Scene s = scene::build(description, options);       // an OchreV1 description
@@ -43,6 +53,7 @@
 ///   const std::uint8_t r = paint::ochre::toByte(linear[0]);                   // sRGB for a picture
 /// @endcode
 #pragma once
+#include "prkos/procgen/terrain/contactLayer.hpp"
 #include "prkos/procgen/terrain/description.hpp"
 #include "prkos/procgen/terrain/palette.hpp"
 #include "prkos/procgen/terrain/visual.hpp"
@@ -82,6 +93,14 @@ enum class Part : std::uint8_t {
     CavityFloor ///< The floor of a blind cavity: the rock pulled towards the shadow.
 };
 
+/// @brief What sediment and minerals settle on (settled()).
+enum class Ground : std::uint8_t { Rock, WalkPlate, Shell };
+/// @return The albedo with minerals and sediment (0..1) on it, in linear light; the same colour without any.
+Colour settled(const Colour& albedo, double minerals, double sediment, Ground ground,
+               const LinearPalette& palette);
+/// @return The albedo of a heap or a stone (contact::LooseTriangle), in linear light.
+Colour looseAlbedo(contact::Loose kind, double shade, const LinearPalette& palette);
+
 /// @brief The weights of the details at one scale (detailAt): 1 where a detail is a few pixels wide or more.
 struct Detail {
     double fine = 1;   ///< The fine grain (0.16 m).
@@ -103,6 +122,9 @@ struct Masks {
     double peel{};   ///< Peeled coat: the exposed layer.
     double groove{}; ///< Groove along a layer boundary, weighted by its detail.
     double grain{};  ///< Walk plates: the factor of their grain (1 elsewhere).
+    /// @return The masks where the rock is worn: excavation and erosion 0..1, and `fresh`, 1 on a face that
+    /// broke open only now, which carries no old coats.
+    Masks worn(double excavation, double erosion, double fresh) const;
     bool operator==(const Masks&) const = default;
 };
 

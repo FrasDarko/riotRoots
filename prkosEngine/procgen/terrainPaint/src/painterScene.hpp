@@ -28,6 +28,10 @@ struct FaceInfo {
     /// back by the projection of `z - frontZ` (OchreV1 samples its pigment there, on the rock itself).
     float frontZ{};
     float cavityDepth{}; ///< OchreV1: > 0 for the floor of a blind cavity, its depth (scene::Floor::cavity).
+    /// Which maps of a contact layer are this face's (contact::FaceMap, StripMap): the prism's identity and
+    /// the slot of a flat face; a wall's slot is wallSlot, the back's backSlot (no maps).
+    int prism{-1}, slot{};
+    static constexpr int wallSlot = -1, backSlot = -2;
 };
 /// An opening of the OchreV1 look (scene::Hole::cavity), for the mask views and the inner edges of the blind
 /// cavities.
