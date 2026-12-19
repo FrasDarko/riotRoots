@@ -155,6 +155,60 @@ void bareEdges() {
            "with no rock given, a contact all round");
 }
 
+// What stands on the ends of a bridge between two ledges goes: the edge of a ledge a little higher than it,
+// and a stump at its start. A ledge that goes on past the end stays, and so does a cliff the slab runs into.
+void landings() {
+    const Style style;
+    const Platform bridge{.id = u"bridge", .points = {{0, 0}, {20, 0}}};
+    // Left: a ledge level with the bridge, a stump 1.2 m high on its edge. Right: a ledge .3 m higher.
+    const auto ledges = rockWhere([](WorldPoint p) {
+        return (p.x < .4 && p.y > 0) || (p.x > -.5 && p.x < .4 && p.y > -1.2) || (p.x > 18 && p.y > -.3);
+    });
+    const auto built = generate({}, style, {}, {}, {}, std::span{&bridge, 1}, ledges);
+    expect(built.size() == 1 && built[0].cut.size() == 1, "a bridge is one building with one cut");
+    if (built.empty() || built[0].cut.empty()) {
+        return;
+    }
+    const auto& b = built[0];
+    expect(cuts(b, {.2, -.6}) && cuts(b, {-.4, -.6}) && covers(b.taken, {.2, -.6}) &&
+               covers(b.taken, {-.4, -.6}),
+           "the stump on the start of the bridge goes, the part past the end with it");
+    expect(!cuts(b, {-1, .2}) && !covers(b.taken, {-.4, .2}), "the ledge under the stump stays");
+    expect(cuts(b, {18.2, -.15}) && cuts(b, {19.8, -.15}) && covers(b.taken, {19.8, -.15}),
+           "the edge of a higher ledge on the end of the bridge goes");
+    expect(!cuts(b, {20.6, -.15}) && !covers(b.taken, {20.1, -.15}), "past the end the ledge goes on");
+    const auto field = cutField(built, style);
+    expect(field.distanceAt({19, -.02}) < 0 && field.distanceAt({19, .02}) < 0,
+           "no strip of rock is left along the top of the slab");
+    expect(!cuts(b, {10, -.3}) && !covers(b.taken, {10, -.3}), "nothing is taken over the open span");
+
+    // A ledge that rises over the slab only some way in from its end; one the slab is laid level with.
+    const auto rising = rockWhere([](WorldPoint p) { return p.x < 1 && p.y > (p.x < .4 ? .03 : -.25); });
+    const auto over = generate({}, style, {}, {}, {}, std::span{&bridge, 1}, rising);
+    expect(!over.empty() && cuts(over[0], {.7, -.1}) && covers(over[0].taken, {.7, -.1}),
+           "rock that rises over the slab past its end goes too");
+    // The slab falls away from the ledge: past the ledge's edge its plates stand further over the slab.
+    const Platform falling{.id = u"falling", .points = {{0, 0}, {20, 5}}};
+    const auto level = rockWhere([](WorldPoint p) { return p.x < 1 && p.y > -.25; });
+    const auto past = generate({}, style, {}, {}, {}, std::span{&falling, 1}, level);
+    expect(!past.empty() && cuts(past[0], {1.5, -.6}) && !cuts(past[0], {3, -.6}),
+           "cleared as high past the ledge's edge as over it, and no further than its plates reach");
+    const auto flat = rockWhere([](WorldPoint p) { return p.x < 1 && p.y > .03; });
+    const auto laid = generate({}, style, {}, {}, {}, std::span{&bridge, 1}, flat);
+    expect(!laid.empty() && !cuts(laid[0], {.7, -.1}), "over a ledge level with the slab nothing is taken");
+
+    const auto cliff = rockWhere([](WorldPoint p) { return p.x < 1 || (p.x > 19 && p.y > -5); });
+    const auto set = generate({}, style, {}, {}, {}, std::span{&bridge, 1}, cliff);
+    expect(!set.empty() && !cuts(set[0], {.5, -.5}) && !cuts(set[0], {19.5, -.5}) &&
+               !covers(set[0].taken, {19.5, -.5}),
+           "no passage is dug into a cliff the slab runs into");
+    auto keeps = bridge;
+    keeps.terrainMasking = false;
+    const auto whole = generate({}, style, {}, {}, {}, std::span{&keeps, 1}, ledges);
+    expect(!whole.empty() && whole[0].cut.empty() && whole[0].taken.empty(),
+           "a platform that keeps the rock takes nothing of it");
+}
+
 // A room's cut holds its structure where the cast face rounds off a corner that an entrance leaves square:
 // the end of the floor slab under an entrance at the corner.
 void structureInCut() {
@@ -302,6 +356,7 @@ int main() {
     roomInRock();
     contact();
     bareEdges();
+    landings();
     structureInCut();
     supportsOnWhatIsLeft();
     tunnelEnds();

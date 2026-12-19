@@ -146,7 +146,9 @@ the seam fades out.
 
 A room's or a platform's **Terrain masking**, on by default (and a tunnel's, in its inspector), sets
 it into the rock; off, the rock stays whole over it and covers it where it lies in front, and no
-passable space appears there. A platform takes only the rock its slab covers; supports take none. An
+passable space appears there. A platform takes the rock its slab covers and, at an end that lies in the
+rock, what stands on it there lower than 2 m, so that a bridge lies open on a ledge a little higher than
+it; it digs no passage into a cliff. Supports take none. An
 entrance that leads into solid rock is outlined in red: the rock outside is not dug away for it, so
 close it, move it or reach it with a tunnel. A tunnel whose end comes out of the rock into a cave or
 the open air gets an opening there; an end in solid rock stays closed. The **Walkable** lines of the
