@@ -24,8 +24,10 @@
 /// outline turns more than 30 degrees, and with the curve's normal where it turns less.
 ///
 /// With Style::rounded (profile E) every edge of the cross-section curves back into the face running
-/// back from it, over 0.436 of the structure's local thickness (a superellipse of power 2.8 in depth),
-/// and inside, where a rear wall stands behind, the faces meet it in a cove (Style::rearCoveM).
+/// back from it, over 0.436 of the structure's local thickness (a superellipse of power 2.8 in depth; the
+/// thickness is that of the largest disc that fits into the section there), and inside, where a rear wall
+/// stands behind, the faces meet it in a cove (Style::rearCoveM), which runs out where a smooth curve leads
+/// out of the building.
 /// Otherwise the faces run straight back and a bevel runs along the cross-section's edges. Supports are
 /// always rounded: their surface comes with them (Support::surface), drawn as far as it is turned towards
 /// the eye and ending there in a smooth line (taken on the curve of the surface between its points, not
@@ -75,6 +77,9 @@ struct MeshVertex {
     std::array<float, 3> normal{}; ///< Unit surface normal: x right, y down, z towards the viewer.
     Face face{};
     std::uint16_t building{}; ///< Which of the buildings drawn it belongs to: into Mesh::origins.
+    /// How much of a hollow's shade the corner takes, 0 to 1; negative: all for `Rear` and `Inner`, none for
+    /// the rest. Set where one smooth curve passes from inside to outside, so that the light does not jump.
+    float hollow{-1};
     bool operator==(const MeshVertex&) const = default;
 };
 /// @brief Triangles of buildings, three vertices each, in the order they must be drawn: whatever is

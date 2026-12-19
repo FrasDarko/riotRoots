@@ -75,8 +75,7 @@ bool insideEvenOdd(std::span<const Ring> rings, WorldPoint p) {
     return inside;
 }
 
-/// How thick the structure of a section is at each point of its rings: how far a ray from the point
-/// straight into the solid runs before it leaves it.
+/// How thick the structure of a section is at each point of its rings.
 class Thickness {
 public:
     explicit Thickness(std::span<const SectionRing> section) : section_(section) {
@@ -92,38 +91,51 @@ public:
             }
         }
     }
+    /// Twice the radius of the largest disc inside the solid that touches the ring at vertex `k` and lies
+    /// along `inward`: the thickness of the final volume there, not how far a ray runs (which, at the end
+    /// of a slab or in a cove, measures the length of the piece). At most `thickestM`.
     double at(size_t r, size_t k, WorldPoint inward) const {
         const auto& ring = section_[r].ring;
         const auto o = ring[k];
-        const auto far = along(o, inward, thickestM);
-        double best = thickestM;
         const size_t before = (k + ring.size() - 1) % ring.size();
-        for (auto x = cellOf(std::min(o.x, far.x)); x <= cellOf(std::max(o.x, far.x)); ++x) {
-            for (auto y = cellOf(std::min(o.y, far.y)); y <= cellOf(std::max(o.y, far.y)); ++y) {
-                const auto found = cells_.find(key(x, y));
-                if (found == cells_.end()) {
-                    continue;
-                }
-                for (const auto& [ring2, edge] : found->second) {
-                    if (ring2 == r && (edge == k || edge == before)) {
+        // The disc of radius `radius` fits when no other edge comes nearer to its centre than that.
+        const auto fits = [&](double radius) {
+            const auto c = along(o, inward, radius);
+            const double slack = radius - (.02 * radius + 1e-3);
+            for (auto x = cellOf(c.x - radius); x <= cellOf(c.x + radius); ++x) {
+                for (auto y = cellOf(c.y - radius); y <= cellOf(c.y + radius); ++y) {
+                    const auto found = cells_.find(key(x, y));
+                    if (found == cells_.end()) {
                         continue;
                     }
-                    const auto& other = section_[ring2].ring;
-                    const auto a = other[edge], b = other[(edge + 1) % other.size()];
-                    const WorldPoint e{b.x - a.x, b.y - a.y}, w{a.x - o.x, a.y - o.y};
-                    const double den = inward.x * e.y - inward.y * e.x;
-                    if (std::abs(den) < 1e-12) {
-                        continue;
-                    }
-                    const double t = (w.x * e.y - w.y * e.x) / den,
-                                 u = (w.x * inward.y - w.y * inward.x) / den;
-                    if (t > 1e-6 && u >= 0 && u <= 1) {
-                        best = std::min(best, t);
+                    for (const auto& [ring2, edge] : found->second) {
+                        if (ring2 == r && (edge == k || edge == before)) {
+                            continue;
+                        }
+                        const auto& other = section_[ring2].ring;
+                        const auto a = other[edge], b = other[(edge + 1) % other.size()];
+                        const WorldPoint e{b.x - a.x, b.y - a.y};
+                        const double len2 = e.x * e.x + e.y * e.y;
+                        const double t =
+                            len2 > 0 ? std::clamp(((c.x - a.x) * e.x + (c.y - a.y) * e.y) / len2, 0., 1.)
+                                     : 0.;
+                        if (std::hypot(c.x - a.x - t * e.x, c.y - a.y - t * e.y) < slack) {
+                            return false;
+                        }
                     }
                 }
             }
+            return true;
+        };
+        double low = 0, high = thickestM / 2;
+        if (fits(high)) {
+            return thickestM;
         }
-        return best;
+        for (int step = 0; step < 12; ++step) {
+            const double middle = (low + high) / 2;
+            (fits(middle) ? low : high) = middle;
+        }
+        return 2 * low;
     }
 
 private:
@@ -151,8 +163,9 @@ struct Builder {
     std::vector<Band> bands;
     std::vector<MeshVertex> banded;
 
-    MeshVertex at(WorldPoint p, double back, Normal normal, Face face) const {
-        return {float(p.x), float(p.y - rise * back + walkFrontM), float(back), normal, face, building};
+    MeshVertex at(WorldPoint p, double back, Normal normal, Face face, float hollow = -1) const {
+        return {float(p.x), float(p.y - rise * back + walkFrontM), float(back), normal, face, building,
+                hollow};
     }
     void band(double height, std::initializer_list<MeshVertex> corners) {
         bands.push_back({height, banded.size(), corners.size()});
@@ -215,6 +228,68 @@ struct Builder {
             const auto before = n.edges[(v + count - 1) % count], after = n.edges[v];
             return before.x * after.x + before.y * after.y >= smoothCorner ? n.corners[v] : n.edges[e];
         };
+        // How much of the hollow's shade each end of an edge takes. An edge is faces or not, but where two
+        // edges of one smooth curve differ (a fillet where a slab leaves a wall) the change is spread along
+        // the curve, so no line shows where the face kind changes.
+        std::vector<double> faces(count), vertexShare(count);
+        std::vector<bool> smooth(count);
+        for (size_t k = 0; k < count; ++k) {
+            faces[k] = part.inner[k] ? 1. : 0.;
+        }
+        for (size_t v = 0; v < count; ++v) {
+            const size_t before = (v + count - 1) % count;
+            smooth[v] = n.edges[before].x * n.edges[v].x + n.edges[before].y * n.edges[v].y >= smoothCorner;
+            vertexShare[v] = (faces[before] + faces[v]) / 2;
+        }
+        for (int pass = 0; pass < 6; ++pass) {
+            auto next = vertexShare;
+            for (size_t v = 0; v < count; ++v) {
+                const size_t before = (v + count - 1) % count, after = (v + 1) % count;
+                if (smooth[v] && faces[before] != faces[v]) {
+                    next[v] = vertexShare[v];
+                } else if (smooth[v]) {
+                    // Inside a run of one kind the share only drifts where a change is near.
+                    next[v] = (smooth[before] ? vertexShare[before] : vertexShare[v]) / 4 +
+                              vertexShare[v] / 2 + (smooth[after] ? vertexShare[after] : vertexShare[v]) / 4;
+                }
+            }
+            vertexShare = std::move(next);
+        }
+        // The share at the start (0) or the end (1) of edge `e`: its own kind at a sharp corner.
+        const auto shareAt = [&](size_t e, int end) {
+            const size_t v = end == 0 ? e : (e + 1) % count;
+            return float(smooth[v] ? vertexShare[v] : faces[e]);
+        };
+        // The cove into a rear wall fades out towards a place where one smooth curve passes from an inside
+        // edge to an outside one (a fillet where a slab leaves a wall): there the next edge has no cove, and
+        // a cove that stopped short would show as a cut. Per vertex, so that it also fades along an edge.
+        std::vector<double> coveShare(count, 1.);
+        {
+            constexpr double reachM = .5;
+            const auto length = [&](size_t e) {
+                return std::hypot(ring[(e + 1) % count].x - ring[e].x, ring[(e + 1) % count].y - ring[e].y);
+            };
+            for (size_t v = 0; v < count; ++v) {
+                const size_t before = (v + count - 1) % count;
+                if (!smooth[v] || part.inner[before] == part.inner[v]) {
+                    continue;
+                }
+                coveShare[v] = 0;
+                for (const int direction : {1, -1}) {
+                    double walked = 0;
+                    size_t at = v;
+                    for (size_t step = 0; step < count && walked < reachM; ++step) {
+                        const size_t side = direction > 0 ? at : (at + count - 1) % count;
+                        walked += length(side);
+                        at = direction > 0 ? (at + 1) % count : (at + count - 1) % count;
+                        coveShare[at] = std::min(coveShare[at], std::min(1., walked / reachM));
+                        if (!smooth[at]) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         const double cove = std::max(0., style.rounded ? style.rearCoveM : 0.);
         for (size_t k = 0; k < count; ++k) {
             const size_t j = (k + 1) % count;
@@ -230,6 +305,7 @@ struct Builder {
                 });
             }
             const double c = rearBehind ? std::min(cove, .45 * depth) : 0.;
+            const double ca = c * coveShare[k], cb = c * coveShare[j]; // at the edge's two ends
             const Face face = part.inner[k] ? Face::Inner : Face::Side;
             // The back lies higher on screen: an edge whose outward normal points up shows its face.
             if (n.edges[k].y < -1e-9) {
@@ -240,29 +316,31 @@ struct Builder {
                     std::clamp(int(std::ceil(std::abs(b.y - a.y) / pieceRiseM)), 1, mostPieces);
                 const auto corner = [&](double t, double back) {
                     const auto normal = unit({ma.x + (mb.x - ma.x) * t, ma.y + (mb.y - ma.y) * t});
+                    const float share = shareAt(k, 0) + (shareAt(k, 1) - shareAt(k, 0)) * float(t);
                     return at({a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t}, back,
-                              Normal{float(normal.x), float(normal.y), 0}, face);
+                              Normal{float(normal.x), float(normal.y), 0}, face, share);
                 };
                 for (int piece = 0; piece < pieces; ++piece) {
                     const double t0 = double(piece) / pieces, t1 = double(piece + 1) / pieces;
                     const auto a0 = corner(t0, round[k] + (round[j] - round[k]) * t0),
                                b0 = corner(t1, round[k] + (round[j] - round[k]) * t1),
-                               b1 = corner(t1, depth - c), a1 = corner(t0, depth - c);
+                               b1 = corner(t1, depth - ca - (cb - ca) * t1),
+                               a1 = corner(t0, depth - ca - (cb - ca) * t0);
                     // By its lower end: whatever stands on it there is higher, and is drawn after it.
                     band(std::max(a.y + (b.y - a.y) * t0, a.y + (b.y - a.y) * t1), {a0, b0, b1, a0, b1, a1});
                 }
             }
             if (c > 0) {
                 // From the face at depth - c to the rear wall, c out into the inside.
-                Line from{{a, b}, {depth - c, depth - c}, {normalOf(ma, 0), normalOf(mb, 0)}};
+                Line from{{a, b}, {depth - ca, depth - cb}, {normalOf(ma, 0), normalOf(mb, 0)}};
                 std::vector<MeshVertex> strip;
                 for (int s = 1; s <= coveSteps; ++s) {
                     const double theta = std::numbers::pi / 2 * s / coveSteps;
-                    const double out = c * (1 - std::cos(theta)), back = depth - c + c * std::sin(theta);
-                    Line to{{along(a, n.corners[k], out), along(b, n.corners[j], out)},
-                            {back, back},
-                            {normalOf(times(ma, std::cos(theta)), std::sin(theta)),
-                             normalOf(times(mb, std::cos(theta)), std::sin(theta))}};
+                    const double sine = std::sin(theta), cosine = std::cos(theta);
+                    Line to{{along(a, n.corners[k], ca * (1 - cosine)),
+                             along(b, n.corners[j], cb * (1 - cosine))},
+                            {depth - ca + ca * sine, depth - cb + cb * sine},
+                            {normalOf(times(ma, cosine), sine), normalOf(times(mb, cosine), sine)}};
                     quad(from, to, 0, 1, Face::Inner, strip);
                     from = std::move(to);
                 }
@@ -616,9 +694,10 @@ float facing(const MeshVertex& vertex, const std::array<float, 3>& towardsLight)
 float lightness(const MeshVertex& vertex, const std::array<float, 3>& towardsLight) {
     float value = ambientLight + directLight * facing(vertex, towardsLight);
     // Inside a room the light comes in through its open front only: the deeper, the less.
-    if (vertex.face == Face::Rear || vertex.face == Face::Inner) {
-        value *= 1 - hollowShade * std::clamp(vertex.depth / float(defaultDepthM), 0.f, 1.f);
-    }
+    const float hollow = vertex.hollow >= 0                                          ? vertex.hollow
+                         : (vertex.face == Face::Rear || vertex.face == Face::Inner) ? 1.f
+                                                                                     : 0.f;
+    value *= 1 - hollowShade * hollow * std::clamp(vertex.depth / float(defaultDepthM), 0.f, 1.f);
     return std::clamp(value, 0.f, 1.f);
 }
 

@@ -5,11 +5,14 @@
 #include "prkos/procgen/buildings/buildings.hpp"
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace {
 using prkos::Ring;
@@ -1146,6 +1149,47 @@ void drawn() {
                                 }),
         "a draft draws the support's outline flat");
 }
+
+void curvedSurfaces() {
+    const std::array<float, 3> sun{-.39f, -.84f, .37f};
+    // Alone in the air: as round at its ends as along it, by its thickness and not by its length.
+    const auto lone = platform(u"slab", {{0, 0}, {12, 0}}, .5);
+    const auto slab = extrude(generate({}, Style{}, {}, {}, {}, std::span{&lone, 1}), Style{}, {});
+    float deepest = 0;
+    for (const auto& v : slab.vertices) {
+        deepest = v.face == Face::Bevel ? std::max(deepest, v.depth) : deepest;
+    }
+    expect(deepest > .1f && deepest < .436f * .5f * 1.05f,
+           "a slab's edges are rounded by its thickness, " + std::to_string(deepest) + " m deep");
+    // A slab out of the middle of a room's wall: round where it leaves the wall, its curves run from inside
+    // to outside. Corners of two faces at one place and with one normal are lit alike there, whatever the
+    // faces' kinds (looked at before the cove, which has its own curve).
+    const std::vector<Room> rooms{{u"hall", {0, 10, -5, 0}}};
+    const auto balcony = platform(u"balcony", {{4, -2.5}, {18, -2.5}}, .8);
+    const auto mesh = extrude(generate(rooms, Style{}, {}, {}, {}, std::span{&balcony, 1}), Style{}, {});
+    const auto largestJump = [&](bool byKind) {
+        std::map<std::array<long, 5>, std::pair<float, float>> lit;
+        float jump = 0;
+        for (auto v : mesh.vertices) {
+            if ((v.face != Face::Side && v.face != Face::Inner) || v.normal[2] != 0 || v.depth > 3) {
+                continue;
+            }
+            v.hollow = byKind ? -1 : v.hollow;
+            const float light = lightness(v, sun);
+            const auto at = [](float value) { return std::lround(double(value) * 1e4); };
+            auto& [least, most] =
+                lit.try_emplace({at(v.x), at(v.y), at(v.depth), at(v.normal[0]), at(v.normal[1])}, light,
+                                light)
+                    .first->second;
+            least = std::min(least, light);
+            most = std::max(most, light);
+            jump = std::max(jump, most - least);
+        }
+        return jump;
+    };
+    expect(largestJump(true) > .02f, "the scene has a curve from inside to outside");
+    expect(largestJump(false) < 1e-4f, "the light runs on where a curve passes from inside to outside");
+}
 } // namespace
 
 int main() {
@@ -1169,6 +1213,7 @@ int main() {
     tunnelMouth();
     windows();
     drawn();
+    curvedSurfaces();
     if (failures) {
         std::printf("platforms: %d checks failed\n", failures);
         return 1;
