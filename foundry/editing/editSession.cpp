@@ -197,6 +197,7 @@ void EditSession::prepareHistory(std::vector<Snapshot>& history) {
             delete entry;
         });
     cold.document->save(*archive);
+    cold.regionsAside = !cold.document->regionsAside.empty();
     cold.archive = std::move(archive);
     cold.document.reset();
 }
@@ -891,10 +892,14 @@ bool EditSession::restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to
         restoreGeometry(*loaded);
     } else if (!snapshot.document) {
         loaded = prkos::LevelDocument::load(*snapshot.archive);
+        if (snapshot.regionsAside) {
+            loaded->setRegionsAside();
+        }
     }
     auto& restored = snapshot.document ? *snapshot.document : *loaded;
     prepareHistory(to);
-    Snapshot inverse{{}, revision, {}, snapshot.geometry};
+    Snapshot inverse{{}, revision};
+    inverse.geometry = snapshot.geometry;
     if (!inverse.geometry) {
         inverse.document = std::make_unique<prkos::LevelDocument>();
     }

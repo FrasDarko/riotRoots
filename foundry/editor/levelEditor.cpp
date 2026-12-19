@@ -23,17 +23,31 @@ double segmentDistance(WorldPoint p, WorldPoint a, WorldPoint b) {
     return distance(p, {a.x + t * dx, a.y + t * dy});
 }
 } // namespace
+prkos::LevelDocument LevelEditor::readLevel(const std::filesystem::path& path) {
+    auto level = prkos::LevelDocument::load(path);
+    level.setRegionsAside();
+    return level;
+}
+std::string LevelEditor::openedMessage() const {
+    const auto& doc = session.document();
+    std::string text = "Opened " + file.filename().string();
+    if (!doc.regionsAside.empty()) {
+        text += "  |  Rooms of the earlier generator are not shown; the level keeps them";
+    }
+    if (!doc.retainedFields().empty()) {
+        text += "  |  See preserved fields in the inspector";
+    }
+    return text;
+}
 LevelEditor::LevelEditor(const char* filename, SDL_Window* window, Graphics& graphics)
     : ui(window, graphics.drawTarget()) {
     if (filename) {
         file = filename;
-        session.replace(prkos::LevelDocument::load(file));
-        message =
-            "Opened " + file.filename().string() +
-            (session.document().retainedFields().empty() ? "" : "  |  See preserved fields in the inspector");
+        session.replace(readLevel(file));
+        message = openedMessage();
         const auto& doc = session.document();
         // A level that is only rock, or only buildings, so far: start where the work is.
-        if (doc.authored.paths.empty() && doc.regions.empty()) {
+        if (doc.authored.paths.empty()) {
             const bool buildings =
                 !doc.buildingRooms.empty() || !doc.buildingTunnels.empty() || !doc.buildingPlatforms.empty();
             if (doc.terrain && !buildings) {
@@ -86,7 +100,7 @@ bool LevelEditor::confirm(std::string requested) {
     message = "Unsaved changes.";
     return false;
 }
-void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces, bool inspectFields) {
+void LevelEditor::selectAt(WorldPoint point, double tolerance, bool inspectFields) {
     chosenOpening.reset();
     tunnelPoint.reset();
     platformPoint.reset();
@@ -98,39 +112,6 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
     dirtyCanvas = true;
     vertex.reset();
     origin = point;
-    auto containsPointer = [&](const auto& b) {
-        return point.x >= b.left - tolerance && point.x <= b.right + tolerance &&
-               point.y >= b.top - tolerance && point.y <= b.bottom + tolerance;
-    };
-    auto pickRegion = [&](const auto& region) {
-        const auto b = region.bounds;
-        selected = region.id;
-        kind = Kind::Region;
-        resizeEdges = edgesNear(b, point, tolerance);
-        if (resizeEdges && region.envelope) {
-            roomBoundary = (resizeEdges & leftEdge)    ? "left"
-                           : (resizeEdges & rightEdge) ? "right"
-                           : (resizeEdges & topEdge)   ? "roof"
-                                                       : "floor";
-        }
-    };
-    if (cycleSpaces && legacyRooms) {
-        // Identical front/rear rectangles have no exposed edge to click. Traverse the authored
-        // stack on demand, including spaces under a tread, without changing the document.
-        const auto& regions = session.document().regions;
-        const auto current = std::find_if(regions.begin(), regions.end(),
-                                          [&](const auto& region) { return region.id == previous; });
-        size_t index = current == regions.end() ? 0 : size_t(current - regions.begin()) + 1;
-        for (size_t count = 0; count < regions.size(); ++count) {
-            const auto& region = regions[index++ % regions.size()];
-            if (containsPointer(region.bounds)) {
-                pickRegion(region);
-                dragging = true;
-                focusSelection = true;
-                return;
-            }
-        }
-    }
     double best = tolerance;
     const auto& paths = session.document().authored.paths;
     auto pickSurface = [&](const auto& id, double d) {
@@ -203,27 +184,6 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
             focusSelection = true;
             return;
         }
-        for (const auto& [key, site] : session.islands().architectureSites()) {
-            if (!legacyRooms) {
-                break;
-            }
-            for (const auto& building : site.plan->buildings) {
-                for (const auto& o : building.openings) {
-                    const double d = segmentDistance(point, o.a, o.b);
-                    if (d > best) {
-                        continue;
-                    }
-                    best = d;
-                    selected = o.owner;
-                    roomBoundary = o.boundary;
-                    kind = Kind::Region;
-                }
-            }
-        }
-        if (!selected.empty()) {
-            focusSelection = true;
-            return;
-        }
     }
     // A tunnel's line and handles and a platform's top before the rooms and openings they reach; a
     // tunnel's clear space and a platform's slab after them.
@@ -234,101 +194,7 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance, bool cycleSpaces,
                              pickBuildingPlatform(point, tolerance, previous, true))) {
         return;
     }
-    if (selected.empty() && !legacyRooms) {
-        return;
-    }
     if (selected.empty()) {
-        // Resolve generated tread and wall hits to their persistent authored boundary controls.
-        for (const auto& [key, site] : session.islands().architectureSites()) {
-            for (const auto& building : site.plan->buildings) {
-                for (const auto& piece : building.shell) {
-                    if (!piece.properties.physical) {
-                        continue;
-                    }
-                    auto prior = piece.outline.back();
-                    for (auto p : piece.outline) {
-                        const auto d = segmentDistance(point, prior, p);
-                        if (d <= best) {
-                            const auto& regions = session.document().regions;
-                            auto it =
-                                std::ranges::find(regions, building.owner, &prkos::architecture::Region::id);
-                            if (it != regions.end()) {
-                                pickRegion(*it);
-                                roomBoundary = piece.boundary.substr(0, piece.boundary.find('-'));
-                                best = d;
-                            } else if (findTunnel(building.owner)) {
-                                selected = building.owner;
-                                kind = Kind::Tunnel;
-                                best = d;
-                            }
-                        }
-                        prior = p;
-                    }
-                }
-            }
-        }
-        if (kind == Kind::Region) {
-            dragging = true;
-            focusSelection = true;
-            return;
-        }
-        if (kind == Kind::Tunnel) {
-            focusSelection = true;
-            return;
-        }
-        // Select the most specific room under the pointer. Edges and corners resize independently.
-        double area = std::numeric_limits<double>::infinity();
-        for (const auto& region : session.document().regions) {
-            const auto b = region.bounds;
-            if (!containsPointer(b)) {
-                continue;
-            }
-            double size = (b.right - b.left) * (b.bottom - b.top);
-            if (size < area || (size == area && region.id == previous)) {
-                area = size;
-                pickRegion(region);
-            }
-        }
-        if (kind == Kind::Region) {
-            if (inspectFields && !resizeEdges) {
-                // Test the projected field outline in its own plane, nearest partition first.
-                double nearest = std::numeric_limits<double>::infinity();
-                const bool keepOwner = previous == selected;
-                for (const auto& [key, site] : session.islands().architectureSites()) {
-                    for (const auto& h : site.plan->buildings) {
-                        for (const auto& p : h.panels) {
-                            if (p.depth >= nearest || (keepOwner && p.room != previous)) {
-                                continue;
-                            }
-                            const double factor = 1 + p.depth / 27;
-                            WorldPoint q{h.eye.x + (point.x - h.eye.x) * factor,
-                                         h.eye.y + (point.y - h.eye.y) * factor};
-                            if (prkos::insidePolygon(q, p.outline)) {
-                                selected = p.room;
-                                fieldSelection = p.id;
-                                nearest = p.depth;
-                            }
-                        }
-                    }
-                }
-            }
-            dragging = fieldSelection.empty();
-            focusSelection = true;
-        } else {
-            // A generated tunnel is selected by its interior, to shape it; it never moves.
-            for (const auto& [key, site] : session.islands().architectureSites()) {
-                for (const auto& building : site.plan->buildings) {
-                    const auto rear =
-                        std::ranges::find(building.shell, "rear", &prkos::architecture::RoomPiece::boundary);
-                    if (rear != building.shell.end() && prkos::insidePolygon(point, rear->outline) &&
-                        findTunnel(building.owner)) {
-                        selected = building.owner;
-                        kind = Kind::Tunnel;
-                        focusSelection = true;
-                    }
-                }
-            }
-        }
         return;
     }
     // Prefer a handle on the selected line over a translation within the same hit radius.
@@ -367,15 +233,12 @@ void LevelEditor::accept(prkos::Camera& camera, Graphics& graphics) {
         editName = "seed";
         message = "Seed changed";
     } else if (prompt == Prompt::Open) {
-        auto loaded = prkos::LevelDocument::load(input);
-        session.replace(std::move(loaded));
+        session.replace(readLevel(input));
         deferredEdit = nullptr;
         file = input;
         selected.clear();
         fit(camera, canvasView);
-        message =
-            "Opened " + file.filename().string() +
-            (session.document().retainedFields().empty() ? "" : "  |  See preserved fields in the inspector");
+        message = openedMessage();
     } else if (prompt == Prompt::Report) {
         refreshSurvey();
         std::ofstream report;
@@ -502,8 +365,7 @@ void LevelEditor::action(SDL_Keycode key, prkos::Camera& camera, bool saveAs) tr
     switch (key) {
     case SDLK_V:
         tool = Tool::Select;
-        message = legacyRooms ? "Click to select. Shift+click cycles overlapping functional spaces."
-                              : "Click to select.";
+        message = "Click to select.";
         break;
     case SDLK_P:
         tool = Tool::Surface;
@@ -515,21 +377,12 @@ void LevelEditor::action(SDL_Keycode key, prkos::Camera& camera, bool saveAs) tr
         message = "Click below a deck to place a structural mount.";
         break;
     case SDLK_B:
-        if (!saveAs || !legacyRooms) {
-            // Pressed again, the Building tool goes on to its next mode: rooms, openings, tunnels, platforms.
-            chooseBuildingMode(tool != Tool::Building                  ? buildingMode
-                               : buildingMode == BuildingMode::Room    ? BuildingMode::Opening
-                               : buildingMode == BuildingMode::Opening ? BuildingMode::Tunnel
-                               : buildingMode == BuildingMode::Tunnel  ? BuildingMode::Platform
-                                                                       : BuildingMode::Room);
-            break;
-        }
-        if (!session.document().hasArchitecture()) {
-            message = "This document preserves an earlier architectural version.";
-            break;
-        }
-        tool = Tool::Region;
-        message = "Drag two corners to define a functional space.";
+        // Pressed again, the Building tool goes on to its next mode: rooms, openings, tunnels, platforms.
+        chooseBuildingMode(tool != Tool::Building                  ? buildingMode
+                           : buildingMode == BuildingMode::Room    ? BuildingMode::Opening
+                           : buildingMode == BuildingMode::Opening ? BuildingMode::Tunnel
+                           : buildingMode == BuildingMode::Tunnel  ? BuildingMode::Platform
+                                                                   : BuildingMode::Room);
         break;
     case SDLK_R:
         tool = Tool::Reserve;
@@ -994,83 +847,6 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
             rect({r.bounds.left + dx, r.bounds.top + dy}, {r.bounds.right + dx, r.bounds.bottom + dy});
         }
     }
-    if (overlays && legacyRooms) {
-        for (const auto& r : doc.regions) {
-            const bool current = selected == r.id || group.contains(r.id);
-            auto b = current && dragging && !shapeHandle && tool == Tool::Select ? regionPreview(r.bounds)
-                                                                                 : r.bounds;
-            color(renderer, current ? SDL_Color{255, 213, 128, 255} : SDL_Color{108, 173, 189, 255});
-            rect({b.left, b.top}, {b.right, b.bottom});
-            if (current) {
-                for (double x : {b.left, b.right}) {
-                    for (double y : {b.top, b.bottom}) {
-                        mark({x, y});
-                    }
-                }
-            }
-        }
-        if (why) {
-            for (const auto& [key, site] : islands.architectureSites()) {
-                for (const auto& h : site.plan->buildings) {
-                    if (selected.empty() || h.owner == selected) {
-                        for (const auto& piece : h.shell) {
-                            if (!piece.properties.physical || piece.outline.empty()) {
-                                continue;
-                            }
-                            color(renderer, {109, 194, 217, 255});
-                            pathLine(piece.outline);
-                            line(piece.outline.back(), piece.outline.front());
-                            color(renderer, {139, 240, 158, 255});
-                            pathLine(piece.walk);
-                        }
-                        color(renderer, {255, 188, 85, 255});
-                        for (const auto& aperture : h.openings) {
-                            if (aperture.boundary == "rear") {
-                                continue;
-                            }
-                            line(aperture.a, aperture.b);
-                            mark(aperture.a);
-                            mark(aperture.b);
-                        }
-                        color(renderer, {246, 124, 96, 255});
-                        for (const auto& root : h.roots) {
-                            mark(root.position);
-                        }
-                    }
-                    for (const auto& p : h.panels) {
-                        if (p.room != selected || (!fieldSelection.empty() && fieldSelection != p.id)) {
-                            continue;
-                        }
-                        color(renderer, {232, 189, 94, 255});
-                        auto prior = prkos::architecture::projectBehind(p.outline.back(), h.eye, p.depth);
-                        for (auto v : p.outline) {
-                            auto q = prkos::architecture::projectBehind(v, h.eye, p.depth);
-                            line(prior, q);
-                            prior = q;
-                        }
-                    }
-                    if (h.owner == selected ||
-                        std::any_of(h.panels.begin(), h.panels.end(),
-                                    [&](const auto& p) { return p.room == selected; })) {
-                        color(renderer, {97, 190, 178, 255});
-                        if (h.frame) {
-                            for (const auto& e : h.frame->graph.edges) {
-                                for (size_t i = 1; i < e.points.size(); ++i) {
-                                    line(
-                                        prkos::architecture::projectBehind(e.points[i - 1], h.eye,
-                                                                           h.frameDepth),
-                                        prkos::architecture::projectBehind(e.points[i], h.eye, h.frameDepth));
-                                }
-                            }
-                        }
-                        for (const auto& root : h.roots) {
-                            mark(root.position);
-                        }
-                    }
-                }
-            }
-        }
-    }
     drawBuildingGuides(renderer, camera, view, scale);
     auto highlightOpening = [&](const prkos::architecture::RoomOpening& opening) {
         color(renderer, opening.window ? SDL_Color{95, 198, 251, 255} : SDL_Color{72, 255, 158, 255});
@@ -1223,7 +999,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
                     }
                 }
             }
-            if (surveyLayer == 5) {
+            if (surveyLayer == 4) {
                 color(renderer, {133, 225, 172, 255});
                 for (const auto& transition : survey.transitions) {
                     for (const auto& segment : transition.openings) {
@@ -1232,9 +1008,11 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
                 }
             }
             color(renderer, {225, 158, 123, 255});
-            for (const auto& envelope : surveyLayer == 3 ? survey.zones : survey.design) {
-                rect({envelope.bounds.left, envelope.bounds.top},
-                     {envelope.bounds.right, envelope.bounds.bottom});
+            if (surveyLayer == 3) {
+                for (const auto& envelope : survey.zones) {
+                    rect({envelope.bounds.left, envelope.bounds.top},
+                         {envelope.bounds.right, envelope.bounds.bottom});
+                }
             }
         } else if (surveyLayer == 2) {
             color(renderer, {140, 223, 121, 255});

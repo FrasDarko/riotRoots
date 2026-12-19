@@ -1,5 +1,5 @@
 // The level document keeps the rooms, tunnels and platforms of cast buildings, their style, their material
-// and the designer's openings (buildingsV1).
+// and the designer's openings (buildingsV1), and the regions set aside.
 #include "prkos/level/levelDocument.hpp"
 #include <cstdio>
 #include <stdexcept>
@@ -170,6 +170,23 @@ int main() {
                     R"("buildingsV1": {"rooms": [{"id": "a", "left": 0, "right": 4, "top": -3, "bottom": 0,
         "windows": [{"left": 1, "right": 1, "top": -2, "bottom": -1}]}]}})"),
            "a window needs a width");
+    // Rooms of the earlier generator set aside: in the level's content and in its file, to the letter (an
+    // edited one loses its old `riseM` when it is saved), but not among what rooms are made from.
+    const std::string area = R"("environment": {"areas": [{"id": "room-7", "purpose": "hall", "note": "kept",
+        "bounds": {"left": 30, "right": 40, "top": -6, "bottom": 0},
+        "roomEnvelopeV1": {"boundaries": {"roof": {"riseM": 0.5}}}}]})";
+    const auto shown = prkos::LevelDocument::parse(head + area + "}");
+    auto aside = shown;
+    aside.setRegionsAside();
+    expect(shown.regions.size() == 1 && aside.regions.empty() && aside.regionsAside == shown.regions,
+           "regions are set aside");
+    expect(aside.contentBounds() == shown.contentBounds(), "regions set aside count in the content");
+    expect(shown.serialize().find("riseM") == std::string::npos &&
+               aside.serialize().find("\"riseM\": 0.5") != std::string::npos &&
+               aside.serialize().find("\"note\": \"kept\"") != std::string::npos,
+           "a region set aside is saved as it was read");
+    expect(prkos::LevelDocument::parse(aside.serialize()).regions == shown.regions,
+           "and is a region again when the file is read");
     if (failures == 0) {
         std::puts("level buildings: all checks passed");
     }

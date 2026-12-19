@@ -23,13 +23,12 @@ void LevelEditor::surveyPanel(prkos::Camera& camera) {
     }
     tip("Set the lower survey reference elevation. Physical bearings still require explicit ground.");
     const char* layers[] = {"Regions and openness", "Mounting surfaces", "Growth candidates",
-                            "Reserved and free",    "Design regions",    "Architectural decisions"};
+                            "Reserved and free", "Transitions"};
     const char* hints[] = {"Inspect free volumes bounded by built front treads or surveyed solids.",
                            "Inspect exposed segments, outward normals and clear reach up to six metres.",
                            "Inspect soil-rooted envelopes after clearance and exclusion checks.",
                            "Inspect protected envelopes and their depth planes.",
-                           "Inspect fitted design regions and effective purposes.",
-                           "Inspect accepted room and infill planning decisions."};
+                           "Inspect the openings from one measured space to the next."};
     if (ImGui::BeginCombo("Evidence", layers[surveyLayer])) {
         for (int i = 0; i < int(std::size(layers)); ++i) {
             if (option(layers[i], hints[i], surveyLayer == i)) {
@@ -42,50 +41,43 @@ void LevelEditor::surveyPanel(prkos::Camera& camera) {
         traceItem("Evidence");
         tip("Choose the measured evidence drawn on the canvas.");
     }
-    if (surveyLayer == 3 || surveyLayer == 4) {
-        const auto& marks = surveyLayer == 3 ? survey.zones : survey.design;
-        if (marks.empty()) {
+    if (surveyLayer == 3) {
+        if (survey.zones.empty()) {
             ImGui::TextWrapped("No authored envelopes in this layer.");
         }
-        for (const auto& mark : marks) {
+        for (const auto& mark : survey.zones) {
             value(prkos::idText(mark.id).c_str(), mark.kind + " / " + mark.layer);
         }
-        if (surveyLayer == 3) {
-            ImGui::TextWrapped("Tread outlines show the first metre of clearance above built surfaces.");
-            section("CONFLICTS");
-            for (size_t i = 0; i < survey.conflicts.size(); ++i) {
-                const auto& c = survey.conflicts[i];
-                ImGui::PushID(int(i));
-                value(c.planned ? "Planned conflict" : "Conflict",
-                      c.effect + " / " + prkos::idText(c.object) + " / " + prkos::idText(c.reservation));
-                if (button("Inspect reservation",
-                           "Select the owning reservation or design region and focus its bounds.")) {
-                    selected = c.reservation;
-                    kind = std::any_of(doc.regions.begin(), doc.regions.end(),
-                                       [&](const auto& r) { return r.id == selected; })
-                               ? Kind::Region
-                           : std::any_of(doc.authored.reservations.begin(), doc.authored.reservations.end(),
-                                         [&](const auto& r) { return r.id == selected; })
-                               ? Kind::Reservation
-                               : Kind::None;
-                    group.clear();
-                    fieldSelection.clear();
-                    selectedVertex.reset();
-                    // File-supplied growth and mounting envelopes remain inspectable in this survey.
-                    focusSelection = kind != Kind::None;
-                    dirtyCanvas = true;
-                    why = true;
-                    fit(camera, canvasView, true);
-                }
-                ImGui::PopID();
+        ImGui::TextWrapped("Tread outlines show the first metre of clearance above built surfaces.");
+        section("CONFLICTS");
+        for (size_t i = 0; i < survey.conflicts.size(); ++i) {
+            const auto& c = survey.conflicts[i];
+            ImGui::PushID(int(i));
+            value(c.planned ? "Planned conflict" : "Conflict",
+                  c.effect + " / " + prkos::idText(c.object) + " / " + prkos::idText(c.reservation));
+            if (button("Inspect reservation", "Select the owning reservation and focus its bounds.")) {
+                selected = c.reservation;
+                kind = std::any_of(doc.authored.reservations.begin(), doc.authored.reservations.end(),
+                                   [&](const auto& r) { return r.id == selected; })
+                           ? Kind::Reservation
+                           : Kind::None;
+                group.clear();
+                fieldSelection.clear();
+                selectedVertex.reset();
+                // File-supplied growth and mounting envelopes remain inspectable in this survey.
+                focusSelection = kind != Kind::None;
+                dirtyCanvas = true;
+                why = true;
+                fit(camera, canvasView, true);
             }
-            for (const auto& [id, reason] : survey.unsupported) {
-                value(prkos::idText(id).c_str(), reason);
-            }
+            ImGui::PopID();
+        }
+        for (const auto& [id, reason] : survey.unsupported) {
+            value(prkos::idText(id).c_str(), reason);
         }
         return;
     }
-    if (surveyLayer == 5) {
+    if (surveyLayer == 4) {
         for (const auto& transition : survey.transitions) {
             value("Possible transition",
                   prkos::idText(transition.from) + " / " + prkos::idText(transition.to) + " (" +
@@ -93,12 +85,6 @@ void LevelEditor::surveyPanel(prkos::Camera& camera) {
         }
         for (const auto& volume : survey.groups) {
             value(volume.kind.c_str(), std::to_string(volume.members.size()) + " connected members");
-        }
-        for (const auto& [key, site] : session.islands().architectureSites()) {
-            for (const auto& decision : site.plan->decisions) {
-                value(prkos::idText(decision.owner).c_str(),
-                      prkos::architecture::explanation(decision.reason));
-            }
         }
         return;
     }

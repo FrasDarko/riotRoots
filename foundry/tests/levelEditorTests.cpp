@@ -638,6 +638,29 @@ int main(int argc, char** argv) {
         for (unsigned seed = 100; seed < 240; ++seed) {
             require(topology.redo() && topology.document().authored.seed == seed, "Cold redo lost revision");
         }
+        // Regions set aside stay so in old revisions too, and the level keeps their records.
+        auto roomed = archiveFixture;
+        roomed["environment"]["areas"] =
+            Json::array({{{"id", "old-room"},
+                          {"purpose", "hall"},
+                          {"bounds", {{"left", 40}, {"right", 50}, {"top", -5}, {"bottom", 0}}},
+                          {"roomEnvelopeV1", {{"note", "kept"}}}}});
+        auto withRooms = LevelDocument::parse(roomed.dump());
+        withRooms.setRegionsAside();
+        topology.replace(withRooms);
+        initial = topology.document().serialize();
+        topology.useExample({});
+        for (unsigned seed = 100; seed < 240; ++seed) {
+            topology.setSeed(seed);
+        }
+        require(topology.document().regionsAside.empty(), "Another level took over the regions set aside");
+        while (topology.undo()) {
+        }
+        require(topology.document().regions.empty() && topology.document().regionsAside.size() == 1 &&
+                    topology.islands().architectureSites().empty() &&
+                    topology.document().serialize() == initial &&
+                    Json::parse(initial)["environment"]["areas"] == roomed["environment"]["areas"],
+                "Archived undo brought back or changed the regions set aside");
         const auto key = prkos::idText(route.id);
         for (const auto& overrideTable : {Json::array({"future"}), Json{{key, Json::array({"opaque"})}},
                                           Json{{key, {{"variant", "future-rules"}}}}}) {

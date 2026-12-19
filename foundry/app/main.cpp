@@ -115,8 +115,7 @@ bool handleEvent(const SDL_Event& event, Controls& controls, const prkos::Viewpo
 }
 
 int run(const char* capturePath, bool trace, int example, unsigned seed, const char* filename,
-        const CaptureView& captureView, bool hidden, bool legacyRooms,
-        foundry::LevelEditor::ContactView contacts) {
+        const CaptureView& captureView, bool hidden, foundry::LevelEditor::ContactView contacts) {
     const prkos::platform::VideoSession video;
     foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow(
         "Seed & Sprocket Foundry", example == -2 ? 1200 : 960, example == -2 ? 720 : 600,
@@ -130,7 +129,6 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
     std::optional<foundry::LevelEditor> editor;
     if (example == -2) {
         editor.emplace(filename, window.get(), graphics);
-        editor->showLegacyRooms(legacyRooms);
         editor->showContacts(contacts);
     }
     if (example >= 0) {
@@ -241,7 +239,6 @@ int main(int argc, char** argv) {
     const char* filename = nullptr;
     unsigned seed = 37;
     bool hidden = false;
-    bool legacyRooms = false;
     auto contacts = foundry::LevelEditor::ContactView::On;
     CaptureView captureView;
     for (int i = 1; i < argc; ++i) {
@@ -288,15 +285,6 @@ int main(int argc, char** argv) {
                 }
             }
             captureView.appearance.lamps = {lamp};
-        } else if (option == "--weathering" && i + 4 < argc) {
-            for (float& value : captureView.appearance.weathering) {
-                std::string_view arg = argv[++i];
-                const auto parsed = std::from_chars(arg.data(), arg.data() + arg.size(), value);
-                if (parsed.ec != std::errc{} || parsed.ptr != arg.data() + arg.size() || !(value >= 0) ||
-                    value > 1) {
-                    return 2;
-                }
-            }
         } else if (option == "--focus" && i + 3 < argc) {
             for (double* value : {&captureView.center.x, &captureView.center.y, &captureView.widthM}) {
                 std::string_view arg = argv[++i];
@@ -311,8 +299,6 @@ int main(int argc, char** argv) {
             }
         } else if (option == "--trace") {
             trace = true;
-        } else if (option == "--legacy-rooms") {
-            legacyRooms = true; // the tools of the earlier rooms (LevelEditor::showLegacyRooms)
         } else if (option == "--contacts" && i + 1 < argc) {
             const std::array<std::string_view, 3> names{"off", "on", "joints"};
             const auto it = std::find(names.begin(), names.end(), argv[++i]);
@@ -337,9 +323,8 @@ int main(int argc, char** argv) {
             std::fputs("Usage: foundry [--open level.json | --case A..I | --metric] [--focus x y widthM] "
                        "[--view clean|diagnostic|collision] "
                        "[--channel lit|silhouette|coverage|albedo|uv|normal|height|roughness] "
-                       "[--lamp x y] [--detail quarter|half|full] [--weathering "
-                       "stains damage corrosion peel] [--seed uint32] "
-                       "[--trace] [--legacy-rooms] [--contacts off|on|joints] "
+                       "[--lamp x y] [--detail quarter|half|full] [--seed uint32] "
+                       "[--trace] [--contacts off|on|joints] "
                        "[--capture image.png] [--hidden]\n",
                        stderr);
             return 2;
@@ -350,7 +335,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     try {
-        return run(capture, trace, example, seed, filename, captureView, hidden, legacyRooms, contacts);
+        return run(capture, trace, example, seed, filename, captureView, hidden, contacts);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Foundry: %s\n", error.what());
         return 1;

@@ -238,6 +238,8 @@ private:
 
         std::uint64_t revision;
         std::shared_ptr<const std::filesystem::path> archive{};
+        bool
+            regionsAside{}; ///< The archived document had its regions set aside, which its file does not say.
         std::shared_ptr<const GeometryStep> geometry{};
         bool visualOnly{};
     };

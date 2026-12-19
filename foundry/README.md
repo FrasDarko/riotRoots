@@ -23,8 +23,9 @@ foundry/
                 buildingPlatforms.cpp  the Building tool's Platform mode and platform editing
                 levelEditor.cpp   commands (action), selection, canvas drawing
                 inspector.cpp, surveyPanel.cpp, roomGesture.cpp (snapping of room rectangles)
-                regionInspector.cpp, frameEditor.cpp, shapeEditor.cpp: the earlier rooms, whose
-                tools are hidden unless showLegacyRooms() (--legacy-rooms)
+                regionInspector.cpp, frameEditor.cpp, shapeEditor.cpp, the Region tool's gestures
+                and roomPlacement: the editing of the earlier rooms, which nothing opens any more
+                (LevelEditor::readLevel sets them aside); to be removed
   ui/         Foundry's shared widgets (tooltips, buttons); the Dear ImGui lifetime and the numeric
               field come from ../toolkit
   view/       drawing helpers shared by the editor and the labs
@@ -66,7 +67,7 @@ state and goes to the terrain layers only (`TerrainLayer::setMask`).
 ## Checks
 
 ```sh
-ctest --test-dir build/release -R foundry          # editing rules, undo, rooms, terrain editing, the tools
+ctest --test-dir build/release -R foundry          # editing rules, undo, terrain and buildings, the tools
 ctest --test-dir build/release -LE gui             # the same without the interface test (no desktop needed)
 build/release/bin/foundry --open assets/levels/examples/rock-gallery.json --hidden --capture f.png
 ```

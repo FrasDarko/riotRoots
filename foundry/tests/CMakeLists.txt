@@ -3,7 +3,7 @@
 # Headless (run by ctest): editing sessions, undo history, room placement, building rooms, windows, tunnels
 # and platforms, terrain editing, the look of the rock, save and reload. Interface (run by ctest, skipped
 # without a desktop): the Terrain tool, the Rock look section and the camera, the Building tool and its
-# Tunnel and Platform modes, and an earlier room's shape and tunnel.
+# Tunnel and Platform modes, and a level with rooms of the earlier generator.
 # Probes (built, run by hand): open a real window and measure or capture the GPU renderer.
 set(assets "${PRKOS_ASSETS_SOURCE}")
 set(level_fixtures "${PRKOS_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
@@ -70,15 +70,15 @@ add_test(NAME foundry.editor.rock-look COMMAND rock_look_tool_tests
 set_tests_properties(foundry.editor.rock-look PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
-# A room's shape: the ROOM GEOMETRY sliders and the control points on the canvas, the same way.
-add_executable(room_shape_tool_tests roomShapeToolTests.cpp)
-target_link_libraries(room_shape_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
-add_dependencies(room_shape_tool_tests foundry_assets)
-prkos_warnings(room_shape_tool_tests)
-prkos_windows_runtime(room_shape_tool_tests)
-add_test(NAME foundry.editor.room-shape COMMAND room_shape_tool_tests
-    "${assets}/levels/examples/n622-asymmetric.json" "${CMAKE_CURRENT_BINARY_DIR}/room-shape-tool")
-set_tests_properties(foundry.editor.room-shape PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+# A level with rooms of the earlier generator: not shown, not offered, kept in the file. The same way.
+add_executable(earlier_rooms_tests earlierRoomsTests.cpp)
+target_link_libraries(earlier_rooms_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
+add_dependencies(earlier_rooms_tests foundry_assets)
+prkos_warnings(earlier_rooms_tests)
+prkos_windows_runtime(earlier_rooms_tests)
+add_test(NAME foundry.editor.earlier-rooms COMMAND earlier_rooms_tests
+    "${assets}/levels/examples/tunnels.json" "${CMAKE_CURRENT_BINARY_DIR}/earlier-rooms")
+set_tests_properties(foundry.editor.earlier-rooms PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
 # The Building tool and the Buildings tab: rooms drawn, moved, resized and deleted, and the casting style.
@@ -123,16 +123,6 @@ prkos_windows_runtime(building_platform_tool_tests)
 add_test(NAME foundry.editor.building-platform COMMAND building_platform_tool_tests
     "${assets}/levels/examples/yard.json" "${CMAKE_CURRENT_BINARY_DIR}/building-platform-tool")
 set_tests_properties(foundry.editor.building-platform PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
-    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
-
-add_executable(tunnel_tool_tests tunnelToolTests.cpp)
-target_link_libraries(tunnel_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
-add_dependencies(tunnel_tool_tests foundry_assets)
-prkos_warnings(tunnel_tool_tests)
-prkos_windows_runtime(tunnel_tool_tests)
-add_test(NAME foundry.editor.tunnel COMMAND tunnel_tool_tests
-    "${assets}/levels/examples/tunnels.json" "${CMAKE_CURRENT_BINARY_DIR}/tunnel-tool")
-set_tests_properties(foundry.editor.tunnel PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
 add_executable(history_probe EXCLUDE_FROM_ALL historyProbe.cpp)

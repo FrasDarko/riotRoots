@@ -50,8 +50,7 @@ void run(EditorDriver& d) {
     d.settle();
     d.measure();
     requireThat(d.scale > 0, "the canvas reports its transform");
-    requireThat(d.controls.contains("Building") && !d.controls.contains("Region"),
-                "the Building tool replaces the earlier rooms' Region tool");
+    requireThat(d.controls.contains("Building"), "the toolbar has the Building tool");
 
     // Draw a room on the yard's bed: its corners snap to the 0.5 m grid, its floor to the bed at 5 m.
     d.press(SDLK_B, SDL_SCANCODE_B);

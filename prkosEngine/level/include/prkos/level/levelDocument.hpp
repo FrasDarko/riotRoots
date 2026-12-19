@@ -76,6 +76,9 @@ struct LevelDocument {
     std::map<std::string, std::string> spatialOverrides; ///< Stable boundary key to manual spatial class.
     std::vector<FoundationBed> beds;
     std::vector<architecture::Region> regions; ///< Authored intent. Architectural output is always derived.
+    /// Regions read from the file that nothing is generated from (setRegionsAside()). Each source record is
+    /// saved unchanged, and they still count in contentBounds(), so the rock is the one made with them.
+    std::vector<architecture::Region> regionsAside;
     std::map<organic::Id, std::string>
         fieldCorrections; ///< Stable field keys, including unresolved overrides.
     std::map<organic::Id, architecture::FieldChoice> fieldChoices; ///< Native field exceptions only.
@@ -109,6 +112,9 @@ struct LevelDocument {
     /// building tunnels and foundation beds, in metres; nullopt for a level without them. The terrain's
     /// ground reaches under them (see prkos::terrainExtent).
     std::optional<organic::Bounds> contentBounds() const;
+    /// @brief Move the regions read from the file to `regionsAside`: for a program that neither shows nor
+    /// edits the rooms made from them, and has to leave them in the level.
+    void setRegionsAside();
     /// @return Whether this route's original override record accepts the native numeric variant.
     bool canVarySurface(const organic::Id& owner) const;
     /// @return Whether both correction formats are understood for this owner.

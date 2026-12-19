@@ -45,14 +45,6 @@ public:
     bool busy() const;
     /// @brief Record edit-to-presentation latency from monotonic SDL ticks.
     void presented(double frameMs, bool trace);
-    /// @brief Show the tools of the earlier rooms (prkos/procgen/architecture regions and tunnels): the
-    /// Region tool (Shift+B), their selection, inspectors, guides and the Skins tab. Hidden by default;
-    /// the Building tool (B) and the Buildings tab edit the rooms of cast buildings instead. The earlier
-    /// rooms of a level are drawn either way.
-    void showLegacyRooms(bool on) {
-        legacyRooms = on;
-        dirtyCanvas = true;
-    }
     /// What the buildings leave where they meet the rock (prkos/procgen/terrainContact).
     enum class ContactView {
         Off,   ///< Nothing: the rock and the buildings as they were made.
@@ -192,10 +184,16 @@ private:
     double uiMs{}, sceneMs{};
     bool repainted{};
     void cancelGesture();
-    void selectAt(prkos::WorldPoint point, double tolerance, bool cycleSpaces, bool inspectFields);
+    void selectAt(prkos::WorldPoint point, double tolerance, bool inspectFields);
     prkos::organic::Ring preview() const;
     void action(SDL_Keycode key, prkos::Camera& camera, bool saveAs = false);
     void accept(prkos::Camera& camera, Graphics& graphics);
+    /// @brief Read a level as Foundry opens it: with the rooms of the earlier generator
+    /// (prkos::LevelDocument::regions) set aside. They are not generated, shown or edited, and the level
+    /// keeps them as they are.
+    static prkos::LevelDocument readLevel(const std::filesystem::path& path);
+    /// @return What the status line says of the level just opened.
+    std::string openedMessage() const;
     bool confirm(std::string requested);
     void fit(prkos::Camera& camera, const prkos::Viewport& view, bool selectedOnly = false) const;
     void paintCanvas(Graphics& graphics, const prkos::Camera& camera, float scale);
@@ -205,7 +203,7 @@ private:
     /// @brief Write the grid's values in metres along the axes of the canvas shown at `pos`.
     void gridLabels(ImVec2 pos, float width, float height) const;
     void canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, float scale, bool hovered);
-    void inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer* painter);
+    void inspect(prkos::Camera& camera);
     /// @brief Edit inherited appearance on the native inspector and reload registered PNGs on demand.
     void inspectSkins(prkos::paint::PainterlyRenderer& painter);
     prkos::organic::Id skinRoom, skinElement; ///< Stable selection in the visual inspector only.
@@ -346,7 +344,6 @@ private:
     void drawContactGuides(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view);
 
     // ---- buildings (buildingTool.cpp): the rooms of cast buildings (prkos/procgen/buildings)
-    bool legacyRooms{}; ///< See showLegacyRooms().
     /// The room being drawn, moved or resized, where it would go now; none outside such a gesture.
     std::optional<prkos::organic::Bounds> roomDraft;
     /// The buildings cast with `roomDraft` in place of the room it changes, while there is one.

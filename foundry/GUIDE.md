@@ -10,11 +10,8 @@ build/release/bin/foundry                                         # an empty lev
 build/release/bin/foundry --open assets/levels/examples/rock-gallery.json
 ```
 
-To see what Foundry can do, open **File → Examples → Foundry showcase**: a 260 m terrain in four
-levels (a valley, two plateaus and a ridge, joined by ramps) with seventeen rooms in all five
-palettes. It has rooms joined and stacked, a cellar under the plateau's cap and two rooms dug into
-the ground with tunnels, rooms raised on props and on a pedestal, a bridge between two towers, a
-deck leaving a cliff, a framed workshop, and every room shape and frame style.
+To see what Foundry can do, open **File → Examples → Buildings in the rock**: rooms, tunnels and a
+platform cast in one piece and set into a terrain.
 
 ## A level in five minutes
 
@@ -246,9 +243,9 @@ far it blends into what it joins, below and above (**Joint radius**), its suppor
 building settings** off, its own depth and rib width; for the chosen point its position. Every change,
 the supports with it, is one undo step.
 
-The rooms of earlier levels (regions and tunnels) are still drawn. Their tools are hidden while the
-building module replaces them; `--legacy-rooms` shows them again (the **Region** tool, **Shift+B**,
-their inspectors and the **Skins** tab).
+Levels may also hold rooms of the earlier generator (the `areas` of their `environment`, with their
+tunnels and skins). Foundry no longer shows or edits them: it says so when such a level opens, builds
+the level without them and leaves their records in the file as they are.
 
 ### Terrain
 
@@ -326,134 +323,34 @@ when you let go.
 Rock generation runs on a background thread, and so does painting, tile by tile. The editor never
 waits for either. Until the new tiles are painted, the previous picture stays on screen.
 
-### Room shape
-
-This section and the ones down to **Skins** describe the earlier rooms (regions and tunnels), whose
-tools `--legacy-rooms` shows.
-
-A room's rectangle is the space kept clear for movement; its walls, roof and floor stand around it
-and never enter it. Select a room to shape it in the **ROOM GEOMETRY** section of the inspector and
-with the points on the canvas.
-
-- **Preset** starts from a shape: Automatic (chosen by the room's purpose and varied by the level
-  seed), Rectangular, Trapezoid, Asymmetric, Curved roof, Slanted walls, Irregular polygon, Mixed or
-  Custom.
-- The sliders set the wall lean and bow, the roof's height, curvature and asymmetry, the corner
-  radius, and a walking line for the floor (flat at zero). While a slider moves, the canvas shows
-  the new outline in light blue; releasing it rebuilds the room as one undo step. Moving a slider of
-  an automatic room makes the shape the room's own.
-- The **control points** on the canvas are the same shape: squares turn a corner, diamonds curve
-  the outline. Drag one to reshape the room; it rebuilds when you let go. Once a point has moved,
-  the points replace the wall and roof sliders; **Use values instead** goes back to them.
-- **Restore automatic shape** hands the shape back to the room's purpose.
-
-Rooms beside, above or on a deck, and the rock over a room dug into it, limit how far a shape
-reaches: a shared wall stays upright where the two rooms share it, and a room under thin rock is dug
-for less of its shape. A room keeps the rest of its shape beside a neighbour, and a room that cannot
-be built (nothing carries it, or it overlaps another) changes nothing about the rooms around it.
-
-### Rooms that meet
-
-Rooms that touch grow together: where a lower roof meets a taller room's wall, or a roof runs on past
-the room standing on it, the corner fills with a rounded cove; a higher floor beside a taller room
-gets a bracket into its wall. A room raised above the ground stands on props down to the roof of a
-room under it, or to a bed or route; where no prop reaches, a side rests on the wall of a room
-beside it. A bridge drawn between two towers therefore stands, and one with a tower on one side
-only does not. Draw rooms so that they touch to join them. A room drawn over part of
-another is fitted beside it when you let go, so that the two share a wall; one drawn wholly inside
-another, or around it, nests in it as drawn.
-
-A **Framed infill** region drawn over part of a room, or inside it, does not take the room's space:
-it is not built, and the status line says why. Only a framed region that encloses a whole room owns
-its space.
-
-### Frame and wall infill
-
-Below ROOM GEOMETRY, two more sections set what stands in front of the room's back wall. Neither
-changes what the player collides with or the space kept clear.
-
-- **STRUCTURAL FRAME**: the **support style** (Automatic, None, Post, Arched or Braced), the
-  **frame thickness**, the **rib spacing**, the **rib curvature** (how far a rib curves into the
-  floor and the ceiling) and the **terrain embedding** (how far the ribs run into the ceiling, and
-  how far the rock where the room meets the terrain laps over its shell). Thickness and spacing read Automatic at the left end of their slider: the room's size
-  chooses them. Ribs keep clear of windows and vary a little from one to the next, by the level seed.
-- **WALL INFILL**: the **wall coverage** (below 1, recessed bays open between the wall panels), the
-  **panel spacing**, the **window density** (Automatic at the left end; 0 means no windows) and the
-  **opening distribution** (from one centred window to windows spread along the wall).
-
-### Tunnels
-
-The tunnels between rooms, and from a room to the open, are dug by the engine. Click inside one to
-select it; it is outlined in yellow and can be found in **Find owner**. A tunnel never moves, but
-its shape is yours:
-
-- **TUNNEL GEOMETRY**: the **floor profile** (Curved, Straight or Segmented: how the floor eases
-  where its slope changes; it never steps), the **ceiling profile** (Follow floor, Level, Arched or
-  Segmented), the **minimum clearance** over the
-  walking line, the **ceiling rise** of an arched or level ceiling, the **entrance** and **exit
-  flare** (how much higher the ceiling stands at the left and right mouth), the **transition length**
-  over which a flare eases in, and **Auto junction**, which meets each room with one shared portal
-  rib instead of two frames.
-- **STRUCTURAL FRAME** and **WALL INFILL** work as in a room. A tunnel's ribs are arched unless you
-  choose otherwise.
-- **Restore automatic tunnel** clears its settings.
-
-When a shape would run the tunnel into a room or up through the ground, the tunnel is dug plain and
-the inspector says so; its settings are kept for when they fit.
-
-Every slider in these sections changes the level while it moves; one drag is one undo step.
-
-### Skins
-
-The **Skins** tab chooses how rooms are finished: for the whole level (**Document default**), for a
-building, a room or one of its elements. Besides Foundry steel and smoked nickel there are five
-painted palettes, **Seed & Sprocket A** to **E** (colourful, bright, warm, blue and exotic industry):
-enamelled walls with stains of older paint, cast arches and roofs, metal panel, ceramic or plaster
-rear walls above an enamelled, tiled or panelled wainscot, tiled floors, brass, copper and gunmetal
-frames, and bolted joint plates in contrasting colours. Each palette has four schemes:
-every room takes one of them by its name, so neighbouring rooms differ in colour, and a room keeps
-its scheme when the level is edited. A palette's textures load in
-the background the first time a room shows it; for a moment the room appears in plain steel.
-After changing a skin's JSON or its pictures, **Reload skin assets** reads them again.
-
 ### View
 
 The **View** section at the top of the **Display** tab sets how the whole level is seen, rock and
-rooms alike, and is saved with the level:
+buildings alike, and is saved with the level:
 
 - **Seen from above**: the view angle. Steeper shows more of every upper face: the walkable tops of
   the rock and the floors and roofs of rooms.
 - **Sun from the vertical**: where the sunlight comes from, positive from the left.
 - **Default view** sets 10 degrees and a sun 25 degrees from the left.
 
-Rooms follow a slider at once; the rock is built for the new view when it is released, as one undo
+Buildings follow a slider at once; the rock is built for the new view when it is released, as one undo
 step. Characters walk the same distance behind the front of rock and of floors: both show a third
 of a metre of their upper face in front of a character's feet. One light, the level's sun and ambient
-light, lights rock and rooms alike, each answering by its material, and they cast their shadows on each
-other, equally deep: a room's roof shades its rear wall, a room shades the rock beside it and the rock
-the rooms below it. Buildings set into the rock take part in the sun's shadows in the same way: a roof
-or a platform shades what lies below it, inside and out, and the rock around it, and the rock shades
-them. Inside a room only the light its openings let in arrives: a room whose rear windows see the sky is
-lit as outside, a room without windows (dug into rock, or an attic without them) gets light by its
-doorways and tunnels and is dark further in, so that a lamp shows in it; in a dark cave rooms take the
-cave's light.
+light, lights rock, decks and buildings alike, each answering by its material, and they cast their
+shadows on each other: a roof or a platform shades what lies below it, inside and out, and the rock
+around it, and the rock shades them. The back of a closed cave gets less of it, so that a lamp shows
+there.
 
 The **Lamp** (K) is a small light that follows the pointer over the canvas in the plane characters move
-in, as if one of them carried it, to see how the rock's and the rooms' relief, normal maps and gloss
-answer to light. Its sliders set how far it reaches and how strong it is. It lights rooms, castings,
-buildings set into the rock and the rock as the sun does, and they cast its shadows: a frame post in
-front of a rear wall leaves the wall behind it dark. On the rock it brightens along the stone's own
-colours. The sun's shadows are kept and cast again where the level changes or the view moves on, the lamp's
-in every frame; the rock and rooms up to about 8 m beyond the canvas on the side of the sun are drawn into
+in, as if one of them carried it, to see how the relief of the rock, the decks and the buildings answers
+to light. Its sliders set how far it reaches and how strong it is. It lights them as the sun does, and
+they cast its shadows. On the rock it brightens along the stone's own colours. **Normal and height
+relief** (H) turns the relief of decks and buildings off, to see their colours and shapes without it.
+The sun's shadows are kept and cast again where the level changes or the view moves on, the lamp's
+in every frame; the rock and buildings up to about 8 m beyond the canvas on the side of the sun are drawn into
 them as well, because their shadows fall into view.
 
-**Weathering** shows the rooms' surfaces cleaner or more worn: **Stains** (colour stains and grime in
-joints), **Damage** (chips and scratches through paint and glaze to the primer, cement, brick, wood
-or steel under it), **Corrosion** (rust where steel shows) and **Old paint** (older coats of other
-colours where the paint has flaked off). At 0.5 each room shows what its skin gives; 0 removes the
-layer and 1 covers everything. Captures take `--weathering stains damage corrosion peel`.
-
-**Detail**, at the bottom of the tab, sets how finely the rock is painted and room surfaces are
+**Detail**, at the bottom of the tab, sets how finely the rock is painted and the decks' surfaces are
 loaded: **Full** (the default) about as finely as the screen shows them, **Half** at half that
 resolution, **Quarter** at a quarter. Coarser detail paints and loads faster and takes less memory;
 the picture stays until the new one is ready. The game takes the same choice as `--detail`.
@@ -467,7 +364,7 @@ the picture stays until the new one is ready. The game takes the same choice as 
 | Ctrl+S, Shift+F2 | save, save as | Ctrl+O, N | open, new level |
 | F, Home | fit the level | + - | zoom |
 | W | Why? (show the generator's reasons) | G | structural guides |
-| M | material channel | H | texture relief |
+| M | material channel | H | relief of decks and buildings |
 | S | level seed | Esc | cancel a gesture or dialog |
 | F1 | help | K | lamp at the pointer |
 
@@ -491,7 +388,6 @@ Saving keeps their original records.
 | `--view clean\|diagnostic\|collision`, `--channel …` | what a capture shows |
 | `--contacts off\|on\|joints` | the traces where buildings meet the rock: hidden, shown (the default), or with the joints by kind, how far the rock is broken (amber) and gone (white), and what is kept clear |
 | `--trace` | log timings of edits, frames and material uploads |
-| `--legacy-rooms` | show the tools of the earlier rooms (Region tool, room and tunnel inspectors, Skins) |
 | `--case A..I [--seed 7\|37\|144]`, `--metric` | the generator labs instead of the editor |
 | `--version` | print the version and exit |
 

@@ -68,9 +68,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   (follow, level, arched, segmented) over a kept clearance, and flared mouths. Rooms and tunnels
   stand a structural frame of seeded, organically flaring ribs behind the gameplay plane (posts,
   arches or braces, a portal where a tunnel meets a room), and their rear wall infill sets panel
-  pitch, window density and spread, and recessed bays. None of it touches collision. In Foundry a
-  tunnel is selected by clicking inside it; its geometry, frame and infill, and a room's, are set by
-  sliders that change the level while they move, one undo step per drag.
+  pitch, window density and spread, and recessed bays. None of it touches collision.
 - Touching rooms grow together: a neighbour keeps only the shared part of a wall plain, a room keeps
   its roof beside a taller one, and coves and brackets round the corners between them. A room that
   cannot be built changes nothing around it; a room drawn over part of another is fitted beside it,
@@ -83,17 +81,16 @@ One page: what works, what is in progress, what is missing. Update it when that 
   roofs, bellied floors) while the interior stays as drawn. A room raised over the ground stands on props whose
   trunks fork into limbs like trees, or on a pedestal where the ground is close; the ground under a raised
   floor never cuts it open.
-- Rooms can be finished in five painted palettes (skins `seed-and-sprocket-a` to `seed-and-sprocket-e`, Foundry's
-  Skins tab) from the layered material pack in `assets/materials/seed-and-sprocket-v3`: clean bases (welded,
-  riveted and corrugated sheet, cast panels, boards, tiles, plaster, floors, glass, strips and
-  profiles) painted in the palette's colours with visible brush strokes over older coats of other
-  colours that show where the paint has flaked off, then stained, damaged through to primer, cement,
-  brick, wood or bare steel, and rusted, each by an amount the skin gives and Foundry's Display tab
-  scales (Weathering). A skin's maps keep the size they were painted at and load in the background when a
-  room first shows them. The rear wall has a wainscot below its sill, of a height each room picks. Each
-  palette has four colour schemes; every room keeps one, so the rooms of a building differ. Slab
-  fronts are layered (deck plate or thin roof cladding over a beam), joints carry bolted plates (long
-  ones on wide walls, tall ones on slender ribs) and frame ribs stand in shoes.
+- Rooms can be finished in five painted palettes (skins `seed-and-sprocket-a` to `seed-and-sprocket-e`)
+  from the layered material pack in `assets/materials/seed-and-sprocket-v3`: clean bases (welded, riveted
+  and corrugated sheet, cast panels, boards, tiles, plaster, floors, glass, strips and profiles) painted
+  in the palette's colours with visible brush strokes over older coats of other colours that show where
+  the paint has flaked off, then stained, damaged through to primer, cement, brick, wood or bare steel,
+  and rusted, each by an amount the skin gives. A skin's maps keep the size they were painted at and load
+  in the background when a room first shows them. The rear wall has a wainscot below its sill, of a
+  height each room picks. Each palette has four colour schemes; every room keeps one, so the rooms of a
+  building differ. Slab fronts are layered (deck plate or thin roof cladding over a beam), joints carry
+  bolted plates (long ones on wide walls, tall ones on slender ribs) and frame ribs stand in shoes.
 - A new building module replaces the rooms above (`prkosEngine/procgen/buildings`, in progress). The
   designer draws plain rectangles with Foundry's Building tool, snapped to the grid, to the rooms
   around them and to floors nearby, and moves and resizes them. Rooms that share part of an edge are
@@ -108,8 +105,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
   level keeps only those decisions. Buildings are drawn in the level's view: the
   front cross-section, every room's rear wall with its windows, the tops of roofs and floors, and the
   front's edges rounded back into the depth (profile E: by the local thickness, with coves at the rear
-  wall, jambs in side openings and soft window edges; or flat with a bevel). The cast outline never changes the rooms' floors or their solid. The earlier
-  rooms are still drawn; their tools are hidden unless Foundry runs with `--legacy-rooms`.
+  wall, jambs in side openings and soft window edges; or flat with a bevel). The cast outline never changes the rooms' floors
+  or their solid. Foundry no longer generates, shows or edits the earlier rooms: a level that holds them
+  keeps them in its file, the game still shows them, and Foundry's code for editing them is still to be
+  removed.
 - All buildings of a level are cast from one ceramic with patches of four colours in its mass
   (`prkos/procgen/buildings/material.hpp`): a pattern in space that runs on over coves, rounded edges, tunnels,
   platforms and supports, in five palettes, with a fine relief, light wear and the minerals the rock leaves on
@@ -151,8 +150,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   it. Walkable plates, platforms and anchors only take the colours. Not done: roughness (the rock's
   shader has none to change).
 - Interface tests (label `gui`) drive the real editor window with synthetic input: the Terrain tool,
-  the Rock look section, the Building tool and its Tunnel and Platform modes, and an earlier room's
-  shape and tunnel.
+  the Rock look section, the Building tool and its Tunnel and Platform modes, and a level with
+  rooms of the earlier generator.
 
 - Characters move and are animated by the engine's motion modules, ported from the `playerMagic`
   JavaScript prototype and checked against recordings of it (most values to 1e-9): body physics from

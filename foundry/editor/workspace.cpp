@@ -16,16 +16,13 @@ struct ToolInfo {
     const char* hint;
     int tool;         ///< LevelEditor::Tool
     SDL_Keycode code; ///< The shortcut, as action() takes it
-    bool shift{};     ///< ... with Shift held
-    bool legacy{};    ///< A tool of the earlier rooms (LevelEditor::showLegacyRooms)
 };
 /// The toolbar, in the order a level is usually made: ground first, then structures.
 constexpr ToolInfo tools[] = {
     {"Select", "V",
      "Select a deck, mount, reservation edge or room. Drag a deck vertex or room edge to reshape it. "
-     "Alt+click a segment to insert a vertex. Ctrl+click groups authored owners for a single drag. With "
-     "the earlier rooms shown, Shift+click cycles spaces under the pointer, including rear rooms. Drag "
-     "empty space to pan. V",
+     "Alt+click a segment to insert a vertex. Ctrl+click groups authored owners for a single drag. "
+     "Drag empty space to pan. V",
      0, SDLK_V},
     {"Terrain", "T",
      "Draw and shape the rock. Drag a point to move it; Shift+drag (or Draw mode, D) draws a new level from "
@@ -45,11 +42,7 @@ constexpr ToolInfo tools[] = {
      "Drag opposite corners to draw a room; rooms that share part of an edge are cast as one building. "
      "Drag a room to move it, its edges and corners to resize it. Snaps to the room grid and to the edges "
      "and floors nearby; hold Alt to place freely. B",
-     6, SDLK_B},
-    {"Region", "Shift+B",
-     "Drag opposite corners to define a functional room in metres. Select its interior to move it or drag "
-     "its edges and corners to resize. Shift+B",
-     4, SDLK_B, true, true}};
+     6, SDLK_B}};
 } // namespace
 // Verification can request visible item rectangles using F12 while pointer input remains ordinary SDL
 // input. This reads no authored data and performs no editor command.
@@ -193,7 +186,7 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
             cancelGesture();
             {
                 const auto previous = fieldSelection.empty() ? selected : prkos::organic::Id{};
-                selectAt(point, 9 * scale / camera.pixelsPerMeter(canvasView), io.KeyShift,
+                selectAt(point, 9 * scale / camera.pixelsPerMeter(canvasView),
                          why && !io.KeyCtrl && group.empty());
                 selectedVertex = vertex;
                 if (io.KeyAlt && kind == Kind::Surface && !vertex) {
@@ -547,9 +540,6 @@ void LevelEditor::dialogs(prkos::Camera& camera, Graphics& graphics) {
     if (ImGui::BeginPopupModal("Foundry help", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 25);
         for (const auto& t : tools) {
-            if (t.legacy && !legacyRooms) {
-                continue;
-            }
             ImGui::TextColored(brass, "%s   %s", t.key, t.name);
             ImGui::TextWrapped("%s", t.hint);
         }
@@ -710,53 +700,19 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
                 const char* hint;
             };
             for (const Example item :
-                 {Example{"showcase", "Foundry showcase",
-                          "Walk a long terrain of four levels past seventeen rooms: joined, stacked, dug in, "
-                          "raised on props, bridged, framed, in every shape and palette."},
+                 {Example{"set-in-rock", "Buildings in the rock",
+                          "Explore rooms, tunnels and a platform cast in one piece and set into a terrain."},
                   {"rock-gallery", "Rock gallery",
                    "Shape a generated rock terrain: drag the points of its walk lines (Terrain tool)."},
                   {"rounded", "Rounded viaduct",
                    "Inspect and adjust a 3 m trim on a multi-corner gameplay surface."},
-                  {"n623-switchhouse", "Cast quarry switchhouse",
-                   "Inspect cast returns, shared slabs and the quarry-side opening."},
-                  {"n622-asymmetric", "Asymmetric forge wing",
-                   "Inspect independent cast wall contours and their window."},
-                  {"n622-vault", "Cast vault",
-                   "Inspect a selective cast return beneath a continuous roof slab."},
-                  {"n622-connected", "Connected cast rooms",
-                   "Follow the shared passage from a high bay into a low store."},
-                  {"n622-landings", "Cast wall landings",
-                   "Inspect the wall-carried platforms on two connected storeys."},
-                  {"n621-wall-platform", "Wall-mounted platform",
-                   "Move the inspection walk to see its bearing change."},
-                  {"n621-nickel-platform", "Smoked nickel platform",
-                   "Inspect the same room and platform with a different document finish."},
-                  {"n621-clerestory", "Service clerestory",
-                   "Inspect the high glazing, rolled jamb and sheltered sill."},
-                  {"n621-floor", "Rolling floor",
-                   "Inspect the walking plane, folded nose and clear bearing slab."},
-                  {"n62-workshop", "Enclosed workshop",
-                   "Edit a single supported room and its recessed window."},
-                  {"n62-adjacent", "Shared passage",
-                   "Inspect an actual opening cut through a common partition."},
-                  {"n62-multilevel", "Stacked workshop", "Adjust a shared floor with a vertical shaft."},
-                  {"n62-hall", "Turbine hall", "Inspect a continuous enclosure around internal landings."},
-                  {"n62-asymmetric", "Foundry wing", "Reshape inclined and curved metal boundaries."},
-                  {"n62-switchhouse", "Quarry switchhouse",
-                   "Inspect a new mixed building and industrial access."},
                   {"yard", "Empty bearing yard", "Begin drawing on a confirmed 48 m foundation at Y = 5 m."},
-                  {"bridge", "Lower bridge", "Inspect the long flat riveted bridge on a bearing bed."},
-                  {"hall", "Organic hall", "Explore a supported industrial hall and its enclosure."},
-                  {"tower", "Gallery tower", "Inspect a Tower region organized around upper landings."},
-                  {"works", "Industrial workshop",
-                   "Explore the workshop source layout with the native generator."},
-                  {"gallery", "Vertical galleries",
-                   "Explore the gallery source layout with the native generator."}}) {
+                  {"bridge", "Lower bridge", "Inspect the long flat riveted bridge on a bearing bed."}}) {
                 if (option(item.label, item.hint)) {
                     try {
-                        session.useExample(prkos::LevelDocument::load(
-                            std::filesystem::path(SDL_GetBasePath()) / "assets/levels/examples" /
-                            (std::string(item.file) + ".json")));
+                        session.useExample(
+                            readLevel(std::filesystem::path(SDL_GetBasePath()) / "assets/levels/examples" /
+                                      (std::string(item.file) + ".json")));
                         selected.clear();
                         group.clear();
                         fieldSelection.clear();
@@ -767,7 +723,7 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
                         if (!session.document().authored.paths.empty()) {
                             selected = session.document().authored.paths.front().id;
                             kind = Kind::Surface;
-                        } else if (session.document().terrain) {
+                        } else if (session.document().terrain && session.document().buildingRooms.empty()) {
                             tool = Tool::Terrain;
                             focusTerrain = true;
                         }
@@ -839,15 +795,12 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
     };
     bool first = true;
     for (const auto& t : tools) {
-        if (t.legacy && !legacyRooms) {
-            continue;
-        }
         if (!first) {
             ImGui::SameLine();
         }
         first = false;
         if (toggled(int(tool) == t.tool, t.name, t.hint)) {
-            action(t.code, camera, t.shift);
+            action(t.code, camera);
         }
     }
     if (ImGui::GetContentRegionAvail().x > 0 && io.DisplaySize.x >= 485 * u) {
@@ -997,7 +950,7 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
     }
     clampCamera(camera, canvasView);
     const auto& doc = session.document();
-    if (!doc.terrain && doc.authored.paths.empty() && doc.regions.empty() && doc.buildingRooms.empty() &&
+    if (!doc.terrain && doc.authored.paths.empty() && doc.buildingRooms.empty() &&
         doc.buildingTunnels.empty() && doc.buildingPlatforms.empty() && draft.empty() &&
         tool == Tool::Select) {
         const char* hint = "Press T and Shift+drag to draw rock, P to draw a deck or B to draw a building";
@@ -1008,7 +961,7 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
     if (inspector) {
         ImGui::SameLine();
         ImGui::BeginChild("Context inspector", {sidebar, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
-        inspect(camera, graphics.materialRenderer());
+        inspect(camera);
         ImGui::EndChild();
     }
     // The footer stays visible while the inspector scrolls. A live grid scale is useful for

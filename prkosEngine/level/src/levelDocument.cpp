@@ -803,9 +803,11 @@ std::optional<organic::Bounds> LevelDocument::contentBounds() const {
         include({reservation.bounds.left, reservation.bounds.top});
         include({reservation.bounds.right, reservation.bounds.bottom});
     }
-    for (const auto& region : regions) {
-        include({region.bounds.left, region.bounds.top});
-        include({region.bounds.right, region.bounds.bottom});
+    for (const auto* group : {&regions, &regionsAside}) {
+        for (const auto& region : *group) {
+            include({region.bounds.left, region.bounds.top});
+            include({region.bounds.right, region.bounds.bottom});
+        }
     }
     for (const auto& room : buildingRooms) {
         include({room.bounds.left, room.bounds.top});
@@ -826,6 +828,10 @@ std::optional<organic::Bounds> LevelDocument::contentBounds() const {
         include({bed.right, bed.top + bed.depth});
     }
     return box.left <= box.right ? std::optional(box) : std::nullopt;
+}
+void LevelDocument::setRegionsAside() {
+    std::ranges::move(regions, std::back_inserter(regionsAside));
+    regions.clear();
 }
 organic::Id LevelDocument::allocateId(std::string_view prefix) {
     auto used = [&](const Id& id) {
@@ -1681,8 +1687,13 @@ std::string LevelDocument::serialize() const {
                      });
     }
     if (hasArchitecture() && (!regions.empty() || raw.contains("environment"))) {
+        std::set<Id> aside;
+        for (const auto& region : regionsAside) {
+            aside.insert(region.id);
+        }
         patchRecords(
-            raw["environment"], "areas", regions, [](const Json&) { return true; },
+            raw["environment"], "areas", regions,
+            [&](const Json& item) { return !aside.contains(owner(item)); },
             [](Json& item, const architecture::Region& r) {
                 const bool fresh = !item.contains("bounds");
                 auto& b = item["bounds"];

@@ -21,18 +21,18 @@ constexpr const char* viewHints[] = {"Paint with the registered textures and dir
 // By prkos::paint::Detail.
 constexpr const char* detailNames[] = {"Quarter", "Half", "Full"};
 constexpr const char* detailHints[] = {
-    "Paint the rock and load room surfaces at a quarter of the screen's resolution: fastest, softest.",
-    "Paint the rock and load room surfaces at half the screen's resolution.",
-    "Paint the rock and load room surfaces as finely as the screen shows them: slowest, sharpest."};
+    "Paint the rock and load the surfaces of decks at a quarter of the screen's resolution: fastest, "
+    "softest.",
+    "Paint the rock and load the surfaces of decks at half the screen's resolution.",
+    "Paint the rock and load the surfaces of decks as finely as the screen shows them: slowest, sharpest."};
 } // namespace
-void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer* painter) {
+void LevelEditor::inspect(prkos::Camera& camera) {
     ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .49f);
     ImGui::PushFont(ui.title());
     ImGui::TextUnformatted("Inspector");
     ImGui::PopFont();
     ImGui::Spacing();
     bool remove = false;
-    std::optional<prkos::organic::Id> clearCorrection;
     std::function<void()> apply;
     const auto& doc = session.document();
     const auto idMatches = [&](const auto& item) { return item.id == selected; };
@@ -65,24 +65,8 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
                 list(doc.buildingTunnels, Kind::BuildingTunnel, "Select this tunnel of the cast buildings.");
                 list(doc.buildingPlatforms, Kind::BuildingPlatform,
                      "Select this platform of the cast buildings.");
-                if (legacyRooms) {
-                    list(doc.regions, Kind::Region,
-                         "Select this authored functional space, including overlapping depths.");
-                }
                 list(doc.authored.anchors, Kind::Anchor, "Select this explicit physical mounting point.");
                 list(doc.authored.reservations, Kind::Reservation, "Select this protected metric rectangle.");
-                std::vector<prkos::architecture::Region> tunnels;
-                for (const auto& [key, site] : session.islands().architectureSites()) {
-                    if (!legacyRooms) {
-                        break;
-                    }
-                    for (const auto& r : site.input.regions) {
-                        if (r.envelope && r.envelope->tunnel) {
-                            tunnels.push_back(r);
-                        }
-                    }
-                }
-                list(tunnels, Kind::Tunnel, "Select this generated tunnel to shape it and its frame.");
                 ImGui::EndCombo();
             } else {
                 traceItem("Find owner");
@@ -449,10 +433,13 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
                         doc.authored.reservations.size(), doc.buildingRooms.size(),
                         doc.buildingTunnels.size(), doc.buildingPlatforms.size());
                     ImGui::Spacing();
-                    ImGui::TextWrapped(legacyRooms
-                                           ? "Select a surface, mount, reservation edge, building room or "
-                                             "functional space. Shift+click cycles overlapping spaces."
-                                           : "Select a surface, mount, reservation edge or building room.");
+                    ImGui::TextWrapped("Select a surface, mount, reservation edge or building room.");
+                    if (!doc.regionsAside.empty()) {
+                        ImGui::TextWrapped(
+                            "This level also holds %zu rooms of the earlier generator. Foundry "
+                            "does not show or change them; saving keeps them.",
+                            doc.regionsAside.size());
+                    }
                 }
                 section("CONSTRUCTION");
                 size_t rejected = 0, built = 0;
@@ -490,66 +477,6 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
                 if (button("Change",
                            "Set the global unsigned 32-bit seed and regenerate affected geometry. S")) {
                     action(SDLK_S, camera);
-                }
-                if (!doc.fieldCorrections.empty() || !doc.fieldChoices.empty()) {
-                    bool show = ImGui::CollapsingHeader("Saved field corrections");
-                    tip("Inspect persistent local field choices, including corrections whose original field "
-                        "is absent.");
-                    if (show) {
-                        auto records = doc.fieldCorrections;
-                        for (const auto& [id, choice] : doc.fieldChoices) {
-                            records[id] = choice.suppressOpening       ? "solid"
-                                          : !choice.lockedRole.empty() ? choice.lockedRole
-                                                                       : records[id];
-                        }
-                        for (const auto& [id, role] : records) {
-                            ImGui::PushID(prkos::idText(id).c_str());
-                            value("Field", prkos::idText(id));
-                            value("Requested", role.empty() ? "Opening variation" : role);
-                            const auto local = doc.fieldChoices.find(id);
-                            if (local != doc.fieldChoices.end()) {
-                                if (local->second.suppressOpening) {
-                                    value("Mode", "Suppressed opening");
-                                }
-                                if (!local->second.lockedRole.empty()) {
-                                    value("Mode", "Locked role");
-                                }
-                                if (local->second.variation) {
-                                    value("Opening seed", std::to_string(*local->second.variation));
-                                }
-                            }
-                            bool applied = false;
-                            const char* reason =
-                                "The original room, roof section or bounding axes no longer form this field.";
-                            for (const auto& [key, site] : session.islands().architectureSites()) {
-                                for (const auto& d : site.plan->decisions) {
-                                    if (d.field != id) {
-                                        continue;
-                                    }
-                                    if (!d.alternatives.empty()) {
-                                        applied |= role == "open" && d.reason == "covered-sides";
-                                        reason = prkos::architecture::explanation(d.reason);
-                                    }
-                                }
-                                for (const auto& h : site.plan->buildings) {
-                                    for (const auto& p : h.panels) {
-                                        applied |=
-                                            p.id == id && (role.empty() ? !p.rim.empty() : p.role == role);
-                                    }
-                                }
-                            }
-                            if (!applied) {
-                                value("Unresolved", reason);
-                            }
-                            if (button("Restore automatic",
-                                       "Remove this saved local choice. Undo restores it.",
-                                       doc.canEditChoice(id),
-                                       "An unsupported source record protects this field.")) {
-                                clearCorrection = id;
-                            }
-                            ImGui::PopID();
-                        }
-                    }
                 }
                 if (!doc.retainedFields().empty()) {
                     bool open = ImGui::CollapsingHeader("Preserved fields");
@@ -631,8 +558,7 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
                 action(SDLK_K, camera);
             }
             tip("A small light that follows the pointer in the plane characters move in, to see how the rock "
-                "and the rooms answer to light: their relief, normal maps and gloss. Rock and rooms cast its "
-                "shadows. K");
+                "and the buildings answer to light. Both cast its shadows. K");
             ImGui::BeginDisabled(!lampOn);
             if (ImGui::SliderFloat("Lamp reach (m)", &lamp.reachM, .5f, 12.f, "%.1f")) {
                 placeLamp();
@@ -643,24 +569,6 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
             }
             tip("1 lights a surface facing the lamp from 1 m as brightly as the sun.");
             ImGui::EndDisabled();
-            section("WEATHERING");
-            constexpr const char* weatherNames[] = {"Stains", "Damage", "Corrosion", "Old paint"};
-            constexpr const char* weatherHints[] = {
-                "Colour stains and grime on the rooms' surfaces. 0.5 shows each skin's own amount, 0 none, "
-                "1 the most.",
-                "Chips and scratches through the paint or glaze, down to what lies under it. 0.5 shows each "
-                "skin's own amount, 0 none, 1 the most.",
-                "Rust where steel is bare, and under damaged paint. 0.5 shows each skin's own amount, 0 "
-                "none, "
-                "1 the most.",
-                "Older coats of other colours where the paint has flaked off. 0.5 shows each skin's own "
-                "amount, 0 none, 1 the most."};
-            for (size_t k = 0; k < 4; ++k) {
-                if (ImGui::SliderFloat(weatherNames[k], &appearance.weathering[k], 0.f, 1.f, "%.2f")) {
-                    dirtyCanvas = true;
-                }
-                tip(weatherHints[k]);
-            }
             bool relief = appearance.relief != 0;
             if (ImGui::Checkbox("Normal and height relief", &relief)) {
                 action(SDLK_H, camera);
@@ -683,7 +591,7 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
             }
             tip("Show a metric reference grid at the current zoom.");
             ImGui::Checkbox("Snap to 0.25 m", &snapGrid);
-            tip("Use a quarter-metre grid for other tools and group drags. Individual rooms use the toolbar "
+            tip("Use a quarter-metre grid for other tools and group drags. Buildings use the toolbar "
                 "Snap control. Numeric edits retain full precision.");
             auto interval = roomGridM;
             if (toolkit::inputNumber("Room grid (m)", interval)) {
@@ -726,15 +634,6 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
             surveyVisible = surveyTab;
             dirtyCanvas = true;
         }
-        if (painter && legacyRooms) {
-            const bool showSkins = ImGui::BeginTabItem("Skins");
-            traceItem("Skins");
-            tip("Choose architectural finishes and reload edited material images.");
-            if (showSkins) {
-                inspectSkins(*painter);
-                ImGui::EndTabItem();
-            }
-        }
         ImGui::EndTabBar();
     }
     if (apply) {
@@ -744,15 +643,6 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
             editName = "owner-properties";
         } catch (const std::exception& e) {
             message = e.what();
-        }
-    }
-    if (clearCorrection) {
-        editStart = SDL_GetTicksNS();
-        try {
-            session.correctField(*clearCorrection, "");
-            editName = "field-correction";
-        } catch (const std::exception& error) {
-            message = error.what();
         }
     }
     if (remove) {
