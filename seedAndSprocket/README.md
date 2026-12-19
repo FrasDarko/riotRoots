@@ -75,7 +75,9 @@ The simulation always advances in equal steps, so the game behaves the same at 3
 frames per second and can be replayed exactly. Drawing never changes game state.
 
 Loading generates the level once: the terrain first (its rock is the ground the structures stand
-on), then the structures. Drawing does not block the window: the terrain is painted in tiles on
+on), then the structures and the buildings, cast as Foundry casts them (`prkos::castBuildings`). The
+buildings set into the rock take it away where characters meet it (`prkos::BuiltGround`); they are not
+drawn yet. Drawing does not block the window: the terrain is painted in tiles on
 worker threads and materials load in the background; each appears when it is ready. With `--frames`, frames shown before that moment are not counted, so timings
 and captures always describe the finished picture.
 

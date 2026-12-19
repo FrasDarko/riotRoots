@@ -23,7 +23,8 @@
 #include <span>
 
 namespace prkos {
-/// @brief The ground with the buildings set into it. Immutable once made; cheap to query.
+/// @brief The ground with the buildings set into it. Read it, do not change it: the queries keep the bounds
+/// of what it holds. Cheap to query.
 class BuiltGround {
 public:
     /// @param terrain The terrain's ground (prkos::LevelTerrain::ground): its solids and walk lines.
@@ -37,6 +38,11 @@ public:
     std::vector<Path> walks;
     /// What the buildings take of the rock, all of them, exact (solid on the right, non-zero winding).
     std::vector<Ring> taken;
+    /// The terrain's solid regions, as given: solid where `taken` does not take them.
+    std::vector<std::shared_ptr<const SolidRegion>> rock;
+    /// Each building's solid (Building::solid): solid on the right, non-zero winding; solid whatever the
+    /// rock and `taken` say.
+    std::vector<std::vector<Ring>> structures;
     /// @return Whether a point is solid: in the terrain's solid and not taken by a building, or in a
     /// building's solid.
     bool solid(WorldPoint point) const;
@@ -44,8 +50,6 @@ public:
     bool takes(WorldPoint point) const;
 
 private:
-    std::vector<std::shared_ptr<const SolidRegion>> rock;
-    std::vector<std::vector<Ring>> structures; ///< Each building's solid.
     std::vector<Bounds> structureBoxes;
     Bounds takenBox{};
 };

@@ -1,5 +1,6 @@
 #include "editSession.hpp"
 #include "prkos/core/localSeed.hpp"
+#include "prkos/level/levelBuildings.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -323,11 +324,7 @@ void EditSession::edit(const std::function<void(prkos::LevelDocument&)>& operati
 void EditSession::refreshBuildings() {
     // Entrances are proposed where these meet a floor, and tunnels open where they reach them. Kept with
     // no buildings too, so that a tunnel being drawn into an empty level is cast with them.
-    std::vector<prkos::Path> ground;
-    if (current.terrain) {
-        ground = current.terrain->curves;
-    }
-    ground.insert(ground.end(), current.authored.paths.begin(), current.authored.paths.end());
+    auto ground = prkos::buildingGround(current);
     // The buildings stand in the rock: supports anchor in what they leave of it, tunnels open out of it and
     // entrances are not proposed into it. A new rock is another revision, and the buildings are cast again
     // with it, whichever changed first.
@@ -341,9 +338,7 @@ void EditSession::refreshBuildings() {
         built) {
         return;
     }
-    cast = prkos::buildings::generate(current.buildingRooms, current.buildingStyle, current.buildingOpenings,
-                                      ground, current.buildingTunnels, current.buildingPlatforms,
-                                      surroundings(false));
+    cast = prkos::castBuildings(current, rock, surroundings(false));
     castRooms = current.buildingRooms;
     castTunnels = current.buildingTunnels;
     castPlatforms = current.buildingPlatforms;

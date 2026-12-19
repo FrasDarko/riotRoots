@@ -175,9 +175,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   (`gait.cpp`, `slopeFeet.cpp`, `slopeArms.cpp`), one shared layer for foot placement, bat handling
   and transitions, one callable-reference type instead of three, the bat grip for any held item,
   smaller motion fixtures (21 MB).
-- Buildings have no stairs, equipment, foundations, textures or lighting of their own yet, have no
-  navigation and are not in the game (the rock's collision with buildings set into it is used by
-  Foundry and the tests only). Without a GPU, Foundry draws them over the rock with no cut; a buried
+- Buildings have no stairs, equipment, foundations, textures or lighting of their own yet and have no
+  navigation. The game casts them and plays on the ground with them set into the rock
+  (`prkos::BuiltGround` in its arena), but does not draw them yet. Without a GPU, Foundry draws them over the rock with no cut; a buried
   room's rear windows show the backdrop, since the rock is known only to its front surface. Supports: slabs and buildings hold
   each other up (a row of columns under each free run, as many as its height asks for, placed from the
   highest slab down so that loads run straight down; a building in the air stands on columns of its
