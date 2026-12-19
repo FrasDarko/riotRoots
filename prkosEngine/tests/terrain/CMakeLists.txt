@@ -73,6 +73,8 @@ terrain_test(terrain_visual_tests visualTests.cpp engine.terrain.visual)
 terrain_test(terrain_ochre_tests ochreTests.cpp engine.terrain.ochre)
 # Its cap: lower joints off the cap's joints, the jump edges, the fills behind the joints only on rock.
 terrain_test(terrain_ochre_plates_tests ochrePlatesTests.cpp engine.terrain.ochre-plates)
+# Its weathering: the peeled patches of the body (size, clearance, JSON, merge) and the visual erosion.
+terrain_test(terrain_ochre_erosion_tests ochreErosionTests.cpp engine.terrain.ochre-erosion)
 
 # ---- terrain painter (prkosEngine/procgen/terrainPaint) ------------------------------------------
 if(TARGET prkos::terrainPaint)

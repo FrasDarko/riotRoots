@@ -31,8 +31,9 @@ struct Placed {
 /// @details The pieces are given from left to right. Their worlds must not overlap, and every piece has
 /// the ground line where `world` has it. Each coordinate is moved into the larger world and rounded with
 /// core::r2, and the lists are joined in the order of the pieces: body and recess rings and holes, beds,
-/// plates, collision rings and walkable lines. The source curves follow each other in the same order, so
-/// a plate's `surf` and the curves' own parameters are numbered across the pieces.
+/// plates, caves, peeled patches (OchreV1), collision rings and walkable lines. The source curves follow each
+/// other in the same order, so a plate's `surf` and the curves' own parameters are numbered across the
+/// pieces.
 ///
 /// Where a piece ends exactly where the next one begins, the outline that holds the ground on one side
 /// and the one on the other side become one ring, and the walkable lines that meet there one line, when

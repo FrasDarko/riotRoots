@@ -35,8 +35,8 @@
 ///   plates::BodyOptions bo;
 ///   bo.mask = bodyMask, bo.nx = nx, bo.ny = ny, bo.g = g, bo.y0 = y0;
 ///   bo.voids = holeRings, bo.plates = all;
-///   const std::vector<Plate> flakes = plates::body(L, bo);
-///   all.insert(all.end(), flakes.begin(), flakes.end());
+///   const plates::BodyFlakes flakes = plates::body(L, bo);       // OchreV1 (bo.ochre): also flakes.peels
+///   all.insert(all.end(), flakes.plates.begin(), flakes.plates.end());
 ///
 ///   const std::vector<Plate> strip = plates::ground(L, {.py = 0.4, .zBody = -30});
 ///   all.insert(all.end(), strip.begin(), strip.end());
@@ -45,6 +45,7 @@
 #include "prkos/procgen/terrain/core.hpp"
 #include "prkos/procgen/terrain/description.hpp"
 #include "prkos/procgen/terrain/layout.hpp"
+#include "prkos/procgen/terrain/visualField.hpp"
 
 #include <array>
 #include <cstdint>
@@ -242,6 +243,43 @@ struct OchreCap {
     OchreCapTable table = OCHRE_CAP;
 };
 
+/// @brief The peeled patches of the OchreV1 look (Parts::peels): sparse, irregular, 0.5 to 4 m, on the body.
+/// @details Only for a terrain built in that look (BodyOptions::ochre); nothing here changes the collision,
+/// the walk lines or a prism. The candidates lie on a lattice of the level's world, `cellM` apart, and every
+/// number of a candidate is a cell channel of visual.hpp (`U` at the cell's global indices): 71 whether it is
+/// kept, 72 and 73 its centre within the cell, 74 its size, 75 its axis ratio, 76 the turn of its long axis
+/// against the layers, 77 the direction of its sharp edge; its outline wanders by the smooth noise of
+/// channel 78. So a patch is the same in every piece, at every resolution and in a preview, and no draw of
+/// the shared random streams moves. A patch keeps to the free space of the body plates (off the body's
+/// outline, the cap, the talus and the other plates by `marginM`) and `openingM` off the final outline of
+/// every opening; the part of a candidate that fits is kept if it is still at least `sizeM[0]` across and has
+/// no hole, and a candidate that would touch a patch kept before it (cells left to right, rows top to bottom)
+/// is dropped.
+///
+/// `cellM` and `share` are calibrated on the seeds 0..19 of the specification's test world
+/// (engine.terrain.ochre-erosion): 2.2 patches per 100 m^2 of the body's front face (1 to 3 were asked for),
+/// more than half of them under 1.5 m.
+struct OchrePeelTable {
+    double cellM = 4;                       ///< Spacing of the candidate lattice, metres.
+    double share = 0.8;                     ///< Chance that a cell holds a candidate.
+    std::array<double, 2> sizeM{0.5, 4};    ///< Largest extent of a patch, metres; small ones more often.
+    std::array<double, 2> aspect{1.3, 2.4}; ///< Ratio of the long axis over the short one.
+    double turnDeg = 20;                    ///< The long axis follows the layers within +- this.
+    double lipDeg = 50;                     ///< The sharp edge faces up (-90 degrees) within +- this.
+    double rough = 0.22;                    ///< How far the outline wanders, share of the radius.
+    double openingM = 0.25;                 ///< Clearance from the final outline of every opening, metres.
+    double marginM = 0.25;                  ///< Clearance from the body's outline and the plates, metres.
+};
+inline constexpr OchrePeelTable OCHRE_PEEL{};
+
+/// @brief What the peeled patches of the OchreV1 look need from the rest of the build.
+struct OchreBody {
+    std::uint32_t seed{};             ///< The level's noise seed (visual::noiseSeed).
+    visual::WorldFrame frame;         ///< Where the piece's world lies in the level.
+    const visual::Bedding* bedding{}; ///< The layers the patches lie along; null: horizontal.
+    OchrePeelTable table = OCHRE_PEEL;
+};
+
 // ---------------------------------------------------------------- options
 /// @brief `open(x, y)`: true inside a visual opening of the body. Empty = `null` (no openings).
 using Open = std::function<bool(double, double)>;
@@ -275,6 +313,14 @@ struct BodyOptions {
     double zBody = -30;                  ///< Depth of the body's front face (`o.zBody`, default -30).
     double py = 0.4;                     ///< Projection (`o.py || 0.4`).
     BodyPlatesTable style = BODY_PLATES; ///< `o.style` merged over BODY_PLATES.
+    /// The peeled patches of the OchreV1 look (OchrePeelTable). Empty: the Legacy look, no patches.
+    std::optional<OchreBody> ochre;
+};
+
+/// @brief What body() makes.
+struct BodyFlakes {
+    std::vector<Plate> plates; ///< The large flakes over the body (kind BodyPlate).
+    std::vector<Peel> peels;   ///< OchreV1: the patches of its front face that have peeled off.
 };
 
 /// @brief Options of ground().
@@ -298,8 +344,11 @@ std::vector<Plate> build(const layout::Layout& L, const BuildOptions& opts = {})
 /// @details Every bed (a set of layout::setAt) is cracked into cells; a share of the cells carries a
 /// plate, cut around the body's openings (Plate::holes) and kept off the body's outline and the
 /// other plates. Small or narrow pieces are dropped. Decoration only: not part of the collision.
-/// @return Plates of kind BodyPlate; empty when `style.share` is not positive or no node is free.
-std::vector<Plate> body(const layout::Layout& L, const BodyOptions& o);
+/// With `o.ochre` (the OchreV1 look) it also shapes the peeled patches of the body's front face in the space
+/// the plates leave free (OchrePeelTable); the plates are the same with and without.
+/// @return Plates of kind BodyPlate, empty when `style.share` is not positive or no node is free; the
+/// patches.
+BodyFlakes body(const layout::Layout& L, const BodyOptions& o);
 
 /// @brief The ground strip: paving slabs from x = 0 to Layout::W (`Rock.plates.ground`).
 /// @details A lit top face behind the ground line, a low front below it, cracked into slabs with

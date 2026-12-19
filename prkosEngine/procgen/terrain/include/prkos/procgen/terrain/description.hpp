@@ -254,6 +254,20 @@ struct Cave {
     Rings rings;
 };
 
+/// @brief A patch of the OchreV1 look where the old coat of the body has peeled off (plates::body).
+/// @details It lies on the body's front face and is no part of any prism: the painter shows the lighter warm
+/// layer under the coat inside `ring`, without its old paint, a narrow shadow along the edge the coat still
+/// stands at (the side `lip` points to) and the opposite edge blending into the coat. The identity is the
+/// candidate cell it was grown in (plates::OchrePeelTable), as for the openings (Cavity). JSON members in
+/// this order: `ring, lip, cell`.
+struct Peel {
+    Ring ring; ///< The outline on the body's front face: clockwise on screen, the peeled rock on the right.
+    double lip{}; ///< Direction from the patch towards its sharp edge, degrees on screen (y down): -90 is up.
+    std::int32_t cellI{}, cellJ{}; ///< The candidate cell's global lattice indices.
+
+    bool operator==(const Peel&) const = default;
+};
+
 /// @brief The 2.5D parts of the rock.
 /// @details Every part is a prism: front polygon(s) in screen space at depth z, extruded backwards
 /// by its thickness. Draw order: farther parts (larger z) first. Lighting is computed from the
@@ -269,6 +283,9 @@ struct Parts {
     /// them through their mouths and shafts only. Empty when no curve sets `dark`: the JSON member `caves`
     /// is then left out.
     std::vector<Cave> caves;
+    /// OchreV1: the patches of the body where its old coat has peeled off. Empty in the Legacy look (the
+    /// JSON member `peels` is then left out).
+    std::vector<Peel> peels;
 };
 
 /// @brief Collision for the game.
@@ -305,7 +322,7 @@ struct VisualInfo {
 /// @brief The complete terrain description.
 /// @details JSON members in this order: `format, version, world, source, projection, parts,
 /// collision, walkable`, then `visual` when the look is not Legacy; `parts` holds `body, recess, beds,
-/// plates` and `caves` when there are any.
+/// plates`, then `caves` and `peels` when there are any.
 struct Description {
     static constexpr std::string_view format = "rockgen-terrain"; ///< Format tag.
     static constexpr int version = 3;                             ///< Incremented on incompatible changes.
@@ -335,8 +352,8 @@ std::string toJson(const Description& terrain);
 /// @brief Read a description from JSON or JSONC (JSON with `//` and `/* */` comments).
 /// @details Unknown members are ignored, and so are the legacy `layers` and `sprites`. Every member
 /// that the generator always writes must be present; optional are `rim` of a hole, `sortZ`, `shear`
-/// and `holes` of a plate, `ribAngle` of the body (default -50) and `parts.beds`. The `depth` of a
-/// hole may be `null`.
+/// and `holes` of a plate, `ribAngle` of the body (default -50), `parts.beds`, `parts.caves` and
+/// `parts.peels`. The `depth` of a hole may be `null`.
 /// @throws std::runtime_error naming the member, when the text is not JSON, the format tag or the
 /// version is not the one this reader understands, or a member is missing or of the wrong type.
 Description fromJson(std::string_view json);

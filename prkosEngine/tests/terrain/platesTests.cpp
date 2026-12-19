@@ -347,7 +347,7 @@ int main(int argc, char** argv) {
             bo.py = go.py = options.value("py", bo.py);
             bo.style = bodyStyle(options);
             go.style = groundStyle(options);
-            const std::vector<Plate> flakes = plates::body(L, bo);
+            const std::vector<Plate> flakes = plates::body(L, bo).plates;
             const std::vector<Plate> strip = plates::ground(L, go);
 
             const bool okBuild =
