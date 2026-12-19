@@ -521,6 +521,7 @@ std::shared_ptr<const Earthworks> buildEarthworks(const LevelTerrain& rock,
     description.world = rock.description.world;
     description.source = rock.description.source;
     description.projection = rock.description.projection;
+    description.visual = rock.description.visual; // (painted in the look of the rock it lies on)
     std::vector<std::pair<const Building*, size_t>> order;
     const Rooms rooms = gather(islands, order);
     Works builder(rock, rooms, *works);
@@ -532,6 +533,8 @@ std::shared_ptr<const Earthworks> buildEarthworks(const LevelTerrain& rock,
     }
     terrain::scene::Options lighting;
     lighting.lightAngle = rock.view.sunDeg;
+    lighting.look = rock.brief.look.params;
+    lighting.colours = rock.brief.look.colours;
     works->scene = terrain::scene::build(description, lighting);
     return works;
 }

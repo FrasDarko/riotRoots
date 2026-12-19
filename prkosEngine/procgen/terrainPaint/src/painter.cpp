@@ -300,6 +300,48 @@ void castShadows(const Data& d, Buffers& b, const Lattice& LL, int x0l, int y0l,
         }
     }
 }
+
+// Mode::Mask: one mask of the OchreV1 look at the rock's point (x, y) as numbers, unlit. `inside`: the
+// opening the pixel lies in (Data::cavities index + 1), 0 for none.
+void paintMask(const ochre::Look& look, const Data& d, MaskView view, const ochre::Masks& m,
+               std::uint32_t inside, double x, double y, std::uint8_t* o) {
+    const auto put = [o](double r, double g, double b) {
+        o[0] = toByte(r * 255);
+        o[1] = toByte(g * 255);
+        o[2] = toByte(b * 255);
+    };
+    const auto fixed = [o](const std::array<std::uint8_t, 3>& c) { std::copy_n(c.begin(), 3, o); };
+    const CavityInfo* cavity = inside ? &d.cavities[inside - 1] : nullptr;
+    switch (view) {
+    case MaskView::Compactness: {
+        const double C = look.compactness(x, y).C;
+        put(C, C, C);
+        return;
+    }
+    case MaskView::Zones:
+        fixed(MASK_COLOURS[static_cast<size_t>(visual::zoneOf(look.compactness(x, y).C))]);
+        return;
+    case MaskView::Openings:
+        fixed(cavity ? MASK_COLOURS[4 + static_cast<size_t>(cavity->kind)] : MASK_ROCK);
+        return;
+    case MaskView::Depth:
+        if (!cavity) {
+            fixed(MASK_ROCK);
+        } else if (cavity->kind == CavityKind::Through) {
+            fixed(MASK_COLOURS[4]);
+        } else {
+            const double g = std::min(1.0, cavity->depth / 48);
+            put(g, g, g);
+        }
+        return;
+    case MaskView::Pigment:
+        put(m.paint, m.oxide, m.peel);
+        return;
+    case MaskView::Exposure:
+        put(m.E, m.wet, m.groove);
+        return;
+    }
+}
 } // namespace
 
 PaintContext::PaintContext() : owned(std::make_unique<Buffers>()) {}
@@ -342,6 +384,7 @@ Shading shading(const PreparedScene& prepared) {
     s.toonSteps = d.toonSteps;
     s.toonSoft = d.toonSoft;
     s.material = d.material;
+    s.ochre = d.ochre.has_value();
     s.shadows = shadowRay(d.light, d.proj);
     s.nearest = d.zMin - d.reliefMax;
     s.zMin = d.zMin;
@@ -366,6 +409,9 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
     }
     Buffers& b = context.buffers();
     const Material* MAT = view.mode == Mode::Material ? d.material : nullptr;
+    // the OchreV1 look: its pigment instead of a material; in a picture also its masks (Mode::Mask)
+    const bool maskView = d.ochre && picture && view.mode == Mode::Mask;
+    const ochre::Look* OC = d.ochre && (view.mode == Mode::Material || maskView) ? &*d.ochre : nullptr;
     const int cw = std::max(1, static_cast<int>(jsm::round(view.worldWidth * S)));
     const int ch = std::max(1, static_cast<int>(jsm::round(view.worldHeight * S)));
     const size_t outSize = static_cast<size_t>(cw) * static_cast<size_t>(ch) * 4;
@@ -546,6 +592,47 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                  hdAmb = HD ? HD->ambient : 0;
     const double hdCool = HD ? HD->cool : 0, hdGrey = HD ? HD->grey : 0, hdHaze = HD ? HD->haze : 0;
     const Colour hdC = d.holeColour;
+    // OchreV1: the weights of its details at this scale; the inner edges of the blind cavities (their walls
+    // and floors near the outline, seen from inside) and, for the haze and the views of the openings, the
+    // opening every pixel lies in
+    const ochre::Detail detail = ochre::detailAt(S * visual::unitsPerMetre);
+    const bool tagged =
+        OC &&
+        (hdHaze != 0 || (maskView && (view.mask == MaskView::Openings || view.mask == MaskView::Depth)));
+    if (OC) {
+        b.inner.assign(NF, NO_DISTANCE);
+        b.innerY.assign(NF, 0.0f);
+        for (const DistanceShape& shape : d.cavityEdges) {
+            scatterDistance(d, shape, S, fox, foy, fw, fh, [&](size_t i, double dist, double, double dirY) {
+                const std::uint32_t face = b.gb[i].face;
+                if (face && dist < b.inner[i] && d.faces[face].code == 0 &&
+                    d.faces[face].kind == shape.kind) {
+                    b.inner[i] = static_cast<float>(dist);
+                    b.innerY[i] = static_cast<float>(dirY);
+                }
+            });
+        }
+    }
+    if (tagged) {
+        b.cavity.assign(NF, 0);
+        const double vx1 = fox + fw / S, vy1 = foy + fh / S;
+        for (size_t c = 0; c < d.cavities.size(); c++) {
+            const CavityInfo& k = d.cavities[c];
+            if (k.bbox[2] < fox || k.bbox[0] > vx1 || k.bbox[3] < foy || k.bbox[1] > vy1) {
+                continue;
+            }
+            const Ring& ring = d.rings[k.ring];
+            b.scanner.begin();
+            b.scanner.addRing(ring.data(), ring.size(), fox, foy, S);
+            b.scanner.scan(0.5, 1, fh, false, [&](int row, double xa, double xb) {
+                const int xs = raster::centreStart(xa, fw), xe = raster::centreStart(xb, fw);
+                const auto line = b.cavity.begin() + static_cast<std::ptrdiff_t>(row) * fw;
+                if (xs < xe) {
+                    std::fill(line + xs, line + xe, static_cast<std::uint32_t>(c + 1));
+                }
+            });
+        }
+    }
     // toon: the direct light in `steps` levels with soft transitions of width `soft` (share of a level)
     const double tnS = d.toonSteps, tnW = d.toonSoft;
     const auto toon = [tnS, tnW](double v) {
@@ -781,6 +868,49 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             }
             const double s = std::max({shS, static_cast<double>(sampled(b.shs)), hdShade * hSk, 1 - caveSun}),
                          oc = sampled(b.ao) * hAO * caveSky;
+            const double tn = F.tone;
+            double alpha = a / static_cast<double>(full);
+            const size_t pixel = static_cast<size_t>(y) * static_cast<size_t>(cw) + static_cast<size_t>(x);
+            // OchreV1: the albedo at the rock's own point (a wall or a floor moved back to where it lies), in
+            // linear light, the plate's tone in it; the rock keeps `highlights` of the rim light
+            Colour alb{0, 0, 0};
+            double rimK = 1;
+            if (OC) {
+                const double rel = zc - F.frontZ, rx = wxp - ppx * rel, ry = wyp + ppy * rel;
+                const bool walk = kind == scene::KIND.CAP || kind == scene::KIND.CAP_LOW;
+                const ochre::Part part = walk                ? ochre::Part::WalkPlate
+                                         : F.cavityDepth > 0 ? ochre::Part::CavityFloor
+                                                             : ochre::Part::Rock;
+                const double edge = F.wall                                ? 0
+                                    : code > 0 && b.dist[j] < NO_DISTANCE ? b.dist[j] / visual::unitsPerMetre
+                                                                          : 1e9;
+                const ochre::Masks mk = OC->masks(rx, ry, edge, part, detail);
+                const std::uint32_t inside = tagged ? b.cavity[j] : 0;
+                if (maskView) {
+                    paintMask(*OC, d, view.mask, mk, inside, rx, ry, picture->rgba.data() + pixel * 4);
+                    picture->rgba[pixel * 4 + 3] = toByte(alpha * 255);
+                    continue;
+                }
+                alb = OC->albedo(mk, part, F.cavityDepth);
+                if (b.inner[j] < CAVITY_EDGE_REACH) { // the inner edges of a blind cavity
+                    const double dm = b.inner[j] / visual::unitsPerMetre, up = b.innerY[j];
+                    const double k = up > 0 ? 1 - 0.30 * up * (1 - core::smoothstep(0, 0.12, dm))
+                                            : 1 - 0.10 * up * (1 - core::smoothstep(0, 0.24, dm));
+                    for (double& c : alb) {
+                        c = std::min(1.0, c * k);
+                    }
+                }
+                if (tn != 0) {
+                    const double Y = 0.2126 * alb[0] + 0.7152 * alb[1] + 0.0722 * alb[2];
+                    for (double& c : alb) {
+                        c = std::max(0.0, std::min(1.0, c + Y * tn));
+                    }
+                }
+                rimK = walk ? 1 : OC->params().highlights;
+                if (inside && d.cavities[inside - 1].kind != CavityKind::Through) {
+                    hHz = 0; // (a blind cavity is opaque: only a see-through opening shows what is behind)
+                }
+            }
             // contact line: a nearer part close by on screen -> this (farther) pixel is at the foot of its
             // edge (not between two front faces of the same rounded mass (a kind with a volume): a terrace of
             // a tafone and the face around it are one weathered surface, not two parts)
@@ -818,9 +948,6 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                     dT = dsum / dw;
                 }
             }
-            const double tn = F.tone;
-            double alpha = a / static_cast<double>(full);
-            const size_t pixel = static_cast<size_t>(y) * static_cast<size_t>(cw) + static_cast<size_t>(x);
             if (surface) { // what the light below does not decide
                 std::uint16_t* sg = surface->geometry.data() + pixel * 4;
                 std::uint8_t *sq = surface->light.data() + pixel * 4,
@@ -837,7 +964,13 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 sg[1] = toWord((ov + 1) * 32767.5);
                 sg[2] = toWord(std::round((zc - d.zMin) * 16));
                 double factor = shV * ink;
-                if (MAT) {
+                if (OC) {
+                    sm[0] = ochre::toByte(alb[0]);
+                    sm[1] = ochre::toByte(alb[1]);
+                    sm[2] = ochre::toByte(alb[2]);
+                    sm[3] = toByte(rimK * 255);
+                    alpha *= 1 - hHz;
+                } else if (MAT) {
                     const ColourTerms t =
                         colourTerms(*MAT, state, matKind, mFace, wxp, wyp, ang, matLevel, oc, dT);
                     factor *= t.value * t.detail;
@@ -866,6 +999,9 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             if (skR != 0) {
                 const double away = std::max(0.0, -(nx * lx + ny * ly) / lxy), flat = std::max(0.0, 1 - nz);
                 rv = skR * oc * away * (skP == 2 ? flat * flat : jsm::pow(flat, skP));
+                if (OC) {
+                    rv *= rimK;
+                }
             }
             // the sky seen through a hole lights its inner wall, more where the wall faces up
             const double hv =
@@ -875,11 +1011,11 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             v *= ink; // (1 away from contact lines: exactly v)
             // the plate's own value (its tone), in light and in shade: with a material the colour moves by
             // tone x its luminance in every channel (the chroma stays), without one v x (1 + tone)
-            if (tn != 0 && !MAT) {
+            if (tn != 0 && !MAT && !OC) {
                 v *= 1 + tn;
             }
             std::uint8_t* o = picture->rgba.data() + pixel * 4;
-            if (MAT) {
+            if (MAT || OC) {
                 // the colour of the light: white, tinted by the shares of the bounce, the sky part of the
                 // ambient and the rim
                 const double iv = v0 > 1e-4 ? 1 / v0 : 0, bs = bv * iv,
@@ -894,6 +1030,22 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                         lcol[c] += (hdC[c] - lcol[c]) * k;
                     }
                 }
+            }
+            if (OC) {
+                // OchreV1: the light applied once, in linear light, to the albedo; sRGB on the way out
+                for (size_t c = 0; c < 3; c++) {
+                    o[c] = ochre::toByte(alb[c] * v * lcol[c]);
+                }
+                if (hHz != 0) {
+                    if (view.hazeOver) {
+                        for (size_t c = 0; c < 3; c++) {
+                            o[c] = toByte(o[c] + ((*view.hazeOver)[c] - o[c]) * hHz);
+                        }
+                    } else {
+                        alpha *= 1 - hHz;
+                    }
+                }
+            } else if (MAT) {
                 colour(*MAT, state, col, v, matKind, mFace, wxp, wyp, ang, matLevel, oc, dT, &lcol,
                        hdGrey * hSk);
                 if (tn != 0) {

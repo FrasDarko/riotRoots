@@ -191,16 +191,22 @@ constexpr std::uint32_t detailSeed(std::uint32_t seed, std::uint64_t surfaceId, 
 /// @brief The channels of the noise, one for everything that has its own random value, so that a
 /// decision added to one procedure cannot move another.
 /// @details Noise channels (smooth, `N`): 11, 12 compactness zones; 13 hardness of a bed; 31, 32 the warp
-/// of the sampling point; 33, 34 the direction; 35 the elongation; 40..50 the pigment masks (see the
-/// painter); 65 the wandering of the layer boundaries. Cell channels (`random01`, `U` at a layer's index):
-/// 21 whether a candidate is kept; 22, 23, 24 an opening's see-through draw, the draw of its class and its
-/// depth within the class, each +64 for every further ring of the same cell; 61, 62, 63 the thickness, the
-/// hardness and the change of hardness at the top of a layer.
+/// of the sampling point; 33, 34 the direction; 35 the elongation; 40..50 the pigment of the painter
+/// (prkos/procgen/terrainPaint/ochre.hpp): 40 wet, 41 the fine grain, 42 the large patches of tone, 43 the
+/// tone of the layers, 44 old paint, 45 oxidation, 46 the peeled coat, 47 the grain of the walk plates, 48
+/// the wandering of the secondary layer boundaries, 49 the interruptions of their grooves, 50 kept for the
+/// visual erosion of the front faces; 65 the wandering of the layer boundaries. Cell channels (`random01`,
+/// `U` at a layer's index): 21 whether a candidate is kept; 22, 23, 24 an opening's see-through draw, the
+/// draw of its class and its depth within the class, each +64 for every further ring of the same cell; 61,
+/// 62, 63 the thickness, the hardness and the change of hardness at the top of a layer.
 struct VisualChannels {
     static constexpr std::uint32_t zoneLarge = 11, zoneSmall = 12, hardness = 13;
     static constexpr std::uint32_t warpX = 31, warpY = 32, directionLarge = 33, directionSmall = 34,
                                    elongation = 35;
     static constexpr std::uint32_t keepCell = 21, throughDraw = 22, classDraw = 23, depthDraw = 24;
+    static constexpr std::uint32_t wet = 40, fine = 41, macroTone = 42, layerTone = 43, oldPaint = 44,
+                                   oxide = 45, peel = 46, plateGrain = 47, secondaryWander = 48, crack = 49,
+                                   erosion = 50;
     static constexpr std::uint32_t layerThickness = 61, layerHardness = 62, layerBand = 63, layerWander = 65;
     /// The channel of a cell's i-th ring (rings sorted by centroid, x then y).
     static constexpr std::uint32_t ring(std::uint32_t channel, std::uint32_t i) {

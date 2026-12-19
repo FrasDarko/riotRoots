@@ -382,11 +382,19 @@ Scene build(const Description& terrain, const Options& opts) {
         const auto cut = [&](const terrain::Hole& h) {
             return h.through ? D : std::min(D, h.depth ? *h.depth : D);
         };
+        // (OchreV1: a blind cavity shallower than a unit is not cut; its funnel shades it, the normal and the
+        // occlusion of steps 2b and 2d of the painter)
+        const auto open = [](const terrain::Hole& h) {
+            return !(h.cavity && !h.through && h.depth && *h.depth < 1);
+        };
         Rings front, back;
         std::vector<Wall> walls;
         std::vector<Floor> floors;
         size_t through = 0, stepCount = 0;
         for (const terrain::Hole& h : cuts) {
+            if (!open(h)) {
+                continue;
+            }
             through += h.through ? 1 : 0;
             stepCount += 1 + (h.rim ? h.rim->size() : 0);
         }
@@ -410,6 +418,9 @@ Scene build(const Description& terrain, const Options& opts) {
         };
         std::vector<Step> steps;
         for (const terrain::Hole& h : cuts) {
+            if (!open(h)) {
+                continue;
+            }
             steps.clear();
             if (h.rim) {
                 for (const RimStep& s : *h.rim) {
@@ -434,6 +445,9 @@ Scene build(const Description& terrain, const Options& opts) {
                     Floor& f = floors.emplace_back();
                     f.rings.push_back(*s.ring);
                     f.depth = s.to;
+                    if (h.cavity) {
+                        f.cavity = h.cavity->kind;
+                    }
                 }
             }
         }
@@ -522,7 +536,12 @@ Scene build(const Description& terrain, const Options& opts) {
                 }
                 const double rin = per > 0 ? 2 * std::abs(core::ringArea(ring)) / per : 0;
                 S.holes.push_back({kind, ring, std::max(HD->min, std::min(HD->max, HD->width * rin)),
-                                   truthy(part->z) ? part->z : 0, truthy(part->depth) ? part->depth : 0});
+                                   truthy(part->z) ? part->z : 0, truthy(part->depth) ? part->depth : 0,
+                                   std::nullopt, 0});
+                if (h.cavity) {
+                    S.holes.back().cavity = h.cavity->kind;
+                    S.holes.back().cavityDepth = h.through ? 0 : h.depth.value_or(0);
+                }
             }
         }
     }
@@ -577,6 +596,23 @@ Scene build(const Description& terrain, const Options& opts) {
         std::any_of(prisms.begin(), prisms.end(), [](const Prism& p) { return p.tone && truthy(*p.tone); });
     S.ribAngle = P.body.ribAngle; // (-50 when the description does not say: the default of Body::ribAngle)
     S.caves = caveLight(terrain, L);
+    // the look: what built the rock from the description, what colours it from the options (a description
+    // keeps only the first), and for OchreV1 the layers its pigment follows
+    S.visual = terrain.visual;
+    if (S.visual.version == ochreVisualVersion) {
+        const VisualParamsV2 colouring = opts.look ? *opts.look : VisualParamsV2{};
+        VisualParamsV2& v = S.visual.params;
+        v.paletteId = colouring.paletteId;
+        v.macro = colouring.macro;
+        v.layer = colouring.layer;
+        v.roughness = colouring.roughness;
+        v.highlights = colouring.highlights;
+        v.peel = colouring.peel;
+        v.micro = colouring.micro;
+        S.noiseSeed = visual::noiseSeed(terrain.source.seed);
+        S.bedding = visual::Bedding(terrain.source.curves, terrain.visual.surfaceIds, S.noiseSeed);
+        S.colours = opts.colours;
+    }
     return S;
 }
 

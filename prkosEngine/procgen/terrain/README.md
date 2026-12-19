@@ -14,7 +14,7 @@ prototype, which is no longer used (DETERMINISM.md, section 1).
 | `prkos/procgen/terrain/layout.hpp` | `layout::Params`, `layout::generate` → `Layout`; point queries `regionAt`, `depthAt`; `PARAM_FIELDS` (the parameter table for editors and files) |
 | `prkos/procgen/terrain/build.hpp` | `build(layout, options)` → `Description`; `previewOptions()`; `walkLines` |
 | `prkos/procgen/terrain/description.hpp` | `Description` (the result: parts, collision rings, walkable lines), `toJson` / `fromJson`, `Collider` |
-| `prkos/procgen/terrain/scene.hpp` | `scene::build(description)` → depth-sorted prisms for a renderer |
+| `prkos/procgen/terrain/scene.hpp` | `scene::build(description)` → depth-sorted prisms for a renderer; in the OchreV1 look (`visual.hpp`) also the look, its palette colours and the bedding the painter's pigment follows |
 | `prkos/procgen/terrain/merge.hpp` | `merge(pieces, world)`: terrains generated side by side joined into one description, the ground and its walkable line whole across the seams |
 | `prkos/procgen/terrain/trace.hpp`, `plates.hpp`, `ribs.hpp`, `strata.hpp` | the layers `build` is made of; needed only to work on the generator |
 | `prkos/procgen/terrain/core.hpp`, `jsMath.hpp`, `jsFormat.hpp` | seeded random numbers, noise, ring helpers; the portable arithmetic and number formatting |

@@ -529,6 +529,9 @@ std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief, T
                                             .ground = (brief.groundY - extent.top) * terrainUnitsPerMetre});
     terrain::scene::Options lighting;
     lighting.lightAngle = view.sunDeg;
+    // the colours of the look reach the painter through the scene (the pieces keep only what built them)
+    lighting.look = brief.look.params;
+    lighting.colours = brief.look.colours;
     T.scene = terrain::scene::build(T.description, lighting);
     // The walkable plates' fronts differ by a unit or two: the middle one. Without any, where the rock's
     // own convention puts them, just in front of the body.

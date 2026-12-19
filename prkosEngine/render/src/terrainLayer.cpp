@@ -314,7 +314,7 @@ struct TerrainLayer::Impl {
 
 std::array<float, 4> TerrainShading::light() const {
     const std::array<float, 3> level{block[4], block[5], block[6]}; // row 1: ambient, diffuse, shadow
-    const bool material = block[4 * 4 + 2] != 0;                    // row 4: 1 with a material
+    const bool material = block[4 * 4 + 2] == 1;                    // row 4: 1 with a material
     const auto ramp = std::span(block).subspan(rows * 4, material ? 256 * 3 : 0);
     return {level[0], level[1], level[2], rampLift(ramp, level, block[2])}; // row 0: towards the sun
 }
@@ -379,7 +379,9 @@ TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared) {
     put(1, k.ambient, k.diffuse, k.shadow, k.bounce);
     put(2, k.sky, k.skyRim, k.skyRimPower, k.toonSteps);
     put(3, k.holeSky, k.holeUp, k.holeAmbient, k.holeCool);
-    put(4, k.holeGrey, k.toonSoft, k.material ? 1 : 0, k.material ? k.material->cavityAmount : 0);
+    // misc.z: 1 with the material's colour rule, 2 for the albedo of the OchreV1 look, 0 in Clay
+    const double rule = k.ochre ? 2 : k.material ? 1 : 0;
+    put(4, k.holeGrey, k.toonSoft, rule, k.material ? k.material->cavityAmount : 0);
     colour(5, k.bounceColour);
     colour(6, k.skyColour);
     colour(7, k.holeColour);

@@ -1,13 +1,13 @@
-// Checks the rock's lighting on the GPU against the terrain painter. A tile painted as its surface and lit
-// by the renderer (PainterlyRenderer::draw with a Backdrop) gives the picture paintTile() paints without cast
-// shadows, to within the rounding of the surface, with the material and in Clay. With the neighbours that
-// cast shadows into it, the shadows the renderer casts lie where the painter's do. A room standing in front
-// of the rock shadows it, down and away from the sun, and its roof shadows its rear wall, as deeply as the
-// rock's shadows and keeping the paint's colour, from the sun and from a lamp above it. The rock dug out of
-// a room does not shadow it. Daylight (prkos/geometry/daylight.hpp) darkens a room where it lets in less
-// light, changes nothing where it lets in all of it, and leaves its lamps' light. The lamp brightens the rock
-// near it and leaves the rest as it was. Prints what the shadows cost in a 1920 x 1080 view, from afar and
-// close up, also with four lamps.
+// Checks the rock's lighting on the GPU against the terrain painter. A tile painted as its surface and lit by
+// the renderer (PainterlyRenderer::draw with a Backdrop) gives the picture paintTile() paints without cast
+// shadows, to within the rounding of the surface, with the material, in Clay and in the OchreV1 look. With
+// the neighbours that cast shadows into it, the shadows the renderer casts lie where the painter's do. A room
+// standing in front of the rock shadows it, down and away from the sun, and its roof shadows its rear wall,
+// as deeply as the rock's shadows and keeping the paint's colour, from the sun and from a lamp above it. The
+// rock dug out of a room does not shadow it. Daylight (prkos/geometry/daylight.hpp) darkens a room where it
+// lets in less light, changes nothing where it lets in all of it, and leaves its lamps' light. The lamp
+// brightens the rock near it and leaves the rest as it was. Prints what the shadows cost in a 1920 x 1080
+// view, from afar and close up, also with four lamps.
 //
 //     terrain_shading_tests <terrain fixtures> <terrain material folder> <staged assets>
 //
@@ -483,6 +483,12 @@ int main(int argc, char** argv) {
         const tp::Material material = tp::compile(descriptor, &detail, &facets);
         const tp::PreparedScene withMaterial = tp::prepare(sceneData, &material),
                                 clay = tp::prepare(sceneData, nullptr);
+        // the same rock in the OchreV1 look (its pigment, not the material: Shading::ochre)
+        terrain::Description ochreRock = description;
+        ochreRock.visual.version = terrain::ochreVisualVersion;
+        ochreRock.visual.params = terrain::VisualParamsV2{}.forBuild();
+        const terrain::scene::Scene ochreScene = terrain::scene::build(ochreRock, terrain::scene::Options{});
+        const tp::PreparedScene ochre = tp::prepare(ochreScene, &material);
 
         SDL_Renderer* renderer = SDL_CreateGPURenderer(device, nullptr);
         requireGpu(renderer != nullptr, "Create the compositor");
@@ -509,6 +515,7 @@ int main(int argc, char** argv) {
             };
             check("material", withMaterial, tp::Mode::Material, 384, 64, 1);
             check("clay", clay, tp::Mode::Clay, 256, 128, .5);
+            check("ochre", ochre, tp::Mode::Material, 384, 64, 1);
 
             // -- the shadows, with the neighbours that cast them (the light comes from above on the left)
             const double x = 896, y = 256;

@@ -16,6 +16,9 @@ using Data = PreparedScene::Data;
 // every terrace a raised ring, a machined counterbore); they still count as front faces, so the volume
 // (step 2b) slopes them into the hole like a funnel
 constexpr int FLOOR_RELIEF = 1;
+// OchreV1: the exposure of the pigment reaches 0.65 m into a front face (ochre.hpp, E), so its edge distance
+// is measured that far at least (the relief still uses only its own radius), world units
+constexpr double EXPOSURE_REACH = 16;
 
 int reliefCode(double relief) {
     return relief > 0 ? static_cast<int>(std::max(1.0, std::min(33.0, jsm::round(relief)))) : 0;
@@ -39,6 +42,7 @@ std::uint32_t addFace(Data& d, const scene::Prism& p, int code, bool wall,
     f.wall = wall;
     f.tone = static_cast<float>(p.tone.value_or(0.0));
     f.normal = normal;
+    f.frontZ = static_cast<float>(p.z);
     // the face kind for the material: relief code > 0 = front face, else by the normal (a wall: per pixel)
     f.material = code > 0                    ? Face::Front
                  : std::abs(normal[2]) < 0.3 ? (normal[1] < -0.3 ? Face::Top : Face::Side)
@@ -209,7 +213,10 @@ PreparedScene& PreparedScene::operator=(PreparedScene&&) noexcept = default;
 PreparedScene prepare(const scene::Scene& scene, const Material* material) {
     auto data = std::make_shared<Data>();
     Data& d = *data;
-    d.material = material;
+    // (the OchreV1 look has a pigment of its own: no material, and the light colours stay the scene's)
+    const bool ochre = scene.visual.version == ochreVisualVersion;
+    d.material = ochre ? nullptr : material;
+    material = d.material;
     d.proj = scene.proj;
     d.light = scene.light;
     d.ambient = scene.ambient;
@@ -261,6 +268,9 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material) {
             const double tx = px * f.depth, ty = -py * f.depth;
             const int fr = rc > 0 && f.rings.size() > 1 ? std::min(rc, FLOOR_RELIEF) : 0;
             const std::uint32_t face = addFace(d, p, fr, false, {0, 0, 1});
+            if (f.cavity && f.depth > 0) {
+                d.faces[face].cavityDepth = static_cast<float>(f.depth);
+            }
             addFlat(d, face, p.z + f.depth, f.rings, tx, ty);
             if (fr) {
                 // the floor's edges for its relief: the outer ring of a floor bounds it from outside (a hole
@@ -289,7 +299,8 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material) {
             for (const Ring& r : p.front) {
                 bounds.push_back(r.size() > 200 ? core::simplifyRing(r, 0.4) : r);
             }
-            DistanceShape shape = addDistanceShape(d, bounds, rc, 0, 0);
+            DistanceShape shape =
+                addDistanceShape(d, bounds, ochre ? std::max<double>(rc, EXPOSURE_REACH) : rc, 0, 0);
             shape.face = front;
             d.relief.push_back(shape);
         }
@@ -327,7 +338,21 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material) {
             shape.ring = static_cast<std::uint32_t>(d.rings.size());
             d.rings.push_back(ring);
             d.holes.push_back(shape);
+            if (ochre && h.cavity) {
+                d.cavities.push_back({shape.ring, *h.cavity, h.cavityDepth, core::ringBBox(ring)});
+                if (*h.cavity != CavityKind::Through && h.cavityDepth >= 1) {
+                    // the outline seen from inside the cavity: its interior is the solid of the reversed ring
+                    DistanceShape inside =
+                        addDistanceShape(d, {core::reverseRing(ring)}, CAVITY_EDGE_REACH, 0, 0);
+                    inside.kind = h.kind;
+                    d.cavityEdges.push_back(inside);
+                }
+            }
         }
+    }
+    if (ochre) {
+        d.bedding = scene.bedding;
+        d.ochre.emplace(scene.visual, scene.noiseSeed, d.bedding, scene.colours);
     }
     return PreparedScene(std::move(data));
 }
