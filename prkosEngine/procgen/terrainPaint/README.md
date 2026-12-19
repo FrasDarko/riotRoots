@@ -74,16 +74,24 @@ ignores the material (and keeps the scene's light colours), and per pixel the pa
    little over its lower rim, adds the plate's tone, and keeps `highlights` of the rim light on the rock;
    inside a peeled patch of the body (`scene::Peel`, on the body's front face only) it shows the lighter warm
    layer under the coat without its old paint, darkens the albedo to 0.78 in a band 0.06 m wide along the
-   patch's sharp edge and lets the opposite edge blend into the coat (`ochre::peelAt`);
-4. lights it once, in linear light (the shading value times the light's colour) and writes sRGB.
+   patch's sharp edge (over the coat's broken edge, 0.02 m, then the layer: a dark line marks the step) and
+   lets the opposite edge blend into the coat (`ochre::peelAt`);
+4. wears the body's front face where it meets the air (`ochre::ErosionTable`, `src/painterErosion.cpp`):
+   on a lattice fixed in the world it finds the nearest air on screen (the rock is the front faces of the
+   body, the cap and the talus; openings, galleries and open space are air) by an exact distance transform,
+   the rock's thickness across the point and the kind of underside above the air below, and turns them into
+   a strength (`ochre::erosionAt`: side 1, oblique and above 0.7, ceiling 0.3, arch 0.4, overhang 0.5, 0 on
+   the walk lines of `scene::Scene::walk`, narrow pillars spared); the surface moves by up to 0.12 m with
+   noise channel 50, which moves its depth in a `Surface`, darkens its hollows and tilts its normal;
+5. lights it once, in linear light (the shading value times the light's colour) and writes sRGB.
 
-The details fade with the camera footprint (`ochre::detailAt`), never the masses, openings or edges. A
-blind cavity stays opaque also when the tunnels have haze. `Mode::Mask` shows the numbers instead
+The details fade with the camera footprint (`ochre::detailAt`), never the masses, openings or edges. A blind
+cavity stays opaque also when the tunnels have haze. `Mode::Mask` shows the numbers instead
 (`TileRequest::mask`: compactness, zones, the classes and depths of the openings, the pigment masks, the
-exposure), unlit. A `Surface` of such a scene holds the albedo in sRGB and the share of the rim light
-(`Surface::material`, `Shading::ochre`), and `terrain.frag` lights it the same way. A palette change only
-recolours: the masks stay the same bytes. Not implemented: the visual erosion of the front faces (noise
-channel 50 is kept for it) and a specular term (`roughness` has no shader term to drive).
+exposure, the erosion), unlit. A `Surface` of such a scene holds the albedo in sRGB and the share of the rim
+light (`Surface::material`, `Shading::ochre`), and `terrain.frag` lights it the same way. A palette change
+only recolours: the masks stay the same bytes. Not implemented: a specular term (`roughness` has no shader
+term to drive).
 
 ## The material
 
@@ -190,6 +198,7 @@ keep their resolution in world units and the margins stay 200 units wide.
 | `src/painterScene.hpp`, `src/painterPrepare.cpp` | the prepared scene |
 | `src/painterBuffers.hpp`, `src/painterInternal.hpp` | scratch buffers, lattices, the edge distance |
 | `src/painterFields.cpp` | rasterising the G-buffer, the volume and hole fields |
+| `src/painterErosion.cpp` | OchreV1: the visual erosion's field and the distance to the walk lines |
 | `src/painter.cpp` | `paintTile`: relief, shingles, shadows, occlusion, shading |
 
 Tests and tools (in `prkosEngine/tests/terrain`): `terrain_paint_tests` (test `engine.terrain.paint`) checks
@@ -197,5 +206,6 @@ the material against its fixture and the painter for determinism, thread safety,
 alpha; `terrain_ochre_paint_tests` (test `engine.terrain.ochre-paint`) the OchreV1 look: palettes, masks
 that do not follow the palette, threads, the seam of two pieces, opaque blind cavities and its surface lit
 again; `terrain_ochre_erosion_tests` (test `engine.terrain.ochre-erosion`) its weathering: the peeled patches
-from the generator to the picture; `terrain_paint_probe` paints a description or a golden case to a PNG
+from the generator to the picture, and the visual erosion (its rule, 0 on a walk line, narrow pillars
+spared, the same bytes in tiles); `terrain_paint_probe` paints a description or a golden case to a PNG
 (`--help` lists the options, `--ochre` builds a golden case again in the OchreV1 look).

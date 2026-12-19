@@ -135,17 +135,20 @@ lines, layout, arches, galleries and talus do not change.
   rock, so do the joints of two runs, and the plate under the start or the end of a jump is cut off at its
   take-off plane with no raised plate within half a metre. `build` hands the walkable lines to
   `plates::build` for it.
-- **Peeled patches** (`plates::OchrePeelTable`, `Parts::peels`). `plates::body` shapes sparse, irregular patches
-  0.5 to 4 m across where the old coat of the body has peeled off: candidates on a lattice of the level's world
-  (cell channels 71..77, the outline's noise 78), ellipses along the layers grown into the free space of the
-  body plates and 0.25 m off the final outline of every opening, never on a walk plate. A patch is only a ring,
-  the direction of its sharp edge and its cell: no prism, no collision. The JSON form writes `parts.peels` only
-  when there are any, and `merge` moves them with their piece.
+- **Peeled patches** (`plates::OchrePeelTable`, `Parts::peels`). `plates::body` shapes sparse, irregular
+  patches 0.5 to 4 m across where the old coat of the body has peeled off: candidates on a lattice of the
+  level's world (cell channels 71..77, the outline's noise 78), ellipses along the layers grown into the free
+  space of the body plates and 0.25 m off the final outline of every opening, never on a walk plate. A patch
+  is only a ring, the direction of its sharp edge and its cell: no prism, no collision. The JSON form writes
+  `parts.peels` only when there are any, and `merge` moves them with their piece.
+- **Visual erosion.** Only the painter wears the body's front face (`terrainPaint`, `ochre::ErosionTable`,
+  noise channel 50); the layout's erosion mask, the outline, the collision and the walk lines stay as they
+  are. The scene hands it the walk lines (`scene::Scene::walk`), where the wear is 0.
 
 `engine.terrain.ochre` checks the area ratio, the see-through share, the controls and that collision and walk
 lines match Legacy; `engine.terrain.ochre-plates` the cap; `engine.terrain.ochre-erosion` the peeled patches
-(size, clearance, density, JSON, merge); `engine.terrain.visual` the noise, bedding, compactness and the
-description.
+(size, clearance, density, JSON, merge) and the visual erosion; `engine.terrain.visual` the noise, bedding,
+compactness and the description.
 
 ## Tests
 
