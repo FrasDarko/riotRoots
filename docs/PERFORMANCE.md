@@ -83,6 +83,7 @@ Development machine: AMD Ryzen 7 260 (8 cores, 16 threads) with its integrated R
 | terrain generation, full detail, reference scenes (`engine.terrain.pipeline`) | 40–195 ms per scene, layout included; 290 ms for the widest test world |
 | terrain generation, preview detail | 40–90 ms per scene, layout included; 150 ms for the widest test world |
 | terrain painting, one 512 × 512 px tile (`engine.terrain.paint`) | 47 ms on one thread; 9 ms per tile with 16 workers |
+| peeled rock of the OchreV1 look, test world of 100 × 60 m (median of the seeds 0–9) | 52 ms once per terrain on a worker thread, next to 258 ms of generation, and 2.5 MiB; none after a change of palette or light. A 512 × 512 px surface tile 132 instead of 124 ms on one thread, at 24 and at 58.5 px/m. Nothing per frame: no texture, pass or draw call more |
 | `seed-and-sprocket examples/showcase.json --focus 22 42 16 --frames 600` (80 px/m in 1280 × 720, Full detail) | start to finished picture 2.2 s, 850 MB peak; first frame 11.6 ms, median 0.38 ms, p95 2.3 ms, max 15.4 ms |
 | the same, 20.5 m across (62 px/m) | 2.1 s, 760 MB; first frame 7.1 ms, median 0.34 ms, p95 2.3 ms, max 7.1 ms |
 | the same, Half detail | 2.0 s, 670 MB; median 0.38–0.44 ms, p95 2.2 ms, max 6–9 ms |
