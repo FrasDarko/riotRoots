@@ -50,13 +50,13 @@ One page: what works, what is in progress, what is missing. Update it when that 
   to light. The rock and the rooms are drawn in one GPU pass;
   the rock is lit there from its painted surface with the painter's own shading. One light, the level's
   sun and ambient light, lights it all, each surface answering by its material, and the sun's shadows
-  are cast on the GPU every frame: rock, rooms and castings shadow each other, each at its real depth
-  (every room is 3.8 m deep, as deep as the rock's walkable plates); the rock dug out of a room casts
-  none. Painted rooms keep their colour in shadow and are not burnt white by the sun. Inside a room only
-  the light its openings let in reaches it (`prkos/geometry/daylight.hpp`): a room whose rear windows see
-  the sky is lit as in the open, a room without windows gets light by its doorways and tunnels and is
-  dark further in, lit by its lamps; rooms and castings in a dark cave take the cave's light. The
-  game passes this light to the renderer as Foundry does.
+  are cast on the GPU every frame: rock, rooms, castings and the buildings set into the rock shadow each
+  other, each at its real depth (every room is 3.8 m deep, as deep as the rock's walkable plates); the
+  rock dug out of a room casts none. Painted rooms keep their colour in shadow and are not burnt white by
+  the sun. Inside a room only the light its openings let in reaches it (`prkos/geometry/daylight.hpp`): a
+  room whose rear windows see the sky is lit as in the open, a room without windows gets light by its
+  doorways and tunnels and is dark further in, lit by its lamps; rooms and castings in a dark cave take
+  the cave's light. The game passes this light to the renderer as Foundry does.
 - One level of detail for the rock's tiles and the rooms' surfaces (`prkos/render/detail.hpp`, Foundry's
   Display tab, the game's `--detail`): Full (the default), Half or Quarter of the screen's
   resolution.
@@ -186,10 +186,11 @@ One page: what works, what is in progress, what is missing. Update it when that 
   (`gait.cpp`, `slopeFeet.cpp`, `slopeArms.cpp`), one shared layer for foot placement, bat handling
   and transitions, one callable-reference type instead of three, the bat grip for any held item,
   smaller motion fixtures (21 MB).
-- Buildings have no stairs, equipment, foundations, textures or lighting of their own yet and have no
-  navigation. The game casts them and plays on the ground with them set into the rock
-  (`prkos::BuiltGround` in its arena), but does not draw them yet. Without a GPU, Foundry draws them over the rock with no cut; a buried
-  room's rear windows show the backdrop, since the rock is known only to its front surface. Supports: slabs and buildings hold
+- Buildings have no stairs, equipment, foundations, textures or lighting of their own yet (they lie in the
+  sun's shadows, but lamps do not light them) and have no navigation. The game casts them and plays on the
+  ground with them set into the rock (`prkos::BuiltGround` in its arena), but does not draw them yet.
+  Without a GPU, Foundry draws them over the rock with no cut; a buried room's rear windows show the
+  backdrop, since the rock is known only to its front surface. Supports: slabs and buildings hold
   each other up (a row of columns under each free run, as many as its height asks for, placed from the
   highest slab down so that loads run straight down; a building in the air stands on columns of its
   own), but two supports are never joined into one trunk, the rib between a bridge's two sides runs

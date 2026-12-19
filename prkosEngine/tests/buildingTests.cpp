@@ -673,6 +673,17 @@ int main() {
         const std::array<float, 3> sun{-.39f, -.84f, .37f};
         expect(prkos::buildings::lightness(up, sun) > prkos::buildings::lightness(down, sun),
                "a roof is lighter than an underside");
+        // What a shadow takes from: the light a surface faces, of which a hollow takes as much as of the
+        // rest.
+        const auto ambient = [&](const prkos::buildings::MeshVertex& v) {
+            return prkos::buildings::lightness(v, sun) * (1 - prkos::buildings::directShare(v, sun));
+        };
+        const prkos::buildings::MeshVertex floor{0, 0, 2, {0, -1, 0}, prkos::buildings::Face::Inner};
+        expect(prkos::buildings::directShare(down, sun) == 0 &&
+                   prkos::buildings::directShare(up, sun) > .5f &&
+                   std::abs(ambient(up) - prkos::buildings::lightness(down, sun)) < 1e-6 &&
+                   prkos::buildings::directShare(floor, sun) == prkos::buildings::directShare(up, sun),
+               "in full shadow a roof is as light as an underside");
         // One material: where a floor turns into its cove and the cove into the rear wall, or the front's
         // rounding into the floor, the light does not change with the kind of surface.
         using prkos::buildings::Face;

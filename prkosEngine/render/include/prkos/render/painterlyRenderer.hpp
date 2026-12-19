@@ -73,8 +73,8 @@ struct Appearance {
     /// How weathered layered bases look: stains, damage, corrosion and peel (old coats showing through the
     /// paint). One half shows each skin's own amount, zero none and one the most (weathered()).
     std::array<float, 4> weathering{.5f, .5f, .5f, .5f};
-    /// The shadows that rock, rooms and castings cast on each other in the sun's and the lamps' light, cast
-    /// on the GPU every frame (Backdrop); off: none.
+    /// The shadows that rock, rooms, castings and buildings cast on each other in the sun's and the lamps'
+    /// light, cast on the GPU every frame (Backdrop); off: none.
     bool shadows = true;
     bool operator==(const Appearance&) const = default;
 };
@@ -114,9 +114,11 @@ struct RenderStats {
 };
 /// @brief A vertex of the buildings set into the rock (Backdrop::buildings), three to a triangle.
 struct BuildingVertex {
-    float x{}, y{};                       ///< Where it is drawn, level metres (prkos::buildings::MeshVertex).
-    float depthM{};                       ///< How far behind the buildings' front it lies, metres.
-    std::array<std::uint8_t, 4> colour{}; ///< As it is lit (prkos::buildings::neutralColour), 0..255.
+    float x{}, y{}; ///< Where it is drawn, level metres (prkos::buildings::MeshVertex).
+    float depthM{}; ///< How far behind the buildings' front it lies, metres.
+    /// As it is lit in full sun (prkos::buildings::neutralColour), 0..255; the fourth how much of that is the
+    /// sun's light (prkos::buildings::directShare), which the shadows take from.
+    std::array<std::uint8_t, 4> colour{};
     bool operator==(const BuildingVertex&) const = default;
 };
 /// @brief The level around the rooms and castings: the rock drawn with them, lit as they are and shadowing
@@ -137,8 +139,9 @@ struct Backdrop {
     /// The triangles of those buildings in the order they are drawn (prkos::buildings::extrude()), drawn
     /// after the rooms and castings and before the rock laid over them (`front`), each pixel only where it
     /// lies in front of the rock that is left: the rock covers what of them lies in it, and the outer edge of
-    /// their shells where they meet it (the contact the cut leaves). Null: none. Uploaded when it is another
-    /// object than the last frame's.
+    /// their shells where they meet it (the contact the cut leaves). They cast shadows with the rock and the
+    /// rooms and lie in the sun's shadows as these do; lamps do not light them. Null: none. Uploaded when it
+    /// is another object than the last frame's.
     std::shared_ptr<const std::vector<BuildingVertex>> buildings{};
 };
 /// @brief Source preserves unoptimized draw ranges for regression comparisons on the same device.

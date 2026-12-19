@@ -598,19 +598,33 @@ std::vector<bool> drawnInFront(std::span<const Building> buildings) {
     return front;
 }
 
-float lightness(const MeshVertex& vertex, const std::array<float, 3>& towardsLight) {
+namespace {
+// The neutral material's light: the ambient part, and what a surface square to the light adds to it.
+constexpr float ambientLight = .42f, directLight = .58f;
+// How much of the light a surface faces, 0 (turned away) to 1 (square to it).
+float facing(const MeshVertex& vertex, const std::array<float, 3>& towardsLight) {
     const float length = std::sqrt(towardsLight[0] * towardsLight[0] + towardsLight[1] * towardsLight[1] +
                                    towardsLight[2] * towardsLight[2]);
     const auto& n = vertex.normal;
-    const float facing =
-        length > 0 ? (n[0] * towardsLight[0] + n[1] * towardsLight[1] + n[2] * towardsLight[2]) / length
-                   : 0.f;
-    float value = .42f + .58f * std::max(0.f, facing);
+    return length > 0
+               ? std::max(0.f,
+                          (n[0] * towardsLight[0] + n[1] * towardsLight[1] + n[2] * towardsLight[2]) / length)
+               : 0.f;
+}
+} // namespace
+
+float lightness(const MeshVertex& vertex, const std::array<float, 3>& towardsLight) {
+    float value = ambientLight + directLight * facing(vertex, towardsLight);
     // Inside a room the light comes in through its open front only: the deeper, the less.
     if (vertex.face == Face::Rear || vertex.face == Face::Inner) {
         value *= 1 - hollowShade * std::clamp(vertex.depth / float(defaultDepthM), 0.f, 1.f);
     }
     return std::clamp(value, 0.f, 1.f);
+}
+
+float directShare(const MeshVertex& vertex, const std::array<float, 3>& towardsLight) {
+    const float direct = directLight * facing(vertex, towardsLight); // a hollow takes as much of both
+    return direct / (ambientLight + direct);
 }
 
 std::array<float, 3> materialPosition(const Mesh& mesh, const MeshVertex& vertex) {

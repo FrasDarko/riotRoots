@@ -101,6 +101,9 @@ std::vector<bool> drawnInFront(std::span<const Building> buildings);
 /// @return How brightly a surface of the neutral material is lit, 0..1: an ambient part and the light
 /// it faces. `towardsLight` need not be unit length; inside a hollow a surface gets less of both.
 float lightness(const MeshVertex& vertex, const std::array<float, 3>& towardsLight);
+/// @return How much of lightness() is the light the surface faces, 0 (turned away from it) to 1: what a
+/// shadow takes from. The rest is the ambient part, which a shadow leaves.
+float directShare(const MeshVertex& vertex, const std::array<float, 3>& towardsLight);
 /// @return Where a vertex lies before the projection, metres, in its building's frame (Building::origin):
 /// x right, y down, z its depth behind the gameplay plane. The drawn position undone: x, y + rise z less
 /// walkFrontM.

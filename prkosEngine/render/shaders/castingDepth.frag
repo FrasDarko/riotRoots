@@ -3,8 +3,9 @@
 // (PainterlyRenderer): the depth test keeps the nearest. Light rims are drawn over a surface, not surfaces of
 // their own: they leave it. Compiled with CUT (castingCut.frag) it clears the lattice within a room's parity
 // mask instead, as far as its clear value: the rock a room is dug into is not there to cast shadows. Compiled
-// with MODEL (modelDepth.frag) it takes the depth of a model (model.vert), which has no rims: of its nearest
-// faces into the lattice, and of its back faces into the lattice's `back` (shadowMarch.frag).
+// with MODEL (modelDepth.frag) it takes the depth of what has no rims: the buildings set into the terrain
+// (building.vert), and a model (model.vert), of its nearest faces into the lattice and of its back faces into
+// the lattice's `back` (shadowMarch.frag).
 #ifndef MODEL
 layout(location = 2) in vec2 capTransition;
 #endif

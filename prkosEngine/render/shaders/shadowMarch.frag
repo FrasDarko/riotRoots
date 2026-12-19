@@ -1,8 +1,8 @@
 #version 450
 // The shadow the rock casts on a texel of its shadow lattice: 1 where a ray towards the light meets rock
 // in front of it. Step 4 of the terrain painter (prkos::terrain::paint), the same march: one texel per step,
-// skipping 16 x 16 and 4 x 4 blocks whose nearest depth lies behind the ray. Rock, rooms and castings are
-// solid behind their nearest depth; a model is not: where one is nearest, `back` holds the depth of its back
+// skipping 16 x 16 and 4 x 4 blocks whose nearest depth lies behind the ray. Rock, rooms, castings and
+// buildings are solid behind their nearest depth; a model is not: where one is nearest, `back` holds the depth of its back
 // faces (modelDepth.frag), and a ray that passes behind them goes on.
 layout(location = 0) out float shadow;
 layout(set = 2, binding = 0) uniform sampler2D depth;

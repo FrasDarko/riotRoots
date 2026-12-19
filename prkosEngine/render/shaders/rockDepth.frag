@@ -2,10 +2,12 @@
 #extension GL_GOOGLE_include_directive : require
 // The depth of a terrain tile painted as its surface (prkos::terrain::paint::Surface), in the scene's units,
 // where the rock covers the texel and no building set into the terrain takes it (terrainCut.glsl): into the
-// sun's shadow lattice (PainterlyRenderer), whose depth test keeps the nearest of rock and rooms. Drawn with
-// terrain.vert over the lattice; where nothing covers a texel it keeps the clear value, far away. Compiled
-// with BUILDINGS (rockCut.frag) it writes the depth alone, of the screen, for the buildings drawn against
-// the rock: in the contact band the rock lies in front of the building, so that it covers the shell's edge.
+// sun's shadow lattice (PainterlyRenderer), whose depth test keeps the nearest of rock, rooms and buildings.
+// Drawn with terrain.vert over the lattice; where nothing covers a texel it keeps the clear value, far away.
+// Compiled with BUILDINGS (rockCut.frag) it writes the depth alone, of the screen, for the buildings drawn
+// against the rock. In the contact band the rock is tested as if it lay in front of the building, so that it
+// covers the shell's edge, in the lattice as in the picture: the rock seen there takes the shadow of where it
+// lies, as the rock beside it does.
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec2 positionM;
 #ifndef BUILDINGS
@@ -32,12 +34,11 @@ void main() {
     if (cut == rockTaken) {
         discard;
     }
-#ifdef BUILDINGS
+#ifndef BUILDINGS
+    depth = z;
+#endif
     if (cut == rockContact) {
         z = min(z, cutSize.z - 1.); // in front of the buildings' front
     }
-#else
-    depth = z;
-#endif
     gl_FragDepth = clamp((z - zero.y) * zero.z, 0., 1.);
 }

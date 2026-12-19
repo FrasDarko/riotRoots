@@ -63,9 +63,10 @@ detail each of its pixels covers 0.7 to 1.43 of the screen's, and the painter fa
 One light, the level's, lights the rock, the rooms and the castings, and the sun's shadows are cast every frame
 (`Appearance::shadows`) for all of them together, as the painter casts the rock's (its step 4) but on a
 lattice at the screen's resolution (at most eight texels per unit), fixed in the level and reaching as
-far beyond the view as the rock painted for it. `shaders/rockDepth.frag` draws the rock's depth and
+far beyond the view as the rock painted for it. `shaders/rockDepth.frag` draws the rock's depth,
 `castingDepth.frag` that of the rooms and castings within their parity mask (those up to 8 m beyond the
-view on the side of the sun too), the nearest staying. A room dug into the rock first clears the rock's
+view on the side of the sun too) and `modelDepth.frag` that of the buildings set into the rock, the nearest
+staying. A room dug into the rock first clears the rock's
 depth within its mask (`castingCut.frag`): the rock dug out of it casts no shadows, while the rock laid
 over its edges (`Backdrop::front`) still does. `shadowMin.frag` keeps the nearest depth of its
 4 x 4 and 16 x 16 blocks (`fullscreen.vert`), so that `shadowMarch.frag` skips what cannot shadow a ray,
@@ -74,8 +75,9 @@ as the painter at half its resolution; `terrain.frag` and `casting.frag` sample 
 (`shadow.glsl`), as the painter does. Without rock the sun's ray is the one the painter would cast with
 (`prkos::terrain::paint::shadowRay`). In a 1920 x 1080 view the shadows cost about 0.6 ms on the
 development machine's integrated GPU with the level seen from afar (16 pixels per metre) and 0.8 ms as a
-player sees it (64); the test above prints both, and checks that they fall where the painter's do and that
-a room and the rock shadow each other.
+player sees it (64), and 0.2 ms more at most with 114 000 triangles of buildings; the test above prints
+them, and checks that they fall where the painter's do and that rooms, buildings and the rock shadow each
+other.
 
 Lamps (`Appearance::lamps`, at most `maxLamps` a frame: the first that are on and reach the view) are
 point lights hanging where they are drawn in the plane characters move in, as if one of them carried
@@ -117,6 +119,15 @@ the building's front, less of it the further back the face lies, none from `cont
 where the building honestly stands out of a recessed face. The terrain the tiles were painted from is not
 changed, so moving a building gives the rock back at once. Without a GPU device the caller draws the
 buildings itself.
+
+Buildings cast shadows as the rooms do: their triangles go into the shadow lattice, where they are solid
+behind their nearest depth, so a roof shades the inside behind it, a slab what hangs under it, and all of
+them the rock, the rooms and the models, from the sun and from the lamps. They lie in the sun's shadows as
+well: a vertex carries its colour in full sun and in alpha how much of that is the sun's light
+(`buildings::directShare`), and `building.frag` takes a shadow's share of it (`TerrainShading::light`), so
+that without shadows the colours are those of the vertices. In the contact the lattice keeps the rock, as the
+picture does: the rock over the shell's edge takes the shadow of where it lies. Lamps do not light the
+buildings yet.
 
 What the buildings leave where they meet the rock (`prkos/procgen/terrainContact`) needs no pass and no
 shader of its own. On the rock it is painted into the tiles: `TerrainLayer::show` takes the layer, and when
