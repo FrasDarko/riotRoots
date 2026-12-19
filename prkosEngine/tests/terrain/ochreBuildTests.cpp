@@ -92,8 +92,8 @@ Result all() {
             paintAt(scene, 1500, 280, 400, 1, Mode::Mask).rgba};
 }
 void threads() {
-#ifdef __GLIBC__
     const Result usual = all();
+#ifdef __GLIBC__
     for (const int count : {1, 3, 7}) {
         processorsTold = count;
         const unsigned told = std::thread::hardware_concurrency();
@@ -105,7 +105,8 @@ void threads() {
     }
     std::printf("the same on 1, 3, 7 and %u threads\n", std::thread::hardware_concurrency());
 #else
-    std::puts("threads: not checked with this C library");
+    check(all() == usual, "the same terrain twice");
+    std::puts("threads: their number is not varied with this C library");
 #endif
 }
 
