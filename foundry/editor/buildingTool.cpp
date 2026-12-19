@@ -3,7 +3,6 @@
 /// rectangles with the rules of every rectangle tool (editing/boxEditing), their openings moved, resized,
 /// closed and added, the buildings drawn in depth in the level's view, and the inspector's Buildings tab.
 #include "editing/boxEditing.hpp"
-#include "editing/buildingMeshes.hpp"
 #include "editor/levelEditor.hpp"
 #include "prkos/procgen/buildings/terrainCut.hpp"
 #include "prkos/render/buildingVertices.hpp"
@@ -468,9 +467,9 @@ void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& cam
                       visibleView()};
     if (meshKey != key) {
         const auto& shown = castingDraft() ? draftCast : session.buildings();
-        auto meshes = buildingMeshes(shown, doc.buildingStyle, key.view);
+        auto meshes = prkos::buildings::extrudeLayers(shown, doc.buildingStyle, key.view);
         buildingMesh = std::move(meshes.front);
-        hiddenMesh = std::move(meshes.hidden);
+        hiddenMesh = std::move(meshes.behind);
         meshKey = key;
         buildingVertices = nullptr;
         hiddenVertices = hiddenMesh.vertices.empty()

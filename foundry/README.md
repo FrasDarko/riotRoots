@@ -10,8 +10,8 @@ foundry/
               buildings), terrainCurves (rules of the Terrain tool), terrainLook (the edits of the
               rock's look and what they cost), terrainPreview (background generation), boxEditing
               (rules of every rectangle tool), tunnelEditing and platformEditing (rules of drawing
-              and editing building tunnels and platforms), roomPlacement, buildingMeshes (the
-              buildings' triangles), contactWorker (background traces where buildings meet the rock)
+              and editing building tunnels and platforms), roomPlacement, contactWorker (background
+              traces where buildings meet the rock)
   editor/     LevelEditor, the workspace: one file per concern
                 workspace.cpp     layout, toolbar, canvas input, shortcuts, dialogs
                 navigation.cpp    camera controls, fitting, the minimap

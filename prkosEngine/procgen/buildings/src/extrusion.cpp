@@ -3,6 +3,7 @@
 #include "prkos/geometry/polygonSlabs.hpp"
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <numbers>
 #include <unordered_map>
 
@@ -704,6 +705,18 @@ std::vector<bool> drawnInFront(std::span<const Building> buildings) {
         }
     }
     return front;
+}
+
+MeshLayers extrudeLayers(std::span<const Building> buildings, const Style& style, const Perspective& view) {
+    const auto inFront = drawnInFront(buildings);
+    if (std::ranges::all_of(inFront, std::identity{})) {
+        return {{}, extrude(buildings, style, view)};
+    }
+    std::vector<Building> behind, front;
+    for (size_t b = 0; b < buildings.size(); ++b) {
+        (inFront[b] ? front : behind).push_back(buildings[b]);
+    }
+    return {extrude(behind, style, view), extrude(front, style, view)};
 }
 
 namespace {

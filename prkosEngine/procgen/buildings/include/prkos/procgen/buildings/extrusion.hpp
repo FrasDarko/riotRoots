@@ -100,6 +100,13 @@ Mesh extrude(std::span<const Building> buildings, const Style& style, const Pers
 /// groups with one extrude() call, so that their faces are ordered among themselves.
 /// @return One flag per building, in their order.
 std::vector<bool> drawnInFront(std::span<const Building> buildings);
+/// @brief Buildings in depth in the two groups a picture with rock draws: the rock lies between them.
+struct MeshLayers {
+    Mesh behind; ///< Those that leave the rock whole and do not stand on one that cuts it.
+    Mesh front;  ///< The others (drawnInFront()).
+};
+/// @brief Draw each of the two groups with one extrude(). Pure; costs what they do.
+MeshLayers extrudeLayers(std::span<const Building> buildings, const Style& style, const Perspective& view);
 /// The light on a building, of full light: the ambient part, and what the sun adds to a surface facing it.
 inline constexpr float ambientLight = .42f, directLight = .58f;
 /// @return How much of the level's light gets to where a vertex lies: 1 outside and at the front, less the

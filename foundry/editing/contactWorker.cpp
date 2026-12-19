@@ -1,7 +1,5 @@
 #include "contactWorker.hpp"
 
-#include "buildingMeshes.hpp"
-
 #include <exception>
 #include <utility>
 
@@ -63,7 +61,7 @@ void ContactWorker::work() {
                                                                 .buildings = level.buildings,
                                                                 .walks = level.walks,
                                                                 .previous = last.get()});
-            done.mesh = buildingMeshes(level.buildings, level.style, level.view).front;
+            done.mesh = prkos::buildings::extrudeLayers(level.buildings, level.style, level.view).front;
             done.shell = prkos::terrainContact::refineShell(done.mesh, *done.contact);
         } catch (const std::exception& error) {
             done = {level.terrain, nullptr, {}, {}, error.what()};

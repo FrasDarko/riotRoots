@@ -14,7 +14,7 @@
 set(FOUNDRY_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # Everything that changes a level without drawing anything. Tests link this library directly.
-add_library(foundry_editing STATIC editing/boxEditing.cpp editing/buildingMeshes.cpp editing/contactWorker.cpp
+add_library(foundry_editing STATIC editing/boxEditing.cpp editing/contactWorker.cpp
     editing/editSession.cpp editing/roomPlacement.cpp editing/platformEditing.cpp editing/terrainCurves.cpp
     editing/terrainLook.cpp editing/terrainPreview.cpp editing/tunnelEditing.cpp)
 find_package(Threads REQUIRED)

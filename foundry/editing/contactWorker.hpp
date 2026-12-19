@@ -45,7 +45,8 @@ public:
     struct Done {
         std::shared_ptr<const prkos::LevelTerrain> terrain;
         std::shared_ptr<const prkos::terrainContact::TerrainContact> contact;
-        /// The buildings in front of the rock (buildingMeshes()), and the same with what settled on them.
+        /// The buildings in front of the rock (prkos::buildings::extrudeLayers()), and the same with what
+        /// settled on them.
         prkos::buildings::Mesh mesh;
         std::vector<prkos::terrainContact::ShellVertex> shell;
         std::string error; ///< Why there are no traces, when the generator failed; `contact` is empty then.

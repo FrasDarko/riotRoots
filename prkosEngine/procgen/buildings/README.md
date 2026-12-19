@@ -171,7 +171,7 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     curve of the surface between two of their corners (a parabola leaving each corner in its tangent
     plane) turns away, so the underside of a rib ends in a smooth line and not in the steps of the
     grid the surface was solved on. A caller that draws some buildings behind the rock and
-    some in front keeps a column with what it stands on (`drawnInFront`). A face is shaded with its
+    some in front keeps a column with what it stands on (`drawnInFront`; `extrudeLayers` draws both groups). A face is shaded with its
     own normal up to a corner sharper than 30 degrees and with the curve's where the outline turns
     less, so a flat top is lit evenly from end to end. With
     `Style::rounded` (profile E, the default) the edge where the section turns back is a quarter of
