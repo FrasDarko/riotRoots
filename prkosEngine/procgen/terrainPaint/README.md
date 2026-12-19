@@ -93,12 +93,15 @@ same way. A palette change only recolours: the masks stay the same bytes. Not im
 (`roughness` has no shader term to drive).
 
 Traces where buildings meet the rock (`TileRequest::contact`, a `terrain::contact::Layer`) come last in
-the material and first in the shape: a broken edge is a pocket in the depth and the normals of its face, a
-heap or a stone is triangles rasterised among the prisms (`painterContact.cpp`), so both are lit, shaded and
-shadowed like the rest, with no draw call of their own. Their colours come from the ground they lie on
-(`ochre::settled`, `ochre::Masks::wornBy`). Without a layer the tile is the same bytes; `MaskView::Contact`
-shows the masks. Where rock has also peeled, its floor replaces their fine relief instead of adding to it, and
-a face that broke open only now has not peeled yet.
+the material and first in the shape. Two small buffers are filled before the pixels
+(`painterContact.cpp`): where a face is gone (`contact::Gone`), and the nearest loose triangle. A pixel of a
+face that is gone takes its depth and normal from the piece or the hollow behind it but keeps the pigment of
+the face, so the layers of the rock run on through the rubble; a piece never shows where its face is whole, so
+the pieces end at the outline of the rock by themselves. A heap or a stone covers whatever lies behind it, in
+the colour of the rock it came from (`ochre::looseAlbedo`). All of it is lit, shaded and shadowed like the
+rest, with no draw call of its own. Without a layer the tile is the same bytes; `MaskView::Contact` shows the
+masks. Where rock has also peeled, its floor replaces the fine relief of the traces instead of adding to it;
+rock laid open only now has neither weathered nor peeled.
 
 ### Peeled rock
 

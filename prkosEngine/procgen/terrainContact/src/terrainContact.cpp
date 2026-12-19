@@ -15,8 +15,7 @@ namespace {
 size_t bytesOf(const terrain::contact::Block& block) {
     size_t bytes = 0;
     for (const auto& map : block.faces) {
-        bytes += map.masks.size() * sizeof map.masks[0] + map.slopes.size() * sizeof map.slopes[0] +
-                 map.pocket.size() * sizeof(float);
+        bytes += map.masks.size() * sizeof map.masks[0] + map.slopes.size() * sizeof map.slopes[0];
     }
     for (const auto& map : block.ledges) {
         bytes += map.masks.size() * (sizeof map.masks[0] + sizeof map.slopes[0]);
@@ -32,22 +31,23 @@ std::shared_ptr<const TerrainContact> build(const Input& input, const Settings& 
         return result;
     }
     Model model = modelOf(input, settings.threads);
-    // The blocks something of a joint may reach: its traces, or a heap or a stone that begins there.
+    // The blocks something of a joint may reach: its traces, a heap or a stone that begins there, and where
+    // the rock breaks the pieces, which belong to the block a large cell of their pattern lies in.
     std::set<std::pair<int, int>> near; // y, x
-    const auto reach = [&](WorldPoint p) {
+    const auto reach = [&](WorldPoint p, double far) {
         using terrain::contact::blockOf;
-        for (int y = blockOf(p.y - reachM); y <= blockOf(p.y + reachM); ++y) {
-            for (int x = blockOf(p.x - reachM); x <= blockOf(p.x + reachM); ++x) {
+        for (int y = blockOf(p.y - far); y <= blockOf(p.y + far); ++y) {
+            for (int x = blockOf(p.x - far); x <= blockOf(p.x + far); ++x) {
                 near.emplace(y, x);
             }
         }
     };
     for (const auto& piece : model.pieces) {
-        reach(piece.a);
+        reach(piece.a, std::max(reachM, piece.zoneM > 0 ? piece.zoneM + 1 : 0));
     }
     for (const auto& column : model.columns) {
         if (column.solid && !column.covers.empty()) {
-            reach(column.middle);
+            reach(column.middle, reachM);
         }
     }
     const std::vector<std::pair<int, int>> places(near.begin(), near.end());
@@ -85,6 +85,8 @@ std::shared_ptr<const TerrainContact> build(const Input& input, const Settings& 
     for (size_t k = 0; k < places.size(); ++k) {
         const auto& block = result->kept[k];
         stats.made += made[k];
+        stats.fragments += block.fragments;
+        stats.hollows += block.hollows;
         stats.heaps += block.heaps;
         stats.stones += block.stones;
         for (size_t r = 0; r < rejections; ++r) {

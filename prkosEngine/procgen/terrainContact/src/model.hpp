@@ -31,14 +31,26 @@ private:
     std::uint64_t state = 14695981039346656037ull;
 };
 
+/// How a prism leans over with the depth: the share of it along x, as terrain::contact::StripMap.
+struct Lean {
+    std::array<double, 4> shear{};
+    double fromM{}, toM{};
+    /// How far it has leaned over at x by the depth z.
+    double at(double x, double z) const;
+};
 /// A flat face of the rock: a front face or the floor of a blind opening.
 struct FlatFace {
     int prism{}, slot{};
     bool walk{};              ///< A walkable plate.
     double frontM{}, backM{}; ///< The depths between which there is rock behind it.
     double outlineDown{};     ///< What to add to y to get the prism's own outline (geologyAt).
-    Region region;
+    Region region;            ///< Its outline, at its own depth.
+    Lean lean;
     std::uint64_t key{};
+    /// Whether the rock behind it, unbroken, fills a point.
+    bool fills(WorldPoint p, double z) const {
+        return z > frontM && z < backM && region.contains({p.x - lean.at(p.x, z), p.y});
+    }
 };
 /// The side faces of a prism that look up, as runs of edges.
 struct Ledge {
@@ -47,12 +59,9 @@ struct Ledge {
     double fromM{}, toM{};
     double outlineDown{};
     std::vector<WorldPoint> points; ///< Along the edge, the solid on the right: x grows.
-    std::array<double, 4> shear{};  ///< As terrain::contact::StripMap.
-    double shearFromM{}, shearToM{};
+    Lean lean;
     Bounds box{};
     std::uint64_t key{};
-    /// How far the edge leans over at x by the depth z.
-    double lean(double x, double z) const;
 };
 /// What lies against a column of a shell outside it.
 struct Cover {

@@ -1,6 +1,6 @@
 /// @file
 /// @brief What buildings set into the rock leave where they meet it: traces of the excavation and of
-/// erosion, sediment, minerals, rock broken back at the cut, heaps and stones.
+/// erosion, sediment, minerals, rock broken to pieces at the cut, heaps and stones.
 /// @details Derived, like the cut itself, and made after it: the input is the finished scene of the rock and
 /// the finished buildings, and neither is changed. Collision, walking lines, supports, profile E and the
 /// terrain's description never see it, and without it the picture is the one there was before. It is always
@@ -16,11 +16,14 @@
 /// fixed in the level: the result of a block does not depend on how many blocks or threads there are. Every
 /// surface is measured by itself (terrain::contact::Layer), along the surface.
 ///
-/// - Rock: the channels of its faces and of the side faces that look up, and where a face has broken back
-///   from the cut, how far. A break slopes from its new edge down to the joint behind it, so it never opens
-///   on nothing; it keeps clear of walking lines, of passages and of anchors, and never leaves rock thinner
-///   than 12 cm. Walkable plates and platforms never break.
-/// - Loose: heaps of sediment and stones, on roofs and ledges that rock above them feeds.
+/// - Rock: the channels of its faces and of the side faces that look up. Round most joints the face itself is
+///   broken to pieces, small ones at the joint and larger ones further out: some are loose, those nearest
+///   the building are gone, and the rock behind shows. Where a face is gone is said beside it
+///   (terrain::contact::Gone); the scene keeps the face. Stretches of some metres stay whole between those
+///   that are torn open. No break comes near walking lines, passages or anchors, none goes through the
+///   rock, and walkable plates and platforms never break.
+/// - Loose: sediment that rests against the rock behind a roof or a ledge and fills the corners, and stones
+///   broken off the rock above. Other stretches lie bare.
 /// - Buildings: minerals and sediment on the shell (shell.hpp draws them).
 ///
 /// A result keeps its blocks, so the next one makes only those whose surroundings changed
@@ -50,9 +53,9 @@
 #include <vector>
 
 namespace prkos::terrainContact {
-/// Nothing further away than this changes a block, metres: the reach of a trace, of what feeds sediment, of
-/// a hollow, a break and a stone, and a margin.
-inline constexpr double haloM = 2.40;
+/// Nothing further away than this changes a block, metres: the reach of a break, the size of the cells its
+/// pieces are split from, what a heap runs up against, and a margin.
+inline constexpr double haloM = 3.40;
 
 /// A joint longer than this is never traced from end to end without a gap, metres.
 inline constexpr double longJointM = 4;
@@ -80,24 +83,24 @@ struct Piece {
     /// that the gate alone would have left without any.
     double open{1};
     Amounts amounts;   ///< I, E and M on the joint itself.
-    double retreatM{}; ///< How far the rock's edge has broken back.
-    double breakM{};   ///< How far behind the face the break reaches at the joint.
+    double force{};    ///< How hard the rock breaks there, 0..1.
+    double zoneM{};    ///< How far from here the rock is broken to pieces.
+    double retreatM{}; ///< How far from here those pieces are gone.
+    double breakM{};   ///< How far behind the face a break may reach.
     bool operator==(const Piece& o) const;
 };
 
-/// @brief Why a break, a heap or a stone was not made.
+/// @brief Why a break or a stone was not made.
 enum class Rejection : std::uint8_t {
     Kind,        ///< The joint's kind or a walkable plate never breaks, nor does rock in front of a building.
-    Small,       ///< Less than 25 mm: the material shows it.
-    Thin,        ///< No rock to spare.
+    Thin,        ///< Too little rock behind the face.
     Walk,        ///< Too near a walking line or its end.
     Passage,     ///< Too near the free space of a passage.
     Anchor,      ///< Too near a support.
-    LowHeap,     ///< A heap below 15 mm or 0.012 m2.
     Unsupported, ///< A stone with a corner over nothing, or with no room over it.
     Overlap      ///< A stone in the place of another.
 };
-inline constexpr std::size_t rejections = 9;
+inline constexpr std::size_t rejections = 7;
 
 /// @brief A line nothing may come near, for a development view: a walking line, the outline of a passage's
 /// free space or of a support.
@@ -110,12 +113,13 @@ struct Guarded {
 /// @brief What was made, what was not, and what it cost.
 struct Stats {
     size_t pieces{};
-    double jointM{};                                 ///< The length of all joints.
-    std::array<double, jointKinds> jointByKind{};    ///< By Joint.
-    size_t breaks{}, heaps{}, stones{}, triangles{}; ///< Broken pieces; loose things and their triangles.
-    std::array<size_t, rejections> rejected{};       ///< By Rejection.
-    size_t blocks{}, made{};                         ///< Blocks with anything in them; computed this time.
-    size_t mapBytes{};                               ///< Masks, slopes and breaks of all blocks.
+    double jointM{};                              ///< The length of all joints.
+    std::array<double, jointKinds> jointByKind{}; ///< By Joint.
+    /// Pieces of broken rock still there and gone, heaps, stones, and the triangles of all of them.
+    size_t fragments{}, hollows{}, heaps{}, stones{}, triangles{};
+    std::array<size_t, rejections> rejected{}; ///< By Rejection.
+    size_t blocks{}, made{};                   ///< Blocks with anything in them; computed this time.
+    size_t mapBytes{};                         ///< Masks and slopes of all blocks.
     double milliseconds{};
     /// Joints longer than 4 m, how many of them are traced (above 0.1) without a break from end to end, and
     /// the longest stretch without one.
@@ -137,6 +141,7 @@ struct KeptBlock {
     int x{}, y{};
     std::shared_ptr<const terrain::contact::Block> rock; ///< Null: nothing.
     std::shared_ptr<const ShellBlock> shell;             ///< Null: nothing.
+    size_t fragments{}, hollows{}; ///< Loosened pieces of rock, and those that are gone.
     size_t heaps{}, stones{};
     std::array<size_t, rejections> rejected{};
 };

@@ -1,4 +1,5 @@
 // One block (model.hpp): the fields of every surface near a joint in it, and the maps made from them.
+#include "fracture.hpp"
 #include "strip.hpp"
 
 #include "prkos/procgen/terrain/core.hpp"
@@ -15,8 +16,9 @@ using terrain::contact::Masks;
 using terrain::contact::Slope;
 
 /// How far round a block its faces and its strips are measured, metres: the reach of a joint and a little;
-/// and for the strips half a metre more, for the heaps that reach over its edge.
-constexpr double faceMarginM = .85, stripMarginM = 1.35;
+/// for the strips the reach of a heap more; and how far the joints that break the pieces of a block lie, at
+/// most the reach of a break and two large cells of its pattern.
+constexpr double faceMarginM = .85, stripMarginM = 2.30, breakMarginM = 3.2;
 constexpr int facePad = 34;
 /// Rock over the edge of a shell keeps the traces of the joint under it this far in.
 constexpr double overM = .30;
@@ -85,20 +87,19 @@ terrain::contact::FaceMap faceMap(const Model& m, int bx, int by, int faceIndex,
     }
     const auto under = fieldOf(over, seeds, overM);
 
-    // Between a piece's middle and its neighbours' the break changes evenly.
+    // Between a piece's middle and its neighbours' a value changes evenly.
     const auto along = [&](const Piece& p, double share, double Piece::* of, double end = 0) {
         const double here = p.*of;
         const int next = share < .5 ? p.before : p.after;
         const double there = next >= 0 ? m.pieces[size_t(next)].*of : end;
         return here + ((here + there) / 2 - here) * std::abs(share - .5) * 2;
     };
-    terrain::contact::FaceMap map{face.prism, face.slot, {}, {}, {}};
+    terrain::contact::FaceMap map{face.prism, face.slot, {}, {}};
     constexpr int apron = 1, size = blockTexels + 2 * apron;
     std::vector<float> height(size_t(size) * size, 0.f);
     std::vector<std::uint8_t> on(height.size(), 0);
     std::vector<Masks> masks(size_t(blockTexels) * blockTexels);
-    std::vector<float> pocket(masks.size(), 0.f);
-    bool any = false, broken = false;
+    bool any = false;
     for (int j = 0; j < size; ++j) {
         for (int i = 0; i < size; ++i) {
             const int ci = facePad - apron + i, cj = facePad - apron + j;
@@ -114,13 +115,6 @@ terrain::contact::FaceMap faceMap(const Model& m, int bx, int by, int faceIndex,
             const WorldPoint q{rock.u[size_t(ci)], rock.v[size_t(cj)]};
             const bool inside = i >= apron && j >= apron && i < size - apron && j < size - apron;
             const size_t texel = inside ? size_t(j - apron) * blockTexels + size_t(i - apron) : 0;
-            if (inside && piece.retreatM > 0) {
-                const double r = along(piece, to.share, &Piece::retreatM);
-                if (d < r) {
-                    pocket[texel] = float(along(piece, to.share, &Piece::breakM) * (1 - d / r));
-                    broken = true;
-                }
-            }
             if (d >= .6) { // no channel of the rock reaches further
                 continue;
             }
@@ -140,13 +134,10 @@ terrain::contact::FaceMap faceMap(const Model& m, int bx, int by, int faceIndex,
             }
         }
     }
-    if (!any && !broken) {
+    if (!any) {
         return map;
     }
     map.masks = std::move(masks);
-    if (broken) {
-        map.pocket = std::move(pocket);
-    }
     map.slopes.resize(map.masks.size());
     const auto slope = [&](size_t here, size_t step) {
         const size_t a = on[here - step] ? here - step : here, b = on[here + step] ? here + step : here;
@@ -195,6 +186,7 @@ bool lay(Strip& strip, std::vector<std::vector<Covered>> covered, double from, d
     if (nearest >= to) {
         return false;
     }
+    strip.frontM = from;
     strip.firstRow = int(std::floor(std::max(from, nearest - stripMarginM) / stepM + 1e-6));
     const int last = int(std::ceil(to / stepM - 1e-6));
     for (int r = strip.firstRow; r < last; ++r) {
@@ -213,8 +205,12 @@ bool lay(Strip& strip, std::vector<std::vector<Covered>> covered, double from, d
     const auto left = [&](int i) {
         return i == 0 ? chart.u[0] : (chart.u[size_t(i) - 1] + chart.u[size_t(i)]) / 2;
     };
+    strip.joints.resize(size_t(n));
     for (int i = 0; i < n; ++i) {
         for (const auto& c : covered[size_t(i)]) {
+            if (c.joint) {
+                strip.joints[size_t(i)].push_back({c.from, c.to, c.source.joint});
+            }
             for (int j = 0; j < rows; ++j) {
                 if (chart.v[size_t(j)] >= c.from && chart.v[size_t(j)] <= c.to) {
                     chart.valid[strip.index(i, j)] = 0;
@@ -283,7 +279,7 @@ std::vector<Covered> joined(std::vector<Covered> parts) {
 }
 
 /// The outer faces of the shells round the block, one strip per stretch of edge.
-void addShellStrips(const Model& m, const Bounds& area, std::vector<Strip>& strips) {
+void addShellStrips(const Model& m, const Bounds& area, Fractures& fractures, std::vector<Strip>& strips) {
     const auto in = [&](int c) {
         return m.columns[size_t(c)].solid && inside(area, m.columns[size_t(c)].middle);
     };
@@ -293,13 +289,21 @@ void addShellStrips(const Model& m, const Bounds& area, std::vector<Strip>& stri
             if (done[size_t(c)] || !in(c) || (pass == 0 && in(m.columns[size_t(c)].before))) {
                 continue;
             }
+            int first = c;
+            if (pass == 1) { // a whole ring: from where it looks down, where nothing lies
+                int from = c;
+                while (m.columns[size_t(from)].outward.y <= .5 && m.columns[size_t(from)].after != c) {
+                    from = m.columns[size_t(from)].after;
+                }
+                first = m.columns[size_t(from)].outward.y > .5 ? from : c;
+            }
             Strip strip;
             strip.owner = m.columns[size_t(c)].building;
             const Shell& shell = m.shells[size_t(m.columns[size_t(c)].shell)];
             std::vector<std::vector<Covered>> covered;
             bool joint = false;
             double u = 0;
-            for (int at = c; !done[size_t(at)] && in(at); at = m.columns[size_t(at)].after) {
+            for (int at = first; !done[size_t(at)] && in(at); at = m.columns[size_t(at)].after) {
                 done[size_t(at)] = 1;
                 const auto& column = m.columns[size_t(at)];
                 const double l = length(column.b - column.a);
@@ -308,26 +312,12 @@ void addShellStrips(const Model& m, const Bounds& area, std::vector<Strip>& stri
                 strip.chart.height.push_back(-column.middle.y);
                 u += l;
                 std::vector<Covered> parts;
-                strip.breaks.emplace_back();
                 for (const auto& cover : column.covers) {
                     const auto& face = m.faces[size_t(cover.face)];
-                    // Behind a break the shell is bare as far as the break reaches, here and beside here:
-                    // what lies there stays clear of the rock at the end of the break.
-                    double bare = 0, back = 0;
-                    if (cover.piece >= 0) {
-                        const auto& piece = m.pieces[size_t(cover.piece)];
-                        bare = piece.breakM;
-                        back = piece.retreatM;
-                        for (const int beside : {piece.before, piece.after}) {
-                            bare = std::min(bare, beside >= 0 ? m.pieces[size_t(beside)].breakM : 0);
-                            back = std::min(back, beside >= 0 ? m.pieces[size_t(beside)].retreatM : 0);
-                        }
-                    }
-                    if (bare > 0 && back > 0) {
-                        strip.breaks.back().push_back({cover.face, bare, back});
-                    } else {
-                        bare = 0;
-                    }
+                    // Where the rock is broken the shell is bare as far as the break goes into it.
+                    const double bare =
+                        cover.piece >= 0 ? fractures.behind(cover.face, column.middle + column.outward * .012)
+                                         : 0;
                     parts.push_back(
                         {cover.fromM + bare,
                          cover.toM,
@@ -353,14 +343,20 @@ void addLedgeStrips(const Model& m, const Bounds& area, std::span<const int> she
                     std::vector<Strip>& strips) {
     const double deepest = m.shells.back().toM;
     // The kind of the joint at a point: that of the nearest piece of a shell's edge.
+    std::vector<std::pair<double, int>> byX;
+    for (const int c : shellColumns) {
+        byX.emplace_back(m.columns[size_t(c)].middle.x, c);
+    }
+    std::ranges::sort(byX);
     const auto jointAt = [&](WorldPoint p) {
         int best = -1;
         double nearest = .10;
-        for (const int c : shellColumns) {
-            const double d = length(m.columns[size_t(c)].middle - p);
+        for (auto at = std::ranges::lower_bound(byX, std::pair{p.x - nearest, -1});
+             at != byX.end() && at->first < p.x + nearest; ++at) {
+            const double d = length(m.columns[size_t(at->second)].middle - p);
             if (d < nearest) {
                 nearest = d;
-                best = c;
+                best = at->second;
             }
         }
         return best;
@@ -370,7 +366,7 @@ void addLedgeStrips(const Model& m, const Bounds& area, std::span<const int> she
             continue;
         }
         const double from = ledge.fromM, to = std::min(ledge.toM, deepest);
-        const bool leans = ledge.shearToM > ledge.shearFromM;
+        const bool leans = ledge.lean.toM > ledge.lean.fromM;
         Strip strip;
         std::vector<std::vector<Covered>> covered;
         bool joint = false;
@@ -388,6 +384,13 @@ void addLedgeStrips(const Model& m, const Bounds& area, std::span<const int> she
             covered.clear();
             joint = false;
         };
+        std::vector<const FlatFace*> beside; // the rock that may stand on it
+        for (const auto& face : m.faces) {
+            if (face.prism != ledge.prism && face.frontM < to && face.backM > from &&
+                overlap(face.region.bounds(), grown(ledge.box, 2)) && overlap(face.region.bounds(), area)) {
+                beside.push_back(&face);
+            }
+        }
         double u = 0;
         for (size_t e = 0; e + 1 < ledge.points.size(); ++e) {
             const WorldPoint a = ledge.points[e], b = ledge.points[e + 1], outward = outwardOf(a, b);
@@ -404,7 +407,7 @@ void addLedgeStrips(const Model& m, const Bounds& area, std::span<const int> she
                 const double slice = leans ? .05 : 1e9;
                 for (double v0 = from; v0 < to; v0 += slice) {
                     const double v1 = std::min(to, v0 + slice), mid = leans ? (v0 + v1) / 2 : 0;
-                    const WorldPoint q{p.x + (leans ? ledge.lean(p.x, mid) : 0), p.y};
+                    const WorldPoint q{p.x + (leans ? ledge.lean.at(p.x, mid) : 0), p.y};
                     const WorldPoint outside = q + outward * .010, close = q + outward * .004,
                                      within = q - outward * .010;
                     for (const auto& shell : m.shells) {
@@ -422,10 +425,9 @@ void addLedgeStrips(const Model& m, const Bounds& area, std::span<const int> she
                                           solid ? openOf(m, m.columns[size_t(column)]) : 1}});
                         joint = joint || solid;
                     }
-                    for (const auto& face : m.faces) {
-                        const double lo = std::max(v0, face.frontM), hi = std::min(v1, face.backM);
-                        if (face.prism != ledge.prism && hi > lo &&
-                            (face.region.contains(outside) || face.region.contains(close))) {
+                    for (const FlatFace* face : beside) {
+                        const double lo = std::max(v0, face->frontM), hi = std::min(v1, face->backM);
+                        if (hi > lo && (face->region.contains(outside) || face->region.contains(close))) {
                             parts.push_back({lo, hi, false, {}});
                         }
                     }
@@ -519,32 +521,49 @@ double basinAt(const Strip& strip, int i, int j) {
 }
 
 /// The channels of a strip and, where the block holds any of it, its map.
-terrain::contact::StripMap stripMap(const Model& m, const Bounds& core, Strip& strip,
+terrain::contact::StripMap stripMap(const Model& m, const Bounds& core, const Strip& strip,
                                     const std::vector<Seed>& falls) {
     const auto& chart = strip.chart;
     const int n = chart.columns(), rows = chart.rows();
-    strip.near = fieldOf(chart, strip.seeds, reachM);
+    // Only what the block itself shows is asked for, so only the joints within reach of that count.
+    const auto reaching = [&](const std::vector<Seed>& seeds) {
+        std::vector<Seed> out;
+        const Bounds area = grown(core, reachM + .15);
+        for (const auto& s : seeds) {
+            const auto next = std::ranges::lower_bound(chart.u, s.u0);
+            const int i = std::min(int(next - chart.u.begin()), n - 1);
+            if (inside(area, strip.columns[size_t(i)].at)) {
+                out.push_back(s);
+            }
+        }
+        return out;
+    };
+    const auto joints = reaching(strip.seeds);
+    const auto near = fieldOf(chart, joints, reachM);
     const bool carries =
         std::ranges::any_of(strip.columns, [](const auto& c) { return upOf(c.outward.y) > 0; });
     std::vector<Nearest> feed;
     if (carries) {
-        auto sources = strip.seeds;
-        sources.insert(sources.end(), falls.begin(), falls.end());
+        auto sources = joints;
+        const auto fallen = reaching(falls);
+        sources.insert(sources.end(), fallen.begin(), fallen.end());
         feed = fieldOf(chart, sources, reachM, .01);
     }
-    strip.sediment.assign(chart.valid.size(), 0.f);
-    strip.pocket.assign(chart.valid.size(), 0.f);
     std::vector<Masks> masks(chart.valid.size());
     std::vector<float> height(chart.valid.size(), 0.f);
+    std::vector<std::uint8_t> shown(size_t(n), 0); // the block's own columns and those beside them
+    for (int i = 0; i < n; ++i) {
+        shown[size_t(i)] = inside(grown(core, .10), strip.columns[size_t(i)].at);
+    }
     int first = n, last = -1, top = rows, bottom = -1;
     for (int j = 0; j < rows; ++j) {
         for (int i = 0; i < n; ++i) {
             const size_t cell = strip.index(i, j);
-            const Nearest& to = strip.near[cell];
-            if (!chart.valid[cell] || to.seed < 0) {
+            const Nearest& to = near[cell];
+            if (!chart.valid[cell] || to.seed < 0 || !shown[size_t(i)]) {
                 continue;
             }
-            const auto& source = strip.sources[size_t(to.seed)];
+            const auto& source = strip.sources[size_t(joints[size_t(to.seed)].id)];
             const double v = chart.v[size_t(j)], d = to.distanceM;
             const Point3 p = strip.point(i, v);
             const auto& column = strip.columns[size_t(i)];
@@ -555,8 +574,6 @@ terrain::contact::StripMap stripMap(const Model& m, const Bounds& core, Strip& s
                 const double pocket = std::max(basinAt(strip, i, j), .65 * band(d, .22));
                 s = source.open * m.traces.sediment(p, d, source.joint,
                                                     {up, band(feed[cell].distanceM - .05, .75), pocket});
-                strip.sediment[cell] = float(s);
-                strip.pocket[cell] = float(pocket);
             }
             masks[cell] = {byte(a.excavation), byte(s), byte(a.erosion), byte(a.minerals)};
             if (!masks[cell].any()) {
@@ -616,9 +633,9 @@ terrain::contact::StripMap stripMap(const Model& m, const Bounds& core, Strip& s
         }
     }
     if (strip.ledge) {
-        map.shear = strip.ledge->shear;
-        map.shearFromM = strip.ledge->shearFromM;
-        map.shearToM = strip.ledge->shearToM;
+        map.shear = strip.ledge->lean.shear;
+        map.shearFromM = strip.ledge->lean.fromM;
+        map.shearToM = strip.ledge->lean.toM;
     }
     return map;
 }
@@ -650,7 +667,7 @@ std::uint64_t keyOf(const Model& m, int x, int y) {
     for (const auto& p : m.pieces) {
         if (inside(area, p.a)) {
             hash << p.a << p.b << p.depthM << p.gapM << p.joint << p.prism << p.slot << p.retreatM << p.breakM
-                 << p.open << p.amounts.excavation << (p.before >= 0) << (p.after >= 0);
+                 << p.zoneM << p.force << p.open << p.amounts.excavation << (p.before >= 0) << (p.after >= 0);
         }
     }
     m.guard.hash(hash, area);
@@ -670,11 +687,15 @@ KeptBlock blockOf(const Model& m, int x, int y, std::uint64_t key) {
 
     std::map<std::pair<int, int>, std::pair<int, std::vector<std::uint32_t>>> byFace; // prism and slot
     std::vector<std::uint32_t> pieces;
-    const Bounds faces = grown(core, faceMarginM);
+    const Bounds faces = grown(core, faceMarginM), breaks = grown(core, breakMarginM);
+    Fractures fractures(m);
     for (size_t k = 0; k < m.pieces.size(); ++k) {
         const auto& p = m.pieces[k];
         if (inside(area, middleOf(p))) {
             pieces.push_back(std::uint32_t(k));
+        }
+        if (p.breakM > 0 && inside(breaks, middleOf(p))) {
+            fractures.add(p.face, std::uint32_t(k));
         }
         if (inside(faces, middleOf(p))) {
             auto& entry = byFace[{p.prism, p.slot}];
@@ -695,7 +716,7 @@ KeptBlock blockOf(const Model& m, int x, int y, std::uint64_t key) {
         }
     }
     std::vector<Strip> strips;
-    addShellStrips(m, area, strips);
+    addShellStrips(m, area, fractures, strips);
     addLedgeStrips(m, area, shellColumns, strips);
     std::vector<std::vector<Seed>> falls(strips.size());
     addFalls(m, pieces, strips, falls);
@@ -704,8 +725,9 @@ KeptBlock blockOf(const Model& m, int x, int y, std::uint64_t key) {
         if (!map.columns.empty()) {
             (strips[s].onRock ? block->ledges : shell->strips).push_back(std::move(map));
         }
-        addLoose(m, core, strips[s], pieces, *block, kept);
+        addLoose(m, core, strips[s], pieces, fractures, *block, kept);
     }
+    fractures.emit(core, *block, kept);
     if (!block->loose.empty()) {
         auto& d = block->looseDrawn;
         d = {1e9, -1e9, 1e9, -1e9};
@@ -714,6 +736,11 @@ KeptBlock blockOf(const Model& m, int x, int y, std::uint64_t key) {
                 const double drawn = double(v.y) + m.walkFrontM - m.rise * v.depthM;
                 d = {std::min(d[0], double(v.x)), std::max(d[1], double(v.x)), std::min(d[2], drawn),
                      std::max(d[3], drawn)};
+            }
+        }
+        for (const auto& t : block->gone) { // (higher than the pieces behind it)
+            for (const auto& p : t.corners) {
+                d[3] = std::max(d[3], double(p[1]) + m.walkFrontM - m.rise * t.depthM);
             }
         }
     }
