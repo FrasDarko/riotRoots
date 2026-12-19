@@ -790,8 +790,11 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
     auto* painter = graphics.materialRenderer();
     // With the material renderer the rock is drawn in its pass, so that the sun and the lamps light it too.
     const bool lit = materialShown(graphics);
-    drawBuildings(renderer, camera, view, true); // tunnels that leave the rock whole lie behind it
-    drawTerrain(renderer, camera, view, lit);    // the rock first: structures stand in front of it
+    // Tunnels that leave the rock whole lie behind it: in the renderer's pass too, but during a gesture on
+    // the terrain, whose quick preview is drawn here and has to cover them.
+    hiddenPainted = lit && !(terrainDraft && previewTerrain);
+    drawBuildings(renderer, camera, view, true);
+    drawTerrain(renderer, camera, view, lit); // the rock first: structures stand in front of it
     if (lit) {
         drawEarthworks(camera, view); // the rock in front of the rooms where they are dug in
         if (sceneRevision != session.currentRevision() || sectionScene != section) {
@@ -807,14 +810,18 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
         // their openings let in.
         appearance.perspective = visibleView();
         light = daylight.update(islands, session.terrain().get(), appearance.perspective);
+        const auto rock = backdrop();
+        const PaintedBuildings shown{rock.buildings, rock.buildingsBehind, rock.buildingMaterial,
+                                     rock.settling};
         const bool reuse = paintedRevision == sceneRevision && paintedAppearance == appearance &&
                            paintedLight == light && lastCamera.center == camera.center &&
                            lastCamera.zoom == camera.zoom && paintedWidth == view.pixelWidth &&
                            paintedHeight == view.pixelHeight && !painter->hasReadyMaps() &&
-                           rockUploads == 0 && paintedRock && paintedBuildings == buildingVertices;
+                           rockUploads == 0 && paintedRock && paintedBuildings == shown;
         if (reuse) {
             // Overlay selection, handles and drag previews only need the previously shaded scene.
-            if (renderStats.visible || paintedRockTiles || paintedBuildings) {
+            if (renderStats.visible || paintedRockTiles || paintedBuildings.front ||
+                paintedBuildings.behind) {
                 painter->compositeCached();
             }
             // Counters describe this overlay frame; do not attribute previous uploads or waits to it.
@@ -827,12 +834,11 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
             renderStats.targetBytes = previous.targetBytes;
             renderStats.indexBytes = previous.indexBytes;
         } else {
-            const auto rock = backdrop();
             renderStats = painter->draw(scene, camera, view, appearance, false, rock);
             paintedRock =
                 (!terrainPrepared || terrainLayer->complete()) && (!earthPrepared || earthLayer->complete());
             paintedRockTiles = !rock.behind.empty() || !rock.front.empty();
-            paintedBuildings = buildingVertices;
+            paintedBuildings = shown;
             paintedAppearance = appearance;
             paintedLight = light;
             paintedWidth = view.pixelWidth;

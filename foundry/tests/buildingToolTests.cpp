@@ -1,8 +1,7 @@
 // Interface test of the Building tool and the Buildings tab: rooms drawn, stacked, moved and resized on
-// the canvas with snapping, selected and deleted, the casting style changed with a slider, and a proposed
-// passage chosen, closed, opened again and made lower. It drives
-// a hidden Foundry window with synthetic SDL input, saves with Ctrl+S after every step and checks the
-// saved level.
+// the canvas with snapping, selected and deleted, the casting style and the material changed with a
+// slider, and a proposed passage chosen, closed, opened again and made lower. It drives a hidden Foundry
+// window with synthetic SDL input, saves with Ctrl+S after every step and checks the saved level.
 //
 //   building_tool_tests <yard.json> <scratch folder>
 //
@@ -94,6 +93,23 @@ void run(EditorDriver& d) {
     d.undo(1);
     saved = d.save();
     requireThat(!saved.at("buildingsV1").contains("style"), "undo restores the default style");
+
+    // Further down, what they are cast from: a slider changes only that, also as one undo step.
+    for (int i = 0; i < 12 && (!d.controls.contains("Wear") || d.controls["Wear"].second > 600); ++i) {
+        d.wheel(sliderX, sliderY, -2);
+        d.measure();
+    }
+    requireThat(d.controls.contains("Palette") && d.controls.contains("Wear"),
+                "the Buildings tab shows the material");
+    const auto [wearX, wearY] = d.controls["Wear"];
+    d.drag(wearX - 20, wearY, wearX + 400, wearY);
+    saved = d.save();
+    requireThat(saved.at("buildingsV1").at("material") == Json{{"wear", 1.}} &&
+                    !saved.at("buildingsV1").contains("style"),
+                "a slider sets the wear of the material and nothing else");
+    d.undo(1);
+    saved = d.save();
+    requireThat(!saved.at("buildingsV1").contains("material"), "undo restores the default material");
 
     // The Select tool picks a room too; Delete removes it.
     d.press(SDLK_V, SDL_SCANCODE_V);

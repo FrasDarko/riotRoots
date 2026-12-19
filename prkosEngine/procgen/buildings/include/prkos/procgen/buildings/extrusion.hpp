@@ -1,6 +1,6 @@
 /// @file
 /// @brief Buildings drawn in depth: the cast section extruded back from the gameplay plane in the level's
-/// oblique view, as triangles in the order they are drawn, with a neutral material and plain shading.
+/// oblique view, as triangles in the order they are drawn, with what a material and the light need to know.
 /// @details The front and the back of a building have one shape; the back of a room lies `Style::depthM`
 /// behind the front, the back of a tunnel its own depth (SectionRing::depth, Interior::depthM), drawn
 /// `Perspective::rise` metres higher per metre of depth, as the rock and the rooms are. No perspective:
@@ -38,12 +38,12 @@
 /// metres: apply the camera to them as to any world point.
 ///
 /// Every vertex keeps what a material needs to be laid on the final surface: its normal, and where it
-/// lies before the projection, in the frame of the building it belongs to (materialPosition(), from
-/// Building::origin): one frame for walls, roofs, floors, slabs and supports alike, so that a pattern
+/// lies before the projection, in the level's frame (materialPosition()): one frame for the walls, roofs,
+/// floors, slabs and supports of every building, so that a pattern (prkos/procgen/buildings/material.hpp)
 /// runs over a joint without a seam and stays where it is when a platform is lengthened. All of a
 /// building is one material: Face says what kind of surface a vertex lies on, never where one element
 /// ends and another begins. Inside a hollow a surface is lit less the deeper it lies, continuously, so
-/// that no edge shows where a floor turns into its cove and its rear wall.
+/// that no edge shows where a floor turns into its cove and its rear wall (openness()).
 ///
 /// @code
 ///   auto built = prkos::buildings::generate(rooms, style);
@@ -76,7 +76,6 @@ struct MeshVertex {
     float depth{};                 ///< How far behind the front it lies, metres.
     std::array<float, 3> normal{}; ///< Unit surface normal: x right, y down, z towards the viewer.
     Face face{};
-    std::uint16_t building{}; ///< Which of the buildings drawn it belongs to: into Mesh::origins.
     /// How much of a hollow's shade the corner takes, 0 to 1; negative: all for `Rear` and `Inner`, none for
     /// the rest. Set where one smooth curve passes from inside to outside, so that the light does not jump.
     float hollow{-1};
@@ -87,9 +86,7 @@ struct MeshVertex {
 struct Mesh {
     std::vector<MeshVertex> vertices;
     Bounds bounds{}; ///< Of the drawn positions; all zero for an empty mesh.
-    /// Building::origin of each building drawn, in the order given.
-    std::vector<WorldPoint> origins;
-    double rise{}; ///< The view's rise it was drawn with.
+    double rise{};   ///< The view's rise it was drawn with.
     bool operator==(const Mesh&) const = default;
 };
 /// @brief Draw buildings in depth. Pure; its cost grows with the square of the points of one building's
@@ -103,20 +100,18 @@ Mesh extrude(std::span<const Building> buildings, const Style& style, const Pers
 /// groups with one extrude() call, so that their faces are ordered among themselves.
 /// @return One flag per building, in their order.
 std::vector<bool> drawnInFront(std::span<const Building> buildings);
-/// @return How brightly a surface of the neutral material is lit, 0..1: an ambient part and the light
-/// it faces. `towardsLight` need not be unit length; inside a hollow a surface gets less of both.
+/// The light on a building, of full light: the ambient part, and what the sun adds to a surface facing it.
+inline constexpr float ambientLight = .42f, directLight = .58f;
+/// @return How much of the level's light gets to where a vertex lies: 1 outside and at the front, less the
+/// deeper it lies in a hollow, where the light comes in through the open front only.
+float openness(const MeshVertex& vertex);
+/// @return How brightly a surface is lit, 0..1: openness() of the ambient part and of the light it faces.
+/// `towardsLight` need not be unit length.
 float lightness(const MeshVertex& vertex, const std::array<float, 3>& towardsLight);
-/// @return How much of lightness() is the light the surface faces, 0 (turned away from it) to 1: what a
-/// shadow takes from. The rest is the ambient part, which a shadow leaves.
-float directShare(const MeshVertex& vertex, const std::array<float, 3>& towardsLight);
-/// @return Where a vertex lies before the projection, metres, in its building's frame (Building::origin):
-/// x right, y down, z its depth behind the gameplay plane. The drawn position undone: x, y + rise z less
-/// walkFrontM.
+/// @return Where a vertex lies before the projection, metres, in the level's frame: x right, y down, z its
+/// depth behind the gameplay plane. The drawn position undone: x, y + rise z less walkFrontM.
 std::array<float, 3> materialPosition(const Mesh& mesh, const MeshVertex& vertex);
-/// @return How much each axis's projection of a material (the planes square to x, y and z) counts at a
-/// vertex, by its normal: |n|^4 of each, summing to 1.
-std::array<float, 3> axisWeights(const MeshVertex& vertex);
-/// @return The colour, 0..1 per channel as displayed, of the neutral material (a pale cast concrete) under
-/// that light.
+/// @return The colour, 0..1 per channel as displayed, under that light of a plain pale concrete: for drawing
+/// a building without the renderer that knows its material.
 std::array<float, 3> neutralColour(const MeshVertex& vertex, const std::array<float, 3>& towardsLight);
 } // namespace prkos::buildings

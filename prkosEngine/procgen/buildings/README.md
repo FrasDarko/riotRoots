@@ -11,7 +11,8 @@ platforms that need them, and draws it all in depth in the level's oblique view.
 | `prkos/procgen/buildings/buildings.hpp` | `Room` (with its `Window`s), `Tunnel`, `Platform` and `Opening` (authored), `Style` (how buildings are cast), `Surroundings` (the rock, and the previous cast to reuse), `generate` and its `Building`: the exact footprint, the cast outline, the hollows, the partitions and decks rooms share, the tunnels' space, the openings (`Cut`), the floors, the gameplay solid, its cast section, the supports and the places left `Unsupported`, and what it takes of the rock (`cut`, `taken`) |
 | `prkos/procgen/buildings/supports.hpp` | The geometry of supports: `bridgeGraph`, `cantileverGraph` and `treeGraph` (layouts as graphs of ribs), `supportOutline` (the rings a graph casts) and `supportSurface` (its rounded face in depth) |
 | `prkos/procgen/buildings/terrainCut.hpp` | `cutField`: the rock the buildings take as a field a renderer samples (the signed distance to the edge of the cut, the contact with the shell left in, and how far back it reaches) |
-| `prkos/procgen/buildings/extrusion.hpp` | `extrude`: a building as triangles in draw order (the rear wall with its windows, the supports, faces running back, the front cross-section with its rounded or bevelled edge), and the neutral material's shading |
+| `prkos/procgen/buildings/extrusion.hpp` | `extrude`: a building as triangles in draw order (the rear wall with its windows, the supports, faces running back, the front cross-section with its rounded or bevelled edge), where each vertex lies in the material and how much of the light gets there |
+| `prkos/procgen/buildings/material.hpp` | `Material`: what a level's buildings are cast from, a ceramic with pigment of four colours in its mass; its `palettes`, and `pigmentShares`, which pigment lies at a place |
 
 Internal: `src/casting.hpp` (the control polygon of a cast ring, shared by rooms, tunnels and
 platforms), `src/tunnels.hpp` (a tunnel's exact space and structure, and their casting) and
@@ -182,9 +183,23 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     material: inside a hollow a surface is lit less the deeper it lies, continuously, so no edge of
     light shows where one kind of surface turns into another (along a curve from inside to outside the
     shade fades, `MeshVertex::hollow`), and every vertex gives back where it lies
-    before the projection in the building's own frame (`materialPosition`, from `Building::origin`, the
-    first room's corner), so that a pattern laid on it runs over the joints and stays put when a
-    platform is lengthened.
+    before the projection in the level's frame (`materialPosition`), for what that material shows there:
+
+    **The material** (`material.hpp`). All buildings of a level are cast from one ceramic whose pigment,
+    in four colours, is a field in space: a smooth noise, displaced by another, gives large patches
+    (`Material::patchM`, 2.8 m) with irregular edges a few centimetres wide. Where the field is low lies
+    the secondary colour, where it is high the accent, between them the dominant one, and a field of its
+    own strews the rare fourth: 55, 25, 15 and 5 % of the mass. It is sampled where the final surface
+    lies and by nothing else, not by the wall or floor it belongs to nor by how it is turned, so a patch
+    runs from a rear wall over the cove onto the floor, round the front's edge, from a tunnel into a
+    room and from a slab into its support, and nothing has to be matched by hand. The frame is the
+    level's because it is the one every building shares: a support may stand on another building, and
+    buildings grow together. What stays where it is keeps its pattern when a platform is lengthened, a
+    wall moved or the order of rock and buildings changed; a whole building that is moved goes through
+    the pattern. The noise's lattice is turned against the axes, which walls and floors are square to.
+    `pigmentShares` defines the pattern; the renderer draws it per pixel with the same arithmetic, held
+    together by a test (`prkosEngine/render/README.md`), with the fine relief, the wear and what settles
+    at the rock.
 
 12. **Set into the terrain** (`Building::cut`, `Building::taken`, `cutField`). The terrain itself is
     never changed: T = T0 − (E ∪ O ∪ P) is derived from the terrain and the buildings as they are,
@@ -233,8 +248,10 @@ const std::vector<prkos::Path> ground{{u"street", {{-20, 0}, {-1, 0}}}};
 auto built = prkos::buildings::generate(rooms, style, {}, ground); // one building of three rooms,
                                                                // a passage, an entrance from the street
 auto mesh = prkos::buildings::extrude(built, style, prkos::Perspective{});
+const prkos::buildings::Material material;                      // cream and sage
 for (const auto& v : mesh.vertices) {                          // three per triangle, back to front
-    auto rgb = prkos::buildings::neutralColour(v, {-.39f, -.84f, .37f});
+    const auto p = prkos::buildings::materialPosition(mesh, v);
+    const auto shares = prkos::buildings::pigmentShares(material, p); // of its palette's four colours
 }
 
 // A balcony out of the store's right wall, over rock that ends at the wall: a cantilever under it.

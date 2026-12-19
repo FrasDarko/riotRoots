@@ -500,11 +500,6 @@ struct Building {
     /// It cuts the terrain where it lies in it (`cut` is not empty): it has an element that does.
     bool masksTerrain{};
     Bounds bounds{}; ///< Of the cast outline and the supports.
-    /// Where the coordinates of its material start, one frame for all it casts (walls, roofs, floors,
-    /// slabs, supports): the top left corner of its first room in document order, else the first point
-    /// of its first tunnel or platform. Moving the whole building moves it; lengthening a platform or
-    /// adding a room does not.
-    WorldPoint origin{};
     bool operator==(const Building&) const = default;
 };
 

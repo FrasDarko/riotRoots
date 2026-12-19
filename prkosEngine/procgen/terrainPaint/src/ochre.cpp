@@ -78,10 +78,23 @@ LinearPalette resolvePalette(std::uint32_t paletteId,
     return out;
 }
 
+Settling settling(Ground ground, const LinearPalette& palette) {
+    const Colour &body = palette[PaletteRole::Body], &exposed = palette[PaletteRole::Exposed],
+                 &oxide = palette[PaletteRole::Oxide];
+    Settling out;
+    for (std::size_t c = 0; c < 3; c++) {
+        out.minerals[c] = lerp(exposed[c], oxide[c], 0.28);
+        out.sediment[c] = lerp(body[c], exposed[c], 0.38);
+    }
+    out.mineralShare = ground == Ground::Shell ? 0.12 : 0.24;
+    out.sedimentShare = ground == Ground::Shell ? 0.32 : 0.54;
+    return out;
+}
+
 Colour settled(const Colour& albedo, double minerals, double sediment, Ground ground,
                const LinearPalette& palette) {
-    double m = minerals * (ground == Ground::Shell ? 0.12 : 0.24);
-    double s = sediment * (ground == Ground::Shell ? 0.32 : 0.54);
+    const Settling on = settling(ground, palette);
+    double m = minerals * on.mineralShare, s = sediment * on.sedimentShare;
     if (ground == Ground::WalkPlate) {
         m = std::min(m, 0.06);
         s = std::min(s, 0.08);
@@ -89,12 +102,9 @@ Colour settled(const Colour& albedo, double minerals, double sediment, Ground gr
     if (m <= 0 && s <= 0) {
         return albedo;
     }
-    const Colour &body = palette[PaletteRole::Body], &exposed = palette[PaletteRole::Exposed],
-                 &oxide = palette[PaletteRole::Oxide];
     Colour out{};
     for (std::size_t c = 0; c < 3; c++) {
-        out[c] =
-            lerp(lerp(albedo[c], lerp(exposed[c], oxide[c], 0.28), m), lerp(body[c], exposed[c], 0.38), s);
+        out[c] = lerp(lerp(albedo[c], on.minerals[c], m), on.sediment[c], s);
     }
     return out;
 }

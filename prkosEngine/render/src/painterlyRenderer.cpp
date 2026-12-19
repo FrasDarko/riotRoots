@@ -1,3 +1,4 @@
+#include "ceramicTile.hpp"
 #include "gpuResources.hpp"
 #include "modelPass.hpp"
 #include "paintLayout.hpp"
@@ -170,8 +171,8 @@ Pipeline rockCutPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUSh
 // The vertex attributes of BuildingVertex (building.vert).
 const std::array<SDL_GPUVertexAttribute, 3> buildingAttributes{{
     {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(BuildingVertex, x)},
-    {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(BuildingVertex, colour)},
-    {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, offsetof(BuildingVertex, normal)},
+    {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, offsetof(BuildingVertex, normal)},
+    {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(BuildingVertex, settled)},
 }};
 const SDL_GPUVertexBufferDescription buildingBuffer{0, sizeof(BuildingVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX,
                                                     0};
@@ -348,14 +349,27 @@ struct PainterlyRenderer::Impl {
         lampMarch, lampSoften, modelShadow, lampModelShadow, modelSamples;
     /// The buildings set into the rock (Backdrop::cut, Backdrop::buildings): the rock's depth they are drawn
     /// against, their triangles, and the depth of these in the shadow lattice; the field of what they take
-    /// (four floats a texel: the distance to the cut, the depth, the distance to the envelope), their
-    /// vertices, and the objects these were uploaded from.
+    /// (four floats a texel: the distance to the cut, the depth, the distance to the envelope) and the
+    /// object it was uploaded from.
     Pipeline rockCut, buildingPaint, buildingDepth;
     Texture cut;
     std::shared_ptr<const buildings::CutField> cutShown;
-    Buffer buildingVertices;
-    Uint32 buildingCount{};
-    std::shared_ptr<const std::vector<BuildingVertex>> buildingsShown;
+    /// Triangles of buildings on the GPU, and the object they were uploaded from: those set into the rock,
+    /// and those it covers (Backdrop::buildingsBehind).
+    struct BuildingSet {
+        Buffer vertices;
+        Uint32 count{};
+        std::shared_ptr<const std::vector<BuildingVertex>> shown;
+    };
+    BuildingSet buildingsSet, buildingsBehind;
+    /// The fine surface of their material, loaded with the first building.
+    struct Ceramic {
+        Texture surface, wear;
+        Sampler sampler;
+        double periodM{}, wearPeriodM{}, toneShare{};
+        size_t bytes{};
+    };
+    std::optional<Ceramic> ceramic;
     /// For the shadows the lattice keeps (castersOf): how many times each was uploaded, the box round the
     /// buildings as drawn, and how far back the deepest of what they take reaches, metres.
     std::uint32_t cutUploads{}, buildingUploads{};
@@ -529,7 +543,7 @@ struct PainterlyRenderer::Impl {
             loadShader(dev, shaders / "building.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
         buildingPaint = buildingPipeline(
             dev, buildingVertex.get(),
-            loadShader(dev, shaders / "building.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1).get(),
+            loadShader(dev, shaders / "building.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 2).get(),
             stencilFormat);
         buildingDepth = latticePipeline(
             dev, buildingVertex.get(),
@@ -729,24 +743,104 @@ struct PainterlyRenderer::Impl {
         if (cut) {
             stats.textureBytes += size_t(cutShown->width) * size_t(cutShown->height) * 16;
         }
-        if (backdrop.buildings != buildingsShown) {
-            buildingVertices = {};
-            buildingCount = 0;
-            buildingsShown = backdrop.buildings;
+        // Returns whether the set is another one than before.
+        const auto show = [this](BuildingSet& set,
+                                 const std::shared_ptr<const std::vector<BuildingVertex>>& given) {
+            if (given == set.shown) {
+                return false;
+            }
+            set = {};
+            set.shown = given;
+            if (given && !given->empty()) {
+                set.vertices =
+                    uploadBuffer(device, std::as_bytes(std::span{*given}), SDL_GPU_BUFFERUSAGE_VERTEX);
+                set.count = Uint32(given->size());
+            }
+            return true;
+        };
+        if (show(buildingsSet, backdrop.buildings)) {
             buildingBounds = {};
             ++buildingUploads;
-            if (buildingsShown && !buildingsShown->empty()) {
+            if (buildingsSet.count) {
+                const auto& shown = *buildingsSet.shown;
                 const auto [left, right] =
-                    std::ranges::minmax(*buildingsShown | std::views::transform(&BuildingVertex::x));
+                    std::ranges::minmax(shown | std::views::transform(&BuildingVertex::x));
                 const auto [top, bottom] =
-                    std::ranges::minmax(*buildingsShown | std::views::transform(&BuildingVertex::y));
+                    std::ranges::minmax(shown | std::views::transform(&BuildingVertex::y));
                 buildingBounds = {left, right, top, bottom};
-                buildingVertices = uploadBuffer(device, std::as_bytes(std::span{*buildingsShown}),
-                                                SDL_GPU_BUFFERUSAGE_VERTEX);
-                buildingCount = Uint32(buildingsShown->size());
             }
         }
-        stats.meshBytes += size_t(buildingCount) * sizeof(BuildingVertex);
+        show(buildingsBehind, backdrop.buildingsBehind);
+        stats.meshBytes += size_t(buildingsSet.count + buildingsBehind.count) * sizeof(BuildingVertex);
+        if (!ceramic && (buildingsSet.count || buildingsBehind.count)) {
+            loadCeramic();
+        }
+        stats.textureBytes += ceramic ? ceramic->bytes : 0;
+    }
+    /// Load the material's tile; a plain one, with a note in SkinLibrary::diagnostics, when it is faulty.
+    void loadCeramic() {
+        CeramicTile tile;
+        try {
+            tile = loadCeramicTile(materialFolder);
+        } catch (const std::exception& error) {
+            skins.diagnostics.push_back(std::string("Ceramic: ") + error.what());
+            tile = loadCeramicTile({});
+        }
+        Ceramic made;
+        made.periodM = tile.periodM;
+        made.wearPeriodM = tile.wearPeriodM;
+        made.toneShare = tile.toneShare;
+        made.surface = uploadTexture(device, tile.surface, tile.pixels, tile.pixels, false, made.bytes);
+        made.wear = uploadTexture(device, tile.wear, tile.wearPixels, tile.wearPixels, false, made.bytes);
+        SDL_GPUSamplerCreateInfo sampler{};
+        sampler.min_filter = sampler.mag_filter = SDL_GPU_FILTER_LINEAR;
+        sampler.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+        sampler.max_lod = 32;
+        sampler.address_mode_u = sampler.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+        // A floor is seen nearly edge on: across it the tile is drawn six times narrower than along it.
+        sampler.enable_anisotropy = true;
+        sampler.max_anisotropy = 4;
+        made.sampler = {SDL_CreateGPUSampler(device, &sampler), {device}};
+        requireGpu(bool(made.sampler), "Create ceramic sampler");
+        ceramic = std::move(made);
+    }
+    /// The material as buildingMaterial.glsl takes it (its uniform block Ceramic).
+    struct CeramicBlock {
+        std::array<std::array<float, 4>, 4> pigments;
+        std::array<float, 4> scales, weights, thresholds, tile, chipping, minerals, sediment;
+        std::array<std::uint32_t, 4> seeds;
+    };
+    CeramicBlock ceramicBlock(const Backdrop& backdrop, View view) const {
+        constexpr auto& field = buildings::pigmentField;
+        const auto& m = backdrop.buildingMaterial;
+        CeramicBlock block{};
+        const auto& palette =
+            buildings::palettes[std::min<size_t>(m.palette, buildings::palettes.size() - 1)];
+        for (size_t k = 0; k < buildings::pigmentCount; ++k) {
+            for (size_t c = 0; c < 3; ++c) {
+                block.pigments[k][c] = float(terrain::paint::ochre::toLinear(palette.colours[k][c] / 255.));
+            }
+        }
+        block.pigments[0][3] = float(m.strength);
+        block.pigments[1][3] = float(m.relief);
+        block.pigments[2][3] = float(m.wear);
+        block.pigments[3][3] = float(view);
+        block.scales = {float(1 / m.patchM), float(1 / field.warpScaleM), float(1 / field.rimM),
+                        float(field.warpM)};
+        block.weights = {float(field.patches), float(field.detail), float(field.rim), float(field.rareScale)};
+        block.thresholds = {float(field.secondaryBelow), float(field.accentAbove), float(field.rareAbove),
+                            float(field.edge)};
+        block.tile = {float(1 / ceramic->periodM), float(1 / ceramic->wearPeriodM), float(ceramic->toneShare),
+                      float(CeramicTile::slopeRange)};
+        // Where the skin of pigment has come off: the warm grey mass, between every palette's light and dark.
+        block.chipping = {.42f, .38f, .33f, float(CeramicTile::growthRange)};
+        const auto settles = [](const terrain::paint::Colour& colour, double share) {
+            return std::array<float, 4>{float(colour[0]), float(colour[1]), float(colour[2]), float(share)};
+        };
+        block.minerals = settles(backdrop.settling.minerals, backdrop.settling.mineralShare);
+        block.sediment = settles(backdrop.settling.sediment, backdrop.settling.sedimentShare);
+        block.seeds = {m.seed, 0, 0, 0};
+        return block;
     }
     /// How far behind the buildings' front the rock's face may lie and still cover some of the contact,
     /// metres: rock at the front covers the whole band, rock this far back none of it.
@@ -766,33 +860,39 @@ struct PainterlyRenderer::Impl {
     SDL_GPUTextureSamplerBinding cutBinding() const {
         return {cut ? cut.get() : noTexture.get(), nearestSampler.get()};
     }
-    /// Draw the triangles of the buildings with the bound pipeline (building.vert), in a target whose centre
-    /// and scale `frame` holds, its depths from `zLo` on.
-    void drawBuildingTriangles(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
+    /// Draw the triangles of a set of buildings with the bound pipeline (building.vert), in a target whose
+    /// centre and scale `frame` holds, its depths from `zLo` on.
+    void drawBuildingTriangles(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const BuildingSet& set,
                                const std::array<float, 4>& frame, double zLo, RenderStats& stats) {
-        const std::array<float, 8> place{frame[0],
-                                         frame[1],
-                                         frame[2],
-                                         frame[3],
-                                         float(lattice.frontZ),
-                                         float(lattice.unitsPerMetre),
-                                         float(zLo),
-                                         float(1 / Lattice::span)};
+        const std::array<float, 12> place{frame[0],
+                                          frame[1],
+                                          frame[2],
+                                          frame[3],
+                                          float(lattice.frontZ),
+                                          float(lattice.unitsPerMetre),
+                                          float(zLo),
+                                          float(1 / Lattice::span),
+                                          float(rise),
+                                          float(walkFrontM)};
         SDL_PushGPUVertexUniformData(cmd, 0, place.data(), sizeof(place));
-        const SDL_GPUBufferBinding vertices{buildingVertices.get(), 0};
+        const SDL_GPUBufferBinding vertices{set.vertices.get(), 0};
         SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
-        SDL_DrawGPUPrimitives(pass, buildingCount, 1, 0, 0);
+        SDL_DrawGPUPrimitives(pass, set.count, 1, 0, 0);
         ++stats.draws;
     }
-    /// Draw the buildings set into the rock into the active pass (its depth cleared): the depth of the rock
-    /// left in front of them first (rockCut.frag, the contact in front of their fronts), then their
-    /// triangles in their own order where they lie in front of it, lit by the lamps too, in the shadows
-    /// castShadows cast. Depths as the models' (paintModels).
+    /// Draw a set of buildings into the active pass (its depth cleared), lit by the lamps too. Those set into
+    /// the rock (buildingsSet): the depth of the rock left in front of them first (rockCut.frag, the contact
+    /// in front of their fronts), then their triangles in their own order where they lie in front of it, in
+    /// the shadows castShadows cast. Those the rock covers: their triangles only, without shadows. Depths as
+    /// the models' (paintModels).
     /// @param light The level's light (levelLight()).
     /// @param sun Towards the level's sun (sunlight()).
-    void drawBuildings(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, std::span<const TerrainQuad> tiles,
-                       const Camera& camera, const Viewport& viewport, const std::array<float, 4>& light,
-                       const std::array<float, 3>& sun, RenderStats& stats) {
+    void drawBuildings(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const BuildingSet& set,
+                       const Backdrop& backdrop, const Camera& camera, const Viewport& viewport, View view,
+                       const std::array<float, 4>& light, const std::array<float, 3>& sun,
+                       RenderStats& stats) {
+        const bool setIn = &set == &buildingsSet;
+        const auto tiles = setIn ? backdrop.behind : std::span<const TerrainQuad>{};
         const double ppm = camera.pixelsPerMeter(viewport);
         const double zLo = lampDepth() - Lattice::span / 2;
         const std::array<float, 4> frame{float(camera.center.x), float(camera.center.y),
@@ -820,32 +920,36 @@ struct PainterlyRenderer::Impl {
             ++stats.draws;
         }
         SDL_BindGPUGraphicsPipeline(pass, buildingPaint.get());
-        // the lattice, the light of the neutral material, the lamps and the sky's light
+        // the lattice, the level's light on a building, the lamps and the sky's light
         std::array<float, 60> lit{};
         std::ranges::copy(latticeBlock({}, 1), lit.begin());
+        if (!setIn) {
+            lit[3] = lit[6] = 0; // the lattice knows nothing of what the rock covers
+        }
+        lit[8] = buildings::ambientLight;
         // What a lamp as strong as the sun adds to a surface facing it: against a face turned to the viewer
         // in full sun as much as on the rock and the rooms (levelLight in surfaceLight.glsl).
         const buildings::MeshVertex front{.normal = {0, 0, 1}, .face = buildings::Face::Front};
         lit[9] = light[1] / std::max(light[0] + light[1] * std::max(sun[2], 0.f), 1e-4f) *
                  buildings::lightness(front, sun);
         lit[10] = light[2];
+        lit[11] = buildings::directLight;
         std::ranges::copy(lampBlock({}, 1), lit.begin() + 12);
         std::ranges::copy(skyTints, lit.begin() + 48);
-        if (!ownSky) {
-            // how strong the direct light on a surface facing it is against the ambient light
-            const float share = buildings::directShare(front, {0, 0, 1});
-            std::ranges::copy(towardsSky, lit.begin() + 56);
-            lit[59] = share / (1 - share);
-        }
+        std::ranges::copy(towardsSky, lit.begin() + 56);
         SDL_PushGPUFragmentUniformData(cmd, 0, lit.data(), sizeof(lit));
+        const auto material = ceramicBlock(backdrop, view);
+        SDL_PushGPUFragmentUniformData(cmd, 1, &material, sizeof(material));
         const auto& kept = lattice.sets[lattice.current];
-        const SDL_GPUTextureSamplerBinding cast[] = {
+        const SDL_GPUTextureSamplerBinding maps[] = {
             {lattice.cast ? sunShadows().get() : noTexture.get(), nearestSampler.get()},
             {lattice.cast ? kept.depth.get() : noTexture.get(), nearestSampler.get()},
-            {lampShadows(), nearestSampler.get()}};
-        SDL_BindGPUFragmentSamplers(pass, 0, cast, 3);
-        drawBuildingTriangles(cmd, pass, frame, zLo, stats);
-        stats.vertices += buildingCount;
+            {lampShadows(), nearestSampler.get()},
+            {ceramic->surface.get(), ceramic->sampler.get()},
+            {ceramic->wear.get(), ceramic->sampler.get()}};
+        SDL_BindGPUFragmentSamplers(pass, 0, maps, 5);
+        drawBuildingTriangles(cmd, pass, set, frame, zLo, stats);
+        stats.vertices += set.count;
     }
     /// Make room for a lattice of w x h texels.
     /// @return True when its textures were made anew: what they kept is gone.
@@ -1116,8 +1220,8 @@ struct PainterlyRenderer::Impl {
             casters.push_back(
                 {std::uintptr_t(&g), std::uintptr_t(g.buffer.get()), g.count, 2 + dug, texelsOf(p)});
         }
-        if (buildingCount) {
-            casters.push_back({0, buildingUploads, buildingCount, 4, texelsOf(buildingBounds)});
+        if (buildingsSet.count) {
+            casters.push_back({0, buildingUploads, buildingsSet.count, 4, texelsOf(buildingBounds)});
         }
         if (cut) {
             const auto& f = *cutShown;
@@ -1316,9 +1420,9 @@ struct PainterlyRenderer::Impl {
             for (const auto& p : placements) {
                 masked(p, castingDepth, false);
             }
-            if (buildingCount && !texelsOf(buildingBounds).meet(here).empty()) {
+            if (buildingsSet.count && !texelsOf(buildingBounds).meet(here).empty()) {
                 SDL_BindGPUGraphicsPipeline(pass, buildingDepth.get());
-                drawBuildingTriangles(cmd, pass,
+                drawBuildingTriangles(cmd, pass, buildingsSet,
                                       {float(centre.x), float(centre.y), float(2 * l.perMetre / l.w),
                                        float(-2 * l.perMetre / l.h)},
                                       zLo, stats);
@@ -1369,7 +1473,7 @@ struct PainterlyRenderer::Impl {
                      const Viewport& viewport, RenderStats& stats) {
         auto& l = lattice;
         if (!l.planned || (backdrop.behind.empty() && backdrop.front.empty() && placements.empty() &&
-                           !buildingCount && modelsCasting.empty())) {
+                           !buildingsSet.count && modelsCasting.empty())) {
             return;
         }
         auto& k = l.kept;
@@ -1657,6 +1761,7 @@ struct PainterlyRenderer::Impl {
             layerMaps.reset();
             loadLayerMaps(uploads);
         }
+        ceramic.reset(); // read again with the next building drawn
     }
     void loadLayerMaps(RenderStats& stats) {
         try {
@@ -2342,7 +2447,8 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
         stats.textureBytes += impl->modelPass->textureBytes();
         stats.meshBytes += impl->modelPass->meshBytes();
     }
-    const bool buildings = rock.buildings && !rock.buildings->empty();
+    const auto any = [](const auto& triangles) { return triangles && !triangles->empty(); };
+    const bool buildings = any(rock.buildings) || any(rock.buildingsBehind);
     if (!stats.visible && rock.behind.empty() && rock.front.empty() && !buildings &&
         impl->modelsShown.empty()) {
         stats.targetBytes = size_t(impl->width) * impl->height *
@@ -2359,13 +2465,23 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
     impl->castShadows(cmd, rock, camera, viewport, stats);
     impl->showDaylight(rock.daylight, stats);
     bool first = true;
+    const auto light = Impl::levelLight(rock);
+    const auto drawBuildings = [&](const Impl::BuildingSet& set) {
+        if (set.count) {
+            auto* pass = impl->beginPass(cmd, first, true);
+            impl->drawBuildings(cmd, pass, set, rock, camera, viewport, look.view, light,
+                                sunlight(look.perspective), stats);
+            SDL_EndGPURenderPass(pass);
+            first = false;
+        }
+    };
+    drawBuildings(impl->buildingsBehind);
     if (!rock.behind.empty()) {
-        auto* pass = impl->beginPass(cmd, true);
+        auto* pass = impl->beginPass(cmd, first);
         impl->drawRock(cmd, pass, rock.behind, camera, viewport, stats);
         SDL_EndGPURenderPass(pass);
         first = false;
     }
-    const auto light = Impl::levelLight(rock);
     for (bool rear : {true, false}) {
         for (const auto& placement : impl->placements) {
             if (placement.rear == rear && placement.shown) {
@@ -2392,13 +2508,7 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
         }
     }
     // The buildings set into the rock, in front of the rock left and behind the rock laid over the rooms.
-    if (impl->buildingCount) {
-        auto* pass = impl->beginPass(cmd, first, true);
-        impl->drawBuildings(cmd, pass, rock.behind, camera, viewport, light, sunlight(look.perspective),
-                            stats);
-        SDL_EndGPURenderPass(pass);
-        first = false;
-    }
+    drawBuildings(impl->buildingsSet);
     if (!rock.front.empty() || (first && impl->modelsShown.empty())) {
         auto* pass = impl->beginPass(cmd, first);
         impl->drawRock(cmd, pass, rock.front, camera, viewport, stats);

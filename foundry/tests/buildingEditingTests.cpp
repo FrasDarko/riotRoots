@@ -2,7 +2,8 @@
 // snapping), the rules of drawing tunnels (snapping, 15 degree steps, width handles, parts under the
 // pointer) and platforms (snapping, the slope and the run across kept, parts under the pointer), and the
 // building commands of an EditSession (rooms, windows, tunnels and platforms drawn, moved, changed and
-// deleted, the style, a draft cast, undo), and buildings set into the terrain whichever came first.
+// deleted, the style, the material, a draft cast, undo), and buildings set into the terrain whichever came
+// first.
 //
 //   building_editing_tests
 #include "editing/boxEditing.hpp"
@@ -215,6 +216,27 @@ void sessionCommands() {
         refused = true;
     }
     require(refused, "a style outside its range is refused");
+
+    // The material is only how the buildings look.
+    const auto* cast = session.buildings().data();
+    auto material = session.document().buildingMaterial;
+    material.palette = 2;
+    session.setBuildingMaterial(material);
+    material.patchM = 4;
+    session.setBuildingMaterial(material, true);
+    require(session.document().buildingMaterial == material && session.buildings().data() == cast,
+            "a change of the material casts nothing again");
+    require(session.undo() && session.document().buildingMaterial == prkos::buildings::Material{},
+            "an amended material gesture undoes in one step");
+    material.patchM = 100;
+    refused = false;
+    try {
+        session.setBuildingMaterial(material);
+    } catch (const std::invalid_argument&) {
+        refused = true;
+    }
+    require(refused && session.document().buildingMaterial == prkos::buildings::Material{},
+            "a material outside its range is refused");
 
     session.erase(hall);
     require(session.document().buildingRooms.size() == 1 && session.buildings().size() == 1,

@@ -587,6 +587,50 @@ buildings::Platform buildingPlatformFrom(const Json& record) {
     }
     return platform;
 }
+// The numbers of a buildings::Material by their names in the file.
+constexpr std::array<std::pair<const char*, double buildings::Material::*>, 4> materialFields{{
+    {"patchM", &buildings::Material::patchM},
+    {"strength", &buildings::Material::strength},
+    {"relief", &buildings::Material::relief},
+    {"wear", &buildings::Material::wear},
+}};
+Json buildingMaterialJson(const buildings::Material& material) {
+    const buildings::Material defaults;
+    Json values = Json::object();
+    if (material.palette != defaults.palette) {
+        values["palette"] = std::string(buildings::palettes[material.palette].id);
+    }
+    if (material.seed != defaults.seed) {
+        values["seed"] = material.seed;
+    }
+    for (const auto& [name, field] : materialFields) {
+        if (material.*field != defaults.*field) {
+            values[name] = material.*field;
+        }
+    }
+    return values;
+}
+buildings::Material buildingMaterialFrom(const Json& values) {
+    ensure(values.is_object(), "The building material must be an object");
+    buildings::Material material;
+    if (values.contains("palette")) {
+        ensure(values.at("palette").is_string(), "The building material's palette must be a name");
+        const auto index = buildings::paletteIndex(values.at("palette").get<std::string>());
+        ensure(index.has_value(), "Unknown palette of the building material");
+        material.palette = *index;
+    }
+    if (values.contains("seed")) {
+        material.seed = seedValue(values.at("seed"));
+    }
+    for (const auto& [name, field] : materialFields) {
+        if (values.contains(name)) {
+            ensure(values.at(name).is_number(),
+                   std::string("Building material ") + name + " must be a number");
+            material.*field = values.at(name).get<double>();
+        }
+    }
+    return material;
+}
 Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::Style& style,
                    const std::vector<buildings::Opening>& openings,
                    const std::vector<buildings::Tunnel>& tunnels,
@@ -914,6 +958,7 @@ void LevelDocument::validate() const {
                "Invalid or duplicate building platform");
     }
     ensure(buildingStyle.valid(), "A building style value is outside its range");
+    ensure(buildingMaterial.valid(), "A building material value is outside its range");
     for (size_t k = 0; k < buildingOpenings.size(); ++k) {
         const auto& opening = buildingOpenings[k];
         const bool between = opening.kind != buildings::OpeningKind::Entrance;
@@ -1428,6 +1473,9 @@ LevelDocument LevelDocument::parse(std::string_view json) {
     if (raw.contains("buildingsV1")) {
         buildingsFrom(raw.at("buildingsV1"), doc.buildingRooms, doc.buildingStyle, doc.buildingOpenings,
                       doc.buildingTunnels, doc.buildingPlatforms);
+        if (raw.at("buildingsV1").contains("material")) {
+            doc.buildingMaterial = buildingMaterialFrom(raw.at("buildingsV1").at("material"));
+        }
     }
     if (raw.contains("terrain")) {
         doc.terrain = terrainFromJson(raw.at("terrain"));
@@ -1504,10 +1552,14 @@ std::string LevelDocument::serialize() const {
     } else {
         raw.erase("view");
     }
-    if (!buildingRooms.empty() || buildingStyle != buildings::Style{} || !buildingOpenings.empty() ||
-        !buildingTunnels.empty() || !buildingPlatforms.empty()) {
+    if (!buildingRooms.empty() || buildingStyle != buildings::Style{} ||
+        buildingMaterial != buildings::Material{} || !buildingOpenings.empty() || !buildingTunnels.empty() ||
+        !buildingPlatforms.empty()) {
         raw["buildingsV1"] =
             buildingsJson(buildingRooms, buildingStyle, buildingOpenings, buildingTunnels, buildingPlatforms);
+        if (auto material = buildingMaterialJson(buildingMaterial); !material.empty()) {
+            raw["buildingsV1"]["material"] = std::move(material);
+        }
     } else {
         raw.erase("buildingsV1");
     }

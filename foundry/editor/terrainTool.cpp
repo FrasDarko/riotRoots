@@ -523,6 +523,17 @@ prkos::paint::Backdrop LevelEditor::backdrop() const {
     rock.daylight = light;
     rock.cut = buildingCut;
     rock.buildings = buildingVertices;
+    if (hiddenPainted) {
+        rock.buildingsBehind = hiddenVertices;
+    }
+    rock.buildingMaterial = session.document().buildingMaterial;
+    if (traces && traces->contact) {
+        // the dust and the minerals have the rock's colours
+        namespace ochre = prkos::terrain::paint::ochre;
+        const auto& painted = traces->terrain->scene;
+        rock.settling = ochre::settling(
+            ochre::Ground::Shell, ochre::resolvePalette(painted.visual.params.paletteId, painted.colours));
+    }
     return rock;
 }
 

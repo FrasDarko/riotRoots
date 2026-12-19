@@ -473,26 +473,25 @@ void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& cam
         hiddenMesh = std::move(meshes.hidden);
         meshKey = key;
         buildingVertices = nullptr;
+        hiddenVertices = hiddenMesh.vertices.empty()
+                             ? nullptr
+                             : std::make_shared<const std::vector<prkos::paint::BuildingVertex>>(
+                                   prkos::paint::buildingVertices(hiddenMesh));
         auto cut = prkos::buildings::cutField(shown, doc.buildingStyle);
         buildingCut =
             cut.empty() ? nullptr : std::make_shared<const prkos::buildings::CutField>(std::move(cut));
     }
     if (!buildingMesh.vertices.empty() && (!buildingVertices || verticesOf != traces.get())) {
-        // For the material renderer: the same triangles lit the same way, with what settled on them when
-        // the last finished traces are those of this mesh.
-        namespace ochre = prkos::terrain::paint::ochre;
+        // For the material renderer: the same triangles, with what settled on them when the last finished
+        // traces are those of this mesh.
         verticesOf = traces.get();
-        const auto sunlit = prkos::paint::sunlight(key.view);
         buildingVertices = std::make_shared<const std::vector<prkos::paint::BuildingVertex>>(
             traces && traces->contact && traces->mesh == buildingMesh
-                ? prkos::paint::buildingVertices(
-                      buildingMesh, sunlit, traces->shell,
-                      ochre::resolvePalette(traces->terrain->scene.visual.params.paletteId,
-                                            traces->terrain->scene.colours))
-                : prkos::paint::buildingVertices(buildingMesh, sunlit));
+                ? prkos::paint::buildingVertices(buildingMesh, traces->shell)
+                : prkos::paint::buildingVertices(buildingMesh));
     }
     const auto& mesh = behind ? hiddenMesh : buildingMesh;
-    if (mesh.vertices.empty() || (!behind && buildingsPainted)) {
+    if (mesh.vertices.empty() || (behind ? hiddenPainted : buildingsPainted)) {
         return;
     }
     const auto sun = prkos::paint::sunlight(key.view);
@@ -871,6 +870,8 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     traceItem("Seed");
     tip("Varies how far each side swells and where. Enter applies it.");
 
+    inspectBuildingMaterial();
+
     section("OPENINGS");
     auto toggle = [&](const char* label, bool& field, const char* hint) {
         ImGui::Checkbox(label, &field);
@@ -914,6 +915,68 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     if (!cast.empty()) {
         ImGui::TextDisabled("%zu triangles drawn",
                             (buildingMesh.vertices.size() + hiddenMesh.vertices.size()) / 3);
+    }
+}
+
+void LevelEditor::inspectBuildingMaterial() {
+    section("MATERIAL");
+    const auto& doc = session.document();
+    auto material = doc.buildingMaterial;
+    if (ImGui::BeginCombo("Palette", prkos::buildings::palettes[material.palette].name.data())) {
+        for (std::uint32_t k = 0; k < prkos::buildings::palettes.size(); ++k) {
+            const auto& palette = prkos::buildings::palettes[k];
+            for (size_t c = 0; c < palette.colours.size(); ++c) {
+                const auto& rgb = palette.colours[c];
+                ImGui::PushID(int(k * 8 + c));
+                ImGui::ColorButton("##colour", {rgb[0] / 255.f, rgb[1] / 255.f, rgb[2] / 255.f, 1},
+                                   ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoInputs,
+                                   {ImGui::GetTextLineHeight(), ImGui::GetTextLineHeight()});
+                ImGui::PopID();
+                ImGui::SameLine();
+            }
+            if (ImGui::Selectable(palette.name.data(), k == material.palette)) {
+                material.palette = k;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    traceItem("Palette");
+    tip("The colours of the pigment in the ceramic all the level's buildings are cast from.");
+    auto seed = material.seed;
+    if (toolkit::inputNumber("Pattern seed", seed)) {
+        material.seed = seed;
+    }
+    traceItem("Pattern seed");
+    tip("Where the patches of colour lie. Enter applies it.");
+    const auto slider = [&](const char* label, double& field, float low, float high, const char* hint) {
+        float shown = float(field);
+        if (ImGui::SliderFloat(label, &shown, low, high, "%.2f")) {
+            field = std::clamp(shown, low, high);
+        }
+        traceItem(label);
+        tip(hint);
+    };
+    slider("Patch size (m)", material.patchM, 1, 8,
+           "About how far apart patches of one colour lie. Larger ones suit halls and long bridges.");
+    slider("Pattern strength", material.strength, 0, 1,
+           "How far the other colours stand off the main one. 0 is a ceramic of one colour.");
+    slider("Relief", material.relief, 0, 2,
+           "How strong the fine relief of the surface is. Only the light sees it: the shape stays.");
+    slider("Wear", material.wear, 0, 1,
+           "How much of the surface is chipped and scratched, more outside and along front edges.");
+    if (material != doc.buildingMaterial) {
+        try {
+            editStart = SDL_GetTicksNS();
+            session.setBuildingMaterial(material, amendingMaterial);
+            editName = "building material";
+            message = "Building material changed.";
+            dirtyCanvas = true;
+        } catch (const std::exception& error) {
+            message = error.what();
+        }
+        amendingMaterial = ImGui::IsAnyItemActive();
+    } else {
+        amendingMaterial = amendingMaterial && ImGui::IsAnyItemActive();
     }
 }
 

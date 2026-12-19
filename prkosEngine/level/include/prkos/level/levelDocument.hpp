@@ -5,6 +5,7 @@
 #include "prkos/level/levelTerrain.hpp"
 #include "prkos/procgen/architecture/architectureSkins.hpp"
 #include "prkos/procgen/buildings/buildings.hpp"
+#include "prkos/procgen/buildings/material.hpp"
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -92,6 +93,9 @@ struct LevelDocument {
     /// supports are derived.
     std::vector<buildings::Platform> buildingPlatforms;
     buildings::Style buildingStyle{}; ///< How the level's buildings are cast.
+    /// What they are cast from, saved with them as `material` (the palette by its name) where it differs
+    /// from the default. Changes only how they look.
+    buildings::Material buildingMaterial{};
     /// What the designer decided about the buildings' openings: proposals moved, resized or closed,
     /// and openings added. At most one per place (buildings::Opening::samePlace).
     std::vector<buildings::Opening> buildingOpenings;

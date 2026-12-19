@@ -42,6 +42,7 @@ prkos_engine_test_program(figure_skin_tests figureSkinTests.cpp LIBS prkos::char
 prkos_engine_test_program(contour_tests contourTests.cpp LIBS prkos::geometry)
 prkos_engine_test_program(polygon_boolean_tests polygonBooleanTests.cpp LIBS prkos::geometry)
 prkos_engine_test_program(building_tests buildingTests.cpp LIBS prkos::buildings)
+prkos_engine_test_program(building_material_tests buildingMaterialTests.cpp LIBS prkos::buildings)
 prkos_engine_test_program(support_tests supportTests.cpp LIBS prkos::buildings)
 prkos_engine_test_program(platform_tests platformTests.cpp LIBS prkos::buildings)
 prkos_engine_test_program(terrain_cut_tests terrainCutTests.cpp LIBS prkos::level)
@@ -75,6 +76,7 @@ endforeach()
 add_test(NAME engine.geometry.contours COMMAND contour_tests)
 add_test(NAME engine.geometry.booleans COMMAND polygon_boolean_tests)
 add_test(NAME engine.buildings.shapes COMMAND building_tests)
+add_test(NAME engine.buildings.material COMMAND building_material_tests)
 add_test(NAME engine.buildings.supports COMMAND support_tests)
 add_test(NAME engine.buildings.platforms COMMAND platform_tests)
 add_test(NAME engine.buildings.terrain-cut COMMAND terrain_cut_tests)
@@ -97,6 +99,11 @@ endforeach()
 add_test(NAME engine.level.survey-examples COMMAND spatial_probe --check ${survey_examples})
 add_test(NAME engine.render.paint-meshes COMMAND painter_tests
     "${assets}/materials" "${CMAKE_CURRENT_BINARY_DIR}/painter-roundtrip.foundry.json")
+
+# The maps of the buildings' ceramic against the rules of their folder's README.
+prkos_engine_test_program(ceramic_tile_tests ceramicTileTests.cpp INTERNAL
+    LIBS prkos::render nlohmann_json::nlohmann_json)
+add_test(NAME engine.render.ceramic-tile COMMAND ceramic_tile_tests "${assets}/materials")
 
 # The terrain's GPU shading against the painter's picture, and the sun's shadows of rock and rooms. Needs an SDL GPU device (no window); skipped
 # (exit code 77) without one.

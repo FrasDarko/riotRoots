@@ -37,7 +37,7 @@
 ///   if (contact->layer) {                                   // null: the rock and the buildings as they are
 ///       terrainLayer.show(scene, placement, contact->layer);
 ///       const auto shell = terrainContact::refineShell(mesh, *contact);           // on the worker too
-///       auto vertices = paint::buildingVertices(mesh, sun, shell, palette);
+///       auto vertices = paint::buildingVertices(mesh, shell);
 ///   }
 /// @endcode
 #pragma once

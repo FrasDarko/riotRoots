@@ -123,7 +123,12 @@ rear wall meets a floor or a ceiling (**Rear cove**), a jamb in the back of each
 (**Jamb depth**) and a soft edge round windows (**Window edge**); off, the faces are flat with a
 **Bevel** along the front. **Rib width** sets the width of the platforms' supports. **Openings**
 turns automatic passages, hatches and entrances on and off and sets the passages' height, the width of
-hatches and roof openings and how far their edges are rounded. Each slider is one undo step. Buildings are drawn in the level's view: the front shows the cut through the mass,
+hatches and roof openings and how far their edges are rounded. Each slider is one undo step. **Material** sets what all the level's buildings are cast from, a matt ceramic
+with patches of four colours in its mass: the **Palette** (five of them), the **Pattern seed** (where the
+patches lie), the **Patch size**, how far the other colours stand off the main one (**Pattern strength**; 0 is
+one colour), the **Relief** the light sees, and the **Wear**. The pattern lies in space, so it runs over every
+corner and joint and stays where it is while you lengthen a platform or move a wall; it changes only how
+buildings look, and nothing is cast again. Buildings are drawn in the level's view: the front shows the cut through the mass,
 every room shows its rear wall, and the tops of roofs and floors run back.
 
 A room's **Windows** (in its section of the tab) go through its rear wall: **Add window** opens one in

@@ -550,14 +550,11 @@ void materialFrame() {
         expect(false, "one building each time");
         return;
     }
-    expect(built[0].origin.x == -10 && built[0].origin.y == -26 && lengthened[0].origin.x == -10 &&
-               lengthened[0].origin.y == -26 && shifted[0].origin.x == -7 && shifted[0].origin.y == -28,
-           "the material's frame starts at the first room's corner and moves only with the building");
     const prkos::Perspective view;
     const auto a = extrude(built, style, view), b = extrude(lengthened, style, view),
                c = extrude(shifted, style, view);
-    // The room's left wall, far from the slab: the same material positions however long the slab is,
-    // and wherever the building stands.
+    // The room's left wall, far from the slab: the same material positions however long the slab is; a
+    // building that is moved goes with them through the level's one pattern.
     const auto wall = [&](const Mesh& m, double right) {
         std::vector<std::array<float, 3>> found;
         for (const auto& v : m.vertices) {
@@ -571,25 +568,24 @@ void materialFrame() {
     const auto wa = wall(a, -9.4), wb = wall(b, -9.4), wc = wall(c, -6.4);
     bool same = !wa.empty() && wa == wb && wa.size() == wc.size();
     for (size_t k = 0; same && k < wa.size(); ++k) {
-        for (size_t i = 0; i < 3; ++i) {
-            same = same && std::abs(wa[k][i] - wc[k][i]) < 1e-3;
-        }
+        same = std::abs(wa[k][0] + 3 - wc[k][0]) < 1e-3 && std::abs(wa[k][1] - 2 - wc[k][1]) < 1e-3 &&
+               wa[k][2] == wc[k][2];
     }
-    expect(same, "the room's wall keeps its material positions");
-    // The support's surface lies in the same frame: its position there is its own, less the origin.
+    expect(same, "the room's wall keeps its place in the level's material");
+    // The support's surface lies in the same frame: what is drawn gives back its own place.
     bool frame = false;
     for (const auto& v : a.vertices) {
         if (v.face == Face::Support) {
             const auto p = materialPosition(a, v);
             const auto& s = built[0].supports[0].surface;
             frame = std::ranges::any_of(s, [&](const SurfaceVertex& q) {
-                return std::abs(q.x + 10 - p[0]) < 1e-4 && std::abs(q.y + 26 - p[1]) < 1e-3 &&
+                return std::abs(q.x - p[0]) < 1e-4 && std::abs(q.y - p[1]) < 1e-3 &&
                        std::abs(q.depth - p[2]) < 1e-6;
             });
             break;
         }
     }
-    expect(frame, "a support's drawn vertex gives back where it lies in the building's frame");
+    expect(frame, "a support's drawn vertex gives back where it lies in the level");
 }
 
 void thinRock() {

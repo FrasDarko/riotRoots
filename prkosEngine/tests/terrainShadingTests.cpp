@@ -7,12 +7,13 @@
 // shadows and keeping the paint's colour, from the sun and from a lamp above it. The rock dug out of a room
 // does not shadow it. A building set into the rock (Backdrop::buildings) shadows the rock and itself as a
 // room does, the rock shadows it, and lamps light it as they light a room; it takes the shadows of the
-// models, and the sky's light when a day passes. The shadows kept from frame to frame are those cast anew
-// after a building, or what buildings take of the rock, came, changed or went. Daylight
-// (prkos/geometry/daylight.hpp) darkens a room where it lets in less light, changes nothing where it lets in
-// all of it, and leaves its lamps' light. The lamp brightens the rock near it and leaves the rest as it was.
-// Prints what the shadows cost in a 1920 x 1080 view, from afar and close up, also with four lamps and with
-// buildings.
+// models, and the sky's light when a day passes; its colours are those prkos::buildings::pigmentShares()
+// gives for the places its surface lies at, in every palette's and pattern's order. The shadows kept from
+// frame to frame are those cast anew after a building, or what buildings take of the rock, came, changed or
+// went. Daylight (prkos/geometry/daylight.hpp) darkens a room where it lets in less light, changes nothing
+// where it lets in all of it, and leaves its lamps' light. The lamp brightens the rock near it and leaves the
+// rest as it was. Prints what the shadows cost in a 1920 x 1080 view, from afar and close up, also with four
+// lamps and with buildings.
 //
 //     terrain_shading_tests <terrain fixtures> <terrain material folder> <staged assets>
 //
@@ -90,6 +91,22 @@ Uploaded upload(SDL_GPUDevice* device, const tp::Surface& surface, const tp::Pre
     return tile;
 }
 
+/// The target as it is: RGBA8, premultiplied.
+std::vector<std::uint8_t> readBack(SDL_Renderer* renderer) {
+    SDL_Surface* read = SDL_RenderReadPixels(renderer, nullptr);
+    requireGpu(read != nullptr, "Read the target back");
+    SDL_Surface* rgba = SDL_ConvertSurface(read, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(read);
+    requireGpu(rgba != nullptr, "Convert the read back pixels");
+    std::vector<std::uint8_t> pixels(static_cast<size_t>(SIZE) * SIZE * 4);
+    for (int y = 0; y < SIZE; y++) {
+        std::copy_n(static_cast<const std::uint8_t*>(rgba->pixels) + static_cast<size_t>(y) * rgba->pitch,
+                    SIZE * 4, pixels.data() + static_cast<size_t>(y) * SIZE * 4);
+    }
+    SDL_DestroySurface(rgba);
+    return pixels;
+}
+
 using Buildings = std::shared_ptr<const std::vector<BuildingVertex>>;
 /// The renderer drawing the tile at (0, 0) of `tiles`, `scene` and `buildings` over transparent black, read
 /// back: RGBA8, premultiplied.
@@ -109,18 +126,7 @@ std::vector<std::uint8_t> draw(PainterlyRenderer& painter, SDL_Renderer* rendere
                           .cut = std::move(cut),
                           .buildings = std::move(buildings)},
                  models);
-    SDL_Surface* read = SDL_RenderReadPixels(renderer, nullptr);
-    requireGpu(read != nullptr, "Read the target back");
-    SDL_Surface* rgba = SDL_ConvertSurface(read, SDL_PIXELFORMAT_RGBA32);
-    SDL_DestroySurface(read);
-    requireGpu(rgba != nullptr, "Convert the read back pixels");
-    std::vector<std::uint8_t> pixels(static_cast<size_t>(SIZE) * SIZE * 4);
-    for (int y = 0; y < SIZE; y++) {
-        std::copy_n(static_cast<const std::uint8_t*>(rgba->pixels) + static_cast<size_t>(y) * rgba->pitch,
-                    SIZE * 4, pixels.data() + static_cast<size_t>(y) * SIZE * 4);
-    }
-    SDL_DestroySurface(rgba);
-    return pixels;
+    return readBack(renderer);
 }
 
 /// The GPU's picture of a tile against the painter's, on the pixels the rock covers fully.
@@ -411,7 +417,108 @@ Buildings cast(std::span<const buildings::Room> rooms) {
     const buildings::Style style;
     const Perspective view;
     return std::make_shared<const std::vector<BuildingVertex>>(
-        buildingVertices(buildings::extrude(buildings::generate(rooms, style), style, view), sunlight(view)));
+        buildingVertices(buildings::extrude(buildings::generate(rooms, style), style, view)));
+}
+
+/// The shader's pigment (buildingMaterial.glsl) against its definition: a surface across the whole view that
+/// slants back through the material, unlit, each pixel against the colour of the pigment that
+/// buildings::pigmentShares() says lies there. Pixels on or next to an edge between two pigments are left
+/// out (the shader widens those to a pixel), and a tone as strong as the tile may have is allowed for. And
+/// the same surface lit: without relief and shadows the light is even.
+void checkPigment(PainterlyRenderer& painter, SDL_Renderer* renderer, const buildings::Material& material) {
+    const Perspective perspective;
+    buildings::Mesh mesh;
+    mesh.rise = perspective.rise;
+    const auto depthAt = [](double x, double y) { return .3 + .22 * x + .11 * y; };
+    for (const auto& [x, y] : {std::pair{0., 0.}, {16., 0.}, {16., 16.}, {0., 0.}, {16., 16.}, {0., 16.}}) {
+        mesh.vertices.push_back(
+            {float(x), float(y), float(depthAt(x, y)), {0, 0, 1}, buildings::Face::Front});
+    }
+    const auto surface = std::make_shared<const std::vector<BuildingVertex>>(buildingVertices(mesh));
+    Appearance unlit;
+    unlit.view = View::Albedo;
+    unlit.shadows = false;
+    unlit.perspective = perspective;
+    const Viewport viewport{SIZE, SIZE, SIZE, SIZE};
+    const auto show = [&](const Appearance& look, const buildings::Material& made, const Camera& camera) {
+        requireGpu(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) && SDL_RenderClear(renderer),
+                   "Clear the target");
+        painter.draw({}, camera, viewport, look, true,
+                     Backdrop{.behind = {}, .front = {}, .buildings = surface, .buildingMaterial = made});
+        return readBack(renderer);
+    };
+    const auto picture = show(unlit, material, {{8, 8}, 1});
+
+    std::vector<std::array<float, buildings::pigmentCount>> shares;
+    for (int j = 0; j < SIZE; j++) {
+        for (int i = 0; i < SIZE; i++) {
+            const double x = (i + .5) / 16, y = (j + .5) / 16;
+            const buildings::MeshVertex there{float(x), float(y), float(depthAt(x, y))};
+            shares.push_back(buildings::pigmentShares(material, buildings::materialPosition(mesh, there)));
+        }
+    }
+    const auto pigment = [&](int i, int j) {
+        const auto& s = shares[size_t(j) * SIZE + size_t(i)];
+        const auto most = std::ranges::max_element(s);
+        return *most > .99f ? int(most - s.begin()) : -1;
+    };
+    int compared = 0, right = 0;
+    std::array<bool, buildings::pigmentCount> seen{};
+    for (int j = 1; j + 1 < SIZE; j++) {
+        for (int i = 1; i + 1 < SIZE; i++) {
+            const int k = pigment(i, j);
+            bool inside = k >= 0;
+            for (const auto& [di, dj] : {std::pair{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) {
+                inside = inside && pigment(i + di, j + dj) == k;
+            }
+            if (!inside) {
+                continue;
+            }
+            seen[size_t(k)] = true;
+            compared++;
+            const auto& colour = buildings::palettes[material.palette].colours[size_t(k)];
+            const auto* p = &picture[(size_t(j) * SIZE + size_t(i)) * 4];
+            bool same = true;
+            for (size_t c = 0; c < 3; c++) {
+                same = same && std::abs(double(p[c]) - colour[c]) <= 2 + .03 * colour[c];
+            }
+            right += same;
+        }
+    }
+    const double share = double(right) / std::max(1, compared);
+    const auto name = std::string(buildings::palettes[material.palette].id);
+    // Lit, without relief, the surface takes the same light all over: no pixel may lose it. From close up,
+    // where neighbouring pixels read the same from the maps.
+    buildings::Material level = material;
+    level.relief = 0;
+    Appearance sunny = unlit;
+    sunny.view = View::Lit;
+    const auto brightness = [](const std::vector<std::uint8_t>& from, size_t i) {
+        return luma(&from[i * 4]) / 255;
+    };
+    size_t unevenly = 0;
+    for (const WorldPoint centre : {WorldPoint{2, 2}, {6, 11}, {11, 5}, {14, 13}}) {
+        const Camera close{centre, 16};
+        const auto albedo = show(unlit, level, close), lit = show(sunny, level, close);
+        std::vector<double> lights;
+        for (size_t i = 0; i < size_t(SIZE) * SIZE; i++) {
+            lights.push_back(brightness(lit, i) / brightness(albedo, i));
+        }
+        const double light = median(lights);
+        unevenly +=
+            size_t(std::ranges::count_if(lights, [&](double v) { return std::abs(v - light) > .03; }));
+    }
+    if (unevenly) {
+        fail("the material of " + name + " loses the light on " + std::to_string(unevenly) + " pixels");
+    }
+    std::cout << "pigment, " << name << ": " << compared << " pixels away from the edges, " << 100 * share
+              << "% in their colour\n";
+    if (compared < SIZE * SIZE / 2 || std::ranges::count(seen, true) < 3) {
+        fail("the pigment of " + name + ": too little of it to compare");
+    }
+    if (share < .998) {
+        fail("the pigment of " + name + " is not drawn where its definition has it");
+    }
 }
 
 /// What a building taking `box` of the rock, `depthM` deep, would: four texels per metre.
@@ -743,6 +850,16 @@ int main(int argc, char** argv) {
             };
             checkRockOnBuilding(roundIt(ahead[0].frontZ),
                                 roundIt(sceneData.zMin + 4 * quads[0].unitsPerMetre));
+
+            // -- the buildings' own colours
+            for (std::uint32_t k = 0; k < buildings::palettes.size(); k++) {
+                buildings::Material pigmented;
+                pigmented.palette = k;
+                pigmented.seed = k * 1234567891u;
+                pigmented.patchM = 2 + .7 * k;
+                pigmented.wear = 0;
+                checkPigment(painter, renderer, pigmented);
+            }
 
             // -- the shadows kept from frame to frame: after the buildings, or what they take of the rock,
             // change, they are those cast anew (as after a frame at another resolution)

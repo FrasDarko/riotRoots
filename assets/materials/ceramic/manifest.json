@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "surface": {
+    "sizeM": 1.28,
+    "pixels": 512,
+    "reliefM": 0.0015,
+    "toneShare": 0.05,
+    "maps": { "tone": "tone.png", "height": "height.png" }
+  },
+  "wear": {
+    "sizeM": 2.56,
+    "pixels": 256,
+    "maps": {
+      "chips": "../seed-and-sprocket-v3/breakup/breakup-chips-a.growth.png",
+      "scratches": "../seed-and-sprocket-v3/breakup/breakup-scratches-a.growth.png"
+    }
+  }
+}

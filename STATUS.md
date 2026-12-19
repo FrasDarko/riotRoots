@@ -108,8 +108,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
   level keeps only those decisions. Buildings are drawn in the level's view: the
   front cross-section, every room's rear wall with its windows, the tops of roofs and floors, and the
   front's edges rounded back into the depth (profile E: by the local thickness, with coves at the rear
-  wall, jambs in side openings and soft window edges; or flat with a bevel), in a neutral material. The cast outline never changes the rooms' floors or their solid. The earlier
+  wall, jambs in side openings and soft window edges; or flat with a bevel). The cast outline never changes the rooms' floors or their solid. The earlier
   rooms are still drawn; their tools are hidden unless Foundry runs with `--legacy-rooms`.
+- All buildings of a level are cast from one ceramic with patches of four colours in its mass
+  (`prkos/procgen/buildings/material.hpp`): a pattern in space that runs on over coves, rounded edges, tunnels,
+  platforms and supports, in five palettes, with a fine relief, light wear and the minerals the rock leaves on
+  it. The designer sets the palette, the seed, the patch size and the strengths in Foundry's Buildings tab.
 - Buildings also have tunnels: the designer clicks their points in the Building tool's Tunnel mode,
   with snapping (tunnel ends, openings, tunnel lines, room floors, the grid), 15 degree steps and a
   live cast. One tunnel is a corridor, a slope and a shaft in turn; its line is its floor (exactly
@@ -188,8 +192,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   (`gait.cpp`, `slopeFeet.cpp`, `slopeArms.cpp`), one shared layer for foot placement, bat handling
   and transitions, one callable-reference type instead of three, the bat grip for any held item,
   smaller motion fixtures (21 MB).
-- Buildings have no stairs, equipment, foundations, textures or lighting of their own yet (they take the
-  level's shadows and lamps, on a neutral concrete) and have no navigation. The game casts them and plays on the
+- Buildings have no stairs, equipment, foundations or lighting of their own yet (they take the level's
+  shadows and lamps, so the inside of an unlit room is dark) and have no navigation. The game casts them and plays on the
   ground with them set into the rock (`prkos::BuiltGround` in its arena), but does not draw them yet.
   Without a GPU, Foundry draws them over the rock with no cut; a buried room's rear windows show the
   backdrop, since the rock is known only to its front surface. Supports: slabs and buildings hold

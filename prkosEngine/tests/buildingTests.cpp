@@ -673,17 +673,14 @@ int main() {
         const std::array<float, 3> sun{-.39f, -.84f, .37f};
         expect(prkos::buildings::lightness(up, sun) > prkos::buildings::lightness(down, sun),
                "a roof is lighter than an underside");
-        // What a shadow takes from: the light a surface faces, of which a hollow takes as much as of the
-        // rest.
-        const auto ambient = [&](const prkos::buildings::MeshVertex& v) {
-            return prkos::buildings::lightness(v, sun) * (1 - prkos::buildings::directShare(v, sun));
-        };
+        // What a shadow leaves: the ambient part, all an underside gets. A hollow takes as much of it as of
+        // the sun's light.
         const prkos::buildings::MeshVertex floor{0, 0, 2, {0, -1, 0}, prkos::buildings::Face::Inner};
-        expect(prkos::buildings::directShare(down, sun) == 0 &&
-                   prkos::buildings::directShare(up, sun) > .5f &&
-                   std::abs(ambient(up) - prkos::buildings::lightness(down, sun)) < 1e-6 &&
-                   prkos::buildings::directShare(floor, sun) == prkos::buildings::directShare(up, sun),
-               "in full shadow a roof is as light as an underside");
+        expect(prkos::buildings::lightness(down, sun) == prkos::buildings::ambientLight &&
+                   prkos::buildings::openness(up) == 1 && prkos::buildings::openness(floor) < 1 &&
+                   std::abs(prkos::buildings::lightness(floor, sun) -
+                            prkos::buildings::openness(floor) * prkos::buildings::lightness(up, sun)) < 1e-6,
+               "an underside gets the ambient light, and a hollow takes of both alike");
         // One material: where a floor turns into its cove and the cove into the rear wall, or the front's
         // rounding into the floor, the light does not change with the kind of surface.
         using prkos::buildings::Face;
@@ -700,9 +697,6 @@ int main() {
         const MeshVertex front{0, 0, .2f, {0, -1, 0}, Face::Inner}, deep{0, 0, 3, {0, -1, 0}, Face::Inner};
         expect(prkos::buildings::lightness(front, sun) > prkos::buildings::lightness(deep, sun),
                "inside, a floor is lit less the deeper it lies");
-        const auto w = prkos::buildings::axisWeights({0, 0, 0, {.6f, -.8f, 0}, Face::Side});
-        expect(std::abs(w[0] + w[1] + w[2] - 1) < 1e-6 && w[1] > w[0] && w[2] == 0,
-               "the axes' projections count by the normal");
     }
     // Tunnels. A tunnel drawn along its floor: the line is where characters walk, the space above it
     // whichever way it was drawn.

@@ -115,6 +115,14 @@ enum class Part : std::uint8_t {
 
 /// @brief What sediment and minerals settle on (settled()).
 enum class Ground : std::uint8_t { Rock, WalkPlate, Shell };
+/// @brief The linear colours minerals and sediment take a ground towards, and how far at most, 0..1.
+struct Settling {
+    Colour minerals{}, sediment{};
+    double mineralShare{}, sedimentShare{};
+    bool operator==(const Settling&) const = default;
+};
+/// @return What settles on that ground, in the rock's colours: first the minerals, then the sediment on them.
+Settling settling(Ground ground, const LinearPalette& palette);
 /// @return The albedo with minerals and sediment (0..1) on it, in linear light; the same colour without any.
 Colour settled(const Colour& albedo, double minerals, double sediment, Ground ground,
                const LinearPalette& palette);

@@ -17,7 +17,7 @@ prkos_engine_module(render
 #   lampModelShadow) laying the models' shadows over theirs, and modelSamples finding theirs on the
 #   models. model.vert skins a model and places it in the level's oblique view for model.frag.
 #   building.vert and building.frag draw the buildings set into the terrain against the depth rockCut
-#   leaves of the rock.
+#   leaves of the rock, in the material of buildingMaterial.glsl.
 #
 #   Example:
 #       prkos_compile_shaders(game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")
@@ -62,7 +62,8 @@ function(prkos_compile_shaders target output_dir)
                 -o "${output_dir}/${name}.spv"
             DEPENDS "${source_dir}/${source}" "${source_dir}/lamp.glsl" "${source_dir}/shadow.glsl"
                 "${source_dir}/surfaceLight.glsl" "${source_dir}/latticeMarch.glsl"
-                "${source_dir}/capsules.glsl" "${source_dir}/terrainCut.glsl" VERBATIM)
+                "${source_dir}/capsules.glsl" "${source_dir}/terrainCut.glsl"
+                "${source_dir}/buildingMaterial.glsl" VERBATIM)
         list(APPEND outputs "${output_dir}/${name}.spv")
     endforeach()
     add_custom_target(${target} ALL DEPENDS ${outputs})

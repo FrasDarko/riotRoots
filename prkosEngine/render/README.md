@@ -99,9 +99,8 @@ shows its picture until its replacement is ready.
 
 The sky's light (`Appearance::sky`, `SkyLight`) stands for the level's sun and ambient light when a day
 passes: a sun or a moon whose direction lights the rock (each tile's `TerrainShading` is pushed with it
-instead of the direction it was painted in), the rooms, the castings, the buildings set into the rock (their
-colours hold how much of the ambient light each surface takes, `BuildingVertex`) and the models and casts the
-shadows,
+instead of the direction it was painted in), the rooms, the castings, the buildings set into the rock and the models
+and casts the shadows,
 and whose strengths and colours scale and tint the ambient light and the sun's (`skyLight` and `sunLight`
 in `terrain.frag` and `surfaceLight.glsl`); the lamps' light stays as it is. The rock keeps the small
 shadows of its own detail as they were painted in the level's sun, and the daylight lets the sun into the
@@ -120,7 +119,7 @@ sky's. Lamps are not changed: a closed room is lit by its lamps. The rock is not
 painter lights it in its caves (`terrain::scene::CaveLight`).
 
 Buildings set into the terrain (`prkos/procgen/buildings`: `Backdrop::buildings`, their triangles as
-`extrude` orders them in the colours they have in full sun, and `Backdrop::cut`, what they take of the rock as
+`extrude` orders them, and `Backdrop::cut`, what they take of the rock as
 `buildings::cutField` samples it) are drawn against the rock in depth. The field is uploaded as one
 four-float texture when it is another object than the last frame's, and every shader that draws the rock
 looks it up (`shaders/terrainCut.glsl`): a point of the rock is mapped to where a building at its depth
@@ -134,25 +133,41 @@ contact (`CutPart::contactM`): looked up where the building's front is drawn, it
 building there, so that the rock covers the outer edge of the shell; all of it where the rock's face lies at
 the building's front, less of it the further back the face lies, none from `contactReachM` (0.75 m) back,
 where the building honestly stands out of a recessed face. The terrain the tiles were painted from is not
-changed, so moving a building gives the rock back at once. Without a GPU device the caller draws the
-buildings itself.
+changed, so moving a building gives the rock back at once. Buildings the rock covers
+(`Backdrop::buildingsBehind`) are drawn before it, without shadows. Without a GPU device the caller draws
+the buildings itself.
+
+Their material (`Backdrop::buildingMaterial`, `shaders/buildingMaterial.glsl`) is worked out per pixel where
+the surface lies before the projection: the projection is affine, so undoing it at the vertices is exact
+between them, and nothing is stored or sampled by wall, floor or texture coordinates. Its pigment is
+`buildings::pigmentShares` in GLSL, every number of it from `buildings::pigmentField`; change both together
+(`engine.render.terrain-shading` compares them pixel by pixel in every palette). The colours are mixed in
+linear light. Its fine surface is one repeating tile (`assets/materials/ceramic`, `src/ceramicTile.hpp`) laid
+on square to the three axes and weighted by the normal. The tile holds the slopes of its height, not normals:
+along an axis's projection they are components of the gradient in space, so the three add up without tangent
+frames, a level tile leaves the geometry's normal exactly as it is, and mipmaps average slopes. The relief
+turns only the normal the light takes, never the depth, the outline or the shadows. Wear (chips, and fine
+scratches) takes the layered pack's growth fields, more outside, on tops and along front edges, in patches.
+A change of the material uploads nothing. In Foundry `--focus x y width --channel albedo` captures the colour
+without light, `uv` slanting bands cut through space, which break where a surface's place does, and `normal`
+the normal the light takes.
 
 Buildings cast shadows as the rooms do: their triangles go into the shadow lattice, where they are solid
 behind their nearest depth, so a roof shades the inside behind it, a slab what hangs under it, and all of
 them the rock, the rooms and the models, from the sun and from the lamps. They lie in the sun's shadows as
-well: a vertex carries its colour in full sun and in alpha how much of that is the sun's light
-(`buildings::directShare`), and `building.frag` takes a shadow's share of it (`TerrainShading::light`), so
-that without shadows the colours are those of the vertices. In the contact the lattice keeps the rock, as the
+well: `building.frag` lights the material with the ambient and the sun's part
+(`buildings::ambientLight`, `directLight`), takes a shadow's share of the latter (`TerrainShading::light`)
+and of both what does not get into a hollow (`buildings::openness`, in the vertex). In the contact the lattice keeps the rock, as the
 picture does: the rock over the shell's edge takes the shadow of where it lies. The lamps light them with the
-code the rock and the rooms use (`lamp.glsl`), by the vertex's normal, in the lamps' shadows: the fourth
-component of the normal is how brightly the colour is lit, which gives the material's own colour back. A lamp
+code the rock and the rooms use (`lamp.glsl`), by the material's normal, in the lamps' shadows. A lamp
 adds as much, against a face turned to the viewer in full sun, as on a room.
 
 What the buildings leave where they meet the rock (`prkos/procgen/terrainContact`) needs no pass and no
 shader of its own. On the rock it is painted into the tiles: `TerrainLayer::show` takes the layer, and when
 only the layer changes, only the tiles that touch changed blocks are painted again, the old ones staying
-until then. On the buildings it is in the colours of the vertices (`buildingVertices.hpp`:
-`buildingVertices(mesh, sun, shell, palette)`). The material has one roughness for all rock, so the traces
+until then. On the buildings each vertex holds how much minerals and sediment lie there
+(`buildingVertices.hpp`: `buildingVertices(mesh, shell)`), and the shader mixes them into the material in the
+rock's colours (`Backdrop::settling`, `terrain::paint::ochre::settling`). The rock's material has one roughness for all rock, so the traces
 do not change it.
 
 Rooms are drawn in the level's oblique projection (`prkos::Perspective`, `Appearance::perspective`):

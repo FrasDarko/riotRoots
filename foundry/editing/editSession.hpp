@@ -104,6 +104,10 @@ public:
     /// @param amend As for updateRegion.
     /// @throws std::invalid_argument when a value is outside its range (prkos::buildings::Style::valid).
     void setBuildingStyle(const prkos::buildings::Style& style, bool amend = false);
+    /// @brief Change what the level's buildings are cast from: only how they look, so nothing is cast again.
+    /// @param amend As for updateRegion.
+    /// @throws std::invalid_argument when a value is outside its range (prkos::buildings::Material::valid).
+    void setBuildingMaterial(const prkos::buildings::Material& material, bool amend = false);
     /// @brief Decide an opening of the level's buildings as one undo step: move, resize, close or add
     /// one (prkos::buildings::Opening). Replaces the decision at the same place.
     /// @throws std::invalid_argument for an opening the level document refuses.

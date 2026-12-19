@@ -15,7 +15,7 @@
 /// @code
 ///   for (const auto& v : terrainContact::refineShell(mesh, contact)) {
 ///       const auto* corner = &mesh.vertices[v.triangle];  // and the two after it
-///       // light = weights[0] * lightness(corner[0], sun) + ...; albedo = settled(concrete, v.minerals, ...)
+///       // normal = weights[0] * corner[0].normal + ...; what has settled there: v.minerals, v.sediment
 ///   }
 /// @endcode
 #pragma once

@@ -12,7 +12,9 @@
 #pragma once
 #include "prkos/geometry/camera.hpp"
 #include "prkos/geometry/daylight.hpp"
+#include "prkos/procgen/buildings/material.hpp"
 #include "prkos/procgen/buildings/terrainCut.hpp"
+#include "prkos/procgen/terrainPaint/ochre.hpp"
 #include "prkos/render/detail.hpp"
 #include "prkos/render/models.hpp"
 #include "prkos/render/skinLibrary.hpp"
@@ -142,13 +144,12 @@ struct RenderStats {
 struct BuildingVertex {
     float x{}, y{}; ///< Where it is drawn, level metres (prkos::buildings::MeshVertex).
     float depthM{}; ///< How far behind the buildings' front it lies, metres.
-    /// As it is lit in full sun (prkos::buildings::neutralColour), 0..255; the fourth how much of that is the
-    /// sun's light (prkos::buildings::directShare), which the shadows take from.
-    std::array<std::uint8_t, 4> colour{};
-    /// The surface's normal (x right, y down, z towards the viewer) times 127, and how brightly it is lit in
-    /// full sun (prkos::buildings::lightness), 0..127: the colour over that is the material's own, which the
-    /// lamps light.
+    /// The surface's normal (x right, y down, z towards the viewer) times 127, and how much of the level's
+    /// light gets there (prkos::buildings::openness), 0..127.
     std::array<std::int8_t, 4> normal{};
+    /// The minerals and the sediment on it where it meets the rock (prkos/procgen/terrainContact/shell.hpp),
+    /// 0..255 each; the other two are not used.
+    std::array<std::uint8_t, 4> settled{};
     bool operator==(const BuildingVertex&) const = default;
 };
 /// @brief The level around the rooms and castings: the rock drawn with them, lit as they are and shadowing
@@ -173,6 +174,13 @@ struct Backdrop {
     /// rooms, lie in the sun's shadows as these do, and the lamps light them. Null: none. Uploaded when it
     /// is another object than the last frame's.
     std::shared_ptr<const std::vector<BuildingVertex>> buildings{};
+    /// Triangles of buildings drawn before the rock, which covers them (prkos::buildings::drawnInFront says
+    /// which those are): in the same material and light, without shadows. Null: none.
+    std::shared_ptr<const std::vector<BuildingVertex>> buildingsBehind{};
+    /// What the buildings are cast from, and the colours of what has settled on them
+    /// (terrain::paint::ochre::settling()). Read every frame: a change uploads nothing.
+    prkos::buildings::Material buildingMaterial{};
+    terrain::paint::ochre::Settling settling{};
 };
 /// @brief Source preserves unoptimized draw ranges for regression comparisons on the same device.
 enum class DrawLayout { Optimized, Source };

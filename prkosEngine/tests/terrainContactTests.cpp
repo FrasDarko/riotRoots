@@ -687,11 +687,8 @@ void level(const char* file) {
     }
     expect(near(before, after, before * 1e-4), "cutting the triangles keeps the surface");
     expect(inside == 0 && settled > .3, "sediment on the shell, none inside it");
-    const auto sun = prkos::paint::sunlight(doc.perspective);
-    expect(
-        prkos::paint::buildingVertices(mesh, sun) ==
-            prkos::paint::buildingVertices(mesh, sun, plain, prkos::terrain::paint::ochre::resolvePalette(0)),
-        "and the same colours");
+    expect(prkos::paint::buildingVertices(mesh) == prkos::paint::buildingVertices(mesh, plain),
+           "and the same surface for the renderer");
 
     // The painter: without a layer, with an empty one and far from the contacts the same bytes.
     namespace paint = prkos::terrain::paint;

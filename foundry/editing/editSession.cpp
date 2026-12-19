@@ -735,6 +735,12 @@ void EditSession::setBuildingStyle(const prkos::buildings::Style& style, bool am
     }
     edit([&](auto& doc) { doc.buildingStyle = style; }, {}, false, amend);
 }
+void EditSession::setBuildingMaterial(const prkos::buildings::Material& material, bool amend) {
+    if (!material.valid()) {
+        throw std::invalid_argument("A building material value is outside its range.");
+    }
+    edit([&](auto& doc) { doc.buildingMaterial = material; }, {}, false, amend);
+}
 void EditSession::setBuildingOpening(const prkos::buildings::Opening& opening) {
     const bool between = opening.kind != prkos::buildings::OpeningKind::Entrance;
     // An entrance leads in from outside or from a tunnel; only a tunnel's goes through a floor.

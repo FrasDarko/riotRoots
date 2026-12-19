@@ -136,6 +136,7 @@ private:
     /// True while a slider that changed the level is still held: its next changes amend the same undo
     /// step, so the level follows the slider live and one undo takes the whole drag back.
     bool amending{};
+    bool amendingMaterial{}; ///< The same for the building material's sliders.
     std::optional<prkos::architecture::RoomShape> shapePreview; ///< Transient shape until released.
     prkos::organic::Id shapeOwner;                              ///< The room `shapePreview` belongs to.
     std::optional<size_t> shapeHandle;                          ///< The control point being dragged.
@@ -364,15 +365,25 @@ private:
         bool operator==(const MeshKey&) const = default;
     };
     std::optional<MeshKey> meshKey;
-    /// The buildings in front of the rock as the material renderer draws them (Backdrop::buildings, lit as
-    /// drawBuildings() lights them) and what the shown buildings take of the rock (Backdrop::cut), made with
-    /// the meshes; and the buildings of the cached picture. With the material renderer they are drawn in its
-    /// pass, so that the rock left in front of them covers them; without it over the rock, uncut.
-    std::shared_ptr<const std::vector<prkos::paint::BuildingVertex>> buildingVertices, paintedBuildings;
+    /// The buildings in front of the rock and behind it as the material renderer draws them
+    /// (Backdrop::buildings, Backdrop::buildingsBehind) and what the shown buildings take of the rock
+    /// (Backdrop::cut), made with the meshes. With the material renderer they are drawn in its pass, in their
+    /// material and covered by the rock left in front of them; without it plain, and uncut over the rock.
+    std::shared_ptr<const std::vector<prkos::paint::BuildingVertex>> buildingVertices, hiddenVertices;
+    /// What the cached picture shows of them.
+    struct PaintedBuildings {
+        std::shared_ptr<const std::vector<prkos::paint::BuildingVertex>> front, behind;
+        prkos::buildings::Material material;
+        prkos::terrain::paint::ochre::Settling settling;
+        bool operator==(const PaintedBuildings&) const = default;
+    };
+    PaintedBuildings paintedBuildings;
     const ContactWorker::Done* verticesOf{}; ///< The `traces` buildingVertices were made with.
     std::shared_ptr<const prkos::buildings::CutField> buildingCut;
-    bool buildingsPainted{}; ///< This frame's picture has them: drawBuildings() leaves them out.
-    bool focusBuildings{};   ///< Bring the inspector's Buildings tab to the front.
+    /// This frame's picture has them, those in front of the rock and those behind it: drawBuildings()
+    /// leaves them out.
+    bool buildingsPainted{}, hiddenPainted{};
+    bool focusBuildings{}; ///< Bring the inspector's Buildings tab to the front.
     BuildingMode buildingMode = BuildingMode::Room;
     /// @brief Switch the Building tool to `mode`, dropping a gesture in progress.
     void chooseBuildingMode(BuildingMode mode);
@@ -457,6 +468,8 @@ private:
     void finishOpeningGesture();
     /// @brief Close the chosen opening where it was proposed; remove it where the designer added it.
     void deleteBuildingOpening();
+    /// @brief What the level's buildings are cast from: palette, pattern, relief and wear.
+    void inspectBuildingMaterial();
     /// @brief The chosen opening: what it joins, where it lies along its track, and whether it is open.
     void inspectBuildingOpening();
 

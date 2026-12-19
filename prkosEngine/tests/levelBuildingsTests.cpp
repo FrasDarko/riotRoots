@@ -1,5 +1,5 @@
-// The level document keeps the rooms, tunnels and platforms of cast buildings, their style and the
-// designer's openings (buildingsV1).
+// The level document keeps the rooms, tunnels and platforms of cast buildings, their style, their material
+// and the designer's openings (buildingsV1).
 #include "prkos/level/levelDocument.hpp"
 #include <cstdio>
 #include <stdexcept>
@@ -105,6 +105,29 @@ int main() {
     edited.buildingStyle = {};
     edited.buildingOpenings.clear();
     expect(edited.serialize().find("buildingsV1") == std::string::npos, "no buildings, no record");
+
+    // The material: by its palette's name, and only what differs from the default.
+    expect(doc.buildingMaterial == prkos::buildings::Material{} &&
+               doc.serialize().find("material") == std::string::npos,
+           "a level that says nothing of the material has the default one, and does not write it");
+    const auto coloured = prkos::LevelDocument::parse(head + R"("buildingsV1": {"rooms": [],
+        "material": {"palette": "rose-petrol", "seed": 4000000000, "patchM": 3.5, "wear": 0}}})");
+    prkos::buildings::Material petrol;
+    petrol.palette = prkos::buildings::paletteIndex("rose-petrol").value();
+    petrol.seed = 4000000000;
+    petrol.patchM = 3.5;
+    petrol.wear = 0;
+    expect(coloured.buildingMaterial == petrol, "the material is read, the rest of it as by default");
+    expect(prkos::LevelDocument::parse(coloured.serialize()).buildingMaterial == petrol &&
+               coloured.serialize().find("relief") == std::string::npos,
+           "and survives saving");
+    expect(rejected(head + R"("buildingsV1": {"rooms": [], "material": {"palette": "mauve"}}})") &&
+               rejected(head + R"("buildingsV1": {"rooms": [], "material": {"palette": 1}}})") &&
+               rejected(head + R"("buildingsV1": {"rooms": [], "material": {"patchM": 20}}})") &&
+               rejected(head + R"("buildingsV1": {"rooms": [], "material": {"wear": "much"}}})") &&
+               rejected(head + R"("buildingsV1": {"rooms": [], "material": {"seed": -1}}})") &&
+               rejected(head + R"("buildingsV1": {"rooms": [], "material": []}})"),
+           "an unknown palette, a value outside its range or of another kind is refused");
 
     expect(rejected(head + R"("buildingsV1": {"rooms": [
         {"id": "a", "left": 0, "right": 4, "top": -3, "bottom": 0},

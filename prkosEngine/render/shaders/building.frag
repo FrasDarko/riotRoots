@@ -1,44 +1,51 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-// A triangle of the buildings set into the terrain (building.vert), in the colour it was lit with in full sun,
-// less what the sun's shadows take, and with the lamps' light on the material's own colour (lamp.glsl), in
-// their shadows: those rock, rooms, models and the buildings themselves cast on the shadow lattice
-// (shadow.glsl). A shadow takes as much of a light as on the rock (Light::light) and leaves the ambient. Under
-// the sky's light (prkos::paint::SkyLight) the colour's share of the ambient light tells how much of it the
-// surface takes, and its normal how much of the direct light.
-layout(location = 0) in vec4 shade; // Alpha: the share of the colour that is the sun's light.
+// A triangle of the buildings set into the terrain (building.vert) in their material (buildingMaterial.glsl),
+// lit by the level's light: an ambient part and the sun's on the normal the material's relief gives, less what
+// the sun's shadows take, and the lamps' light (lamp.glsl), in their shadows: those rock, rooms, models and the
+// buildings themselves cast on the shadow lattice (shadow.glsl). A shadow takes as much of a light as on the
+// rock (Light::light) and leaves the ambient. Inside a hollow there is less of the level's light, not of the
+// lamps'. Under the sky's light (prkos::paint::SkyLight) the ambient and the direct light are the sky's.
+layout(location = 0) in vec3 materialAt;
 layout(location = 1) in vec2 positionM;
-layout(location = 2) in vec4 facing; // The normal; w: how brightly the colour is lit.
+layout(location = 2) in vec4 facing; // The geometry's normal; w: how open the place lies to the level's light.
+layout(location = 3) in vec2 settledThere;
 layout(location = 4) in float z;
 layout(location = 0) out vec4 pixel;
-layout(set = 2, binding = 0) uniform sampler2D castShadow;   // The sun's softened shadow.
-layout(set = 2, binding = 1) uniform sampler2D latticeDepth; // Far where empty.
-layout(set = 2, binding = 2) uniform sampler2D lampShadow;   // The lamps', one in each channel.
+layout(set = 2, binding = 0) uniform sampler2D castShadow;     // The sun's softened shadow.
+layout(set = 2, binding = 1) uniform sampler2D latticeDepth;   // Far where empty.
+layout(set = 2, binding = 2) uniform sampler2D lampShadow;     // The lamps', one in each channel.
+layout(set = 2, binding = 3) uniform sampler2D ceramicSurface; // Tone; nothing; the slopes of its height.
+layout(set = 2, binding = 4) uniform sampler2D ceramicWear;    // Growth of chips and scratches; the chips' slopes.
 layout(set = 3, binding = 0, std140) uniform Light {
     vec4 lattice;     // The shadow lattice: its corner in level metres, texels per metre, 1 when it is cast.
     vec4 latticeSize; // Its texels in use; 1 when the lamps' shadows are cast.
-    vec4 light; // y: what a lamp as strong as the sun adds to a surface facing it, of full light; z: how much
-                // of a light its shadow takes, as on the rock.
+    // The ambient light; what a lamp as strong as the sun adds to a surface facing it; how much of a light its
+    // shadow takes, as on the rock; the sun's light on a surface facing it. Of full light.
+    vec4 light;
     vec4 lampFrame; // The lamps (lamp.glsl), in level metres.
     vec4 lamps[8];
     // The sky's light: of the ambient light and of the sun's, the colour at a luma of one and the strength;
-    // towards it, and how strong the direct light on a surface facing it is against the ambient (0: the
-    // level's own light, which the colour was lit with).
+    // towards it.
     vec4 skyLight, sunLight, skyTowards;
 };
+#include "buildingMaterial.glsl"
 #include "lamp.glsl"
 #include "shadow.glsl"
+vec3 displayColor(vec3 linearColor) {
+    return mix(12.92 * linearColor, 1.055 * pow(max(linearColor, vec3(0)), vec3(1. / 2.4)) - .055,
+               greaterThan(linearColor, vec3(.0031308)));
+}
 void main() {
+    vec3 n = normalize(facing.xyz);
+    vec3 own = displayColor(ceramicAt(materialAt, n, facing.w, settledThere));
     float sunCast;
     vec4 lampCast;
     latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
                    latticeSize.z != 0., sunCast, lampCast);
-    vec3 n = normalize(facing.xyz), lit = vec3(1. - shade.a * light.z * sunCast);
-    if (skyTowards.w != 0.) {
-        float direct = skyTowards.w * max(dot(n, skyTowards.xyz), 0.) * (1. - light.z * sunCast);
-        lit = (1. - shade.a) * (skyLight.w * skyLight.rgb + direct * sunLight.w * sunLight.rgb);
-    }
-    vec3 colour = shade.rgb * lit;
+    float direct = light.w * max(dot(n, skyTowards.xyz), 0.) * (1. - light.z * sunCast);
+    vec3 lit = light.x * skyLight.w * skyLight.rgb + direct * sunLight.w * sunLight.rgb;
+    vec3 colour = own * facing.w * lit;
     if (lampFrame.z > 0.) {
         vec3 lamped = vec3(0);
         for (int i = 0; i < int(lampFrame.z); i++) {
@@ -46,7 +53,26 @@ void main() {
             vec3 received = lampLight(i, positionM, z, towards);
             lamped += received * max(dot(n, towards), 0.) * (1. - light.z * lampCast[i]);
         }
-        colour = compressed(colour + shade.rgb / max(facing.w, .01) * light.y * lamped);
+        colour = compressed(colour + own * light.y * lamped);
+    }
+    // Inspection channels, as a room's (casting.frag).
+    int view = int(pigments[3].w);
+    if (view == 1) {
+        colour = vec3(.65);
+    } else if (view == 3) {
+        colour = own;
+    } else if (view == 4) {
+        // slanting bands, half a metre wide square to their planes, one in four marked: where they break, the
+        // surface's place in space does
+        float band = dot(materialAt, vec3(.57735));
+        float width = max(fwidth(band), 1e-5);
+        float dark = clamp((.25 - abs(fract(band) - .5)) / width + .5, 0., 1.);
+        colour = mix(vec3(.86, .70, .36), vec3(.20, .41, .44), dark);
+        colour = mix(colour, vec3(.75, .25, .2), dark * step(.75, fract(floor(band) / 4.)));
+    } else if (view == 5) {
+        colour = vec3(n.x, -n.y, n.z) * .5 + .5;
+    } else if (view == 9) {
+        colour = vec3(dot(colour, vec3(.2126, .7152, .0722)));
     }
     pixel = vec4(colour, 1);
 }
