@@ -188,8 +188,9 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     nothing: its exact place (a room's grown by `maxSwellM` and a wall) stays out of its building's cut,
     it is drawn behind the rock and makes no space in it. `taken` is the same in the gameplay plane,
     exact; `prkos::BuiltGround` (`prkos::level`) takes it out of the terrain's collision. `cutField`
-    samples the cut for a renderer: the rock is cut back to the envelope less `Style::contactM`
-    (0.22 m), so that it covers the shell's rounded outer edge where the two meet, but never nearer
+    samples the cut for a renderer: the rock is cut back to each part of the envelope less its contact
+    (`CutPart::contactM`: `Style::contactM`, 0.22 m, a quarter of a slab's thickness at most), so that it
+    covers the shell's rounded outer edge where the two meet, but never nearer
     than `clearM` (4 cm) to a hollow, a tunnel's space or an open opening, and never beyond the
     envelope. What the buildings take matters to the rest: supports anchor in and stand on the rock
     that is left (a gallery in a hall dug into the rock is no longer carried by the rock dug out of the

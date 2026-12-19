@@ -507,6 +507,8 @@ prkos::paint::Backdrop LevelEditor::backdrop() const {
         rock.front = earthLayer->quads();
     }
     rock.daylight = light;
+    rock.cut = buildingCut;
+    rock.buildings = buildingVertices;
     return rock;
 }
 

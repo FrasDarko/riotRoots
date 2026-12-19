@@ -333,7 +333,14 @@ private:
         bool operator==(const MeshKey&) const = default;
     };
     std::optional<MeshKey> meshKey;
-    bool focusBuildings{}; ///< Bring the inspector's Buildings tab to the front.
+    /// The buildings in front of the rock as the material renderer draws them (Backdrop::buildings, lit as
+    /// drawBuildings() lights them) and what the shown buildings take of the rock (Backdrop::cut), made with
+    /// the meshes; and the buildings of the cached picture. With the material renderer they are drawn in its
+    /// pass, so that the rock left in front of them covers them; without it over the rock, uncut.
+    std::shared_ptr<const std::vector<prkos::paint::BuildingVertex>> buildingVertices, paintedBuildings;
+    std::shared_ptr<const prkos::buildings::CutField> buildingCut;
+    bool buildingsPainted{}; ///< This frame's picture has them: drawBuildings() leaves them out.
+    bool focusBuildings{};   ///< Bring the inspector's Buildings tab to the front.
     BuildingMode buildingMode = BuildingMode::Room;
     /// @brief Switch the Building tool to `mode`, dropping a gesture in progress.
     void chooseBuildingMode(BuildingMode mode);
@@ -358,7 +365,8 @@ private:
     /// @brief Commit a building gesture released at `point`: the new room, or the moved one.
     void finishBuildingGesture(prkos::WorldPoint point);
     /// @brief Draw the buildings in depth with the level's sun: those that cut the terrain over the rock
-    /// and the earlier rooms, the others (`behind`) before the rock.
+    /// and the earlier rooms (unless the material renderer painted them: buildingsPainted), the others
+    /// (`behind`) before the rock. Makes their meshes again when they change.
     void drawBuildings(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view,
                        bool behind);
     /// @brief Draw the rooms' rectangles: the selected one with its corners, the one in a gesture

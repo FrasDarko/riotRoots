@@ -12,10 +12,13 @@
 #pragma once
 #include "prkos/geometry/camera.hpp"
 #include "prkos/geometry/daylight.hpp"
+#include "prkos/procgen/buildings/terrainCut.hpp"
 #include "prkos/render/detail.hpp"
 #include "prkos/render/models.hpp"
 #include "prkos/render/skinLibrary.hpp"
 #include "prkos/render/terrainLayer.hpp"
+#include <array>
+#include <cstdint>
 #include <memory>
 #include <vector>
 struct SDL_GPUDevice;
@@ -109,9 +112,16 @@ struct RenderStats {
     size_t vertices{}; ///< Submitted triangle-list vertices, including the parity mask.
     size_t models{};   ///< Model instances drawn in the view.
 };
+/// @brief A vertex of the buildings set into the rock (Backdrop::buildings), three to a triangle.
+struct BuildingVertex {
+    float x{}, y{};                       ///< Where it is drawn, level metres (prkos::buildings::MeshVertex).
+    float depthM{};                       ///< How far behind the buildings' front it lies, metres.
+    std::array<std::uint8_t, 4> colour{}; ///< As it is lit (prkos::buildings::neutralColour), 0..255.
+    bool operator==(const BuildingVertex&) const = default;
+};
 /// @brief The level around the rooms and castings: the rock drawn with them, lit as they are and shadowing
-/// them as they shadow it (the tiles of TerrainLayer::prepare, TerrainLayer::quads, in order), and the
-/// daylight inside the rooms and caves.
+/// them as they shadow it (the tiles of TerrainLayer::prepare, TerrainLayer::quads, in order), the
+/// daylight inside the rooms and caves, and the buildings set into the rock.
 struct Backdrop {
     std::span<const TerrainQuad> behind; ///< Drawn before the rooms: the terrain.
     std::span<const TerrainQuad> front;  ///< Drawn after them: rock the rooms are dug into.
@@ -120,6 +130,16 @@ struct Backdrop {
     /// times its sun, looked up where they lie in the plane of the level. Null: all of it everywhere.
     /// Uploaded when it is another object than the last frame's.
     std::shared_ptr<const geometry::Daylight> daylight{};
+    /// What the buildings set into the terrain take of the rock (prkos::buildings::cutField()): no tile draws
+    /// it, nor casts shadows with it. The terrain the tiles were painted from is not changed. Null: none.
+    /// Uploaded when it is another object than the last frame's.
+    std::shared_ptr<const buildings::CutField> cut{};
+    /// The triangles of those buildings in the order they are drawn (prkos::buildings::extrude()), drawn
+    /// after the rooms and castings and before the rock laid over them (`front`), each pixel only where it
+    /// lies in front of the rock that is left: the rock covers what of them lies in it, and the outer edge of
+    /// their shells where they meet it (the contact the cut leaves). Null: none. Uploaded when it is another
+    /// object than the last frame's.
+    std::shared_ptr<const std::vector<BuildingVertex>> buildings{};
 };
 /// @brief Source preserves unoptimized draw ranges for regression comparisons on the same device.
 enum class DrawLayout { Optimized, Source };

@@ -1447,7 +1447,7 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
             building.outline.push_back(r.ring);
         }
         if (std::ranges::any_of(space.members, [&](size_t t) { return tunnels[t].terrainMasking; })) {
-            building.cut.push_back({detail::plain(space.face), space.depthM});
+            building.cut.push_back({detail::plain(space.face), space.depthM, style.contactM});
         }
     }
     // Exact: the rooms' solid with the tunnels' structure, less the rooms' hollows and the entrances.
@@ -1615,7 +1615,8 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
                 building.outline.push_back(r.ring);
             }
             if (platforms[p].terrainMasking) {
-                building.cut.push_back({detail::plain(slab), depths[tunnels.size() + 1 + p]});
+                building.cut.push_back({detail::plain(slab), depths[tunnels.size() + 1 + p],
+                                        std::min(style.contactM, platforms[p].thicknessM / 4)});
             }
             slabs.insert(slabs.end(), slab.begin(), slab.end());
         }
@@ -1675,7 +1676,7 @@ void takeRock(Building& building, const Level& level, const Cluster& cluster, co
     if (roomsCut) {
         std::vector<Ring> rings(building.outline.begin(),
                                 building.outline.begin() + std::ptrdiff_t(building.footprint.size()));
-        building.cut.insert(building.cut.begin(), CutPart{std::move(rings), style.depthM});
+        building.cut.insert(building.cut.begin(), CutPart{std::move(rings), style.depthM, style.contactM});
     }
     std::vector<Ring> open;
     for (const auto& c : building.openings) {
@@ -1684,7 +1685,7 @@ void takeRock(Building& building, const Level& level, const Cluster& cluster, co
         }
     }
     if (!building.cut.empty() && !open.empty()) {
-        building.cut.push_back({open, style.depthM});
+        building.cut.push_back({open, style.depthM, style.contactM});
     }
     if (!keeps.empty()) {
         if (!cuts.empty()) {

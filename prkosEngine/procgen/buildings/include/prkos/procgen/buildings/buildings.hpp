@@ -424,6 +424,9 @@ struct Interior {
 struct CutPart {
     std::vector<Ring> rings; ///< Solid on the right, filled by non-zero winding. For the eye only.
     double depthM{};         ///< How far back from the front of the building it reaches, metres.
+    /// How far the rock left covers its outer edge, metres (cutField()): Style::contactM, for a platform's
+    /// slab a quarter of its thickness at most, so that the slab shows.
+    double contactM{};
     bool operator==(const CutPart&) const = default;
 };
 /// @brief One building: rooms that touch, and the tunnels that reach them or each other, cast as one piece.

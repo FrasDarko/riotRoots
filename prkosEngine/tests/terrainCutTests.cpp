@@ -100,6 +100,15 @@ void contact() {
     expect(texel({6, -3}) == float(style.depthM) && texel({outer - .3, -3}) == 0,
            "the cut reaches the room's depth, and only where it is cut");
 
+    // A slab sunk into the ground: a thin contact, a quarter of its thickness, so that its middle shows.
+    const Platform lying{.id = u"lying", .points = {{-5, -.1}, {5, -.1}}};
+    const auto slab = generate({}, style, {}, {}, {}, std::span{&lying, 1});
+    const auto sunk = cutField(slab, style);
+    expect(slab.size() == 1 && slab[0].cut.size() == 1 && slab[0].cut[0].contactM == .1 &&
+               sunk.distanceAt({0, .1}) < 0 && sunk.distanceAt({0, -.05}) > 0 &&
+               sunk.distanceAt({0, .25}) > 0,
+           "a slab's contact is a quarter of its thickness: its middle is cut free");
+
     // A thin tunnel wall: the contact gives way to its space, clearM from it.
     auto thin = style;
     thin.contactM = .5;

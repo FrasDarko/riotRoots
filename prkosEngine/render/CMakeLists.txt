@@ -1,6 +1,6 @@
 # render: CPU paint-mesh preparation, the SDL GPU renderer, the terrain tile layer and the model pass.
 prkos_engine_module(render
-    DEPENDS prkos::architecture prkos::terrainPaint prkos::model SDL3::SDL3
+    DEPENDS prkos::architecture prkos::buildings prkos::terrainPaint prkos::model SDL3::SDL3
     PRIVATE_DEPENDS nlohmann_json::nlohmann_json Threads::Threads)
 
 # prkos_compile_shaders(<target> <output directory>)
@@ -9,10 +9,12 @@ prkos_engine_module(render
 #   The renderer loads them from <asset root>/shaders at start-up, so pass <staged assets>/shaders.
 #   One fragment source is compiled twice: plain castings and rooms (transmission and skins). Every
 #   source may include the shared lamp.glsl, shadow.glsl and surfaceLight.glsl (the light model of rooms,
-#   castings and models). The sun's shadows take a few small passes: the depth of rock, rooms and models
-#   (rockDepth, castingDepth, modelDepth; castingCut takes the rock out of rooms dug into it), then
-#   fullscreen.vert with shadowMin, shadowMarch and shadowSoften. model.vert skins a model and places it
-#   in the level's oblique view for model.frag and modelDepth.
+#   castings and models) and terrainCut.glsl (the rock buildings set into the terrain take). The sun's
+#   shadows take a few small passes: the depth of rock, rooms and models (rockDepth, castingDepth,
+#   modelDepth; castingCut takes the rock out of rooms dug into it), then fullscreen.vert with shadowMin,
+#   shadowMarch and shadowSoften. model.vert skins a model and places it in the level's oblique view for
+#   model.frag and modelDepth. building.vert and building.frag draw the buildings set into the terrain
+#   against the depth rockCut leaves of the rock.
 #
 #   Example:
 #       prkos_compile_shaders(game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")
@@ -31,6 +33,9 @@ function(prkos_compile_shaders target output_dir)
         "terrain.frag|terrain.frag|"
         "fullscreen.vert|fullscreen.vert|"
         "rockDepth.frag|rockDepth.frag|"
+        "rockCut.frag|rockDepth.frag|-DBUILDINGS=1"
+        "building.vert|building.vert|"
+        "building.frag|building.frag|"
         "castingDepth.frag|castingDepth.frag|"
         "castingCut.frag|castingDepth.frag|-DCUT=1"
         "shadowMin.frag|shadowMin.frag|"
@@ -50,7 +55,7 @@ function(prkos_compile_shaders target output_dir)
             COMMAND "${GLSLANG_VALIDATOR}" --quiet -V ${define} "${source_dir}/${source}"
                 -o "${output_dir}/${name}.spv"
             DEPENDS "${source_dir}/${source}" "${source_dir}/lamp.glsl" "${source_dir}/shadow.glsl"
-                "${source_dir}/surfaceLight.glsl" VERBATIM)
+                "${source_dir}/surfaceLight.glsl" "${source_dir}/terrainCut.glsl" VERBATIM)
         list(APPEND outputs "${output_dir}/${name}.spv")
     endforeach()
     add_custom_target(${target} ALL DEPENDS ${outputs})

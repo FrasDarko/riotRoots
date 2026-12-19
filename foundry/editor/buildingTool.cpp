@@ -4,6 +4,7 @@
 /// closed and added, the buildings drawn in depth in the level's view, and the inspector's Buildings tab.
 #include "editing/boxEditing.hpp"
 #include "editor/levelEditor.hpp"
+#include "prkos/procgen/buildings/terrainCut.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
 #include "toolkit/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
@@ -481,9 +482,22 @@ void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& cam
             hiddenMesh = prkos::buildings::extrude(back, doc.buildingStyle, key.view);
         }
         meshKey = key;
+        // for the material renderer: the same triangles lit the same way, and the rock they take
+        const auto sun = prkos::paint::sunlight(key.view);
+        auto vertices = std::make_shared<std::vector<prkos::paint::BuildingVertex>>();
+        vertices->reserve(buildingMesh.vertices.size());
+        const auto byte = [](float c) { return std::uint8_t(std::lround(std::clamp(c, 0.f, 1.f) * 255)); };
+        for (const auto& v : buildingMesh.vertices) {
+            const auto rgb = prkos::buildings::neutralColour(v, sun);
+            vertices->push_back({v.x, v.y, v.depth, {byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), 255}});
+        }
+        buildingVertices = vertices->empty() ? nullptr : std::move(vertices);
+        auto cut = prkos::buildings::cutField(shown, doc.buildingStyle);
+        buildingCut =
+            cut.empty() ? nullptr : std::make_shared<const prkos::buildings::CutField>(std::move(cut));
     }
     const auto& mesh = behind ? hiddenMesh : buildingMesh;
-    if (mesh.vertices.empty()) {
+    if (mesh.vertices.empty() || (!behind && buildingsPainted)) {
         return;
     }
     const auto sun = prkos::paint::sunlight(key.view);

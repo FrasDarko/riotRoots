@@ -2,23 +2,26 @@
 /// @brief The rock buildings take, as a field a renderer samples: for every point of the level near a
 /// building, how far it lies inside the cut and how far back the cut reaches there.
 /// @details A building set into the terrain takes the rock of its envelope (Building::cut): T = T0 - (E u
-/// O u P), with real depth. The rock is cut back to the envelope less Style::contactM, so that the rock
-/// covers the outer edge of the shell where the two meet (the rounded edge of profile E disappears into
-/// it), but never nearer than `clearM` to the spaces the building keeps free: its hollows, its tunnels'
-/// space and its open openings. So the contact never fills a passage or moves a floor.
+/// O u P), with real depth. The rock is cut back to each part of the envelope less its contact
+/// (CutPart::contactM: Style::contactM, a quarter of a slab's thickness at most), so that the rock covers
+/// the outer edge of the shell where the two meet (the rounded edge of profile E disappears into it), but
+/// never nearer than `clearM` to the spaces the building keeps free: its hollows, its tunnels' space and
+/// its open openings. So the contact never fills a passage or moves a floor.
 ///
-/// The field holds, per texel, the signed distance to the edge of what is cut (negative inside, so a
-/// renderer interpolates a smooth edge at any zoom) and how far back from the buildings' front it reaches
-/// (the deepest part there). A renderer takes a point of the rock off where its distance is negative and
-/// it lies less deep than that: the rock in front of the building and inside its envelope goes, the rock
-/// behind it stays (seen through its windows). The terrain itself is not touched: the field is made again
-/// from the buildings whenever they change.
+/// The field holds, per texel, the signed distance to the edge of what is cut and to the edge of the
+/// envelope (negative inside, so a renderer interpolates smooth edges at any zoom) and how far back from the
+/// buildings' front the envelope reaches (the deepest part there). A renderer takes a point of the rock off
+/// where its distance to the cut is negative and it lies less deep than that: the rock in front of the
+/// building and inside its envelope goes, the rock behind it stays. Between the two edges lies the contact:
+/// the rock there covers the building. The terrain itself is not touched: the field is made again from the
+/// buildings whenever they change.
 ///
 /// @code
 ///   const auto built = prkos::buildings::generate(rooms, style, {}, ground, tunnels, platforms, around);
 ///   const auto field = prkos::buildings::cutField(built, style);
 ///   if (!field.empty()) {
 ///       float d = field.distance[0];   // metres: < 0 inside the cut
+///       float e = field.envelope[0];   // metres: < 0 inside the envelope (the contact where d >= 0)
 ///       float back = field.depth[0];   // metres behind the front, where it is cut
 ///   }
 /// @endcode
@@ -40,7 +43,10 @@ struct CutField {
     /// Per texel, row by row: the signed distance to the edge of what is cut, metres, negative inside;
     /// clamped to +-`bandM` (further away, the sign alone is right).
     std::vector<float> distance;
-    /// Per texel: how far back from the buildings' front the cut reaches, metres; 0 where nothing is cut.
+    /// Per texel: the signed distance to the edge of the envelope, as `distance`. Where `distance` is not
+    /// negative and this is, the rock covers the building's edge.
+    std::vector<float> envelope;
+    /// Per texel: how far back from the buildings' front the envelope reaches, metres; 0 outside it.
     std::vector<float> depth;
     double bandM{}; ///< How far from the edge the distance is exact.
     /// @return Whether it covers nothing.

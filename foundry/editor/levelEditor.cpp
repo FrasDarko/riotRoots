@@ -811,10 +811,10 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
                            paintedLight == light && lastCamera.center == camera.center &&
                            lastCamera.zoom == camera.zoom && paintedWidth == view.pixelWidth &&
                            paintedHeight == view.pixelHeight && !painter->hasReadyMaps() &&
-                           rockUploads == 0 && paintedRock;
+                           rockUploads == 0 && paintedRock && paintedBuildings == buildingVertices;
         if (reuse) {
             // Overlay selection, handles and drag previews only need the previously shaded scene.
-            if (renderStats.visible || paintedRockTiles) {
+            if (renderStats.visible || paintedRockTiles || paintedBuildings) {
                 painter->compositeCached();
             }
             // Counters describe this overlay frame; do not attribute previous uploads or waits to it.
@@ -832,6 +832,7 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
             paintedRock =
                 (!terrainPrepared || terrainLayer->complete()) && (!earthPrepared || earthLayer->complete());
             paintedRockTiles = !rock.behind.empty() || !rock.front.empty();
+            paintedBuildings = buildingVertices;
             paintedAppearance = appearance;
             paintedLight = light;
             paintedWidth = view.pixelWidth;
@@ -844,7 +845,9 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
         renderStats = painter->draw({}, camera, view, appearance);
         painter = nullptr;
     }
+    buildingsPainted = lit; // in the material renderer's pass, set into the rock
     drawBuildings(renderer, camera, view, false);
+    buildingsPainted = false;
     if (lampOn) {
         // The lamp: a small star where it hangs.
         const auto at = camera.project(lamp.position, view);

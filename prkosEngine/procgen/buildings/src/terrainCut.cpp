@@ -121,9 +121,8 @@ double CutField::distanceAt(WorldPoint p) const {
 CutField cutField(std::span<const Building> buildings, const Style& style, double finestPerMetre,
                   size_t maxTexels) {
     CutField field;
-    const double contact = style.contactM;
-    field.bandM = std::max(.3, contact + clearM + .1);
-    // Each building's envelope as one region, so that only its outer edge counts; the spaces it keeps free.
+    field.bandM = std::max(.3, style.contactM + clearM + .1);
+    // Each building's envelope as one region, so that the cut never leaves it; the spaces it keeps free.
     struct Taken {
         std::vector<Ring> envelope, free;
         Bounds box{};
@@ -179,6 +178,7 @@ CutField cutField(std::span<const Building> buildings, const Style& style, doubl
     field.height = int(std::ceil((all.bottom - all.top) * field.perMetre)) + 1;
     const size_t texels = size_t(field.width) * size_t(field.height);
     field.distance.assign(texels, float(field.bandM));
+    field.envelope.assign(texels, float(field.bandM));
     field.depth.assign(texels, 0.f);
     const Grid grid{field.origin, field.perMetre, field.width, field.height};
     const float band = float(field.bandM);
@@ -189,17 +189,26 @@ CutField cutField(std::span<const Building> buildings, const Style& style, doubl
         }
         const size_t n = size_t(w.w) * size_t(w.h);
         const auto index = [&](int i, int j) { return size_t(j - w.j0) * size_t(w.w) + size_t(i - w.i0); };
-        std::vector<std::uint8_t> inEnvelope(n, 0), inFree(n, 0);
-        std::vector<float> toEnvelope(n, band), toFree(n, band);
+        std::vector<std::uint8_t> inEnvelope(n, 0), inFree(n, 0), inPart(n, 0);
+        std::vector<float> toEnvelope(n, band), toFree(n, band), toPart(n, band);
         scan(grid, w, t.envelope, [&](int i, int j) { inEnvelope[index(i, j)] = 1; });
         scan(grid, w, t.free, [&](int i, int j) { inFree[index(i, j)] = 1; });
         edgeDistance(grid, w, t.envelope, field.bandM, toEnvelope);
         edgeDistance(grid, w, t.free, field.bandM, toFree);
+        // Each part less its own contact, so that a thin slab keeps a thin one: the least of them.
+        std::vector<float> eroded(n, band);
         for (const auto& part : t.building->cut) {
+            std::ranges::fill(inPart, std::uint8_t{0});
+            std::ranges::fill(toPart, band);
             scan(grid, w, part.rings, [&](int i, int j) {
+                inPart[index(i, j)] = 1;
                 auto& back = field.depth[size_t(j) * size_t(field.width) + size_t(i)];
                 back = std::max(back, float(part.depthM));
             });
+            edgeDistance(grid, w, part.rings, field.bandM, toPart);
+            for (size_t k = 0; k < n; ++k) {
+                eroded[k] = std::min(eroded[k], (inPart[k] ? -toPart[k] : toPart[k]) + float(part.contactM));
+            }
         }
         for (int j = w.j0; j < w.j0 + w.h; ++j) {
             for (int i = w.i0; i < w.i0 + w.w; ++i) {
@@ -208,10 +217,10 @@ CutField cutField(std::span<const Building> buildings, const Style& style, doubl
                 const float free = inFree[k] ? -toFree[k] : toFree[k];
                 // The envelope less the contact, but no less than the free spaces and a little round them;
                 // never outside the envelope.
-                const float cut =
-                    std::max(std::min(envelope + float(contact), free - float(clearM)), envelope);
-                auto& d = field.distance[size_t(j) * size_t(field.width) + size_t(i)];
-                d = std::clamp(std::min(d, cut), -band, band);
+                const float cut = std::max(std::min(eroded[k], free - float(clearM)), envelope);
+                const size_t at = size_t(j) * size_t(field.width) + size_t(i);
+                field.distance[at] = std::clamp(std::min(field.distance[at], cut), -band, band);
+                field.envelope[at] = std::clamp(std::min(field.envelope[at], envelope), -band, band);
             }
         }
     }
