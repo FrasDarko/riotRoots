@@ -153,6 +153,13 @@ the open air gets an opening there; an end in solid rock stays closed. The **Wal
 Terrain tab show what characters walk on: the rock's tops outside what the buildings take, the
 buildings' floors and the drawn paths.
 
+Where rock and building meet, the rock keeps traces of it: fresh, broken stone from the excavation, worn
+edges, sediment and small heaps on roofs and ledges, a few stones, stains of minerals on both. They
+appear by themselves a moment after the painted rock, follow the buildings and leave nothing behind when
+one moves. They are only for the eye: what characters walk on and what carries a platform stay exactly as
+they were, so the rock never breaks at a walking line, an opening or a support. There is nothing to set
+and nothing is saved in the level; `--contacts` (below) hides them or shows how they were found.
+
 #### Tunnels
 
 A tunnel is drawn as a line of points, and one tunnel can be a corridor, a slope and a shaft in turn.
@@ -447,6 +454,7 @@ Saving keeps their original records.
 | `--hidden` | do not show the window; use with `--capture` |
 | `--focus x y width` | capture a clean canvas centred at (x, y), `width` metres wide |
 | `--view clean\|diagnostic\|collision`, `--channel …` | what a capture shows |
+| `--contacts off\|on\|joints` | the traces where buildings meet the rock: hidden, shown (the default), or with the joints by kind, their reach and what is kept clear |
 | `--trace` | log timings of edits, frames and material uploads |
 | `--legacy-rooms` | show the tools of the earlier rooms (Region tool, room and tunnel inspectors, Skins) |
 | `--case A..I [--seed 7\|37\|144]`, `--metric` | the generator labs instead of the editor |

@@ -3,9 +3,10 @@
 /// rectangles with the rules of every rectangle tool (editing/boxEditing), their openings moved, resized,
 /// closed and added, the buildings drawn in depth in the level's view, and the inspector's Buildings tab.
 #include "editing/boxEditing.hpp"
+#include "editing/buildingMeshes.hpp"
 #include "editor/levelEditor.hpp"
 #include "prkos/procgen/buildings/terrainCut.hpp"
-#include "prkos/render/painterlyRenderer.hpp"
+#include "prkos/render/buildingVertices.hpp"
 #include "toolkit/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
@@ -467,34 +468,28 @@ void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& cam
                       visibleView()};
     if (meshKey != key) {
         const auto& shown = castingDraft() ? draftCast : session.buildings();
-        const auto inFront = prkos::buildings::drawnInFront(shown);
-        if (std::ranges::all_of(inFront, std::identity{})) {
-            buildingMesh = prkos::buildings::extrude(shown, doc.buildingStyle, key.view);
-            hiddenMesh = {};
-        } else {
-            // Tunnels that leave the terrain whole and platforms on their own lie behind the rock, unless
-            // a column of theirs stands on a building in front of it.
-            std::vector<prkos::buildings::Building> front, back;
-            for (size_t b = 0; b < shown.size(); ++b) {
-                (inFront[b] ? front : back).push_back(shown[b]);
-            }
-            buildingMesh = prkos::buildings::extrude(front, doc.buildingStyle, key.view);
-            hiddenMesh = prkos::buildings::extrude(back, doc.buildingStyle, key.view);
-        }
+        auto meshes = buildingMeshes(shown, doc.buildingStyle, key.view);
+        buildingMesh = std::move(meshes.front);
+        hiddenMesh = std::move(meshes.hidden);
         meshKey = key;
-        // for the material renderer: the same triangles lit the same way, and the rock they take
-        const auto sun = prkos::paint::sunlight(key.view);
-        auto vertices = std::make_shared<std::vector<prkos::paint::BuildingVertex>>();
-        vertices->reserve(buildingMesh.vertices.size());
-        const auto byte = [](float c) { return std::uint8_t(std::lround(std::clamp(c, 0.f, 1.f) * 255)); };
-        for (const auto& v : buildingMesh.vertices) {
-            const auto rgb = prkos::buildings::neutralColour(v, sun);
-            vertices->push_back({v.x, v.y, v.depth, {byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), 255}});
-        }
-        buildingVertices = vertices->empty() ? nullptr : std::move(vertices);
+        buildingVertices = nullptr;
         auto cut = prkos::buildings::cutField(shown, doc.buildingStyle);
         buildingCut =
             cut.empty() ? nullptr : std::make_shared<const prkos::buildings::CutField>(std::move(cut));
+    }
+    if (!buildingMesh.vertices.empty() && (!buildingVertices || verticesOf != traces.get())) {
+        // For the material renderer: the same triangles lit the same way, with what settled on them when
+        // the last finished traces are those of this mesh.
+        namespace ochre = prkos::terrain::paint::ochre;
+        verticesOf = traces.get();
+        const auto sunlit = prkos::paint::sunlight(key.view);
+        buildingVertices = std::make_shared<const std::vector<prkos::paint::BuildingVertex>>(
+            traces && traces->contact && traces->mesh == buildingMesh
+                ? prkos::paint::buildingVertices(
+                      buildingMesh, sunlit, traces->shell,
+                      ochre::resolvePalette(traces->terrain->scene.visual.params.paletteId,
+                                            traces->terrain->scene.colours))
+                : prkos::paint::buildingVertices(buildingMesh, sunlit));
     }
     const auto& mesh = behind ? hiddenMesh : buildingMesh;
     if (mesh.vertices.empty() || (!behind && buildingsPainted)) {

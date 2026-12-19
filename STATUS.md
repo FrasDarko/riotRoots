@@ -136,6 +136,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
   take, plus their floors and the drawn paths. Supports stand only on rock that is left; an entrance
   into solid rock is marked and not dug; a tunnel end in a cave or the open air opens, one in solid
   rock stays closed. A room or platform can keep the rock whole (Terrain masking off).
+- Where buildings meet the rock it keeps traces of it (`prkosEngine/procgen/terrainContact`): stone
+  broken back from portals, sides and roofs, erosion, sediment with small heaps and stones, minerals on
+  rock and shell. All of it is derived, for the eye only and made in the background, block by block:
+  nothing that is walked on or carries anything changes, and `--contacts off` gives the picture without
+  it. Walkable plates, platforms and anchors only take the colours. Not done: roughness (the rock's
+  shader has none to change).
 - Interface tests (label `gui`) drive the real editor window with synthetic input: the Terrain tool,
   the Building tool and its Tunnel and Platform modes, and an earlier room's shape and tunnel.
 

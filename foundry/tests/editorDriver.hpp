@@ -42,6 +42,7 @@ struct EditorDriver {
     // From the F12 trace: canvas centre (logical pixels), camera centre (metres), logical px per metre.
     double centreX{}, centreY{}, cameraX{}, cameraY{}, scale{};
     std::map<std::string, std::pair<float, float>> controls;
+    int contactBuilds{}; ///< How often the traces where buildings meet the rock were made.
 
     prkos::Viewport viewport() const {
         prkos::Viewport v{};
@@ -176,6 +177,8 @@ inline void readTrace(void*, int, SDL_LogPriority, const char* message) {
         active->centreX = a, active->centreY = b, active->cameraX = c, active->cameraY = d, active->scale = e;
     } else if (std::sscanf(message, "control %f %f %127[^\n]", &cx, &cy, label) == 3) {
         active->controls[label] = {cx, cy};
+    } else if (std::sscanf(message, "Contacts: %lf ms", &a) == 1) {
+        ++active->contactBuilds;
     }
 }
 inline void requireThat(bool ok, const char* what) {

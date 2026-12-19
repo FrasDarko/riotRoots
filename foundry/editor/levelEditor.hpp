@@ -1,6 +1,7 @@
 /// @file
 /// @brief Native Foundry workspace for metric authoring, contextual inspection and cached scene composition.
 #pragma once
+#include "editing/contactWorker.hpp"
 #include "editing/editSession.hpp"
 #include "editing/platformEditing.hpp"
 #include "editing/terrainCurves.hpp"
@@ -52,6 +53,14 @@ public:
         legacyRooms = on;
         dirtyCanvas = true;
     }
+    /// What the buildings leave where they meet the rock (prkos/procgen/terrainContact).
+    enum class ContactView {
+        Off,   ///< Nothing: the rock and the buildings as they were made.
+        On,    ///< Shown, as in the game.
+        Joints ///< For development: also the joints by kind, their normals, the distance and what is guarded.
+    };
+    /// @brief Choose what is shown. It never changes the level; On by default.
+    void showContacts(ContactView view);
 
 private:
     enum class Tool { Select, Surface, Anchor, Reserve, Region, Terrain, Building };
@@ -238,6 +247,8 @@ private:
     /// Created with the first canvas the material renderer draws (materialShown()); none without it.
     std::unique_ptr<prkos::paint::TerrainLayer> terrainLayer;
     const prkos::LevelTerrain* shownTerrain{}; ///< What terrainLayer paints.
+    /// ... and what the buildings leave on it.
+    std::shared_ptr<const prkos::terrain::contact::Layer> shownLayer;
     /// The rock laid over the rooms where they meet the terrain, drawn after them.
     std::unique_ptr<prkos::paint::TerrainLayer> earthLayer;
     std::shared_ptr<const prkos::Earthworks> earthworks;       ///< What earthLayer paints.
@@ -313,6 +324,19 @@ private:
     /// @return One-line usage of the current tool, shown under the toolbar.
     const char* toolHint() const;
 
+    // ---- where buildings meet the rock (buildingContacts.cpp)
+    ContactView contactView = ContactView::On;
+    ContactWorker contacts;
+    /// The last finished result, for the published level or one shortly before it; what was asked of the
+    /// worker last.
+    std::shared_ptr<const ContactWorker::Done> traces;
+    const prkos::LevelTerrain* requestedTerrain{};
+    std::optional<std::uint64_t> contactRevision;
+    /// @brief Follow the published buildings and rock. Call once per frame, before the rock is shown.
+    void updateContacts();
+    /// @brief The development view (ContactView::Joints).
+    void drawContactGuides(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view);
+
     // ---- buildings (buildingTool.cpp): the rooms of cast buildings (prkos/procgen/buildings)
     bool legacyRooms{}; ///< See showLegacyRooms().
     /// The room being drawn, moved or resized, where it would go now; none outside such a gesture.
@@ -338,6 +362,7 @@ private:
     /// the meshes; and the buildings of the cached picture. With the material renderer they are drawn in its
     /// pass, so that the rock left in front of them covers them; without it over the rock, uncut.
     std::shared_ptr<const std::vector<prkos::paint::BuildingVertex>> buildingVertices, paintedBuildings;
+    const ContactWorker::Done* verticesOf{}; ///< The `traces` buildingVertices were made with.
     std::shared_ptr<const prkos::buildings::CutField> buildingCut;
     bool buildingsPainted{}; ///< This frame's picture has them: drawBuildings() leaves them out.
     bool focusBuildings{};   ///< Bring the inspector's Buildings tab to the front.

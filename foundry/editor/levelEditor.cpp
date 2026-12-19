@@ -1257,5 +1257,6 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
         }
     }
     drawTerrainGuides(renderer, camera, view, scale);
+    drawContactGuides(renderer, camera, view);
 }
 } // namespace foundry

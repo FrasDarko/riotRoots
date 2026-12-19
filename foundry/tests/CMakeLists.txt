@@ -75,6 +75,17 @@ add_test(NAME foundry.editor.building COMMAND building_tool_tests
 set_tests_properties(foundry.editor.building PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
+# The traces where buildings meet the rock: shown, hidden, following a moved building, idle otherwise.
+add_executable(building_contact_tests buildingContactTests.cpp)
+target_link_libraries(building_contact_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
+add_dependencies(building_contact_tests foundry_assets)
+prkos_warnings(building_contact_tests)
+prkos_windows_runtime(building_contact_tests)
+add_test(NAME foundry.editor.building-contacts COMMAND building_contact_tests
+    "${assets}/levels/examples/set-in-rock.json" "${CMAKE_CURRENT_BINARY_DIR}/building-contacts")
+set_tests_properties(foundry.editor.building-contacts PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
 # The Building tool's Tunnel mode: tunnels drawn, branched, edited, deleted and their settings changed.
 add_executable(building_tunnel_tool_tests buildingTunnelToolTests.cpp)
 target_link_libraries(building_tunnel_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)

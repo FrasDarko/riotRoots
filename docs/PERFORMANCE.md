@@ -87,6 +87,8 @@ Development machine: AMD Ryzen 7 260 (8 cores, 16 threads) with its integrated R
 | the same, 20.5 m across (62 px/m) | 2.1 s, 760 MB; first frame 7.1 ms, median 0.34 ms, p95 2.3 ms, max 7.1 ms |
 | the same, Half detail | 2.0 s, 670 MB; median 0.38–0.44 ms, p95 2.2 ms, max 6–9 ms |
 | buildings set into the rock, `examples/set-in-rock.json` (2 rooms, 2 tunnels, 1 platform) | generation 18 ms with the supports solved, 12 ms reusing them (15 and 9.5 ms before the tunnels' joints were merged and the contact limited to where the rock lies against the edge); cut field 10.2 ms (569 × 306 texels; 7.6 ms before); building surface 6.2 ms (101 871 vertices) |
+| traces where buildings meet the rock, `examples/set-in-rock.json` (77 m of joints, 35 blocks of 4 × 4 m) | on a worker thread: 234 ms whole (1.47 s on one thread), 83 ms after an edit of one room (17 blocks), 8 ms when nothing near a building changed; 90 ms to cut the buildings' surface finer (34 602 to 96 696 triangles). 9 MiB of maps and 3 184 triangles on the rock; the finished picture comes 0.1–0.3 s later, at 140 MB more at the peak. Nothing per frame |
+| a frame of Foundry with the GPU waited for, the same level, 1200 × 720 window, without and with the traces | 1.4 and 1.5 ms at 16 px/m, 1.9 and 2.0 ms at 58 px/m; on the GeForce RTX 5050 of the same machine no difference (0.4 and 0.6 ms) |
 | shadows on the GPU, 1920 × 1080 (`engine.render.terrain-shading`) | sun 0.6 ms at 16 px/m, 0.8 ms at 64 px/m; with four lamps 0.8 and 1.1 ms; 0.15 ms without shadows |
 
 Frame cost does not grow with rock detail because the rock is painted once into tiles (rule 2).

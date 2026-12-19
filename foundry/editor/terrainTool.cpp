@@ -256,6 +256,7 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         terrainLayer.reset();
         earthLayer.reset();
         shownTerrain = nullptr;
+        shownLayer = nullptr;
         earthworks.reset();
         earthRevision.reset();
     } else if (!terrainLayer) {
@@ -264,8 +265,15 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         earthLayer = std::make_unique<prkos::paint::TerrainLayer>(graphics.gpuDevice(),
                                                                   prkos::platform::assetRoot(), 2);
     }
-    if (terrainLayer && terrain.get() != shownTerrain) {
+    updateContacts();
+    // A terrain with buildings replaces the one shown together with what they leave on it.
+    const bool waits = shownTerrain && terrain && contactRevision && !(traces && traces->terrain == terrain);
+    const auto layer =
+        traces && traces->terrain == terrain && traces->contact ? traces->contact->layer : nullptr;
+    const auto same = [](const auto& a, const auto& b) { return a == b || (a && b && *a == *b); };
+    if (terrainLayer && !waits && (terrain.get() != shownTerrain || !same(layer, shownLayer))) {
         shownTerrain = terrain.get();
+        shownLayer = layer;
         std::shared_ptr<const prkos::terrain::scene::Scene> picture;
         prkos::paint::TerrainPlacement placement;
         if (terrain) {
@@ -274,7 +282,7 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
             placement.unitsPerMetre = prkos::terrainUnitsPerMetre;
             placement.frontZ = terrain->frontZ;
         }
-        terrainLayer->show(std::move(picture), placement);
+        terrainLayer->show(std::move(picture), placement, layer);
         dirtyCanvas = true;
     }
     if (earthLayer && (earthRevision != session.currentRevision() || earthTerrain != terrain.get())) {
@@ -345,7 +353,8 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
 
 bool LevelEditor::busy() const {
     return renderStats.pending || (terrainLayer && !terrainLayer->complete()) ||
-           (earthLayer && !earthLayer->complete()) || terrainPreview.busy();
+           (earthLayer && !earthLayer->complete()) || terrainPreview.busy() ||
+           (contactRevision && contacts.busy());
 }
 
 void LevelEditor::terrainInput(prkos::Camera& camera, WorldPoint point, float scale, bool hovered) {
