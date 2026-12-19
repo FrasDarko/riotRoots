@@ -114,6 +114,13 @@ where the building honestly stands out of a recessed face. The terrain the tiles
 changed, so moving a building gives the rock back at once. Without a GPU device the caller draws the
 buildings itself.
 
+What the buildings leave where they meet the rock (`prkos/procgen/terrainContact`) needs no pass and no
+shader of its own. On the rock it is painted into the tiles: `TerrainLayer::show` takes the layer, and when
+only the layer changes, only the tiles that touch changed blocks are painted again, the old ones staying
+until then. On the buildings it is in the colours of the vertices (`buildingVertices.hpp`:
+`buildingVertices(mesh, sun, shell, palette)`). The material has one roughness for all rock, so the traces
+do not change it.
+
 Rooms are drawn in the level's oblique projection (`prkos::Perspective`, `Appearance::perspective`):
 a point `d` metres further back is drawn `rise × d` higher (tan 10°, about 0.18, by default), as the rock is. A
 room's front lies `walkFrontM` (a third of a metre on screen) in front of the gameplay plane, as the
