@@ -123,6 +123,13 @@ std::vector<Polyline> walkLines(const Rings& rings, const std::function<bool(dou
     return lines;
 }
 
+bool visualV2Active(const layout::Params& params, const VisualParamsV2& visual) {
+    // the rib style as build reads it: only with rib gaps, rounded, between 0 and 2
+    const bool ribGaps = params.ribGaps >= 0.5;
+    const double ribStyle = ribGaps ? jsm::round(core::clamp(params.ribStyle, 0, 2)) : 0;
+    return visual.visualVersion == ochreVisualVersion && ribGaps && ribStyle == 2;
+}
+
 BuildOptions previewOptions() {
     BuildOptions o;
     o.grid = 6;
@@ -311,7 +318,26 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         o.ny = F.ny;
         o.g = g;
         o.y0 = F.y0;
-        ST = ribStyle == 1 ? ribs::ribFrame(L, o) : ribStyle == 2 ? ribs::voronoi(L, o) : ribs::struts(L, o);
+        if (visualV2Active(L.P, opts.visual)) {
+            std::vector<std::uint64_t> ids;
+            for (const layout::Surface& S : L.surfs) {
+                const std::size_t in = static_cast<std::size_t>(S.inputIndex);
+                ids.push_back(in < opts.surfaceIds.size() ? opts.surfaceIds[in] : 0);
+            }
+            const std::uint32_t noise = visual::noiseSeed(jsm::toUint32(L.seed));
+            const visual::Bedding bedding(L.curves, ids, noise);
+            ribs::OchreOptions ochre;
+            ochre.look = opts.visual.forBuild();
+            ochre.seed = noise;
+            ochre.frame = {opts.worldOriginM[0], opts.worldOriginM[1]};
+            ochre.bedding = &bedding;
+            ochre.partDepth = BODY.depth;
+            ST = ribs::voronoiOchre(L, o, ochre);
+        } else {
+            ST = ribStyle == 1   ? ribs::ribFrame(L, o)
+                 : ribStyle == 2 ? ribs::voronoi(L, o)
+                                 : ribs::struts(L, o);
+        }
     }
     const bool framed = ST && ST->count; // the frame has openings
     constexpr double STRUT_KEEP = 6;
@@ -749,6 +775,17 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         stats->cells = static_cast<int>(F.act.size());
     }
     terrain.projection = opts.projection;
+    if (visualV2Active(L.P, opts.visual)) {
+        terrain.visual.version = ochreVisualVersion;
+        terrain.visual.params = opts.visual.forBuild();
+        terrain.visual.originM = opts.worldOriginM;
+        // one surface per surviving curve, in the order of `source.curves`; the identity of each is the one
+        // given for the curve it came from (a curve dropped as too short leaves a gap in the input)
+        for (const layout::Surface& S : L.surfs) {
+            const std::size_t in = static_cast<std::size_t>(S.inputIndex);
+            terrain.visual.surfaceIds.push_back(in < opts.surfaceIds.size() ? opts.surfaceIds[in] : 0);
+        }
+    }
     return terrain;
 }
 } // namespace prkos::terrain

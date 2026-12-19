@@ -8,7 +8,8 @@
 /// G-buffer (owner face, depth, wall normals) from the prisms of the scene drawn far -> near; relief (edge
 /// distance of every front face); volume of the rounded masses; shingles; hole depth; low-resolution depth;
 /// shadows (ray march with a min-depth pyramid); ambient occlusion; shading (toon, sky, bounce, rim, contact
-/// lines); then the colour rule of the material. README.md of this module lists every deliberate deviation.
+/// lines); then the colour rule of the material, or for a scene of the OchreV1 look its pigment (ochre.hpp),
+/// lit once in linear light. README.md of this module lists every deliberate deviation.
 ///
 /// A tile does not depend on how the world is cut into tiles: every low-resolution field lies on a lattice
 /// fixed in the world and has the margins its filters need. Painting is deterministic.
@@ -48,10 +49,34 @@
 namespace prkos::terrain::paint {
 /// @brief What a tile shows.
 enum class Mode {
-    Material, ///< The colour rule of the material (needs a material; without one: Clay).
-    Clay,     ///< Neutral material: the structure and the light, no texture.
-    Parts     ///< Colour by part kind (KIND_COLOURS), shaded.
+    /// The colour rule of the material (needs a material; without one: Clay). A scene of the OchreV1 look
+    /// is painted with its pigment instead (ochre.hpp), with or without a material.
+    Material,
+    Clay,  ///< Neutral material: the structure and the light, no texture.
+    Parts, ///< Colour by part kind (KIND_COLOURS), shaded.
+    Mask   ///< OchreV1: one of its masks (TileRequest::mask), unlit; Clay for a scene of the Legacy look.
 };
+
+/// @brief Which mask Mode::Mask shows, as numbers 0..255 per channel and the rock's coverage as alpha.
+enum class MaskView : std::uint8_t {
+    Compactness, ///< Grey: the compactness C of the rock (visualField.hpp).
+    Zones,       ///< The zone of the compactness: almost whole, weak, medium, eroded (MASK_COLOURS 0..3).
+    Openings,    ///< The class of the openings: see-through, recess, shallow, deep (MASK_COLOURS 4..7).
+    Depth,       ///< Grey: the depth of a blind cavity, 48 units white; see-through openings MASK_COLOURS 4.
+    Pigment,     ///< Red: old paint, green: oxidation, blue: the peeled coat.
+    Exposure     ///< Red: the exposure E, green: wet, blue: the grooves of the layers.
+};
+/// @brief The fixed colours of the mask views (0..255): the four zones, then the four classes of opening.
+/// Rock outside any opening is MASK_ROCK in the views of the openings.
+inline constexpr std::array<std::array<std::uint8_t, 3>, 8> MASK_COLOURS{{{58, 92, 168},
+                                                                          {96, 164, 96},
+                                                                          {226, 184, 72},
+                                                                          {206, 72, 52},
+                                                                          {84, 206, 255},
+                                                                          {255, 222, 128},
+                                                                          {236, 148, 60},
+                                                                          {160, 64, 28}}};
+inline constexpr std::array<std::uint8_t, 3> MASK_ROCK{40, 40, 40};
 
 /// @brief One tile: a rectangle of the world and its resolution.
 /// @details The picture has `round(worldWidth * pixelsPerUnit)` x `round(worldHeight * pixelsPerUnit)`
@@ -70,6 +95,7 @@ struct TileRequest {
     /// Cast the scene's shadows (step 4). Off: the picture as if nothing cast a shadow, faster. A Surface
     /// never has them: the renderer that lights it casts them itself (Shading::shadows).
     bool shadows{true};
+    MaskView mask{MaskView::Pigment}; ///< What Mode::Mask shows.
 };
 
 /// @brief An RGBA8 picture with STRAIGHT (not premultiplied) alpha, rows top to bottom.
@@ -88,6 +114,8 @@ struct Image {
 ///   v0     = ambient * ao + diffuse * toon(max(0, n.l)) * (1 - shadow * s) * (0.6 + 0.4 * ao)
 ///            + bounce + rim + hole sky                  (as paintTile(); the light's colour by their shares)
 ///   colour = finishColour(terms, v0 * factor, light colour, holeGrey * hole), then + luma * tone
+///   OchreV1: the rim times material.a / 255, colour = sRGB(linear(material.rgb) * v0 * factor * light
+///   colour)
 /// @endverbatim
 struct Surface {
     int width{}, height{};
@@ -101,7 +129,9 @@ struct Surface {
     /// hole (255 = all of it) and the coverage (the picture's alpha).
     std::vector<std::uint8_t> light;
     /// RGBA8, the colour rule's terms (ColourTerms; zero for Clay): warmth (255 = 1), stain (255 = 1),
-    /// saturation (128 = 1) and the plate's tone (128 + 254 * tone).
+    /// saturation (128 = 1) and the plate's tone (128 + 254 * tone). OchreV1 (Shading::ochre): the albedo
+    /// in sRGB, the plate's tone in it, and the share of the rim light the face keeps (255 = all of it;
+    /// VisualParamsV2::highlights on the rock, all of it on the walk plates).
     std::vector<std::uint8_t> material;
 };
 
@@ -132,7 +162,8 @@ struct Shading {
     double holeSky{}, holeUp{}, holeAmbient{}, holeCool{}, holeGrey{};
     Colour holeColour{1, 1, 1};
     double toonSteps{}, toonSoft{1}; ///< Levels of the direct light (0 = smooth) and their soft share.
-    const Material* material{};      ///< The colour rule; null = Clay. Lives as long as the scene.
+    const Material* material{};      ///< The colour rule; null = Clay or OchreV1. Lives as long as the scene.
+    bool ochre{}; ///< The OchreV1 look: the surface holds an albedo (see Surface::material).
     /// The shadows the scene casts (step 4), for a renderer that casts them itself; its rays end when they
     /// are nearer than `nearest` (the scene's nearest depth, less the relief).
     ShadowRay shadows{};
@@ -171,6 +202,8 @@ private:
 /// @param scene The scene; everything needed is copied, it may be destroyed afterwards.
 /// @param material The compiled material or null (Clay and Parts only). NOT copied: it must outlive the
 /// prepared scene and every paintTile() call. Its stone turns the light colours of the scene (harmonize).
+/// A scene of the OchreV1 look (scene::Scene::visual version 2) is painted with its own pigment and palette
+/// (ochre.hpp) and keeps the light colours of the scene: the material is not used.
 PreparedScene prepare(const scene::Scene& scene, const Material* material);
 
 /// @brief Scratch memory of the painter: one per thread, reused from tile to tile (no allocation per tile

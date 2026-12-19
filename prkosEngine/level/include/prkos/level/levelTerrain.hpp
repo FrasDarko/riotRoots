@@ -28,6 +28,8 @@
 ///   brief.curves = {{u"walk-1", {{0, 16}, {20, 14}, {45, 9}, {75, 16}}}}; // where the player walks
 ///   brief.parameters["arches"] = 2;                                  // the rest keeps its default
 ///   brief.setCurveParameter(u"walk-1", "legs", 0);                   // this level stands on solid rock
+///   brief.look = prkos::TerrainLook::ochre();                        // the look of new levels (OchreV1)
+///   brief.look.params.paletteId = *prkos::terrain::paletteIndex("slate"); // recolours, rebuilds nothing
 ///
 ///   // On a worker thread: about 0.2 s for this size (a Preview is several times faster). A level
 ///   // passes the bounds of its other content, so that the ground reaches under it.
@@ -47,7 +49,9 @@
 #include "prkos/geometry/perspective.hpp"
 #include "prkos/level/groundSurvey.hpp"
 #include "prkos/procgen/terrain/description.hpp"
+#include "prkos/procgen/terrain/palette.hpp"
 #include "prkos/procgen/terrain/scene.hpp"
+#include "prkos/procgen/terrain/visual.hpp"
 
 #include <array>
 #include <cstddef>
@@ -140,6 +144,82 @@ inline constexpr std::array<TerrainControl, 10> terrainCurveControls{{
     {"dark", "Closed cave (0 = open gallery, 1 = dark cave)", 0, 1, 0.05},
 }};
 
+/// @brief One adjustable parameter of the OchreV1 look: its name in level files, its label and range in
+/// an editor, and the member of terrain::VisualParamsV2 it is.
+struct LookControl {
+    std::string_view name;  ///< Key in the `look` block of a level file.
+    std::string_view label; ///< Short description for an editor.
+    double minimum, maximum, step;
+    double terrain::VisualParamsV2::* field;
+    /// Whether it changes what is generated (the openings of the rock); otherwise it only colours it, and
+    /// changing it regenerates nothing.
+    bool built;
+};
+/// @brief The parameters of the OchreV1 look, in the order an editor shows them. The defaults are those of
+/// terrain::VisualParamsV2.
+inline constexpr std::array<LookControl, 13> terrainLookControls{{
+    {"compactness", "Compactness of the rock", 0, 1, 0.01, &terrain::VisualParamsV2::compactness, true},
+    {"variation", "Variation of the compactness", 0, 1, 0.01, &terrain::VisualParamsV2::variation, true},
+    {"zoneM", "Size of a zone (m)", 8, 30, 0.5, &terrain::VisualParamsV2::zoneM, true},
+    {"holeDensity", "Density of the body's openings", 0, 1.5, 0.05, &terrain::VisualParamsV2::holeDensity,
+     true},
+    {"throughRatio", "See-through share of the openings", 0, 1, 0.05, &terrain::VisualParamsV2::throughRatio,
+     true},
+    {"angleDeg", "Change of direction (degrees)", 0, 25, 1, &terrain::VisualParamsV2::angleDeg, true},
+    {"warpM", "Warp of the outlines (m)", 0, 0.75, 0.05, &terrain::VisualParamsV2::warpM, true},
+    {"macro", "Large patches of tone", 0, 1, 0.05, &terrain::VisualParamsV2::macro, false},
+    {"layer", "Tone of the layers", 0, 1, 0.05, &terrain::VisualParamsV2::layer, false},
+    {"roughness", "Roughness", 0, 1, 0.05, &terrain::VisualParamsV2::roughness, false},
+    {"highlights", "Glint of edges", 0, 1, 0.05, &terrain::VisualParamsV2::highlights, false},
+    {"peel", "Peeled coat", 0, 1, 0.05, &terrain::VisualParamsV2::peel, false},
+    {"micro", "Fine detail of the pigment", 0, 1, 0.05, &terrain::VisualParamsV2::micro, false},
+}};
+
+/// @brief How the rock looks, apart from its shape: the visual procedure, its parameters, the palette and
+/// the colours the designer changed.
+/// @details A level saved before OchreV1 has the Legacy look (`params.visualVersion` 1), which ignores
+/// everything else and is written to no file; a new level gets TerrainLook::ochre(). The palette is a
+/// preset of terrain::PALETTES by `params.paletteId` (a file names it), and `colours` replaces single
+/// roles of it. What changes only the colours (`forBuild` drops it) never regenerates the rock.
+struct TerrainLook {
+    terrain::VisualParamsV2 params = terrain::legacyVisual();
+    /// The colour the designer set for a role of the palette, by terrain::PaletteRole; empty: the preset's.
+    std::array<std::optional<terrain::Rgb8>, terrain::paletteRoleCount> colours{};
+    bool operator==(const TerrainLook&) const = default;
+
+    /// @return The look of new levels: OchreV1, every parameter at its default, the ochre palette.
+    static TerrainLook ochre() {
+        TerrainLook look;
+        look.params = terrain::VisualParamsV2{};
+        return look;
+    }
+    /// @return Whether this is the OchreV1 look.
+    bool isOchre() const {
+        return params.visualVersion == terrain::ochreVisualVersion;
+    }
+    /// @return What the generation depends on: the same look without the palette, the colours and the
+    /// painting parameters, or the one Legacy look.
+    TerrainLook forBuild() const {
+        TerrainLook built;
+        if (isOchre()) {
+            built.params = params.forBuild();
+        }
+        return built;
+    }
+    /// @return The colour of a role: the designer's, or the preset's.
+    terrain::Rgb8 colour(terrain::PaletteRole role) const {
+        const auto index = static_cast<std::size_t>(role);
+        return colours[index] ? *colours[index]
+                              : terrain::PALETTES[params.paletteId % terrain::PALETTES.size()].roles[index];
+    }
+};
+
+/// @return The persistent identity of a terrain curve for the generator (terrain::BuildOptions::surfaceIds):
+/// a 64-bit hash of its identifier, FNV-1a over the bytes of its UTF-16 code units, low byte first. The
+/// details of the rock under a curve follow from it, so they stay with the curve when other curves are added,
+/// removed or reordered; a copy of a curve has an identifier of its own and so details of its own.
+std::uint64_t terrainSurfaceId(const Id& curve);
+
 /// @brief Authored terrain of a level. Plain data in metres, +X right and +Y
 /// down; saved in the level file.
 struct TerrainBrief {
@@ -160,6 +240,8 @@ struct TerrainBrief {
     /// the terrain's values for the rest; changing them leaves those of the
     /// other curves exactly as they were (terrain::layout::CurveParams).
     std::map<Id, std::map<std::string, double>> curveParameters;
+    /// How the rock looks: Legacy for a terrain that was authored before OchreV1.
+    TerrainLook look;
     bool operator==(const TerrainBrief&) const = default;
 
     /// @return The authored value of a parameter, or the generator's default.
@@ -233,7 +315,9 @@ public:
     Perspective view;                 ///< The view it was built and lit for.
     TerrainDetail detail{};           ///< A Preview has an approximate collision and an empty ground.
     terrain::Description description; ///< The rock in generator units (see description.hpp).
-    terrain::scene::Scene scene;      ///< Depth-sorted prisms for prkos::terrainPaint.
+    /// Depth-sorted prisms for prkos::terrainPaint, with the brief's look: its palette, colours and
+    /// painting parameters reach the painter here (the pieces keep only what built them).
+    terrain::scene::Scene scene;
     /// The depth of the front of the walkable plates, in generator units (the scene's z, +z away from the
     /// viewer): characters walk halfway back over them, and the front of every room and of the rock laid
     /// over it (Earthworks) stands here, so that rooms and rock cast their shadows on each other where

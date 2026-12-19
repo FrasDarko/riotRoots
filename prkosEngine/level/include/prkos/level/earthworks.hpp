@@ -12,10 +12,11 @@
 ///   surface, with a stone or two on it.
 ///
 /// Both are terrain plates (lips like the rock around them, heaps as talus) in the terrain's world
-/// units, painted by the terrain painter in the level's light. Draw them after the rooms and before
-/// the characters. They are decoration: collision is not changed. Rooms are drawn walkFrontM lower than their
-/// gameplay outline (prkos/geometry/perspective.hpp), and so are the earthworks that belong to them. They
-/// stand a little in front of the rooms (LevelTerrain::frontZ), so that they cast their shadows on them.
+/// units, painted by the terrain painter in the level's light and the look of the rock (TerrainLook).
+/// Draw them after the rooms and before the characters. They are decoration: collision is not changed.
+/// Rooms are drawn walkFrontM lower than their gameplay outline (prkos/geometry/perspective.hpp), and so
+/// are the earthworks that belong to them. They stand a little in front of the rooms
+/// (LevelTerrain::frontZ), so that they cast their shadows on them.
 ///
 /// @code
 ///   auto rock = prkos::generateTerrain(*document.terrain, prkos::TerrainDetail::Full, nullptr,

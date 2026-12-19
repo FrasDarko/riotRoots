@@ -1,6 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 // A terrain tile painted as its surface (prkos::terrain::paint::Surface), lit here: the shading of paintTile()
+// (with the material's colour rule, or for the OchreV1 look the albedo of the surface in linear light)
 // under the level's sun, the same picture to within the rounding of the surface (the terrain tests light it
 // again the same way) and the shadows rock and rooms cast on the GPU, with the lamps' light added to the
 // shading value as the sun's is, in their shadows. What buildings set into the terrain take of the rock
@@ -10,7 +11,7 @@ layout(location = 1) in vec2 positionM;
 layout(location = 0) out vec4 pixel;
 layout(set = 2, binding = 0) uniform sampler2D geometry; // Octahedral normal u and v, depth, value factor / 4.
 layout(set = 2, binding = 1) uniform sampler2D lighting; // Occlusion, shadow, hole sky, coverage.
-layout(set = 2, binding = 2) uniform sampler2D terms;    // Warmth, stain, saturation, tone.
+layout(set = 2, binding = 2) uniform sampler2D terms;    // Warmth, stain, saturation, tone (or albedo, rim).
 // The shadow lattice (shadow.glsl): the sun's softened cast shadow, its depth (far where empty) and the
 // lamps' shadows.
 layout(set = 2, binding = 3) uniform sampler2D castShadow;
@@ -28,7 +29,7 @@ layout(set = 3, binding = 1, std140) uniform Shading { // prkos::paint::TerrainS
     vec4 light;   // Ambient, diffuse, shadow, bounce.
     vec4 sky;     // The sky's share of the ambient, its rim, the rim's power, toon steps.
     vec4 hole;    // Sky through a hole, its upward bias, the ambient it takes, the turn to its colour.
-    vec4 misc;    // Grey of the hole walls, toon softness, 1 with a material, cavity amount.
+    vec4 misc;    // Grey of the hole walls, toon softness, 1 with a material (2: OchreV1), cavity amount.
     vec4 bounceColour, skyColour, holeColour; // Luma 1.
     vec4 red, gold, stainTint, cavityTint, satDust; // The material's colour rule.
     vec4 stainFade; // From, to; z: the ramp's domain (VMAX).
@@ -56,6 +57,14 @@ vec3 rampAt(int i) {
     int k = i * 3;
     return vec3(ramp[k >> 2][k & 3], ramp[(k + 1) >> 2][(k + 1) & 3], ramp[(k + 2) >> 2][(k + 2) & 3]);
 }
+// sRGB and linear light (OchreV1: prkos::terrain::paint::ochre).
+vec3 linearOf(vec3 c) {
+    return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), greaterThan(c, vec3(.04045)));
+}
+vec3 srgbOf(vec3 c) {
+    c = clamp(c, 0., 1.);
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, greaterThan(c, vec3(.0031308)));
+}
 // The direct light in steps with soft transitions.
 float toon(float v) {
     float x = v * sky.w, f = floor(x), t = clamp((x - f - .5 + misc.y / 2.) / misc.y, 0., 1.);
@@ -81,6 +90,9 @@ void main() {
     float rv = 0.;
     if (sky.y != 0.) {
         rv = sky.y * oc * max(-(n.x * sun.x + n.y * sun.y) / sun.w, 0.) * pow(max(1. - n.z, 0.), sky.z);
+        if (misc.z == 2.) { // OchreV1: the share of the rim the face keeps
+            rv *= m.w;
+        }
     }
     float up = 1. - hole.y + hole.y * max(-n.y, 0.), hv = hole.x * through * up;
     float v0 = light.x * oc + light.y * dl * (1. - light.z * shade) * (.6 + .4 * oc) + bv + rv + hv;
@@ -106,20 +118,25 @@ void main() {
             tint = (tint * v0 + lamped) / (v0 + lv);
             v0 += lv;
         }
-        // The colour rule (prkos::terrain::paint::finishColour).
         float v = v0 * factor;
-        float fade = clamp((v - stainFade.x) / (stainFade.y - stainFade.x), 0., 1.);
-        float stain = m.y * (1. - fade * fade * (3. - 2. * fade));
-        float cavity = clamp((1. - oc) / .7, 0., 1.) * misc.w;
-        int i = int(clamp(v / stainFade.z * 255., 0., 255.));
-        colour = rampAt(i) * (red.rgb + (gold.rgb - red.rgb) * m.x) * (1. + (stainTint.rgb - 1.) * stain) *
-                 (1. + (cavityTint.rgb - 1.) * cavity);
-        vec3 dust = luma(colour) * satDust.rgb;
-        colour = max(dust + (colour - dust) * (m.z * 255. / 128.), 0.);
-        colour = mix(colour, vec3(luma(colour)), misc.x * through);
-        colour = min(colour * tint, 255.);
-        // The plate's tone.
-        colour = clamp(colour + luma(colour) * ((m.w * 255. - 128.) / 254.), 0., 255.);
+        if (misc.z == 2.) {
+            // OchreV1: the albedo (sRGB, the plate's tone in it) lit once, in linear light.
+            colour = srgbOf(linearOf(m.rgb) * v * tint) * 255.;
+        } else {
+            // The colour rule (prkos::terrain::paint::finishColour).
+            float fade = clamp((v - stainFade.x) / (stainFade.y - stainFade.x), 0., 1.);
+            float stain = m.y * (1. - fade * fade * (3. - 2. * fade));
+            float cavity = clamp((1. - oc) / .7, 0., 1.) * misc.w;
+            int i = int(clamp(v / stainFade.z * 255., 0., 255.));
+            colour = rampAt(i) * (red.rgb + (gold.rgb - red.rgb) * m.x) *
+                     (1. + (stainTint.rgb - 1.) * stain) * (1. + (cavityTint.rgb - 1.) * cavity);
+            vec3 dust = luma(colour) * satDust.rgb;
+            colour = max(dust + (colour - dust) * (m.z * 255. / 128.), 0.);
+            colour = mix(colour, vec3(luma(colour)), misc.x * through);
+            colour = min(colour * tint, 255.);
+            // The plate's tone.
+            colour = clamp(colour + luma(colour) * ((m.w * 255. - 128.) / 254.), 0., 255.);
+        }
     }
     pixel = vec4(min(colour, 255.) / 255., l.w);
 }

@@ -1,6 +1,10 @@
 // Paints a terrain description to a PNG with the terrain painter (prkosEngine/procgen/terrainPaint).
 // A hand tool for looking at the painter's output.  terrain_paint_probe --help
+#include "pipelineSupport.hpp"
+
+#include "prkos/procgen/terrain/build.hpp"
 #include "prkos/procgen/terrain/description.hpp"
+#include "prkos/procgen/terrain/palette.hpp"
 #include "prkos/procgen/terrain/scene.hpp"
 #include "prkos/procgen/terrainPaint/painter.hpp"
 
@@ -23,7 +27,11 @@ const char* const usage =
     "  --out <file.png>      output picture                                       [terrain.png]\n"
     "  --scale <s>           pixels per world unit                                [1]\n"
     "  --view <x y w h>      world rectangle to paint                             [the whole world]\n"
-    "  --mode <m>            material | clay | parts                              [material]\n"
+    "  --mode <m>            material | clay | parts | mask                       [material]\n"
+    "  --ochre               a golden case generated again from its input in the OchreV1 look\n"
+    "  --palette <name>      OchreV1: ochre | slate | terracotta | olive          [ochre]\n"
+    "  --mask <view>         OchreV1, mode mask: compactness | zones | openings | depth | pigment | "
+    "exposure  [pigment]\n"
     "  --light <angle>       angle of the light from the vertical, + = from the left   [25]\n"
     "  --background <r g b>  composite over this colour (default: keep the alpha)\n"
     "  --tiles <n>           paint as n x n tiles and stitch them (to look for seams)  [1]\n"
@@ -66,10 +74,10 @@ paint::Texture loadPng(const std::string& path) {
 
 int main(int argc, char** argv) {
     std::string input, materialDir = "assets/materials/terrain/gen", outPath = "terrain.png",
-                       mode = "material";
+                       mode = "material", palette = "ochre", mask = "pigment";
     double scale = 1, light = 25, view[4] = {0, 0, 0, 0};
     int tiles = 1, repeat = 1, background[3] = {-1, -1, -1};
-    bool hasView = false, baked = false, withSurface = false;
+    bool hasView = false, baked = false, withSurface = false, ochre = false;
     for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
         const auto value = [&](int count) {
@@ -96,6 +104,12 @@ int main(int argc, char** argv) {
             tiles = std::max(1, std::atoi(value(1))), i++;
         } else if (arg == "--repeat") {
             repeat = std::max(1, std::atoi(value(1))), i++;
+        } else if (arg == "--ochre") {
+            ochre = true;
+        } else if (arg == "--palette") {
+            palette = value(1), i++;
+        } else if (arg == "--mask") {
+            mask = value(1), i++;
         } else if (arg == "--baked") {
             baked = true;
         } else if (arg == "--surface") {
@@ -125,10 +139,23 @@ int main(int argc, char** argv) {
     try {
         // a bare description, or a golden case whose `terrain` member is the description
         const nlohmann::json document = nlohmann::json::parse(readText(input), nullptr, true, true);
-        const Description terrain =
+        Description terrain =
             fromJson(document.contains("terrain") ? document.at("terrain").dump() : document.dump());
+        if (ochre) {
+            const terrainTest::json source = terrainTest::json::parse(document.at("input").dump());
+            BuildOptions build;
+            build.visual = VisualParamsV2{};
+            terrain = prkos::terrain::build(layout::generate(terrainTest::readCurves(source.at("curves")),
+                                                             terrainTest::readParams(source.at("params"))),
+                                            build);
+        }
         scene::Options options;
         options.lightAngle = light;
+        if (const std::optional<std::uint32_t> id = paletteIndex(palette)) {
+            options.look.emplace().paletteId = *id;
+        } else {
+            throw std::runtime_error("unknown palette " + palette);
+        }
         const scene::Scene sceneData = scene::build(terrain, options);
 
         const paint::Descriptor descriptor =
@@ -151,7 +178,14 @@ int main(int argc, char** argv) {
         }
         const paint::Mode paintMode = mode == "clay"    ? paint::Mode::Clay
                                       : mode == "parts" ? paint::Mode::Parts
+                                      : mode == "mask"  ? paint::Mode::Mask
                                                         : paint::Mode::Material;
+        const paint::MaskView maskView = mask == "compactness" ? paint::MaskView::Compactness
+                                         : mask == "zones"     ? paint::MaskView::Zones
+                                         : mask == "openings"  ? paint::MaskView::Openings
+                                         : mask == "depth"     ? paint::MaskView::Depth
+                                         : mask == "exposure"  ? paint::MaskView::Exposure
+                                                               : paint::MaskView::Pigment;
         // the picture is cut into tiles of whole pixels, so the tiles lie on one pixel lattice
         const int width = std::max(1, static_cast<int>(view[2] * scale + 0.5)),
                   height = std::max(1, static_cast<int>(view[3] * scale + 0.5));
@@ -178,6 +212,7 @@ int main(int argc, char** argv) {
                     request.worldHeight = (py1 - py0) / scale;
                     request.pixelsPerUnit = scale;
                     request.mode = paintMode;
+                    request.mask = maskView;
                     if (withSurface) {
                         paint::paintSurface(prepared, request, context, tileSurface);
                         tile = {};

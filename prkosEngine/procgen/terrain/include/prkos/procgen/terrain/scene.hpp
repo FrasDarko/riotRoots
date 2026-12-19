@@ -37,6 +37,8 @@
 /// @endcode
 #pragma once
 #include "prkos/procgen/terrain/description.hpp"
+#include "prkos/procgen/terrain/palette.hpp"
+#include "prkos/procgen/terrain/visualField.hpp"
 
 #include <array>
 #include <cstdint>
@@ -298,6 +300,9 @@ struct Floor {
     /// (even-odd). The renderer rounds terraces like front faces; bottoms stay flat.
     Rings rings;
     double depth{}; ///< Depth of the face, relative to the prism's z.
+    /// OchreV1 (Hole::cavity): the class of the blind cavity this is the bottom of; empty for the floors of
+    /// the Legacy look and for terraces. The painter gives such a floor its own colour (see terrainPaint).
+    std::optional<CavityKind> cavity;
 };
 
 /// @brief One prism of the scene.
@@ -349,6 +354,10 @@ struct Hole {
     double width{}; ///< Width of its funnel, world units: HoleDepth::width x the hole's inradius, clamped.
     double z{};     ///< Front depth of the part (the tunnel, for its haze).
     double depth{}; ///< Thickness of the part.
+    /// OchreV1 (terrain::Hole::cavity): the opening's class and, for a blind cavity, its depth in units;
+    /// empty and 0 in the Legacy look.
+    std::optional<CavityKind> cavity;
+    double cavityDepth{};
 };
 
 /// @brief The rock behind the back wall of a cave (Parts::caves): a prism of the cave's outline, `gap`
@@ -430,6 +439,19 @@ struct Scene {
     /// along it.
     double ribAngle{};
     CaveLight caves; ///< The light inside the caves; empty (w = 0) without caves.
+    /// The visual procedure of the rock (visual.hpp): the description's, with the members that only colour
+    /// it taken from Options::look. Version 1 (Legacy) needs nothing else; for OchreV1 (version 2) a painter
+    /// takes from it the parameters of the pigment, the frame of the level's world and the curves'
+    /// identities.
+    VisualInfo visual;
+    /// OchreV1: the seed of the look's noise, visual::noiseSeed of the description's seed (0 in Legacy).
+    std::uint32_t noiseSeed{};
+    /// OchreV1: the layers of the rock (visualField.hpp) from the description's curves and identities, for
+    /// the pigment that follows them. Empty in the Legacy look.
+    visual::Bedding bedding;
+    /// OchreV1: the colour the designer set for a role of the palette, by PaletteRole; empty: the preset's
+    /// (PALETTES[visual.params.paletteId]).
+    std::array<std::optional<Rgb8>, paletteRoleCount> colours{};
 };
 
 /// @brief Options of scene::build. Every member starts at the reference's default.
@@ -462,6 +484,12 @@ struct Options {
     /// The funnels of the holes; empty = none (then the scene lists no holes).
     std::optional<HoleDepth> holeDepth{HOLE_DEPTH};
     double tone{1}; ///< Multiplier of TONE (the value of every plate; 0 = all plates alike).
+    /// The OchreV1 look's members that only colour the rock (palette, macro, layer, roughness, highlights,
+    /// peel, micro): a description keeps only what built it (VisualParamsV2::forBuild), so the level passes
+    /// its look here. Empty: their defaults. Ignored in the Legacy look.
+    std::optional<VisualParamsV2> look;
+    /// The designer's colours of single roles of the palette (Scene::colours). Ignored in the Legacy look.
+    std::array<std::optional<Rgb8>, paletteRoleCount> colours{};
 };
 
 /// @brief Build the scene of a terrain description.
@@ -469,6 +497,10 @@ struct Options {
 /// @param opts Light and look; see Options.
 /// A cave (Parts::caves) adds a prism of kind DEEP behind its back wall (DEEP_WALL) and its light
 /// (Scene::caves). Without caves the scene is what it was before caves existed.
+/// In the OchreV1 look (Description::visual) the scene carries the look and the bedding of the rock
+/// (Scene::visual, bedding, colours); a blind cavity shallower than one unit is not cut, its funnel alone
+/// shades it (normal and occlusion), and the floor of every other one names its class (Floor::cavity).
+/// The Legacy look gives the scene it always gave.
 /// @return The scene with its prisms sorted far -> near. Parts at (almost) the same depth are sorted
 /// lower ones first, so an upper plate's overhanging lip is drawn over the top face of the plate
 /// below it. The sort key is `round(sortZ / 3)` descending, then `sortY` descending, and stable.

@@ -35,6 +35,8 @@
 #include "prkos/procgen/terrain/core.hpp"
 #include "prkos/procgen/terrain/description.hpp"
 #include "prkos/procgen/terrain/layout.hpp"
+#include "prkos/procgen/terrain/visual.hpp"
+#include "prkos/procgen/terrain/visualField.hpp"
 
 #include <array>
 #include <cstdint>
@@ -178,6 +180,49 @@ struct VoronoiTable {
     std::optional<double> through = 1;
 };
 inline constexpr VoronoiTable VORONOI{};
+
+/// @brief The Voronoi ribs of the OchreV1 look (see voronoiOchre).
+/// @details The candidate lattice is that of VORONOI (`cell` x holeSize / 1.4 across the ribs, rows 0.866
+/// apart, `jitter`, stretched `latticeElong` x along the ribs), laid in the level's world, so a candidate has
+/// the same identity in every piece. Each candidate has its own direction and axis ratio (`elong`), the
+/// metric of its cell. The widths, roundings, rims and limits are VORONOI's: openings keep `rim` from the
+/// open air, `capRim` below the cap and `base` above the ground, ribs `width` wide with fillets of `round`,
+/// flaring into the cap by `flare`; an opening less than `minInner` deep anywhere, or a gallery ceiling
+/// thinner than `minThick`, or a thin band less than `ribBand` deep, stays closed; smaller than `minArea`
+/// too.
+struct OchreTable {
+    double cell = 60, jitter = 0.45, latticeElong = 2.2;
+    std::array<double, 2> elong{1.3, 3.2};
+    std::array<double, 2> width{18, 26};
+    double round = 12, flare = 16, rim = 14, capRim = 18, base = 24;
+    double minInner = 6, minThick = 90, ribBand = 20, minArea = 600, oval = 10;
+    /// A candidate stays with `probability = clamp01(gain * density * (openFloor + openSlope * openWeight))`,
+    /// `openWeight = 1 - smoothstep(openFrom, openTo, C)`; `density = clamp(holeDensity / densityOne, 0,
+    /// densityMax)`.
+    double openFrom = 0.20, openTo = 0.93, openFloor = 0.08, openSlope = 1.35, densityOne = 0.45,
+           densityMax = 3.333334;
+    /// Near an opening of the rock face the ribs turn towards its outline: weight `arch` at the outline,
+    /// fading between `archBand` metres from it.
+    double arch = 0.55;
+    std::array<double, 2> archBand{1, 3};
+    /// The wander of the ribs' direction, degrees and the size of its features in metres: slow and fast.
+    std::array<double, 2> wanderSize{18, 4};
+    double fastDegrees = 5;
+};
+inline constexpr OchreTable OCHRE{};
+/// @brief The multiplier of the keep probability that makes the body's openings 0.60 of the Legacy count at
+/// the default parameters (calibrated on the seeds 0..19 of the acceptance harness; see visualTests).
+inline constexpr double OCHRE_GAIN = 0.6;
+
+/// @brief The classes of a blind cavity: the share of the blind draw `v` it takes (up to `upTo`, the first
+/// that fits) and its depth range in units.
+struct CavityClassTable {
+    CavityKind kind;
+    double upTo, lo, hi;
+};
+inline constexpr std::array<CavityClassTable, 3> CAVITY_CLASSES{{{CavityKind::Recess, 0.3125, 2.4, 7.2},
+                                                                 {CavityKind::Shallow, 0.6875, 7.2, 19.2},
+                                                                 {CavityKind::Deep, 1.0, 19.2, 48}}};
 
 /// @brief The parallel ribs (`Rock.ribs.RIBS`, layout param ribStyle = 1; see ribFrame).
 /// @details Ribs `pitch` apart (each moved by at most `jitter` x pitch), `width` wide. A gap that
@@ -402,6 +447,28 @@ Frame struts(const layout::Layout& L, const FrameOptions& o);
 /// base, scale (multiplied by VORONOI.cell / STRUTS.cell), minInner (at least VORONOI.minInner) and
 /// minBand (truthy: VORONOI.ribBand) survive the merge.
 Frame voronoi(const layout::Layout& L, const FrameOptions& o);
+/// @brief What the OchreV1 openings need besides FrameOptions: the look, where the piece lies in the level,
+/// and the layers of the rock.
+struct OchreOptions {
+    VisualParamsV2 look;              ///< As built (VisualParamsV2::forBuild).
+    std::uint32_t seed{};             ///< visual::noiseSeed of the level's seed.
+    visual::WorldFrame frame;         ///< Where the piece's units lie in the level's metres.
+    const visual::Bedding* bedding{}; ///< The layers; null: every rock is of medium hardness.
+    double gain = OCHRE_GAIN;         ///< See OCHRE_GAIN.
+    double partDepth{};               ///< Thickness of the part the cavities are cut into, units.
+};
+
+/// @brief The openings of the body in the OchreV1 look: a Voronoi pattern of candidate cells in the level's
+/// world, each kept or closed by one decision from the compactness of the rock at its centre, kept ones
+/// classified as see-through or as blind cavities of three depths.
+/// @details Every decision is taken per candidate and from the level's world only: the same candidate has the
+/// same direction, shape, decision and class in every piece, at every resolution and in a preview. A closed
+/// candidate still bounds its neighbours. Raising the density keeps the candidates it kept and adds some;
+/// raising the see-through share changes classes only. `FrameOptions` supplies the grid and masks, `scale`
+/// (holeSize / 1.4) and `minBand`; the other members of it are not read. Each opening carries its candidate
+/// and class in Hole::cavity.
+/// @return No frame when the part is nowhere thick enough or no opening remains.
+Frame voronoiOchre(const layout::Layout& L, const FrameOptions& o, const OchreOptions& ochre);
 /// @brief The parallel ribs (see RibsTable): a frame of the cap above, a rim along the lower outline,
 /// and between them a row of parallel straight ribs. An opening is what is left of the gap between
 /// two neighbouring ribs inside the frame.

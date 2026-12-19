@@ -29,6 +29,7 @@
 /// @endcode
 #pragma once
 #include "prkos/procgen/terrain/core.hpp"
+#include "prkos/procgen/terrain/visual.hpp"
 
 #include <array>
 #include <cstdint>
@@ -121,8 +122,30 @@ enum class HoleKind {
     Groove ///< `"groove"`: a shallow slit between the ribs of the eroded lattice.
 };
 
+/// @brief What a decorative opening of the body is in the OchreV1 look: see-through, or a blind cavity of
+/// one of three classes of depth (the depths are in Hole::depth).
+enum class CavityKind : std::uint8_t {
+    Through, ///< See-through: the background shows in it. Hole::through is set, Hole::depth is empty.
+    Recess,  ///< A blind cavity 2.4 to 7.2 units deep.
+    Shallow, ///< A blind cavity 7.2 to 19.2 units deep.
+    Deep     ///< A blind cavity 19.2 to 48 units deep.
+};
+
+/// @brief The identity and the class of an opening of the OchreV1 look.
+/// @details The identity is the candidate cell the opening was grown in, named by its global lattice
+/// indices, and the opening's index among the rings of that cell (sorted by centroid, x then y). It does
+/// not depend on how many openings there are, on the resolution, on the piece or on a preview or a full
+/// build, so a candidate can be followed while the density or the see-through share changes.
+struct Cavity {
+    CavityKind kind{CavityKind::Through};
+    std::int32_t cellI{}, cellJ{}; ///< The candidate cell's global lattice indices.
+    std::uint32_t ring{};          ///< Index of this opening among the rings of its cell.
+
+    bool operator==(const Cavity&) const = default;
+};
+
 /// @brief A cut out of the body or the recess.
-/// @details JSON members in this order: `kind, through, depth, ring, rim?`.
+/// @details JSON members in this order: `kind, through, depth, ring, rim?, cavity?`.
 struct Hole {
     HoleKind kind{HoleKind::Hole};
     /// See-through: cut through the front and the back face. Otherwise a blind recess cut `depth` deep
@@ -139,6 +162,10 @@ struct Hole {
     /// step by step. Optional member: a hole without terraces can carry no `rim` (empty optional) or an
     /// empty one (`"rim":[]`); the two mean the same and are told apart only to write them back as read.
     std::optional<std::vector<RimStep>> rim;
+    /// OchreV1 only (Description::visual.version 2): which candidate this opening grew in and what class
+    /// it is. `depth` stays the physical depth of a blind cavity in units and is empty for a see-through
+    /// opening, whatever an older funnel wrote. Empty in the Legacy look.
+    std::optional<Cavity> cavity;
 };
 
 /// @brief A part of one thickness with holes cut out of it: the body and the recess.
@@ -256,9 +283,27 @@ struct Walkable {
     std::vector<Polyline> lines; ///< Polylines `[x0, y0, x1, y1, ...]` from left to right.
 };
 
+/// @brief What the visual procedure left in the description (see visual.hpp).
+/// @details Version 1 (the Legacy look) leaves nothing: the member is default constructed, and it is not
+/// written to JSON. For OchreV1 it ties the terrain to the level's world, so that a painter samples the
+/// same noise the generator did, in whatever piece and tile it works.
+struct VisualInfo {
+    std::uint32_t version{legacyVisualVersion};
+    /// What built it: the members that decide what is built (VisualParamsV2::forBuild).
+    VisualParamsV2 params = legacyVisual();
+    /// The level's metres of the world's top left corner. A piece's description has its box's corner; after
+    /// the merge the level sets the corner of the whole extent.
+    std::array<double, 2> originM{};
+    /// The persistent identity of every curve of `source.curves`, in that order (BuildOptions::surfaceIds).
+    std::vector<std::uint64_t> surfaceIds;
+
+    bool operator==(const VisualInfo&) const = default;
+};
+
 /// @brief The complete terrain description.
 /// @details JSON members in this order: `format, version, world, source, projection, parts,
-/// collision, walkable`; `parts` holds `body, recess, beds, plates` and `caves` when there are any.
+/// collision, walkable`, then `visual` when the look is not Legacy; `parts` holds `body, recess, beds,
+/// plates` and `caves` when there are any.
 struct Description {
     static constexpr std::string_view format = "rockgen-terrain"; ///< Format tag.
     static constexpr int version = 3;                             ///< Incremented on incompatible changes.
@@ -269,11 +314,13 @@ struct Description {
     Parts parts;
     Collision collision;
     Walkable walkable;
+    VisualInfo visual;
 };
 
 /// @name Names of the kinds as the format writes them
 /// @{
 std::string_view name(HoleKind kind);
+std::string_view name(CavityKind kind);
 std::string_view name(BedKind kind);
 std::string_view name(PlateKind kind);
 /// @}

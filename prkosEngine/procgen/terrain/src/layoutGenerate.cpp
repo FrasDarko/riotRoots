@@ -197,7 +197,9 @@ Layout Generator::run(const std::vector<Curve>& curvesIn, std::span<const CurveP
     surfaces();
     sharedArches.assign(L.surfs.size(), 0);
     for (Surface& S : L.surfs) {
-        if (const int in = rawIn[at(S.si)]; at(in) < own.size()) {
+        const int in = rawIn[at(S.si)];
+        S.inputIndex = in;
+        if (at(in) < own.size()) {
             S.own = own[at(in)];
         }
     }
