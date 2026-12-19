@@ -126,7 +126,7 @@ Widgets to use:
   with the value in plot units, released). The axes stay still while a handle is dragged. See
   `CurveChart` and `ClimbChart` in workbench/curveCharts.hpp.
 - **Parameter panel** (`toolkit/paramPanel.hpp`): `toolkit::paramGroup(title, values, defaults, sliders)`
-  over a table of sliders (a member pointer, label, range, step, unit, units per shown unit - the shape of
+  over a table of sliders (a member pointer, key, label, range, step, unit, units per shown unit - the shape of
   `platformer::ParamSlider`) draws a collapsible group with a changed mark and a reset arrow per row and
   "Defaults"; `toolkit::paramSlider(spec, value, default)` for one row.
 - **Character view**: as above; set `view.view`, `view.display` and `view.defaults` for the page's framing.

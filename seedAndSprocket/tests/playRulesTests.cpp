@@ -9,7 +9,7 @@
 //   courses      a course survives JSON and a file unchanged; bad documents are refused with a reason
 //   presets      every course in assets/courses loads and a batter at its spawn stands on ground
 //   controls     the bindings, the up-jumps rule, the switching and the handing over of characters
-//   sliders      every tuning's slider table: captions, ranges that hold the defaults, steps
+//   sliders      every tuning's slider table: keys, captions, ranges that hold the defaults, steps
 // Usage: play_rules_tests <rule> <assets folder>
 #include "play/session.hpp"
 #include "prkos/input/controls.hpp"
@@ -21,8 +21,10 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace seedAndSprocket::play;
@@ -678,10 +680,20 @@ int controlsRule() {
 }
 
 // ------------------------------------------------------------------------------------------- sliders
-// Every tuning's slider table, as a tool shows it: a caption, a range that holds the default, a step that
-// fits the range, and a set that reads back.
+// A table's rows can be told apart by key: every row has one, no two the same.
+template <typename Row> void checkKeys(Rules& r, std::span<const Row> rows, const std::string& table) {
+    std::set<std::string_view> keys;
+    for (const Row& row : rows) {
+        r.require(!row.key.empty() && keys.insert(row.key).second,
+                  table + " " + std::string(row.label) + ": a key of its own");
+    }
+}
+
+// Every tuning's slider table, as a tool shows it: a key no other row of the table has, a caption, a range
+// that holds the default, a step that fits the range, and a set that reads back.
 template <typename T> void checkSliders(Rules& r, std::span<const Slider<T>> sliders, const char* table) {
     r.require(!sliders.empty(), std::string(table) + ": sliders");
+    checkKeys(r, sliders, table);
     static const T tuning{}; // (static: GCC's maybe-uninitialized misreads a local here)
     for (const Slider<T>& s : sliders) {
         const std::string at = std::string(table) + " " + std::string(s.label);
@@ -709,6 +721,7 @@ int slidersRule() {
     checkSliders(r, throwSliders(), "throw");
     checkSliders(r, swingSettingsSliders(), "swing");
     r.require(!timingToggles().empty(), "the timing's toggles");
+    checkKeys(r, timingToggles(), "timing");
     return r.finish("sliders");
 }
 

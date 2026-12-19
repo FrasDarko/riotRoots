@@ -72,19 +72,19 @@ constexpr double perMetre = unitsPerMetre;
 
 // The pod card's seed numbers, in its order, then the ball's own.
 const std::array<Slider<SeedKind>, 13> kindSliders = {{
-    slider(&SeedKind::sizeCm, "Pod size", 4, 30, 1, 1, "cm"),
-    slider(&SeedKind::gravity, "Gravity", 1, 30, 0.1, 1, "m/s²"),
-    slider(&SeedKind::restitution, "Bounciness", 0, 0.95, 0.01, 1, ""),
-    slider(&SeedKind::batEfficiency, "Bat efficiency q", 0, 0.5, 0.01, 1, ""),
-    slider(&SeedKind::massKg, "Mass", 0.005, 2, 0.005, 1, "kg"),
-    slider(&SeedKind::dragPerSecond, "Air drag", 0, 3, 0.01, 1, "/s"),
-    slider(&SeedKind::surfaceLoss, "Loss along the ground", 0, 0.9, 0.01, 1, ""),
-    slider(&SeedKind::rollBelow, "Rolls below", 0, 2, 0.01, 1, "m/s"),
-    slider(&SeedKind::rollDeceleration, "Rolling slows", 0, 10, 0.1, 1, "m/s²"),
-    slider(&SeedKind::stopBelow, "Stops below", 0, 1, 0.01, 1, "m/s"),
-    slider(&SeedKind::spinPerSpeed, "Tumble per speed", 0, 5, 0.1, 1, "rad/s per m/s"),
-    slider(&SeedKind::restSeconds, "Lies at rest for", 0, 30, 0.5, 1, "s"),
-    slider(&SeedKind::lifeSeconds, "Lives for", 1, 120, 1, 1, "s"),
+    slider(&SeedKind::sizeCm, "sizeCm", "Pod size", 4, 30, 1, 1, "cm"),
+    slider(&SeedKind::gravity, "gravity", "Gravity", 1, 30, 0.1, 1, "m/s²"),
+    slider(&SeedKind::restitution, "restitution", "Bounciness", 0, 0.95, 0.01, 1, ""),
+    slider(&SeedKind::batEfficiency, "batEfficiency", "Bat efficiency q", 0, 0.5, 0.01, 1, ""),
+    slider(&SeedKind::massKg, "massKg", "Mass", 0.005, 2, 0.005, 1, "kg"),
+    slider(&SeedKind::dragPerSecond, "dragPerSecond", "Air drag", 0, 3, 0.01, 1, "/s"),
+    slider(&SeedKind::surfaceLoss, "surfaceLoss", "Loss along the ground", 0, 0.9, 0.01, 1, ""),
+    slider(&SeedKind::rollBelow, "rollBelow", "Rolls below", 0, 2, 0.01, 1, "m/s"),
+    slider(&SeedKind::rollDeceleration, "rollDeceleration", "Rolling slows", 0, 10, 0.1, 1, "m/s²"),
+    slider(&SeedKind::stopBelow, "stopBelow", "Stops below", 0, 1, 0.01, 1, "m/s"),
+    slider(&SeedKind::spinPerSpeed, "spinPerSpeed", "Tumble per speed", 0, 5, 0.1, 1, "rad/s per m/s"),
+    slider(&SeedKind::restSeconds, "restSeconds", "Lies at rest for", 0, 30, 0.5, 1, "s"),
+    slider(&SeedKind::lifeSeconds, "lifeSeconds", "Lives for", 1, 120, 1, 1, "s"),
 }};
 
 } // namespace

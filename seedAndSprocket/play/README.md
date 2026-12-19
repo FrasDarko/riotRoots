@@ -68,7 +68,7 @@ exactly.
   more `ActionFrame` in `step`'s sources. Nothing reads keys: a source is any `prkos::input` frame (a
   keyboard, a pad, a network peer, a script).
 - **A tunable.** A member with its default and a comment in the tuning struct, and a row in its
-  slider table (label, range, step, unit), so Puppetworks shows it.
+  slider table (key, label, range, step, unit), so Puppetworks shows it.
 
 ## Tests
 

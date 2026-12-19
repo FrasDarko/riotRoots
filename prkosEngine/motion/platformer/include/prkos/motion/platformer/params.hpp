@@ -131,6 +131,7 @@ struct Params {
 /// @brief One parameter as a tuning tool shows it.
 struct ParamSlider {
     double Params::* member;    ///< The parameter.
+    std::string_view key;       ///< Stable identifier, for files and tests (camelCase, the member's name).
     std::string_view label;     ///< The slider's caption.
     double minimum;             ///< Lowest value, in display units.
     double maximum;             ///< Highest value, in display units.

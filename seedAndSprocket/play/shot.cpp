@@ -16,26 +16,26 @@ namespace biped = prkos::biped;
 constexpr double D2R = std::numbers::pi / 180;
 
 const std::array<Slider<ShotTuning>, 4> shotSliderTable = {{
-    slider(&ShotTuning::liftDeg, "Launch lift", -30, 60, 1, 1, "°"),
-    slider(&ShotTuning::shotStepDeg, "Shot angle step", 10, 45, 1, 1, "°"),
-    slider(&ShotTuning::reachCm, "Hit reach", 0, 40, 1, 1, "cm"),
-    slider(&ShotTuning::pathsDrawnMetres, "Paths drawn", 2, 40, 1, 1, "m"),
+    slider(&ShotTuning::liftDeg, "liftDeg", "Launch lift", -30, 60, 1, 1, "°"),
+    slider(&ShotTuning::shotStepDeg, "shotStepDeg", "Shot angle step", 10, 45, 1, 1, "°"),
+    slider(&ShotTuning::reachCm, "reachCm", "Hit reach", 0, 40, 1, 1, "cm"),
+    slider(&ShotTuning::pathsDrawnMetres, "pathsDrawnMetres", "Paths drawn", 2, 40, 1, 1, "m"),
 }};
 
 const std::array<Slider<TimingTuning>, 6> timingSliderTable = {{
-    slider(&TimingTuning::reactMs, "Reaction time", 0, 600, 10, 1, "ms"),
-    slider(&TimingTuning::lagMs, "System delay", 0, 150, 5, 1, "ms"),
-    wholeSlider(&TimingTuning::levels, "Ways", 0, 4, ""),
-    slider(&TimingTuning::bandMs, "Shortest way", 60, 250, 10, 1, "ms"),
-    slider(&TimingTuning::waitSeconds, "Wait at the load", 0.1, 0.6, 0.05, 1, "s"),
-    slider(&TimingTuning::waitMaxSeconds, "Stretched up to", 0.1, 0.6, 0.05, 1, "s"),
+    slider(&TimingTuning::reactMs, "reactMs", "Reaction time", 0, 600, 10, 1, "ms"),
+    slider(&TimingTuning::lagMs, "lagMs", "System delay", 0, 150, 5, 1, "ms"),
+    wholeSlider(&TimingTuning::levels, "levels", "Ways", 0, 4, ""),
+    slider(&TimingTuning::bandMs, "bandMs", "Shortest way", 60, 250, 10, 1, "ms"),
+    slider(&TimingTuning::waitSeconds, "waitSeconds", "Wait at the load", 0.1, 0.6, 0.05, 1, "s"),
+    slider(&TimingTuning::waitMaxSeconds, "waitMaxSeconds", "Stretched up to", 0.1, 0.6, 0.05, 1, "s"),
 }};
 
 const std::array<Toggle<TimingTuning>, 4> timingToggleTable = {{
-    {&TimingTuning::discrete, "Discrete aiming"},
-    {&TimingTuning::mid, "Way drawn mid-release"},
-    {&TimingTuning::ghosts, "Every way drawn"},
-    {&TimingTuning::click, "Click as the way changes"},
+    {&TimingTuning::discrete, "discrete", "Discrete aiming"},
+    {&TimingTuning::mid, "mid", "Way drawn mid-release"},
+    {&TimingTuning::ghosts, "ghosts", "Every way drawn"},
+    {&TimingTuning::click, "click", "Click as the way changes"},
 }};
 
 // (the prototype's LEVELS, by the count)

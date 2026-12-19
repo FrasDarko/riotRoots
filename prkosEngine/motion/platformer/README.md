@@ -10,7 +10,7 @@ of it as an `Intent` and exposes everything an animation needs in its state.
 | `prkos/motion/platformer/step.hpp` | `step`: one fixed step of the body; `Intent`, `Level`, `place`, `boxHits`; the climb's questions and reports (`climbCycle`, `climbTopAtHands`, `reportClimbPose`) |
 | `prkos/motion/platformer/body.hpp` | `Body`: the plain, copyable state between two steps |
 | `prkos/motion/platformer/model.hpp` | `Model`: parameters and curves of one kind of character; `jumpSummary` |
-| `prkos/motion/platformer/params.hpp` | `Params`: every speed, time and angle, with defaults; `paramSliders` (labels, ranges, units for a tool); `crouchDepthForHeight` |
+| `prkos/motion/platformer/params.hpp` | `Params`: every speed, time and angle, with defaults; `paramSliders` (keys, labels, ranges, units for a tool); `crouchDepthForHeight` |
 | `prkos/motion/platformer/speedCurve.hpp` | `SpeedCurves`: the ground speed over time for run and walk, as editable Béziers; presets; the live point |
 | `prkos/motion/platformer/jumpCurve.hpp` | `JumpCurves`, `JumpState`: a jump's height over time as editable Béziers, released early, bumped; presets; `simulate` |
 | `prkos/motion/platformer/climbRhythm.hpp` | `ClimbRhythm`: the climb's speed as a push per step, its mean and integral; presets |

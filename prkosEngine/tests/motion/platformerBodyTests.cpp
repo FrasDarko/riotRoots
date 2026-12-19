@@ -10,7 +10,9 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace prkos::platformer;
@@ -307,6 +309,11 @@ void checkParams(reference::Check& check, const Json& doc) {
     check.equal(matched == static_cast<int>(members.size()), true, "every member has a prototype default");
 
     const auto sliders = paramSliders();
+    std::set<std::string_view> keys;
+    for (const ParamSlider& slider : sliders) {
+        check.require(!slider.key.empty() && keys.insert(slider.key).second,
+                      "slider " + std::string(slider.label) + " has a key of its own");
+    }
     check.equal(sliders.size() == doc["PHYS"].size(), true, "as many sliders as the prototype");
     for (std::size_t i = 0; i < sliders.size() && i < doc["PHYS"].size(); ++i) {
         const Json& s = doc["PHYS"][i];

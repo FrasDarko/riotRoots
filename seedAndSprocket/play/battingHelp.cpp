@@ -19,19 +19,19 @@ constexpr double D2R = std::numbers::pi / 180;
 using State4 = std::array<double, 4>;
 
 const std::array<Slider<MeetTuning>, 13> meetSliderTable = {{
-    slider(&MeetTuning::nearUnits, "On it within", 0, 100, 1, unitsPerMetre / 100, "cm"),
-    slider(&MeetTuning::fadeUnits, "Faded out over", 0, 300, 1, unitsPerMetre / 100, "cm"),
-    slider(&MeetTuning::leanDeg, "Most turn by the bat's place", 0, 45, 1, 1, "°"),
-    wholeSlider(&MeetTuning::iterations, "Aim steps a frame", 1, 6, ""),
-    slider(&MeetTuning::lookSeconds, "Looks ahead", 0.2, 2, 0.05, 1, "s"),
-    slider(&MeetTuning::pastSeconds, "Looks back", 0, 1.5, 0.05, 1, "s"),
-    slider(&MeetTuning::insideUnits, "Reach inside", 0, 100, 1, unitsPerMetre / 100, "cm"),
-    slider(&MeetTuning::outsideUnits, "Reach outside", 0, 100, 1, unitsPerMetre / 100, "cm"),
-    slider(&MeetTuning::gapSeconds, "Gaps bridged", 0, 0.4, 0.01, 1, "s"),
-    wholeSlider(&MeetTuning::envelopeAims, "Reach measured at aims", 2, 12, ""),
-    slider(&MeetTuning::edgeDeg, "Beyond the aims", 0, 20, 1, 1, "°"),
-    slider(&MeetTuning::backFromDeg, "Behind her from", 60, 180, 5, 1, "°"),
-    slider(&MeetTuning::backGoneDeg, "Gone behind her at", 60, 180, 5, 1, "°"),
+    slider(&MeetTuning::nearUnits, "nearUnits", "On it within", 0, 100, 1, unitsPerMetre / 100, "cm"),
+    slider(&MeetTuning::fadeUnits, "fadeUnits", "Faded out over", 0, 300, 1, unitsPerMetre / 100, "cm"),
+    slider(&MeetTuning::leanDeg, "leanDeg", "Most turn by the bat's place", 0, 45, 1, 1, "°"),
+    wholeSlider(&MeetTuning::iterations, "iterations", "Aim steps a frame", 1, 6, ""),
+    slider(&MeetTuning::lookSeconds, "lookSeconds", "Looks ahead", 0.2, 2, 0.05, 1, "s"),
+    slider(&MeetTuning::pastSeconds, "pastSeconds", "Looks back", 0, 1.5, 0.05, 1, "s"),
+    slider(&MeetTuning::insideUnits, "insideUnits", "Reach inside", 0, 100, 1, unitsPerMetre / 100, "cm"),
+    slider(&MeetTuning::outsideUnits, "outsideUnits", "Reach outside", 0, 100, 1, unitsPerMetre / 100, "cm"),
+    slider(&MeetTuning::gapSeconds, "gapSeconds", "Gaps bridged", 0, 0.4, 0.01, 1, "s"),
+    wholeSlider(&MeetTuning::envelopeAims, "envelopeAims", "Reach measured at aims", 2, 12, ""),
+    slider(&MeetTuning::edgeDeg, "edgeDeg", "Beyond the aims", 0, 20, 1, 1, "°"),
+    slider(&MeetTuning::backFromDeg, "backFromDeg", "Behind her from", 60, 180, 5, 1, "°"),
+    slider(&MeetTuning::backGoneDeg, "backGoneDeg", "Gone behind her at", 60, 180, 5, 1, "°"),
 }};
 
 // (the prototype's sweepHit: the barrel's projection swept against a disc of `radius` moving from p0 to p1)
