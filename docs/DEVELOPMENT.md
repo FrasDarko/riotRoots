@@ -88,9 +88,9 @@ Three kinds of test carry most of the weight:
   `#include` breaks the module layering; `tools/checkLinks.py` fails when a Markdown link points at
   a file that does not exist (the frozen `docs/history` and `assets/history` records are exempt).
 
-One test needs a display: `foundry.editor.terrain-tool` (label `gui`) opens a hidden Foundry window
-and drives the Terrain tool and the camera with synthetic mouse and keyboard events. Without a
-display it reports itself as skipped; `ctest --preset release -LE gui` leaves it out entirely.
+The tests labelled `gui` need a display or a GPU. Those named `foundry.editor.*` open a hidden Foundry
+window and drive a tool or a section of the inspector with synthetic mouse and keyboard events. Without
+a display they report themselves as skipped; `ctest --preset release -LE gui` leaves them out entirely.
 
 Pictures are not compared by any test. Check rendering by running the programs:
 

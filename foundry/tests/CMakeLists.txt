@@ -1,9 +1,9 @@
 # Foundry tests.
 #
 # Headless (run by ctest): editing sessions, undo history, room placement, building rooms, windows, tunnels
-# and platforms, terrain editing, save and reload. Interface (run by ctest, skipped without a desktop): the
-# Terrain tool and the camera, the Building tool and its Tunnel and Platform modes, and an earlier room's
-# shape and tunnel.
+# and platforms, terrain editing, the look of the rock, save and reload. Interface (run by ctest, skipped
+# without a desktop): the Terrain tool, the Rock look section and the camera, the Building tool and its
+# Tunnel and Platform modes, and an earlier room's shape and tunnel.
 # Probes (built, run by hand): open a real window and measure or capture the GPU renderer.
 set(assets "${PRKOS_ASSETS_SOURCE}")
 set(level_fixtures "${PRKOS_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
@@ -32,6 +32,12 @@ prkos_warnings(terrain_editing_tests)
 prkos_windows_runtime(terrain_editing_tests)
 add_test(NAME foundry.editing.terrain COMMAND terrain_editing_tests "${assets}/levels/examples")
 
+add_executable(terrain_look_tests terrainLookTests.cpp)
+target_link_libraries(terrain_look_tests PRIVATE foundry_editing)
+prkos_warnings(terrain_look_tests)
+prkos_windows_runtime(terrain_look_tests)
+add_test(NAME foundry.editing.terrain-look COMMAND terrain_look_tests)
+
 add_executable(building_editing_tests buildingEditingTests.cpp)
 target_link_libraries(building_editing_tests PRIVATE foundry_editing)
 prkos_warnings(building_editing_tests)
@@ -51,6 +57,17 @@ add_test(NAME foundry.editor.terrain-tool COMMAND terrain_tool_tests
 # allocations until exit, so the sanitizer preset checks this test for memory errors but not for
 # leaks. The head-less tests above still check Foundry's own code for leaks.
 set_tests_properties(foundry.editor.terrain-tool PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
+# The Rock look section of the Terrain tab and its mask views, the same way.
+add_executable(rock_look_tool_tests rockLookToolTests.cpp)
+target_link_libraries(rock_look_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
+add_dependencies(rock_look_tool_tests foundry_assets)
+prkos_warnings(rock_look_tool_tests)
+prkos_windows_runtime(rock_look_tool_tests)
+add_test(NAME foundry.editor.rock-look COMMAND rock_look_tool_tests
+    "${assets}/levels/examples/rock-gallery.json" "${CMAKE_CURRENT_BINARY_DIR}/rock-look-tool")
+set_tests_properties(foundry.editor.rock-look PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
 # A room's shape: the ROOM GEOMETRY sliders and the control points on the canvas, the same way.

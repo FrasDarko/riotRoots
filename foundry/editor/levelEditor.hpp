@@ -254,6 +254,13 @@ private:
     bool drawMode{};                           ///< Dragging on empty space draws a new curve.
     bool focusTerrain{};                       ///< Bring the inspector's Terrain tab to the front.
     bool showWalks = true;                     ///< Show the walkable lines the generator found.
+    /// The mask of the OchreV1 look the rock is painted as, for inspection; it is not part of the level.
+    std::optional<prkos::terrain::paint::MaskView> rockMask;
+    const char* lookEdit{}; ///< The edit of the Rock look section in terrainDraft, until it is committed.
+    /// @brief The Rock look section of the Terrain tab (rockLook.cpp).
+    void inspectRockLook(const prkos::TerrainBrief& shown);
+    /// @brief Paint both layers of the rock as rockMask, where the rock has masks.
+    void maskRock();
     /// @brief Pointer input of the Terrain tool.
     void terrainInput(prkos::Camera& camera, prkos::WorldPoint point, float scale, bool hovered);
     /// @brief Follow the session's terrain and the background preview. Call once per frame.
