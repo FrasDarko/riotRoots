@@ -412,8 +412,8 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
     }
     Buffers& b = context.buffers();
     const Material* MAT = view.mode == Mode::Material ? d.material : nullptr;
-    // the OchreV1 look: its pigment instead of a material; in a picture also its masks (Mode::Mask)
-    const bool maskView = d.ochre && picture && view.mode == Mode::Mask;
+    // the OchreV1 look: its pigment instead of a material, or one of its masks (Mode::Mask)
+    const bool maskView = d.ochre && view.mode == Mode::Mask;
     const ochre::Look* OC = d.ochre && (view.mode == Mode::Material || maskView) ? &*d.ochre : nullptr;
     const int cw = std::max(1, static_cast<int>(jsm::round(view.worldWidth * S)));
     const int ch = std::max(1, static_cast<int>(jsm::round(view.worldHeight * S)));
@@ -915,6 +915,7 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             // OchreV1: the albedo at the rock's own point (a wall or a floor moved back to where it lies), in
             // linear light, the plate's tone in it; the rock keeps `highlights` of the rim light
             Colour alb{0, 0, 0};
+            std::array<std::uint8_t, 3> maskColour{};
             double rimK = 1, wornZ = 0;
             if (OC) {
                 const double rel = zc - F.frontZ, rx = wxp - ppx * rel, ry = wyp + ppy * rel;
@@ -949,10 +950,13 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 const ochre::Masks mk = OC->masks(rx, ry, edge, part, detail, peel, erosion);
                 const std::uint32_t inside = tagged ? b.cavity[j] : 0;
                 if (maskView) {
-                    paintMask(*OC, d, view.mask, mk, erosion, inside, rx, ry,
-                              picture->rgba.data() + pixel * 4);
-                    picture->rgba[pixel * 4 + 3] = toByte(alpha * 255);
-                    continue;
+                    paintMask(*OC, d, view.mask, mk, erosion, inside, rx, ry, maskColour.data());
+                    if (picture) {
+                        std::uint8_t* o = picture->rgba.data() + pixel * 4;
+                        std::copy_n(maskColour.begin(), 3, o);
+                        o[3] = toByte(alpha * 255);
+                        continue;
+                    }
                 }
                 // (the worn surface: its normal tilted by the slope of the wear, its depth moved by it)
                 if (mk.wornX != 0 || mk.wornY != 0) {
@@ -1037,7 +1041,10 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 sg[1] = toWord((ov + 1) * 32767.5);
                 sg[2] = toWord(std::round((zc + wornZ - d.zMin) * 16));
                 double factor = shV * ink;
-                if (OC) {
+                if (maskView) {
+                    std::copy_n(maskColour.begin(), 3, sm);
+                    sm[3] = 255;
+                } else if (OC) {
                     sm[0] = ochre::toByte(alb[0]);
                     sm[1] = ochre::toByte(alb[1]);
                     sm[2] = ochre::toByte(alb[2]);

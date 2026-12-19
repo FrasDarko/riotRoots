@@ -11,7 +11,7 @@ and a camera, and a different game can feed it its own data.
 | `prkos/render/skinLibrary.hpp` | `prkos::paint::SkinLibrary`: editable surface treatments of the architecture, and their PNGs |
 | `prkos/render/layerPack.hpp` | `prkos::paint::LayerPack`: clean bases skins paint, the brushwork and older coats of their paint, and the substrates, rust and growth fields that weather them |
 | `prkos/render/terrainLayer.hpp` | `prkos::paint::TerrainLayer`: paints a terrain scene (`prkos::terrainPaint`) in tiles on worker threads as its surface, and lists them for `PainterlyRenderer` to light and draw (`Backdrop`) |
-| `prkos/render/detail.hpp` | `prkos::paint::Detail`: how many pixels terrain tiles and room surfaces are made with (Full, Half, Quarter) |
+| `prkos/render/detail.hpp` | `prkos::paint::Detail`: how many pixels terrain tiles and room surfaces are made with (Full, Half, Quarter), and the resolution of the terrain tiles for a camera |
 
 Depends on: `prkos::architecture`, `prkos::terrainPaint`, `prkos::model`, `prkos::platform`, SDL3. Target:
 `prkos::render`. Every class belongs to the thread that owns the SDL renderer. Background work
@@ -54,7 +54,11 @@ rooms and those of `Backdrop::front` (rock the rooms are dug into) after them an
 `shaders/terrain.frag`: the painter's shading and colour rule, so the tile looks as painted
 (`engine.render.terrain-shading` compares the two: 99.9 % of the pixels within 3 of 255). Rock of the
 OchreV1 look (`Shading::ochre`, `misc.z` 2) carries its albedo in the terms instead, which the shader lights
-once in linear light (the same test compares that picture too).
+once in linear light (the same test compares that picture too). `TerrainLayer::setMask` paints one of the
+masks of that look instead, for inspection, which the shader shows as it is (`misc.z` 3).
+
+A tile's resolution follows from the camera's pixels per metre (`terrainTileLevel` in `detail.hpp`): at Full
+detail each of its pixels covers 0.7 to 1.43 of the screen's, and the painter fades the rock's details by it.
 
 One light, the level's, lights the rock, the rooms and the castings, and the sun's shadows are cast every frame
 (`Appearance::shadows`) for all of them together, as the painter casts the rock's (its step 4) but on a

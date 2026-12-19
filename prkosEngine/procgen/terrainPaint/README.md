@@ -85,13 +85,14 @@ ignores the material (and keeps the scene's light colours), and per pixel the pa
    noise channel 50, which moves its depth in a `Surface`, darkens its hollows and tilts its normal;
 5. lights it once, in linear light (the shading value times the light's colour) and writes sRGB.
 
-The details fade with the camera footprint (`ochre::detailAt`), never the masses, openings or edges. A blind
-cavity stays opaque also when the tunnels have haze. `Mode::Mask` shows the numbers instead
+The details fade with the camera footprint (`ochre::detailAt` of the tile's own scale, which the renderer
+chooses from the camera's: `terrainTileLevel` in `prkos/render/detail.hpp`), never the masses, openings or
+edges. A blind cavity stays opaque also when the tunnels have haze. `Mode::Mask` shows the numbers instead
 (`TileRequest::mask`: compactness, zones, the classes and depths of the openings, the pigment masks, the
-exposure, the erosion), unlit. A `Surface` of such a scene holds the albedo in sRGB and the share of the rim
-light (`Surface::material`, `Shading::ochre`), and `terrain.frag` lights it the same way. A palette change
-only recolours: the masks stay the same bytes. Not implemented: a specular term (`roughness` has no shader
-term to drive).
+exposure, the erosion), unlit, in a picture as in a `Surface`. A `Surface` of such a scene holds the albedo in
+sRGB and the share of the rim light (`Surface::material`, `Shading::ochre`), and `terrain.frag` lights it the
+same way. A palette change only recolours: the masks stay the same bytes. Not implemented: a specular term
+(`roughness` has no shader term to drive).
 
 ## The material
 
@@ -204,8 +205,8 @@ keep their resolution in world units and the margins stay 200 units wide.
 Tests and tools (in `prkosEngine/tests/terrain`): `terrain_paint_tests` (test `engine.terrain.paint`) checks
 the material against its fixture and the painter for determinism, thread safety, tile independence and
 alpha; `terrain_ochre_paint_tests` (test `engine.terrain.ochre-paint`) the OchreV1 look: palettes, masks
-that do not follow the palette, threads, the seam of two pieces, opaque blind cavities and its surface lit
-again; `terrain_ochre_erosion_tests` (test `engine.terrain.ochre-erosion`) its weathering: the peeled patches
+that do not follow the palette, threads, the seam of two pieces, opaque blind cavities, its surface lit
+again, its masks as surfaces and the same openings at every scale; `terrain_ochre_erosion_tests` (test `engine.terrain.ochre-erosion`) its weathering: the peeled patches
 from the generator to the picture, and the visual erosion (its rule, 0 on a walk line, narrow pillars
 spared, the same bytes in tiles); `terrain_paint_probe` paints a description or a golden case to a PNG
 (`--help` lists the options, `--ochre` builds a golden case again in the OchreV1 look).

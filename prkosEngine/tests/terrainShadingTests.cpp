@@ -1,13 +1,14 @@
 // Checks the rock's lighting on the GPU against the terrain painter. A tile painted as its surface and lit by
 // the renderer (PainterlyRenderer::draw with a Backdrop) gives the picture paintTile() paints without cast
-// shadows, to within the rounding of the surface, with the material, in Clay and in the OchreV1 look. With
-// the neighbours that cast shadows into it, the shadows the renderer casts lie where the painter's do. A room
-// standing in front of the rock shadows it, down and away from the sun, and its roof shadows its rear wall,
-// as deeply as the rock's shadows and keeping the paint's colour, from the sun and from a lamp above it. The
-// rock dug out of a room does not shadow it. Daylight (prkos/geometry/daylight.hpp) darkens a room where it
-// lets in less light, changes nothing where it lets in all of it, and leaves its lamps' light. The lamp
-// brightens the rock near it and leaves the rest as it was. Prints what the shadows cost in a 1920 x 1080
-// view, from afar and close up, also with four lamps.
+// shadows, to within the rounding of the surface, with the material, in Clay, in the OchreV1 look and as a
+// mask of it (shown unlit; a Legacy rock has none and is painted in Clay). With the neighbours that cast
+// shadows into it, the shadows the renderer casts lie where the painter's do. A room standing in front of the
+// rock shadows it, down and away from the sun, and its roof shadows its rear wall, as deeply as the rock's
+// shadows and keeping the paint's colour, from the sun and from a lamp above it. The rock dug out of a room
+// does not shadow it. Daylight (prkos/geometry/daylight.hpp) darkens a room where it lets in less light,
+// changes nothing where it lets in all of it, and leaves its lamps' light. The lamp brightens the rock near
+// it and leaves the rest as it was. Prints what the shadows cost in a 1920 x 1080 view, from afar and close
+// up, also with four lamps.
 //
 //     terrain_shading_tests <terrain fixtures> <terrain material folder> <staged assets>
 //
@@ -68,7 +69,8 @@ struct Uploaded {
                 frontZ};
     }
 };
-Uploaded upload(SDL_GPUDevice* device, const tp::Surface& surface, const tp::PreparedScene& prepared) {
+Uploaded upload(SDL_GPUDevice* device, const tp::Surface& surface, const tp::PreparedScene& prepared,
+                bool mask = false) {
     Uploaded tile;
     size_t bytes = 0;
     const auto w = static_cast<Uint32>(surface.width), h = static_cast<Uint32>(surface.height);
@@ -78,7 +80,7 @@ Uploaded upload(SDL_GPUDevice* device, const tp::Surface& surface, const tp::Pre
         uploadPixels(device, surface.light.data(), w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, bytes);
     tile.material =
         uploadPixels(device, surface.material.data(), w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, bytes);
-    tile.shading = terrainShading(prepared);
+    tile.shading = terrainShading(prepared, mask);
     return tile;
 }
 
@@ -509,13 +511,15 @@ int main(int argc, char** argv) {
                 tp::Surface surface;
                 tp::paintTile(prepared, request, context, picture);
                 tp::paintSurface(prepared, request, context, surface);
-                const Uploaded tile = upload(device, surface, prepared);
+                const Uploaded tile = upload(device, surface, prepared, mode == tp::Mode::Mask);
                 const TerrainQuad quad = tile.quad();
                 compare(what, picture, draw(painter, renderer, std::span(&quad, 1), unshadowed));
             };
             check("material", withMaterial, tp::Mode::Material, 384, 64, 1);
             check("clay", clay, tp::Mode::Clay, 256, 128, .5);
             check("ochre", ochre, tp::Mode::Material, 384, 64, 1);
+            check("a mask of ochre", ochre, tp::Mode::Mask, 384, 64, 1);
+            check("a mask of a Legacy rock", withMaterial, tp::Mode::Mask, 384, 64, 1);
 
             // -- the shadows, with the neighbours that cast them (the light comes from above on the left)
             const double x = 896, y = 256;

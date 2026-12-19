@@ -134,7 +134,8 @@ struct Surface {
     /// RGBA8, the colour rule's terms (ColourTerms; zero for Clay): warmth (255 = 1), stain (255 = 1),
     /// saturation (128 = 1) and the plate's tone (128 + 254 * tone). OchreV1 (Shading::ochre): the albedo
     /// in sRGB, the plate's tone in it, and the share of the rim light the face keeps (255 = all of it;
-    /// VisualParamsV2::highlights on the rock, all of it on the walk plates).
+    /// VisualParamsV2::highlights on the rock, all of it on the walk plates). Mode::Mask of such a scene: the
+    /// colour of the mask, to be shown as it is, and 255.
     std::vector<std::uint8_t> material;
 };
 

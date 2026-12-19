@@ -1,5 +1,6 @@
 #include "prkos/geometry/camera.hpp"
 #include "prkos/level/levelDocument.hpp"
+#include "prkos/render/detail.hpp"
 #include "prkos/render/painterlyMesh.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
 #include "prkos/render/skinLibrary.hpp"
@@ -369,6 +370,32 @@ void skins(const std::filesystem::path& assets) {
     require(rear.tint == wainscot.tint && rear.material == wainscot.material && rear.wear == wainscot.wear,
             "A skin without a wainscot does not repeat its rear wall");
 }
+/// The camera's pixels per metre decide what terrain tiles are painted at, and with it how far the painter
+/// fades the rock's details: at Full within a factor of 1.43 of the screen for every scale a level is drawn
+/// at, coarser by the detail asked for, and never coarser as the camera comes closer.
+void tileLevels() {
+    constexpr double unitsPerMetre = 24;
+    int before = coarsestTileLevel;
+    double logSum = 0;
+    int count = 0;
+    for (double pxPerMetre = 16; pxPerMetre <= 80; pxPerMetre *= 1.01) {
+        const double screen = pxPerMetre / unitsPerMetre;
+        const int level = terrainTileLevel(screen, Detail::Full);
+        const double ratio = tilePixelsPerUnit(level) / screen;
+        require(ratio >= .7 && ratio < 1.4001, "Terrain tiles are not at the screen's resolution");
+        require(level >= before, "Terrain tiles become coarser as the camera comes closer");
+        require(terrainTileLevel(screen, Detail::Half) == level - 1 &&
+                    terrainTileLevel(screen, Detail::Quarter) == level - 2,
+                "The detail does not halve the resolution of the tiles");
+        before = level;
+        logSum += std::log2(ratio);
+        ++count;
+    }
+    require(std::abs(logSum / count) < .15, "Terrain tiles are finer or coarser than the screen on average");
+    require(terrainTileLevel(1e-3, Detail::Full) == coarsestTileLevel &&
+                terrainTileLevel(1e3, Detail::Full) == finestTileLevel,
+            "The tile levels have no end");
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
@@ -379,6 +406,7 @@ int main(int argc, char** argv) {
         depth(argv[1]);
         layers(argv[1]);
         skins(argv[1]);
+        tileLevels();
         return 0;
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());

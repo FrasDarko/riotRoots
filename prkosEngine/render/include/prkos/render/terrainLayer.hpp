@@ -13,9 +13,9 @@
 /// the terrain never show a hole.
 ///
 /// Tiles are 256 pixels square at one of seven resolutions (1/8 .. 8 pixels per
-/// generator unit), chosen from the camera zoom and the detail (prkos/render/detail.hpp:
-/// Full by default, tiles at about the screen's resolution), so a zoomed-out view
-/// paints few large tiles. Textures that have not been listed for a while are released
+/// generator unit), chosen from the camera zoom and the detail (terrainTileLevel() in
+/// prkos/render/detail.hpp: Full by default, tiles at about the screen's resolution), so a
+/// zoomed-out view paints few large tiles. Textures that have not been listed for a while are released
 /// when the layer holds more than its memory budget.
 ///
 /// @code
@@ -36,15 +36,18 @@
 #include "prkos/render/detail.hpp"
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 
 struct SDL_GPUDevice;
 struct SDL_GPUTexture;
 namespace prkos::terrain::paint {
 class PreparedScene;
-}
+enum class MaskView : std::uint8_t;
+} // namespace prkos::terrain::paint
 
 namespace prkos::paint {
 /// @brief Where a terrain lies in the level: its generator world (units, origin
@@ -98,8 +101,9 @@ float rampLift(std::span<const float> ramp, const std::array<float, 3>& light, d
 /// the ramp of the default material.
 std::array<float, 4> defaultLevelLight();
 /// @return The shading constants of a prepared terrain (prkos::terrain::paint::shading), as terrain.frag
-/// reads them.
-TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared);
+/// reads them; with `mask` those of its tiles painted as a mask (Mode::Mask), which terrain.frag shows
+/// unlit (a terrain of the Legacy look has no masks and stays Clay).
+TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared, bool mask = false);
 /// @brief A tile painted as its surface (TerrainLayer::prepare), for the renderer that lights it.
 struct TerrainQuad {
     /// Surface::geometry (RGBA16), light and material (RGBA8), and the constants that light them.
@@ -131,6 +135,10 @@ public:
     /// @brief Paint tiles at this detail from the next prepare() on. Tiles already
     /// painted at another resolution stay listed until their replacements are.
     void setDetail(Detail detail);
+    /// @brief Paint the terrain as one of the masks of its OchreV1 look from the next prepare() on, for
+    /// inspection; std::nullopt paints it as it looks again. The picture so far stays listed until the new
+    /// one is complete, and the tiles of both are kept within the memory budget.
+    void setMask(std::optional<terrain::paint::MaskView> mask);
     /// @brief List the painted tiles covering the view in quads() and request the
     /// missing ones. They reach as far beyond the view as the longest shadow on
     /// the side of the light, so that the rock there casts its shadows into the view.

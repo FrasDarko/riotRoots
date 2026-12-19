@@ -4,13 +4,13 @@
 // (with the material's colour rule, or for the OchreV1 look the albedo of the surface in linear light)
 // under the level's sun, the same picture to within the rounding of the surface (the terrain tests light it
 // again the same way) and the shadows rock and rooms cast on the GPU, with the lamps' light added to the
-// shading value as the sun's is, in their shadows.
+// shading value as the sun's is, in their shadows. A tile painted as a mask of that look is shown as it is.
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec2 positionM;
 layout(location = 0) out vec4 pixel;
 layout(set = 2, binding = 0) uniform sampler2D geometry; // Octahedral normal u and v, depth, value factor / 4.
 layout(set = 2, binding = 1) uniform sampler2D lighting; // Occlusion, shadow, hole sky, coverage.
-layout(set = 2, binding = 2) uniform sampler2D terms;    // Warmth, stain, saturation, tone (or albedo, rim).
+layout(set = 2, binding = 2) uniform sampler2D terms;    // Warmth, stain, saturation, tone (albedo, rim; a mask).
 // The shadow lattice (shadow.glsl): the sun's softened cast shadow, its depth (far where empty) and the
 // lamps' shadows.
 layout(set = 2, binding = 3) uniform sampler2D castShadow;
@@ -27,7 +27,7 @@ layout(set = 3, binding = 1, std140) uniform Shading { // prkos::paint::TerrainS
     vec4 light;   // Ambient, diffuse, shadow, bounce.
     vec4 sky;     // The sky's share of the ambient, its rim, the rim's power, toon steps.
     vec4 hole;    // Sky through a hole, its upward bias, the ambient it takes, the turn to its colour.
-    vec4 misc;    // Grey of the hole walls, toon softness, 1 with a material (2: OchreV1), cavity amount.
+    vec4 misc;    // Hole walls' grey, toon softness, 1 with a material (2: OchreV1, 3: its mask), cavity amount.
     vec4 bounceColour, skyColour, holeColour; // Luma 1.
     vec4 red, gold, stainTint, cavityTint, satDust; // The material's colour rule.
     vec4 stainFade; // From, to; z: the ramp's domain (VMAX).
@@ -66,6 +66,10 @@ float toon(float v) {
 }
 void main() {
     vec4 g = texture(geometry, uv), l = texture(lighting, uv), m = texture(terms, uv);
+    if (misc.z == 3.) {
+        pixel = vec4(m.rgb, l.w);
+        return;
+    }
     vec3 n = octahedral(g.xy * 2. - 1.);
     float factor = g.w * 4., oc = l.x, through = l.z;
     float z = g.z * (65535. / 16.) + depths.y, sunCast;

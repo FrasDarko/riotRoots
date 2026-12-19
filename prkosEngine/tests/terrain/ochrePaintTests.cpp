@@ -12,7 +12,10 @@
 //   of the first piece alone;
 // - a blind cavity is opaque (also when the tunnels have haze), only a see-through opening shows what is
 //   behind;
-// - a tile's surface lit again as terrain.frag lights it (misc.z = 2) gives its picture.
+// - a tile's surface lit again as terrain.frag lights it (misc.z = 2) gives its picture;
+// - the surface of a mask holds the colours of its picture, for every mask;
+// - from 16 to 80 pixels per metre the fine details come in and nothing but them: the openings cover the same
+//   rock at every scale.
 #include "prkos/procgen/terrainPaint/ochre.hpp"
 #include "prkos/procgen/terrainPaint/painter.hpp"
 
@@ -449,6 +452,59 @@ void surface(const Description& d) {
     check(covered > 10000 && sum / covered < 0.6 && close * 1000 >= covered * 995,
           "the surface lit again gives the picture");
 }
+// ---- the masks as surfaces, which the editor shows
+void maskSurfaces(const Description& d) {
+    const PreparedScene prepared = prepare(sceneOf(d), nullptr);
+    PaintContext context;
+    Surface s;
+    for (int view = 0; view <= static_cast<int>(MaskView::Erosion); view++) {
+        const TileRequest r = request(640, 160, 384, 384, 1, Mode::Mask, static_cast<MaskView>(view));
+        const Image picture = paintTile(prepared, r);
+        paintSurface(prepared, r, context, s);
+        std::size_t covered = 0, same = 0;
+        for (std::size_t i = 0; i < picture.rgba.size(); i += 4) {
+            if (picture.rgba[i + 3] > 0) {
+                covered++;
+                same += std::equal(picture.rgba.begin() + i, picture.rgba.begin() + i + 3,
+                                   s.material.begin() + i) &&
+                        s.material[i + 3] == 255 && s.light[i + 3] == picture.rgba[i + 3];
+            }
+        }
+        check(covered > 10000 && same == covered,
+              "the surface of mask " + std::to_string(view) + " has the colours of its picture: " +
+                  std::to_string(same) + " of " + std::to_string(covered));
+    }
+}
+
+// ---- the camera's footprint
+void footprint(const Description& d) {
+    const PreparedScene prepared = prepare(sceneOf(d), nullptr);
+    ochre::Detail before{0, 0, 0, 0};
+    double least = 1, most = 0;
+    for (const double pxPerMetre : {12., 24., 48., 96.}) { // what tiles are painted at for 16 to 80 on screen
+        const ochre::Detail detail = ochre::detailAt(pxPerMetre);
+        check(detail.fine >= before.fine && detail.groove >= before.groove && detail.plate >= before.plate &&
+                  detail.erosion >= before.erosion,
+              "no detail fades as the camera comes closer");
+        before = detail;
+        check(detail.plate == 1 && detail.erosion == 1, "the large details are whole at every one of them");
+        const Image openings =
+            paintTile(prepared, request(640, 160, 768, 512, pxPerMetre / 24, Mode::Mask, MaskView::Openings));
+        std::size_t rock = 0, open = 0;
+        for (std::size_t i = 0; i < openings.rgba.size(); i += 4) {
+            if (openings.rgba[i + 3] == 255) {
+                rock++;
+                open += !std::equal(MASK_ROCK.begin(), MASK_ROCK.end(), openings.rgba.begin() + i);
+            }
+        }
+        const double share = static_cast<double>(open) / static_cast<double>(std::max<std::size_t>(1, rock));
+        least = std::min(least, share);
+        most = std::max(most, share);
+    }
+    std::printf("openings cover %.2f to %.2f %% of the rock between 12 and 96 pixels per metre\n",
+                100 * least, 100 * most);
+    check(least > 0.01 && most - least < 0.01, "the openings are the same at every scale");
+}
 } // namespace
 
 int main() {
@@ -461,6 +517,8 @@ int main() {
     seam();
     cavities(ochreTerrain(4, 0.5));
     surface(d);
+    maskSurfaces(d);
+    footprint(d);
     if (failures > 0) {
         std::fprintf(stderr, "%d checks failed\n", failures);
         return 1;

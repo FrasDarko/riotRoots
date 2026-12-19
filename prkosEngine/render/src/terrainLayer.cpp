@@ -26,8 +26,6 @@ namespace tp = terrain::paint;
 using Clock = std::chrono::steady_clock;
 
 constexpr int tilePixels = 256;
-constexpr int finestLevel = 3,
-              coarsestLevel = -3; ///< Pixels per unit 2^level: 8 .. 1/8.
 constexpr size_t textureBudgetBytes = size_t{96} << 20;
 constexpr double uploadBudgetMs = 4; ///< Texture uploads per frame stop after this much time.
 
@@ -80,21 +78,20 @@ tp::Material loadMaterial(const std::filesystem::path& folder) {
 struct Generation {
     int id{};
     tp::PreparedScene prepared;
-    std::shared_ptr<const TerrainShading> shading;
+    std::shared_ptr<const TerrainShading> shading, maskShading; ///< As it looks, and as a mask.
     TerrainPlacement placement;
     double width{}, height{}; ///< World size in units: no tiles outside it.
 };
 
-/// A tile: which terrain, which resolution, which cell of the tile lattice.
+constexpr int noMask = -1; ///< TileKey::mask of the terrain as it looks.
+
+/// A tile: which terrain, as it looks or as which mask, which resolution, which cell of the tile lattice.
 struct TileKey {
-    int generation, level, ix, iy;
+    int generation, mask, level, ix, iy;
     auto operator<=>(const TileKey&) const = default;
 };
-double pixelsPerUnit(int level) {
-    return std::ldexp(1.0, level);
-}
 double tileUnits(int level) {
-    return tilePixels / pixelsPerUnit(level);
+    return tilePixels / tilePixelsPerUnit(level);
 }
 
 struct Painted {
@@ -132,7 +129,8 @@ struct TerrainLayer::Impl {
     std::vector<std::jthread> workers;
 
     // ---- render thread only
-    double detail = detailScale(Detail::Full); ///< Share of the screen's resolution tiles are painted at.
+    Detail detail = Detail::Full;
+    int mask = noMask; ///< What tiles are painted as (TileKey::mask).
     int nextId = 1;
     int shownId = 0;        ///< The id of the last show(); 0 before the first.
     bool shownEmpty = true; ///< The last show() asked for nothing.
@@ -181,6 +179,8 @@ struct TerrainLayer::Impl {
                 generation->prepared = tp::prepare(*scene, materialValue ? &*materialValue : nullptr);
                 generation->shading =
                     std::make_shared<const TerrainShading>(terrainShading(generation->prepared));
+                generation->maskShading =
+                    std::make_shared<const TerrainShading>(terrainShading(generation->prepared, true));
                 generation->placement = placement;
                 generation->width = scene->world.width;
                 generation->height = scene->world.height;
@@ -204,11 +204,16 @@ struct TerrainLayer::Impl {
             request.worldY = key.iy * size;
             request.worldWidth = size;
             request.worldHeight = size;
-            request.pixelsPerUnit = pixelsPerUnit(key.level);
+            request.pixelsPerUnit = tilePixelsPerUnit(key.level);
+            if (key.mask != noMask) {
+                request.mode = tp::Mode::Mask;
+                request.mask = static_cast<tp::MaskView>(key.mask);
+            }
             tp::paintSurface(generation->prepared, request, context, surface);
             lock.lock();
             painting.erase(key);
-            finished.push_back({key, surface, generation->shading});
+            finished.push_back(
+                {key, surface, key.mask == noMask ? generation->shading : generation->maskShading});
         }
     }
 
@@ -363,7 +368,7 @@ std::array<float, 4> defaultLevelLight() {
     return light;
 }
 
-TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared) {
+TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared, bool mask) {
     namespace tp = terrain::paint;
     const tp::Shading k = tp::shading(prepared);
     TerrainShading shading;
@@ -379,8 +384,9 @@ TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared) {
     put(1, k.ambient, k.diffuse, k.shadow, k.bounce);
     put(2, k.sky, k.skyRim, k.skyRimPower, k.toonSteps);
     put(3, k.holeSky, k.holeUp, k.holeAmbient, k.holeCool);
-    // misc.z: 1 with the material's colour rule, 2 for the albedo of the OchreV1 look, 0 in Clay
-    const double rule = k.ochre ? 2 : k.material ? 1 : 0;
+    // misc.z: 1 with the material's colour rule, 2 for the albedo of the OchreV1 look and 3 for its masks, 0
+    // in Clay
+    const double rule = k.ochre ? (mask ? 3 : 2) : k.material && !mask ? 1 : 0;
     put(4, k.holeGrey, k.toonSoft, rule, k.material ? k.material->cavityAmount : 0);
     colour(5, k.bounceColour);
     colour(6, k.skyColour);
@@ -444,7 +450,11 @@ void TerrainLayer::show(std::shared_ptr<const terrain::scene::Scene> scene, Terr
 }
 
 void TerrainLayer::setDetail(Detail detail) {
-    impl->detail = detailScale(detail);
+    impl->detail = detail;
+}
+
+void TerrainLayer::setMask(std::optional<terrain::paint::MaskView> mask) {
+    impl->mask = mask ? static_cast<int>(*mask) : noMask;
 }
 
 TerrainLayerStats TerrainLayer::prepare(const Camera& camera, const Viewport& viewport) {
@@ -479,12 +489,8 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
     std::vector<TileKey> visible;
     if (g) {
         const double upm = g->placement.unitsPerMetre;
-        const double screen = camera.pixelsPerMeter(viewport) / upm; // pixels per unit on screen
-        int level = finestLevel;
-        while (level > coarsestLevel && pixelsPerUnit(level - 1) >= screen * 0.7 * m.detail) {
-            level--;
-        }
-        stats.pixelsPerUnit = pixelsPerUnit(level);
+        const int level = terrainTileLevel(camera.pixelsPerMeter(viewport) / upm, m.detail);
+        stats.pixelsPerUnit = tilePixelsPerUnit(level);
         WorldPoint a = camera.unproject({0, 0}, viewport);
         WorldPoint b = camera.unproject(
             {static_cast<double>(viewport.pixelWidth), static_cast<double>(viewport.pixelHeight)}, viewport);
@@ -507,7 +513,7 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
                                  static_cast<int>(std::floor(cell(b.y, g->placement.origin.y))));
         for (int iy = iy0; iy <= iy1; iy++) {
             for (int ix = ix0; ix <= ix1; ix++) {
-                visible.push_back({g->id, level, ix, iy});
+                visible.push_back({g->id, m.mask, level, ix, iy});
             }
         }
         std::ranges::sort(visible, [&](const TileKey& p, const TileKey& q) {
