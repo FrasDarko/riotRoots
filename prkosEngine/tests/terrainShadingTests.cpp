@@ -511,6 +511,20 @@ void checkPigment(PainterlyRenderer& painter, SDL_Renderer* renderer, const buil
     if (unevenly) {
         fail("the material of " + name + " loses the light on " + std::to_string(unevenly) + " pixels");
     }
+    // The look's relief (Foundry's key H) is the material's too: off, the surface is the one without relief.
+    const Camera near{{6, 11}, 16};
+    for (const View view : {View::Lit, View::Normal}) {
+        Appearance shown = unlit;
+        shown.view = view;
+        const auto rough = show(shown, material, near);
+        shown.relief = 0;
+        if (show(shown, material, near) != show(shown, level, near)) {
+            fail("the look's relief leaves some of the relief of " + name);
+        }
+        if (show(shown, material, near) == rough) {
+            fail("the look's relief does not change " + name);
+        }
+    }
     std::cout << "pigment, " << name << ": " << compared << " pixels away from the edges, " << 100 * share
               << "% in their colour\n";
     if (compared < SIZE * SIZE / 2 || std::ranges::count(seen, true) < 3) {

@@ -804,13 +804,14 @@ struct PainterlyRenderer::Impl {
         requireGpu(bool(made.sampler), "Create ceramic sampler");
         ceramic = std::move(made);
     }
-    /// The material as buildingMaterial.glsl takes it (its uniform block Ceramic).
+    /// The material as buildingMaterial.glsl takes it (its uniform block Ceramic), its relief as strong as
+    /// the look shows it.
     struct CeramicBlock {
         std::array<std::array<float, 4>, 4> pigments;
         std::array<float, 4> scales, weights, thresholds, tile, chipping, minerals, sediment;
         std::array<std::uint32_t, 4> seeds;
     };
-    CeramicBlock ceramicBlock(const Backdrop& backdrop, View view) const {
+    CeramicBlock ceramicBlock(const Backdrop& backdrop, const Appearance& look) const {
         constexpr auto& field = buildings::pigmentField;
         const auto& m = backdrop.buildingMaterial;
         CeramicBlock block{};
@@ -822,9 +823,9 @@ struct PainterlyRenderer::Impl {
             }
         }
         block.pigments[0][3] = float(m.strength);
-        block.pigments[1][3] = float(m.relief);
+        block.pigments[1][3] = float(m.relief) * look.relief;
         block.pigments[2][3] = float(m.wear);
-        block.pigments[3][3] = float(view);
+        block.pigments[3][3] = float(look.view);
         block.scales = {float(1 / m.patchM), float(1 / field.warpScaleM), float(1 / field.rimM),
                         float(field.warpM)};
         block.weights = {float(field.patches), float(field.detail), float(field.rim), float(field.rareScale)};
@@ -888,9 +889,9 @@ struct PainterlyRenderer::Impl {
     /// @param light The level's light (levelLight()).
     /// @param sun Towards the level's sun (sunlight()).
     void drawBuildings(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const BuildingSet& set,
-                       const Backdrop& backdrop, const Camera& camera, const Viewport& viewport, View view,
-                       const std::array<float, 4>& light, const std::array<float, 3>& sun,
-                       RenderStats& stats) {
+                       const Backdrop& backdrop, const Camera& camera, const Viewport& viewport,
+                       const Appearance& look, const std::array<float, 4>& light,
+                       const std::array<float, 3>& sun, RenderStats& stats) {
         const bool setIn = &set == &buildingsSet;
         const auto tiles = setIn ? backdrop.behind : std::span<const TerrainQuad>{};
         const double ppm = camera.pixelsPerMeter(viewport);
@@ -938,7 +939,7 @@ struct PainterlyRenderer::Impl {
         std::ranges::copy(skyTints, lit.begin() + 48);
         std::ranges::copy(towardsSky, lit.begin() + 56);
         SDL_PushGPUFragmentUniformData(cmd, 0, lit.data(), sizeof(lit));
-        const auto material = ceramicBlock(backdrop, view);
+        const auto material = ceramicBlock(backdrop, look);
         SDL_PushGPUFragmentUniformData(cmd, 1, &material, sizeof(material));
         const auto& kept = lattice.sets[lattice.current];
         const SDL_GPUTextureSamplerBinding maps[] = {
@@ -2469,7 +2470,7 @@ RenderStats PainterlyRenderer::draw(std::span<const Instance> scene, const Camer
     const auto drawBuildings = [&](const Impl::BuildingSet& set) {
         if (set.count) {
             auto* pass = impl->beginPass(cmd, first, true);
-            impl->drawBuildings(cmd, pass, set, rock, camera, viewport, look.view, light,
+            impl->drawBuildings(cmd, pass, set, rock, camera, viewport, look, light,
                                 sunlight(look.perspective), stats);
             SDL_EndGPURenderPass(pass);
             first = false;

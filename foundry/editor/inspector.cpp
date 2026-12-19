@@ -665,8 +665,9 @@ void LevelEditor::inspect(prkos::Camera& camera, prkos::paint::PainterlyRenderer
             if (ImGui::Checkbox("Normal and height relief", &relief)) {
                 action(SDLK_H, camera);
             }
-            tip(materialAvailable ? "Apply the registered normal and height maps to the lighting preview. H"
-                                  : "Relief requires a supported GPU and material version.");
+            tip(materialAvailable
+                    ? "Light the relief of buildings and decks; off, their surfaces look smooth. H"
+                    : "Relief requires a supported GPU and material version.");
             ImGui::EndDisabled();
             if (ImGui::Checkbox("Human scale (1.75 m)", &measureScale)) {
                 dirtyCanvas = true;

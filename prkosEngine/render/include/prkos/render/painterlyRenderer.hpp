@@ -87,7 +87,7 @@ struct SkyLight {
 /// rock's, TerrainShading::light), or the sky's (SkyLight), and by the lamps, and shadow each other in it.
 struct Appearance {
     View view = View::Lit;
-    float relief = 1;
+    float relief = 1; ///< How strong the relief of rooms, castings and buildings is: 0 lights them as smooth.
     /// The level's view: how far the faces running back from rooms rise, and where its sun stands.
     Perspective perspective{};
     /// The light of the sky instead of the level's sun and ambient light; empty: the level's, as they are.
