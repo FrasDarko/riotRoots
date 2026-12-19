@@ -131,8 +131,10 @@ lines, layout, arches, galleries and talus do not change.
   density keeps the candidates it kept.
 - **The cap** (`plates::OchreCap`, `OCHRE_CAP`). The walkable plates keep their flow and their test for rock;
   around them: the joints of the beds below keep off the joints above them (a cut at a change of support
-  stays), and the cracks between cap plates open to a thin gap with a shaded fill behind it where they rest on
-  rock, so do the joints of two runs.
+  stays), the cracks between cap plates open to a thin gap with a shaded fill behind it where they rest on
+  rock, so do the joints of two runs, and the plate under the start or the end of a jump is cut off at its
+  take-off plane with no raised plate within half a metre. `build` hands the walkable lines to
+  `plates::build` for it.
 
 `engine.terrain.ochre` checks the area ratio, the see-through share, the controls and that collision and walk
 lines match Legacy; `engine.terrain.ochre-plates` the cap; `engine.terrain.visual` the noise, bedding,

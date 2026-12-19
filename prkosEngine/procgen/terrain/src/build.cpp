@@ -681,7 +681,7 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         }
     }
 
-    // (from the collision alone)
+    // (from the collision alone; the OchreV1 cap reads where jumps begin and end)
     Walkable walkable; // headroom 46, maxStep 14
     if (opts.walk) {
         walkable.lines = walkLines(collRings, fColl, walkable.headroom, walkable.maxStep);
@@ -698,7 +698,7 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
         capOptions.open = [&](double x, double y) { return ST->air(x, y) > 0; };
     }
     if (ochreLook) {
-        capOptions.ochre = plates::OchreCap{noiseSeed, surfaceIds};
+        capOptions.ochre = plates::OchreCap{noiseSeed, surfaceIds, walkable.lines};
     }
     std::vector<Plate> plates = plates::build(L, capOptions);
     // body plates: a few large flakes over the body, kept off its openings and the plates above

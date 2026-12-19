@@ -200,7 +200,7 @@ struct GroundTable {
 };
 inline constexpr GroundTable GROUND{};
 
-/// @brief The cap in the OchreV1 look (visual.hpp): staggered joints and contact joints.
+/// @brief The cap in the OchreV1 look (visual.hpp): staggered joints, contact joints and clean jump edges.
 /// @details Only for a terrain built in that look (BuildOptions::ochre); nothing here changes the collision
 /// or the walk lines, and a Legacy terrain does not read it. The walkable plates keep their flow and their
 /// test for rock.
@@ -215,6 +215,10 @@ inline constexpr GroundTable GROUND{};
 ///    surface) `recess` behind the plates and drawn one depth group before them, so a joint never shows the
 ///    sky and the draw order of the plates stays. Where the cap overhangs open space (a free end, an
 ///    undercut) nothing is filled: the air stays.
+///  - JUMP EDGES: no raised plate lies within `jumpClearM` of the start or the end of a jump (an end of a
+///    walkable line), and the plate under that end is cut off where it rises above its take-off plane, the
+///    highest point of the walk line on it (beside a notch of the collision): the walk line stays in the
+///    middle of its top face.
 struct OchreCapTable {
     double stagger = 0.15; ///< Share of the local plate length a lower joint keeps from the joints above.
     double minPiece = 24;  ///< Shortest piece of a lower bed between two of its joints.
@@ -225,7 +229,8 @@ struct OchreCapTable {
     /// The fill lies this far behind the plates on either side of its joint: the painter's contact line under
     /// a nearer part reaches its full strength 17 behind it.
     double recess = 17;
-    double margin = 4; ///< The fill reaches this far past the crack or the joint on both sides.
+    double margin = 4;       ///< The fill reaches this far past the crack or the joint on both sides.
+    double jumpClearM = 0.5; ///< Metres around the end of a walkable line kept free of raised plates.
 };
 inline constexpr OchreCapTable OCHRE_CAP{};
 
@@ -233,6 +238,7 @@ inline constexpr OchreCapTable OCHRE_CAP{};
 struct OchreCap {
     std::uint32_t seed{};                      ///< The level's noise seed (visual::noiseSeed).
     std::span<const std::uint64_t> surfaceIds; ///< The persistent identity of every surface, by Surface::si.
+    std::span<const Polyline> walk;            ///< The walkable lines: where every jump begins and ends.
     OchreCapTable table = OCHRE_CAP;
 };
 

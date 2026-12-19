@@ -1,6 +1,7 @@
 // The cap of the OchreV1 look (plates::OchreCap) over the seeds 0..19, seen from the level's default angle:
-// the joints of the lower beds keep off the cap's joints, the fills behind the joints only on rock and drawn
-// behind the plates in front of them; collision and walk lines as in Legacy, which has none of it.
+// the joints of the lower beds keep off the cap's joints, no raised plate near the start or the end of a jump
+// and no plate under one above its take-off plane, the fills behind the joints only on rock and drawn behind
+// the plates in front of them; collision and walk lines as in Legacy, which has none of it.
 #include "prkos/procgen/terrain/build.hpp"
 #include "prkos/procgen/terrain/description.hpp"
 #include "prkos/procgen/terrain/layout.hpp"
@@ -180,6 +181,54 @@ void stagger(const Description& d, int seed, int& measured) {
     }
 }
 
+// the highest point (smallest y) of the walk lines over [x0, x1] within 30 of y, interpolated at the ends
+double highestWalk(const Description& d, double x0, double x1, double y) {
+    double high = std::numeric_limits<double>::infinity();
+    for (const Polyline& w : d.walkable.lines) {
+        for (std::size_t i = 0; i + 3 < w.size(); i += 2) {
+            const double ax = w[i], ay = w[i + 1], bx = w[i + 2], by = w[i + 3];
+            const double lo = std::max(x0, std::min(ax, bx)), hi = std::min(x1, std::max(ax, bx));
+            if (lo > hi) {
+                continue;
+            }
+            for (const double x : {lo, hi}) {
+                const double v = bx != ax ? ay + (by - ay) * (x - ax) / (bx - ax) : std::min(ay, by);
+                if (std::abs(v - y) < 30) {
+                    high = std::min(high, v);
+                }
+            }
+        }
+    }
+    return high;
+}
+
+// Under the start and the end of every jump: no raised plate within jumpClearM, and the cap plate there does
+// not reach above its take-off plane (its top face's back edge at most dT / 2 above the highest point of the
+// walk lines over it and 2 beyond, the reach of a jump's end, as everywhere on the cap).
+void jumps(const Description& d, int seed, double py) {
+    const double clear = plates::OCHRE_CAP.jumpClearM * 24, dTmax = 16 * 1.08;
+    for (const Polyline& w : d.walkable.lines) {
+        for (const std::size_t e : {std::size_t{0}, w.size() - 2}) {
+            const double xe = w[e], ye = w[e + 1];
+            const std::string at =
+                "seed " + std::to_string(seed) + " jump at " + std::to_string(xe) + ", " + std::to_string(ye);
+            for (const Plate& p : d.parts.plates) {
+                const Box b = core::ringBBox(p.ring);
+                if (p.kind == PlateKind::CapRaised) {
+                    check(!(b[0] < xe + clear - 0.01 && b[2] > xe - clear + 0.01 && std::abs(b[3] - ye) < 20),
+                          at + ": no raised plate within " + std::to_string(clear));
+                }
+                if (p.kind != PlateKind::Cap || xe < b[0] - 2 || xe > b[2] + 2 || std::abs(b[1] - ye) > 30) {
+                    continue;
+                }
+                const double rise = highestWalk(d, b[0] - 2, b[2] + 2, b[1]) - (b[1] - p.depth * py);
+                check(rise <= dTmax / 2 + plates::BEDS.jitterY + 0.5,
+                      at + ": the plate under it rises " + std::to_string(rise) + " above the walk line");
+            }
+        }
+    }
+}
+
 // The fills: on rock (the collision under their lower part) and one draw group behind every plate of their
 // surface's cap and beds that they overlap.
 void fills(const Description& d, int seed, int& count) {
@@ -209,6 +258,7 @@ void fills(const Description& d, int seed, int& count) {
 }
 
 void harness() {
+    const double py = RISE;
     int measured = 0, count = 0;
     for (std::uint32_t s = 0; s < 20; s++) {
         const layout::Layout L = layoutOf(s);
@@ -220,6 +270,7 @@ void harness() {
         check(std::ranges::none_of(legacy.parts.plates, isFill),
               "seed " + std::to_string(s) + ": Legacy has no fills");
         stagger(ochre, seed, measured);
+        jumps(ochre, seed, py);
         fills(ochre, seed, count);
     }
     check(measured >= 150, "lower joints measured against the cap: " + std::to_string(measured));

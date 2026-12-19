@@ -582,10 +582,17 @@ Ring spanRing(double xa, double xb, const Fn& top, const Fn& bot) {
     }
     return r;
 }
-// a plate of the cap as its joints and fills need it
+// the start or the end of a jump on a run of the cap: an end of a walkable line, with that line (none: a run
+// end at a drop, standing in for the walkable lines in a build without them)
+struct Jump {
+    double x{};
+    const Polyline* walk{};
+};
+// a plate of the cap as its joints, fills and jump edge need it
 struct CapPiece {
-    double x0{}, x1{}, b1{}; // the top x of its left and right line, the bottom x of the right one
-    double z{}, k1{};        // its depth and the shear at its right end
+    double x0{}, x1{}, b1{};     // the top x of its left and right line, the bottom x of the right one
+    double z{}, k1{};            // its depth and the shear at its right end
+    std::optional<double> clipY; // cut off above this y: its take-off plane
 };
 // a run of the cap, for the fill of its joint with the next run
 struct CapRun {
@@ -1242,6 +1249,26 @@ void Builder::buildCap(const layout::Surface& S) {
             fo.kCrack = dT;
             fo.roundL = roundL;
             fo.roundR = roundR;
+            // OchreV1: where jumps start and end on this run: the ends of the walkable lines on its slabs (in
+            // a build without walkable lines, a preview, its ends at a drop)
+            std::vector<Jump> jumps;
+            if (ochre) {
+                for (const Polyline& w : ochre->walk) {
+                    for (const std::size_t e : {std::size_t{0}, w.size() - 2}) {
+                        if (w[e] >= xL - 2 && w[e] <= xR + 2 &&
+                            std::abs(w[e + 1] - line(w[e])) <= capT * 0.8) {
+                            jumps.push_back({w[e], &w});
+                        }
+                    }
+                }
+                if (ochre->walk.empty()) {
+                    for (const auto& [end, x] : {std::pair{eL, sl.front().xa}, std::pair{eR, sl.back().xb}}) {
+                        if (end == End::Free || end == End::Step) {
+                            jumps.push_back({x, nullptr});
+                        }
+                    }
+                }
+            }
             CapRun capRun; // (OchreV1)
             for (Flake& f : flakeRings(rnd, xL, xR, top, bot, cr, fo)) {
                 // only on rock: a flake over open space (an undercut, a cliff face) would float
@@ -1264,11 +1291,41 @@ void Builder::buildCap(const layout::Surface& S) {
                 // the higher one poked its top face out over it - on shingled slopes a spike above the walk
                 // line)
                 const std::array<double, 3> normal = tiltedNormal(rnd, 0.06, B.spread);
-                add(PlateKind::Cap, z, depth0, f.ring, normal, S.si,
-                    lipped ? std::nullopt : std::optional<double>(-D0), f.shear);
+                // OchreV1: the plate under the start or the end of a jump is cut off above its take-off
+                // plane, the highest point of that walkable line where it runs over the plate's top face (not
+                // through a notch of the collision beside it): its front stays dT / 2 below it, as everywhere
+                std::optional<double> clipY;
+                bool cut = false;
                 if (ochre) {
-                    capRun.pieces.push_back({f.x0, f.x1, f.b1, z, f.shear ? (*f.shear)[3] : 0});
-                    addJoints(capJoints, f);
+                    for (const Jump& j : jumps) {
+                        if (!j.walk || j.x < f.x0 - 2 || j.x > f.x1 + 2) {
+                            continue;
+                        }
+                        double y = INF;
+                        const Polyline& w = *j.walk;
+                        for (std::size_t i = 0; i + 1 < w.size(); i += 2) {
+                            if (w[i] >= f.x0 && w[i] <= f.x1 && std::abs(w[i + 1] - line(w[i])) <= dT / 4) {
+                                y = std::min(y, w[i + 1]);
+                            }
+                        }
+                        if (y < INF) {
+                            clipY = std::min(clipY.value_or(INF), y + dT / 2 - B.jitterY);
+                        }
+                    }
+                    if (clipY) {
+                        const double before = std::abs(polyArea(f.ring));
+                        f.ring = clipHalf(f.ring, 0, 1, -*clipY);
+                        cut = std::abs(polyArea(f.ring)) < before - 0.5;
+                    }
+                }
+                const bool gone = ochre && f.ring.size() < 6;
+                if (!gone) {
+                    add(PlateKind::Cap, z, depth0, f.ring, normal, S.si,
+                        lipped ? std::nullopt : std::optional<double>(-D0), f.shear);
+                    if (ochre) {
+                        capRun.pieces.push_back({f.x0, f.x1, f.b1, z, f.shear ? (*f.shear)[3] : 0, clipY});
+                        addJoints(capJoints, f);
+                    }
                 }
                 // raised plate on the back half of the top face (its bottom edge sits on the walk line)
                 if (f.x1 - f.x0 > 55 && rndR() < RAISED_P) {
@@ -1291,11 +1348,34 @@ void Builder::buildCap(const layout::Surface& S) {
                     po.roughTop = 0;
                     po.roughBot = 0;
                     po.seg = 8;
-                    const Ring ring2 = plateRing(rndR, xa, xb, raisedTop, raisedBot, po);
+                    Ring ring2 = plateRing(rndR, xa, xb, raisedTop, raisedBot, po);
                     const double dr = std::max(4.0, zFront + depth0 - zr), kr = 0.9 * py * dr;
                     const std::array<double, 3> normal2 = tiltedNormal(rndR, 0.06);
-                    add(PlateKind::CapRaised, zr, dr, ring2, normal2, S.si, zFront - 3,
-                        Shear{{xa, kr, xb, -kr}});
+                    // OchreV1: no raised plate within jumpClearM of the start or the end of a jump (what is
+                    // left of it beside one, or nothing) nor on a plate cut off at its take-off plane
+                    double ra = xa, rb = xb;
+                    if (ochre) {
+                        const double clear = ochre->table.jumpClearM * visual::unitsPerMetre;
+                        for (const Jump& j : jumps) {
+                            if (j.x + clear > ra && j.x - clear < rb) {
+                                if (j.x - clear - ra >= rb - j.x - clear) {
+                                    rb = j.x - clear;
+                                } else {
+                                    ra = j.x + clear;
+                                }
+                            }
+                        }
+                        if (ra != xa) {
+                            ring2 = clipHalf(ring2, 1, 0, -ra);
+                        }
+                        if (rb != xb) {
+                            ring2 = clipHalf(ring2, -1, 0, rb);
+                        }
+                    }
+                    if (!ochre || (rb - ra >= ochre->table.minPiece && !gone && !cut)) {
+                        add(PlateKind::CapRaised, zr, dr, ring2, normal2, S.si, zFront - 3,
+                            Shear{{ra, kr, rb, -kr}});
+                    }
                 }
             }
             // OchreV1: a fill behind every crack between two plates of the run that rests on rock (an open
@@ -1315,6 +1395,10 @@ void Builder::buildCap(const layout::Surface& S) {
                     Fill fill{spanRing(xa, xb, fillTop, fillBot), std::max(a.z, b.z) + T.recess, depth0, {}};
                     if (truthy(a.k1)) {
                         fill.shear = {{xa, a.k1, xb, a.k1}};
+                    }
+                    const std::optional<double> clip = std::max(a.clipY, b.clipY);
+                    if (clip) {
+                        fill.ring = clipHalf(fill.ring, 0, 1, -*clip);
                     }
                     fills.push_back(std::move(fill));
                 }
@@ -1542,6 +1626,10 @@ void Builder::addFills(int si, std::span<const CapRun> runs, std::vector<Fill> f
             continue;
         }
         Fill fill{spanRing(xa, xb, top, bot), std::max(a.z, b.z) + T.recess, std::min(p.depth, q.depth), {}};
+        const std::optional<double> clip = std::max(a.clipY, b.clipY);
+        if (clip) {
+            fill.ring = clipHalf(fill.ring, 0, 1, -*clip);
+        }
         fills.push_back(std::move(fill));
     }
     for (const Fill& fill : fills) {
