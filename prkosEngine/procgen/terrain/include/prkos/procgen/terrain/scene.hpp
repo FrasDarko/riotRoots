@@ -360,6 +360,15 @@ struct Hole {
     double cavityDepth{};
 };
 
+/// @brief OchreV1: a patch of the body's front face where its old coat has peeled off (terrain::Peel).
+/// @details Not a prism: the painter shows it on the front face of the body (the prism of kind BODY at depth
+/// `z`) wherever that face is seen.
+struct Peel {
+    Ring ring;                   ///< The outline, clockwise on screen: the peeled rock on its right.
+    std::array<double, 2> lip{}; ///< Unit vector from the patch towards its sharp edge, on screen (y down).
+    double z{};                  ///< Depth of the front face it lies on: the body's.
+};
+
 /// @brief The rock behind the back wall of a cave (Parts::caves): a prism of the cave's outline, `gap`
 /// behind the back wall's back face and `depth` thick, rounded by `relief`. What the openings of the back
 /// wall show instead of the background; further from the cave's mouths, it keeps `light` of the cave's
@@ -452,6 +461,8 @@ struct Scene {
     /// OchreV1: the colour the designer set for a role of the palette, by PaletteRole; empty: the preset's
     /// (PALETTES[visual.params.paletteId]).
     std::array<std::optional<Rgb8>, paletteRoleCount> colours{};
+    /// OchreV1: the patches of the body where its coat has peeled off (Parts::peels). Empty in Legacy.
+    std::vector<Peel> peels;
 };
 
 /// @brief Options of scene::build. Every member starts at the reference's default.
@@ -497,9 +508,10 @@ struct Options {
 /// @param opts Light and look; see Options.
 /// A cave (Parts::caves) adds a prism of kind DEEP behind its back wall (DEEP_WALL) and its light
 /// (Scene::caves). Without caves the scene is what it was before caves existed.
-/// In the OchreV1 look (Description::visual) the scene carries the look and the bedding of the rock
-/// (Scene::visual, bedding, colours); a blind cavity shallower than one unit is not cut, its funnel alone
-/// shades it (normal and occlusion), and the floor of every other one names its class (Floor::cavity).
+/// In the OchreV1 look (Description::visual) the scene carries the look, the bedding of the rock and its
+/// peeled patches (Scene::visual, bedding, colours, peels); a blind cavity shallower than one unit is not
+/// cut, its funnel alone shades it (normal and occlusion), and the floor of every other one names its class
+/// (Floor::cavity).
 /// The Legacy look gives the scene it always gave.
 /// @return The scene with its prisms sorted far -> near. Parts at (almost) the same depth are sorted
 /// lower ones first, so an upper plate's overhanging lip is drawn over the top face of the plate

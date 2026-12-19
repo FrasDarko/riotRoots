@@ -72,6 +72,9 @@ ignores the material (and keeps the scene's light colours), and per pixel the pa
    and maps them through the palette (`ochre::Look::albedo`, linear RGB);
 3. darkens the albedo inside a blind cavity under its upper rim (up to 30 % over 0.12 m) and lifts it a
    little over its lower rim, adds the plate's tone, and keeps `highlights` of the rim light on the rock;
+   inside a peeled patch of the body (`scene::Peel`, on the body's front face only) it shows the lighter warm
+   layer under the coat without its old paint, darkens the albedo to 0.78 in a band 0.06 m wide along the
+   patch's sharp edge and lets the opposite edge blend into the coat (`ochre::peelAt`);
 4. lights it once, in linear light (the shading value times the light's colour) and writes sRGB.
 
 The details fade with the camera footprint (`ochre::detailAt`), never the masses, openings or edges. A
@@ -193,5 +196,6 @@ Tests and tools (in `prkosEngine/tests/terrain`): `terrain_paint_tests` (test `e
 the material against its fixture and the painter for determinism, thread safety, tile independence and
 alpha; `terrain_ochre_paint_tests` (test `engine.terrain.ochre-paint`) the OchreV1 look: palettes, masks
 that do not follow the palette, threads, the seam of two pieces, opaque blind cavities and its surface lit
-again; `terrain_paint_probe` paints a description or a golden case to a PNG (`--help` lists the options,
-`--ochre` builds a golden case again in the OchreV1 look).
+again; `terrain_ochre_erosion_tests` (test `engine.terrain.ochre-erosion`) its weathering: the peeled patches
+from the generator to the picture; `terrain_paint_probe` paints a description or a golden case to a PNG
+(`--help` lists the options, `--ochre` builds a golden case again in the OchreV1 look).

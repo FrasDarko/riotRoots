@@ -28,6 +28,7 @@ struct FaceInfo {
     /// back by the projection of `z - frontZ` (OchreV1 samples its pigment there, on the rock itself).
     float frontZ{};
     float cavityDepth{}; ///< OchreV1: > 0 for the floor of a blind cavity, its depth (scene::Floor::cavity).
+    bool body{};         ///< OchreV1: the front face of the body, where its peeled patches lie (scene::Peel).
 };
 /// An opening of the OchreV1 look (scene::Hole::cavity), for the mask views and the inner edges of the blind
 /// cavities.
@@ -35,6 +36,15 @@ struct CavityInfo {
     std::uint32_t ring{}; ///< Index into Data::rings: its outline.
     CavityKind kind{};
     double depth{}; ///< Units; 0 for a see-through opening.
+    std::array<double, 4> bbox{};
+};
+/// A peeled patch of the body (scene::Peel) on the body's front face.
+struct PeelInfo {
+    std::uint32_t ring{};        ///< Index into Data::rings: its outline.
+    std::uint32_t edges{};       ///< Index into Data::peelEdges: its outline seen from inside.
+    std::array<double, 2> lip{}; ///< Unit vector towards its sharp edge.
+    double from{}, to{};         ///< The least and the largest projection of its outline on `lip`, units.
+    double softM{};              ///< ochre::peelSoftM of its size.
     std::array<double, 4> bbox{};
 };
 /// A flat face parallel to the picture plane: back face, floor or front face. Rings in world units, already
@@ -116,5 +126,7 @@ struct PreparedScene::Data {
     std::optional<ochre::Look> ochre;
     std::vector<CavityInfo> cavities;
     std::vector<DistanceShape> cavityEdges;
+    std::vector<PeelInfo> peels;
+    std::vector<DistanceShape> peelEdges;
 };
 } // namespace prkos::terrain::paint

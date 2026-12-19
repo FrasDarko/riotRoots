@@ -20,9 +20,15 @@
 ///   oxide = smoothstep(0.54, 0.74, 0.72 N(q / (8, 2.4), 45) + 0.28 wet + 0.08 fine)
 ///   peel  = smoothstep(0.99 - 0.48 peel, 1.04 - 0.48 peel, N(q / (3.2, 1.7), 46) + 0.035 fine), 0 at peel 0
 ///   groove = (1 - smoothstep(0.015, 0.12, B)) (1 - H) detail(0.12)
-///   albedo = lerp(lerp(lerp(lerp(body, light, tone), oldPaint, 0.74 paint), oxide, 0.68 oxide), exposed,
-///            peel) (1 - 0.24 groove) (1 + 0.09 micro fine)
+///   paint  = paint (1 - peeled)                     inside a peeled patch of the body (peelAt)
+///   albedo = lerp(lerp(lerp(lerp(lerp(body, light, tone), oldPaint, 0.74 paint), oxide, 0.68 oxide),
+///   exposed,
+///            peel), exposed (1 + 0.3 (tone - 0.4)), peeled) (1 - 0.24 groove) (1 - 0.22 lip) (1 + 0.09 micro
+///            fine)
 /// @endverbatim
+/// `peeled` and `lip` come from a peeled patch of the body (terrain::Peel, scene::Peel): the warm layer under
+/// the coat shows inside it, its old paint gone, its sharp edge darkened by a narrow shadow (0.06 m, the
+/// albedo times 0.78 at the edge) and its opposite edge blending into the coat (peelAt).
 /// `detail(d) = smoothstep(0.8, 2.5, d * pxPerMetre)` fades a detail of d metres out where it would be
 /// smaller than about two pixels: at 16 to 80 pixels per metre every mask is there in full, zoomed further
 /// out the masses stay and the grain goes. B counts the primary layers and secondary ones inside them (0.5
@@ -91,6 +97,38 @@ struct Detail {
 /// @return The weights `smoothstep(0.8, 2.5, d * pxPerMetre)` of the details at this scale.
 Detail detailAt(double pxPerMetre);
 
+/// @brief A point inside a peeled patch of the body (scene::Peel), as the rule of the pigment takes it.
+struct PeelSample {
+    double reveal{}; ///< How far the layer under the coat shows, 0..1.
+    double shadow{}; ///< Share of the narrow shadow along the sharp edge, 0..1 (1: the albedo times 0.78).
+};
+/// @brief The look of a peeled patch: where its layer shows and where its sharp edge throws its shadow.
+struct PeelTable {
+    double shadowM = 0.06;      ///< Width of the shadow along the sharp edge, metres.
+    double shadowFactor = 0.78; ///< The albedo at the sharp edge, under the shadow.
+    double sharpM = 0.02;       ///< The coat ends this abruptly at the sharp edge, metres (at least a pixel).
+    /// The opposite edge blends into the coat over this share of the patch's size, metres within [lo, hi].
+    double soft = 0.15;
+    std::array<double, 2> softM{0.08, 0.35};
+    /// The sharp edge is the side of the patch towards `lip`: from this position across the patch (0: the far
+    /// side, 1: the sharp edge) the coat begins to end abruptly, and from the next one it does.
+    std::array<double, 2> sharpFrom{0.35, 0.8};
+    /// The layer under the coat varies with the tone of the rock: its colour times 1 + tone x (tone - 0.4).
+    double tone = 0.3;
+};
+inline constexpr PeelTable PEEL{};
+/// @return The width in metres over which the edge of a patch `sizeM` across, opposite its sharp edge, blends
+/// into the coat.
+double peelSoftM(double sizeM);
+/// @return The pigment of a point inside a peeled patch.
+/// @param edgeM Distance to the patch's outline, metres.
+/// @param towardsLip Where the point lies across the patch towards its sharp edge: 0 the far side, 1 the
+/// edge.
+/// @param softM peelSoftM of the patch.
+/// @param pixelM The size of a pixel, metres: the sharp edge and its shadow are never narrower, and the
+/// shadow keeps its darkness over the area it would have had (fainter, never lost, when zoomed out).
+PeelSample peelAt(double edgeM, double towardsLip, double softM, double pixelM);
+
 /// @brief The masks of one point: numbers without colour, all 0..1 but `fine` (-1..1).
 struct Masks {
     double E{};      ///< Exposure.
@@ -103,6 +141,8 @@ struct Masks {
     double peel{};   ///< Peeled coat: the exposed layer.
     double groove{}; ///< Groove along a layer boundary, weighted by its detail.
     double grain{};  ///< Walk plates: the factor of their grain (1 elsewhere).
+    double peeled{}; ///< A peeled patch of the body: how far its layer shows (PeelSample::reveal).
+    double lip{};    ///< A peeled patch: its edge shadow (PeelSample::shadow).
     bool operator==(const Masks&) const = default;
 };
 
@@ -117,7 +157,9 @@ public:
 
     /// @return The masks at the point (x, y) of the rock, in the scene's units.
     /// @param edgeM Distance D to the outer edge of the point's face, metres (0 on a wall, large inside).
-    Masks masks(double x, double y, double edgeM, Part part, const Detail& detail) const;
+    /// @param peel Part::Rock inside a peeled patch of the body: the patch there (peelAt).
+    Masks masks(double x, double y, double edgeM, Part part, const Detail& detail,
+                const PeelSample& peel = {}) const;
     /// @return The albedo of a point with these masks, in linear light (0..1).
     /// @param cavityDepth Part::CavityFloor: the depth of the cavity, units.
     Colour albedo(const Masks& masks, Part part, double cavityDepth) const;

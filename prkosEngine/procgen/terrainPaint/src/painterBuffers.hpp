@@ -61,6 +61,10 @@ struct PaintContext::Buffers {
     /// direction away from it; the opening (Data::cavities index + 1, 0 = none) a pixel lies in.
     std::vector<float> inner, innerY;
     std::vector<std::uint32_t> cavity;
+    /// OchreV1, full resolution: the peeled patch a pixel lies in (Data::peels index + 1, 0 = none) and its
+    /// distance to the patch's outline.
+    std::vector<std::uint32_t> peel;
+    std::vector<float> peelDist;
     Lattice volumeLattice, holeLattice;
     KindField volume[8], hole[8];
     ShingleGrid shingles[8];

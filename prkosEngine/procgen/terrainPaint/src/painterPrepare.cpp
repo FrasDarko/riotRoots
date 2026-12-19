@@ -289,8 +289,11 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material) {
         out.quadBegin = static_cast<std::uint32_t>(d.quads.size());
         addWalls(d, p, addFace(d, p, 0, true, {0, 0, 0}));
         out.quadEnd = static_cast<std::uint32_t>(d.quads.size());
-        // front face
+        // front face (OchreV1: the body's carries the peeled patches)
         const std::uint32_t front = addFace(d, p, rc, false, p.normal);
+        d.faces[front].body =
+            ochre && p.kind == scene::KIND.BODY && rc > 0 &&
+            std::ranges::any_of(scene.peels, [&](const scene::Peel& k) { return k.z == p.z; });
         addFlat(d, front, p.z, p.front, 0, 0);
         if (rc > 0) {
             // rings for the edge distance: densely traced outlines simplified (fewer edges, same shape);
@@ -353,6 +356,33 @@ PreparedScene prepare(const scene::Scene& scene, const Material* material) {
     if (ochre) {
         d.bedding = scene.bedding;
         d.ochre.emplace(scene.visual, scene.noiseSeed, d.bedding, scene.colours);
+        // the peeled patches: their outlines, from inside as far as their soft edge reaches, and where their
+        // sharp edge lies
+        for (const scene::Peel& k : scene.peels) {
+            if (k.ring.size() < 6) {
+                continue;
+            }
+            PeelInfo info;
+            info.lip = k.lip;
+            info.from = 1e300;
+            info.to = -1e300;
+            double size = 0;
+            for (size_t i = 0; i + 1 < k.ring.size(); i += 2) {
+                const double t = k.ring[i] * k.lip[0] + k.ring[i + 1] * k.lip[1];
+                info.from = std::min(info.from, t);
+                info.to = std::max(info.to, t);
+                for (size_t j = i + 2; j + 1 < k.ring.size(); j += 2) {
+                    size = std::max(size, length(k.ring[j] - k.ring[i], k.ring[j + 1] - k.ring[i + 1]));
+                }
+            }
+            info.softM = ochre::peelSoftM(size / visual::unitsPerMetre);
+            info.bbox = core::ringBBox(k.ring);
+            info.ring = static_cast<std::uint32_t>(d.rings.size());
+            d.rings.push_back(k.ring);
+            info.edges = static_cast<std::uint32_t>(d.peelEdges.size());
+            d.peelEdges.push_back(addDistanceShape(d, {k.ring}, info.softM * visual::unitsPerMetre, 0, 0));
+            d.peels.push_back(info);
+        }
     }
     return PreparedScene(std::move(data));
 }

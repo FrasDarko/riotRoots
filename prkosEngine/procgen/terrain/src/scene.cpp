@@ -612,6 +612,11 @@ Scene build(const Description& terrain, const Options& opts) {
         S.noiseSeed = visual::noiseSeed(terrain.source.seed);
         S.bedding = visual::Bedding(terrain.source.curves, terrain.visual.surfaceIds, S.noiseSeed);
         S.colours = opts.colours;
+        S.peels.reserve(P.peels.size());
+        for (const terrain::Peel& p : P.peels) {
+            const double a = p.lip * jsm::PI / 180;
+            S.peels.push_back({p.ring, {jsm::cos(a), jsm::sin(a)}, P.body.z});
+        }
     }
     return S;
 }

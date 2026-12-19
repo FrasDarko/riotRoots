@@ -69,12 +69,25 @@ Detail detailAt(double pxPerMetre) {
     return {weight(0.16), weight(grooveReach), weight(0.7)};
 }
 
+double peelSoftM(double sizeM) {
+    return clamp(PEEL.soft * sizeM, PEEL.softM[0], PEEL.softM[1]);
+}
+
+PeelSample peelAt(double edgeM, double towardsLip, double softM, double pixelM) {
+    const double sharp = smoothstep(PEEL.sharpFrom[0], PEEL.sharpFrom[1], towardsLip);
+    const double width = lerp(softM, std::max(PEEL.sharpM, pixelM), sharp);
+    // (the shadow at least a pixel wide, as dark over its area as 0.06 m of it would be)
+    const double shadowW = std::max(PEEL.shadowM, pixelM), strength = PEEL.shadowM / shadowW;
+    return {smoothstep(0, width, edgeM), sharp * strength * (1 - smoothstep(0.5 * shadowW, shadowW, edgeM))};
+}
+
 Look::Look(const VisualInfo& info, std::uint32_t seed, const visual::Bedding& bedding,
            const std::array<std::optional<Rgb8>, paletteRoleCount>& colours)
     : params_(info.params), seed_(seed), frame_{info.originM[0], info.originM[1]}, bedding_(&bedding),
       palette_(resolvePalette(info.params.paletteId, colours)) {}
 
-Masks Look::masks(double x, double y, double edgeM, Part part, const Detail& detail) const {
+Masks Look::masks(double x, double y, double edgeM, Part part, const Detail& detail,
+                  const PeelSample& peel) const {
     using visual::N;
     Masks m;
     const double xm = frame_.xM(x), ym = frame_.yM(y);
@@ -104,6 +117,10 @@ Masks Look::masks(double x, double y, double edgeM, Part part, const Detail& det
     m.peel = P.peel == 0 ? 0
                          : smoothstep(0.99 - 0.48 * P.peel, 1.04 - 0.48 * P.peel,
                                       N(qs, s / 3.2, t / 1.7, Channels::peel) + 0.035 * m.fine);
+    // a peeled patch of the body: its layer shows, its old paint is gone
+    m.peeled = peel.reveal;
+    m.lip = peel.shadow;
+    m.paint *= 1 - m.peeled;
     if (!layered || detail.groove == 0) {
         return m;
     }
@@ -140,7 +157,10 @@ Colour Look::albedo(const Masks& m, Part part, double cavityDepth) const {
             v = lerp(v, L[PaletteRole::OldPaint][c], 0.74 * m.paint);
             v = lerp(v, L[PaletteRole::Oxide][c], 0.68 * m.oxide);
             v = lerp(v, L[PaletteRole::Exposed][c], m.peel);
-            a[c] = v * (1 - 0.24 * m.groove);
+            // (a peeled patch keeps the large patches and the layers of the tone, or it reads as a flat
+            // sticker)
+            v = lerp(v, L[PaletteRole::Exposed][c] * (1 + PEEL.tone * (m.tone - 0.4)), m.peeled);
+            a[c] = v * (1 - 0.24 * m.groove) * (1 - (1 - PEEL.shadowFactor) * m.lip);
         }
         a[c] *= 1 + 0.09 * params_.micro * m.fine;
         if (part == Part::CavityFloor) {

@@ -335,7 +335,7 @@ void paintMask(const ochre::Look& look, const Data& d, MaskView view, const ochr
         }
         return;
     case MaskView::Pigment:
-        put(m.paint, m.oxide, m.peel);
+        put(m.paint, m.oxide, std::max(m.peel, m.peeled));
         return;
     case MaskView::Exposure:
         put(m.E, m.wet, m.groove);
@@ -633,6 +633,35 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
             });
         }
     }
+    // OchreV1: the peeled patch of the body every pixel lies in, and its distance to the patch's outline
+    const bool peeling = OC && !d.peels.empty();
+    if (peeling) {
+        b.peel.assign(NF, 0);
+        b.peelDist.assign(NF, NO_DISTANCE);
+        const double vx1 = fox + fw / S, vy1 = foy + fh / S;
+        for (size_t k = 0; k < d.peels.size(); k++) {
+            const PeelInfo& P = d.peels[k];
+            if (P.bbox[2] < fox || P.bbox[0] > vx1 || P.bbox[3] < foy || P.bbox[1] > vy1) {
+                continue;
+            }
+            const Ring& ring = d.rings[P.ring];
+            b.scanner.begin();
+            b.scanner.addRing(ring.data(), ring.size(), fox, foy, S);
+            b.scanner.scan(0.5, 1, fh, false, [&](int row, double xa, double xb) {
+                const int xs = raster::centreStart(xa, fw), xe = raster::centreStart(xb, fw);
+                const auto line = b.peel.begin() + static_cast<std::ptrdiff_t>(row) * fw;
+                if (xs < xe) {
+                    std::fill(line + xs, line + xe, static_cast<std::uint32_t>(k + 1));
+                }
+            });
+            scatterDistance(d, d.peelEdges[P.edges], S, fox, foy, fw, fh,
+                            [&](size_t i, double dist, double, double) {
+                                if (dist < b.peelDist[i]) {
+                                    b.peelDist[i] = static_cast<float>(dist);
+                                }
+                            });
+        }
+    }
     // toon: the direct light in `steps` levels with soft transitions of width `soft` (share of a level)
     const double tnS = d.toonSteps, tnW = d.toonSoft;
     const auto toon = [tnS, tnW](double v) {
@@ -884,7 +913,20 @@ void paint(const PreparedScene& prepared, const TileRequest& view, PaintContext&
                 const double edge = F.wall                                ? 0
                                     : code > 0 && b.dist[j] < NO_DISTANCE ? b.dist[j] / visual::unitsPerMetre
                                                                           : 1e9;
-                const ochre::Masks mk = OC->masks(rx, ry, edge, part, detail);
+                // inside a peeled patch of the body: how far the layer under its coat shows and its edge
+                // shadow
+                ochre::PeelSample peel{};
+                if (peeling && F.body && b.peel[j]) {
+                    const PeelInfo& P = d.peels[b.peel[j] - 1];
+                    const double soft = P.softM * visual::unitsPerMetre;
+                    const double across =
+                        P.to > P.from
+                            ? core::clamp((rx * P.lip[0] + ry * P.lip[1] - P.from) / (P.to - P.from), 0, 1)
+                            : 1;
+                    peel = ochre::peelAt(std::min<double>(b.peelDist[j], soft) / visual::unitsPerMetre,
+                                         across, P.softM, 1 / (S * visual::unitsPerMetre));
+                }
+                const ochre::Masks mk = OC->masks(rx, ry, edge, part, detail, peel);
                 const std::uint32_t inside = tagged ? b.cavity[j] : 0;
                 if (maskView) {
                     paintMask(*OC, d, view.mask, mk, inside, rx, ry, picture->rgba.data() + pixel * 4);
