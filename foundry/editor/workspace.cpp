@@ -702,6 +702,8 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
             for (const Example item :
                  {Example{"set-in-rock", "Buildings in the rock",
                           "Explore rooms, tunnels and a platform cast in one piece and set into a terrain."},
+                  {"set-in-rock-2", "Settlement in the rock",
+                   "Explore twelve rooms, three tunnels and three platforms spread over a long terrain."},
                   {"rock-gallery", "Rock gallery",
                    "Shape a generated rock terrain: drag the points of its walk lines (Terrain tool)."},
                   {"rounded", "Rounded viaduct",
