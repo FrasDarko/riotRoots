@@ -7,7 +7,7 @@ set into the rock take, the buildings' own solid, and walkable lines), into a `p
 
 | Header | What it is |
 | --- | --- |
-| `levelArena.hpp` | `LevelArena`: the ground rasterised once into a bitmap of 2 cm cells (two to a game unit, as a course's), its `play::Arena`, the conversion between level metres and game units, and the spawns (`StartOptions`) |
+| `levelArena.hpp` | `LevelArena`: the ground rasterised once into a bitmap of 2 cm cells (two to a game unit, as a course's), its `play::Arena`, the conversion between level metres and game units, and the spawns (`StartOptions`); `levelExtent`: the rectangle a level plays in, its buildings as cast included |
 
 The exact ground is too slow to ask thousands of times a step, so it is filled once by scanlines (a cell is
 solid when its centre is inside a region and outside its holes, overlapping regions united; then the cells
@@ -19,11 +19,12 @@ start of the first walkable line, else the centre of the top edge dropped onto t
 metres beside the batter on the same ground, more batters and Crawlers beside them.
 
 ```cpp
-arena::LevelArena level(world.ground(), world.bounds(), {.batters = 1, .crawlers = 1});   // a BuiltGround
+const prkos::Bounds bounds = arena::levelExtent(document, built);             // built: prkos::castBuildings
+arena::LevelArena level(ground, bounds, {.batters = 1, .crawlers = 1});       // ground: a prkos::BuiltGround
 play::Session session(level.arena(), tuning, kinds, behaviours, {.batters = 1, .crawlers = 1});
 prkos::WorldPoint feet = level.toMetres(session.batter(0).drawnPosition);
 ```
 
 Tests: `ctest -R game.arena` (holes, edges, spawns, the bitmap against `BuiltGround::solid` on the example
 levels, a session standing and running on one, and on `set-in-rock` a batter running from the room dug
-into the cliff through the tunnel into the hall).
+into the cliff through the tunnel into the hall, and the same buildings without the cliff).

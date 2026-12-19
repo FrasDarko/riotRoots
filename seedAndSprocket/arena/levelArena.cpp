@@ -19,6 +19,27 @@ constexpr double spacingM = 1.5;
 
 } // namespace
 
+prkos::Bounds levelExtent(const prkos::LevelDocument& document,
+                          std::span<const prkos::buildings::Building> built) {
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    prkos::Bounds box{inf, -inf, inf, -inf};
+    const auto include = [&](const prkos::Bounds& b) {
+        box = {std::min(box.left, b.left), std::max(box.right, b.right), std::min(box.top, b.top),
+               std::max(box.bottom, b.bottom)};
+    };
+    const auto content = document.contentBounds();
+    if (content) {
+        include(*content);
+    }
+    if (document.terrain) {
+        include(prkos::terrainExtent(*document.terrain, content));
+    }
+    for (const auto& building : built) {
+        include(building.bounds);
+    }
+    return box.left <= box.right ? box : prkos::Bounds{-8, 8, -5, 5};
+}
+
 namespace {
 const prkos::Bounds& checked(const prkos::Bounds& b) {
     if (!(b.right > b.left && b.bottom > b.top) || !std::isfinite(b.left) || !std::isfinite(b.right) ||

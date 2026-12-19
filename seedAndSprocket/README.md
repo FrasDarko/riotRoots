@@ -89,8 +89,10 @@ sync: play shows at most 120 frames a second, a measurement (`--frames`) as many
 
 Loading generates the level once: the terrain first (its rock is the ground the structures stand
 on), then the structures and the buildings, cast as Foundry casts them (`prkos::castBuildings`). The
-buildings set into the rock take it away where characters meet it (`prkos::BuiltGround`); they are not
-drawn yet. Drawing does not block the window: the terrain is painted in tiles on
+buildings set into the rock take it away where characters meet it (`prkos::BuiltGround`), and are drawn as
+Foundry draws them (`prkos::paint::prepareBuildingScene`): in their material, with the rock cut round them and
+the traces they leave on it, in the light of the day and the lamps. Their supports are for the eye only:
+characters pass them. Drawing does not block the window: the terrain is painted in tiles on
 worker threads and materials load in the background; each appears when it is ready. With `--frames`, frames shown before that moment are not counted, so timings
 and captures always describe the finished picture.
 

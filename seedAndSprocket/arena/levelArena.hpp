@@ -20,7 +20,8 @@
 /// the same ground.
 ///
 /// @code
-///   seedAndSprocket::arena::LevelArena level(world.ground(), world.bounds(), {.batters = 1, .crawlers = 1});
+///   const prkos::Bounds bounds = seedAndSprocket::arena::levelExtent(document, built);   // castBuildings()
+///   seedAndSprocket::arena::LevelArena level(ground, bounds, {.batters = 1, .crawlers = 1});
 ///   // without buildings: LevelArena(prkos::BuiltGround(survey, {}), bounds)
 ///   play::Session session(level.arena(), tuning, kinds, behaviours, {.batters = 1, .crawlers = 1});
 ///   prkos::WorldPoint feet = level.toMetres(session.batter(0).drawnPosition);   // for drawing
@@ -29,6 +30,7 @@
 #include "play/course.hpp"
 #include "prkos/geometry/shapes.hpp"
 #include "prkos/level/builtGround.hpp"
+#include "prkos/level/levelDocument.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -45,6 +47,12 @@ struct StartOptions {
     int batters = 1;
     int crawlers = 1;
 };
+
+/// @return The rectangle a level plays in, metres: what the designer drew, the terrain, and the buildings as
+/// they are cast, whose walls and floors reach beyond the rooms drawn (without a terrain the lowest floor
+/// would lie on the rectangle's edge, over the pit). The working area round the origin for an empty level.
+prkos::Bounds levelExtent(const prkos::LevelDocument& document,
+                          std::span<const prkos::buildings::Building> built);
 
 /// @brief The ground of a level as a solid bitmap and the `play::Arena` on it. Not copyable or movable:
 /// the arena borrows the bitmap.

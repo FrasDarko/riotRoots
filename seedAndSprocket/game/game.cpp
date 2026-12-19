@@ -121,18 +121,27 @@ Game::Game(const Options& requested)
         const prkos::paint::TerrainPlacement placement{.origin = {terrain->extent.left, terrain->extent.top},
                                                        .unitsPerMetre = prkos::terrainUnitsPerMetre,
                                                        .frontZ = terrain->frontZ};
-        terrainLayer.show({terrain, &terrain->scene}, placement);
+        terrainLayer.show({terrain, &terrain->scene}, placement, world.buildings().contact);
         const auto& works = world.earthworks();
         earthLayer.show({works, &works->scene}, placement);
         SDL_Log("Terrain generated in %.1f ms (%zu pieces %.1f, joined %.1f, ground %.1f)",
                 terrain->piecesMs + terrain->joinMs + terrain->surveyMs, terrain->pieces.size(),
                 terrain->piecesMs, terrain->joinMs, terrain->surveyMs);
     }
+    if (const auto& buildings = world.buildings(); buildings.front || buildings.behind) {
+        const auto triangles = [](const auto& vertices) { return vertices ? vertices->size() / 3 : 0; };
+        SDL_Log("Buildings ready in %.1f ms: %zu triangles, %zu of them behind the rock",
+                buildings.milliseconds, triangles(buildings.front) + triangles(buildings.behind),
+                triangles(buildings.behind));
+        for (const std::string& reason : buildings.skipped) {
+            SDL_Log("Where the buildings meet the rock: %s", reason.c_str());
+        }
+    }
     // No vertical sync: run() holds play to frameLimitHz, and a measurement runs unlimited.
     if (!SDL_SetRenderVSync(graphics.renderer(), 0)) {
         SDL_Log("Vertical sync could not be set: %s", SDL_GetError());
     }
-    SDL_Log("Level ready in %.1f ms: %zu things to draw", world.loadMs(), world.scene().size());
+    SDL_Log("Level ready in %.1f ms: %zu structures to draw", world.loadMs(), world.scene().size());
 }
 
 int Game::run() {
@@ -301,9 +310,10 @@ bool Game::draw(double alpha) {
         lanterns->gather(session, lanternCarrier(), cast, levelArena.originM(), look.perspective.rise,
                          view.center, look.lamps);
     }
+    prkos::paint::Backdrop backdrop{terrainLayer.quads(), earthLayer.quads(), world.daylight()};
+    world.buildings().show(backdrop);
     const auto stats =
-        painter.draw(world.scene(), view, viewport, look, options.synchronize,
-                     {terrainLayer.quads(), earthLayer.quads(), world.daylight()}, cast.instances());
+        painter.draw(world.scene(), view, viewport, look, options.synchronize, backdrop, cast.instances());
     Lanterns::drawGlows(renderer, view, viewport, look.lamps);
     const bool finished =
         !stats.pending && (!world.terrain() || (terrainLayer.complete() && earthLayer.complete()));

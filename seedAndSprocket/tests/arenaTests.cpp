@@ -9,6 +9,8 @@
 //   session    <level.json>: a batter dropped on the level stands on it, and runs right when asked
 //   built      set-in-rock: the rock a building set into it takes is open, its walls are solid; a batter
 //              in the room dug into the cliff stands on its floor and runs through the tunnel into the hall
+//   buildings  the same buildings without the cliff: the level reaches under their lowest floor, and a batter
+//              with no other ground starts on one of them
 // Usage: arena_tests <case> <assets folder> [level names in levels/examples]
 #include "arena/levelArena.hpp"
 #include "play/session.hpp"
@@ -170,7 +172,8 @@ struct LoadedLevel {
     std::optional<prkos::BuiltGround> ground;
     prkos::Bounds bounds{};
 
-    explicit LoadedLevel(const fs::path& file) : document(prkos::LevelDocument::load(file)) {
+    explicit LoadedLevel(const fs::path& file) : LoadedLevel(prkos::LevelDocument::load(file)) {}
+    explicit LoadedLevel(prkos::LevelDocument given) : document(std::move(given)) {
         if (document.terrain) {
             terrain = prkos::generateTerrain(*document.terrain, prkos::TerrainDetail::Full, nullptr,
                                              document.perspective, document.contentBounds());
@@ -178,8 +181,7 @@ struct LoadedLevel {
         islands.update(document, terrain ? terrain->ground : prkos::GroundSurvey{});
         buildings = prkos::castBuildings(document, terrain);
         ground.emplace(islands.ground(), buildings, document.authored.paths);
-        bounds = document.terrain ? prkos::terrainExtent(*document.terrain, document.contentBounds())
-                                  : document.contentBounds().value_or(prkos::Bounds{-8, 8, -5, 5});
+        bounds = arena::levelExtent(document, buildings);
     }
 };
 
@@ -308,6 +310,28 @@ void built(const fs::path& assets) {
     std::printf("  built: she ran from (%.2f, %.2f) to (%.2f, %.2f) m, y between %.2f and %.2f\n", start.x,
                 start.y, end.x, end.y, highest, lowest);
 }
+
+void buildingsAlone(const fs::path& assets) {
+    auto document = prkos::LevelDocument::load(assets / "levels/examples/set-in-rock.json");
+    document.terrain.reset();
+    const LoadedLevel loaded(std::move(document));
+    const auto drawn = loaded.document.contentBounds().value();
+    require(std::abs(drawn.bottom - 21.5) < 1e-9 && loaded.bounds.bottom > drawn.bottom + 0.1,
+            "the level reaches under the lowest floor drawn, to y " + std::to_string(loaded.bounds.bottom));
+    const arena::LevelArena arena(*loaded.ground, loaded.bounds);
+    for (const prkos::Path& floor : loaded.ground->walks) {
+        const prkos::WorldPoint a = floor.points.front(), b = floor.points.back();
+        const prkos::math::Vec2 under = arena.toUnits({(a.x + b.x) / 2, (a.y + b.y) / 2 + 0.05});
+        require(floor.points.size() > 2 || arena.solid(under.x, under.y),
+                "the floor at (" + std::to_string((a.x + b.x) / 2) + ", " + std::to_string((a.y + b.y) / 2) +
+                    ") m is solid");
+    }
+    const prkos::math::Vec2 feet = arena.arena().spawns.batters[0];
+    require(!arena.solid(feet.x, feet.y) && arena.solid(feet.x, feet.y + 2),
+            "she starts standing on a building's floor, at (" + std::to_string(arena.toMetres(feet).x) +
+                ", " + std::to_string(arena.toMetres(feet).y) + ") m");
+    std::puts("  buildings alone: ok");
+}
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -330,9 +354,12 @@ int main(int argc, char** argv) try {
         session(assets, names[0]);
     } else if (which == "built") {
         built(assets);
+    } else if (which == "buildings") {
+        buildingsAlone(assets);
     } else {
         std::fprintf(stderr,
-                     "usage: arena_tests holes|edges|spawns|level|session|built <assets folder> [levels]\n");
+                     "usage: arena_tests holes|edges|spawns|level|session|built|buildings <assets folder> "
+                     "[levels]\n");
         return 2;
     }
     std::printf("game.arena.%s: passed\n", which.c_str());

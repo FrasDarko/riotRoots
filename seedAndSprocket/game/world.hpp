@@ -3,21 +3,23 @@
 /// @details A level file stores only authored intent (terrain curves, surfaces, rooms, buildings, mounts,
 /// seeds). Loading runs the engine's generators once — the terrain first, because the structures and
 /// buildings stand in its rock — and keeps their results for the whole session; nothing is generated
-/// while playing. The buildings are cast as Foundry casts them (prkos::castBuildings) and are not drawn
-/// yet: they count for collision only.
+/// while playing. The buildings are cast as Foundry casts them (prkos::castBuildings): characters walk on
+/// their floors and against their walls (ground()), and buildings() holds what is drawn of them.
 ///
 /// @code
 ///   seedAndSprocket::World world(assets / "levels/examples/rock-gallery.json");
 ///   for (const prkos::Path& walk : world.ground().walks) { /* where to stand */ }
 ///   bool blocked = world.ground().solid({12, 4});           // collision, exact (metres)
-///   painter.draw(world.scene(), camera, viewport, look);   // every frame, look from perspective()
-///   earthLayer.draw(camera, viewport);                     // world.earthworks(): rock over the rooms
+///   prkos::paint::Backdrop backdrop{terrainLayer.quads(), earthLayer.quads(), world.daylight()};
+///   world.buildings().show(backdrop);                       // every frame, look from perspective()
+///   painter.draw(world.scene(), camera, viewport, look, false, backdrop);
 ///   prkos::Bounds extent = world.bounds();                  // to frame the camera
 /// @endcode
 #pragma once
 #include "prkos/level/builtGround.hpp"
 #include "prkos/level/earthworks.hpp"
 #include "prkos/level/levelDaylight.hpp"
+#include "prkos/runtime/buildingScene.hpp"
 #include "prkos/runtime/levelScene.hpp"
 
 #include <filesystem>
@@ -33,7 +35,7 @@ public:
     /// @throws std::runtime_error (or a subclass) when the file is missing, malformed or unsupported.
     explicit World(const std::filesystem::path& levelFile);
 
-    /// @return Everything to draw, in painter's order. Stable for the lifetime of the world.
+    /// @return The structures to draw, in painter's order. Stable for the lifetime of the world.
     const std::vector<prkos::paint::Instance>& scene() const {
         return instances;
     }
@@ -52,6 +54,10 @@ public:
     const prkos::BuiltGround& ground() const {
         return *builtGround;
     }
+    /// @return The buildings as they are drawn, with what they take of the rock and leave on it.
+    const prkos::paint::BuildingScene& buildings() const {
+        return buildingScene;
+    }
     /// @return How much of the sky and the sun reaches each point of the level: rooms, tunnels and caves.
     /// Given to the renderer with the rock, so that rooms, rock and models are lit alike.
     const std::shared_ptr<const prkos::geometry::Daylight>& daylight() const {
@@ -61,7 +67,8 @@ public:
     const prkos::Perspective& perspective() const {
         return document.perspective;
     }
-    /// @return The rectangle that encloses all authored content, in metres (+Y down).
+    /// @return The rectangle the level plays in, in metres (+Y down): all that was drawn and all that was
+    /// cast from it (arena::levelExtent).
     prkos::Bounds bounds() const {
         return extent;
     }
@@ -75,8 +82,8 @@ private:
     std::shared_ptr<const prkos::LevelTerrain> generatedTerrain;
     std::shared_ptr<const prkos::Earthworks> generatedEarthworks;
     prkos::ConstructionIslands islands;
-    std::vector<prkos::buildings::Building> buildings;
     std::optional<prkos::BuiltGround> builtGround;
+    prkos::paint::BuildingScene buildingScene;
     prkos::LevelDaylight daylightCache;
     std::shared_ptr<const prkos::geometry::Daylight> daylightMap;
     std::vector<prkos::paint::Instance> instances;

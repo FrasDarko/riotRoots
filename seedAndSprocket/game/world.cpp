@@ -1,48 +1,11 @@
 #include "game/world.hpp"
 
+#include "arena/levelArena.hpp"
 #include "prkos/level/levelBuildings.hpp"
 
-#include <algorithm>
 #include <chrono>
-#include <limits>
 
 namespace seedAndSprocket {
-namespace {
-/// Grows a rectangle point by point. Starts empty (inverted) and reports that until the first point.
-class Extent {
-public:
-    void include(prkos::WorldPoint point) {
-        box.left = std::min(box.left, point.x);
-        box.right = std::max(box.right, point.x);
-        box.top = std::min(box.top, point.y);
-        box.bottom = std::max(box.bottom, point.y);
-    }
-    void include(const prkos::Bounds& bounds) {
-        include(prkos::WorldPoint{bounds.left, bounds.top});
-        include(prkos::WorldPoint{bounds.right, bounds.bottom});
-    }
-    prkos::Bounds result() const {
-        // An empty level still needs a sensible view: the working area around the origin.
-        return box.left <= box.right ? box : prkos::Bounds{-8, 8, -5, 5};
-    }
-
-private:
-    static constexpr double inf = std::numeric_limits<double>::infinity();
-    prkos::Bounds box{inf, -inf, inf, -inf};
-};
-
-prkos::Bounds authoredExtent(const prkos::LevelDocument& document) {
-    Extent extent;
-    if (const auto content = document.contentBounds()) {
-        extent.include(*content);
-    }
-    if (document.terrain) {
-        extent.include(prkos::terrainExtent(*document.terrain, document.contentBounds()));
-    }
-    return extent.result();
-}
-} // namespace
-
 World::World(const std::filesystem::path& levelFile) {
     const auto start = std::chrono::steady_clock::now();
     document = prkos::LevelDocument::load(levelFile);
@@ -51,14 +14,16 @@ World::World(const std::filesystem::path& levelFile) {
                                                   document.perspective, document.contentBounds());
     }
     islands.update(document, generatedTerrain ? generatedTerrain->ground : prkos::GroundSurvey{});
-    buildings = prkos::castBuildings(document, generatedTerrain);
-    builtGround.emplace(islands.ground(), buildings, document.authored.paths);
+    const auto built = prkos::castBuildings(document, generatedTerrain);
+    builtGround.emplace(islands.ground(), built, document.authored.paths);
+    buildingScene =
+        prkos::paint::prepareBuildingScene(document, built, generatedTerrain.get(), builtGround->walks);
     if (generatedTerrain) {
         generatedEarthworks = prkos::buildEarthworks(*generatedTerrain, islands);
     }
     daylightMap = daylightCache.update(islands, generatedTerrain.get(), document.perspective);
     prkos::paint::prepareLevelScene(instances, document, islands);
-    extent = authoredExtent(document);
+    extent = arena::levelExtent(document, built);
     loadMilliseconds =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }

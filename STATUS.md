@@ -169,7 +169,10 @@ One page: what works, what is in progress, what is missing. Update it when that 
   Crawlers, each driven by a control source through input actions (keyboard, gamepad); seed kinds as
   data; anything can be made strikeable by the bat; the batting help; exact replay.
 - The game plays in Foundry levels: a batter and a Crawler start on the level's first walkable line
-  (`--spawn x y` overrides), the camera follows, seeds are thrown and batted. A day and a night pass
+  (`--spawn x y` overrides), the camera follows, seeds are thrown and batted. Buildings are part of the level:
+  characters walk on their floors, through their openings and tunnels and over their platforms (supports let
+  them pass), and they look as in Foundry, set into the rock with their material and the traces where they
+  meet it (`prkos/runtime/buildingScene.hpp`), in the day's light and the lamps'. A day and a night pass
   every minute (the sun and the moon go round and light the level, `prkos::paint::SkyLight`), lanterns
   hang along the ground and the batter carries one.
 - Puppetworks, the character workbench: a Course page (the course edited with the mouse while
@@ -192,8 +195,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   and transitions, one callable-reference type instead of three, the bat grip for any held item,
   smaller motion fixtures (21 MB).
 - Buildings have no stairs, equipment, foundations or lighting of their own yet (they take the level's
-  shadows and lamps, so the inside of an unlit room is dark) and have no navigation. The game casts them and plays on the
-  ground with them set into the rock (`prkos::BuiltGround` in its arena), but does not draw them yet.
+  shadows and lamps, so the inside of an unlit room is dark) and have no navigation.
   Without a GPU, Foundry draws them over the rock with no cut; a buried room's rear windows show the
   backdrop, since the rock is known only to its front surface. Supports: slabs and buildings hold
   each other up (a row of columns under each free run, as many as its height asks for, placed from the
