@@ -1,5 +1,6 @@
 // The cap of the OchreV1 look (plates::OchreCap) over the seeds 0..19, seen from the level's default angle:
-// the joints of the lower beds keep off the cap's joints; collision and walk lines as in Legacy.
+// the joints of the lower beds keep off the cap's joints, the fills behind the joints only on rock and drawn
+// behind the plates in front of them; collision and walk lines as in Legacy, which has none of it.
 #include "prkos/procgen/terrain/build.hpp"
 #include "prkos/procgen/terrain/description.hpp"
 #include "prkos/procgen/terrain/layout.hpp"
@@ -47,6 +48,9 @@ BuildOptions optionsOf(bool ochre) {
 }
 
 using Box = std::array<double, 4>;
+bool overlaps(const Box& a, const Box& b) {
+    return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+}
 double width(const Plate& p) {
     const Box b = core::ringBBox(p.ring);
     return b[2] - b[0];
@@ -100,6 +104,26 @@ std::map<int, std::vector<const Plate*>> bySurface(const Description& d, PlateKi
     }
     return out;
 }
+bool isFill(const Plate& p) {
+    return p.kind == PlateKind::BodyPlate && p.surf >= 0;
+}
+// the vertical extent of ring r at x: false where it does not reach x
+bool spanAt(const Ring& r, double x, double& top, double& bot) {
+    top = std::numeric_limits<double>::infinity();
+    bot = -top;
+    const std::size_t n = r.size() / 2;
+    for (std::size_t i = 0; i < n; i++) {
+        const double ax = r[2 * i], ay = r[2 * i + 1], bx = r[2 * ((i + 1) % n)],
+                     by = r[2 * ((i + 1) % n) + 1];
+        if ((ax <= x && x < bx) || (bx <= x && x < ax)) {
+            const double y = ay + (by - ay) * (x - ax) / (bx - ax);
+            top = std::min(top, y);
+            bot = std::max(bot, y);
+        }
+    }
+    return bot >= top;
+}
+
 // Every joint of a lower bed right under the cap (two touching CapLow plates) keeps OCHRE_CAP.stagger of the
 // shorter of the two cap plates from the cap's joints (where they meet at its bottom). Measured on the
 // rings: the plates' widths stand in for their lengths and include the lean of their two end lines (up to 18
@@ -156,8 +180,36 @@ void stagger(const Description& d, int seed, int& measured) {
     }
 }
 
+// The fills: on rock (the collision under their lower part) and one draw group behind every plate of their
+// surface's cap and beds that they overlap.
+void fills(const Description& d, int seed, int& count) {
+    const Collider rock(d);
+    for (const Plate& f : d.parts.plates) {
+        if (!isFill(f)) {
+            continue;
+        }
+        count++;
+        const Box fb = core::ringBBox(f.ring);
+        const double x = (fb[0] + fb[2]) / 2;
+        double top = 0, bot = 0;
+        const std::string at = "seed " + std::to_string(seed) + " fill at x " + std::to_string(x);
+        check(spanAt(f.ring, x, top, bot) && rock.solid(x, std::max(top + 2, bot - 3)), at + ": on rock");
+        check(f.sortZ.has_value() && f.z > -1e9, at + ": has its draw depth");
+        for (const Plate& q : d.parts.plates) {
+            if (q.surf != f.surf || (q.kind != PlateKind::Cap && q.kind != PlateKind::CapLow) ||
+                !overlaps(core::ringBBox(q.ring), fb)) {
+                continue;
+            }
+            const double qz = q.sortZ.value_or(q.z);
+            check(std::round(*f.sortZ / 3) > std::round(qz / 3),
+                  at + ": drawn before the plates in front of it");
+            check(f.z > q.z - 1e-9 || f.z > qz, at + ": lies behind them");
+        }
+    }
+}
+
 void harness() {
-    int measured = 0;
+    int measured = 0, count = 0;
     for (std::uint32_t s = 0; s < 20; s++) {
         const layout::Layout L = layoutOf(s);
         const Description legacy = build(L, optionsOf(false)), ochre = build(L, optionsOf(true));
@@ -165,9 +217,13 @@ void harness() {
         check(legacy.collision.rings == ochre.collision.rings &&
                   legacy.walkable.lines == ochre.walkable.lines,
               "seed " + std::to_string(s) + ": collision and walk lines are the same in both looks");
+        check(std::ranges::none_of(legacy.parts.plates, isFill),
+              "seed " + std::to_string(s) + ": Legacy has no fills");
         stagger(ochre, seed, measured);
+        fills(ochre, seed, count);
     }
     check(measured >= 150, "lower joints measured against the cap: " + std::to_string(measured));
+    check(count >= 200, "fills: " + std::to_string(count));
 }
 
 // The look is chosen by visualV2Active alone: with the OchreV1 procedure asked for where it is not active

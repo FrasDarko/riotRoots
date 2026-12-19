@@ -215,8 +215,10 @@ enum class PlateKind {
     CapLow,    ///< `"capLow"`: a lower cap layer (protruding or recessed).
     CapRaised, ///< `"capRaised"`: a slab on the back half of a walkable plate, behind the walk line.
     Talus,     ///< `"talus"`: a block at the base.
-    BodyPlate, ///< `"bodyPlate"`: a large flake laid over the body; drawn as the body.
-    Ground     ///< `"ground"`: a paving slab of the ground strip; drawn as the talus, behind the body.
+    /// `"bodyPlate"`: a large flake laid over the body, or the fill behind a joint of the OchreV1 cap
+    /// (plates::OchreCapTable); drawn as the body.
+    BodyPlate,
+    Ground ///< `"ground"`: a paving slab of the ground strip; drawn as the talus, behind the body.
 };
 
 /// @brief A plate: a cap slab on a walkable surface, a talus block, a flake on the body, a ground slab.
@@ -232,7 +234,7 @@ struct Plate {
     /// Normal of the front face `[nx, ny, nz]`, nz > 0 towards the viewer; rounded to three decimals.
     std::array<double, 3> normal{0, 0, 1};
     double topY{}; ///< Smallest y of the ring.
-    int surf{-1};  ///< Index of the source curve; -1 for talus, body and ground plates.
+    int surf{-1};  ///< Index of the source curve; -1 for talus, ground and body plates but the cap's fills.
     /// Depth used for the draw order instead of z (a raised plate lies on the top face of a nearer one).
     std::optional<double> sortZ;
     /// `[xa, ka, xb, kb]`: the back outline is the ring with x shifted by

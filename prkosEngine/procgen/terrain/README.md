@@ -130,7 +130,9 @@ lines, layout, arches, galleries and talus do not change.
   three depth classes (`Hole::cavity`, `CAVITY_CLASSES`). Raising the ratio changes classes only; raising the
   density keeps the candidates it kept.
 - **The cap** (`plates::OchreCap`, `OCHRE_CAP`). The walkable plates keep their flow and their test for rock;
-  the joints of the beds below keep off the joints above them (a cut at a change of support stays).
+  around them: the joints of the beds below keep off the joints above them (a cut at a change of support
+  stays), and the cracks between cap plates open to a thin gap with a shaded fill behind it where they rest on
+  rock, so do the joints of two runs.
 
 `engine.terrain.ochre` checks the area ratio, the see-through share, the controls and that collision and walk
 lines match Legacy; `engine.terrain.ochre-plates` the cap; `engine.terrain.visual` the noise, bedding,

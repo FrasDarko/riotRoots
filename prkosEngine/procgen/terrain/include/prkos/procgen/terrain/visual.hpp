@@ -198,7 +198,9 @@ constexpr std::uint32_t detailSeed(std::uint32_t seed, std::uint64_t surfaceId, 
 /// visual erosion of the front faces; 65 the wandering of the layer boundaries. Cell channels (`random01`,
 /// `U` at a layer's index): 21 whether a candidate is kept; 22, 23, 24 an opening's see-through draw, the
 /// draw of its class and its depth within the class, each +64 for every further ring of the same cell; 61,
-/// 62, 63 the thickness, the hardness and the change of hardness at the top of a layer.
+/// 62, 63 the thickness, the hardness and the change of hardness at the top of a layer. Plate channels (`U`
+/// with detailSeed, at a place along the plate's slab): 70 the width of a crack between two cap plates
+/// (plates::OchreCapTable).
 struct VisualChannels {
     static constexpr std::uint32_t zoneLarge = 11, zoneSmall = 12, hardness = 13;
     static constexpr std::uint32_t warpX = 31, warpY = 32, directionLarge = 33, directionSmall = 34,
@@ -208,6 +210,7 @@ struct VisualChannels {
                                    oxide = 45, peel = 46, plateGrain = 47, secondaryWander = 48, crack = 49,
                                    erosion = 50;
     static constexpr std::uint32_t layerThickness = 61, layerHardness = 62, layerBand = 63, layerWander = 65;
+    static constexpr std::uint32_t capGap = 70;
     /// The channel of a cell's i-th ring (rings sorted by centroid, x then y).
     static constexpr std::uint32_t ring(std::uint32_t channel, std::uint32_t i) {
         return channel + 64u * i;

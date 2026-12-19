@@ -200,7 +200,7 @@ struct GroundTable {
 };
 inline constexpr GroundTable GROUND{};
 
-/// @brief The cap in the OchreV1 look (visual.hpp): staggered joints.
+/// @brief The cap in the OchreV1 look (visual.hpp): staggered joints and contact joints.
 /// @details Only for a terrain built in that look (BuildOptions::ochre); nothing here changes the collision
 /// or the walk lines, and a Legacy terrain does not read it. The walkable plates keep their flow and their
 /// test for rock.
@@ -209,14 +209,30 @@ inline constexpr GroundTable GROUND{};
 ///    courses of masonry do. A crack is moved within its bed, or dropped when it has no room (its two pieces
 ///    join); a cut of the bed's length is moved too. A cut where the support ends stays. A remainder shorter
 ///    than `minPiece` joins the piece before it.
+///  - CONTACT JOINTS: a crack between two cap plates opens to a width in `gapM`, a thin contact shadow.
+///    Behind every crack between two cap plates, and behind the joint of two runs whose plates touch (a
+///    step), that rests on rock lies a FILL: a plate of the body's rock (kind BodyPlate, Plate::surf = its
+///    surface) `recess` behind the plates and drawn one depth group before them, so a joint never shows the
+///    sky and the draw order of the plates stays. Where the cap overhangs open space (a free end, an
+///    undercut) nothing is filled: the air stays.
 struct OchreCapTable {
     double stagger = 0.15; ///< Share of the local plate length a lower joint keeps from the joints above.
     double minPiece = 24;  ///< Shortest piece of a lower bed between two of its joints.
+    /// Width of a crack between two cap plates, metres, [lo, hi] (a number per crack, noise channel 70).
+    /// Tried over 0.03 .. 0.08 at 2.5 pixels per unit: a gap under 0.05 is lost at the scale of the game, up
+    /// to 0.08 it still reads as a contact shadow and not as an open slot.
+    std::array<double, 2> gapM{0.05, 0.08};
+    /// The fill lies this far behind the plates on either side of its joint: the painter's contact line under
+    /// a nearer part reaches its full strength 17 behind it.
+    double recess = 17;
+    double margin = 4; ///< The fill reaches this far past the crack or the joint on both sides.
 };
 inline constexpr OchreCapTable OCHRE_CAP{};
 
 /// @brief What the cap of the OchreV1 look needs from the rest of the build.
 struct OchreCap {
+    std::uint32_t seed{};                      ///< The level's noise seed (visual::noiseSeed).
+    std::span<const std::uint64_t> surfaceIds; ///< The persistent identity of every surface, by Surface::si.
     OchreCapTable table = OCHRE_CAP;
 };
 

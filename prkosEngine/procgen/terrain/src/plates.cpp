@@ -6,6 +6,7 @@
 #include "parallel.hpp"
 
 #include "prkos/procgen/terrain/trace.hpp"
+#include "prkos/procgen/terrain/visual.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -160,6 +161,7 @@ std::array<double, 3> tiltedNormal(Mulberry32& rnd, double up, double spread = 1
 // lean the other way); without dir (0) they lean either way.
 struct Crack {
     double x{}, slant{}, kink{}, kt{}, ch{};
+    double gap{}; // OchreV1: the crack opens to this width (each flake's end recedes by half); 0 = closed
 };
 std::vector<Crack> cracks(Mulberry32& rnd, double x0, double x1, double lo, double hi,
                           const std::vector<double>& forced, double dir) {
@@ -246,38 +248,40 @@ struct Flake {
     Shear shear;
     double b0{}, b1{}; // x of the bottom ends of its two lines (where the bed below meets them)
 };
-// a crack line from the top to the bottom: top point, kink, bottom point; chamfer and shear
+// a crack line from the top to the bottom: top point, kink, bottom point; chamfer, shear and gap (Crack::gap)
 struct CrackLine {
     std::array<Pt, 3> p{};
-    double ch{}, k{};
+    double ch{}, k{}, gap{};
 };
 std::vector<Flake> flakeRings(Mulberry32& rnd, double x0, double x1, const Fn& top, const Fn& bot,
                               const std::vector<Crack>& cr, const FlakeOptions& o) {
     const double seg = orElse(o.seg, 7), maxOff = orElse(o.maxOff, 18);
     std::vector<CrackLine> lines;
-    const auto line = [&](double x, double slant, double kink, double kt, double ch, double k) { // at x
+    const auto line = [&](double x, double slant, double kink, double kt, double ch, double k,
+                          double gap) { // at x
         const double h = std::max(1.0, bot(x) - top(x)), off = clamp(slant * h, -maxOff, maxOff);
         const double xm = x + off * kt + kink, xb = x + off;
         CrackLine l;
         l.p = {{{x, top(x)}, {xm, lerp(top(xm), bot(xm), kt)}, {xb, bot(xb)}}};
         l.ch = ch;
         l.k = k;
+        l.gap = gap;
         return l;
     };
     // bed ends: a large chamfer of the top corner (the top face recedes diagonally instead of ending in a
     // vertical edge - under the oblique projection the side of a top face is vertical)
     const double kC = orElse(o.kCrack, 0);
-    lines.push_back(line(x0, o.endL ? *o.endL : 0.35, 0, 0.5, o.endCh ? *o.endCh : 1.5, orElse(o.kL, 0)));
+    lines.push_back(line(x0, o.endL ? *o.endL : 0.35, 0, 0.5, o.endCh ? *o.endCh : 1.5, orElse(o.kL, 0), 0));
     for (const Crack& c : cr) {
         if (c.x > x0 + 4 && c.x < x1 - 4) {
-            lines.push_back(line(c.x, c.slant, c.kink, c.kt, c.ch, crackShear(c.slant, c.kt, kC)));
+            lines.push_back(line(c.x, c.slant, c.kink, c.kt, c.ch, crackShear(c.slant, c.kt, kC), c.gap));
         }
     }
     const CrackLine end = line(x1, o.endR ? *o.endR : -0.35, 0, 0.5,
                                o.endChR  ? *o.endChR
                                : o.endCh ? *o.endCh
                                          : 1.5,
-                               orElse(o.kR, 0));
+                               orElse(o.kR, 0), 0);
     // drop cracks that would cross their left neighbour (or the right end): every line stays right of the
     // previous one
     const auto ok = [](const CrackLine& A, const CrackLine& B) {
@@ -316,12 +320,15 @@ std::vector<Flake> flakeRings(Mulberry32& rnd, double x0, double x1, const Fn& t
         const double bA = truthy(RA) ? std::min(RA * roundB, (bb - ba) * 0.25) : 0;
         const double bB = truthy(RB) ? std::min(RB * roundB, (bb - ba) * 0.25) : 0;
         const double sA = truthy(RA) ? RA : cA, sB = truthy(RB) ? RB : cB;
-        push(p, ta + sA, top(ta + sA));
+        // (an open crack: both flakes recede from its line by half its gap; the points of the bottom edge
+        // stay, they lie more than seg / 2 from the line)
+        const double gA = A.gap / 2, gB = B.gap / 2;
+        push(p, ta + sA + gA, top(ta + sA));
         {
             const int n = static_cast<int>(std::ceil((tb - ta) / seg));
             for (int i = 1; i < n; i++) {
                 const double x = lerp(ta, tb, static_cast<double>(i) / n);
-                if (x > ta + sA && x < tb - sB) {
+                if (x > ta + sA + gA && x < tb - sB - gB) {
                     push(p, x, top(x));
                 }
             }
@@ -335,10 +342,10 @@ std::vector<Flake> flakeRings(Mulberry32& rnd, double x0, double x1, const Fn& t
                 push(p, q[0], q[1]);
             }
         } else {
-            push(p, tb - cB, top(tb - cB));
-            push(p, tb, top(tb) + cB);
-            push(p, B.p[1][0], B.p[1][1]);
-            push(p, B.p[2][0], B.p[2][1]);
+            push(p, tb - cB - gB, top(tb - cB));
+            push(p, tb - gB, top(tb) + cB);
+            push(p, B.p[1][0] - gB, B.p[1][1]);
+            push(p, B.p[2][0] - gB, B.p[2][1]);
         }
         const double rough = o.roughBot ? *o.roughBot : 1.2;
         // a piece broken off below: a shallow rounded bite over 3..5 vertices (a notch of a few vertices
@@ -378,9 +385,9 @@ std::vector<Flake> flakeRings(Mulberry32& rnd, double x0, double x1, const Fn& t
                 push(p, e[i][0], e[i][1]);
             }
         } else {
-            push(p, A.p[2][0], A.p[2][1]);
-            push(p, A.p[1][0], A.p[1][1]);
-            push(p, ta, top(ta) + cA);
+            push(p, A.p[2][0] + gA, A.p[2][1]);
+            push(p, A.p[1][0] + gA, A.p[1][1]);
+            push(p, ta + gA, top(ta) + cA);
         }
         Flake f;
         f.ring = std::move(p);
@@ -561,6 +568,38 @@ double staggeredEnd(double x1, double lo, double b, std::span<const Joint> above
     const double end = std::isnan(x) ? x1 : x;
     return b - end < T.minPiece ? b : end;
 }
+// a front ring over [xa, xb] from top(x) down to bot(x), sampled at most 3 apart, clockwise on screen
+Ring spanRing(double xa, double xb, const Fn& top, const Fn& bot) {
+    const int n = static_cast<int>(std::max(1.0, std::ceil((xb - xa) / 3)));
+    Ring r;
+    for (int i = 0; i <= n; i++) {
+        const double x = lerp(xa, xb, static_cast<double>(i) / n);
+        push(r, x, top(x));
+    }
+    for (int i = n; i >= 0; i--) {
+        const double x = lerp(xa, xb, static_cast<double>(i) / n);
+        push(r, x, std::max(top(x) + 1, bot(x)));
+    }
+    return r;
+}
+// a plate of the cap as its joints and fills need it
+struct CapPiece {
+    double x0{}, x1{}, b1{}; // the top x of its left and right line, the bottom x of the right one
+    double z{}, k1{};        // its depth and the shear at its right end
+};
+// a run of the cap, for the fill of its joint with the next run
+struct CapRun {
+    double xL{}, xR{}; // the ends of the bed
+    Fn top, bot;
+    double depth{};
+    std::vector<CapPiece> pieces;
+};
+// a fill waiting for its draw order: it is added after the beds of its surface
+struct Fill {
+    Ring ring;
+    double z{}, depth{};
+    Shear shear;
+};
 
 // The state of one `build` call: the constants and closures at the top of the reference's function.
 struct Builder {
@@ -629,9 +668,27 @@ struct Builder {
         plates.push_back(std::move(p));
     }
 
+    // OchreV1: the cap rests on rock at x (`held` of buildCap for a bed between top and bot)
+    bool heldBy(const Fn& top, const Fn& bot, double x) const {
+        return solidAt(x, std::max(top(x) + 2, bot(x) - 2));
+    }
+    // OchreV1: a number in [0, 1) of channel k for x on surface S, from its identity, the index of the layout
+    // slab under x and x measured from that slab's left end (the same in every piece of a level)
+    double capNumber(const layout::Surface& S, double x, std::uint32_t k) const {
+        std::size_t li = 0;
+        while (li + 1 < S.plates.size() && x >= S.plates[li].xb) {
+            li++;
+        }
+        const std::size_t si = static_cast<std::size_t>(S.si);
+        const std::uint64_t id = si < ochre->surfaceIds.size() ? ochre->surfaceIds[si] : 0;
+        const std::uint32_t seed = visual::detailSeed(ochre->seed, id, static_cast<std::uint32_t>(li), 0);
+        return visual::U(seed, visual::latticeIndex(x - S.plates[li].xa), 0, k);
+    }
+
     void buildBase(std::span<const BaseRun> runs, int si);
     void buildCourse(std::span<const CourseRun> runs, int si);
     void buildCap(const layout::Surface& S);
+    void addFills(int si, std::span<const CapRun> runs, std::vector<Fill> fills, std::size_t firstPlate);
     void buildTalus();
 };
 
@@ -1020,7 +1077,12 @@ void Builder::buildCap(const layout::Surface& S) {
     }
     std::vector<BaseRun> base;     // runs whose beds go down to the ground: built together after the runs
     std::vector<CourseRun> course; // runs with a second course under them (B.course): built after the runs
-    capJoints.clear();             // (OchreV1: the cap's joints, staggered against by the beds below)
+    // OchreV1: the cap's joints (staggered against by the beds below), its runs (for the fills of the joints
+    // between them) and the fills, added once the beds below are there
+    capJoints.clear();
+    std::vector<CapRun> capRuns;
+    std::vector<Fill> fills;
+    const std::size_t firstPlate = plates.size();
     for (const Run& run : runs) {
         const std::vector<layout::Plate> sl(slabs.begin() + run.first, slabs.begin() + run.last + 1);
         const End eL = endType(run.first, -1), eR = endType(run.last, 1);
@@ -1149,9 +1211,17 @@ void Builder::buildCap(const layout::Surface& S) {
                     h0 = h;
                 }
             }
-            const std::vector<Crack> cr =
-                B.cracks ? cracks(rnd, xL, xR, (*B.cracks)[0], (*B.cracks)[1], forced, shingle)
-                         : cracks(rnd, xL, xR, INF, INF, gaps, shingle);
+            std::vector<Crack> cr = B.cracks
+                                        ? cracks(rnd, xL, xR, (*B.cracks)[0], (*B.cracks)[1], forced, shingle)
+                                        : cracks(rnd, xL, xR, INF, INF, gaps, shingle);
+            // OchreV1: every crack opens to a width of its own, a number of its place (channel 70)
+            if (ochre) {
+                const std::array<double, 2>& gm = ochre->table.gapM;
+                for (Crack& c : cr) {
+                    c.gap = lerp(gm[0], gm[1], capNumber(S, c.x, visual::visualChannels.capGap)) *
+                            visual::unitsPerMetre;
+                }
+            }
             const auto endCh = [&](End t) { return t == End::Free || t == End::Step ? 5 + 6 * rnd() : 1.5; };
             const double sL = endSlant(eL, 1);
             const double sR = endSlant(eR, -1);
@@ -1172,6 +1242,7 @@ void Builder::buildCap(const layout::Surface& S) {
             fo.kCrack = dT;
             fo.roundL = roundL;
             fo.roundR = roundR;
+            CapRun capRun; // (OchreV1)
             for (Flake& f : flakeRings(rnd, xL, xR, top, bot, cr, fo)) {
                 // only on rock: a flake over open space (an undercut, a cliff face) would float
                 int on = 0;
@@ -1196,6 +1267,7 @@ void Builder::buildCap(const layout::Surface& S) {
                 add(PlateKind::Cap, z, depth0, f.ring, normal, S.si,
                     lipped ? std::nullopt : std::optional<double>(-D0), f.shear);
                 if (ochre) {
+                    capRun.pieces.push_back({f.x0, f.x1, f.b1, z, f.shear ? (*f.shear)[3] : 0});
                     addJoints(capJoints, f);
                 }
                 // raised plate on the back half of the top face (its bottom edge sits on the walk line)
@@ -1225,6 +1297,33 @@ void Builder::buildCap(const layout::Surface& S) {
                     add(PlateKind::CapRaised, zr, dr, ring2, normal2, S.si, zFront - 3,
                         Shear{{xa, kr, xb, -kr}});
                 }
+            }
+            // OchreV1: a fill behind every crack between two plates of the run that rests on rock (an open
+            // crack over open space shows the air)
+            if (ochre) {
+                const OchreCapTable& T = ochre->table;
+                const double jY = B.jitterY;
+                const Fn fillTop = [&top, jY](double x) { return top(x) + jY + 0.1; };
+                const Fn fillBot = [&bot, jY](double x) { return bot(x) - jY - 1; };
+                for (std::size_t i = 0; i + 1 < capRun.pieces.size(); i++) {
+                    const CapPiece& a = capRun.pieces[i];
+                    const CapPiece& b = capRun.pieces[i + 1];
+                    if (a.x1 != b.x0 || !held(a.x1) || !held(a.b1)) {
+                        continue;
+                    }
+                    const double xa = std::min(a.x1, a.b1) - T.margin, xb = std::max(a.x1, a.b1) + T.margin;
+                    Fill fill{spanRing(xa, xb, fillTop, fillBot), std::max(a.z, b.z) + T.recess, depth0, {}};
+                    if (truthy(a.k1)) {
+                        fill.shear = {{xa, a.k1, xb, a.k1}};
+                    }
+                    fills.push_back(std::move(fill));
+                }
+                capRun.xL = xL;
+                capRun.xR = xR;
+                capRun.top = top;
+                capRun.bot = bot;
+                capRun.depth = depth0;
+                capRuns.push_back(std::move(capRun));
             }
         }
 
@@ -1407,6 +1506,62 @@ void Builder::buildCap(const layout::Surface& S) {
         }
         buildCourse(courseRuns.subspan(i, k - i), S.si);
         i = k;
+    }
+    if (ochre) {
+        addFills(S.si, capRuns, std::move(fills), firstPlate);
+    }
+}
+
+// OchreV1: the fills of a surface's cap: those behind its cracks, then one behind every joint of two runs
+// whose plates touch there and rest on rock (a step of the walkable bed). Each is drawn one depth group
+// before every plate of the surface's cap and beds that it lies behind, so it never covers them and their
+// order stays.
+void Builder::addFills(int si, std::span<const CapRun> runs, std::vector<Fill> fills,
+                       std::size_t firstPlate) {
+    const OchreCapTable& T = ochre->table;
+    const double jY = B.jitterY;
+    for (std::size_t r = 0; r + 1 < runs.size(); r++) {
+        const CapRun& p = runs[r];
+        const CapRun& q = runs[r + 1];
+        if (p.pieces.empty() || q.pieces.empty()) {
+            continue;
+        }
+        const CapPiece& a = p.pieces.back();
+        const CapPiece& b = q.pieces.front();
+        // (a plate dropped at the joint leaves open space there)
+        if (a.x1 < p.xR - 1 || b.x0 > q.xL + 1 || q.xL - p.xR > 2) {
+            continue;
+        }
+        // across the zone where the two beds' ends overlap (at a step the higher end reaches over the lower
+        // one, and their leaning ends leave a slit between them), from the lower of their two tops (its top
+        // face stays behind theirs) down to the lower of their two bottoms
+        const double xa = std::min(q.xL, p.xR) - T.margin, xb = std::max(q.xL, p.xR) + T.margin;
+        const Fn top = [&p, &q, jY](double x) { return std::max(p.top(x), q.top(x)) + jY + 0.1; };
+        const Fn bot = [&p, &q, jY](double x) { return std::max(p.bot(x), q.bot(x)) - jY - 1; };
+        if (!heldBy(top, bot, xa) || !heldBy(top, bot, (xa + xb) / 2) || !heldBy(top, bot, xb)) {
+            continue;
+        }
+        Fill fill{spanRing(xa, xb, top, bot), std::max(a.z, b.z) + T.recess, std::min(p.depth, q.depth), {}};
+        fills.push_back(std::move(fill));
+    }
+    for (const Fill& fill : fills) {
+        if (fill.ring.size() < 6) {
+            continue;
+        }
+        const std::array<double, 4> box = core::ringBBox(fill.ring);
+        double behind = -INF;
+        for (std::size_t i = firstPlate; i < plates.size(); i++) {
+            const Plate& q = plates[i];
+            if (q.kind != PlateKind::Cap && q.kind != PlateKind::CapLow) {
+                continue;
+            }
+            const std::array<double, 4> qb = core::ringBBox(q.ring);
+            if (qb[0] <= box[2] && qb[2] >= box[0] && qb[1] <= box[3] && qb[3] >= box[1]) {
+                behind = std::max(behind, q.sortZ.value_or(q.z));
+            }
+        }
+        add(PlateKind::BodyPlate, fill.z, fill.depth, fill.ring, {0, 0, 1}, si,
+            (behind > -INF ? behind : fill.z) + 3, fill.shear);
     }
 }
 
