@@ -200,6 +200,26 @@ struct GroundTable {
 };
 inline constexpr GroundTable GROUND{};
 
+/// @brief The cap in the OchreV1 look (visual.hpp): staggered joints.
+/// @details Only for a terrain built in that look (BuildOptions::ochre); nothing here changes the collision
+/// or the walk lines, and a Legacy terrain does not read it. The walkable plates keep their flow and their
+/// test for rock.
+///  - STAGGERED JOINTS: a joint of a lower bed (the second course, the base beds, the partial beds) keeps
+///    `stagger` x the length of the shorter plate meeting at a joint of the row above from that joint, as
+///    courses of masonry do. A crack is moved within its bed, or dropped when it has no room (its two pieces
+///    join); a cut of the bed's length is moved too. A cut where the support ends stays. A remainder shorter
+///    than `minPiece` joins the piece before it.
+struct OchreCapTable {
+    double stagger = 0.15; ///< Share of the local plate length a lower joint keeps from the joints above.
+    double minPiece = 24;  ///< Shortest piece of a lower bed between two of its joints.
+};
+inline constexpr OchreCapTable OCHRE_CAP{};
+
+/// @brief What the cap of the OchreV1 look needs from the rest of the build.
+struct OchreCap {
+    OchreCapTable table = OCHRE_CAP;
+};
+
 // ---------------------------------------------------------------- options
 /// @brief `open(x, y)`: true inside a visual opening of the body. Empty = `null` (no openings).
 using Open = std::function<bool(double, double)>;
@@ -216,6 +236,8 @@ struct BuildOptions {
     /// tools may tune; they are options here because the port has no mutable globals.
     BedsTable beds = BEDS;
     PlatesTable plates = PLATES; ///< Applied over `beds` when Params::capPlates >= 0.5.
+    /// The OchreV1 look of the cap (OchreCapTable). Empty: the Legacy look, plate for plate as before.
+    std::optional<OchreCap> ochre;
 };
 
 /// @brief Options of body().
@@ -244,8 +266,9 @@ struct GroundOptions {
 /// @brief The cap of every walkable surface and the talus (`Rock.plates.build`).
 /// @details Per surface, run by run from left to right: the walkable bed (Cap; here and there a
 /// CapRaised slab right after the flake it lies on), then the partial lower beds, then the base beds
-/// of the surface and its second course (CapLow). After all surfaces: the talus blocks that are not
-/// covered by base beds (Talus). Plates are only placed where the layout has rock.
+/// of the surface and its second course (CapLow), in the OchreV1 look then the fills behind the joints of
+/// its cap (BodyPlate, OchreCapTable). After all surfaces: the talus blocks that are not covered by base
+/// beds (Talus). Plates are only placed where the layout has rock.
 /// @return The plates in the order they were made; rings are clockwise on screen (solid on the right).
 std::vector<Plate> build(const layout::Layout& L, const BuildOptions& opts = {});
 

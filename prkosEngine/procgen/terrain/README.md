@@ -129,9 +129,12 @@ lines, layout, arches, galleries and talus do not change.
 - **See-through or blind.** Each kept opening draws once for through (`throughRatio`) and, if blind, for one of
   three depth classes (`Hole::cavity`, `CAVITY_CLASSES`). Raising the ratio changes classes only; raising the
   density keeps the candidates it kept.
+- **The cap** (`plates::OchreCap`, `OCHRE_CAP`). The walkable plates keep their flow and their test for rock;
+  the joints of the beds below keep off the joints above them (a cut at a change of support stays).
 
 `engine.terrain.ochre` checks the area ratio, the see-through share, the controls and that collision and walk
-lines match Legacy; `engine.terrain.visual` the noise, bedding, compactness and the description.
+lines match Legacy; `engine.terrain.ochre-plates` the cap; `engine.terrain.visual` the noise, bedding,
+compactness and the description.
 
 ## Tests
 
@@ -147,7 +150,7 @@ lines match Legacy; `engine.terrain.visual` the noise, bedding, compactness and 
 | `engine.terrain.scale` | rock 25 to 120 m tall keeps coves, arches, legs and galleries of the tuned size and tafoni near open space (SCALE in `layout.hpp`) |
 | `engine.terrain.curve-params` | a curve's own parameters shape only the rock under it; the other curves keep theirs exactly (CurveParams in `layout.hpp`) |
 | `engine.terrain.caves` | a drop between two cave floors opens a shaft; a floor curve's passage, ceiling and back wall are its own and leave the other galleries as they are; `dark` makes a closed cave, rock behind its back wall, darker away from its mouths, and changes no rock |
-| `engine.terrain.visual`, `.ochre` | the OchreV1 foundation and its openings (see above) |
+| `engine.terrain.visual`, `.ochre`, `.ochre-plates` | the OchreV1 foundation, its openings and its cap (see above) |
 | `engine.terrain.merge` | terrains side by side join into one: their parts moved, their curves numbered across them, one ground outline and one walkable line over every seam |
 | `engine.terrain.tiers` | a wall above `TIERS.minDrop` is a staircase with flat, walkable benches within its room, its top edge on the curve, never over another curve; a canyon keeps its floor (TIERS in `layout.hpp`) |
 

@@ -697,6 +697,9 @@ Description build(const layout::Layout& L, const BuildOptions& opts, BuildStats*
     if (framed) {
         capOptions.open = [&](double x, double y) { return ST->air(x, y) > 0; };
     }
+    if (ochreLook) {
+        capOptions.ochre = plates::OchreCap{};
+    }
     std::vector<Plate> plates = plates::build(L, capOptions);
     // body plates: a few large flakes over the body, kept off its openings and the plates above
     if (opts.bodyPlates) {

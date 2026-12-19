@@ -71,6 +71,8 @@ terrain_test(terrain_merge_tests mergeTests.cpp engine.terrain.merge)
 # when the look is on, the palettes, and what it adds to a description and to its merge.
 terrain_test(terrain_visual_tests visualTests.cpp engine.terrain.visual)
 terrain_test(terrain_ochre_tests ochreTests.cpp engine.terrain.ochre)
+# Its cap: lower joints off the cap's joints, the jump edges, the fills behind the joints only on rock.
+terrain_test(terrain_ochre_plates_tests ochrePlatesTests.cpp engine.terrain.ochre-plates)
 
 # ---- terrain painter (prkosEngine/procgen/terrainPaint) ------------------------------------------
 if(TARGET prkos::terrainPaint)

@@ -244,6 +244,7 @@ struct Flake {
     Ring ring;
     double x0{}, x1{};
     Shear shear;
+    double b0{}, b1{}; // x of the bottom ends of its two lines (where the bed below meets them)
 };
 // a crack line from the top to the bottom: top point, kink, bottom point; chamfer and shear
 struct CrackLine {
@@ -385,6 +386,8 @@ std::vector<Flake> flakeRings(Mulberry32& rnd, double x0, double x1, const Fn& t
         f.ring = std::move(p);
         f.x0 = ta;
         f.x1 = tb;
+        f.b0 = ba;
+        f.b1 = bb;
         if (truthy(A.k) || truthy(B.k)) {
             f.shear = {{ta, A.k, tb, B.k}};
         }
@@ -484,6 +487,81 @@ BedsTable capStyle(const layout::Layout& L, const BuildOptions& opts) {
     return B;
 }
 
+// ---------------------------------------------------------------- OchreV1 (OchreCapTable)
+// a joint of the row above a lower bed: where two of its plates meet (x at its bottom), with the length of
+// the shorter of them
+struct Joint {
+    double x{}, len{};
+};
+// the joints of a row of flakes: both ends of every flake, a shared crack once with the shorter length
+void addJoints(std::vector<Joint>& joints, const Flake& f) {
+    const double len = f.x1 - f.x0;
+    for (const double x : {f.b0, f.b1}) {
+        const auto same =
+            std::find_if(joints.begin(), joints.end(), [x](const Joint& j) { return j.x == x; });
+        if (same != joints.end()) {
+            same->len = std::min(same->len, len);
+        } else {
+            joints.push_back({x, len});
+        }
+    }
+}
+// The point of [lo, hi] nearest to x (the left one of two as near) that keeps `share` x len from every joint
+// above; NaN when there is none.
+double staggered(double x, double lo, double hi, std::span<const Joint> above, double share) {
+    const auto clear = [&](double p) {
+        return std::none_of(above.begin(), above.end(),
+                            [&](const Joint& j) { return std::abs(p - j.x) < share * j.len - 1e-9; });
+    };
+    if (!(lo <= hi)) {
+        return NaN;
+    }
+    if (x >= lo && x <= hi && clear(x)) {
+        return x;
+    }
+    double best = NaN;
+    const auto consider = [&](double p) {
+        if (p < lo || p > hi || !clear(p)) {
+            return;
+        }
+        const double d = std::abs(p - x), e = std::abs(best - x);
+        if (std::isnan(best) || d < e || (d == e && p < best)) {
+            best = p;
+        }
+    };
+    consider(lo);
+    consider(hi);
+    for (const Joint& j : above) {
+        consider(j.x - share * j.len);
+        consider(j.x + share * j.len);
+    }
+    return best;
+}
+// The cracks of a lower bed over [x0, x1] moved off the joints above. A crack with no room, or one that would
+// leave a piece shorter than minPiece, is dropped: its piece joins the one before it.
+std::vector<Crack> staggerCracks(const std::vector<Crack>& cr, double x0, double x1,
+                                 std::span<const Joint> above, const OchreCapTable& T) {
+    std::vector<Crack> out;
+    double last = x0;
+    for (Crack c : cr) {
+        const double x = staggered(c.x, last + T.minPiece, x1 - T.minPiece, above, T.stagger);
+        if (std::isnan(x)) {
+            continue;
+        }
+        c.x = x;
+        last = x;
+        out.push_back(c);
+    }
+    return out;
+}
+// The end of a lower bed's segment that its length decided (not its support), moved off the joints above
+// within [lo, b]; a remainder shorter than minPiece up to the bed's end b joins it.
+double staggeredEnd(double x1, double lo, double b, std::span<const Joint> above, const OchreCapTable& T) {
+    const double x = staggered(x1, lo, b, above, T.stagger);
+    const double end = std::isnan(x) ? x1 : x;
+    return b - end < T.minPiece ? b : end;
+}
+
 // The state of one `build` call: the constants and closures at the top of the reference's function.
 struct Builder {
     const layout::Layout& L;
@@ -501,6 +579,8 @@ struct Builder {
     const double shingle; // crack lean: the top of a crack lies up-flow
     std::vector<Plate> plates;
     std::vector<std::array<double, 2>> fillSpans; // x ranges where the base is filled with bedding slabs
+    const OchreCap* ochre;                        // the OchreV1 look of the cap; nullptr = Legacy
+    std::vector<Joint> capJoints;                 // OchreV1: the joints of the cap of the surface being built
 
     Builder(const layout::Layout& layout, const BuildOptions& options)
         : L(layout), opts(options), py(orElse(options.py, 0.4)), dTop(options.dTop), capT(layout.P.capThick),
@@ -509,7 +589,8 @@ struct Builder {
           rndR(jsm::toUint32(layout.seed * 2654435761.0) ^ 0x2f9a1u),
           rndC(jsm::toUint32(layout.seed * 2654435761.0) ^ 0x3c0e5u), D0(dTop / py),
           zMaxBed(options.zBody ? *options.zBody - 2 : INF),
-          shingle(orElse(layout.P.flowAngle, 0) <= 0 ? -1 : 1) {}
+          shingle(orElse(layout.P.flowAngle, 0) <= 0 ? -1 : 1),
+          ochre(options.ochre ? &*options.ochre : nullptr) {}
 
     // rock (or ground) in the layout at (x, y)
     bool solidAt(double x, double y) const {
@@ -610,9 +691,15 @@ void Builder::buildBase(std::span<const BaseRun> runs, int si) {
     there = [&](int j, double x) { return bedBot[static_cast<std::size_t>(j)](x) - bedTop(j, x) >= 5; };
     // per bed: its segments [x0, x1, z] (the bed below steps forwards from them)
     std::vector<std::vector<std::array<double, 3>>> placed;
+    // OchreV1: per bed the joints of its flakes; a bed staggers its own off those of the bed above it (the
+    // top bed off the cap's)
+    std::vector<std::vector<Joint>> bedJoints(static_cast<std::size_t>(n));
     for (int j = 0; j < n; j++) {
         const bool last = j == n - 1;
         const Fn& bedBotJ = bedBot[static_cast<std::size_t>(j)];
+        const std::span<const Joint> above = j && !bedJoints[static_cast<std::size_t>(j - 1)].empty()
+                                                 ? bedJoints[static_cast<std::size_t>(j - 1)]
+                                                 : capJoints;
         placed.emplace_back();
         const auto zAbove = [&](double x) {
             if (j) {
@@ -667,6 +754,10 @@ void Builder::buildBase(std::span<const BaseRun> runs, int si) {
             const double x0 = x;
             double x1 = std::min(b, x + 120 + 260 * rnd());
             bool cut = x1 < b;
+            if (ochre && cut) {
+                x1 = staggeredEnd(x1, x0 + ochre->table.minPiece, b, above, ochre->table);
+                cut = x1 < b;
+            }
             for (double xx = x0 + 6; xx <= x1; xx += 6) {
                 if (!ok(xx)) {
                     x1 = xx - 4;
@@ -694,7 +785,10 @@ void Builder::buildBase(std::span<const BaseRun> runs, int si) {
                 z = std::min(zMaxBed, zA + B.recess[0] + (B.recess[1] - B.recess[0]) * rnd());
             }
             const double depth = protrude ? lift / py : 4;
-            const std::vector<Crack> cr = cracks(rnd, x0, x1, B.baseCracks[0], B.baseCracks[1], {}, shingle);
+            std::vector<Crack> cr = cracks(rnd, x0, x1, B.baseCracks[0], B.baseCracks[1], {}, shingle);
+            if (ochre) {
+                cr = staggerCracks(cr, x0, x1, above, ochre->table);
+            }
             const double kt = py * depth; // top face height
             // rounded front edges, wider on thick beds (B.baseRelief = [share of the bed's thickness, min,
             // max])
@@ -725,6 +819,9 @@ void Builder::buildBase(std::span<const BaseRun> runs, int si) {
                 const std::array<double, 3> normal = tiltedNormal(rnd, protrude ? 0.02 : -0.04, 0.5);
                 add(PlateKind::CapLow, zf, depth, f.ring, normal, si, std::nullopt, f.shear);
                 plates.back().relief = r2(relief);
+                if (ochre) {
+                    addJoints(bedJoints[static_cast<std::size_t>(j)], f);
+                }
             }
             placed[static_cast<std::size_t>(j)].push_back({x0, x1, z});
         }
@@ -846,6 +943,9 @@ void Builder::buildCourse(std::span<const CourseRun> runs, int si) {
         };
         const double x0 = x;
         double x1 = std::min(b, x + 120 + 260 * rndC());
+        if (ochre && x1 < b) {
+            x1 = staggeredEnd(x1, x0 + ochre->table.minPiece, b, capJoints, ochre->table);
+        }
         for (double xx = x0 + 4; xx <= x1; xx += 4) {
             if (roomAt(xx) < C.minT) {
                 x1 = xx - 4;
@@ -859,7 +959,10 @@ void Builder::buildCourse(std::span<const CourseRun> runs, int si) {
         placed = true;
         const double z = std::min(zMaxBed, zAt((x0 + x1) / 2) + lerp(C.recess[0], C.recess[1], rndC()));
         const double depth = 4, kt = py * depth;
-        const std::vector<Crack> cr = cracks(rndC, x0, x1, B.lowCracks[0], B.lowCracks[1], {}, shingle);
+        std::vector<Crack> cr = cracks(rndC, x0, x1, B.lowCracks[0], B.lowCracks[1], {}, shingle);
+        if (ochre) {
+            cr = staggerCracks(cr, x0, x1, capJoints, ochre->table);
+        }
         // worn broken ends
         const auto lr = [&]() { return lerp(ENDS.lowRound[0], ENDS.lowRound[1], rndC()); };
         FlakeOptions fo;
@@ -917,6 +1020,7 @@ void Builder::buildCap(const layout::Surface& S) {
     }
     std::vector<BaseRun> base;     // runs whose beds go down to the ground: built together after the runs
     std::vector<CourseRun> course; // runs with a second course under them (B.course): built after the runs
+    capJoints.clear();             // (OchreV1: the cap's joints, staggered against by the beds below)
     for (const Run& run : runs) {
         const std::vector<layout::Plate> sl(slabs.begin() + run.first, slabs.begin() + run.last + 1);
         const End eL = endType(run.first, -1), eR = endType(run.last, 1);
@@ -1091,6 +1195,9 @@ void Builder::buildCap(const layout::Surface& S) {
                 const std::array<double, 3> normal = tiltedNormal(rnd, 0.06, B.spread);
                 add(PlateKind::Cap, z, depth0, f.ring, normal, S.si,
                     lipped ? std::nullopt : std::optional<double>(-D0), f.shear);
+                if (ochre) {
+                    addJoints(capJoints, f);
+                }
                 // raised plate on the back half of the top face (its bottom edge sits on the walk line)
                 if (f.x1 - f.x0 > 55 && rndR() < RAISED_P) {
                     const double w = std::min(f.x1 - f.x0 - 16, 30 + 60 * rndR());
@@ -1155,8 +1262,11 @@ void Builder::buildCap(const layout::Surface& S) {
             double z{};
         };
         Above above{bot, zFront};
+        std::vector<Joint> aboveJoints; // (OchreV1: the joints of the bed above; the cap's for the first one)
         for (std::size_t li = 0; li < specs.size(); li++) {
             const Spec& sp = specs[li];
+            const std::span<const Joint> upper = li == 0 ? std::span<const Joint>(capJoints) : aboveJoints;
+            std::vector<Joint> bedJoints;
             const double layer = static_cast<double>(li + 1);
             const auto inset = [&](End e) {
                 return e == End::Free   ? std::min(3.0, layer) * (6 + 8 * rnd())
@@ -1205,6 +1315,9 @@ void Builder::buildCap(const layout::Surface& S) {
                 }
                 const double x0 = x;
                 double x1 = std::min(b, x + 120 + 260 * rnd());
+                if (ochre && x1 < b) {
+                    x1 = staggeredEnd(x1, x0 + ochre->table.minPiece, b, upper, ochre->table);
+                }
                 for (double xx = x0 + 6; xx <= x1; xx += 6) {
                     if (!solidLow(xx, yAt(xx))) {
                         x1 = xx - 4;
@@ -1222,8 +1335,10 @@ void Builder::buildCap(const layout::Surface& S) {
                     z = std::min(zMaxBed, prev.z + B.recess[0] + (B.recess[1] - B.recess[0]) * rnd());
                 }
                 const double depth = protrude ? lift / py : 4;
-                const std::vector<Crack> cr =
-                    cracks(rnd, x0, x1, B.lowCracks[0], B.lowCracks[1], {}, shingle);
+                std::vector<Crack> cr = cracks(rnd, x0, x1, B.lowCracks[0], B.lowCracks[1], {}, shingle);
+                if (ochre) {
+                    cr = staggerCracks(cr, x0, x1, upper, ochre->table);
+                }
                 const double kt = py * depth; // top face height
                 // (the slanted ends lean at most LOWER.endLean x the segment length each: a short segment
                 // stays a slab and does not become a downward wedge) worn broken ends
@@ -1243,6 +1358,9 @@ void Builder::buildCap(const layout::Surface& S) {
                     const double zf = z + (rnd() - 0.5) * 0.6;
                     const std::array<double, 3> normal = tiltedNormal(rnd, protrude ? 0.02 : -0.04, 0.5);
                     add(PlateKind::CapLow, zf, depth, f.ring, normal, S.si, std::nullopt, f.shear);
+                    if (ochre) {
+                        addJoints(bedJoints, f);
+                    }
                 }
                 segs.push_back({x0, x1, bbot});
                 if (!hasNext || protrude) {
@@ -1266,6 +1384,7 @@ void Builder::buildCap(const layout::Surface& S) {
             if (hasNext) {
                 above = Above{real, nextZ};
             }
+            aboveJoints = std::move(bedJoints);
         }
     }
     // the base: groups of touching runs share their beds
