@@ -164,6 +164,9 @@ private:
     /// How play stood after every frame it played (Options::playLog).
     struct PlayMark {
         std::uint64_t fixedSteps{}, digest{}; ///< play::digestOf, of this frame and all before it.
+        std::size_t events{};                 ///< How many things happened in this frame,
+        std::uint64_t happened{};             ///< and a digest of them.
+        std::uint64_t poses{}; ///< Of where every part of every character and seed stands, also out of view.
     };
     std::vector<PlayMark> playMarks;
     /// The frame rate shown in the corner while playing (F3 hides it): the frames since `since` and the work

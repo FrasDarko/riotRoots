@@ -2,8 +2,10 @@
 """Check that play does not depend on how it is drawn.
 
 Runs the game's demo, whose clock is its own, with many ways of drawing it and with the camera elsewhere, and
-compares how play stood after every frame (--play-log): the same fixed steps and the same state, bit for bit.
-A run that starts elsewhere has to differ, or the comparison would see nothing. Needs a GPU.
+compares how play stood after every frame (--play-log): the same fixed steps, the same state, the same events at
+the same moments and every character in the same pose, seen or not, bit for bit. So a character that comes into view
+is where its motion has got to. A run that starts elsewhere has to differ, or the comparison would see nothing.
+Needs a GPU.
 
     tools/comparePlay.py build/release/bin/seed-and-sprocket assets/levels/examples/set-in-rock.json
 """
@@ -22,6 +24,7 @@ DRAWN = {
     "every shadow anew, every triangle": ["--without", "shadow-depth,shadow-steps,shadow-scale,near-buildings"],
     "little room for the rock": ["--rock-memory", "16", "--day", "20"],
     "the camera elsewhere": ["--focus", "30", "0", "60"],
+    "nobody in view": ["--focus", "30", "-30", "8"],
 }
 ELSEWHERE = ["--spawn", "12", "18"]
 
@@ -45,7 +48,12 @@ def main():
         logs = list(pool.map(lambda run: play(game, level, folder, *run), [(i, o) for i, (_, o) in enumerate(runs)]))
     usual, *others, elsewhere = logs
     failed = len(usual) < FRAMES  # (the first picture is shown before play goes on)
-    print(f"as usual: {len(usual) - 1} frames, {usual[-1].split(',')[1]} fixed steps")
+    rows = [line.split(",") for line in usual[1:]]
+    events, poses = sum(int(row[3]) for row in rows), len({row[5] for row in rows})
+    print(f"as usual: {len(rows)} frames, {rows[-1][1]} fixed steps, {events} events, {poses} different poses")
+    if events < 5 or poses < len(rows) / 2:
+        print("too little happens to compare")
+        failed = True
     for (what, _), log in zip(runs[1:], others):
         apart = next((i for i, (a, b) in enumerate(zip(usual, log)) if a != b), None)
         if apart is None and len(log) != len(usual):

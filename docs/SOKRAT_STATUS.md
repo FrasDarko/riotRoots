@@ -22,7 +22,7 @@ otherwise. Numbers are medians of three runs. What is estimated is called an est
 | 09 | visibility, levels of detail, the windows' triangles | done and checked; no levels of detail, the generator unchanged |
 | 10 | play does not depend on drawing | done and checked; a hit depends on the frame rate, as before |
 | 11 | identity and lasting state | done and checked for what exists; nothing is saved or destroyed yet |
-| 12 | vegetation, animation, effects, sound | open |
+| 12 | vegetation, animation, effects, sound | done and checked for the characters; the rest written down for when it exists |
 | 13 | quality that follows the load | open |
 | 14 | scenarios and hand-over | open |
 
@@ -593,6 +593,37 @@ building's number, when a block looks only at itself and not around it, when kep
 wall's shape is drawn by the room's place in the list, and when a name is given again. 279 tests; 14 reference
 pictures unchanged; Windows builds. Nothing changed in what a frame does, so frames were not measured again.
 
+## 12 — Vegetation, animation, effects and sound
+
+Of these the game has animated characters and a list of what happened in each step. There are no plants, particles,
+fog or sound, and none were made for this phase.
+
+**What exists, checked.** Every character is posed in `Session::step` from the time that is played, and
+`stage::Cast::dress` reads only the session: neither knows of the view. The play log now also holds the events of
+each frame and a digest of where every joint of every character stands, and `tools/comparePlay.py` compares them
+too, with one more way of drawing: the camera in the sky, nobody in view. In all seven ways the 12 events come once
+and in the same frames, and all 329 poses are the same bit for bit. So who comes back into view is where the motion
+has got to, and nothing is posed or told anew. With a handful of characters nothing is animated at a lower rate; the
+renderer already leaves out whom neither the view nor its shadows show.
+
+**What the others will need**, and the check that is to run when they exist:
+
+| System | What must be there | Stays the same at any quality | The check |
+| --- | --- | --- | --- |
+| plants | an identifier of their own or the owner's and a number in it; the stage of growth in the state of play; a seed from the identifier (`localSeed`) | the plant's place, parent, stage and silhouette; leaves are left out by a rank drawn once from the seed, so a thinner plant is part of the fuller one | the picture's outline at each level against the full plant's; a level kept, dropped and made again (as `engine.runtime.identity`) |
+| plants that are climbed | root, bearings and what is solid in `Session`, never in a drawn level | what can be reached | `tools/comparePlay.py` with plants, at every quality |
+| animation of secondary things | their phase from the time played, not from the frames drawn | the events of the motion | the same script: the column `poses` |
+| particles, fog | an emitter tied to a place and an event; a mark for what tells the player something | danger, paths and the answer to a hit | the same events with the fewest particles; the marked emitters counted |
+| sound | `PlayEvent` with its frame and order as the event's key; a place in the level; one listener that goes with the camera's way (`sokrat::ViewPath`) | which events are heard | two areas of interest that meet while something happens: heard once |
+
+`PlayEvent` was made for sound and the interface, but two things are missing for it: an event has no key of its own
+(its frame and place in the list would do), and events last until the next step, so a listener that skips a frame
+loses them.
+
+Checks: `seed-and-sprocket.play-apart-from-drawing`. It fails when characters out of view are not posed and when
+events out of view are lost. 279 tests; 14 reference pictures unchanged; Windows builds. Nothing changed in what a
+frame does.
+
 ## Going on
 
-Next: phase 12, what vegetation, animation, effects and sound will need.
+Next: phase 13, quality that follows the load.

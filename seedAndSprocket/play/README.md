@@ -21,7 +21,7 @@ Game units: 1 unit = 4 cm, x right, y down, 25 units a metre. The fixed step is 
 | `shot.hpp` | The shot: its levels, its way and speed off the bat, the timing's levels and their windows |
 | `battingHelp.hpp` | The look-ahead, the meet (where and when the swing meets a seed) and the prediction of a release now |
 | `controls.hpp` | The game's actions and bindings (prkos::input), who drives which character |
-| `playState.hpp` | The state of play as numbers and a digest of it, to compare two runs bit for bit |
+| `playState.hpp` | The state of play and its events as numbers, and a digest of them, to compare two runs bit for bit |
 | `events.hpp` | What happened in a frame, for sound, effects and scores |
 | `sliders.hpp` | Slider and toggle metadata of the tunings, grouped like the prototype's panels |
 

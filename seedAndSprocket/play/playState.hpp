@@ -20,6 +20,8 @@ class Session;
 
 /// @return The state of every character and seed. Its length changes with their number.
 std::vector<double> playState(const Session& session);
+/// @return What happened in the last step (Session::events), each event with all it says, in their order.
+std::vector<double> playEvents(const Session& session);
 
 /// The digest of nothing.
 inline constexpr std::uint64_t digestStart = 0xcbf29ce484222325u;

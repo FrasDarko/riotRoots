@@ -27,6 +27,16 @@ std::vector<double> playState(const Session& s) {
     return out;
 }
 
+std::vector<double> playEvents(const Session& s) {
+    std::vector<double> out;
+    for (const PlayEvent& e : s.events()) {
+        out.insert(out.end(), {static_cast<double>(e.kind), static_cast<double>(e.character),
+                               static_cast<double>(e.seed), static_cast<double>(e.thing), e.point.x,
+                               e.point.y, e.speed, e.value});
+    }
+    return out;
+}
+
 std::uint64_t digestOf(std::span<const double> state, std::uint64_t before) {
     std::uint64_t digest = before;
     for (const double value : state) {

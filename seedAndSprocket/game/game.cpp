@@ -45,6 +45,20 @@ SDL_GPUDevice* requireGpu(const prkos::platform::GraphicsDevice& graphics) {
     }
     return graphics.gpu();
 }
+
+/// A digest of where every joint of every model stands, whether the view shows it or not.
+std::uint64_t digestOfPoses(std::span<const prkos::paint::ModelInstance> instances) {
+    std::uint64_t digest = play::digestStart;
+    std::vector<double> numbers;
+    for (const auto& instance : instances) {
+        numbers.assign({instance.origin.x, instance.origin.y, instance.depthM});
+        for (const auto& joint : instance.palette) {
+            numbers.insert(numbers.end(), joint.begin(), joint.end());
+        }
+        digest = play::digestOf(numbers, digest);
+    }
+    return digest;
+}
 } // namespace
 
 Game::Game(const Options& requested)
@@ -314,10 +328,11 @@ void Game::followRoute() {
 
 void Game::savePlay() const {
     std::ofstream out(options.playLog);
-    out << "frame,fixed_steps,digest\n";
+    out << "frame,fixed_steps,digest,events,happened,poses\n";
     for (std::size_t i = 0; i < playMarks.size(); ++i) {
-        out << std::dec << i << ',' << playMarks[i].fixedSteps << ',' << std::hex << playMarks[i].digest
-            << '\n';
+        const auto& mark = playMarks[i];
+        out << std::dec << i << ',' << mark.fixedSteps << ',' << std::hex << mark.digest << ',' << std::dec
+            << mark.events << ',' << std::hex << mark.happened << ',' << mark.poses << '\n';
     }
     if (!out) {
         SDL_Log("How play stood could not be written to %s", options.playLog.string().c_str());
@@ -422,9 +437,11 @@ void Game::runSession(double frameSeconds) {
     switched = session.controls().driven(0) != before;
     if (!options.playLog.empty()) {
         playMarks.push_back(
-            {session.fixedSteps(),
-             play::digestOf(play::playState(session),
-                            playMarks.empty() ? play::digestStart : playMarks.back().digest)});
+            {.fixedSteps = session.fixedSteps(),
+             .digest = play::digestOf(play::playState(session),
+                                      playMarks.empty() ? play::digestStart : playMarks.back().digest),
+             .events = session.events().size(),
+             .happened = play::digestOf(play::playEvents(session))});
     }
     if (day) {
         day->advance(frameSeconds);
@@ -548,6 +565,9 @@ bool Game::draw(double alpha) {
     lookElsewhere();
     rock = terrainLayer.prepare(view, viewport, look.shadowRay, elsewhere, way);
     cast.dress(session, levelArena.originM());
+    if (!playMarks.empty()) {
+        playMarks.back().poses = digestOfPoses(cast.instances());
+    }
     if (lanterns) {
         lanterns->gather(session, lanternCarrier(), cast, levelArena.originM(), look.perspective.rise,
                          view.center, look.lamps);
