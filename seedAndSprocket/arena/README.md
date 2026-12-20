@@ -1,9 +1,9 @@
 # seedAndSprocket/arena — a level as the arena characters play in
 
-Headless, like `play/` (no SDL, no drawing). It turns what Foundry's level generators give the game, the
-ground (`prkos::BuiltGround`: the rock's solid regions with the earlier rooms dug in, less what the buildings
-set into the rock take, the buildings' own solid, and walkable lines), into a `play::Arena` for a
-`play::Session`, and decides where characters start.
+Headless, like `play/` (no SDL, no drawing). It turns what the engine generates from a level, the ground
+(`prkos::BuiltGround`: the rock's solid regions less what the buildings set into the rock take, the buildings'
+own solid, and walkable lines), into a `play::Arena` for a `play::Session`, and decides where characters
+start.
 
 | Header | What it is |
 | --- | --- |

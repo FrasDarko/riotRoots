@@ -55,9 +55,10 @@ document.save("my-level.json");
 
 - A document holds decisions only. Anything computable is recomputed when the level is opened.
 - What a file holds that this version does not know is kept as it was: unknown fields of the level, of its
-  terrain and buildings and of the records in them (a record goes by its identifier; with a deleted room
-  goes what was said of it). `LevelDocument::retainedFields` names them, and Foundry and the game say so
-  when they open such a level. An unknown kind of something that is known (a window, an opening, a
+  terrain and buildings and of the records in them. A record goes by its identifier: with a deleted room
+  goes what was said of it, and what has no identifier (an opening, a point) is written anew.
+  `LevelDocument::retainedFields` names the fields outside records, and Foundry and the game say so when
+  they open such a level. An unknown kind of something that is known (a window, an opening, a
   look) is refused, so that nothing is shown as what it is not.
 - `terrain`, `view` and `buildingsV1` are written only where they say something. Files made before
   December 2026 also have a `generation` header and a `paths` table: they mean nothing any more and stay

@@ -8,7 +8,7 @@ build/release/bin/seed-and-sprocket                                          # t
 build/release/bin/seed-and-sprocket path/to/level.json                       # any level saved from Foundry
 build/release/bin/seed-and-sprocket --frames 600                             # run 600 frames, print frame timings, exit
 build/release/bin/seed-and-sprocket --frames 60 --capture shot.png --hidden  # save a picture, no window
-build/release/bin/seed-and-sprocket --detail half                            # paint the rock and room surfaces at half the screen's resolution
+build/release/bin/seed-and-sprocket --detail half                            # paint the rock at half the screen's resolution
 build/release/bin/seed-and-sprocket --focus 22 42 16                         # free camera on the point (22, 42), showing 16 m across
 build/release/bin/seed-and-sprocket --spawn 31 14 --batters 2 --crawlers 2   # start at (31, 14) m; a second batter and Crawler for the first gamepad
 build/release/bin/seed-and-sprocket --skin protagonistica-b                  # another skin of the batter

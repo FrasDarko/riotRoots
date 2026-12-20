@@ -9,7 +9,7 @@
 ///   seed-and-sprocket --spawn 12 30 --batters 2     start at (12, 30) m with two batters
 ///   seed-and-sprocket --skin protagonistica-b       play another skin of the batter
 ///   seed-and-sprocket --demo --frames 220 --hidden  the scripted player: a pitch, a swing, a run, a jump
-///   seed-and-sprocket --detail half                paint rock and room surfaces at half resolution
+///   seed-and-sprocket --detail half                paint the rock at half the screen's resolution
 ///   seed-and-sprocket --focus 22 42 12             start on (22, 42) m, 12 m across (play: 16 m)
 ///   seed-and-sprocket --day 0 --no-lamps           the level's own sun, standing still; no lamps
 ///   seed-and-sprocket --day-start .75              start at midnight

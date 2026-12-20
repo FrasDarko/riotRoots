@@ -1,12 +1,12 @@
 /// @file
 /// @brief The 2.5D view of a level: how steeply the world is seen and where its sun stands.
-/// @details Rock and rooms are drawn in one oblique projection. A point a metre behind the gameplay
+/// @details Rock and buildings are drawn in one oblique projection. A point a metre behind the gameplay
 /// plane is drawn `rise` metres higher, so every face that runs back from an upper edge shows as a
 /// band above that edge: the world is seen slightly from above. Characters move in the gameplay
 /// plane, which lies a little behind the front of what they walk on: every walkable surface, rock
 /// or floor, shows the strip `walkFrontM` of its upper face in front of a character's feet. The
-/// level document stores one Perspective; the terrain generator, the terrain painter and the room
-/// renderer all take it from there.
+/// level document stores one Perspective; the terrain generator, the terrain painter and the
+/// renderer of the buildings all take it from there.
 ///
 /// @code
 ///   prkos::Perspective view;                       // the default: seen from 10 degrees, sun 25 from the
@@ -23,7 +23,8 @@ namespace prkos {
 /// terrain draws its walkable plates with their walk line through the middle of a 16 unit band.
 inline constexpr double walkFrontM = 1. / 3;
 
-/// @brief The oblique 2.5D view shared by the rock and the rooms of a level. Authored, saved in the level.
+/// @brief The oblique 2.5D view shared by the rock and the buildings of a level. Authored, saved in the
+/// level.
 struct Perspective {
     static constexpr double minimumRise = .15, maximumRise = .8;     ///< About 8.5 to 38.7 degrees.
     static constexpr double minimumSunDeg = -70, maximumSunDeg = 70; ///< Sun angle limits.

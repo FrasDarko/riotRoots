@@ -3,7 +3,7 @@
 /// else is derived from it (prkos::generateTerrain, prkos::castBuildings).
 /// @details Saved as JSON, version 3, in metres with +Y down. The text a level was read from is kept, so what
 /// it holds that this version does not know is neither shown nor lost: it is written back as it was, and
-/// retainedFields() names it.
+/// retainedFields() names what stands outside the records of rooms, tunnels, platforms and lines.
 ///
 /// @code
 ///   auto level = prkos::LevelDocument::load("quay.json");
