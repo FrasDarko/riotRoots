@@ -7,6 +7,8 @@ knows a clock, a GPU or the level format, so that every decision can be tested w
 | Header | Gives you |
 | --- | --- |
 | `prkos/sokrat/coverage.hpp` | `coverFrom`: which parts of a place each of several sources shows, without an overlap, and what is left uncovered |
+| `prkos/sokrat/foresight.hpp` | `MovingView`, `stayOf`: from when to when a moving view holds a place; `MovingSpeed`: how fast its edges move |
+| `prkos/sokrat/workPlan.hpp` | `planWork`: the order in which workers make what is needed, by when it is needed and how long it takes |
 | `prkos/sokrat/samples.hpp` | `Samples`: a bounded store of measurements and their percentiles |
 
 Depends on: `prkos::geometry`. No SDL. Target: `prkos::sokrat`.

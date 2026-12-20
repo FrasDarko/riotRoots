@@ -4,6 +4,7 @@
 #include "prkos/render/painterlyRenderer.hpp"
 #include <SDL3/SDL.h>
 
+#include <map>
 #include <vector>
 namespace prkos::paint {
 /// @brief Releases an object through its creating device after SDL retires pending uses.
@@ -34,32 +35,68 @@ Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Ui
 /// a new sampled texture; submitted at once, as uploadTexture().
 Texture uploadPixels(SDL_GPUDevice* device, const void* pixels, Uint32 w, Uint32 h,
                      SDL_GPUTextureFormat format, Uint32 pixelBytes, size_t& allocated);
-/// @brief Uploads of many textures recorded into one copy pass and submitted together: one command buffer
-/// for all of them instead of one each, which a frame that uploads dozens of textures cannot afford.
+/// @brief Textures of things that come and go every moment: uploads share one kept transfer buffer and one
+/// command buffer, and a texture given back is filled again instead of a new one being made. Making the
+/// textures and transfer buffers of a terrain tile costs 0.5 to 1 ms, filling kept ones 0.1.
 /// @code
-///   TextureUploads uploads(device);
-///   Texture a = uploads.add(pixelsA, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, bytes);
-///   Texture b = uploads.add(pixelsB, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, bytes);
-///   uploads.submit(); // a pass recorded after this sees both
+///   TextureStore store(device);
+///   store.keepFree(size_t{16} << 20);                             // at most 16 MiB wait to be used again
+///   store.prepare(8, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4); // and eight do from the start
+///   Texture a = store.add(pixels, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4);
+///   store.submit();                                               // a pass recorded after this sees it
+///   store.giveBack(std::move(a));                                 // once no frame to come draws it
 /// @endcode
-class TextureUploads {
+/// A texture is told from what it held before only by who added it: its address says nothing.
+class TextureStore {
 public:
-    explicit TextureUploads(SDL_GPUDevice* gpu) : device(gpu) {}
-    /// Submits what is still recorded.
-    ~TextureUploads();
-    TextureUploads(const TextureUploads&) = delete;
-    TextureUploads& operator=(const TextureUploads&) = delete;
-    /// @brief Record the upload of one level of texels to a new sampled texture, as uploadPixels().
-    Texture add(const void* pixels, Uint32 w, Uint32 h, SDL_GPUTextureFormat format, Uint32 pixelBytes,
-                size_t& allocated);
-    /// @brief Submit the uploads recorded so far.
+    explicit TextureStore(SDL_GPUDevice* gpu) : device(gpu) {}
+    /// @brief Keep at most so many bytes of textures that were given back; releases what is above it.
+    void keepFree(size_t bytes);
+    /// @brief Make textures now that would otherwise be made one by one later, when a busy GPU makes every
+    /// one of them wait. @throws std::runtime_error when the GPU has no room.
+    void prepare(size_t count, Uint32 w, Uint32 h, SDL_GPUTextureFormat format, Uint32 pixelBytes);
+    /// @brief Upload one level of texels (rows top to bottom, `pixelBytes` each) to a sampled texture. It
+    /// holds them once submit() was called.
+    /// @throws std::runtime_error when the GPU has no room; what was added before stays valid.
+    Texture add(const void* pixels, Uint32 w, Uint32 h, SDL_GPUTextureFormat format, Uint32 pixelBytes);
+    /// @brief Submit the uploads added so far.
     void submit();
+    /// @brief Take back a texture of add(). Frames submitted already may still read it.
+    void giveBack(Texture texture);
+    /// @return The bytes of the textures waiting to be used again.
+    size_t freeBytes() const {
+        return waiting;
+    }
 
 private:
+    /// The transfer buffer: more than this in one go is submitted in parts.
+    static constexpr Uint32 stageBytes = 8u << 20;
+    struct Shape {
+        Uint32 w{}, h{};
+        SDL_GPUTextureFormat format{};
+        Uint32 pixelBytes{};
+        bool operator==(const Shape&) const = default;
+        size_t bytes() const {
+            return size_t{w} * h * pixelBytes;
+        }
+    };
+    struct Upload {
+        SDL_GPUTexture* texture{};
+        Shape shape;
+        Uint32 offset{};
+    };
+    struct Free {
+        Texture texture;
+        Shape shape;
+    };
     SDL_GPUDevice* device{};
-    SDL_GPUCommandBuffer* cmd{};
-    SDL_GPUCopyPass* copy{};
-    std::vector<SDL_GPUTransferBuffer*> staged; ///< Released once submitted.
+    size_t most = 0, waiting = 0;
+    GpuOwner<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer> staging;
+    Uint8* mapped{};
+    Uint32 used = 0;
+    std::vector<Upload> uploads;             ///< Written to the transfer buffer, not submitted yet.
+    std::vector<Free> free;                  ///< The longest waiting first.
+    std::map<SDL_GPUTexture*, Shape> shapes; ///< Of the textures handed out.
 };
 /// @brief Device-local static data (vertices or indices, by `usage`) uploaded via a temporary transfer
 /// buffer, submitted at once.

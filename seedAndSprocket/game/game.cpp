@@ -124,6 +124,8 @@ Game::Game(const Options& requested)
                                                        .frontZ = terrain->frontZ};
         terrainLayer.setPolicy({.resident = options.features.resident,
                                 .showEarlier = false, // nothing changes the rock in play
+                                .foresee = options.features.foresight,
+                                .interim = options.features.interim,
                                 .trace = route.has_value()});
         terrainLayer.setDetail(options.detail);
         terrainLayer.show({terrain, &terrain->scene}, placement, world.buildings().contact);
@@ -240,6 +242,8 @@ int Game::run() {
                              .simSeconds = simulatedSeconds,
                              .intervalMs = static_cast<double>(done - presented) * 1e-6,
                              .workMs = static_cast<double>(done - now) * 1e-6,
+                             .prepareMs = rock.prepareMs,
+                             .uploaded = rock.uploaded,
                              .textureBytes = rock.textureBytes,
                              .rock = rock.coverage});
             presented = done;

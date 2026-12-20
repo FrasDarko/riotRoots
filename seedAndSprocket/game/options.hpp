@@ -33,6 +33,10 @@ namespace seedAndSprocket {
 struct Features {
     /// The whole terrain is kept painted coarsely and stands in for tiles that are late.
     bool resident = true;
+    /// Rock is painted by when the view will need it, not only for where the view is.
+    bool foresight = true;
+    /// Rock that will be late is painted two levels coarser first.
+    bool interim = true;
 };
 /// @brief What the player or a script asked for on the command line.
 struct Options {

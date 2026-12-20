@@ -58,7 +58,7 @@ prkos_engine_test_program(building_scene_tests buildingSceneTests.cpp LIBS prkos
 
 add_test(NAME engine.geometry.metric-and-camera COMMAND metric_tests)
 add_test(NAME engine.geometry.daylight COMMAND daylight_tests)
-foreach(rule coverage samples)
+foreach(rule coverage foresight samples workPlan)
     add_test(NAME engine.sokrat.${rule} COMMAND sokrat_tests ${rule})
 endforeach()
 add_test(NAME engine.input.controls COMMAND input_tests)
@@ -94,6 +94,10 @@ add_test(NAME engine.render.tile-levels COMMAND detail_tests)
 prkos_engine_test_program(ceramic_tile_tests ceramicTileTests.cpp INTERNAL
     LIBS prkos::render nlohmann_json::nlohmann_json)
 add_test(NAME engine.render.ceramic-tile COMMAND ceramic_tile_tests "${assets}/materials")
+
+# Which tiles a resting and a moving view ask for.
+prkos_engine_test_program(terrain_demand_tests terrainDemandTests.cpp INTERNAL LIBS prkos::render)
+add_test(NAME engine.render.terrain-demand COMMAND terrain_demand_tests)
 
 # The terrain's GPU shading against the painter's picture, and the sun's shadows of rock and buildings. Needs an
 # SDL GPU device (no window); skipped (exit code 77) without one.

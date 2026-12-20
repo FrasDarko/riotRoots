@@ -114,36 +114,8 @@ Texture uploadTexture(SDL_GPUDevice* device, const std::vector<Uint8>& bytes, Ui
     }
     return texture;
 }
-Texture uploadPixels(SDL_GPUDevice* device, const void* pixels, Uint32 w, Uint32 h,
-                     SDL_GPUTextureFormat format, Uint32 pixelBytes, size_t& allocated) {
-    TextureUploads uploads(device);
-    auto texture = uploads.add(pixels, w, h, format, pixelBytes, allocated);
-    uploads.submit();
-    return texture;
-}
-TextureUploads::~TextureUploads() {
-    try {
-        submit();
-    } catch (const std::exception& failure) {
-        SDL_Log("Texture uploads: %s", failure.what());
-    }
-}
-void TextureUploads::submit() {
-    if (!cmd) {
-        return;
-    }
-    SDL_EndGPUCopyPass(copy);
-    const bool ok = SDL_SubmitGPUCommandBuffer(cmd);
-    cmd = nullptr;
-    copy = nullptr;
-    for (auto* transfer : staged) {
-        SDL_ReleaseGPUTransferBuffer(device, transfer);
-    }
-    staged.clear();
-    requireGpu(ok, "Submit texture uploads");
-}
-Texture TextureUploads::add(const void* pixels, Uint32 w, Uint32 h, SDL_GPUTextureFormat format,
-                            Uint32 pixelBytes, size_t& allocated) {
+namespace {
+Texture sampledTexture(SDL_GPUDevice* device, Uint32 w, Uint32 h, SDL_GPUTextureFormat format) {
     SDL_GPUTextureCreateInfo info{};
     info.type = SDL_GPU_TEXTURETYPE_2D;
     info.width = w;
@@ -154,23 +126,111 @@ Texture TextureUploads::add(const void* pixels, Uint32 w, Uint32 h, SDL_GPUTextu
     info.format = format;
     Texture texture{SDL_CreateGPUTexture(device, &info), {device}};
     requireGpu(bool(texture), "Create texture");
-    const Uint32 size = w * h * pixelBytes;
-    auto transfer = stage(device, pixels, size);
-    if (!cmd) {
-        cmd = SDL_AcquireGPUCommandBuffer(device);
-        requireGpu(cmd != nullptr, "Acquire texture upload command");
-        copy = SDL_BeginGPUCopyPass(cmd);
-    }
-    SDL_GPUTextureTransferInfo source{transfer.get(), 0, w, h};
+    return texture;
+}
+void recordUpload(SDL_GPUCopyPass* copy, SDL_GPUTransferBuffer* from, Uint32 offset, SDL_GPUTexture* to,
+                  Uint32 w, Uint32 h) {
+    const SDL_GPUTextureTransferInfo source{from, offset, w, h};
     SDL_GPUTextureRegion target{};
-    target.texture = texture.get();
+    target.texture = to;
     target.w = w;
     target.h = h;
     target.d = 1;
     SDL_UploadToGPUTexture(copy, &source, &target, false);
-    staged.push_back(transfer.release());
-    allocated += size;
+}
+} // namespace
+Texture uploadPixels(SDL_GPUDevice* device, const void* pixels, Uint32 w, Uint32 h,
+                     SDL_GPUTextureFormat format, Uint32 pixelBytes, size_t& allocated) {
+    Texture texture = sampledTexture(device, w, h, format);
+    const auto transfer = stage(device, pixels, w * h * pixelBytes);
+    auto* cmd = SDL_AcquireGPUCommandBuffer(device);
+    requireGpu(cmd != nullptr, "Acquire texture upload command");
+    auto* copy = SDL_BeginGPUCopyPass(cmd);
+    recordUpload(copy, transfer.get(), 0, texture.get(), w, h);
+    SDL_EndGPUCopyPass(copy);
+    requireGpu(SDL_SubmitGPUCommandBuffer(cmd), "Submit texture upload");
+    allocated += size_t{w} * h * pixelBytes;
     return texture;
+}
+Texture TextureStore::add(const void* pixels, Uint32 w, Uint32 h, SDL_GPUTextureFormat format,
+                          Uint32 pixelBytes) {
+    const Shape shape{w, h, format, pixelBytes};
+    if (shape.bytes() > stageBytes) {
+        throw std::length_error("A texture is larger than the transfer buffer");
+    }
+    if (used + shape.bytes() > stageBytes) {
+        submit();
+    }
+    Texture texture;
+    if (const auto found = std::ranges::find(free, shape, &Free::shape); found != free.end()) {
+        texture = std::move(found->texture);
+        waiting -= shape.bytes();
+        free.erase(found);
+    } else {
+        texture = sampledTexture(device, w, h, format);
+    }
+    if (!staging) {
+        SDL_GPUTransferBufferCreateInfo info{};
+        info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        info.size = stageBytes;
+        staging = {SDL_CreateGPUTransferBuffer(device, &info), {device}};
+        requireGpu(bool(staging), "Allocate transfer buffer");
+    }
+    if (!mapped) { // another memory than the one frames in flight still read
+        mapped = static_cast<Uint8*>(SDL_MapGPUTransferBuffer(device, staging.get(), true));
+        requireGpu(mapped != nullptr, "Map upload buffer");
+    }
+    std::memcpy(mapped + used, pixels, shape.bytes());
+    uploads.push_back({texture.get(), shape, used});
+    shapes[texture.get()] = shape;
+    used += Uint32((shape.bytes() + 255) / 256 * 256); // an offset every format accepts
+    return texture;
+}
+void TextureStore::submit() {
+    if (mapped) {
+        SDL_UnmapGPUTransferBuffer(device, staging.get());
+        mapped = nullptr;
+    }
+    used = 0;
+    if (uploads.empty()) {
+        return;
+    }
+    auto* cmd = SDL_AcquireGPUCommandBuffer(device);
+    requireGpu(cmd != nullptr, "Acquire texture upload command");
+    auto* copy = SDL_BeginGPUCopyPass(cmd);
+    for (const Upload& u : uploads) {
+        recordUpload(copy, staging.get(), u.offset, u.texture, u.shape.w, u.shape.h);
+    }
+    uploads.clear();
+    SDL_EndGPUCopyPass(copy);
+    requireGpu(SDL_SubmitGPUCommandBuffer(cmd), "Submit texture uploads");
+}
+void TextureStore::giveBack(Texture texture) {
+    const auto known = shapes.find(texture.get());
+    if (known == shapes.end()) { // null, or not one of add()
+        return;
+    }
+    const Shape shape = known->second;
+    shapes.erase(known);
+    // (one added and given back before submit() is filled all the same, then filled again)
+    waiting += shape.bytes();
+    free.push_back({std::move(texture), shape});
+    keepFree(most);
+}
+void TextureStore::keepFree(size_t bytes) {
+    most = bytes;
+    while (waiting > most) { // the longest waiting first
+        waiting -= free.front().shape.bytes();
+        std::erase_if(uploads, [&](const Upload& u) { return u.texture == free.front().texture.get(); });
+        free.erase(free.begin());
+    }
+}
+void TextureStore::prepare(size_t count, Uint32 w, Uint32 h, SDL_GPUTextureFormat format, Uint32 pixelBytes) {
+    const Shape shape{w, h, format, pixelBytes};
+    for (size_t i = 0; i < count && waiting + shape.bytes() <= most; i++) {
+        free.push_back({sampledTexture(device, w, h, format), shape});
+        waiting += shape.bytes();
+    }
 }
 Buffer uploadBuffer(SDL_GPUDevice* device, std::span<const std::byte> bytes, SDL_GPUBufferUsageFlags usage) {
     if (bytes.size() > UINT32_MAX) {

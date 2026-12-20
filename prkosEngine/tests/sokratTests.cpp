@@ -2,8 +2,11 @@
 //
 //     sokrat_tests <rule>
 #include "prkos/sokrat/coverage.hpp"
+#include "prkos/sokrat/foresight.hpp"
 #include "prkos/sokrat/samples.hpp"
+#include "prkos/sokrat/workPlan.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -96,10 +99,146 @@ void samples() {
     require(s.percentile(.5) == 80 && s.percentile(.99) == 129, "The nearest rank of a percentile");
     require(std::abs(s.shareAbove(120) - .1) < 1e-12, "The share above a limit");
 }
+
+/// Whether a view holds a part of some cells after `t` seconds.
+bool holds(const MovingView& view, const Cells& c, double t) {
+    const auto e = view.after(t).edge;
+    return e[0] < c.x1 && e[2] > c.x0 && e[1] < c.y1 && e[3] > c.y0;
+}
+void foresight() {
+    const double never = std::numeric_limits<double>::infinity();
+    const MovingView still{{0, 0, 6, 4}, {}};
+    require(stayOf(still, {2, 1, 3, 2}).enters == 0 && stayOf(still, {2, 1, 3, 2}).leaves == never,
+            "What a resting view holds stays");
+    require(!stayOf(still, {6, 0, 7, 1}).ever() && !stayOf(still, {-1, 0, 0, 1}).ever(),
+            "Touching an edge is not in view, and a resting view meets nothing new");
+    const MovingView falls{{0, 0, 6, 4}, {0, 30, 0, 30}};
+    const Stay below = stayOf(falls, {2, 10, 3, 11});
+    require(std::abs(below.enters - 6. / 30) < 1e-12 && std::abs(below.leaves - 11. / 30) < 1e-12,
+            "A falling view meets what is below when its bottom reaches it, until its top passes it");
+    require(!stayOf(falls, {2, -3, 3, -1}).ever() && !stayOf(falls, {8, 10, 9, 11}).ever(),
+            "It never meets what is above or beside it");
+    const MovingView grows{{0, 0, 8, 4}, {-4, -2, 4, 2}};
+    require(std::abs(stayOf(grows, {-3, 0, -2, 1}).enters - .5) < 1e-12 &&
+                stayOf(grows, {-3, 0, -2, 1}).leaves == never,
+            "A growing view meets what is round it and keeps it");
+    // against a walk in small steps, with every edge at a speed of its own
+    std::mt19937 random(11);
+    const auto pick = [&](double from, double to) {
+        return std::uniform_real_distribution(from, to)(random);
+    };
+    for (int round = 0; round < 300; round++) {
+        const double x = pick(-9, 9), y = pick(-9, 9);
+        MovingView view{{x, y, x + pick(6, 12), y + pick(6, 12)}, {}};
+        const double dx = pick(-20, 20), dy = pick(-20, 20), grow = pick(-2, 4);
+        view.speed = {dx - grow, dy - grow, dx + grow, dy + grow};
+        const int cx = int(pick(-20, 20)), cy = int(pick(-20, 20));
+        const Cells cells{cx, cy, cx + 1 + int(pick(0, 4)), cy + 1 + int(pick(0, 4))};
+        const Stay stay = stayOf(view, cells);
+        const double step = 1. / 512;
+        for (double t = 0; t < 1; t += step) {
+            const bool foreseen = t > stay.enters + 1e-9 && t < stay.leaves - 1e-9;
+            const bool edge = std::abs(t - stay.enters) < 1e-6 || std::abs(t - stay.leaves) < 1e-6;
+            // (at 0 the stay has begun for what is held)
+            require(edge || t == 0 || foreseen == holds(view, cells, t),
+                    "A stay is not when the view holds the place");
+        }
+    }
+    Stay joined;
+    joined.join({});
+    require(!joined.ever(), "Nothing joined with nothing");
+    joined.join({2, 3});
+    joined.join({});
+    joined.join({1, 1.5});
+    require(joined.enters == 1 && joined.leaves == 3, "Joined stays reach from the first to the last");
+
+    MovingSpeed speed(.1);
+    std::array<double, 4> edge{0, 0, 6, 4};
+    for (int i = 0; i < 120; i++) { // a second at 12 cells a second to the right, while the view grows
+        speed.follow(edge, 1. / 120);
+        edge[0] += 11. / 120;
+        edge[2] += 13. / 120;
+    }
+    require(std::abs(speed.speed()[0] - 11) < .01 && std::abs(speed.speed()[2] - 13) < .01 &&
+                speed.speed()[1] == 0,
+            "The speed of each edge is measured");
+    edge[0] += 50;
+    edge[2] += 50;
+    speed.follow(edge, 1. / 120);
+    require(speed.speed() == std::array<double, 4>{}, "A jump says nothing about what comes");
+    edge[0] += .1;
+    edge[2] += .1;
+    speed.follow(edge, 1. / 120);
+    require(speed.speed()[0] > 0, "After a jump the speed is measured again");
+    speed.follow(edge, 2);
+    require(speed.speed()[0] == 0, "Nor does a pause");
+}
+
+void workPlan() {
+    const double ever = std::numeric_limits<double>::infinity();
+    const auto ids = [](const WorkPlan& plan) {
+        std::vector<std::uint32_t> list;
+        for (const Planned& p : plan.order) {
+            list.push_back(p.id);
+        }
+        return list;
+    };
+    const std::array<double, 1> one{0};
+    WorkPlan plan;
+    planWork({}, one, plan);
+    require(plan.order.empty() && plan.hopeless == 0, "No jobs, no plan");
+    std::vector<Job> jobs{{.use = Use::View, .needed = .5, .until = ever, .cost = .1, .id = 1},
+                          {.use = Use::View, .needed = 0, .until = ever, .cost = .1, .tie = 2, .id = 2},
+                          {.use = Use::View, .needed = -3, .until = ever, .cost = .1, .tie = 1, .id = 3},
+                          {.use = Use::Base, .needed = 9, .until = ever, .cost = .1, .id = 4},
+                          {.use = Use::Around, .needed = 0, .until = ever, .cost = .1, .id = 5}};
+    planWork(jobs, one, plan);
+    require(ids(plan) == std::vector<std::uint32_t>{4, 3, 2, 1, 5},
+            "The base first, then by the time of need, then what decides a tie; what is only around last");
+    require(std::abs(plan.order[1].ready - .2) < 1e-12 && std::abs(plan.order[1].lateness() - .2) < 1e-12 &&
+                plan.order[3].lateness() < 0,
+            "When each will be ready, and how late that is");
+    const std::array<double, 2> busy{.3, .05}; // two workers, one of them busy for longer
+    planWork(std::span(jobs).first(3), busy, plan);
+    require(std::abs(plan.order[0].ready - .15) < 1e-12 && std::abs(plan.order[1].ready - .25) < 1e-12 &&
+                std::abs(plan.order[2].ready - .35) < 1e-12,
+            "A job goes to the worker that is free first");
+    // a fall past eight places, one after the other, on a worker that makes every third in time
+    jobs.clear();
+    for (std::uint32_t i = 0; i < 8; i++) {
+        jobs.push_back({.use = Use::View, .needed = i * .04, .until = i * .04 + .11, .cost = .1, .id = i});
+    }
+    planWork(jobs, one, plan);
+    for (const Planned& p : plan.order) {
+        require(p.ready < jobs[p.id].until, "What is made is ready before its use is over");
+    }
+    require(ids(plan) == std::vector<std::uint32_t>{0, 3, 5} && plan.hopeless == 5,
+            "Leaving out what would come too late leaves time for what would not");
+    // casters get their share beside a view that never rests, and the order does not depend on the input's
+    jobs.clear();
+    for (std::uint32_t i = 0; i < 100; i++) {
+        jobs.push_back({.use = i % 2 ? Use::Caster : Use::View, .until = ever, .cost = .01, .id = i});
+    }
+    planWork(jobs, one, plan);
+    const auto order = ids(plan);
+    require(order.size() == 100, "Nothing is lost");
+    for (std::size_t from = 0; from < 50; from += casterEvery) {
+        require(std::count_if(order.begin() + from, order.begin() + from + casterEvery,
+                              [](std::uint32_t id) { return id % 2 == 1; }) == 1,
+                "Casters get one place in so many");
+    }
+    std::mt19937 random(5);
+    for (int round = 0; round < 20; round++) {
+        std::ranges::shuffle(jobs, random);
+        planWork(jobs, one, plan);
+        require(ids(plan) == order, "The order depends on the order of the jobs");
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) {
-    const std::map<std::string, void (*)()> rules{{"coverage", coverage}, {"samples", samples}};
+    const std::map<std::string, void (*)()> rules{
+        {"coverage", coverage}, {"foresight", foresight}, {"samples", samples}, {"workPlan", workPlan}};
     try {
         const auto rule = rules.find(argc > 1 ? argv[1] : "");
         require(rule != rules.end(), "usage: sokrat_tests <rule>");

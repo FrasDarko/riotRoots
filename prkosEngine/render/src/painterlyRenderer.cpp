@@ -111,7 +111,7 @@ std::vector<Area> tidy(std::vector<Area> areas, const Area& within) {
 /// the rock as drawn (its data, how much of it), and where it lies in texels of the level.
 struct Caster {
     enum class Kind { Rock, Buildings, Cut };
-    std::array<std::uintptr_t, 2> data{};
+    std::array<std::uint64_t, 2> data{};
     std::uint32_t count{};
     Kind kind{};
     Area area;
@@ -1169,10 +1169,8 @@ struct PainterlyRenderer::Impl {
             if (!tile.casts) {
                 continue;
             }
-            casters.push_back({{std::uintptr_t(tile.geometry), std::uintptr_t(tile.light)},
-                               0,
-                               Caster::Kind::Rock,
-                               texelsOf(tile)});
+            casters.push_back(
+                {{std::uintptr_t(tile.geometry), tile.upload}, 0, Caster::Kind::Rock, texelsOf(tile)});
         }
         if (buildingsSet.count) {
             casters.push_back({{buildingUploads, 0},

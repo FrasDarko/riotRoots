@@ -22,6 +22,8 @@ struct FrameRecord {
     double simSeconds{};        ///< How far the simulation had come.
     double intervalMs{};        ///< From the frame before to this one: as long as that one was seen.
     double workMs{};            ///< Making it, without the wait for the frame limit.
+    double prepareMs{};         ///< Of that, the rock's tiles: planning and uploads (TerrainLayer::prepare).
+    std::size_t uploaded{};     ///< Tiles uploaded for it.
     std::size_t textureBytes{}; ///< What the rock's tiles take on the GPU.
     prkos::paint::TerrainCoverage rock{};
 };

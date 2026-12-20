@@ -11,8 +11,10 @@
 namespace seedAndSprocket {
 namespace {
 /// The parts `--without` knows.
-constexpr std::array<std::pair<std::string_view, bool Features::*>, 1> featureTable{
-    {{"resident", &Features::resident}}};
+constexpr std::array<std::pair<std::string_view, bool Features::*>, 3> featureTable{
+    {{"resident", &Features::resident},
+     {"foresight", &Features::foresight},
+     {"interim", &Features::interim}}};
 std::string featureNames() {
     std::string names;
     for (const auto& [name, part] : featureTable) {

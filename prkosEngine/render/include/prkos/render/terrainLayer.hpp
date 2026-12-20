@@ -94,6 +94,13 @@ struct TerrainPolicy {
     /// Tiles painted before the terrain was changed stand in until the new ones are ready: an edit does not
     /// blank the picture. Off: what stands in is always this terrain as it is now.
     bool showEarlier = true;
+    /// Foresee where a moving view will be: paint what it comes to before it is there, and leave out what it
+    /// would have left before the painting ends. Off: only what the view needs now, and a tile's width round
+    /// it.
+    bool foresee = true;
+    /// Paint a tile two levels coarser first where the view's own will be late for long: one holds the places
+    /// of sixteen. For views that move faster than the rock can be painted.
+    bool interim = false;
     /// Record the life of every tile (TerrainLayer::pace).
     bool trace = false;
     bool operator==(const TerrainPolicy&) const = default;
@@ -147,7 +154,7 @@ struct TerrainLayerStats {
     TerrainCoverage coverage{}; ///< What the view was made of.
     size_t uploaded{};          ///< Tiles that became textures in this frame.
     size_t textures{};          ///< Tiles held as textures.
-    size_t textureBytes{};      ///< Their memory.
+    size_t textureBytes{};      ///< Their memory, with the released textures kept to be filled again.
     double pixelsPerUnit{};     ///< The chosen tile resolution.
     double prepareMs{};         ///< Time spent in prepare(), including the uploads.
 };
@@ -195,6 +202,9 @@ struct TerrainQuad {
     /// The part of its textures that lies there: from u, v to u, v. A tile that stands in for another is cut
     /// to that one's place.
     std::array<float, 4> part{0, 0, 1, 1};
+    /// Which upload filled the textures: they are used again for other tiles, so their addresses do not tell
+    /// one tile from another.
+    std::uint64_t upload{};
     bool drawn = true; ///< Part of the picture. False: only its shadow is wanted.
     bool casts = true; ///< Casts shadows. False: it only stands in for a tile that will.
 };

@@ -47,8 +47,12 @@ shadow of its own detail, hole sky and coverage; the colour rule's terms) and up
 the GPU device at once, with the terrain's shading constants (`TerrainShading`: the light, the sky, the
 holes, the shadow rays, the material's ramp and tints, one uniform block under SDL's 4 KiB). It also paints
 the rock as far beyond the view towards the light as the shadow rays reach (200 units, about 8 m, along the
-ray), whose shadows fall into the view, and lists the tiles it paints ahead of the view, so that the shadows
-the renderer keeps have their depth before they come into view. `PainterlyRenderer::draw` draws the tiles of
+ray), whose shadows fall into the view. What a view needs is listed by `src/terrainDemand.hpp`: the tiles it
+holds and will hold as it moves on, those that can shadow it, and those round it; `sokrat::planWork` puts
+them in the order they are painted in, by when each is needed, and leaves out what the view would have left
+before it is ready. Tiles beyond the view are listed too, so that the shadows the renderer keeps have their
+depth before they come into view. `TextureStore` (`src/gpuResources.hpp`) fills the textures of released tiles
+again (`TerrainQuad::upload` tells what they hold). `PainterlyRenderer::draw` draws the tiles of
 `Backdrop::rock` and lights them in `shaders/terrain.frag`: the painter's shading and colour rule, so the tile looks as
 painted (`engine.render.terrain-shading` compares the two: 99.9 % of the pixels within 3 of 255). Rock of the
 OchreV1 look (`Shading::ochre`, `misc.z` 2) carries its albedo in the terms instead, which the shader lights

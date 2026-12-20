@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
 #include <fstream>
 
 namespace seedAndSprocket {
@@ -74,15 +75,36 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
 
 void RunReport::save(const std::filesystem::path& file) const {
     std::ofstream out(file);
-    out << "at_ms,sim_s,interval_ms,work_ms,texture_mib,wanted,detail,empty,earlier,outdated,resident,"
-           "uncovered,late\n";
+    constexpr std::array<const char*, 15> columns{
+        "at_ms",  "sim_s", "interval_ms", "work_ms",  "prepare_ms", "uploaded",  "texture_mib", "wanted",
+        "detail", "empty", "earlier",     "outdated", "resident",   "uncovered", "late"};
+    for (std::size_t i = 0; i < columns.size(); ++i) {
+        out << (i ? "," : "") << columns[i];
+    }
+    out << '\n';
     for (const FrameRecord& f : records) {
         const auto& r = f.rock;
         const auto share = [&](double pixels) { return pixels / view; };
-        out << f.atMs << ',' << f.simSeconds << ',' << f.intervalMs << ',' << f.workMs << ','
-            << share(r.wanted) << ',' << share(r.detail) << ',' << share(r.empty) << ',' << share(r.earlier)
-            << ',' << share(r.outdated) << ',' << share(r.resident) << ',' << share(r.uncovered) << ','
-            << r.late << '\n';
+        const std::array<double, 15> row{f.atMs,
+                                         f.simSeconds,
+                                         f.intervalMs,
+                                         f.workMs,
+                                         f.prepareMs,
+                                         static_cast<double>(f.uploaded),
+                                         static_cast<double>(f.textureBytes) / (1 << 20),
+                                         share(r.wanted),
+                                         share(r.detail),
+                                         share(r.empty),
+                                         share(r.earlier),
+                                         share(r.outdated),
+                                         share(r.resident),
+                                         share(r.uncovered),
+                                         static_cast<double>(r.late)};
+        static_assert(row.size() == columns.size());
+        for (std::size_t i = 0; i < row.size(); ++i) {
+            out << (i ? "," : "") << row[i];
+        }
+        out << '\n';
     }
     if (!out) {
         SDL_Log("The run could not be written to %s", file.string().c_str());

@@ -13,8 +13,8 @@ otherwise. Numbers are medians of three runs. What is estimated is called an est
 | 00 | remove the earlier rooms and structures | done and checked (ee48d3e, before this branch) |
 | 01 | tell a hole, a stand-in and late detail apart | done and checked; DIA-03 (shadow texels) comes with phase 05 |
 | 02 | the whole rock kept coarsely, no holes | done and checked |
-| 03 | paint by the time of need | next |
-| 04 | memory limits and replacing resources | open |
+| 03 | paint by the time of need | done and checked; on the 780M late detail waits for phases 05 and 06 |
+| 04 | memory limits and replacing resources | uploads done with 03; the rest next |
 | 05 | keep the shadows' depth when only the sun turns | open |
 | 06 | one direction for shadows and their casters, in steps | open |
 | 07 | several areas of interest | open |
@@ -81,6 +81,49 @@ Leave out with `--without resident`.
 Risk: at 6 pixels per metre an edge is visibly stepped when the view is 8 m wide (160 pixels per metre);
 phase 03 shortens the time it is seen.
 
+## 03 — Painting by the time of need
+
+- `tileWishes` (`render/src/terrainDemand.hpp`) lists what a view needs: now, within 0.6 s as its edges move
+  (each at its own measured speed, so falls, turns and zooms alike, at the level the view will then have),
+  what can shadow it, and a tile's width round it. Casters are those whose shadow can reach the view, not
+  those in the box round both as before.
+- `sokrat::planWork` orders it for the workers there are: the coarse rock, then by the time of need; a caster
+  gets one place in five while there are any; what would be ready only when its use is nearly over (less than
+  0.1 s of it left) is left out. The queue is made anew every frame, so nothing in it is ever out of date.
+- `TerrainPolicy::interim` (the game): where detail will be late by more than 1.5 paintings, a tile two levels
+  coarser, holding sixteen of them, is painted first.
+- What is foreseen takes at most half the texture budget.
+- Uploads: what is in view first; one kept transfer buffer and textures that are filled again
+  (`TextureStore`), 1.0 → 0.1 ms a tile on the RTX 5050 and 0.53 → 0.11 ms on the 780M in a probe of 200
+  tiles. The budget's textures are made while loading.
+- The workers copied a finished tile while holding the lock the drawing thread waits for. They no longer do:
+  the longest preparation on the RTX 5050 went from 28 to 5.6 ms.
+
+Detail late in view, ms (tiles of the view's own resolution missing), and only the coarsest rock there, ms:
+
+| Route | RTX 5050, 15 workers | RTX 5050, 4 hardware threads | 780M, 15 workers |
+| --- | --- | --- | --- |
+| fall44 | 1466 → 0; 1444 → 0 | 1530 → 1408; 1513 → 1074 | 1533 → 1043; 1524 → 447 |
+| turn20 | 375 → 33; 265 → 0 | 3615 → 1178; 3467 → 843 | 2443 → 79; 2221 → 6 |
+| zoom | 1017 → 194; 144 → 0 | 2912 → 2683; 1471 → 1004 | 2431 → 1134; 1286 → 138 |
+
+(Before: `--without foresight,interim`. After, RTX 5050: one run of the final order, the three runs before its
+last changes gave 0, 92 and 257; four threads: two runs; 780M: three.)
+
+- The limit: a tile of rock takes a worker 45 to 75 ms, so 15 workers paint 200 to 300 a second; with four
+  hardware threads (3 workers) about 30. A fall at 44 m/s needs about 230 a second at the finest level. Four
+  threads cannot give that, whatever the order.
+- On the 780M the frames that are late are those in which the GPU casts the whole shadow lattice again because
+  the sun moved; every call that hands it work then waits 8 to 20 ms. Its p99 got worse on turn20 (29 → 52 ms)
+  and zoom (37 → 49 ms): **not accepted yet**, to be measured again after phases 05 and 06.
+- Memory: at most 201 MiB of tiles (turn20 178); the last complete view is kept only where the present one
+  looks.
+
+Checks: `engine.sokrat.foresight`, `engine.sokrat.workPlan`, `engine.render.terrain-demand` (against a plain walk
+over time and space), `engine.render.terrain-layer`; 14 reference pictures unchanged bit for bit on both GPUs;
+265 tests; Windows builds. Leave out with `--without foresight,interim`.
+
 ## Going on
 
-Next: phase 03.
+Next: the rest of phase 04 (a record of memory by kind, a hard limit, changing the level while tiles are
+painted, a failing allocation), then 05.
