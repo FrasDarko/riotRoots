@@ -30,6 +30,7 @@
 #include "prkos/platform/inputDevices.hpp"
 #include "prkos/platform/window.hpp"
 #include "prkos/render/terrainLayer.hpp"
+#include "prkos/sokrat/lightSteps.hpp"
 #include "stage/cast.hpp"
 
 #include <array>
@@ -78,6 +79,9 @@ private:
     /// there; the camera follows it again. Nothing happens over the pit.
     void startAt(prkos::WorldPoint point);
     void simulate(double seconds);
+    /// @brief Take the light of this frame, once for all that is made and drawn in it: the sky's, and the way
+    /// its shadows are cast, which follows in steps (prkos::sokrat::LightSteps) in a view of `view`'s scale.
+    void takeLight(const prkos::Camera& view, const prkos::Viewport& viewport);
     /// @return False while the picture is incomplete because rock is still being painted.
     bool draw(double alpha);
     /// @brief Follow the route, when there is one, to where it is after `simulatedSeconds`.
@@ -115,11 +119,13 @@ private:
     prkos::input::Controls scripted; ///< The demo's script, as source 0.
     prkos::input::ActionScript demoScript;
     double demoSeconds = 0;
-    std::optional<DayCycle> day;      ///< The day passing, unless the level's own sun stands still.
-    std::optional<Lanterns> lanterns; ///< The lamps, when there are any.
-    prkos::paint::Appearance look;    ///< How the level is drawn: its view, the sky's light and the lamps.
-    bool freeCameraOn = false;        ///< The keyboard flies the camera; the characters stand.
-    bool lastFrameComplete = false;   ///< The last picture was complete (no rock was still being painted).
+    std::optional<DayCycle> day;           ///< The day passing, unless the level's own sun stands still.
+    prkos::sokrat::LightSteps shadowSteps; ///< When the day's shadows are cast anew.
+    double shadowsMovedPx = 0;             ///< How far they moved in this frame when they were.
+    std::optional<Lanterns> lanterns;      ///< The lamps, when there are any.
+    prkos::paint::Appearance look;  ///< How the level is drawn: its view, the sky's light and the lamps.
+    bool freeCameraOn = false;      ///< The keyboard flies the camera; the characters stand.
+    bool lastFrameComplete = false; ///< The last picture was complete (no rock was still being painted).
     FreeCamera camera;
     prkos::Camera shown;                      ///< The view of the last picture: what a click points into.
     std::optional<prkos::WorldPoint> clicked; ///< Where the next frame of play puts the character.

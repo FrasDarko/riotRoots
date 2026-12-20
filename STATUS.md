@@ -143,7 +143,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
 
 - SOKRAT, which decides what of a level is prepared when and what stands in while it is late
   (`prkosEngine/sokrat`), on the branch `sokrat`: [docs/SOKRAT_STATUS.md](docs/SOKRAT_STATUS.md). Done: the
-  game shows coarse rock where detail is late, never a hole.
+  game shows coarse rock where detail is late, never a hole; rock is painted by when the view will need it;
+  the shadows of a passing day keep their depth and move in steps of a pixel.
 
 ## Missing
 

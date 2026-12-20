@@ -155,11 +155,11 @@ the others are estimates:
    [SOKRAT_STATUS.md](SOKRAT_STATUS.md), phase 05): the depth is the same for any light, only the rays are
    cast again. On this GPU leaving the depth out had measured −9 ms with the day passing (45.6 → 36.9, both
    features 66.4 → 56.8); the finished change has not been measured on it.
-2. **Move the sky's light in steps and cast the new shadows over several frames.** In a 60 s day the light
-   turns 0.1° a frame. Turned in steps of about 1° (every ten frames), the rays of the next step could be
-   cast a band of the core at a time into the lattice's second set, while the frame shows the first, and
-   the two swapped (or blended) once it is done: about a tenth of 24 ms a frame. The bigger change, and
-   the one that makes a moving sun about as cheap as a still one.
+2. **Move the sky's light in steps.** Done for the shadows alone (`prkos::sokrat::LightSteps`,
+   [SOKRAT_STATUS.md](SOKRAT_STATUS.md), phase 06): the light turns evenly, its shadows follow once they would
+   lie a pixel from their place. That casts about a quarter of the rays in a 60 s day and fewer in a longer
+   one. Not measured on this GPU. Casting a step over several frames is left for when a single step is too
+   slow.
 3. **Cast the shadows at a lower resolution where the GPU is weak.** Half: 66 → 27.6 ms (measured), without
    any other change; softer edges. This is what the planned level-of-detail module should choose by the
    hardware; for now it could be a `--shadow-detail` option of the game.

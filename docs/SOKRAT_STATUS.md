@@ -16,7 +16,7 @@ otherwise. Numbers are medians of three runs. What is estimated is called an est
 | 03 | paint by the time of need | done and checked; the 780M's frame times accepted with phase 05 |
 | 04 | memory limits and replacing resources | uploads done with 03; the rest next |
 | 05 | keep the shadows' depth when only the sun turns | done and checked |
-| 06 | one direction for shadows and their casters, in steps | open |
+| 06 | one direction for shadows and their casters, in steps | done and checked |
 | 07 | several areas of interest | open |
 | 08 | camera transition between characters, overview | open |
 | 09 | visibility, levels of detail, the windows' triangles | open |
@@ -155,7 +155,55 @@ on the same lattice; a lattice that begins elsewhere rounds some texels another 
 channels, by up to 5 of 255). Of the 14 reference pictures 10 are identical, 4 differ in 3 to 11 pixels by 1 of
 255. 266 tests; Windows builds. Leave out with `--without shadow-depth`.
 
+## 06 — One direction for the sun's shadows, in steps
+
+- TER-08 was still so: the tiles that cast shadows into the view were painted on the side of the level's own
+  sun, while the lattice cast in the day's. The game now works out the ray once a frame (`Game::takeLight`,
+  `prkos::paint::shadowRay`) and gives the same to `TerrainLayer::prepare` and to the renderer
+  (`Appearance::shadowRay`). Foundry gives none and keeps the level's sun. The reach stays 200 units (8.33 m).
+- `sokrat::LightSteps` keeps the direction the shadows are cast in until the shadow of something a metre
+  nearer would lie a pixel (`--shadow-step P`) from its place, or the light has turned by 2°; then they take
+  the light's direction of that moment. The light itself, its colour and the crawler's light go on evenly. A
+  leap (another time, the moon after the sun) is one step, a pause none.
+- While the light keeps turning, a moving view casts only the strips it uncovers.
+- A sky whose direct light is 0 casts no rays; the depth stays for the lamps, and the rays are cast anew when
+  the light comes back. In the game's day that is so only in the moment both bodies stand on the horizon, so it
+  saves nothing there today.
+- Lamps: one pass casts the shadows of all of them, a channel each, so they cannot be cast one by one and no
+  saving is claimed. Which four of them light the frame no longer changes back and forth between two that are
+  as far away (`Lanterns::keptM`); the carried one always comes first.
+
+Without steps → with steps of 1 pixel, medians of three runs:
+
+| Route | Rays, millions of texels a frame | 780M, p95 ms | 780M, p99 ms | RTX 5050, p99 ms |
+| --- | --- | --- | --- | --- |
+| still | 0.94 → 0.24 | 8.9 → 8.9 | 9.5 → 9.5 | 9.7 → 9.7 |
+| fall44 | 0.94 → 0.27 | 10.4 → 10.1 | 13.4 → 11.8 | 10.5 → 10.6 |
+| turn20 | 0.94 → 0.27 | 11.2 → 10.7 | 15.5 → 13.6 | 11.7 → 11.1 |
+| zoom | 1.47 → 1.20 | 15.3 → 15.2 | 33.4 → 36.7 | 12.4 → 12.4 |
+
+- What can be told from the scatter of the runs is the gain on the 780M in fall44 and turn20; the rest is the
+  same within it (zoom on the 780M: 33.0 to 35.9 ms without, 28.7 to 37.2 ms with).
+- A still view on the 780M with neither kept depth nor steps: p99 16.7 ms; with kept depth, with or without
+  steps: 9.5 ms.
+- In a day of 60 s the shadows of a view 8 m wide step 30 times a second, every 33 ms, by 1.3 pixels; the light
+  turns by 0.3 pixels a frame. 0.5 pixels: every 17 ms, 0.47 million texels; 2 pixels: every 58 ms by 2.2, 0.14
+  million. Their frame times do not differ from those of 1 pixel, which stays. A longer day steps less often.
+- **Open:** zooming on the 780M, p99 about 35 ms: the lattice has another resolution in every frame and is cast
+  in full. To be taken up with the camera's transitions in phase 08.
+
+The view at (112 m, 20 m), 12 m wide, at 0.44 of the day and, for the light from the other side, at 0.06,
+against the same picture with tiles prepared for twice the width and height at the same scale: before, up to 7
+pixels differed, by up to 3 of 255; now none on either GPU.
+
+Checks: `engine.sokrat.lightSteps` (two days in small turns, leaps, pauses, zoom), `engine.render.terrain-layer`
+(every ray from the view passes over painted rock, for three directions; it fails with the level's own sun),
+`engine.render.terrain-shading` (shadows that keep their direction cast nothing; no light, no rays). Without
+steps the 14 reference pictures are as after phase 05; with steps up to 2.7 % of the pixels of the whole level's
+picture differ from the even direction, by up to 20 of 255, and up to 0.2 % of the close evening view, by up to
+30: shadow edges within the step. 267 tests; Windows builds. Leave out with `--without shadow-steps`.
+
 ## Going on
 
-Next: phase 06, then the rest of phase 04 (a record of memory by kind, a hard limit, changing the level while
+Next: the rest of phase 04 (a record of memory by kind, a hard limit, changing the level while
 tiles are painted, a failing allocation), then 07.

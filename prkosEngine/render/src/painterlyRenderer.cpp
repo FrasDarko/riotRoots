@@ -57,6 +57,14 @@ struct Area {
     }
     auto operator<=>(const Area&) const = default;
 };
+/// `v` at length one; none for a direction that says nothing.
+std::optional<std::array<float, 3>> unit(const std::array<float, 3>& v) {
+    const float length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (length > 0 && std::isfinite(length)) {
+        return std::array{v[0] / length, v[1] / length, v[2] / length};
+    }
+    return std::nullopt;
+}
 /// `a` without `b`, in up to four rectangles.
 std::vector<Area> without(const Area& a, const Area& b) {
     const Area both = a.meet(b);
@@ -340,6 +348,8 @@ struct PainterlyRenderer::Impl {
         double unitsPerMetre{24}, frontZ{}; ///< The terrain's units, and the depth of the buildings' fronts.
         bool planned{};                     ///< planShadows() chose to cast them in this frame.
         bool keepDepth{};                   ///< Appearance::keepShadowDepth.
+        bool sunless{};                     ///< The sun gives no light: only the lamps need the depth.
+        int steady = settled;               ///< Frames since the light last turned.
         bool cast{};                        ///< Cast in this frame.
         bool lampsCast{};                   ///< The lamps' shadows too.
         bool modelsCast{};                  ///< And the models' laid over them (`shaded`, `lampShaded`).
@@ -362,6 +372,8 @@ struct PainterlyRenderer::Impl {
         static constexpr int soften = 3;
         /// The lattice moves in steps of so many texels and keeps at least as many cast around the view.
         static constexpr int step = 128;
+        /// A light that stood still for so many frames is taken to go on doing so.
+        static constexpr int settled = 60;
         /// So many models at most cast shadows, from so many capsules in all (capsules.glsl).
         static constexpr size_t casters = 16, capsules = 96;
         /// A model's shadow is soft over the width of the lattice's softening where it leaves a capsule,
@@ -511,11 +523,7 @@ struct PainterlyRenderer::Impl {
             return;
         }
         const SkyLight& sky = *given;
-        const auto& t = sky.towards;
-        const float length = std::sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
-        if (length > 0 && std::isfinite(length)) {
-            towardsSky = {t[0] / length, t[1] / length, t[2] / length};
-        }
+        towardsSky = unit(sky.towards).value_or(towardsSky);
         const auto tint = [](const std::array<float, 3>& colour, float strength, float* out) {
             const float luma = .2126f * colour[0] + .7152f * colour[1] + .0722f * colour[2];
             for (size_t c = 0; c < 3; ++c) {
@@ -1002,18 +1010,18 @@ struct PainterlyRenderer::Impl {
         if (!look.shadows) {
             return view;
         }
-        if (lead && ownSky) {
+        if (lead && ownSky && !look.shadowRay) {
             l.ray = lead->shading->shadowRay();
             l.reach = lead->shading->shadowLimits()[2];
         } else {
-            // as the terrain painter casts them in the level's view (its rock is seen with this rise)
-            const auto& sun = towardsSky;
-            const auto rays = terrain::paint::shadowRay({sun[0], sun[1], sun[2]}, {0, look.perspective.rise});
+            const auto rays = look.shadowRay.value_or(
+                shadowRay(look.sky.value_or(SkyLight{.towards = towardsSky}), look.perspective));
             l.ray = {float(rays.step[0]), float(rays.step[1]), float(rays.step[2]), float(rays.bias)};
             l.reach = rays.reach;
         }
         // Nothing in the buildings lies in front of their fronts.
         l.nearest = std::min(nearest, l.frontZ);
+        l.sunless = look.sky && look.sky->direct <= 0;
         const double ppm = camera.pixelsPerMeter(viewport);
         l.perMetre = std::min(ppm, Lattice::finest * l.unitsPerMetre) * detailScale(look.shadowDetail);
         const auto a = camera.unproject({0, 0}, viewport);
@@ -1026,9 +1034,11 @@ struct PainterlyRenderer::Impl {
         l.keepDepth = look.keepShadowDepth;
         const bool same = k.valid && k.perMetre == l.perMetre;
         const bool turned = same && k.ray != l.ray;
+        l.steady = k.valid && k.ray != l.ray ? 0 : std::min(l.steady + 1, Lattice::settled);
+        const bool restless = l.keepDepth && l.steady < Lattice::settled;
         const Area needed = seen.grown(Lattice::soften + 2, Lattice::soften + 2);
-        if (turned && l.keepDepth) {
-            l.core = needed; // a light that turned may turn again at once: no more than the view
+        if (same && restless && (turned || !l.core.contains(needed))) {
+            l.core = needed; // a light that turned may soon turn again: no more than the view
         } else if (!same || turned || !l.core.contains(needed)) {
             const Area around = seen.grown(Lattice::step, Lattice::step);
             constexpr int s = Lattice::step;
@@ -1050,7 +1060,7 @@ struct PainterlyRenderer::Impl {
             const Area spare = whole.grown(Lattice::step / 2, Lattice::step / 2);
             if (holds) {
                 whole = double(k.whole.size()) < 1.6 * double(whole.size()) ? k.whole : spare.meet(k.whole);
-            } else if (turned) {
+            } else if (restless) {
                 whole = spare;
             }
         }
@@ -1453,7 +1463,8 @@ struct PainterlyRenderer::Impl {
         for (const Area& a : depths) {
             std::ranges::copy(swept(a), std::back_inserter(rays));
         }
-        rays = tidy(std::move(rays), l.core);
+        // without the sun's light its shadows are not looked at; when it comes back they are cast anew
+        rays = l.sunless ? std::vector<Area>{} : tidy(std::move(rays), l.core);
         for (auto* areas : {&depths, &rays}) {
             for (auto& a : *areas) {
                 a = inLattice(a);
@@ -1473,8 +1484,15 @@ struct PainterlyRenderer::Impl {
             castDepth(cmd, level, depths, stats);
         }
         castSun(cmd, rays, stats);
-        k = {true,  l.perMetre, l.nearest, l.unitsPerMetre,   l.frontZ,
-             l.ray, whole,      l.core,    std::move(casters)};
+        k = {true,
+             l.perMetre,
+             l.nearest,
+             l.unitsPerMetre,
+             l.frontZ,
+             l.ray,
+             whole,
+             l.sunless ? Area{} : l.core,
+             std::move(casters)};
         l.cast = true;
         castLamps(cmd, camera, viewport, stats);
         shadeModels(cmd, stats);
@@ -1835,6 +1853,11 @@ const char* viewName(View view) {
 const char* causeName(ShadowWork::Cause cause) {
     constexpr std::array names{"nothing", "casters", "moved", "light", "scale", "first"};
     return names.at(static_cast<size_t>(cause));
+}
+terrain::paint::ShadowRay shadowRay(const SkyLight& sky, const Perspective& view) {
+    const auto sun = unit(sky.towards).value_or(sunlight(view));
+    // as the terrain painter casts them in the level's view (its rock is seen with this rise)
+    return terrain::paint::shadowRay({sun[0], sun[1], sun[2]}, {0, view.rise});
 }
 std::array<float, 3> sunlight(const Perspective& view) {
     const auto light = terrain::scene::lightFromAngle(view.sunDeg);

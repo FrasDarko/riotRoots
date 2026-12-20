@@ -28,7 +28,8 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
         SDL_Log("run: no frame was shown, nothing was measured");
         return;
     }
-    prkos::sokrat::Samples work(most), interval(most);
+    prkos::sokrat::Samples work(most), interval(most), stepPixels(most), stepMs(most);
+    double lastStepMs = -1;
     // How long something was seen: until the next frame replaced it.
     double holeMs = 0, longestMs = 0, runMs = 0, standsMs = 0, worstHole = 0, worstStand = 0;
     std::size_t mostBytes = 0;
@@ -43,6 +44,13 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
         const double shownMs = i + 1 < records.size() ? records[i + 1].intervalMs : 0;
         const double stands = f.rock.resident + f.rock.earlier + f.rock.outdated;
         mostBytes = std::max(mostBytes, f.textureBytes);
+        if (f.shadowsMovedPx > 0) {
+            stepPixels.add(f.shadowsMovedPx);
+            if (lastStepMs >= 0) {
+                stepMs.add(f.atMs - lastStepMs);
+            }
+            lastStepMs = f.atMs;
+        }
         depthTexels += static_cast<double>(f.shadows.depth);
         rayTexels += static_cast<double>(f.shadows.rays);
         movedTexels += static_cast<double>(f.shadows.moved);
@@ -76,6 +84,8 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
                    std::to_string(causes[i]);
     }
     SDL_Log("run: shadows cast anew because of, frames: %s", reasons.c_str());
+    SDL_Log("run: shadow steps=%zu every_ms p50=%.0f p95=%.0f by_px p50=%.2f max=%.2f", stepPixels.count(),
+            ms(stepMs, .5), ms(stepMs, .95), ms(stepPixels, .5), stepPixels.largest());
     const auto& late = pace.spare;
     SDL_Log("run: tiles finished=%zu open=%zu cancelled=%zu outdated=%zu failed=%zu seen=%zu late=%.0f "
             "seen_again=%zu never_seen=%zu dropped=%zu",
@@ -92,10 +102,11 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
 
 void RunReport::save(const std::filesystem::path& file) const {
     std::ofstream out(file);
-    constexpr std::array<const char*, 19> columns{
-        "at_ms",  "sim_s",        "interval_ms",  "work_ms",     "prepare_ms",  "uploaded", "texture_mib",
-        "wanted", "detail",       "empty",        "earlier",     "outdated",    "resident", "uncovered",
-        "late",   "shadow_cause", "shadow_depth", "shadow_rays", "shadow_moved"};
+    constexpr std::array<const char*, 20> columns{
+        "at_ms",        "sim_s",        "interval_ms", "work_ms",      "prepare_ms",
+        "uploaded",     "texture_mib",  "wanted",      "detail",       "empty",
+        "earlier",      "outdated",     "resident",    "uncovered",    "late",
+        "shadow_cause", "shadow_depth", "shadow_rays", "shadow_moved", "shadow_step_px"};
     for (std::size_t i = 0; i < columns.size(); ++i) {
         out << (i ? "," : "") << columns[i];
     }
@@ -103,7 +114,7 @@ void RunReport::save(const std::filesystem::path& file) const {
     for (const FrameRecord& f : records) {
         const auto& r = f.rock;
         const auto share = [&](double pixels) { return pixels / view; };
-        const std::array<double, 19> row{f.atMs,
+        const std::array<double, 20> row{f.atMs,
                                          f.simSeconds,
                                          f.intervalMs,
                                          f.workMs,
@@ -121,7 +132,8 @@ void RunReport::save(const std::filesystem::path& file) const {
                                          static_cast<double>(f.shadows.cause),
                                          static_cast<double>(f.shadows.depth),
                                          static_cast<double>(f.shadows.rays),
-                                         static_cast<double>(f.shadows.moved)};
+                                         static_cast<double>(f.shadows.moved),
+                                         f.shadowsMovedPx};
         static_assert(row.size() == columns.size());
         for (std::size_t i = 0; i < row.size(); ++i) {
             out << (i ? "," : "") << row[i];

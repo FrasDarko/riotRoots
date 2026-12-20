@@ -28,6 +28,9 @@ struct FrameRecord {
     std::size_t textureBytes{}; ///< What the rock's tiles take on the GPU.
     prkos::paint::TerrainCoverage rock{};
     prkos::paint::ShadowWork shadows{}; ///< What the sun's shadows took.
+    /// How far the turning light moved the shadow of something a metre nearer in this frame; 0 when the
+    /// shadows kept their direction.
+    double shadowsMovedPx{};
 };
 /// @brief The frames of a run.
 class RunReport {

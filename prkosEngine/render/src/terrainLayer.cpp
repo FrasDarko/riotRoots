@@ -664,7 +664,8 @@ struct TerrainLayer::Impl {
     TerrainCoverage cover(const Generation& g, std::span<const TileKey> inView,
                           const std::array<double, 4>& seen, double cellPixels);
     void demand(const Generation& g, const Camera& camera, const Viewport& viewport, int level,
-                const std::array<double, 4>& seen, Clock::time_point now);
+                const std::array<double, 4>& seen, const std::optional<tp::ShadowRay>& sun,
+                Clock::time_point now);
     bool plan(const Generation& g, Clock::time_point now);
     bool held(const TileKey& key) const {
         return tiles.contains(key);
@@ -673,7 +674,8 @@ struct TerrainLayer::Impl {
         const auto tries = failures.find(key);
         return tries != failures.end() && tries->second >= triesPerTile;
     }
-    TerrainLayerStats update(const Camera& camera, const Viewport& viewport);
+    TerrainLayerStats update(const Camera& camera, const Viewport& viewport,
+                             const std::optional<tp::ShadowRay>& sun);
     std::shared_ptr<const Generation> drawn; ///< The terrain the last update showed.
 };
 
@@ -830,8 +832,9 @@ void TerrainLayer::setMask(std::optional<terrain::paint::MaskView> mask) {
     impl->mask = mask ? static_cast<int>(*mask) : noMask;
 }
 
-TerrainLayerStats TerrainLayer::prepare(const Camera& camera, const Viewport& viewport) {
-    auto stats = impl->update(camera, viewport);
+TerrainLayerStats TerrainLayer::prepare(const Camera& camera, const Viewport& viewport,
+                                        const std::optional<tp::ShadowRay>& sun) {
+    auto stats = impl->update(camera, viewport, sun);
     for (const auto& listed : impl->shown) {
         if (auto tile = impl->quad(listed, *impl->drawn)) {
             impl->quads.push_back(*tile);
@@ -975,14 +978,18 @@ TerrainCoverage TerrainLayer::Impl::cover(const Generation& g, std::span<const T
     return made;
 }
 
-// List the tiles the view needs (tileWishes): `seen` is the view in cells, `level` that of its tiles.
+// List the tiles the view needs (tileWishes): `seen` is the view in cells, `level` that of its tiles, `sun`
+// how the frame's shadows are cast when not in the terrain's own light.
 void TerrainLayer::Impl::demand(const Generation& g, const Camera& camera, const Viewport& viewport,
-                                int level, const std::array<double, 4>& seen, Clock::time_point now) {
+                                int level, const std::array<double, 4>& seen,
+                                const std::optional<tp::ShadowRay>& sun, Clock::time_point now) {
     const double seconds = lastUpdate ? std::chrono::duration<double>(now - *lastUpdate).count() : 0;
     speed.follow(seen, seconds);
     // the rock that casts shadows into the view: as far towards the light as the rays go (as the painter)
-    const auto ray = g.shading->shadowRay();
-    const double reach = g.shading->shadowLimits()[2] / cellUnits;
+    const auto own = g.shading->shadowRay();
+    const std::array<double, 2> ray =
+        sun ? std::array{sun->step[0], sun->step[1]} : std::array{double(own[0]), double(own[1])};
+    const double reach = (sun ? sun->reach : double(g.shading->shadowLimits()[2])) / cellUnits;
     TileDemand view{.view = {.edge = seen},
                     .level = level,
                     .pixelsPerUnit = camera.pixelsPerMeter(viewport) / g.placement.unitsPerMetre,
@@ -1107,7 +1114,8 @@ bool TerrainLayer::Impl::plan(const Generation& g, Clock::time_point now) {
 }
 
 // Paint and upload what the view needs, and choose the tiles to show.
-TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewport& viewport) {
+TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewport& viewport,
+                                             const std::optional<tp::ShadowRay>& sun) {
     const auto start = Clock::now();
     Impl& m = *this;
     m.frame++;
@@ -1138,7 +1146,7 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
         seenCells = {cellAt(a.x, g->placement.origin.x), cellAt(a.y, g->placement.origin.y),
                      cellAt(b.x, g->placement.origin.x), cellAt(b.y, g->placement.origin.y)};
         cellPixels = cellUnits / upm * camera.pixelsPerMeter(viewport);
-        m.demand(*g, camera, viewport, level, seenCells, start);
+        m.demand(*g, camera, viewport, level, seenCells, sun, start);
         for (size_t i = 0; i < m.wishes.size(); i++) {
             const TileWish& w = m.wishes[i];
             if (w.now) {

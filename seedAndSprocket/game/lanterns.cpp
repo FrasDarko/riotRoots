@@ -38,7 +38,7 @@ Lanterns::Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM) {
 
 void Lanterns::gather(const play::Session& session, int carrier, const stage::Cast& cast,
                       prkos::WorldPoint originM, double rise, prkos::WorldPoint centreM,
-                      std::vector<prkos::paint::Lamp>& out) const {
+                      std::vector<prkos::paint::Lamp>& out) {
     out.clear();
     const int shown = cast.batterInstance(carrier);
     if (shown >= 0 && session.batter(carrier).frame) {
@@ -55,10 +55,15 @@ void Lanterns::gather(const play::Session& session, int carrier, const stage::Ca
     }
     const std::size_t first = out.size();
     out.insert(out.end(), hung.begin(), hung.end());
-    const auto distance = [&centreM](const prkos::paint::Lamp& lamp) {
-        return std::hypot(lamp.position.x - centreM.x, lamp.position.y - centreM.y);
+    const auto distance = [&](const prkos::paint::Lamp& lamp) {
+        const bool kept = std::ranges::find(lit, lamp.position) != lit.end();
+        return std::hypot(lamp.position.x - centreM.x, lamp.position.y - centreM.y) - (kept ? keptM : 0);
     };
     std::ranges::sort(out.begin() + std::ptrdiff_t(first), out.end(), {}, distance);
+    lit.clear();
+    for (std::size_t i = first; i < std::min(out.size(), prkos::paint::maxLamps); ++i) {
+        lit.push_back(out[i].position);
+    }
 }
 
 void Lanterns::drawGlows(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& viewport,

@@ -44,6 +44,7 @@
 #pragma once
 #include "prkos/geometry/camera.hpp"
 #include "prkos/procgen/terrain/scene.hpp"
+#include "prkos/procgen/terrainPaint/painter.hpp"
 #include "prkos/render/detail.hpp"
 #include "prkos/sokrat/samples.hpp"
 
@@ -250,7 +251,10 @@ public:
     /// missing ones, then those ahead of the view. They reach as far beyond the view
     /// as the longest shadow on the side of the light, so that the rock there casts
     /// its shadows into the view; the uploads of finished tiles are submitted together.
-    TerrainLayerStats prepare(const Camera& camera, const Viewport& viewport);
+    /// @param sun How the frame's shadows are cast, when not in the terrain's own light
+    /// (Appearance::shadowRay): the side of the light is where this ray goes.
+    TerrainLayerStats prepare(const Camera& camera, const Viewport& viewport,
+                              const std::optional<terrain::paint::ShadowRay>& sun = {});
     /// @return The tiles the last prepare() chose: those that cover the view, what stands in
     /// for those that are late (TerrainQuad::part), each place once, and those painted ahead
     /// of the view, so that the shadows the renderer keeps have their depth before

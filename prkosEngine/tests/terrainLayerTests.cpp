@@ -17,6 +17,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
@@ -317,6 +319,41 @@ void run(SDL_GPUDevice* device, const std::string& assets) {
         require(stats.coverage.empty == 0 && near(stats.coverage.resident, viewPixels) && !layer.complete(),
                 "A tile that failed counts as ready or empty");
         require(painter.tries <= tried + 3 * 40, "A failing tile is tried again and again");
+    }
+    { // the rock that casts shadows lies where the frame's light comes from, not where the terrain's own does
+        Painter painter;
+        TerrainLayer layer(device, assets, 4, painter.painter());
+        const Released released{painter};
+        layer.show(scene(), placement);
+        const double cos = std::cos(.5), sin = std::sin(.5), reachM = 200 / upm;
+        for (const auto& [x, y] : {std::array{-cos, -sin}, std::array{cos, -sin}, std::array{0., -1.}}) {
+            const tp::ShadowRay ray{.step = {x, y, .4}, .bias = 1, .reach = 200};
+            const auto start = SDL_GetTicks();
+            do {
+                layer.prepare(close.camera, close.viewport, ray);
+                require(SDL_GetTicks() - start < 20000, "Waited too long for what casts shadows");
+                SDL_Delay(2);
+            } while (!layer.complete());
+            // every ray that starts in the view passes over painted rock all the way
+            for (double v = 0; v <= 1; v += .125) {
+                for (double u = 0; u <= 1; u += .125) {
+                    for (double t = 0; t < 1; t += .02) {
+                        const WorldPoint at{20 + widthM * (u - .5) + x * reachM * t,
+                                            10 + widthM * (v - .5) + y * reachM * t};
+                        constexpr double seam = 1e-9; // two tiles meet there, to the last bits
+                        require(std::ranges::any_of(layer.quads(),
+                                                    [&](const TerrainQuad& q) {
+                                                        return q.casts && at.x >= q.topLeft.x - seam &&
+                                                               at.x <= q.bottomRight.x + seam &&
+                                                               at.y >= q.topLeft.y - seam &&
+                                                               at.y <= q.bottomRight.y + seam;
+                                                    }),
+                                "A ray towards the light leaves the painted rock at " + std::to_string(at.x) +
+                                    ", " + std::to_string(at.y));
+                    }
+                }
+            }
+        }
     }
     { // no room for the whole terrain
         Painter painter;

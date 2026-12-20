@@ -3,6 +3,7 @@
 //     sokrat_tests <rule>
 #include "prkos/sokrat/coverage.hpp"
 #include "prkos/sokrat/foresight.hpp"
+#include "prkos/sokrat/lightSteps.hpp"
 #include "prkos/sokrat/samples.hpp"
 #include "prkos/sokrat/workPlan.hpp"
 
@@ -12,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <numbers>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -236,9 +238,62 @@ void workPlan() {
 }
 } // namespace
 
+/// The way of a light `degrees` round from the left horizon over the top, as a day's sun goes, `z` towards
+/// the viewer.
+LightWay sunAt(double degrees, double z = .4) {
+    const double a = degrees * std::numbers::pi / 180;
+    return {{-std::cos(a), -std::sin(a), z}, 200};
+}
+void lightSteps() {
+    // the shadow lies away from the light, as far as the ray needs to come nearer, and no further than it
+    // goes
+    const auto noon = shadowOffset(sunAt(90), 24);
+    require(std::abs(noon[0]) < 1e-9 && std::abs(noon[1] - 24 / .4) < 1e-9,
+            "A shadow falls away from the light");
+    require(std::abs(shadowOffset(sunAt(90), 1000)[1] - 200) < 1e-9 &&
+                std::abs(shadowOffset(sunAt(90, 0), 24)[1] - 200) < 1e-9,
+            "A shadow is no longer than the rays go, also in a light level with the screen");
+
+    // through two whole days in small turns: the shadows are never a pixel from their place, and are cast far
+    // less often than the light turns
+    LightSteps steps({.pixels = 1, .depth = 24, .degrees = 5});
+    LightWay cast;
+    int casts = 0;
+    for (int i = 0; i <= 72000; i++) {
+        const LightWay now = sunAt(i * .01);
+        if (steps.follow(now, 6)) {
+            cast = now;
+            casts++;
+            require(casts == 1 ? steps.moved() == 0 : steps.moved() >= 1 && steps.moved() < 1.1,
+                    "A step is as long as what it waited for");
+        }
+        const auto a = shadowOffset(cast, 24), b = shadowOffset(now, 24);
+        require(std::hypot(a[0] - b[0], a[1] - b[1]) * 6 < 1,
+                "A shadow lies further from its place than allowed");
+    }
+    // 60 units long, 6 pixels a unit: a pixel every 1 / 360 of a radian
+    require(std::abs(casts - 4 * std::numbers::pi * 360) < 80, "Steps are taken once a pixel");
+
+    require(!steps.follow(sunAt(720), 6) && !steps.follow(sunAt(0), 6),
+            "A pause, or a whole day, changes nothing");
+    require(steps.follow(sunAt(200), 6), "A leap is taken at once");
+    require(!steps.follow(sunAt(200), 6), "And once only");
+    require(!steps.follow(sunAt(200.1), 6) && steps.follow(sunAt(200.1), 12),
+            "Seen from closer the same turn shows sooner");
+    require(!steps.follow(sunAt(204), .01) && steps.follow(sunAt(206), .01),
+            "From far away the light still turns no further than allowed");
+    require(steps.follow({sunAt(206).step, 100}, .01), "Rays of another length cast other shadows");
+
+    LightSteps off({.pixels = 0, .depth = 24});
+    require(off.follow(sunAt(10), 6) && off.follow(sunAt(10), 6), "Without a limit every frame casts anew");
+}
+
 int main(int argc, char** argv) {
-    const std::map<std::string, void (*)()> rules{
-        {"coverage", coverage}, {"foresight", foresight}, {"samples", samples}, {"workPlan", workPlan}};
+    const std::map<std::string, void (*)()> rules{{"coverage", coverage},
+                                                  {"foresight", foresight},
+                                                  {"lightSteps", lightSteps},
+                                                  {"samples", samples},
+                                                  {"workPlan", workPlan}};
     try {
         const auto rule = rules.find(argc > 1 ? argv[1] : "");
         require(rule != rules.end(), "usage: sokrat_tests <rule>");

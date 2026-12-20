@@ -85,6 +85,10 @@ struct Appearance {
     Perspective perspective{};
     /// The light of the sky instead of the level's sun and ambient light; empty: the level's, as they are.
     std::optional<SkyLight> sky{};
+    /// How the sun's shadows are cast instead of the way its light comes (shadowRay() of an earlier frame's
+    /// sky, so that they move in steps while the light goes on evenly); empty: the way it comes. Give the
+    /// same to TerrainLayer::prepare(), which paints the rock that casts them.
+    std::optional<terrain::paint::ShadowRay> shadowRay{};
     std::vector<Lamp> lamps{}; ///< At most maxLamps of them light a frame.
     /// The shadows that rock, buildings and models cast on each other in the sun's and the lamps' light, cast
     /// on the GPU (Backdrop): those of the rock and the buildings once and kept while they stay as they are,
@@ -114,6 +118,9 @@ struct PlainLight {
 };
 /// @return The direction towards a level's sun as the terrain painter lights the rock with it.
 std::array<float, 3> sunlight(const Perspective& view);
+/// @return How the light of a sky casts its shadows in a level's view: what the renderer casts them with
+/// unless Appearance::shadowRay says otherwise.
+terrain::paint::ShadowRay shadowRay(const SkyLight& sky, const Perspective& view);
 /// @brief What the sun's shadows of a frame took (Appearance::shadows), in texels of their lattice. Counts of
 /// work, not of time: how long the GPU takes for a texel of either kind depends on the scene.
 struct ShadowWork {

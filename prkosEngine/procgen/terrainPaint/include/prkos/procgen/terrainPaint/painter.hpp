@@ -161,6 +161,7 @@ struct Surface {
 struct ShadowRay {
     std::array<double, 3> step{};
     double bias{}, reach{};
+    bool operator==(const ShadowRay&) const = default;
 };
 /// @return The shadow rays of a light (towards it, +z towards the viewer) in a projection: those of a scene
 /// lit by it, without the scene (Shading::shadows has those of a prepared one).

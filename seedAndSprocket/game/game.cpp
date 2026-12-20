@@ -51,7 +51,9 @@ Game::Game(const Options& requested)
       seedKinds(play::loadSeedKinds(prkos::platform::assetRoot() / "seeds" / "kinds.json", behaviours)),
       session(levelArena.arena(), tuning, seedKinds, behaviours, setupOf(requested)),
       wardrobe(prkos::platform::assetRoot(), &painter), machines(prkos::platform::assetRoot(), &painter),
-      pods(&painter), cast(wardrobe, machines, pods), scripted(session.actions().set) {
+      pods(&painter), cast(wardrobe, machines, pods), scripted(session.actions().set),
+      shadowSteps({.pixels = requested.features.shadowSteps ? requested.shadowStepPixels : 0,
+                   .depth = prkos::terrainUnitsPerMetre}) {
     SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
             levelArena.buildMs(), static_cast<double>(levelArena.bytes()) / (1024 * 1024));
 
@@ -164,7 +166,8 @@ bool Game::coverGround() {
             return false;
         }
         if (const auto viewport = window.viewport(); prkos::platform::drawable(viewport)) {
-            terrainLayer.prepare(camera.interpolated(1), viewport);
+            takeLight(camera.interpolated(1), viewport);
+            terrainLayer.prepare(camera.interpolated(1), viewport, look.shadowRay);
         }
         const auto kept = terrainLayer.resident();
         const bool settled = kept.tiles > 0 && kept.ready + kept.failed == kept.tiles;
@@ -247,7 +250,8 @@ int Game::run() {
                              .uploaded = rock.uploaded,
                              .textureBytes = rock.textureBytes,
                              .rock = rock.coverage,
-                             .shadows = shadows});
+                             .shadows = shadows,
+                             .shadowsMovedPx = shadowsMovedPx});
             presented = done;
             running = running && simulatedSeconds < route->seconds();
         }
@@ -397,6 +401,20 @@ void Game::simulate(double seconds) {
     camera.step(seconds, input);
 }
 
+void Game::takeLight(const prkos::Camera& view, const prkos::Viewport& viewport) {
+    shadowsMovedPx = 0;
+    if (!day) {
+        return; // the level's own light, which stands still
+    }
+    look.sky = day->light();
+    const auto ray = prkos::paint::shadowRay(*look.sky, look.perspective);
+    const double pixelsPerUnit = view.pixelsPerMeter(viewport) / prkos::terrainUnitsPerMetre;
+    if (shadowSteps.follow({.step = ray.step, .reach = ray.reach}, pixelsPerUnit)) {
+        look.shadowRay = ray;
+        shadowsMovedPx = shadowSteps.moved();
+    }
+}
+
 bool Game::draw(double alpha) {
     const prkos::Viewport viewport = window.viewport();
     if (!prkos::platform::drawable(viewport)) {
@@ -410,9 +428,9 @@ bool Game::draw(double alpha) {
         checkSdl(SDL_RenderClear(renderer), "Clear frame");
     }
     const prkos::Camera view = shown = camera.interpolated(alpha);
-    rock = terrainLayer.prepare(view, viewport);
+    takeLight(view, viewport);
+    rock = terrainLayer.prepare(view, viewport, look.shadowRay);
     cast.dress(session, levelArena.originM());
-    look.sky = day ? std::optional(day->light()) : std::nullopt;
     if (lanterns) {
         lanterns->gather(session, lanternCarrier(), cast, levelArena.originM(), look.perspective.rise,
                          view.center, look.lamps);

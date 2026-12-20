@@ -112,7 +112,9 @@ in `terrain.frag` and `surfaceLight.glsl`); the lamps' light stays as it is. The
 shadows of its own detail as they were painted in the level's sun, and the daylight lets the sun into
 caves where it let the level's in. Without it the picture is the level's own to the pixel. A light that
 turns from frame to frame makes the lattice cast its rays again in every frame: about 24 ms of a frame on a
-GeForce GT 710 (`docs/PERFORMANCE.md`).
+GeForce GT 710 (`docs/PERFORMANCE.md`). `Appearance::shadowRay` lets the shadows keep the direction of an
+earlier frame meanwhile (the game takes it from `prkos::sokrat::LightSteps`); give the same ray to
+`TerrainLayer::prepare`, so that the rock it goes over is painted. A sky without direct light casts no rays.
 
 Daylight (`Backdrop::daylight`, `prkos/geometry/daylight.hpp`; for a level `prkos::LevelDaylight`) says how
 much of the sky and the sun reaches each point: less than all of it in a dark cave. It is uploaded as an RG

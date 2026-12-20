@@ -11,11 +11,12 @@
 namespace seedAndSprocket {
 namespace {
 /// The parts `--without` knows.
-constexpr std::array<std::pair<std::string_view, bool Features::*>, 4> featureTable{
+constexpr std::array<std::pair<std::string_view, bool Features::*>, 5> featureTable{
     {{"resident", &Features::resident},
      {"foresight", &Features::foresight},
      {"interim", &Features::interim},
-     {"shadow-depth", &Features::shadowDepth}}};
+     {"shadow-depth", &Features::shadowDepth},
+     {"shadow-steps", &Features::shadowSteps}}};
 std::string featureNames() {
     std::string names;
     for (const auto& [name, part] : featureTable) {
@@ -30,7 +31,7 @@ std::string usage() {
            "[--frames N] "
            "[--capture file.png] [--hidden] [--spawn x y] [--batters N] [--crawlers N] [--skin id] "
            "[--demo] [--day S] [--day-start F] [--no-lamps] [--sync] [--route name] [--report file.csv] "
-           "[--require-cover] [--without part,...] [--version] [--help]\n"
+           "[--require-cover] [--shadow-step P] [--without part,...] [--version] [--help]\n"
            "\n"
            "  level.json    a level saved from Foundry (default: the staged example level)\n"
            "  --frames N    stop after N frames and print frame timings (no frame limit; play is held\n"
@@ -58,6 +59,9 @@ std::string usage() {
            "\n"
            "  --report F    with --route: write every frame to F\n"
            "  --require-cover  with --route: exit with 3 when a frame had a hole in the rock\n"
+           "  --shadow-step P  while the day passes, cast the shadows again once they lie P pixels from "
+           "their\n"
+           "                place (default 1)\n"
            "  --without P   leave out parts of SOKRAT, to compare: " +
            featureNames() +
            "\n"
@@ -189,6 +193,11 @@ Options parseOptions(int argc, char** argv) {
             options.dayStart = numberAfter("--day-start", argc, argv, i);
             if (options.dayStart < 0 || options.dayStart >= 1) {
                 throw std::invalid_argument("--day-start needs a share of the day from 0 up to 1");
+            }
+        } else if (argument == "--shadow-step") {
+            options.shadowStepPixels = numberAfter("--shadow-step", argc, argv, i);
+            if (options.shadowStepPixels <= 0) {
+                throw std::invalid_argument("--shadow-step needs more than zero pixels");
             }
         } else if (argument == "--no-lamps") {
             options.lamps = false;

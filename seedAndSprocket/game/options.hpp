@@ -39,6 +39,8 @@ struct Features {
     bool interim = true;
     /// While only the light turns, the depth its shadows are cast from is kept.
     bool shadowDepth = true;
+    /// Shadows move in steps too small to notice while the light turns evenly, not in every frame.
+    bool shadowSteps = true;
 };
 /// @brief What the player or a script asked for on the command line.
 struct Options {
@@ -71,7 +73,10 @@ struct Options {
     /// rock, then print a RunReport and exit. Empty: play.
     std::string route;
     std::filesystem::path report; ///< Write every frame of the route here, as comma separated values.
-    bool requireCover = false;    ///< With a route: exit with 3 when any frame had a hole in the rock.
+    /// How far a shadow may lie from its place before it is cast again while the day passes, pixels
+    /// (prkos::sokrat::LightSteps).
+    double shadowStepPixels = 1;
+    bool requireCover = false; ///< With a route: exit with 3 when any frame had a hole in the rock.
     Features features;
     bool version = false; ///< Print the version and exit.
     bool help = false;    ///< Print usage() and exit.

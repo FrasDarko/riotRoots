@@ -128,6 +128,21 @@ std::vector<std::uint8_t> draw(PainterlyRenderer& painter, SDL_Renderer* rendere
     return readBack(renderer);
 }
 
+/// How many channels of two pictures differ, and by how much at most.
+struct Apart {
+    size_t channels = 0;
+    int most = 0;
+};
+Apart between(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b) {
+    Apart apart;
+    for (size_t i = 0; i < a.size(); ++i) {
+        const int by = std::abs(int(a[i]) - int(b[i]));
+        apart.channels += by > 0;
+        apart.most = std::max(apart.most, by);
+    }
+    return apart;
+}
+
 /// The GPU's picture of a tile against the painter's, on the pixels the rock covers fully.
 void compare(const std::string& what, const tp::Image& picture, const std::vector<std::uint8_t>& lit) {
     size_t covered = 0, close = 0;
@@ -976,13 +991,7 @@ int main(int argc, char** argv) {
                 seenAt(steps[i], Detail::Half);
                 const auto anew = seenAt(steps[i], Detail::Full);
                 // The lattice to compare with begins elsewhere, which rounds some texels' depths another way.
-                size_t apart = 0;
-                int most = 0;
-                for (size_t c = 0; c < anew.size(); ++c) {
-                    const int by = std::abs(int(anew[c]) - int(kept[i][c]));
-                    apart += by > 0;
-                    most = std::max(most, by);
-                }
+                const auto [apart, most] = between(anew, kept[i]);
                 if (apart > anew.size() / 2000 || most > 8) {
                     std::cout << steps[i].what << ": " << apart << " channels apart, by up to " << most
                               << "\n";
@@ -994,6 +1003,59 @@ int main(int argc, char** argv) {
                 if (i > 0 && kept[i] == kept[i - 1] && steps[i].turned != steps[i - 1].turned) {
                     fail(std::string{"nothing changes when "} + steps[i].what);
                 }
+            }
+
+            // -- shadows that keep the direction they were cast in while the light goes on: nothing is cast,
+            // and they are those of that direction, whatever lights the rest
+            const auto lookAt = [](float turned, float strength) {
+                Appearance look;
+                look.sky = SkyLight{.towards = {-.55f + turned, -.5f, .67f}, .direct = strength};
+                return look;
+            };
+            const auto shown = [&](const Appearance& look) {
+                requireGpu(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) && SDL_RenderClear(renderer),
+                           "Clear the target");
+                const Backdrop backdrop{.rock = ahead, .buildings = concrete};
+                work = painter.draw(still, {SIZE, SIZE, SIZE, SIZE}, look, true, backdrop).shadows;
+                return readBack(renderer);
+            };
+            const Appearance early = lookAt(0, 1), late = lookAt(.3f, 1);
+            Appearance held = late, own = early;
+            held.shadowRay = shadowRay(*early.sky, early.perspective);
+            own.shadowRay = held.shadowRay;
+            const auto fromEarly = shown(early);
+            if (shown(own) != fromEarly || work.rays != 0) {
+                fail("a light's own ray does not cast its own shadows");
+            }
+            const auto behind = shown(held);
+            if (work.rays != 0 || work.depth != 0) {
+                fail("shadows that keep their direction are cast again");
+            }
+            if (behind == fromEarly || behind == shown(late)) {
+                fail("the light does not go on while its shadows keep their direction");
+            }
+
+            // -- a light that gives nothing casts nothing, and looks like one too faint to see; when it comes
+            // back its shadows are there at once
+            const auto faint = shown(lookAt(.5f, 1e-6f));
+            if (work.rays == 0) {
+                fail("a faint light casts no shadows");
+            }
+            if (const auto [apart, most] = between(shown(lookAt(.5f, 0)), faint);
+                apart > faint.size() / 10000 || most > 1) {
+                fail("a light that gives nothing changes the picture");
+            }
+            shown(lookAt(.6f, 0));
+            if (work.rays != 0) {
+                fail("a light that gives nothing casts shadows");
+            }
+            const auto back = shown(lookAt(.6f, 1));
+            if (work.rays == 0) {
+                fail("a light that comes back casts no shadows");
+            }
+            shown(early);
+            if (shown(lookAt(.6f, 1)) != back) {
+                fail("a light that comes back casts shadows of another time");
             }
 
             // -- that building in the sky's light: the level's own, and a night without a moon

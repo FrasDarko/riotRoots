@@ -34,16 +34,18 @@ public:
     /// The hung lanterns: how many, how far apart, and how high above the ground, metres.
     static constexpr int count = 6;
     static constexpr double spacingM = 7, heightM = 1.7;
+    static constexpr double keptM = .5;
 
     /// @param level The ground to hang them over. @param startM Where play starts, level metres.
     Lanterns(const arena::LevelArena& level, prkos::WorldPoint startM);
 
     /// @brief This frame's lamps into `out` (replaced): the lantern batter `carrier`'s carries, as `cast`
-    /// shows her, when she is shown, then the hung ones, nearest `centreM` first.
+    /// shows her, when she is shown, then the hung ones, nearest `centreM` first. One that lit the last frame
+    /// counts as `keptM` nearer, so that two as far away as each other do not take turns.
     /// @param originM Where the session's unit (0, 0) lies in the level (arena::LevelArena::originM).
     /// @param rise The level's view (Perspective::rise): a hand behind the gameplay plane is drawn higher.
     void gather(const play::Session& session, int carrier, const stage::Cast& cast, prkos::WorldPoint originM,
-                double rise, prkos::WorldPoint centreM, std::vector<prkos::paint::Lamp>& out) const;
+                double rise, prkos::WorldPoint centreM, std::vector<prkos::paint::Lamp>& out);
     /// @brief Draw the first prkos::paint::maxLamps of `lamps` that are on as small glows where they hang,
     /// over the picture.
     static void drawGlows(SDL_Renderer* renderer, const prkos::Camera& camera,
@@ -51,5 +53,6 @@ public:
 
 private:
     std::vector<prkos::paint::Lamp> hung;
+    std::vector<prkos::WorldPoint> lit; ///< Where those of them hang that came first in the last frame.
 };
 } // namespace seedAndSprocket
