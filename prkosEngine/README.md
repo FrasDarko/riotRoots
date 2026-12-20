@@ -25,6 +25,7 @@ Lowest first. A layer may include only layers above it in this list (the exact t
 | `prkos::crawler` | [motion/crawler/](motion/crawler/) | a four-legged walking machine that clings to surfaces |
 | `prkos::platformer` | [motion/platformer/](motion/platformer/) | a character's body physics from editable curves |
 | `prkos::animator` | [motion/animator/](motion/animator/) | a biped's generators driven by its platformer body |
+| `prkos::profile` | [motion/profile/](motion/profile/) | what a character can do, measured: the file between a workbench and a level editor |
 | `prkos::ballistics` | [motion/ballistics/](motion/ballistics/) | thrown and struck things: flight, bounces, paths |
 | `prkos::strike` | [strike/](strike/) | a swept striker against round and capsule targets |
 | `prkos::input` | [input/](input/) | actions, bindings and device states |

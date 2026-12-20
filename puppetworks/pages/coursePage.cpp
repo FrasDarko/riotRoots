@@ -121,6 +121,11 @@ CoursePage::CoursePage(PageContext& context)
     trails_.resize(std::size_t(field_->session().batterCount()));
     const std::string where = (std::filesystem::current_path() / "course.json").string();
     std::snprintf(path_, sizeof path_, "%s", where.c_str());
+    const std::string profile = (std::filesystem::current_path() / "movement-profile.json").string();
+    std::snprintf(profilePath_, sizeof profilePath_, "%s", profile.c_str());
+    if (demoPlaying_) {
+        analysis_.run(shared_);
+    }
 
     // The demo: a pod is pitched and hit, she runs and jumps; then two shapes are drawn into the course.
     demo_.tap(actions_.throwSeed, 0.6);
@@ -242,6 +247,11 @@ void CoursePage::run(const PageFrame& frame) {
     sp::Session& session = field_->session();
     const auto sources = std::size_t(field_->players().sources());
     session.step(frame.seconds, std::span<const prkos::input::ActionFrame>(frames_.data(), sources));
+    analysis_.update();
+    if (session.batterCount() > 0 && session.batter(0).body.onGround) {
+        waysFrom_ = session.batter(0).body.position;
+        waysTo_ = session.batter(0).body.facing < 0 ? -1 : 1;
+    }
     const double simulated = session.simulatedSeconds();
     marks_.update(session.events(), simulated);
     trails_.resize(std::size_t(session.batterCount()));
@@ -394,6 +404,9 @@ void CoursePage::drawView(const PageFrame& frame, ImVec2 size) {
     }
     for (std::size_t i = 0; i < trails_.size() && shared_.session.batter.swingSettings.showTrail; ++i) {
         overlay.swing(trails_[i], simulated);
+    }
+    if (ways_ && analysis_.result() && session.batterCount() > 0) {
+        overlay.measuredWays(analysis_.result()->traces, waysFrom_, waysTo_, analysis_.stale(shared_));
     }
     overlay.seeds(session);
     for (int i = 0; i < session.batterCount(); ++i) {
@@ -721,6 +734,95 @@ void CoursePage::timingPanel() {
     infoLines(timingInfo(T.timing, T.shot, window, session.timeScale, test_.spreadMs()));
 }
 
+void CoursePage::analysisPanel() {
+    if (!ImGui::CollapsingHeader("Movement Analysis", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    ImGui::BeginDisabled(analysis_.running());
+    if (ImGui::Button(analysis_.running() ? "Measuring ..." : "Run Analysis")) {
+        analysis_.run(shared_);
+        profileMessage_.clear();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    const std::string obstacle = analysis_.obstacle(shared_);
+    ImGui::BeginDisabled(!obstacle.empty());
+    if (ImGui::Button("Export JSON##profile")) {
+        try {
+            analysis_.save(shared_, profilePath_);
+            profileMessage_ = std::string("wrote ") + profilePath_;
+        } catch (const std::exception& error) {
+            profileMessage_ = error.what();
+        }
+    }
+    ImGui::EndDisabled();
+    if (!obstacle.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("%s", obstacle.c_str());
+    }
+    ImGui::SameLine();
+    ImGui::Checkbox("show the ways", &ways_);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+        ImGui::SetTooltip("the measured ways of her feet, from where she last stood on the ground");
+    }
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputText("##profile path", profilePath_, sizeof profilePath_);
+    constexpr ImVec4 warning{1, .6f, .48f, 1};
+    const bool stale = analysis_.stale(shared_);
+    const auto line = [](const ImVec4& colour, const std::string& text) {
+        if (!text.empty()) {
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextColored(colour, "%s", text.c_str());
+            ImGui::PopTextWrapPos();
+        }
+    };
+    line(warning, analysis_.problem());
+    line(warning, stale ? "Out of date: " + obstacle + "." : std::string());
+    line(accent, profileMessage_);
+    if (const auto* found = analysis_.result()) {
+        constexpr ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp;
+        if (ImGui::BeginTable("##measures", 3, flags)) {
+            ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * (stale ? .5f : 1.f));
+            for (const auto& r : found->results) {
+                using seedAndSprocket::puppetMaster::Outcome;
+                const auto& m = prkos::profile::info(r.measure);
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(m.symbol.data(), m.symbol.data() + m.symbol.size());
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(m.label.data(), m.label.data() + m.label.size());
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+                    ImGui::SetTooltip("%s", r.note.c_str());
+                }
+                ImGui::TableNextColumn();
+                const std::string value = shownValue(r);
+                if (r.outcome == Outcome::Measured) {
+                    ImGui::TextUnformatted(value.c_str());
+                } else if (r.outcome == Outcome::Unavailable) {
+                    ImGui::TextDisabled("%s", value.c_str());
+                } else {
+                    ImGui::TextColored(warning, "%s", value.c_str());
+                }
+            }
+            for (const auto& s : found->profile.jumpReachByHeight) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TableNextColumn();
+                ImGui::Text("Reach to %+.2f m", s.dy);
+                ImGui::TableNextColumn();
+                ImGui::Text("%.2f m", s.dx);
+            }
+            ImGui::PopStyleVar();
+            ImGui::EndTable();
+        }
+    } else {
+        hint("Measures the batter as tuned now, through her real controller on courses of its own; the "
+             "course here is not touched. The exported profile is what Foundry's rulers and playgrounds "
+             "read.");
+    }
+    infoLines(crawlerAbilities(seedAndSprocket::puppetMaster::capabilitiesOf(
+        shared_.session, seedAndSprocket::play::CharacterKind::Crawler)));
+}
+
 void CoursePage::viewPanel() {
     if (!ImGui::CollapsingHeader("Skins and light", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
@@ -775,6 +877,7 @@ void CoursePage::frame(const PageFrame& frame) {
 
     ImGui::SameLine();
     ImGui::BeginChild("##movement", {right, room.y});
+    analysisPanel();
     const sp::Session& session = field_->session();
     const auto who = field_->driven(0);
     const int batter = who && who->kind == sp::CharacterKind::Batter ? who->index : 0;

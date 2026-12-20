@@ -1,6 +1,7 @@
 # Seed & Sprocket: the game. Built on Prkos Engine, playing levels authored in Foundry.
 #
 #   play/   the game's rules, headless: courses, batters, the Crawler, seeds, hits, controls, sessions
+#   puppetMaster/  what characters can do, measured on the play library or read off its tunings (headless)
 #   arena/  a level's ground as the arena they are played in, and where characters start (headless)
 #   view/   the camera: flown, following or on its way to another character (headless)
 #   stage/  a session shown with the renderer: skins on the GPU, characters and seeds as model instances
@@ -21,6 +22,17 @@ target_link_libraries(seedAndSprocket_play
     PRIVATE nlohmann_json::nlohmann_json)
 prkos_warnings(seedAndSprocket_play)
 prkos_deterministic_math(seedAndSprocket_play)
+
+# PuppetMaster: measures characters and reads what they can do. Used by Puppetworks and the tests; the game
+# itself runs no experiment and does not link it.
+file(GLOB puppet_master_sources CONFIGURE_DEPENDS puppetMaster/*.cpp)
+add_library(seedAndSprocket_puppetMaster STATIC ${puppet_master_sources})
+add_library(seedAndSprocket::puppetMaster ALIAS seedAndSprocket_puppetMaster)
+target_include_directories(seedAndSprocket_puppetMaster PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(seedAndSprocket_puppetMaster PUBLIC cxx_std_20)
+target_link_libraries(seedAndSprocket_puppetMaster PUBLIC seedAndSprocket::play prkos::profile)
+prkos_warnings(seedAndSprocket_puppetMaster)
+prkos_deterministic_math(seedAndSprocket_puppetMaster)
 
 # The stage: used by the game and by Puppetworks, so it is built for either.
 file(GLOB stage_sources CONFIGURE_DEPENDS stage/*.cpp)

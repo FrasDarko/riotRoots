@@ -23,6 +23,17 @@ foreach(rule players replay pace kinds strikeables courses presets controls hand
     add_test(NAME game.play.${rule} COMMAND play_rules_tests ${rule} "${PROJECT_SOURCE_DIR}/assets")
 endforeach()
 
+# game.puppet-master.*: what a character can do, measured on the real controller in a session of its own, and
+# read off the tunings.
+add_executable(puppet_master_tests puppetMasterTests.cpp)
+target_link_libraries(puppet_master_tests PRIVATE seedAndSprocket::puppetMaster)
+prkos_warnings(puppet_master_tests)
+prkos_deterministic_math(puppet_master_tests)
+prkos_windows_runtime(puppet_master_tests)
+foreach(rule measures repeats changes impossible capabilities)
+    add_test(NAME game.puppet-master.${rule} COMMAND puppet_master_tests ${rule})
+endforeach()
+
 # game.camera.*: the game's camera on its way to another place.
 if(PRKOS_BUILD_GAME)
     add_executable(camera_tests cameraTests.cpp)

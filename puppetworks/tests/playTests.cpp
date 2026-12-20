@@ -4,6 +4,7 @@
 ///     puppetworks_play_tests <case>      runs one case (see `cases` below); no argument runs them all
 #include "workbench/courseEditing.hpp"
 #include "workbench/courseView.hpp"
+#include "workbench/movementAnalysis.hpp"
 #include "workbench/playInfo.hpp"
 #include "workbench/players.hpp"
 #include "workbench/playfield.hpp"
@@ -14,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <stdexcept>
 #include <string>
@@ -503,6 +505,63 @@ void swingMarks() {
     require(marks.marks().empty(), "then the hit's");
 }
 
+/// Measured beside the page, exported as Foundry reads it, and not while it is out of date.
+void movementAnalysis() {
+    SharedTuning tuning;
+    Playfield field(tuning, flatCourse(), PlayersSetup::standard(1, 1));
+    const sp::Course course = field.course();
+    const Vec2 stood = field.session().batter(0).body.position;
+    const auto path = std::filesystem::temp_directory_path() / "puppetworks-movement-analysis.json";
+    std::filesystem::remove(path);
+    MovementAnalysis analysis;
+    const auto refused = [&] {
+        try {
+            analysis.save(tuning, path);
+        } catch (const std::runtime_error&) {
+            return !std::filesystem::exists(path);
+        }
+        return false;
+    };
+    require(!analysis.obstacle(tuning).empty() && refused(), "nothing is exported before a measurement");
+    analysis.run(tuning);
+    require(analysis.running() && refused(), "nor while it runs");
+    analysis.finish();
+    require(analysis.result() && !analysis.stale(tuning) && analysis.obstacle(tuning).empty(), "measured");
+    require(field.course() == course && field.session().fixedSteps() == 0 &&
+                field.session().batter(0).body.position == stood,
+            "the page's course and session are not touched");
+    analysis.save(tuning, path);
+    const auto exported = prkos::profile::load(path);
+    const double jump = analysis.result()->operator[](prkos::profile::Measure::JD).value;
+    require(near(exported.at(prkos::profile::Measure::JD), jump, 1e-6), "the file holds what was measured");
+
+    // The running speed is edited as the cards do it.
+    tuning.model().params.runSpeed = 7 * sp::unitsPerMetre;
+    ++tuning.movementRevision;
+    require(analysis.stale(tuning) && analysis.obstacle(tuning).find("Run Analysis") != std::string::npos,
+            "an edit puts the result out of date");
+    std::filesystem::remove(path);
+    require(refused(), "which is then not exported");
+    analysis.run(tuning);
+    analysis.finish();
+    analysis.save(tuning, path);
+    const auto slower = prkos::profile::load(path);
+    require(near(slower.at(prkos::profile::Measure::RS), 7, .02) &&
+                slower.at(prkos::profile::Measure::JD) < jump &&
+                slower.at(prkos::profile::Measure::JH) == exported.at(prkos::profile::Measure::JH),
+            "measured again, the file follows the edit");
+    require(field.course() == course, "and still nothing on the page moved");
+    std::filesystem::remove(path);
+
+    require(shownValue({prkos::profile::Measure::JD, seedAndSprocket::puppetMaster::Outcome::Measured, 6.336,
+                        ""}) == "6.34 m" &&
+                shownValue(analysis.result()->results.back()) == "not available",
+            "the table tells a value from an ability she lacks");
+    const auto machine = crawlerAbilities(
+        seedAndSprocket::puppetMaster::capabilitiesOf(tuning.session, sp::CharacterKind::Crawler));
+    require(machine.size() == 1 && machine[0].text.find("no jump") != std::string::npos, "the Crawler's");
+}
+
 struct Case {
     const char* name;
     std::function<void()> run;
@@ -519,6 +578,7 @@ const Case cases[] = {
     {"playfield", playfield},
     {"shared-tuning", sharedTuning},
     {"swing-marks", swingMarks},
+    {"movement-analysis", movementAnalysis},
 };
 
 } // namespace

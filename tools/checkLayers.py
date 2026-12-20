@@ -30,6 +30,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "motion/platformer": {"math", "collision"},
     "motion/animator": {"math", "collision", "motion/rig", "motion/biped", "motion/platformer"},
     "motion/ballistics": {"math", "collision"},
+    "motion/profile": set(),
     "strike": {"math"},
     "input": set(),
     "model": {"math"},
@@ -67,15 +68,16 @@ FOUNDRY_FOLDERS: dict[str, set[str]] = {
 
 # Seed & Sprocket folder -> game folders it may include. "play" is the headless, unit-tested rules; "arena"
 # (a level's ground as the arena they are played in) and "view" (the camera) are headless too; "stage" shows a
-# session with the renderer.
+# session with the renderer; "puppetMaster" measures and commands characters by the same buttons a player has.
 GAME_FOLDERS: dict[str, set[str]] = {
     "play": set(),
     "arena": {"play"},
+    "puppetMaster": {"play"},
     "view": set(),
     "stage": {"play"},
     "game": {"play", "arena", "view", "stage"},
     "app": {"game", "play", "arena", "view", "stage"},
-    "tests": {"play", "arena", "view"},
+    "tests": {"play", "arena", "view", "puppetMaster"},
 }
 
 # Puppetworks folder -> Puppetworks folders it may include. "workbench" is the headless, unit-tested core.
@@ -178,13 +180,13 @@ def check_application(root: Path, name: str, folders: dict[str, set[str]] | None
                 problems.append(f"{where}:{number}: puppetworks/workbench must stay headless (no SDL, no ImGui)")
             if name == "puppetworks" and not system and target is None and folders \
                     and include.split("/")[0] not in folders \
-                    and not include.startswith(("toolkit/", "play/", "stage/")):
-                problems.append(f"{where}:{number}: puppetworks includes only its folders, the toolkit, the play "
-                                "library and the engine")
+                    and not include.startswith(("toolkit/", "play/", "puppetMaster/", "stage/")):
+                problems.append(f"{where}:{number}: puppetworks includes only its folders, the toolkit, the play, "
+                                "PuppetMaster and stage libraries and the engine")
             if name == "foundry" and own == "editing" and (
                     include.startswith("SDL3/") or include.startswith("imgui")):
                 problems.append(f"{where}:{number}: foundry/editing must stay headless (no SDL, no ImGui)")
-            if name == "seedAndSprocket" and own in ("play", "arena") and (
+            if name == "seedAndSprocket" and own in ("play", "arena", "puppetMaster") and (
                     include.startswith("SDL3/") or target in ("render", "platform")):
                 problems.append(f"{where}:{number}: seedAndSprocket/{own} must stay headless (no SDL, no drawing)")
             if folders and not system and target is None:

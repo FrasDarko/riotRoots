@@ -72,6 +72,7 @@ the table below on every test run.
 | crawler | `motion/crawler/` | a four-legged walking machine that clings to surfaces | math, collision | no |
 | platformer | `motion/platformer/` | a character's body physics from editable curves: running, jumping, walls, slopes | math, collision | no |
 | animator | `motion/animator/` | picks and joins a biped's generators from its platformer body, in fixed steps | math, collision, rig, biped, platformer | no |
+| profile | `motion/profile/` | what a character can do, measured, as a file from the workbench to the level editor | nothing | no |
 | ballistics | `motion/ballistics/` | thrown and struck things: flight, bounces, rolling, predicted paths | math, collision | no |
 | strike | `strike/` | a swept striker against round and capsule targets | math | no |
 | input | `input/` | actions, bindings and device states: nothing reads keys directly | — | no |
@@ -156,6 +157,7 @@ seedAndSprocket/
   app/        main(): options, error reporting
   play/       the rules of play: courses, batters, Crawlers, seed kinds, strikeable things,
               the batting help, controls, sessions of any number of players   ← head-less, unit-tested
+  puppetMaster/  what characters can do, measured or read off the tunings   ← head-less, unit-tested
   arena/      a loaded level as the arena a session plays in                   ← head-less, unit-tested
   stage/      what shows a session: skins, models, the instances of a frame
   game/       the program: world loading, camera, fixed-step loop, drawing

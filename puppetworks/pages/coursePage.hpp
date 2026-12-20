@@ -20,13 +20,16 @@
 /// the
 ///   movement cards the Curves page shows (`MovementCards`, on the same shared tuning), and the reaction
 ///   test.
+/// - **Movement Analysis** (workbench/movementAnalysis.hpp): what the batter can do as tuned now, measured by
+///   PuppetMaster on courses of its own; its table, its ways drawn over the course from where she last stood,
+///   and Export JSON for Foundry.
 ///
 /// Keys: those of the game (arrows or A D, Space Z K W up, Shift, C, J X, B, R, Tab), and the editor's:
 /// 1-5 the tools, Enter closes a polygon, Backspace takes its last corner back, Esc drops a shape, Ctrl+Z
 /// undoes, P pauses.
 ///
-/// `--demo` plays a script: a pod pitched and hit, a run and a jump, then a rectangle and a freehand shape
-/// added to the course by the same editor calls the mouse makes.
+/// `--demo` runs the analysis and plays a script: a pod pitched and hit, a run and a jump, then a rectangle
+/// and a freehand shape added to the course by the same editor calls the mouse makes.
 #pragma once
 #include "pages/movementCards.hpp"
 #include "pages/page.hpp"
@@ -34,6 +37,7 @@
 #include "view/playView.hpp"
 #include "workbench/courseEditing.hpp"
 #include "workbench/courseView.hpp"
+#include "workbench/movementAnalysis.hpp"
 #include "workbench/playInfo.hpp"
 #include "workbench/playfield.hpp"
 #include "workbench/reactionTest.hpp"
@@ -82,6 +86,7 @@ private:
     void swingPanel();
     void podPanel();
     void timingPanel();
+    void analysisPanel();
     void viewPanel();
 
     PageContext& context_;
@@ -103,6 +108,12 @@ private:
     std::vector<SwingTrail> trails_;
     EventMarks marks_;
     ReactionTest test_;
+    MovementAnalysis analysis_;
+    bool ways_ = true;             ///< The measured ways are drawn ...
+    prkos::math::Vec2 waysFrom_{}; ///< ... from where the batter last stood on the ground ...
+    int waysTo_ = 1;               ///< ... the way she faced: 1 right, -1 left.
+    char profilePath_[512]{};
+    std::string profileMessage_;
     bool testKeysWere_ = false;
     double clock_ = 0;
 

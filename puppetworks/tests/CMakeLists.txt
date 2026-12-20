@@ -13,7 +13,7 @@ target_link_libraries(puppetworks_play_tests PRIVATE puppetworks_workbench)
 prkos_warnings(puppetworks_play_tests)
 prkos_windows_runtime(puppetworks_play_tests)
 foreach(case course-editing freehand course-view triangles reaction-test play-info players playfield
-        shared-tuning swing-marks)
+        shared-tuning swing-marks movement-analysis)
     add_test(NAME puppetworks.workbench.${case} COMMAND puppetworks_play_tests ${case})
 endforeach()
 foreach(case movement-tuning speed-chart jump-chart climb-chart rig-bench rig-checks viewing playground)

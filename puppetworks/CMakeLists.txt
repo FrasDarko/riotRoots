@@ -10,11 +10,12 @@
 # Sources include each other relative to this folder, e.g. #include "workbench/rigBench.hpp".
 set(PUPPETWORKS_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
+find_package(Threads REQUIRED)
 file(GLOB puppetworks_workbench_sources CONFIGURE_DEPENDS workbench/*.cpp)
 add_library(puppetworks_workbench STATIC ${puppetworks_workbench_sources})
 target_include_directories(puppetworks_workbench PUBLIC "${PUPPETWORKS_SOURCE_DIR}")
 target_link_libraries(puppetworks_workbench PUBLIC prkos::animator prkos::biped prkos::platformer prkos::input
-    prkos::model prkos_toolkit_core seedAndSprocket::play)
+    prkos::model prkos_toolkit_core seedAndSprocket::play seedAndSprocket::puppetMaster Threads::Threads)
 prkos_warnings(puppetworks_workbench)
 
 file(GLOB puppetworks_sources CONFIGURE_DEPENDS app/*.cpp pages/*.cpp view/*.cpp)

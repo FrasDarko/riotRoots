@@ -3,6 +3,7 @@
 #include "play/shot.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 
@@ -291,6 +292,31 @@ void PlayOverlay::batterBox(const sp::Batter& b, double w, double h) {
     const Vec2 p = b.drawnPosition;
     list_->AddRect(at({p.x - w / 2, p.y - h}), at({p.x + w / 2, p.y}), IM_COL32(232, 82, 63, 255), 0, 0,
                    1 * u_);
+}
+
+void PlayOverlay::measuredWays(const std::vector<seedAndSprocket::puppetMaster::Trace>& ways, Vec2 from,
+                               int to, bool stale) {
+    constexpr std::array<ImU32, 7> colours{IM_COL32(232, 163, 58, 255),  IM_COL32(204, 132, 60, 255),
+                                           IM_COL32(126, 200, 227, 255), IM_COL32(141, 211, 150, 255),
+                                           IM_COL32(92, 160, 214, 255),  IM_COL32(214, 206, 120, 255),
+                                           IM_COL32(206, 140, 210, 255)};
+    const ImU32 alpha = stale ? IM_COL32(0, 0, 0, 80) : IM_COL32(0, 0, 0, 230);
+    for (std::size_t i = 0; i < ways.size(); ++i) {
+        const auto& way = ways[i];
+        const ImU32 colour = (colours[i % colours.size()] & ~IM_COL32_A_MASK) | alpha;
+        std::vector<ImVec2> line;
+        line.reserve(way.points.size());
+        Vec2 top{};
+        for (const Vec2 p : way.points) {
+            line.push_back(at({from.x + to * p.x * sp::unitsPerMetre, from.y - p.y * sp::unitsPerMetre}));
+            top = p.y > top.y ? p : top;
+        }
+        list_->AddPolyline(line.data(), int(line.size()), colour, ImDrawFlags_None, 1.6f * u_);
+        const ImVec2 label =
+            at({from.x + to * top.x * sp::unitsPerMetre, from.y - top.y * sp::unitsPerMetre});
+        list_->AddText({label.x + 4 * u_, label.y - ImGui::GetFontSize()}, colour, way.name.data(),
+                       way.name.data() + way.name.size());
+    }
 }
 
 void PlayOverlay::crawler(const prkos::crawler::Pose& pose, const prkos::crawler::Rig& rig, bool box,

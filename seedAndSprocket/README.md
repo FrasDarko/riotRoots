@@ -69,6 +69,8 @@ seedAndSprocket/
   game/game.*         window, renderer, input, the play session, the frame loop
   play/               the play rules, headless: batters, Crawlers, seeds, hits, the batting help,
                       the session that steps them (see play/README.md)
+  puppetMaster/       what characters can do: measured on the play rules, or read off their tunings
+                      (headless, not in the game; see puppetMaster/README.md)
   arena/              a level's ground as the arena a session plays in, and where characters start (headless,
                       see arena/README.md)
   view/               the camera: flown, following, or on its way to another character (headless, see

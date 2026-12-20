@@ -20,6 +20,7 @@
 #include "workbench/swingMarks.hpp"
 
 #include "play/session.hpp"
+#include "puppetMaster/measurement.hpp"
 
 #include <imgui.h>
 
@@ -42,6 +43,11 @@ public:
     void marks(const EventMarks& marks, double simulatedSeconds);
     /// @brief The batter's collision box (the standing box, `height` units, or crouched).
     void batterBox(const seedAndSprocket::play::Batter& batter, double widthUnits, double heightUnits);
+    /// @brief PuppetMaster's measured ways of the batter's feet, from a point on the ground.
+    /// @param to 1: along is to the right, -1: to the left.
+    /// @param stale They are of an earlier tuning: drawn faint.
+    void measuredWays(const std::vector<seedAndSprocket::puppetMaster::Trace>& ways, prkos::math::Vec2 from,
+                      int to, bool stale);
     /// @brief A Crawler's collision box turned with it, and (`way`) its way ahead and its swinging feet's
     /// targets.
     void crawler(const prkos::crawler::Pose& pose, const prkos::crawler::Rig& rig, bool box, bool way);

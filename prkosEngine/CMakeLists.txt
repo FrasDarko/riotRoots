@@ -17,6 +17,7 @@
 #     platformer     a platformer character's body and its curves   -> math, collision
 #     animator       the animation driver of a biped on a platformer body -> math, collision, rig, biped, platformer
 #     ballistics     thrown and struck things against a level       -> math, collision
+#     profile        what a character can do, measured, as a file   -> (nothing)
 #     strike         a striker swept against round and capsule targets -> math
 #     input          actions, bindings, a player's controls         -> (nothing)
 #     model          3D models as data, read from glTF binary       -> math
@@ -56,6 +57,7 @@ add_subdirectory(motion/crawler)
 add_subdirectory(motion/platformer)
 add_subdirectory(motion/animator)
 add_subdirectory(motion/ballistics)
+add_subdirectory(motion/profile)
 add_subdirectory(strike)
 add_subdirectory(input)
 add_subdirectory(model)
@@ -75,7 +77,7 @@ add_subdirectory(platform)
 # One name for games that want the whole engine.
 add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
-    prkos::core prkos::math prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::ballistics prkos::strike
+    prkos::core prkos::math prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::ballistics prkos::profile prkos::strike
     prkos::input prkos::model prkos::figures prkos::character prkos::geometry prkos::sokrat prkos::terrain prkos::terrainPaint
     prkos::buildings prkos::terrainContact prkos::level prkos::render prkos::runtime prkos::platform)
 add_library(prkos::engine ALIAS prkos_engine)

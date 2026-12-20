@@ -34,6 +34,7 @@ puppetworks/
                 swingMarks     the bat's trail, the contact and the hit and bounce marks
                 playInfo       the explanatory texts of the Crawler, swing, pod and timing cards
                 reactionTest   the "Measure my reaction" test
+                movementAnalysis PuppetMaster's measurement beside the page, its state and its export
                 viewing        the view's geometry: oblique picture and orbit, light, the overlay
   view/       the character view: her picture and overlay (characterView); the course view: lit models,
               the course and the overlays on one transform (playView, playOverlay). The skins on the GPU
@@ -100,11 +101,18 @@ timing bar and the hit and bounce marks drawn over that, all on one view transfo
 - *Panels:* Crawler, Bat swing, Seed pod and Hit timing from `play`'s slider tables, the seed kind, the
   movement cards (speed curve, jump curve, climb rhythm, physics) shared with Curves on one tuning, and
   "Measure my reaction", which sets the timing's reaction time from a 12-flash test.
+- *Movement Analysis:* `Run Analysis` measures the batter as tuned now (`seedAndSprocket/puppetMaster`), on
+  courses of its own and beside the page: the course and the game on it go on. The table tells what was
+  measured, what she has no ability for and what failed (the reason is in the tooltip); the ways of her feet are
+  drawn over the course from where she last stood, so a ledge can be judged by standing at it. `Export JSON`
+  writes the profile Foundry's rulers and playgrounds read. An edit of her movement puts the result out of date:
+  it is drawn faint and cannot be exported until it is measured again. The Crawler's abilities are read off its
+  tuning.
 - *Keys:* 1-5 pick the tools, Enter, Backspace and Esc work the shape being drawn, Ctrl+Z undoes, P pauses;
-  the movement keys are listed on the page. `--demo` plays a pitch, a swing, a run and a jump, then
+  the movement keys are listed on the page. `--demo` runs the analysis and plays a pitch, a swing, a run and a jump, then
   draws a rectangle and a freehand shape ahead of the batter, undoes them and starts again.
 
-Nothing is saved to disk by the page except what Export JSON writes; the tunings are one `SharedTuning`
+Nothing is saved to disk by the page except what its two Export JSON buttons write; the tunings are one `SharedTuning`
 for whoever saves them later.
 
 ## Adding a page
