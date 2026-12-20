@@ -5,7 +5,7 @@
 // and a tunnel deleted and the inspector's settings changed, each undone. It drives a hidden Foundry
 // window with synthetic SDL input, saves with Ctrl+S after every step and checks the saved level.
 //
-//   building_tunnel_tool_tests <yard.json> <scratch folder>
+//   building_tunnel_tool_tests <empty.json> <scratch folder>
 //
 // It needs a desktop session and a GPU. Without them it exits with 77, which ctest reports as
 // skipped.
@@ -64,10 +64,14 @@ void run(EditorDriver& d) {
     d.settle();
     d.measure();
     requireThat(d.scale > 0, "the canvas reports its transform");
+    while (d.scale < 17) { // near enough that a pixel is less than a step of a width
+        d.wheel(float(d.centreX), float(d.centreY), 1);
+        d.measure();
+    }
 
-    // A room on the yard's bed, then the Building tool's third mode.
+    // A room, its floor at 5 m, then the Building tool's third mode.
     d.press(SDLK_B, SDL_SCANCODE_B);
-    d.drag(d.x(-6.1), d.y(1.2), d.x(.2), d.y(5.3));
+    d.drag(d.x(-6.1), d.y(1.2), d.x(.2), d.y(5.1));
     d.press(SDLK_B, SDL_SCANCODE_B);
     d.press(SDLK_B, SDL_SCANCODE_B);
     d.measure();
@@ -75,7 +79,7 @@ void run(EditorDriver& d) {
                     d.controls.contains("Centerline"),
                 "B goes on to the Tunnel mode, which offers its two lines");
 
-    // A corridor along the bed into the room: points on the grid, the last on the room's floor.
+    // A corridor at the height of the room's floor into it: points on the grid, the last on the room's floor.
     d.click(d.x(8.1), d.y(4.9));
     d.click(d.x(3.1), d.y(5.1));
     d.doubleClick(d.x(.05), d.y(4.95));

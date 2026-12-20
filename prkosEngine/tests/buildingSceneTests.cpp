@@ -2,7 +2,6 @@
 // buildings set into the rock with what they take of it and leave on it, the same ones behind rock they keep
 // whole, standing alone without a terrain, and none.
 #include "prkos/level/builtGround.hpp"
-#include "prkos/level/constructionIslands.hpp"
 #include "prkos/level/levelBuildings.hpp"
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/render/buildingVertices.hpp"
@@ -33,10 +32,8 @@ struct Level {
             terrain = prkos::generateTerrain(*document.terrain, prkos::TerrainDetail::Full, nullptr,
                                              document.perspective, document.contentBounds());
         }
-        prkos::ConstructionIslands islands;
-        islands.update(document, terrain ? terrain->ground : prkos::GroundSurvey{});
         built = prkos::castBuildings(document, terrain);
-        const prkos::BuiltGround ground(islands.ground(), built, document.authored.paths);
+        const prkos::BuiltGround ground(terrain ? terrain->ground : prkos::GroundSurvey{}, built);
         scene = prkos::paint::prepareBuildingScene(document, built, terrain.get(), ground.walks);
     }
 };

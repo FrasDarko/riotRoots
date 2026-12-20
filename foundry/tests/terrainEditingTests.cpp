@@ -107,8 +107,8 @@ void sessionEdits(const std::filesystem::path& examples) {
     session.setTerrain(brief);
     require(session.terrain() != opened && session.terrain()->brief == brief,
             "the terrain follows the brief");
-    require(session.islands().ground().solids.size() == session.terrain()->ground.solids.size(),
-            "the islands stand on the new ground");
+    require(session.builtGround().rock.size() == session.terrain()->ground.solids.size(),
+            "the buildings stand on the new ground");
     require(session.undo() && session.terrain()->brief == opened->brief, "undo restores the brief");
     require(session.redo() && session.terrain()->brief == brief, "redo reapplies it");
 

@@ -438,8 +438,7 @@ struct Level {
     explicit Level(const prkos::LevelDocument& doc)
         : terrain(prkos::generateTerrain(*doc.terrain, prkos::TerrainDetail::Full, nullptr, doc.perspective,
                                          doc.contentBounds())),
-          built(prkos::castBuildings(doc, terrain)),
-          walks(prkos::BuiltGround(terrain->ground, built, doc.authored.paths).walks),
+          built(prkos::castBuildings(doc, terrain)), walks(prkos::BuiltGround(terrain->ground, built).walks),
           style(doc.buildingStyle) {}
     Input input(const TerrainContact* previous = nullptr) const {
         return {.scene = &terrain->scene,

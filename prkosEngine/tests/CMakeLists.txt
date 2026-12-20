@@ -51,8 +51,6 @@ prkos_engine_test_program(terrain_contact_tests terrainContactTests.cpp INTERNAL
 prkos_engine_test_program(organic_tests organicTests.cpp LIBS prkos::structure)
 prkos_engine_test_program(organic_probe organicProbe.cpp INTERNAL LIBS prkos::level)
 prkos_engine_test_program(architecture_tests architectureTests.cpp LIBS prkos::level nlohmann_json::nlohmann_json)
-prkos_engine_test_program(advanced_authoring advancedAuthoring.cpp LIBS prkos::level)
-prkos_engine_test_program(spatial_probe spatialProbe.cpp LIBS prkos::level)
 prkos_engine_test_program(ground_survey_tests groundSurveyTests.cpp LIBS prkos::level)
 prkos_engine_test_program(room_shape_tests roomShapeTests.cpp LIBS prkos::level)
 prkos_engine_test_program(level_terrain_tests levelTerrainTests.cpp LIBS prkos::level Threads::Threads)
@@ -92,15 +90,9 @@ add_test(NAME engine.architecture.reference COMMAND architecture_tests "${fixtur
 add_test(NAME engine.level.ground-survey COMMAND ground_survey_tests)
 add_test(NAME engine.architecture.room-shapes COMMAND room_shape_tests)
 add_test(NAME engine.level.terrain COMMAND level_terrain_tests)
-add_test(NAME engine.level.daylight COMMAND level_daylight_tests "${assets}/levels")
+add_test(NAME engine.level.daylight COMMAND level_daylight_tests "${assets}/levels/examples/set-in-rock-2.json")
 add_test(NAME engine.level.buildings COMMAND level_buildings_tests)
 add_test(NAME engine.runtime.building-scene COMMAND building_scene_tests "${assets}/levels/examples/set-in-rock.json")
-add_test(NAME engine.level.advanced-yard COMMAND advanced_authoring "${assets}/levels/advanced-yard")
-set(survey_examples)
-foreach(sample rounded bridge tower yard hall works gallery)
-    list(APPEND survey_examples "${assets}/levels/examples/${sample}.json")
-endforeach()
-add_test(NAME engine.level.survey-examples COMMAND spatial_probe --check ${survey_examples})
 add_test(NAME engine.render.paint-meshes COMMAND painter_tests
     "${assets}/materials" "${CMAKE_CURRENT_BINARY_DIR}/painter-roundtrip.foundry.json")
 
@@ -126,7 +118,7 @@ set_tests_properties(engine.render.terrain-shading PROPERTIES SKIP_RETURN_CODE 7
 prkos_engine_test_program(model_probe modelProbe.cpp LIBS prkos::runtime prkos::character)
 add_dependencies(model_probe prkos_assets)
 add_test(NAME engine.render.models COMMAND model_probe "${PRKOS_STAGED_ASSETS}" "${assets}"
-    "${CMAKE_CURRENT_BINARY_DIR}/model-pass" "${assets}/levels/examples/n623-switchhouse.json"
+    "${CMAKE_CURRENT_BINARY_DIR}/model-pass" "${assets}/levels/examples/set-in-rock.json"
     --check "${CMAKE_CURRENT_SOURCE_DIR}/golden/render.models.txt")
 set_tests_properties(engine.render.models PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")

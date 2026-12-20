@@ -71,7 +71,7 @@ int main() {
                                             prkos::platform::assetRoot());
 
     // Authored data in, generated world out. No window is needed for these three lines.
-    prkos::LevelDocument level = prkos::LevelDocument::load("assets/levels/examples/works.json");
+    prkos::LevelDocument level = prkos::LevelDocument::load("assets/levels/examples/set-in-rock.json");
     prkos::ConstructionIslands islands;
     islands.update(level);
 

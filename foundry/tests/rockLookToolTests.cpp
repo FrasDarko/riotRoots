@@ -2,8 +2,9 @@
 // synthetic SDL input on a level from before OchreV1: gives it the OchreV1 look, moves and resets a
 // parameter, chooses a palette and a colour, and checks the level saved after every step; shows a mask on the
 // canvas, which the saved level knows nothing of; and takes every edit back with one undo each. Then it
-// recolours a level with rooms in the rock (tunnels.json beside the given one): the canvas shows what the
-// saved level shows when it is opened afresh, so the rock laid over the rooms has the new colours too.
+// recolours a level with buildings set into the rock (set-in-rock.json beside the given one): the canvas
+// shows what the saved level shows when it is opened afresh, so what has settled on the buildings has the
+// new colours too.
 //
 //   rock_look_tool_tests <rock-gallery.json> <scratch folder>
 //
@@ -159,17 +160,15 @@ void open(EditorDriver& d, const std::filesystem::path& level,
     ImGui::SetCurrentContext(context);
     activeDriver() = &d;
 }
-void recolourRooms(EditorDriver& d, const std::filesystem::path& rooms) {
-    const auto level = d.level.parent_path() / "rock-look-rooms.json";
-    std::filesystem::copy_file(rooms, level, std::filesystem::copy_options::overwrite_existing);
+void recolourBuildings(EditorDriver& d, const std::filesystem::path& buildings) {
+    const auto level = d.level.parent_path() / "rock-look-buildings.json";
+    std::filesystem::copy_file(buildings, level, std::filesystem::copy_options::overwrite_existing);
     std::vector<std::uint8_t> before, recoloured, reopened;
     open(d, level, [&](EditorDriver& own) {
         own.measure();
         const auto [tabX, tabY] = own.controls.at("Terrain"); // the inspector's tab, traced after the tool
         own.click(tabX, tabY);
-        const auto [x, y] = find(own, "OchreV1");
-        own.click(x, y);
-        own.save();
+        own.settle();
         before = canvas(own);
         choose(own, "Palette", "Slate");
         own.save();
@@ -187,18 +186,19 @@ void recolourRooms(EditorDriver& d, const std::filesystem::path& rooms) {
         }
         return count;
     };
-    std::printf("recoloured rock with rooms: %zu pixels change, %zu differ from the level opened afresh\n",
-                differing(before, recoloured), differing(recoloured, reopened));
+    std::printf(
+        "recoloured rock with buildings: %zu pixels change, %zu differ from the level opened afresh\n",
+        differing(before, recoloured), differing(recoloured, reopened));
     requireThat(recoloured.size() == reopened.size() && differing(before, recoloured) > 5000,
                 "the palette colours the rock");
     requireThat(differing(recoloured, reopened) < 50,
-                "the rock laid over the rooms has the palette's colours too");
+                "what has settled on the buildings has the palette's colours too");
 }
 } // namespace
 
 int main(int argc, char** argv) {
     return runEditorTest(argc, argv, "rock look", "rock-look.json", [&](EditorDriver& d) {
         run(d);
-        recolourRooms(d, std::filesystem::path(argv[1]).parent_path() / "tunnels.json");
+        recolourBuildings(d, std::filesystem::path(argv[1]).parent_path() / "set-in-rock.json");
     });
 }

@@ -21,7 +21,6 @@
 #include "arena/outline.hpp"
 #include "play/session.hpp"
 #include "prkos/input/controls.hpp"
-#include "prkos/level/constructionIslands.hpp"
 #include "prkos/level/levelBuildings.hpp"
 #include "prkos/level/levelDocument.hpp"
 #include "prkos/level/levelTerrain.hpp"
@@ -232,7 +231,6 @@ void chosen() {
 struct LoadedLevel {
     prkos::LevelDocument document;
     std::shared_ptr<const prkos::LevelTerrain> terrain;
-    prkos::ConstructionIslands islands;
     std::vector<prkos::buildings::Building> buildings;
     std::optional<prkos::BuiltGround> ground;
     prkos::Bounds bounds{};
@@ -243,9 +241,8 @@ struct LoadedLevel {
             terrain = prkos::generateTerrain(*document.terrain, prkos::TerrainDetail::Full, nullptr,
                                              document.perspective, document.contentBounds());
         }
-        islands.update(document, terrain ? terrain->ground : prkos::GroundSurvey{});
         buildings = prkos::castBuildings(document, terrain);
-        ground.emplace(islands.ground(), buildings, document.authored.paths);
+        ground.emplace(terrain ? terrain->ground : prkos::GroundSurvey{}, buildings);
         bounds = arena::levelExtent(document, buildings);
     }
 };
@@ -358,7 +355,7 @@ void built(const fs::path& assets) {
     // hall half in the cliff (x 40 to 52 m), all three floors at one height.
     const LoadedLevel loaded(assets / "levels/examples/set-in-rock.json");
     const arena::LevelArena arena(*loaded.ground, loaded.bounds, {.spawnM = prkos::WorldPoint{31, 20}});
-    const arena::LevelArena whole(rockOnly(loaded.islands.ground()), loaded.bounds);
+    const arena::LevelArena whole(rockOnly(loaded.terrain->ground), loaded.bounds);
     const auto at = [](const arena::LevelArena& a, double xM, double yM) {
         const prkos::math::Vec2 units = a.toUnits({xM, yM});
         return a.solid(units.x, units.y);

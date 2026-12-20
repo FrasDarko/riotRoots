@@ -4,7 +4,7 @@
 // moved, resized, changed and removed. It drives a hidden Foundry
 // window with synthetic SDL input, saves with Ctrl+S after every step and checks the saved level.
 //
-//   building_tool_tests <yard.json> <scratch folder>
+//   building_tool_tests <empty.json> <scratch folder>
 //
 // It needs a desktop session and a GPU. Without them it exits with 77, which ctest reports as
 // skipped.
@@ -110,9 +110,9 @@ void run(EditorDriver& d) {
     requireThat(d.scale > 0, "the canvas reports its transform");
     requireThat(d.controls.contains("Building"), "the toolbar has the Building tool");
 
-    // Draw a room on the yard's bed: its corners snap to the 0.5 m grid, its floor to the bed at 5 m.
+    // Draw a room: its corners snap to the 0.5 m grid.
     d.press(SDLK_B, SDL_SCANCODE_B);
-    d.drag(d.x(-6.1), d.y(1.2), d.x(.2), d.y(5.3));
+    d.drag(d.x(-6.1), d.y(1.2), d.x(.2), d.y(5.1));
     auto saved = d.save();
     requireThat(rooms(saved) == std::vector<std::array<double, 4>>{{-6, 0, 1, 5}}, "a drawn room snaps");
 

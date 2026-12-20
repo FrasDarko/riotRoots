@@ -1,9 +1,9 @@
 # Foundry tests.
 #
-# Headless (run by ctest): editing sessions, undo history, room placement, building rooms, windows, tunnels
-# and platforms, terrain editing, the look of the rock, save and reload. Interface (run by ctest, skipped
-# without a desktop): the Terrain tool, the Rock look section and the camera, the Building tool and its
-# Tunnel and Platform modes, and a level with rooms of the earlier generator.
+# Headless (run by ctest): editing sessions, undo history, building rooms, windows, tunnels and platforms,
+# terrain editing, the look of the rock, save and reload. Interface (run by ctest, skipped without a
+# desktop): the Terrain tool, the Rock look section and the camera, the Building tool and its Tunnel and
+# Platform modes.
 # Probes (built, run by hand): open a real window and measure or capture the GPU renderer.
 set(assets "${PRKOS_ASSETS_SOURCE}")
 set(level_fixtures "${PRKOS_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
@@ -17,14 +17,6 @@ prkos_warnings(level_tests)
 prkos_windows_runtime(level_tests)
 add_test(NAME foundry.editing.level-and-local-edits COMMAND level_tests
     "${level_fixtures}" "${CMAKE_CURRENT_BINARY_DIR}/roundtrip.foundry.json")
-
-add_executable(room_tests roomTests.cpp)
-target_link_libraries(room_tests PRIVATE foundry_editing)
-prkos_warnings(room_tests)
-prkos_windows_runtime(room_tests)
-add_test(NAME foundry.editing.exterior-passages COMMAND room_tests
-    "${assets}/levels/examples" --exterior-passages)
-add_test(NAME foundry.editing.room-envelopes COMMAND room_tests "${assets}/levels/examples")
 
 add_executable(terrain_editing_tests terrainEditingTests.cpp)
 target_link_libraries(terrain_editing_tests PRIVATE foundry_editing)
@@ -70,17 +62,6 @@ add_test(NAME foundry.editor.rock-look COMMAND rock_look_tool_tests
 set_tests_properties(foundry.editor.rock-look PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
-# A level with rooms of the earlier generator: not shown, not offered, kept in the file. The same way.
-add_executable(earlier_rooms_tests earlierRoomsTests.cpp)
-target_link_libraries(earlier_rooms_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
-add_dependencies(earlier_rooms_tests foundry_assets)
-prkos_warnings(earlier_rooms_tests)
-prkos_windows_runtime(earlier_rooms_tests)
-add_test(NAME foundry.editor.earlier-rooms COMMAND earlier_rooms_tests
-    "${assets}/levels/examples/tunnels.json" "${CMAKE_CURRENT_BINARY_DIR}/earlier-rooms")
-set_tests_properties(foundry.editor.earlier-rooms PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
-    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
-
 # The Building tool and the Buildings tab: rooms drawn, moved, resized and deleted, and the casting style.
 add_executable(building_tool_tests buildingToolTests.cpp)
 target_link_libraries(building_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
@@ -88,7 +69,7 @@ add_dependencies(building_tool_tests foundry_assets)
 prkos_warnings(building_tool_tests)
 prkos_windows_runtime(building_tool_tests)
 add_test(NAME foundry.editor.building COMMAND building_tool_tests
-    "${assets}/levels/examples/yard.json" "${CMAKE_CURRENT_BINARY_DIR}/building-tool")
+    "${level_fixtures}/empty.json" "${CMAKE_CURRENT_BINARY_DIR}/building-tool")
 set_tests_properties(foundry.editor.building PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
@@ -110,7 +91,7 @@ add_dependencies(building_tunnel_tool_tests foundry_assets)
 prkos_warnings(building_tunnel_tool_tests)
 prkos_windows_runtime(building_tunnel_tool_tests)
 add_test(NAME foundry.editor.building-tunnel COMMAND building_tunnel_tool_tests
-    "${assets}/levels/examples/yard.json" "${CMAKE_CURRENT_BINARY_DIR}/building-tunnel-tool")
+    "${level_fixtures}/empty.json" "${CMAKE_CURRENT_BINARY_DIR}/building-tunnel-tool")
 set_tests_properties(foundry.editor.building-tunnel PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
@@ -121,7 +102,7 @@ add_dependencies(building_platform_tool_tests foundry_assets)
 prkos_warnings(building_platform_tool_tests)
 prkos_windows_runtime(building_platform_tool_tests)
 add_test(NAME foundry.editor.building-platform COMMAND building_platform_tool_tests
-    "${assets}/levels/examples/yard.json" "${CMAKE_CURRENT_BINARY_DIR}/building-platform-tool")
+    "${level_fixtures}/empty.json" "${CMAKE_CURRENT_BINARY_DIR}/building-platform-tool")
 set_tests_properties(foundry.editor.building-platform PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 

@@ -95,7 +95,7 @@ a display they report themselves as skipped; `ctest --preset release -LE gui` le
 Pictures are not compared by any test. Check rendering by running the programs:
 
 ```sh
-build/release/bin/foundry --open assets/levels/examples/works.json --capture /tmp/foundry.png
+build/release/bin/foundry --open assets/levels/examples/set-in-rock.json --capture /tmp/foundry.png
 build/release/bin/seed-and-sprocket --frames 300 --capture /tmp/game.png  # prints frame-time statistics
 ```
 

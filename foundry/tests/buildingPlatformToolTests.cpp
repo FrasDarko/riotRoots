@@ -6,7 +6,7 @@
 // each undone. It drives a hidden Foundry window with synthetic SDL input, saves with Ctrl+S after every
 // step and checks the saved level.
 //
-//   building_platform_tool_tests <yard.json> <scratch folder>
+//   building_platform_tool_tests <empty.json> <scratch folder>
 //
 // It needs a desktop session and a GPU. Without them it exits with 77, which ctest reports as
 // skipped.
@@ -40,7 +40,7 @@ std::vector<Points> platforms(const Json& level) {
 const Json& platform(const Json& level, size_t index) {
     return level.at("buildingsV1").at("platforms").at(index);
 }
-/// The saved level's buildings, cast as the editor casts them: the yard has no rock.
+/// The saved level's buildings, cast as the editor casts them: the level has no rock.
 std::vector<prkos::buildings::Building> cast(EditorDriver& d) {
     const auto document = prkos::LevelDocument::load(d.level);
     return prkos::buildings::generate(document.buildingRooms, document.buildingStyle,
@@ -93,9 +93,9 @@ void run(EditorDriver& d) {
     d.measure();
     requireThat(d.scale > 0, "the canvas reports its transform");
 
-    // A tall room on the yard's bed, then the Building tool's fourth mode.
+    // A tall room, its floor at 5 m, then the Building tool's fourth mode.
     d.press(SDLK_B, SDL_SCANCODE_B);
-    d.drag(d.x(-6.1), d.y(-1.1), d.x(.2), d.y(5.3));
+    d.drag(d.x(-6.1), d.y(-1.1), d.x(.2), d.y(5.1));
     for (int k = 0; k < 3; ++k) {
         d.press(SDLK_B, SDL_SCANCODE_B);
     }

@@ -34,6 +34,6 @@ if(PRKOS_BUILD_GAME)
         add_test(NAME game.arena.${rule} COMMAND arena_tests ${rule} "${PROJECT_SOURCE_DIR}/assets")
     endforeach()
     add_test(NAME game.arena.levels COMMAND arena_tests level "${PROJECT_SOURCE_DIR}/assets"
-             rock-gallery n623-switchhouse tunnels works set-in-rock)
+             rock-gallery set-in-rock set-in-rock-2 windows)
     add_test(NAME game.arena.session COMMAND arena_tests session "${PROJECT_SOURCE_DIR}/assets" rock-gallery)
 endif()

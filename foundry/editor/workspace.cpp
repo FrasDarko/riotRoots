@@ -710,11 +710,7 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
                   {"windows", "Windows",
                    "Explore mosaics, panoramas, clerestories and vents fitted to walls, a column and rock."},
                   {"rock-gallery", "Rock gallery",
-                   "Shape a generated rock terrain: drag the points of its walk lines (Terrain tool)."},
-                  {"rounded", "Rounded viaduct",
-                   "Inspect and adjust a 3 m trim on a multi-corner gameplay surface."},
-                  {"yard", "Empty bearing yard", "Begin drawing on a confirmed 48 m foundation at Y = 5 m."},
-                  {"bridge", "Lower bridge", "Inspect the long flat riveted bridge on a bearing bed."}}) {
+                   "Shape a generated rock terrain: drag the points of its walk lines (Terrain tool)."}}) {
                 if (option(item.label, item.hint)) {
                     try {
                         session.useExample(
@@ -727,10 +723,7 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
                         kind = Kind::None;
                         tool = Tool::Select;
                         cancelGesture();
-                        if (!session.document().authored.paths.empty()) {
-                            selected = session.document().authored.paths.front().id;
-                            kind = Kind::Surface;
-                        } else if (session.document().terrain && session.document().buildingRooms.empty()) {
+                        if (session.document().terrain && session.document().buildingRooms.empty()) {
                             tool = Tool::Terrain;
                             focusTerrain = true;
                         }

@@ -17,20 +17,22 @@
 //
 // --check tests that no tile of the rock is painted twice; that a level drawn with no model, before any is
 // uploaded, after, and with one far out of view, is the same to the byte; that a model of more joints than
-// the pass takes is refused; and that two pictures match the golden file within a tolerance: her standing at
-// x = -14 in the level (in the sun, her shadow on the ground) and her in plain light with a lamp. The golden
-// holds each as the mean colour of 20 x 20 pixel cells. --write rewrites it; look at the pictures it saves
+// the pass takes is refused; and that three pictures match the golden file within a tolerance: her standing
+// at x = 10 in the level (on the rock in the sun, her shadow on it), at x = 46 on the floor of the hall cast
+// there (levels/examples/set-in-rock.json), and in plain light with a lamp. The golden holds each as the mean
+// colour of 20 x 20 pixel cells. --write rewrites it; look at the pictures it saves
 // into the output folder before committing it.
 //
 // It needs an SDL GPU device (no window) and exits with 77 without one.
 #include "prkos/character/bipedSkin.hpp"
 #include "prkos/character/skins.hpp"
-#include "prkos/level/earthworks.hpp"
+#include "prkos/level/builtGround.hpp"
+#include "prkos/level/levelBuildings.hpp"
 #include "prkos/level/levelDaylight.hpp"
 #include "prkos/model/gltf.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
 #include "prkos/render/terrainLayer.hpp"
-#include "prkos/runtime/levelScene.hpp"
+#include "prkos/runtime/buildingScene.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -78,9 +80,8 @@ double number(const std::string& text) {
 struct Level {
     LevelDocument document;
     std::shared_ptr<const LevelTerrain> terrain;
-    std::shared_ptr<const Earthworks> earthworks;
-    ConstructionIslands islands;
-    std::vector<paint::Instance> scene;
+    std::optional<BuiltGround> ground;
+    paint::BuildingScene buildings;
     std::shared_ptr<const geometry::Daylight> daylight;
     LevelDaylight daylightCache;
 
@@ -89,12 +90,20 @@ struct Level {
             terrain = generateTerrain(*document.terrain, TerrainDetail::Full, nullptr, document.perspective,
                                       document.contentBounds());
         }
+        ConstructionIslands islands;
         islands.update(document, terrain ? terrain->ground : GroundSurvey{});
-        if (terrain) {
-            earthworks = buildEarthworks(*terrain, islands);
-        }
-        paint::prepareLevelScene(scene, document, islands);
+        const auto built = castBuildings(document, terrain);
+        ground.emplace(terrain ? terrain->ground : GroundSurvey{}, built);
+        buildings = paint::prepareBuildingScene(document, built, terrain.get(), ground->walks);
         daylight = daylightCache.update(islands, terrain.get(), document.perspective);
+    }
+    /// What a frame draws of it, with the rock of `rock` as prepared.
+    paint::Backdrop backdrop(const paint::TerrainLayer& rock) const {
+        paint::Backdrop made;
+        made.behind = rock.quads();
+        made.daylight = daylight;
+        buildings.show(made);
+        return made;
     }
     /// The walkable ground at x: the first walk line at or below the height `fromY` there.
     std::optional<double> groundAt(double x, double fromY = -1e9) const {
@@ -110,10 +119,8 @@ struct Level {
                 }
             }
         };
-        if (terrain) {
-            for (const auto& walk : terrain->ground.walks) {
-                consider(walk.points);
-            }
+        for (const auto& walk : ground->walks) {
+            consider(walk.points);
         }
         return best;
     }
@@ -223,17 +230,15 @@ struct Studio {
 
 /// Draw until the rock is painted and the materials have loaded.
 paint::RenderStats drawFinished(Studio& studio, paint::PainterlyRenderer& painter, paint::TerrainLayer& rock,
-                                paint::TerrainLayer& earth, const Level& level, const Camera& camera,
-                                const paint::Appearance& look, std::span<const paint::ModelInstance> models) {
+                                const Level& level, const Camera& camera, const paint::Appearance& look,
+                                std::span<const paint::ModelInstance> models) {
     paint::RenderStats stats;
     for (int attempt = 0; attempt < 2000; ++attempt) {
         check(SDL_SetRenderDrawColor(studio.renderer, 18, 27, 33, 255) && SDL_RenderClear(studio.renderer),
               "Clear the target");
         rock.prepare(camera, studio.viewport());
-        earth.prepare(camera, studio.viewport());
-        stats = painter.draw(level.scene, camera, studio.viewport(), look, true,
-                             {rock.quads(), earth.quads(), level.daylight}, models);
-        if (!stats.pending && rock.complete() && earth.complete()) {
+        stats = painter.draw({}, camera, studio.viewport(), look, true, level.backdrop(rock), models);
+        if (!stats.pending && rock.complete()) {
             break;
         }
         SDL_Delay(5);
@@ -300,14 +305,13 @@ std::string differences(const std::vector<std::string>& expected, const std::vec
 
 /// --check and --write (see the top of the file).
 int checkPictures(Studio& studio, paint::PainterlyRenderer& painter, paint::TerrainLayer& rock,
-                  paint::TerrainLayer& earth, const Level& level, const paint::Appearance& look,
-                  const std::filesystem::path& sources, const std::filesystem::path& output,
-                  const std::filesystem::path& golden, bool write) {
-    const double x = -14;
+                  const Level& level, const paint::Appearance& look, const std::filesystem::path& sources,
+                  const std::filesystem::path& output, const std::filesystem::path& golden, bool write) {
+    const double x = 10;
     const double ground = *level.groundAt(x);
     const Camera camera{{x, ground - .9}, 16 / 6.};
     const auto drawn = [&](std::span<const paint::ModelInstance> models) {
-        drawFinished(studio, painter, rock, earth, level, camera, look, models);
+        drawFinished(studio, painter, rock, level, camera, look, models);
         return studio.pixels();
     };
 
@@ -376,6 +380,10 @@ int checkPictures(Studio& studio, paint::PainterlyRenderer& painter, paint::Terr
     const auto standing = batter.stand("stand", x, ground, true, 0);
     drawn(batter.instances(standing));
     keep("level");
+    const double hallX = 46, hallFloor = *level.groundAt(hallX, 15);
+    drawFinished(studio, painter, rock, level, Camera{{hallX, hallFloor - .9}, camera.zoom}, look,
+                 batter.instances(batter.stand("stand", hallX, hallFloor, true, 0)));
+    keep("hall");
     const auto raised = batter.stand("raiseRight", 0, 0, false, 0);
     const std::array<paint::Lamp, 1> lamp{
         {{.position = {-.6, -1.2}, .reachM = 3, .strength = 1.2f, .colour = {.4f, .6f, 1}}}};
@@ -444,14 +452,13 @@ int run(int argc, char** argv) {
         Studio studio(device, mode == "--measure" ? 1920 : 1280, mode == "--measure" ? 1080 : 800);
         const Level level(argv[4]);
         paint::PainterlyRenderer painter(device, studio.renderer, staged);
-        paint::TerrainLayer rock(device, staged), earth(device, staged, 2);
+        paint::TerrainLayer rock(device, staged);
         if (level.terrain) {
-            const paint::TerrainPlacement placement{
-                .origin = {level.terrain->extent.left, level.terrain->extent.top},
-                .unitsPerMetre = terrainUnitsPerMetre,
-                .frontZ = level.terrain->frontZ};
-            rock.show({level.terrain, &level.terrain->scene}, placement);
-            earth.show({level.earthworks, &level.earthworks->scene}, placement);
+            rock.show({level.terrain, &level.terrain->scene},
+                      {.origin = {level.terrain->extent.left, level.terrain->extent.top},
+                       .unitsPerMetre = terrainUnitsPerMetre,
+                       .frontZ = level.terrain->frontZ},
+                      level.buildings.contact);
         }
         paint::Appearance look;
         look.perspective = level.document.perspective;
@@ -460,7 +467,7 @@ int run(int argc, char** argv) {
             if (argc < 7) {
                 throw std::runtime_error(mode + " needs the golden file");
             }
-            return checkPictures(studio, painter, rock, earth, level, look, sources, output, argv[6],
+            return checkPictures(studio, painter, rock, level, look, sources, output, argv[6],
                                  mode == "--write");
         }
         Batter batter(painter, sources);
@@ -469,9 +476,9 @@ int run(int argc, char** argv) {
             const auto& e = level.terrain->extent;
             const Camera camera{{(e.left + e.right) / 2, (e.top + e.bottom) / 2},
                                 std::min(16 / (e.right - e.left), 10 / (e.bottom - e.top))};
-            drawFinished(studio, painter, rock, earth, level, camera, look, {});
+            drawFinished(studio, painter, rock, level, camera, look, {});
             studio.save(output / (stem + "-overview.png"));
-            for (const auto& walk : level.terrain->ground.walks) {
+            for (const auto& walk : level.ground->walks) {
                 std::cout << "walk";
                 for (const auto p : walk.points) {
                     std::cout << " (" << p.x << ", " << p.y << ")";
@@ -492,14 +499,13 @@ int run(int argc, char** argv) {
                 const std::span<const paint::ModelInstance> drawn =
                     models ? std::span<const paint::ModelInstance>(two)
                            : std::span<const paint::ModelInstance>{};
-                drawFinished(studio, painter, rock, earth, level, camera, look, drawn);
+                drawFinished(studio, painter, rock, level, camera, look, drawn);
                 std::vector<double> gpu, cpu;
                 for (int frame = 0; frame < 300; ++frame) {
                     check(SDL_RenderClear(studio.renderer), "Clear the target");
                     rock.prepare(camera, studio.viewport());
-                    earth.prepare(camera, studio.viewport());
-                    const auto stats = painter.draw(level.scene, camera, studio.viewport(), look, true,
-                                                    {rock.quads(), earth.quads(), level.daylight}, drawn);
+                    const auto stats =
+                        painter.draw({}, camera, studio.viewport(), look, true, level.backdrop(rock), drawn);
                     gpu.push_back(stats.fenceMs + stats.submitMs);
                     cpu.push_back(stats.encodeMs);
                     SDL_RenderPresent(studio.renderer);
@@ -544,7 +550,7 @@ int run(int argc, char** argv) {
                                .colour = {1, .62f, .3f}}};
             }
             Camera camera{{x, *ground - .9}, 16 / widthM};
-            const auto stats = drawFinished(studio, painter, rock, earth, level, camera, shot, instances);
+            const auto stats = drawFinished(studio, painter, rock, level, camera, shot, instances);
             std::cout << fields[0] << ": at (" << x << ", " << *ground << "), " << stats.models << " models, "
                       << stats.draws << " draws\n";
             studio.save(output / (stem + "-" + fields[0] + ".png"));
