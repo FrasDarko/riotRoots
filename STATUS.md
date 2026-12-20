@@ -138,12 +138,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   playing, players and who drives what, panels of every tuning, the reaction test), a Rig page (poses,
   gaits, style, joint editor, self tests) and a Curves page (speed, jump and climb graphs with live
   markers, the physics sliders).
-
-## In progress
-
-- SOKRAT, which decides what of a level is prepared when and what stands in while it is late
-  (`prkosEngine/sokrat`), on the branch `sokrat`: [docs/SOKRAT_STATUS.md](docs/SOKRAT_STATUS.md), all phases of
-  its specification. The game shows coarse rock where detail is late, never a hole; rock is painted by when the
+- SOKRAT decides what of a level is prepared when and what stands in while it is late
+  (`prkosEngine/sokrat`, record and measurements in [docs/SOKRAT_STATUS.md](docs/SOKRAT_STATUS.md)). The game shows coarse rock where detail is late, never a hole; rock is painted by when the
   view will need it; the shadows of a passing day keep their depth and move in steps of a pixel; the rock's
   textures have a hard limit, under which it is shown coarser, and are all made while the level loads; the rock
   around the other characters is painted before the view goes there; a change of character takes the camera there

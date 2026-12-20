@@ -2,7 +2,8 @@
 
 SOKRAT decides what of a level is prepared when, at what quality, and what is shown while it is late
 (`prkosEngine/sokrat`, used by `prkos::render` and the game). This page is the record of its phases: what is
-done, how it was checked, what is open and where to go on. Branch `sokrat`, from `main` ee48d3e.
+done, how it was checked, what is open and where to go on. Made on the
+branch `sokrat` from `main` ee48d3e, merged on 2026-12-20.
 
 Measured on a Ryzen 7 260 laptop with a GeForce RTX 5050 and the integrated Radeon 780M, release build,
 1280 × 720, `examples/set-in-rock-2.json` (380 × 80 m), a day of 60 s, 15 worker threads, unless a line says
@@ -26,9 +27,8 @@ otherwise. Numbers are medians of three runs. What is estimated is called an est
 | 13 | quality that follows the load | done and checked; not tried on a GPU that cannot hold 60 |
 | 14 | scenarios and hand-over | done and checked; no weaker GPU and no Windows machine were tried |
 
-Decisions of the project's owner: work stays on the branch `sokrat`, which is pushed phase by phase and not
-merged into `main` unasked; on a change of character no character takes commands until the new one is
-readably in view.
+Decision of the project's owner: on a change of character no character takes commands until the new one is readably
+in view.
 
 Any part can be left out of a run to compare: `seed-and-sprocket --without NAME,...`.
 
