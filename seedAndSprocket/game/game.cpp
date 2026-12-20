@@ -29,7 +29,10 @@ play::SessionSetup setupOf(const Options& options) {
     // The keyboard drives batter 0 and Crawler 0; a second source (the first gamepad) the next ones, when
     // there are any. Alone, the pad joins the keyboard's source (see the constructor).
     const bool second = options.batters >= 2 || options.crawlers >= 2;
-    return {.batters = options.batters, .crawlers = options.crawlers, .sources = second ? 2 : 1};
+    return {.batters = options.batters,
+            .crawlers = options.crawlers,
+            .sources = second ? 2 : 1,
+            .sourceThatWaits = options.features.transition ? 0 : -1}; // the one the camera follows
 }
 
 SDL_GPUDevice* requireGpu(const prkos::platform::GraphicsDevice& graphics) {
@@ -122,9 +125,11 @@ Game::Game(const Options& requested)
                                       : prkos::math::Vec2{session.crawler(0).pose().position.x,
                                                           session.crawler(0).pose().position.y});
         camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
+        followed = session.controls().driven(0);
     }
     look.perspective = world.perspective();
     look.keepShadowDepth = options.features.shadowDepth;
+    look.stepShadowScale = options.features.shadowScale;
     if (options.daySeconds > 0) {
         day.emplace(options.daySeconds, options.dayStart);
     }
@@ -326,11 +331,18 @@ bool Game::handleEvents() {
                 frameRate.shown = !frameRate.shown;
             }
             if (event.key.key == SDLK_F) {
-                camera.frame(world.bounds());
+                if (options.features.transition) {
+                    camera.travelTo(world.bounds());
+                } else {
+                    camera.frame(world.bounds());
+                }
                 freeCameraOn = true;
             }
             if (event.key.key == SDLK_V && !event.key.repeat) {
                 freeCameraOn = !freeCameraOn;
+                if (freeCameraOn) {
+                    camera.stopTravelling();
+                }
             }
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -381,17 +393,34 @@ void Game::runSession(double frameSeconds) {
         }
     }
     const auto before = session.controls().driven(0);
+    if (session.waiting(0) && !freeCameraOn && before &&
+        camera.shows(lookPoint(*before), options.handOverWidths)) {
+        session.handOver();
+    }
     session.step(frameSeconds,
                  std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
     switched = session.controls().driven(0) != before;
     if (day) {
         day->advance(frameSeconds);
     }
+    followDriven();
+}
 
-    // The camera aims at the character the keyboard drives.
-    if (const auto who = session.controls().driven(0); who && !freeCameraOn) {
-        camera.lookAt(lookPoint(*who));
+void Game::followDriven() {
+    const auto who = session.controls().driven(0);
+    if (!who || freeCameraOn) {
+        followed.reset();
+        return;
     }
+    const prkos::WorldPoint at = lookPoint(*who), aimed = camera.aimedAt();
+    const bool elsewhereNow =
+        who != followed || std::hypot(at.x - aimed.x, at.y - aimed.y) > camera.aimedWidth() / 2;
+    if (options.features.transition && elsewhereNow) {
+        camera.travelTo(at, camera.aimedWidth());
+    } else {
+        camera.lookAt(at);
+    }
+    followed = who;
 }
 
 prkos::WorldPoint Game::lookPoint(play::CharacterRef who) const {
@@ -407,6 +436,18 @@ prkos::WorldPoint Game::lookPoint(play::CharacterRef who) const {
     return {std::clamp(at.x, box.left, box.right), std::clamp(at.y - lookAboveFeetM, box.top, box.bottom)};
 }
 
+void Game::lookAlong() {
+    way.clear();
+    if (!options.features.way || !camera.travelling()) {
+        return;
+    }
+    const double arrives = camera.secondsToAim();
+    for (double at = 0; at < arrives; at += waySeconds) {
+        way.push_back({camera.after(at), at});
+    }
+    way.push_back({FreeCamera::resting(camera.aimedAt(), camera.aimedWidth()), arrives});
+}
+
 void Game::lookElsewhere() {
     elsewhere.clear();
     if (!options.features.elsewhere) {
@@ -417,7 +458,7 @@ void Game::lookElsewhere() {
         elsewhere.push_back(
             {.camera = FreeCamera::resting(lookPoint(who), widthM), .soonest = switchSeconds});
     };
-    if (camera.leaving()) {
+    if (camera.leaving() && way.empty()) {
         elsewhere.push_back({.camera = FreeCamera::resting(camera.aimedAt(), camera.aimedWidth()),
                              .soonest = camera.secondsToAim()});
     }
@@ -477,8 +518,9 @@ bool Game::draw(double alpha) {
     }
     const prkos::Camera view = shown = camera.interpolated(alpha);
     takeLight(view, viewport);
+    lookAlong();
     lookElsewhere();
-    rock = terrainLayer.prepare(view, viewport, look.shadowRay, elsewhere);
+    rock = terrainLayer.prepare(view, viewport, look.shadowRay, elsewhere, way);
     cast.dress(session, levelArena.originM());
     if (lanterns) {
         lanterns->gather(session, lanternCarrier(), cast, levelArena.originM(), look.perspective.rise,

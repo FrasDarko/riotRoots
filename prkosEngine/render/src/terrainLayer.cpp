@@ -262,6 +262,7 @@ struct TerrainLayer::Impl {
     size_t residentBudget = 0;
     TerrainResident resident;
     size_t residentTextureBytes = 0;
+    bool led = false;                ///< The last update knew the way the view goes (lookAlong).
     std::map<TileKey, int> failures; ///< How often a tile could not be made.
     std::string refusal;             ///< Why the GPU had none.
     size_t refusedAbove = SIZE_MAX;  ///< The GPU had no room for more than this besides the resident tiles.
@@ -664,9 +665,10 @@ struct TerrainLayer::Impl {
         }
         return bytes;
     }
-    /// The tiles the view is foreseen to need, which may have at most half the textures (plan()).
+    /// The tiles the view is foreseen to need, which may have at most half the textures (plan()): of those a
+    /// resting view is to keep, or, on a way it is known to go, of all there may be.
     size_t mostAhead() const {
-        return policy.textureBytes / 2 / terrainTileBytes;
+        return (led ? poolBytes() : policy.textureBytes) / 2 / terrainTileBytes;
     }
     /// Make room within mostBytes() for the tiles the view needs and does not have, before anything is
     /// listed: first what nothing asks for, the longest unseen first, then what only a view elsewhere needs,
@@ -806,6 +808,8 @@ struct TerrainLayer::Impl {
             wishKeys.push_back({g.contents(w.level, w.ix, w.iy), mask, w.level, w.ix, w.iy});
         }
     }
+    void lookAlong(const Generation& g, const Viewport& viewport, std::span<const TerrainWaypoint> way,
+                   const std::optional<tp::ShadowRay>& sun);
     void lookElsewhere(const Generation& g, const Viewport& viewport,
                        std::span<const TerrainInterest> elsewhere, double secondsSinceLast,
                        const std::optional<tp::ShadowRay>& sun);
@@ -820,7 +824,8 @@ struct TerrainLayer::Impl {
     }
     TerrainLayerStats update(const Camera& camera, const Viewport& viewport,
                              const std::optional<tp::ShadowRay>& sun,
-                             std::span<const TerrainInterest> elsewhere);
+                             std::span<const TerrainInterest> elsewhere,
+                             std::span<const TerrainWaypoint> way);
     std::shared_ptr<const Generation> drawn; ///< The terrain the last update showed.
 };
 
@@ -987,8 +992,9 @@ void TerrainLayer::setMask(std::optional<terrain::paint::MaskView> mask) {
 
 TerrainLayerStats TerrainLayer::prepare(const Camera& camera, const Viewport& viewport,
                                         const std::optional<tp::ShadowRay>& sun,
-                                        std::span<const TerrainInterest> elsewhere) {
-    auto stats = impl->update(camera, viewport, sun, elsewhere);
+                                        std::span<const TerrainInterest> elsewhere,
+                                        std::span<const TerrainWaypoint> way) {
+    auto stats = impl->update(camera, viewport, sun, elsewhere, way);
     for (const auto& listed : impl->shown) {
         if (auto tile = impl->quad(listed, *impl->drawn)) {
             impl->quads.push_back(*tile);
@@ -1192,6 +1198,33 @@ int TerrainLayer::Impl::fittingDemand(const Generation& g, TileDemand view) {
     return view.level - down;
 }
 
+// Add to the wishes what the view needs on the way it is known to go: between two of its places it moves
+// evenly, and at the last one it rests.
+void TerrainLayer::Impl::lookAlong(const Generation& g, const Viewport& viewport,
+                                   std::span<const TerrainWaypoint> way,
+                                   const std::optional<tp::ShadowRay>& sun) {
+    for (size_t i = 0; i < way.size(); i++) {
+        std::array<double, 4> moving{};
+        double to = std::numeric_limits<double>::infinity();
+        if (i + 1 < way.size()) {
+            to = way[i + 1].seconds;
+            if (to <= way[i].seconds) {
+                continue;
+            }
+            const auto a = cellsSeen(g, way[i].camera, viewport),
+                       b = cellsSeen(g, way[i + 1].camera, viewport);
+            for (size_t edge = 0; edge < moving.size(); edge++) {
+                moving[edge] = (b[edge] - a[edge]) / (to - way[i].seconds);
+            }
+        }
+        TileDemand part = demandOf(g, way[i].camera, viewport, moving, sun);
+        part.view.speed = moving;
+        part.coarser = coarser;
+        wayWishes(part, way[i].seconds, to, wishes);
+    }
+    nameWishes(g);
+}
+
 // Add to the wishes what the views need that may be shown next.
 void TerrainLayer::Impl::lookElsewhere(const Generation& g, const Viewport& viewport,
                                        std::span<const TerrainInterest> elsewhere, double secondsSinceLast,
@@ -1393,7 +1426,8 @@ bool TerrainLayer::Impl::plan(const Generation& g, Clock::time_point now) {
 // Paint and upload what the view needs, and choose the tiles to show.
 TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewport& viewport,
                                              const std::optional<tp::ShadowRay>& sun,
-                                             std::span<const TerrainInterest> elsewhere) {
+                                             std::span<const TerrainInterest> elsewhere,
+                                             std::span<const TerrainWaypoint> way) {
     const auto start = Clock::now();
     Impl& m = *this;
     m.frame++;
@@ -1424,7 +1458,13 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
         const double sinceLast =
             m.lastUpdate ? std::chrono::duration<double>(start - *m.lastUpdate).count() : 0;
         m.speed.follow(seenCells, sinceLast);
-        const int level = m.fittingDemand(*g, m.demandOf(*g, camera, viewport, m.speed.speed(), sun));
+        TileDemand own = m.demandOf(*g, camera, viewport, m.speed.speed(), sun);
+        m.led = !way.empty();
+        if (m.led) {
+            own.view.speed = {}; // (what it needs now; the rest follows from the way)
+        }
+        const int level = m.fittingDemand(*g, own);
+        m.lookAlong(*g, viewport, way, sun);
         m.lookElsewhere(*g, viewport, elsewhere, sinceLast, sun);
         stats.pixelsPerUnit = tilePixelsPerUnit(level);
         stats.coarser = size_t(m.coarser);

@@ -4,6 +4,7 @@
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/procgen/terrain/scene.hpp"
 #include "prkos/procgen/terrainPaint/painter.hpp"
+#include "prkos/sokrat/scaleSteps.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -326,8 +327,8 @@ struct PainterlyRenderer::Impl {
     /// whose shadows are found every frame where the view shows them and laid over those of the rest, into
     /// `shaded` and `lampShaded`; what that casts on the models is found at both ends of each capsule
     /// (`ends`) and spread over them. The kept textures come in two sets, so that moving the lattice copies
-    /// from one to the other; they have room to spare, so that panning and zooming seldom replace them; w x h
-    /// texels are in use.
+    /// from one to the other; they have room to spare and are made smaller only after a while, so that
+    /// panning and zooming seldom replace them; w x h texels are in use.
     struct Lattice {
         struct Kept {
             Texture depth, min4, min16, soft;
@@ -336,11 +337,13 @@ struct PainterlyRenderer::Impl {
         int current{}; ///< The set in use.
         Texture hits, rows, lampHits, lampSoft, shaded, lampShaded, ends, depthTest;
         int capacityW{}, capacityH{}, w{}, h{};
+        int roomy{};                   ///< Frames in a row that used less than a quarter of the textures.
         int ox{}, oy{};                ///< Its corner in texels of the level, a multiple of 16.
         Area core;                     ///< Where the sun's shadow is cast, in texels of the level.
         Area seen;                     ///< The view, in texels of the level.
         Area lampView;                 ///< Where the lamps' shadows are cast, in texels of the lattice.
         double x0{}, y0{}, perMetre{}; ///< Its corner in level metres; texels per metre.
+        sokrat::ScaleSteps scales;     ///< The texels per metre while the view zooms.
         /// How the sun casts the shadows (TerrainShading::shadowRay): the ray, its bias; the nearest depth
         /// there is and the longest shadow, in the terrain's units.
         std::array<float, 4> ray{};
@@ -372,6 +375,8 @@ struct PainterlyRenderer::Impl {
         static constexpr int soften = 3;
         /// The lattice moves in steps of so many texels and keeps at least as many cast around the view.
         static constexpr int step = 128;
+        /// After so many frames that used less than a quarter of the textures they are made smaller.
+        static constexpr int roomyFor = 1200;
         /// A light that stood still for so many frames is taken to go on doing so.
         static constexpr int settled = 60;
         /// So many models at most cast shadows, from so many capsules in all (capsules.glsl).
@@ -950,11 +955,20 @@ struct PainterlyRenderer::Impl {
     /// @return True when its textures were made anew: what they kept is gone.
     bool reserveLattice(int w, int h) {
         auto& l = lattice;
-        if (w <= l.capacityW && h <= l.capacityH && size_t(w) * h * 4 >= size_t(l.capacityW) * l.capacityH) {
+        const bool fits = w <= l.capacityW && h <= l.capacityH;
+        l.roomy = fits && size_t(w) * h * 4 < size_t(l.capacityW) * l.capacityH ? l.roomy + 1 : 0;
+        if (fits && l.roomy < Lattice::roomyFor) {
             return false;
         }
-        l.capacityW = (w + 63) / 64 * 64;
-        l.capacityH = (h + 63) / 64 * 64;
+        // Making them takes a busy GPU 20 to 40 ms: what one direction needs more does not take from the
+        // other, and what a view needed a moment ago it may soon need again.
+        const auto room = [&](int needs, int has) {
+            const int spare = needs + needs / 8;
+            return (std::max(needs > has ? spare : needs, fits ? 0 : has) + 63) / 64 * 64;
+        };
+        l.capacityW = room(w, l.capacityW);
+        l.capacityH = room(h, l.capacityH);
+        l.roomy = 0;
         const auto make = [this](int tw, int th, SDL_GPUTextureFormat format) {
             SDL_GPUTextureCreateInfo info{};
             info.type = SDL_GPU_TEXTURETYPE_2D;
@@ -1024,6 +1038,9 @@ struct PainterlyRenderer::Impl {
         l.sunless = look.sky && look.sky->direct <= 0;
         const double ppm = camera.pixelsPerMeter(viewport);
         l.perMetre = std::min(ppm, Lattice::finest * l.unitsPerMetre) * detailScale(look.shadowDetail);
+        if (look.stepShadowScale) {
+            l.perMetre = l.scales.follow(l.perMetre);
+        }
         const auto a = camera.unproject({0, 0}, viewport);
         const auto b =
             camera.unproject({double(viewport.pixelWidth), double(viewport.pixelHeight)}, viewport);

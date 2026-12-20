@@ -28,6 +28,7 @@
 #include "prkos/input/actions.hpp"
 #include "prkos/input/bindings.hpp"
 
+#include <bitset>
 #include <optional>
 #include <vector>
 
@@ -128,6 +129,35 @@ private:
     bool upJump_ = false;
     bool jumpHeld_ = false;
     bool aerialHeld_ = false;
+};
+
+/// @brief What of a source's actions reaches its characters around a change from one to another: nothing
+/// until the new one takes over, and never what was pressed for the former.
+/// @details What is held when the change is asked for, the same press included, counts again only once it was
+/// let go. While the gate is closed a direction may already be pressed and held: it counts from the opening
+/// on. Anything else pressed meanwhile (a jump, a swing) is lost, not made up for. Changing on, or back,
+/// passes always.
+/// @code
+///   CommandGate gate;
+///   gate.close(frame);                          // Tab: nobody is asked anything
+///   reader.read(gate.pass(frame, actions), actions, drivingBatter);
+///   gate.open();                                // the new one is in view
+/// @endcode
+class CommandGate {
+public:
+    void close(const prkos::input::ActionFrame& frame);
+    void open() {
+        closed_ = false;
+    }
+    bool closed() const {
+        return closed_;
+    }
+    /// @return The frame as the characters get it. To be asked once a frame, also while the gate is open.
+    prkos::input::ActionFrame pass(const prkos::input::ActionFrame& frame, const PlayActions& actions);
+
+private:
+    bool closed_ = false;
+    std::bitset<prkos::input::maxActions> spent_; ///< Held since before: they count once they were let go.
 };
 
 } // namespace seedAndSprocket::play

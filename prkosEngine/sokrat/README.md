@@ -10,6 +10,8 @@ knows a clock, a GPU or the level format, so that every decision can be tested w
 | `prkos/sokrat/foresight.hpp` | `MovingView`, `stayOf`: from when to when a moving view holds a place; `MovingSpeed`: how fast its edges move |
 | `prkos/sokrat/workPlan.hpp` | `planWork`: the order in which workers make what is needed, by when it is needed and how long it takes |
 | `prkos/sokrat/lightSteps.hpp` | `LightSteps`: when the shadows of a light that turns evenly would lie visibly elsewhere and are cast anew |
+| `prkos/sokrat/scaleSteps.hpp` | `ScaleSteps`: at what scale to make something for the screen while the view zooms, so that the last frame's can be kept |
+| `prkos/sokrat/viewPath.hpp` | `ViewPath`: the way of a view to another place, out, across and in again in one movement |
 | `prkos/sokrat/samples.hpp` | `Samples`: a bounded store of measurements and their percentiles |
 
 Depends on: `prkos::geometry`. No SDL. Target: `prkos::sokrat`.

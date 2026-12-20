@@ -30,7 +30,7 @@ struct RouteView {
 class Route {
 public:
     /// The names `named` knows, for the usage text.
-    static constexpr std::string_view names = "still, pan10, pan20, turn20, fall44, zoom, switch";
+    static constexpr std::string_view names = "still, pan10, pan20, turn20, fall44, zoom, overview, switch";
     /// @param name still: 6 s without a move; pan10, pan20: 80 m to the right at 10 or 20 m/s; turn20: 40 m
     /// there and back at 20 m/s; fall44: 77 m down at 44 m/s, the fastest a character falls; zoom: from the
     /// width it starts at to 200 m and back, 1.5 s each way; switch: 9 s of play, in which the next character

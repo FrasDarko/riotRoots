@@ -58,7 +58,7 @@ prkos_engine_test_program(building_scene_tests buildingSceneTests.cpp LIBS prkos
 
 add_test(NAME engine.geometry.metric-and-camera COMMAND metric_tests)
 add_test(NAME engine.geometry.daylight COMMAND daylight_tests)
-foreach(rule coverage foresight lightSteps samples workPlan)
+foreach(rule coverage foresight lightSteps samples scaleSteps viewPath workPlan)
     add_test(NAME engine.sokrat.${rule} COMMAND sokrat_tests ${rule})
 endforeach()
 add_test(NAME engine.input.controls COMMAND input_tests)

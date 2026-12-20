@@ -25,6 +25,12 @@ std::optional<Route> Route::named(std::string_view name, const RouteView& start)
                       {.seconds = 1.5, .widthM = 200},
                       {.seconds = 1.5, .widthM = start.widthM},
                       {.seconds = rest}};
+    } else if (name == "overview") { // the widest example level from edge to edge, and back to where it began
+        route.legs = {{.seconds = rest},
+                      {.seconds = 2, .widthM = 420},
+                      {.seconds = rest},
+                      {.seconds = 2, .widthM = start.widthM},
+                      {.seconds = rest}};
     } else if (name == "switch") {
         route.legs = {{.seconds = 9}};
         route.moments = {3, 5, 7, 7.3};

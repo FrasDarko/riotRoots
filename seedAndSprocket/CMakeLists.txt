@@ -2,10 +2,11 @@
 #
 #   play/   the game's rules, headless: courses, batters, the Crawler, seeds, hits, controls, sessions
 #   arena/  a level's ground as the arena they are played in, and where characters start (headless)
+#   view/   the camera: flown, following or on its way to another character (headless)
 #   stage/  a session shown with the renderer: skins on the GPU, characters and seeds as model instances
 #   app/    process entry point
-#   game/   the session: options, loaded world, camera, simulation loop and drawing
-#   tests/  game.play.* (fixtures/: values recorded from the animation prototype), game.arena.*
+#   game/   the session: options, loaded world, simulation loop and drawing
+#   tests/  game.play.* (fixtures/: values recorded from the animation prototype), game.camera.*, game.arena.*
 #
 # Sources include each other relative to this folder, e.g. #include "game/world.hpp", "play/session.hpp".
 
@@ -44,11 +45,17 @@ target_compile_features(seedAndSprocket_arena PUBLIC cxx_std_20)
 target_link_libraries(seedAndSprocket_arena PUBLIC seedAndSprocket::play prkos::level)
 prkos_warnings(seedAndSprocket_arena)
 
+# The camera: headers only, headless.
+add_library(seedAndSprocket_view INTERFACE)
+add_library(seedAndSprocket::view ALIAS seedAndSprocket_view)
+target_include_directories(seedAndSprocket_view INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(seedAndSprocket_view INTERFACE prkos::geometry prkos::sokrat)
+
 file(GLOB game_sources CONFIGURE_DEPENDS app/*.cpp game/*.cpp)
 add_executable(seed-and-sprocket ${game_sources})
 target_include_directories(seed-and-sprocket PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(seed-and-sprocket PRIVATE prkos::engine seedAndSprocket::play seedAndSprocket::arena
-    seedAndSprocket::stage)
+    seedAndSprocket::view seedAndSprocket::stage)
 add_dependencies(seed-and-sprocket prkos_assets)
 prkos_warnings(seed-and-sprocket)
 prkos_windows_runtime(seed-and-sprocket)
@@ -70,7 +77,7 @@ if(BUILD_TESTING)
     endforeach()
     # The camera's fastest trips through the widest example level: never a hole in the rock, however late its
     # detail is.
-    foreach(route fall44 turn20 zoom)
+    foreach(route fall44 turn20 zoom overview)
         add_test(NAME seed-and-sprocket.route.${route}
                  COMMAND seed-and-sprocket "${PROJECT_SOURCE_DIR}/assets/levels/examples/set-in-rock-2.json"
                          --focus 290 -50 8 --route ${route} --require-cover --hidden)

@@ -146,7 +146,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   game shows coarse rock where detail is late, never a hole; rock is painted by when the view will need it;
   the shadows of a passing day keep their depth and move in steps of a pixel; the rock's textures have a
   hard limit, under which it is shown coarser, and are all made while the level loads; the rock around the
-  other characters is painted before the view goes there.
+  other characters is painted before the view goes there; a change of character takes the camera there in one
+  movement, and the character takes commands when it can be seen well.
 
 ## Missing
 

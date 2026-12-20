@@ -18,7 +18,7 @@ otherwise. Numbers are medians of three runs. What is estimated is called an est
 | 05 | keep the shadows' depth when only the sun turns | done and checked |
 | 06 | one direction for shadows and their casters, in steps | done and checked |
 | 07 | several areas of interest | done and checked |
-| 08 | camera transition between characters, overview | open |
+| 08 | camera transition between characters, overview | done and checked |
 | 09 | visibility, levels of detail, the windows' triangles | open |
 | 10 | play does not depend on drawing | open |
 | 11 | identity and lasting state | open |
@@ -305,7 +305,7 @@ p99 of the time between frames, ms, with the scatter of the three runs:
   nothing where no texture was made in play. That earlier series had the zoom on the 780M at 32.2 → 20.5 ms, so
   how much is gained differs from series to series; its p95 is higher in both (14.1 → 16.0 and 14.3 → 15.8).
 - The zoom is still above 16.7 ms: casting the whole lattice at a new resolution in every frame is what
-  remains.
+  remains (phase 08).
 
 Checks: `engine.render.terrain-demand` (wishes of two views), `engine.render.terrain-layer` (there and back with
 no worker left to paint, half the workers at most, the same place asks for nothing, two views that pass by each
@@ -318,7 +318,74 @@ both GPUs; 269 tests; Windows builds. Leave out with `--without elsewhere` and `
 Risk: two characters are named at most, the next one only: with many of them a change to the one after it finds
 coarse rock, as before.
 
+## 08 — The camera's way to another character, and the overview
+
+- **One movement out, across and in again** (`prkos::sokrat::ViewPath`, used by `FreeCamera::travelTo`): the
+  place along the smooth step 6t⁵ − 15t⁴ + 10t³, the width in its logarithm, both at once. The view widens only
+  as far as it takes to show where it comes from and where it goes, so two characters near each other need
+  hardly any of it. It takes 0.3 s and 0.3 s more for each doubling of the width and each width crossed, at
+  most 1.8 s. The place it goes to may move meanwhile (a falling character) without the way beginning anew; a
+  change of mind goes on from the speed of place and width it has.
+- **When a character takes commands** (`CommandGate`, `Session::handOver`): after Tab nobody does until the view
+  is at most 2.5 times as wide as it will be and holds the new one (`--hand-over W`; **for a trial, the value is
+  not decided**). It depends on the camera's simulated steps only, never on what is ready to be drawn, and is
+  part of a recorded run. The press that changes the character starts nothing with either of them, a key held
+  from before counts only once it is released, and the one left keeps its momentum and what it holds.
+- **The way is known, so the rock along it is prepared** (`TerrainWaypoint`): at each step of the way at the
+  resolution the view has there, and the place it ends at first of all that lies elsewhere.
+- **Shadows while zooming** (`prkos::sokrat::ScaleSteps`, `Appearance::stepShadowScale`): their lattice keeps a
+  resolution of a ladder instead of another one in every frame. At rest they are the same as without, bit for
+  bit.
+- **The lattice's textures** are made with an eighth to spare, per direction, and kept for 20 s: they were made 25
+  times on the route `switch`, at 20 to 47 ms each, and now twice, once of it while the level loads.
+- F shows the whole level from edge to edge, V goes back, both in the same movement.
+- Nothing to do for layers with parallax or marks for characters far away: the game has neither.
+- The day and all characters go on during a change.
+
+p99 of the time between frames, ms, phase 07 → now, medians of three runs with their scatter:
+
+| Route | 780M | RTX 5050 |
+| --- | --- | --- |
+| fall44 | 11.3 (11.1–12.1) → 11.3 (11.3–12.8) | 10.7 (10.7–11.4) → 11.1 (11.0–11.3) |
+| turn20 | 12.7 (12.6–13.2) → 12.6 (12.1–12.9) | 11.3 (10.7–11.5) → 11.6 (10.8–11.6) |
+| zoom | 30.9 (21.2–31.8) → 13.6 (13.4–14.1) | 11.6 (11.2–12.4) → 11.0 (10.6–11.7) |
+| switch | 16.7 (16.2–16.8) → 14.3 (13.5–15.4) | 10.8 (10.5–11.0) → 11.6 (11.3–11.7) |
+| overview, without this phase's parts → with | 12.7 (12.5–12.9) → 11.5 (11.2–11.8) | 10.6 (10.2–11.1) → 10.6 (10.5–10.7) |
+
+For how long something stood in for detail after each of the four changes of the route `switch`, ms:
+
+| Change | 780M | RTX 5050 |
+| --- | --- | --- |
+| 1, there for the first time | 604 → 389 | 600 → 289 |
+| 2, back | 572 → 370 | 573 → 248 |
+| 3 | 293 → 0 | 299 → 0 |
+| 4, 0.3 s later | 563 → 0 | 557 → 0 |
+
+- The zoom is below 16.7 ms at p99 on the 780M for the first time; one frame of it still takes up to 37 ms
+  (median of the longest; 50 before). Depth cast on the way: 1.60 → 0.12 million texels a frame; rays 1.20 → 0.20.
+- `turn20` on the 780M is from six more runs of each: three had given 12.5 and 14.3 ms, which did not hold.
+- On the RTX 5050 a change costs 0.8 ms more at p99 than before: the view now shows 250 m of the level on the
+  way, which it did not.
+- Drawing needs more memory during a change: at most 209 MiB of targets instead of 144, of them the shadow
+  lattice 202 instead of 137, for the wide view in the middle. The rock stays at its 274 MiB.
+- No holes in any of the 72 runs.
+- **Scales tried**: views from 8 m to 420 m across (the whole level) at 1280 × 720. The camera's zoom
+  ends at 0.02, a view of 800 m; nothing wider than 420 m was measured. A world much larger than this one
+  would need the tiles of its empty parts not to be listed one by one; at 380 × 80 m there is no need.
+
+Checks: `engine.sokrat.viewPath`, `engine.sokrat.scaleSteps`, `engine.render.terrain-demand` (a known way),
+`engine.render.terrain-shading` (while zooming, depth is cast in 2 of 48 frames, the picture lies nearer to that
+of the screen's resolution than half of it does, and at rest it is the same), `game.camera.travel` (arrival
+at a falling goal, near places, 41 changes of mind without a leap of speed, windows of five shapes, the whole level),
+`game.play.handover`, `seed-and-sprocket.route.overview`. They fail when the gate forgets a key that was held,
+lets a jump through late, never waits or is not recorded; when the way is late, too short, overshoots, forgets its
+speed or never widens; when the steps swing, follow the last digit, never rest, are ignored or are coarser than
+they say. 14 reference pictures unchanged bit for bit on both GPUs; 274 tests; Windows builds. Leave out with
+`--without transition`, `way`, `shadow-scale`.
+
+Risk: the numbers of the way (0.3 s a doubling, 1.8 s at most, 2.5 widths at the hand-over) are a first proposal,
+to be tried in play.
+
 ## Going on
 
-Next: phase 08, the camera's transition between characters; it also takes up what remains of the zoom on the
-780M.
+Next: phase 09, visibility and levels of detail of the buildings, and where the windows' triangles come from.

@@ -38,6 +38,11 @@ struct Features {
     bool foresight = true;
     /// Rock is painted where the view may go next: where the characters are that it does not follow.
     bool elsewhere = true;
+    /// The camera goes to another character in one movement, out, across and in again, and the character
+    /// takes commands once it is readably in view. Off: the camera eases there, and it takes them at once.
+    bool transition = true;
+    /// On that way rock is painted for where the camera will be, not for where its speed would lead it.
+    bool way = true;
     /// The textures of the rock are all made while the level loads: none is made in play.
     bool keptTextures = true;
     /// Rock that will be late is painted two levels coarser first.
@@ -46,6 +51,8 @@ struct Features {
     bool shadowDepth = true;
     /// Shadows move in steps too small to notice while the light turns evenly, not in every frame.
     bool shadowSteps = true;
+    /// While the view zooms its shadows keep their resolution for a while, and what was cast of them.
+    bool shadowScale = true;
 };
 /// @brief What the player or a script asked for on the command line.
 struct Options {
@@ -83,6 +90,9 @@ struct Options {
     /// How far a shadow may lie from its place before it is cast again while the day passes, pixels
     /// (prkos::sokrat::LightSteps).
     double shadowStepPixels = 1;
+    /// After a change of character the new one takes commands once the view is at most so many times as wide
+    /// as it is going to be (Features::transition). For a trial: the moment is to be settled by playing.
+    double handOverWidths = 2.5;
     /// The most GPU memory for the rock's tiles besides the coarse rock, MiB (TerrainPolicy::mostBytes).
     int rockMemoryMiB = 256;
     bool requireCover = false; ///< With a route: exit with 3 when any frame had a hole in the rock.

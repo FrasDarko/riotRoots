@@ -39,7 +39,7 @@ Session::Session(const Arena& arena, const SessionTuning& tuning, const SeedKind
                  const SeedBehaviours& behaviours, SessionSetup setup)
     : arena_(&arena), tuning_(&tuning), kinds_(&kinds),
       level_{arena.solid, {0, 0, arena.width, arena.height}}, rig_(biped::defaultBodySpec()),
-      seeds_(kinds, behaviours), lastTiming_(tuning.timing) {
+      sourceThatWaits_(setup.sourceThatWaits), seeds_(kinds, behaviours), lastTiming_(tuning.timing) {
     for (int i = 0; i < setup.batters; ++i) {
         addBatter();
     }
@@ -242,10 +242,20 @@ void Session::animateBatter(int index, double dt, double a) {
     }
 }
 
+bool Session::waiting(int source) const {
+    return source == sourceThatWaits_ && gate_.closed();
+}
+
+void Session::handOver() {
+    gate_.open();
+    handedOver_ = true;
+}
+
 void Session::step(double frameSeconds, std::span<const prkos::input::ActionFrame> sources) {
     if (recording) {
-        recording->push_back({frameSeconds, {sources.begin(), sources.end()}});
+        recording->push_back({frameSeconds, {sources.begin(), sources.end()}, handedOver_});
     }
+    handedOver_ = false;
     events_.clear();
     const SessionTuning& T = *tuning_;
     const double real = std::clamp(frameSeconds, 0.0, 0.05);
@@ -269,12 +279,17 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
         readers_.resize(sources.size());
     }
     for (std::size_t s = 0; s < sources.size(); ++s) {
-        const prkos::input::ActionFrame& f = sources[s];
         const int source = static_cast<int>(s);
-        if (f.pressed(actions_.switchCharacter)) {
+        const std::optional<CharacterRef> before = controls_.driven(source);
+        if (sources[s].pressed(actions_.switchCharacter)) {
             controls_.switchNext(source);
         }
         const std::optional<CharacterRef> who = controls_.driven(source);
+        if (source == sourceThatWaits_ && who != before) {
+            gate_.close(sources[s]);
+        }
+        const prkos::input::ActionFrame f =
+            source == sourceThatWaits_ ? gate_.pass(sources[s], actions_) : sources[s];
         const CharacterButtons k = readers_[s].read(f, actions_, who && who->kind == CharacterKind::Batter);
         if (readers_[s].throwPressed) {
             for (const CharacterRef& c : controls_.owned(source)) {
@@ -368,6 +383,9 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
 
 void replay(Session& session, std::span<const RecordedFrame> frames) {
     for (const RecordedFrame& f : frames) {
+        if (f.handedOver) {
+            session.handOver();
+        }
         session.step(f.frameSeconds, f.sources);
     }
 }

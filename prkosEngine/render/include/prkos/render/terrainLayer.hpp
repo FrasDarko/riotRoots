@@ -190,6 +190,13 @@ struct TerrainInterest {
     double soonest = 1;
 };
 
+/// @brief Where the view shown is known to be later: on a way somebody leads it, which says more than the
+/// speed it has now.
+struct TerrainWaypoint {
+    Camera camera;
+    double seconds{}; ///< From now.
+};
+
 /// @brief What the last prepare() did.
 struct TerrainLayerStats {
     size_t visible{};           ///< Tiles that cover the view at the chosen resolution, with those that cast
@@ -302,9 +309,12 @@ public:
     /// @param sun How the frame's shadows are cast, when not in the terrain's own light
     /// (Appearance::shadowRay): the side of the light is where this ray goes.
     /// @param elsewhere Where the view may go next, in the same order in every call.
+    /// @param way Where it is known to be from now on, in order, beginning now and ending where it will rest;
+    /// what is painted ahead follows it. Empty: the view is foreseen by its speed.
     TerrainLayerStats prepare(const Camera& camera, const Viewport& viewport,
                               const std::optional<terrain::paint::ShadowRay>& sun = {},
-                              std::span<const TerrainInterest> elsewhere = {});
+                              std::span<const TerrainInterest> elsewhere = {},
+                              std::span<const TerrainWaypoint> way = {});
     /// @return The tiles the last prepare() chose: those that cover the view, what stands in
     /// for those that are late (TerrainQuad::part), each place once, and those painted ahead
     /// of the view, so that the shadows the renderer keeps have their depth before

@@ -751,6 +751,124 @@ int slidersRule() {
 
 } // namespace
 
+// ------------------------------------------------------------------------------------------ handover
+// A source that changes to another character drives nobody until it is handed over, and no press counts
+// twice.
+int handoverRule() {
+    Rules r;
+    Course course = flatCourse();
+    course.spawns.batters = {{400, 559}};
+    course.spawns.crawlers = {{1200, 559}};
+    const CourseMap map(course);
+    const Arena arena = map.arena();
+    const SessionTuning tuning;
+    const Kinds k;
+    const SessionSetup waits{.sourceThatWaits = 0};
+    constexpr int tab = 40, handover = 100, letGo = 130, again = 150, end = 190;
+
+    // She runs and jumps just before the change, with the keys held on across it and beyond the hand-over;
+    // beside it the same until the change, and then no key at all: the two must not differ until `again`.
+    std::vector<RecordedFrame> recorded;
+    Session a(arena, tuning, k.kinds, k.behaviours, waits), b(arena, tuning, k.kinds, k.behaviours, waits);
+    a.recording = &recorded;
+    Inputs ia(a.actions(), 1), ib(b.actions(), 1);
+    const PlayActions& A = a.actions();
+    const auto script = [&](bool holdsOn) {
+        return [&A, holdsOn](int i, int, auto& v) {
+            const bool before = i >= 5 && i < (holdsOn ? letGo : tab);
+            value(v, A.right) = before || i >= again ? 1 : 0;
+            value(v, A.jump) = before && i >= 30 ? 1 : 0;
+            value(v, A.swing) = before && i >= 35 ? 1 : 0;
+            value(v, A.switchCharacter) = i == tab ? 1 : 0;
+        };
+    };
+    const double crawlerAt = a.crawler(0).pose().position.x;
+    double flewOn = 0;
+    for (int i = 0; i < end; ++i) {
+        if (i == handover) {
+            r.require(a.waiting(0), "a source waits until it is handed over");
+            flewOn = a.batter(0).body.position.x;
+            a.handOver();
+            b.handOver();
+        }
+        if (i == tab) {
+            flewOn = a.batter(0).body.position.x;
+            r.require(!a.batter(0).body.onGround && a.batter(0).body.velocity.x > 0,
+                      "she is in the air and moving when the change comes");
+        }
+        a.step(FRAME, ia.frame(i, script(true)));
+        b.step(FRAME, ib.frame(i, script(false)));
+        if (i == tab) {
+            r.require(a.waiting(0) && a.controls().driven(0) == CharacterRef{CharacterKind::Crawler, 0},
+                      "the change names the new character at once, and waits");
+            r.require(a.batter(0).body.velocity.x > 0, "the former character keeps its momentum");
+        }
+        if (i == tab + 10) {
+            r.require(a.batter(0).body.position.x > flewOn, "the former character flies on");
+        }
+        if (i >= tab && i < again) {
+            r.require(sameBits(snapshot(a), snapshot(b)),
+                      "keys held since before the change do nothing, frame " + std::to_string(i));
+        }
+        if (i >= handover) {
+            r.require(!a.waiting(0), "once handed over it waits no more");
+        }
+    }
+    r.require(a.crawler(0).pose().position.x > crawlerAt + 5, "pressed again, the key drives the new one");
+    Session c(arena, tuning, k.kinds, k.behaviours, waits);
+    replay(c, recorded);
+    r.require(sameBits(snapshot(a), snapshot(c)), "a recording with a hand-over replays the same");
+
+    // Pressed while it waits: a direction counts from the hand-over on, a jump or a respawn never.
+    Session d(arena, tuning, k.kinds, k.behaviours, waits);
+    Inputs id(d.actions(), 1);
+    const auto early = [&](int i, int, auto& v) {
+        value(v, A.switchCharacter) = i == 10 || i == 20 || i == 120 || i == 125 ? 1 : 0; // (there and back)
+        value(v, A.right) = i >= 30 ? 1 : 0;
+        value(v, A.jump) = i >= 35 ? 1 : 0;
+        value(v, A.respawn) = i >= 35 && i < 70 ? 1 : 0;
+    };
+    const double start = d.batter(0).body.position.x;
+    for (int i = 0; i < 110; ++i) {
+        if (i == 60) {
+            r.require(d.waiting(0) && d.batter(0).body.position.x == start,
+                      "back with the former character it waits as well");
+            d.handOver();
+        }
+        d.step(FRAME, id.frame(i, early));
+        r.require(i == 0 || d.batter(0).body.onGround, // (she starts a little above it)
+                  "a jump pressed while it waited comes later, frame " + std::to_string(i));
+    }
+    r.require(d.batter(0).body.position.x > start + 20, "a direction held since it waited counts");
+    for (int i = 110; i < 140; ++i) { // there and back while the keys are held: they count for neither
+        d.step(FRAME, id.frame(i, early));
+    }
+    d.handOver();
+    const double there = d.crawler(0).pose().position.x;
+    for (int i = 140; i < 170; ++i) {
+        d.step(FRAME, id.frame(i, early));
+    }
+    const double rests = d.batter(0).body.position.x;
+    for (int i = 170; i < 180; ++i) {
+        d.step(FRAME, id.frame(i, early));
+    }
+    r.require(d.batter(0).body.position.x == rests && d.crawler(0).pose().position.x == there,
+              "a key held across two changes drives somebody");
+
+    // Nobody else waits, and nobody to change to is no change.
+    Session alone(arena, tuning, k.kinds, k.behaviours, {.crawlers = 0, .sourceThatWaits = 0});
+    Inputs one(alone.actions(), 1);
+    Session usual(arena, tuning, k.kinds, k.behaviours);
+    Inputs two(usual.actions(), 1);
+    const auto press = [&](int i, int, auto& v) { value(v, A.switchCharacter) = i == 3 ? 1 : 0; };
+    for (int i = 0; i < 6; ++i) {
+        alone.step(FRAME, one.frame(i, press));
+        usual.step(FRAME, two.frame(i, press));
+        r.require(!alone.waiting(0) && !usual.waiting(0), "a source waits that has no reason to");
+    }
+    return r.finish("handover");
+}
+
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr, "usage: play_rules_tests <rule> <assets folder>\n");
@@ -779,6 +897,9 @@ int main(int argc, char** argv) {
         }
         if (rule == "controls") {
             return controlsRule();
+        }
+        if (rule == "handover") {
+            return handoverRule();
         }
         if (rule == "sliders") {
             return slidersRule();

@@ -19,9 +19,18 @@ foreach(part throw seeds shot hits session-pitch session-moves session-timing)
     add_test(NAME game.play.reference.${part}
              COMMAND play_reference_tests ${part} "${play_fixtures}/play-${part}.json")
 endforeach()
-foreach(rule players replay kinds strikeables courses presets controls sliders)
+foreach(rule players replay kinds strikeables courses presets controls handover sliders)
     add_test(NAME game.play.${rule} COMMAND play_rules_tests ${rule} "${PROJECT_SOURCE_DIR}/assets")
 endforeach()
+
+# game.camera.*: the game's camera on its way to another place.
+if(PRKOS_BUILD_GAME)
+    add_executable(camera_tests cameraTests.cpp)
+    target_link_libraries(camera_tests PRIVATE seedAndSprocket::view)
+    prkos_warnings(camera_tests)
+    prkos_windows_runtime(camera_tests)
+    add_test(NAME game.camera.travel COMMAND camera_tests)
+endif()
 
 # game.arena.*: a level's ground as the arena of a session (seedAndSprocket/arena). Needs the game's build.
 if(PRKOS_BUILD_GAME)

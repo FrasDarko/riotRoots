@@ -100,6 +100,10 @@ struct Appearance {
     /// Keep the depth the shadows are cast from while only the light turns. The picture is the same without;
     /// off, everything is cast anew whenever the light turns: to compare with.
     bool keepShadowDepth = true;
+    /// While the view zooms, cast the shadows at a resolution that changes in steps and is at most 1.6 times
+    /// coarser than the screen's, so that most of them are kept from frame to frame. Once it rests they are
+    /// cast at the screen's own. Off: in every frame at the screen's own, all anew.
+    bool stepShadowScale = false;
     bool operator==(const Appearance&) const = default;
 };
 /// @brief The light of PainterlyRenderer::drawModels, for models drawn without a level (a tool's test

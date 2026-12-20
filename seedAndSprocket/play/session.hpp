@@ -71,12 +71,16 @@ struct SessionSetup {
     int crawlers = 1;
     /// Control sources: source n owns batter n and Crawler n (when they exist), its switch toggling them.
     int sources = 1;
+    /// This source drives the character it changes to only after handOver(): a camera shows it first. The
+    /// others, and all of them by default, drive it at once.
+    int sourceThatWaits = -1;
 };
 
 /// @brief One frame as given to a session: enough to replay it.
 struct RecordedFrame {
     double frameSeconds = 0;
     std::vector<prkos::input::ActionFrame> sources;
+    bool handedOver = false; ///< Session::handOver() was called before it.
 };
 
 class Session {
@@ -135,6 +139,11 @@ public:
     const ControlAssignment& controls() const {
         return controls_;
     }
+    /// @return Whether the source's commands reach no character: it changed to one that does not take them
+    /// yet (SessionSetup::sourceThatWaits). `controls()` names the new one already.
+    bool waiting(int source) const;
+    /// @brief The character the waiting source changed to takes its commands from the next frame on.
+    void handOver();
     const PlayActions& actions() const {
         return actions_;
     }
@@ -184,6 +193,9 @@ private:
     PlayActions actions_;
     ControlAssignment controls_;
     std::vector<ControlReader> readers_;
+    int sourceThatWaits_ = -1;
+    CommandGate gate_; ///< Of the source that waits.
+    bool handedOver_ = false;
     std::vector<std::unique_ptr<Batter>> batters_;
     std::vector<CrawlerBot> crawlers_;
     std::vector<CharacterButtons> crawlerButtons_;

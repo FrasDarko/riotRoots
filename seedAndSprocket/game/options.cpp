@@ -11,14 +11,17 @@
 namespace seedAndSprocket {
 namespace {
 /// The parts `--without` knows.
-constexpr std::array<std::pair<std::string_view, bool Features::*>, 7> featureTable{
+constexpr std::array<std::pair<std::string_view, bool Features::*>, 10> featureTable{
     {{"resident", &Features::resident},
      {"foresight", &Features::foresight},
      {"elsewhere", &Features::elsewhere},
+     {"transition", &Features::transition},
+     {"way", &Features::way},
      {"kept-textures", &Features::keptTextures},
      {"interim", &Features::interim},
      {"shadow-depth", &Features::shadowDepth},
-     {"shadow-steps", &Features::shadowSteps}}};
+     {"shadow-steps", &Features::shadowSteps},
+     {"shadow-scale", &Features::shadowScale}}};
 std::string featureNames() {
     std::string names;
     for (const auto& [name, part] : featureTable) {
@@ -35,7 +38,7 @@ std::string usage() {
            "[--skin id] "
            "[--demo] [--day S] [--day-start F] [--no-lamps] [--sync] [--route name] [--report file.csv] "
            "[--require-cover] [--rock-memory M] "
-           "[--shadow-step P] [--without part,...] [--version] [--help]\n"
+           "[--shadow-step P] [--hand-over W] [--without part,...] [--version] [--help]\n"
            "\n"
            "  level.json    a level saved from Foundry (default: the staged example level)\n"
            "  --frames N    stop after N frames and print frame timings (no frame limit; play is held\n"
@@ -71,6 +74,9 @@ std::string usage() {
            "  --shadow-step P  while the day passes, cast the shadows again once they lie P pixels from "
            "their\n"
            "                place (default 1)\n"
+           "  --hand-over W  a character that is changed to takes commands once the view is at most W times "
+           "as\n"
+           "                wide as it is going to be (default 2.5; for a trial)\n"
            "  --without P   leave out parts of SOKRAT, to compare: " +
            featureNames() +
            "\n"
@@ -231,6 +237,11 @@ Options parseOptions(int argc, char** argv) {
             options.report = textAfter("--report", "a file name", argc, argv, i);
         } else if (argument == "--require-cover") {
             options.requireCover = true;
+        } else if (argument == "--hand-over") {
+            options.handOverWidths = numberAfter("--hand-over", argc, argv, i);
+            if (!(options.handOverWidths >= 1)) {
+                throw std::invalid_argument("--hand-over needs a number of 1 or more");
+            }
         } else if (argument == "--without") {
             leaveOut(textAfter("--without", "a part's name", argc, argv, i), options.features);
         } else if (argument == "--capture-at") {

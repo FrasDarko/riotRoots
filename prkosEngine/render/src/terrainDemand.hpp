@@ -59,4 +59,8 @@ void tileWishes(const TileDemand& demand, std::vector<TileWish>& out);
 /// @param soonest Seconds from now before which it is not shown: none of its tiles is needed earlier. Within
 /// the horizon of `there` it is as good as foreseen, and its tiles count as the shown view's own.
 void alsoWishes(TileDemand there, double soonest, std::vector<TileWish>& wishes);
+/// @brief Add what the view itself needs on a part of a way it is known to go: from `from` to `to` seconds
+/// from now it is `part.view`, moving on from there. Part by part the whole way, instead of foreseeing it by
+/// the speed it has now.
+void wayWishes(TileDemand part, double from, double to, std::vector<TileWish>& wishes);
 } // namespace prkos::paint

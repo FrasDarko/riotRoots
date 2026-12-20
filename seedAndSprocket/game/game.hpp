@@ -18,7 +18,6 @@
 #pragma once
 #include "arena/levelArena.hpp"
 #include "game/dayCycle.hpp"
-#include "game/freeCamera.hpp"
 #include "game/lanterns.hpp"
 #include "game/options.hpp"
 #include "game/route.hpp"
@@ -32,6 +31,7 @@
 #include "prkos/render/terrainLayer.hpp"
 #include "prkos/sokrat/lightSteps.hpp"
 #include "stage/cast.hpp"
+#include "view/freeCamera.hpp"
 
 #include <array>
 #include <optional>
@@ -66,6 +66,8 @@ private:
     /// The rock round a character the view does not follow is painted for a change that soon: after what the
     /// view itself is foreseen to need (TerrainInterest::soonest).
     static constexpr double switchSeconds = 1;
+    /// The way of the camera is told to the rock in places so many seconds apart (lookAlong).
+    static constexpr double waySeconds = .12;
     /// The frame rate in the corner is worked out over so many seconds.
     static constexpr double frameRateSeconds = 0.5;
 
@@ -76,13 +78,19 @@ private:
     /// @return False when the window was closed meanwhile.
     bool coverGround();
     /// One drawn frame of play: the actions of the keyboard (or the demo's script) and the gamepad run the
-    /// session for `frameSeconds`, and the camera aims at the character the keyboard drives.
+    /// session for `frameSeconds`, and the camera aims at the character the keyboard drives. Another
+    /// character takes commands once the camera shows it (Session::handOver).
     void runSession(double frameSeconds);
     /// @brief The character the keyboard drives starts at this point of the level from now on, and stands
     /// there; the camera follows it again. Nothing happens over the pit.
     void startAt(prkos::WorldPoint point);
     /// @return What the camera looks at to show a character: a little above its feet, within the level.
     prkos::WorldPoint lookPoint(play::CharacterRef who) const;
+    /// @brief Aim the camera at the character the keyboard drives: it follows that one, and goes to another,
+    /// or to where that one was put, in one movement.
+    void followDriven();
+    /// @brief List where the camera will be on its way to another place, for the rock to be painted along it.
+    void lookAlong();
     /// @brief List where the view goes next, for the rock to be painted there too: where the camera is on its
     /// way to, the character the switch key would change to and, while the camera flies free, the one it
     /// would come back to.
@@ -136,8 +144,11 @@ private:
     bool freeCameraOn = false;      ///< The keyboard flies the camera; the characters stand.
     bool lastFrameComplete = false; ///< The last picture was complete (no rock was still being painted).
     FreeCamera camera;
+    std::optional<play::CharacterRef>
+        followed;        ///< Whom the camera follows or goes to; none while it is free.
     prkos::Camera shown; ///< The view of the last picture: what a click points into.
     std::vector<prkos::paint::TerrainInterest> elsewhere; ///< Where the view may go next (lookElsewhere).
+    std::vector<prkos::paint::TerrainWaypoint> way; ///< Where it is known to be from now on (lookAlong).
     bool switched = false;                    ///< The frame being made is the first of another character.
     std::optional<prkos::WorldPoint> clicked; ///< Where the next frame of play puts the character.
     std::vector<double> frameMs;              ///< One entry per counted frame, for the timing report.

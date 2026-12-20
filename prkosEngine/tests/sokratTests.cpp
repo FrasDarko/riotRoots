@@ -5,6 +5,8 @@
 #include "prkos/sokrat/foresight.hpp"
 #include "prkos/sokrat/lightSteps.hpp"
 #include "prkos/sokrat/samples.hpp"
+#include "prkos/sokrat/scaleSteps.hpp"
+#include "prkos/sokrat/viewPath.hpp"
 #include "prkos/sokrat/workPlan.hpp"
 
 #include <algorithm>
@@ -288,11 +290,199 @@ void lightSteps() {
     require(off.follow(sunAt(10), 6) && off.follow(sunAt(10), 6), "Without a limit every frame casts anew");
 }
 
+void scaleSteps() {
+    ScaleSteps steps;
+    double scale = 160, used = steps.follow(scale);
+    require(used == 160 && steps.follow(160) == 160, "A view at rest does not get its own scale");
+    const auto rest = [&steps](double at) {
+        for (int i = 0; i < 8; i++) {
+            steps.follow(at);
+        }
+        return steps.follow(at);
+    };
+    // 4.7 doublings out and in again, over 180 frames each
+    std::vector<double> out, in;
+    const auto zoom = [&](double factor, std::vector<double>& taken) {
+        for (int i = 0; i < 180; i++) {
+            scale *= factor;
+            const double now = steps.follow(scale);
+            require(now <= scale * 1.0051, "While it zooms the scale is finer than the screen's");
+            require(now * std::numbers::sqrt2 * 1.16 > scale, "While it zooms the scale gets too coarse");
+            if (now != used) {
+                taken.push_back(now);
+            }
+            used = now;
+        }
+    };
+    zoom(std::exp2(-4.7 / 180), out);
+    require(rest(scale) == scale, "Once it rests the view does not get its own scale");
+    used = scale;
+    zoom(std::exp2(4.7 / 180), in);
+    require(out.size() >= 9 && out.size() <= 11 && in.size() >= 8 && in.size() <= 11,
+            "Zooming does not take two steps to a doubling");
+    for (size_t i = 1; i + 1 < in.size(); i++) {
+        require(std::ranges::find(out, in[i]) != out.end(), "There and back the steps are not the same");
+    }
+    require(rest(scale) == scale, "Back at rest the view does not get its own scale");
+    // swinging about a step: it is taken once
+    used = 0;
+    int changes = 0;
+    for (int i = 0; i < 400; i++) {
+        const double now = steps.follow(64 * (1 + .03 * std::sin(i * .4)));
+        changes += now != used;
+        used = now;
+    }
+    require(changes <= 3, "A view that swings about a step changes its scale again and again");
+    // the end of an easing: a step, its own scale once it only drifts, and that of its rest; no more
+    changes = 0;
+    for (double left = 1e-3; left > 1e-15; left *= .94) {
+        const double now = steps.follow(100 * (1 + left));
+        changes += now != used;
+        used = now;
+        // (after eight such frames)
+        require(std::abs(now - 100) < .6 || left > 5.5e-4, "A view that only drifts gets a coarser scale");
+    }
+    require(changes <= 3 && rest(100) == 100, "The end of an easing changes the scale again and again");
+}
+
+constexpr double viewStep = 1. / 120;
+/// How a view moves from one step to the next, as ViewPath::begin takes it.
+PathView rateOf(const PathView& before, const PathView& now) {
+    return {(now.x - before.x) / viewStep, (now.y - before.y) / viewStep,
+            std::log(now.width / before.width) / viewStep};
+}
+/// How fast it looks: widths of the view crossed a second, and doublings of the width.
+double looks(const PathView& view, const PathView& rate) {
+    return std::hypot(rate.x, rate.y) / view.width + std::abs(rate.width) / std::numbers::ln2;
+}
+bool holds(const PathView& view, const PathView& place) {
+    return std::abs(place.x - view.x) <= view.width / 2 && std::abs(place.y - view.y) * 1.6 <= view.width / 2;
+}
+/// Goes the way to its end. @return The widest it became; every step follows from the one before.
+double follow(ViewPath& path, PathView view, PathView rate, const PathView& to) {
+    double widest = view.width;
+    while (path.underWay()) {
+        const PathView foretold = path.after(viewStep, to);
+        path.advance(viewStep);
+        const PathView next = path.now(to), then = rateOf(view, next);
+        require(std::abs(next.x - foretold.x) + std::abs(next.width - foretold.width) < 1e-6 * next.width,
+                "The view is not where it was foretold to be");
+        const PathView change{then.x - rate.x, then.y - rate.y, then.width - rate.width};
+        // (turning back in full flight changes it by 1.4; a view that forgot its speed there, by 10)
+        require(looks(next, change) < 2, "The view jerks: its speed changes from one step to the next");
+        widest = std::max(widest, next.width);
+        view = next;
+        rate = then;
+    }
+    require(looks(view, rate) < .05, "The view does not come to rest");
+    require(view.x == to.x && view.y == to.y && view.width == to.width, "The view misses its goal");
+    return widest;
+}
+
+void viewPath() {
+    const PathView still{}, here{112, 20, 8};
+    { // places in view together: no zoom; the further, the longer
+        double before = 0;
+        for (const double away : {0., .5, 2., 4., 6.}) {
+            ViewPath path;
+            const PathView there{here.x + away, here.y - away / 4, 8};
+            path.begin(here, still, there);
+            const PathView first = path.now(there);
+            require(first.x == here.x && first.y == here.y && std::abs(first.width - 8) < 1e-9,
+                    "A way does not begin where the view is");
+            require(path.duration() >= before && path.duration() < .7, "A short way takes long");
+            before = path.duration();
+            require(follow(path, here, still, there) < 8 + 1e-9, "The view zooms out to a place it shows");
+        }
+    }
+    { // far away: both in view halfway, no wider than it takes, and the same way back
+        for (const auto& [dx, dy] : {std::pair{178., 4.}, {-40., 12.}, {3., 60.}, {12., 0.}}) {
+            const PathView there{here.x + dx, here.y + dy, 8};
+            ViewPath path;
+            path.begin(here, still, there);
+            const PathView middle = path.after(path.duration() / 2, there);
+            require(holds(middle, here) && holds(middle, there),
+                    "The view does not hold both places halfway");
+            const double takes = path.duration(), needs = std::max(std::abs(dx), std::abs(dy) * 1.6);
+            require(follow(path, here, still, there) < 1.2 * needs,
+                    "The view zooms out further than it has to");
+            path.begin(there, still, here);
+            require(path.duration() == takes, "The way back takes another time");
+            follow(path, there, still, here);
+        }
+    }
+    { // however far: never wider than allowed, never longer, and it arrives
+        ViewPath path;
+        const PathView there{here.x + 50000, here.y, 8};
+        path.begin(here, still, there);
+        require(path.duration() == ViewPathTuning{}.longest, "A way takes longer than the longest");
+        while (path.underWay()) {
+            path.advance(viewStep);
+            require(path.now(there).width <= ViewPathTuning{}.widest, "The view gets wider than allowed");
+        }
+        require(path.now(there).x == there.x, "A very long way does not arrive");
+    }
+    { // a change of mind at any moment: no jerk, and the view hardly runs on
+        const PathView there{290, 24, 8};
+        for (double moment = .05; moment < 1.6; moment += .05) {
+            ViewPath path;
+            path.begin(here, still, there);
+            PathView before = here, view = here;
+            while (path.duration() - path.remaining() < moment) {
+                path.advance(viewStep);
+                before = view;
+                view = path.now(there);
+            }
+            const PathView rate = rateOf(before, view);
+            path.begin(view, rate, here);
+            require(path.remaining() <= ViewPathTuning{}.longest,
+                    "The way back takes longer than the longest");
+            for (double s = 0; s < path.duration(); s += viewStep) {
+                const PathView at = path.after(s, here);
+                require(at.x - view.x < .25 * view.width && at.x >= here.x - .01 * at.width,
+                        "The view runs on after a change of mind");
+            }
+            follow(path, view, rate, here);
+        }
+    }
+    { // again and again, at any moment: always a view, and never outside of where the places are
+        std::mt19937 random(8);
+        const std::array places{here, PathView{290, 24, 8}, PathView{115, 21, 8}, PathView{200, 60, 12}};
+        ViewPath path;
+        PathView before = here, view = here, to = here;
+        for (int change = 0; change < 400; change++) {
+            to = places[random() % places.size()];
+            path.begin(view, rateOf(before, view), to);
+            for (int step = int(random() % 60); step >= 0; step--) {
+                path.advance(viewStep);
+                before = view;
+                view = path.now(to);
+                require(view.width >= 7.5 && view.width <= 400 && view.x > 100 && view.x < 305 &&
+                            view.y > 5 && view.y < 75,
+                        "Changing again and again leads the view astray");
+            }
+        }
+        follow(path, view, rateOf(before, view), to);
+    }
+    { // the place moves on: it is met there, as fast as it goes
+        ViewPath path;
+        PathView to{290, 24, 8}, before = here, view = here;
+        path.begin(here, still, to);
+        while (path.underWay()) {
+            to.y += 10 * viewStep;
+            path.advance(viewStep);
+            before = view;
+            view = path.now(to);
+        }
+        require(view.y == to.y && std::abs(rateOf(before, view).y - 10) < .5,
+                "The view does not meet a place that moves");
+    }
+}
+
 int main(int argc, char** argv) {
-    const std::map<std::string, void (*)()> rules{{"coverage", coverage},
-                                                  {"foresight", foresight},
-                                                  {"lightSteps", lightSteps},
-                                                  {"samples", samples},
+    const std::map<std::string, void (*)()> rules{{"coverage", coverage},     {"foresight", foresight},
+                                                  {"lightSteps", lightSteps}, {"samples", samples},
+                                                  {"scaleSteps", scaleSteps}, {"viewPath", viewPath},
                                                   {"workPlan", workPlan}};
     try {
         const auto rule = rules.find(argc > 1 ? argv[1] : "");

@@ -2,11 +2,13 @@
 // tile a view holds now or will hold within its horizon, at the level it then has, is asked for by the time
 // it is needed; so is every tile a shadow in the view may come from; none is asked for twice. With another
 // view that may be shown next, what the shown one asks for stays as it was, and the other's tiles are asked
-// for once, no earlier than it can be shown. No GPU.
+// for once, no earlier than it can be shown. On a known way the same holds for every moment of it. No GPU.
 #include "render/src/terrainDemand.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <random>
 #include <stdexcept>
@@ -144,6 +146,78 @@ void run() {
             const TileWish* wish = at(both, next.level, px, py);
             require(wish && wish->use == sokrat::Use::View && wish->needed <= t + 1e-9,
                     "A tile the other view will need is not asked for in time");
+        }
+    }
+    // a known way, part by part: out and in again, wherever it leads, and then at rest
+    for (int round = 0; round < 60; round++) {
+        struct Place {
+            double at{}, x{}, y{}, width{};
+        };
+        std::vector<Place> way{{0, pick(0, 100), pick(0, 50), 6}};
+        for (int i = 0; i < 12; i++) {
+            const Place& last = way.back();
+            way.push_back({last.at + pick(.05, .2), last.x + pick(-10, 10), last.y + pick(-4, 4),
+                           std::clamp(last.width * std::exp2(pick(-1, 1)), 4., 100.)});
+        }
+        const auto edges = [](const Place& p) {
+            return std::array{p.x - p.width / 2, p.y - p.width * 9 / 32, p.x + p.width / 2,
+                              p.y + p.width * 9 / 32};
+        };
+        const auto demandAt = [&](const Place& p) {
+            TileDemand demand{.view = {.edge = edges(p)},
+                              .coarser = round % 2,
+                              .pixelsPerUnit = 1280 / (p.width * cellUnits),
+                              .world = {120, 60},
+                              .shadow = {-5, -4}};
+            demand.level = terrainTileLevel(demand.pixelsPerUnit, demand.detail);
+            return demand;
+        };
+        std::vector<TileWish> wishes;
+        tileWishes(demandAt(way[0]), wishes);
+        const Found first = sorted(demandAt(way[0]), wishes);
+        for (size_t i = 0; i < way.size(); i++) {
+            TileDemand part = demandAt(way[i]);
+            double to = std::numeric_limits<double>::infinity();
+            if (i + 1 < way.size()) {
+                to = way[i + 1].at;
+                const auto a = edges(way[i]), b = edges(way[i + 1]);
+                for (size_t edge = 0; edge < 4; edge++) {
+                    part.view.speed[edge] = (b[edge] - a[edge]) / (to - way[i].at);
+                }
+            }
+            wayWishes(part, way[i].at, to, wishes);
+        }
+        const Found found = sorted(demandAt(way[0]), wishes);
+        for (const auto& [key, wish] : found) {
+            const auto before = first.find(key);
+            require(!wish.elsewhere && wish.now == (before != first.end() && before->second.now),
+                    "A tile of the way is told to be another view's, or of this frame");
+        }
+        for (int i = 0; i < 400; i++) {
+            const double t = pick(0, way.back().at + .5);
+            size_t next = 1;
+            while (next < way.size() && way[next].at < t) {
+                next++;
+            }
+            std::array<double, 4> e = edges(way.back());
+            if (next < way.size()) {
+                const auto a = edges(way[next - 1]), b = edges(way[next]);
+                const double share = (t - way[next - 1].at) / (way[next].at - way[next - 1].at);
+                for (size_t edge = 0; edge < 4; edge++) {
+                    e[edge] = a[edge] + (b[edge] - a[edge]) * share;
+                }
+            }
+            const double px = pick(e[0], e[2]), py = pick(e[1], e[3]);
+            if (px < 0 || py < 0 || px >= 120 || py >= 60) {
+                continue;
+            }
+            const int level =
+                std::max(terrainTileLevel(1280 / ((e[2] - e[0]) * cellUnits), Detail::Full) - round % 2,
+                         coarsestTileLevel);
+            const TileWish* wish = at(found, level, px, py);
+            require(wish && wish->use == sokrat::Use::View, "A tile seen on the way is not asked for");
+            require(wish->needed <= t + 1e-9, "A tile is asked for later than the way comes to it");
+            require(wish->until >= t - 1e-9, "A tile is given up before the way has left it");
         }
     }
     // a tile that would be seen too shortly has no use left to wait for

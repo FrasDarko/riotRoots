@@ -175,4 +175,38 @@ CharacterButtons ControlReader::read(const input::ActionFrame& f, const PlayActi
     return b;
 }
 
+void CommandGate::close(const input::ActionFrame& frame) {
+    closed_ = true;
+    spent_ = frame.heldBits;
+}
+
+input::ActionFrame CommandGate::pass(const input::ActionFrame& frame, const PlayActions& a) {
+    const auto bit = [](input::ActionId action) { return static_cast<std::size_t>(action.index); };
+    if (!closed_) {
+        spent_ &= frame.heldBits & ~frame.pressedBits; // (let go and pressed again within one frame)
+    } else {
+        spent_ &= frame.heldBits;
+        for (std::size_t i = 0; i < static_cast<std::size_t>(a.set.count()); ++i) {
+            const bool direction = i == bit(a.left) || i == bit(a.right) || i == bit(a.up) ||
+                                   i == bit(a.down) || i == bit(a.walk);
+            if (frame.heldBits.test(i) && !direction) {
+                spent_.set(i);
+            }
+        }
+    }
+    std::bitset<input::maxActions> passes;
+    if (!closed_) {
+        passes = ~spent_;
+    }
+    passes.set(bit(a.switchCharacter));
+    input::ActionFrame out = frame;
+    out.heldBits &= passes;
+    out.pressedBits &= passes;
+    out.releasedBits &= passes;
+    for (std::size_t i = 0; i < out.values.size(); ++i) {
+        out.values[i] = passes.test(i) ? out.values[i] : 0;
+    }
+    return out;
+}
+
 } // namespace seedAndSprocket::play

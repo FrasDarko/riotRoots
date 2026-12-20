@@ -66,14 +66,16 @@ FOUNDRY_FOLDERS: dict[str, set[str]] = {
 }
 
 # Seed & Sprocket folder -> game folders it may include. "play" is the headless, unit-tested rules; "arena"
-# (a level's ground as the arena they are played in) is headless too; "stage" shows a session with the renderer.
+# (a level's ground as the arena they are played in) and "view" (the camera) are headless too; "stage" shows a
+# session with the renderer.
 GAME_FOLDERS: dict[str, set[str]] = {
     "play": set(),
     "arena": {"play"},
+    "view": set(),
     "stage": {"play"},
-    "game": {"play", "arena", "stage"},
-    "app": {"game", "play", "arena", "stage"},
-    "tests": {"play", "arena"},
+    "game": {"play", "arena", "view", "stage"},
+    "app": {"game", "play", "arena", "view", "stage"},
+    "tests": {"play", "arena", "view"},
 }
 
 # Puppetworks folder -> Puppetworks folders it may include. "workbench" is the headless, unit-tested core.

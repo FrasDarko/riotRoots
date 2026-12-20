@@ -38,7 +38,7 @@ lanterns hang along the ground around where play starts, and the batter carries 
 | left click | put the one you drive there: in the air it falls, in rock or too close to it it goes to the nearest place with room. It starts there from now on, and a free camera follows it again |
 | R | respawn the one you drive, at its start or where you last clicked |
 | Tab | drive the other of the batter and the Crawler |
-| V | free camera (arrows or WASD fly it, the characters stand); V again to follow |
+| V | free camera (arrows or WASD fly it, the characters stand); V again: it goes back and follows |
 | F | frame the whole level (free camera) |
 | mouse wheel, Q / E | zoom |
 | F3 | hide or show the frame rate (top left: frames a second, the time a frame takes, rock tiles in view that are late) |
@@ -56,7 +56,6 @@ seedAndSprocket/
   app/main.cpp        options, error reporting, exit codes (0 ok, 1 runtime error, 2 wrong usage)
   game/options.*      the command line
   game/world.*        a loaded level: document → terrain → buildings → drawable scene
-  game/freeCamera.hpp camera movement (flown or following) with interpolation between simulation steps
   game/dayCycle.*     the day passing: the sun's and the moon's light, the sky drawn behind the level
   game/lanterns.*     the lamps: lanterns hung along the ground, the one the batter carries, their glow
   game/glow.*         a round patch of light drawn on the SDL renderer (the sun, the moon, a lamp's glow)
@@ -65,16 +64,18 @@ seedAndSprocket/
                       the session that steps them (see play/README.md)
   arena/              a level's ground as the arena a session plays in, and where characters start (headless,
                       see arena/README.md)
+  view/               the camera: flown, following, or on its way to another character (headless, see
+                      view/README.md)
   stage/              a session shown with the renderer: skins on the GPU, the session as lit model
                       instances (see stage/README.md)
   tests/              game.play.* - the play rules against the prototype's recorded runs and their own rules;
-                      game.arena.* - the level's ground as the arena
+                      game.camera.* - the camera on its way; game.arena.* - the level's ground as the arena
 ```
 
-`play/` and `arena/` are libraries of their own (`seedAndSprocket::play`, `::arena`) so that the game,
-tools and tests can run the same rules; they may use the engine but not SDL or drawing. `stage/` may
+`play/`, `arena/` and `view/` are libraries of their own (`seedAndSprocket::play`, `::arena`, `::view`) so that
+the game, tools and tests can run the same rules; they may use the engine but not SDL or drawing. `stage/` may
 draw and is shared by the game and Puppetworks, so that both show a session the same way. `game/` may use
-all three (the layering check, `tools/checkLayers.py`, holds them).
+all of them (the layering check, `tools/checkLayers.py`, holds them).
 
 ## The frame loop
 

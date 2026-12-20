@@ -1005,6 +1005,61 @@ int main(int argc, char** argv) {
                 }
             }
 
+            // -- shadows whose resolution goes in steps while the view zooms: most are kept on the way, they
+            // look nearer to those of the screen's resolution than those of half of it do, and those of the
+            // view at rest are the same
+            const auto zoomed = [&](double zoom, bool inSteps, Detail fineness) {
+                Appearance look;
+                look.stepShadowScale = inSteps;
+                look.shadowDetail = fineness;
+                requireGpu(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) && SDL_RenderClear(renderer),
+                           "Clear the target");
+                const Backdrop backdrop{.rock = ahead, .buildings = concrete};
+                work = painter.draw({{8, 8}, zoom}, {SIZE, SIZE, SIZE, SIZE}, look, true, backdrop).shadows;
+                return readBack(renderer);
+            };
+            constexpr int zoomFrames = 48, restFrames = 12;
+            for (const double across : {2., .5}) { // in, and out
+                struct Seen {
+                    std::vector<std::vector<std::uint8_t>> frames;
+                    int cast{}; ///< Frames that cast depth.
+                };
+                const auto zooming = [&](bool inSteps, Detail fineness) {
+                    Seen seen;
+                    zoomed(1, inSteps, fineness);
+                    for (int i = 1; i <= zoomFrames + restFrames; ++i) {
+                        const double way = std::min(double(i) / zoomFrames, 1.);
+                        seen.frames.push_back(zoomed(std::pow(across, way), inSteps, fineness));
+                        seen.cast += work.depth > 0 ? 1 : 0;
+                    }
+                    return seen;
+                };
+                const Seen own = zooming(false, Detail::Full), half = zooming(false, Detail::Half),
+                           stepped = zooming(true, Detail::Full);
+                if (own.cast < zoomFrames || stepped.cast > 6) {
+                    fail("shadows whose resolution goes in steps are not kept while the view zooms");
+                }
+                // The mean difference of a channel to the shadows at the screen's resolution, over the way.
+                const auto off = [&own](const Seen& seen) {
+                    double sum = 0;
+                    for (size_t i = 0; i < zoomFrames; ++i) {
+                        for (size_t c = 0; c < own.frames[i].size(); ++c) {
+                            sum += std::abs(int(own.frames[i][c]) - int(seen.frames[i][c]));
+                        }
+                    }
+                    return sum / zoomFrames / double(own.frames.front().size());
+                };
+                std::cout << "zooming by " << across << ": depth cast in " << stepped.cast
+                          << " frames in steps, in " << own.cast << " without; a channel off by "
+                          << off(stepped) << " in steps, " << off(half) << " at half the resolution\n";
+                if (off(stepped) == 0 || off(stepped) >= off(half)) {
+                    fail("shadows whose resolution goes in steps do not look like the others");
+                }
+                if (own.frames.back() != stepped.frames.back()) {
+                    fail("a view at rest after zooming does not have its own shadows");
+                }
+            }
+
             // -- shadows that keep the direction they were cast in while the light goes on: nothing is cast,
             // and they are those of that direction, whatever lights the rest
             const auto lookAt = [](float turned, float strength) {

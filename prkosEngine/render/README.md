@@ -67,6 +67,10 @@ foreseen they come after all its own tiles and share `TerrainPolicy::elsewhereBy
 it; nearer than that they count as its own. `TerrainLayerStats::elsewhere` and `elsewhereReady` say how far they
 are. Without any, as in an editor, nothing changes.
 
+A view whose way is known, as while the game's camera travels, is prepared along it instead of by its speed: give
+`prepare` its cameras at some times to come (`TerrainWaypoint`), and each tile is needed when the view first
+shows it on that way, at the resolution the view has there.
+
 A tile that is not ready when the view needs it is late, and `TerrainLayer::quads` lists for its place what
 there is: tiles of another resolution held from before, tiles of the terrain before its last change (an
 editor's default, `TerrainPolicy::showEarlier`) and, with `TerrainPolicy::resident`, the whole terrain painted
@@ -137,6 +141,12 @@ turns from frame to frame makes the lattice cast its rays again in every frame: 
 GeForce GT 710 (`docs/PERFORMANCE.md`). `Appearance::shadowRay` lets the shadows keep the direction of an
 earlier frame meanwhile (the game takes it from `prkos::sokrat::LightSteps`); give the same ray to
 `TerrainLayer::prepare`, so that the rock it goes over is painted. A sky without direct light casts no rays.
+
+The lattice has the screen's resolution, which is another one in every frame while the view zooms, so that all
+of it is cast anew. `Appearance::stepShadowScale` lets it keep one of a ladder meanwhile
+(`prkos::sokrat::ScaleSteps`): at most 1.6 times coarser than the screen's, never finer, and the screen's own
+once the view rests. Its textures are made with some room to spare and kept for 20 s after a view that needed
+them, since making them takes a busy GPU 20 to 40 ms.
 
 Daylight (`Backdrop::daylight`, `prkos/geometry/daylight.hpp`; for a level `prkos::LevelDaylight`) says how
 much of the sky and the sun reaches each point: less than all of it in a dark cave. It is uploaded as an RG
