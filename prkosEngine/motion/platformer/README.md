@@ -61,6 +61,16 @@ for (int i = 0; i < 30; ++i) { step(ahead, fixedStepSeconds, intent, level, mode
   switch from the run to the walk) and `Params::wallAheadSeconds` (the longest turn of the aerial off a
   wall).
 
-The module is a port of the animation prototype's playground physics and is checked against it:
+## Steep ground
+
+| The ground's angle | What the body does |
+| --- | --- |
+| up to `Params::slideMinDeg` (35) | stands, walks and runs on it |
+| from there to `Params::climbMaxDeg` (70) | climbs it when pressed up it (from `climbMinDeg`, 40), slides when pressed or moving down it |
+| steeper, overhanging or upright | a wall: never stood on or run up. In the air it is slid down along its lean, with chips of up to 2 units on it; over its top the body falls; where a climb comes to it, it holds on |
+
+The module began as a port of the animation prototype's playground physics and is checked against it:
 `engine.platformer.curves` (the three curve laws, every preset), `engine.platformer.ground` and
-`engine.platformer.slopes` (key sequences replayed on analytic levels, every state of the body).
+`engine.platformer.slopes` (key sequences replayed on analytic levels, every state of the body). It parts
+from the prototype on ground steeper than 70 degrees, which the prototype stood on and ran up; there
+`engine.platformer.faces` has the rules.

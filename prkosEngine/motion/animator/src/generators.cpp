@@ -20,7 +20,7 @@ biped::Pose wallPose(Context& c) {
     State& S = c.S;
     const platformer::Body& p = c.p;
     const double side = p.lastWallSide != 0 ? p.lastWallSide : p.facing;
-    const WallProbe surf{c.in.solid, c.PL.width / 2, c.x, side, 8};
+    const WallProbe surf{c.in.solid, c.PL.width / 2, c.x, side, 16}; // (a leaning wall's, at her hands)
     biped::WallInput in;
     in.x = c.x;
     in.y = c.y;

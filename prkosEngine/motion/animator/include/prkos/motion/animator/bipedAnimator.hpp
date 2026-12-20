@@ -166,6 +166,9 @@ struct Frame {
     std::optional<Landed> landed{};
     bool tookOff = false;     ///< A jump or fall began this frame (the generator is now `Air`).
     bool moveChanged = false; ///< `move` differs from the last frame's.
+    /// The generator's pose was further from the box than a body can be (or not a number): the generators
+    /// were started afresh. Never on ground they are made for; a tool may count these.
+    bool restarted = false;
 };
 
 /// @brief The tunings a character is animated by: borrowed (a tool edits them live), must outlive it.

@@ -32,7 +32,12 @@ biped::AirKind kindOf(const Json& j) {
     return k == "fall" ? biped::AirKind::Fall : k == "wall" ? biped::AirKind::Wall : biped::AirKind::Jump;
 }
 
-void compareState(reference::Check& check, const biped::AirState& st, const Json& j, const std::string& at) {
+// What the pelvis may move by in one frame against the box while the first take-off's carry fades, units.
+constexpr double carryStep = 6;
+
+// `carried`: the carry's clock too (not after a double jump, see `flights`).
+void compareState(reference::Check& check, const biped::AirState& st, const Json& j, const std::string& at,
+                  bool carried) {
     check.near(st.tSeconds, j["t"], at + " t");
     check.require(st.kind == kindOf(j["kind"]), at + " kind");
     check.require(st.lead.has_value() == !j["lead"].is_null(), at + " lead given");
@@ -68,7 +73,9 @@ void compareState(reference::Check& check, const biped::AirState& st, const Json
     if (st.carry && !j["carry"].is_null()) {
         check.near(st.carry->dy, j["carry"][0], at + " carry dy");
         check.near(st.carry->dx, j["carry"][1], at + " carry dx");
-        check.near(st.carry->t0, j["carry"][2], at + " carry t0");
+        if (carried) {
+            check.near(st.carry->t0, j["carry"][2], at + " carry t0");
+        }
     }
     const Json& p = j["params"];
     check.near(st.params.tLand, p[0], at + " tLand");
@@ -120,11 +127,17 @@ void flights(reference::Check& check, const bipedReference::Bodies& bodies, cons
         input.halfWidth = number(seq["hw"]);
         const double holdVy = seq["holdVy"].is_null() ? 0 : number(seq["holdVy"]);
         int frame = 0;
+        // At a double jump the prototype starts the clock of the first take-off's carry again, and the pelvis
+        // jumps back by all of it in one frame. Ours fades on: from there the root is not compared, its
+        // distance from the box changes without a jump instead.
+        bool twice = false;
+        std::optional<math::Vec3> offBefore;
         for (const Json& f : seq["frames"]) {
             const std::string at = seq["name"].get<std::string>() + " frame " + std::to_string(frame++);
             const Json& in = f["in"];
             if (!in[7].is_null()) {
                 biped::airDouble(state, in[7].get<bool>());
+                twice = state.carry.has_value();
             }
             input.x = number(in[0]);
             input.y = number(in[1]);
@@ -144,8 +157,15 @@ void flights(reference::Check& check, const bipedReference::Bodies& bodies, cons
                 input.vyPath = path;
             }
             const biped::Pose pose = biped::air(body, tuning, state, input);
-            bipedReference::comparePose(check, body, pose, f["out"], at);
-            compareState(check, state, f["st"], at);
+            bipedReference::comparePose(check, body, pose, f["out"], at, !twice);
+            compareState(check, state, f["st"], at, !twice);
+            const math::Vec3 off{pose.root.x - input.x, pose.root.y - input.y, pose.root.z};
+            if (twice && offBefore) {
+                const double moved = std::hypot(off.x - offBefore->x, off.y - offBefore->y);
+                check.require(moved < carryStep, at + ": the pelvis moved by " + std::to_string(moved) +
+                                                     " units against the box");
+            }
+            offBefore = off;
         }
     }
 }

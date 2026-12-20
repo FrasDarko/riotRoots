@@ -96,6 +96,11 @@ inline void leanTrunk(std::array<rig::JointParams, rig::maxBones>& joints, doubl
     joints[Neck].x += -0.6 * leanDeg;
 }
 
+/// @brief How far the pelvis may be lowered for the legs to reach their feet, as a share of a leg's length.
+/// Lower brings a foot under the hip nearer, not one that is too far to the side: without an end to it the
+/// pelvis of a body beside its feet goes down by more on every try.
+inline constexpr double mostLowered = 0.6;
+
 /// @brief JavaScript's ToUint32 (`x >>> 0`, and the bits of `x | 0`).
 inline std::uint32_t toUint32(double v) {
     if (!std::isfinite(v)) {

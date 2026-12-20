@@ -10,7 +10,15 @@
 namespace prkos::platformer::detail {
 namespace {
 constexpr double pi = std::numbers::pi;
+
+// How far the steepest ground that is climbed rises over one unit along.
+double steepestRise(const Params& params) {
+    return std::tan(params.climbMaxDeg * pi / 180);
 }
+
+// What a body touches may stand out this much from the face it belongs to.
+constexpr double rough = 2;
+} // namespace
 
 std::optional<double> surfaceAt(collision::SolidQuery solid, double x, double yNear, double up, double down) {
     const auto q = collision::surfaceOnLine(solid, {x, yNear}, {0, -1}, up, down);
@@ -50,12 +58,59 @@ bool hit(collision::SolidQuery solid, const Params& params, double x, double y, 
 
 bool wallAt(collision::SolidQuery solid, const Params& params, math::Vec2 position, int s) {
     const double xw = position.x + s * (params.width / 2 + 1);
-    for (const double f : {0.5, 0.7, 0.9}) {
-        if (!solid(xw, position.y - params.height * f)) {
-            return false;
+    // The upper half's heights, with the wall's lean: away from the box going up, or going down.
+    const auto along = [&](double perShareUp, double perShareDown, double deeper = 0) {
+        for (const double f : {0.5, 0.7, 0.9}) {
+            const double into = perShareUp * f + perShareDown * (1 - f) + deeper;
+            if (!solid(xw + s * into, position.y - params.height * f)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (along(0, 0)) {
+        return true;
+    }
+    bool touches = false;
+    for (const double f : {0.02, 0.25, 0.5, 0.75, 0.98}) {
+        touches = touches || solid(xw, position.y - params.height * f);
+    }
+    const double lean = params.height / steepestRise(params);
+    return touches && (along(lean, 0, rough) || along(0, lean, rough));
+}
+
+bool fallsAway(collision::SolidQuery solid, const Params& params, math::Vec2 position, int s, double height) {
+    const auto free = [&](double off, double slack) {
+        return !hit(solid, params, position.x + s * (off + slack),
+                    position.y + off * steepestRise(params) - 1, height);
+    };
+    // (further off there is room for the face's next chip; close by, the floor at its foot is not in the way)
+    return free(4, rough) || free(2, 0);
+}
+
+bool steepFaceBeside(collision::SolidQuery solid, const Params& params, math::Vec2 position, int s) {
+    // Looked for close by, or twice as far off with room for what stands out of the face: a chip she stands
+    // on holds her off it.
+    const auto rock = [&](double off, double slack) {
+        return solid(position.x + s * (params.width / 2 + off + slack),
+                     position.y - off * steepestRise(params));
+    };
+    return rock(10, 0) || rock(20, rough);
+}
+
+int steepFaceUnder(collision::SolidQuery solid, const Params& params, math::Vec2 position, double height) {
+    for (const int s : {1, -1}) {
+        if (steepFaceBeside(solid, params, position, s) && fallsAway(solid, params, position, -s, height)) {
+            return s;
         }
     }
-    return true;
+    return 0;
+}
+
+bool overSteepEdge(collision::SolidQuery solid, const Params& params, math::Vec2 position, double drop,
+                   double along, double height) {
+    return along != 0 && drop > std::abs(along) * steepestRise(params) + 1 &&
+           fallsAway(solid, params, position, along > 0 ? 1 : -1, height);
 }
 
 std::optional<double> wallAhead(collision::SolidQuery solid, const Params& params, const Body& body, int s,
@@ -78,14 +133,45 @@ std::optional<double> wallAhead(collision::SolidQuery solid, const Params& param
     return std::nullopt;
 }
 
+bool steepRiseAhead(collision::SolidQuery solid, const Params& params, math::Vec2 position, int dir) {
+    constexpr double sight = 80;
+    const auto edge = [&](double ahead) { return position.x + dir * (params.width / 2 + ahead); };
+    std::optional<double> from = surfaceAt(solid, edge(1), position.y, sight, sight);
+    if (!from) {
+        return false;
+    }
+    for (const double ahead : {6.0, 11.0}) {
+        const auto to = surfaceAt(solid, edge(ahead), position.y, sight, sight);
+        if (!to) {
+            return solid(edge(ahead), position.y - sight);
+        }
+        if (*from - *to <= 5 * steepestRise(params)) {
+            return false;
+        }
+        from = to;
+    }
+    return true;
+}
+
+namespace {
+bool climbed(const Params& params, const std::optional<double>& riseDeg) {
+    return riseDeg && *riseDeg >= params.climbMinDeg && *riseDeg <= params.climbMaxDeg;
+}
+} // namespace
+
+bool climbBeyond(collision::SolidQuery solid, const Params& params, math::Vec2 position, int dir) {
+    const double edge = position.x + dir * params.width / 2;
+    const double y = position.y - 20; // (the foot may rise by a good part of `riseDeg`'s reach)
+    return climbed(params, riseDeg(solid, edge + 6 * dir, edge + 11 * dir, y)) &&
+           climbed(params, riseDeg(solid, edge + 11 * dir, edge + 16 * dir, y));
+}
+
 std::optional<ClimbContact> climbOf(Body& p, const Params& PL, collision::SolidQuery solid, int dir) {
-    p.steepWallAhead = false;
+    p.steepWallAhead = p.onGround && dir != 0 && steepRiseAhead(solid, PL, p.position, dir);
     if (!p.onGround) {
         return std::nullopt;
     }
-    const auto ok = [&](const std::optional<double>& a) {
-        return a && *a >= PL.climbMinDeg && *a <= PL.climbMaxDeg;
-    };
+    const auto ok = [&](const std::optional<double>& a) { return climbed(PL, a); };
     const double x = p.position.x;
     const double y = p.position.y;
     // Under the box: pressing up the slope, or already climbing it and letting go (holding on).
@@ -120,7 +206,6 @@ std::optional<ClimbContact> climbOf(Body& p, const Params& PL, collision::SolidQ
     if (ok(a0) && ok(a1)) {
         return ClimbContact{dir, (*a0 + *a1) / 2};
     }
-    p.steepWallAhead = a0 && a1 && *a0 > PL.climbMaxDeg && *a1 > PL.climbMaxDeg;
     return std::nullopt;
 }
 

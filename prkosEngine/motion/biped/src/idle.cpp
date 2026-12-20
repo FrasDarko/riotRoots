@@ -51,18 +51,21 @@ std::array<double, 2> placeLegs(const Body& body, const Tuning& tuning, const Fe
 
     // Down until both legs reach (the loaded leg straightens, as in relaxed standing).
     Solved r1 = solve(body, ps, fo);
+    const double rootY0 = ps.root.y;
     for (int it = 0; it < 3; ++it) {
         double excess = 0;
+        double lowest = 0;
         for (const Side s : sides) {
             const rig::Bone& sh = body.bone(sided(ShankR, s));
             const double reach = (math::length(sh.at) + math::length(sh.to)) * unitsPerCm * 0.9985;
             excess = std::max(excess,
                               math::length(feet.anchor[index(s)] - r1.bones[sided(ThighR, s)].start) - reach);
+            lowest = rootY0 + detail::mostLowered * reach;
         }
-        if (excess <= 0) {
+        if (excess <= 0 || ps.root.y >= lowest) {
             break;
         }
-        ps.root = {ps.root.x, ps.root.y + excess * 1.05, ps.root.z};
+        ps.root = {ps.root.x, std::min(lowest, ps.root.y + excess * 1.05), ps.root.z};
         r1 = solve(body, ps, fo);
     }
 

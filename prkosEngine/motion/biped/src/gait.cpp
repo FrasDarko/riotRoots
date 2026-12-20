@@ -921,6 +921,7 @@ private:
     }
 
     void lowerToReach() {
+        const double lowest = rootY0 + detail::mostLowered * (T + Lsh) * S;
         for (int it = 0; it < 6; ++it) {
             double ex = 0;
             for (const Side s : sides) {
@@ -930,10 +931,10 @@ private:
                     ex = std::max(ex, reachGap(s) * downW(s));
                 }
             }
-            if (ex <= 0) {
+            if (ex <= 0 || pose.root.y >= lowest) {
                 break;
             }
-            pose.root = {pose.root.x, pose.root.y + ex * 1.05, pose.root.z};
+            pose.root = {pose.root.x, std::min(lowest, pose.root.y + ex * 1.05), pose.root.z};
             resolve();
             placeSwing();
         }

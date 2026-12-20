@@ -309,6 +309,7 @@ const Frame& BipedAnimator::update(const Input& in) {
     out.swingContact.reset();
     out.swingEvents = {};
     out.tookOff = false;
+    out.restarted = false;
 
     const double a = in.blend.alpha;
     const math::Vec2 pp = in.blend.previousPosition;
@@ -341,8 +342,9 @@ const Frame& BipedAnimator::update(const Input& in) {
 
     S.climbPhaseNow.reset();
     handOvers(c);
-    biped::Pose pose = generate(c);
+    biped::Pose pose = saneOrAfresh(c, generate(c));
     layers(c, pose);
+    keepWithBox(c, pose);
     const biped::Pose styled = biped::applyStyle(body_, c.tu(), tunings_.style, S.style, pose, c.dt,
                                                  {.level = in.overlay.styleLevel, .base = standJoints});
     S.prev2 = S.lastPose ? std::optional<biped::SlopeFrameBefore>(biped::SlopeFrameBefore{*S.lastPose, c.dt})

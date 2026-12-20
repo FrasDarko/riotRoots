@@ -91,9 +91,10 @@ inline biped::SolveOptions readOptions(const Json& j) {
 }
 
 /// @brief A pose against a recorded one (`flat` in the traces): every joint, every given rotation, the
-/// root and the angles, the curl, the bat's grip, the breath and the grip's share.
+/// root (unless `withRoot` is false) and the angles, the curl, the bat's grip, the breath and the grip's
+/// share.
 inline void comparePose(reference::Check& check, const biped::Body& body, const biped::Pose& pose,
-                        const Json& j, const std::string& what) {
+                        const Json& j, const std::string& what, bool withRoot = true) {
     for (std::size_t i = 0; i < j["j"].size(); ++i) {
         const std::string at = what + " " + body.skeleton().bone(static_cast<int>(i)).id;
         if (j["j"][i].is_null()) {
@@ -107,7 +108,9 @@ inline void comparePose(reference::Check& check, const biped::Body& body, const 
             check.near(pose.rotations[i], j["q"][i], at + " rotation");
         }
     }
-    check.near(pose.root, j["root"], what + " root");
+    if (withRoot) {
+        check.near(pose.root, j["root"], what + " root");
+    }
     check.near(pose.yawDeg, j["yaw"], what + " yaw");
     check.near(pose.spin, j["spin"], what + " spin");
     check.near(pose.tilt, j["tilt"], what + " tilt");

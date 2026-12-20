@@ -166,7 +166,9 @@ Pose roll(const Body& body, const Tuning& tuning, RollState& st, const RollInput
         pose.root = {comT.x - (r.centreOfMass.x - pose.root.x), pose.root.y,
                      comT.z - (r.centreOfMass.z - pose.root.z)};
         r = solve(body, pose, fo);
-        pose.root.y -= detail::groundPen(body, r, in.ground, in.y, false);
+        // (no ground in reach under any of her, past a ledge's edge: she rolls at the box's height)
+        const double pen = detail::groundPen(body, r, in.ground, in.y, false);
+        pose.root.y -= std::isfinite(pen) ? pen : detail::groundPen(body, r, std::nullopt, in.y, false);
         r = solve(body, pose, fo);
     };
     place();

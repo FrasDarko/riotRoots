@@ -77,6 +77,9 @@ void airDouble(AirState& st, bool flip) {
     st.flip.reset();
     // A second take-off: a fresh extension and tuck from the pose it has now.
     st.kind = AirKind::Jump;
+    if (st.carry) {
+        st.carry->t0 -= st.tSeconds; // what is left of the first take-off's carry fades on from where it is
+    }
     st.tSeconds = 0;
     st.from = st.current;
     st.lead.reset();

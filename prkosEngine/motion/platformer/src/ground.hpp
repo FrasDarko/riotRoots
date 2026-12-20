@@ -27,8 +27,31 @@ std::optional<double> fallRunDeg(collision::SolidQuery solid, double x0, int s, 
 bool hit(collision::SolidQuery solid, const Params& params, double x, double y, double height);
 
 // A wall beside the standing box on side s: solid just past its edge over its upper half (not a step at
-// its feet).
+// its feet), or a face that touches the box somewhere and leans away from it no more than ground too steep to
+// climb does.
 bool wallAt(collision::SolidQuery solid, const Params& params, math::Vec2 position, int s);
+
+// Nothing under the box on its side s for as far as ground too steep to climb falls there.
+bool fallsAway(collision::SolidQuery solid, const Params& params, math::Vec2 position, int s, double height);
+
+// From the box's corner on side s the rock goes on up, steeper than any that is climbed.
+bool steepFaceBeside(collision::SolidQuery solid, const Params& params, math::Vec2 position, int s);
+
+// The box at `position` rests by one corner on a face too steep to climb, not on ground: the rock goes on up
+// beyond the corner, and a little away from it the box could fall on. The side the rock is on, or 0.
+int steepFaceUnder(collision::SolidQuery solid, const Params& params, math::Vec2 position, double height);
+
+// Just ahead of the box on side dir, over two lengths of 5 units, the ground is steeper than any that is
+// climbed, or goes up out of sight. (A step's front is steep over the first only.)
+bool steepRiseAhead(collision::SolidQuery solid, const Params& params, math::Vec2 position, int dir);
+
+// Beyond a steep foot of at most 6 units along on side dir, the ground is climbed.
+bool climbBeyond(collision::SolidQuery solid, const Params& params, math::Vec2 position, int dir);
+
+// Going `along` in this step has taken the box over the edge of such a face: to rest at `position` it had to
+// come down by `drop`, more than a slope that is climbed falls over that way, and beside it the fall goes on.
+bool overSteepEdge(collision::SolidQuery solid, const Params& params, math::Vec2 position, double drop,
+                   double along, double height);
 
 // The time until the body, flying on ballistically from where it is, has a wall beside it on side s;
 // nothing if it lands first or not within `seconds`.

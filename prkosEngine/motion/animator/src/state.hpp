@@ -110,6 +110,7 @@ struct State {
     std::optional<biped::Pose> lastPose{};
     double lastX = 0;
     double lastY = 0;
+    math::Vec2 slip{}; // what is left of a jump of the pelvis the sanity check took out (`keepWithBox`)
     std::optional<biped::SlopeFrameBefore> prev2{};
     std::optional<Feet> lastFeet{};
     double gripK = 0;
@@ -177,6 +178,12 @@ struct Context {
 void handOvers(Context& c);
 // generators.cpp
 biped::Pose generate(Context& c);
+// sanity.cpp
+// The generator's pose if its pelvis is where a body in this box can have it, else one by generators started
+// afresh from the body's state.
+biped::Pose saneOrAfresh(Context& c, const biped::Pose& pose);
+// A jump of the pelvis the box did not make, taken out of the pose and let back in over a few frames.
+void keepWithBox(Context& c, biped::Pose& pose);
 // layers.cpp
 void layers(Context& c, biped::Pose& pose);
 biped::Pose overlays(Context& c, const biped::Pose& styled);

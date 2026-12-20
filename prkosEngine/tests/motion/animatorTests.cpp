@@ -9,9 +9,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
-#include <map>
+#include <iterator>
+#include <limits>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace prkos;
@@ -126,15 +129,31 @@ void compareFull(reference::Check& check, const biped::Pose& pose, int bat, cons
     }
 }
 
-// Runs where a decision of the arms' search goes the other way in the two languages (see the README of the
-// module): the frame from which only the move, the box and the yaw are compared. hill: at frame 72 no rung of
-// the right elbow's turn-out ladder (0.4, 1) reaches the knob's wrist (both miss it by 0.886 cm: the arm is
-// at its limit, and the pole does not change the miss), and armToWrist takes the rung with the least cost.
-// The two costs are the same number to rounding: the prototype's are 0.886257271942972 (0.4) and
-// 0.8862572719429507 (1), so it takes 1; ours are 0.8862572719449533 and 0.88625727194498238, so it stays on
-// 0.4 - a tie decided by the last digits of an IK, with every input of the climb equal to 1e-13. Not a port
-// error.
-const std::map<std::string, std::size_t> knownDivergence = {{"hill", 72}};
+// Frames in which the animation is meant to part from the prototype, and what is still compared there. The
+// pelvis keeps the rule of the driver's check instead: it moves with the box, without jumps.
+struct Parted {
+    std::string_view run;
+    std::size_t from;
+    std::size_t to;
+    bool body; // the move, the box and the yaw are still the prototype's
+};
+constexpr std::size_t toTheEnd = std::numeric_limits<std::size_t>::max();
+constexpr Parted parted[] = {
+    // A double jump does not start the first take-off's carry again (engine.biped.air.double).
+    {"coyote", 41, toTheEnd, true},
+    {"double-jump", 70, toTheEnd, true},
+    {"wall-open-jump", 207, toTheEnd, true},
+    // Set on a slope, and down on one: the prototype's pelvis sinks by 30 cm and more in one frame.
+    {"slide-against", 5, 33, true},
+    {"slide-against", 215, toTheEnd, true},
+    {"slide-left", 259, toTheEnd, true},
+    // The upright foot of a hill: the same, by 90 cm in two frames. (The room it leaves the legs sets the
+    // climb's speed, so the box parts too, by fractions of a unit.)
+    {"hill", 43, toTheEnd, false},
+    {"hill-walk-back", 43, toTheEnd, true},
+    // 72 degrees are not stood on (engine.platformer.faces).
+    {"steep-wall", 42, toTheEnd, false},
+};
 
 void replay(reference::Check& check, const Json& run) {
     const std::string name = run["name"].get<std::string>();
@@ -164,8 +183,9 @@ void replay(reference::Check& check, const Json& run) {
 
     const Json& frames = run["frames"];
     const bool swings = !run["events"].empty();
-    const auto divergence = knownDivergence.find(name);
-    const std::size_t exactFrames = divergence == knownDivergence.end() ? frames.size() : divergence->second;
+    bool complete = true; // every frame so far was compared in full
+    math::Vec2 boxBefore = physics.position;
+    math::Vec3 rootBefore;
     std::size_t nextFull = 0;
     std::size_t nextEvent = 0;
     std::size_t nextContact = 0;
@@ -196,15 +216,37 @@ void replay(reference::Check& check, const Json& run) {
         const animator::Frame& frame =
             loop.advance(physics, animator, level, model, number(fr[0]), intent, overlay);
 
-        if (i >= exactFrames) {
-            // (past a decision the two languages take differently: the move, the box and the yaw only)
-            const Json& c = run["compact"][i];
-            check.equal(static_cast<int>(frame.move), c[0].get<int>(), at + " move");
-            check.near(physics.position.x, c[1], at + " box x");
-            check.near(physics.position.y, c[2], at + " box y");
-            check.near(frame.yawDeg, c[3], at + " yaw");
+        const Json& fulls = run["full"];
+        const animator::StepBlend& blend = loop.blend();
+        const math::Vec2 box{
+            blend.previousPosition.x + (physics.position.x - blend.previousPosition.x) * blend.alpha,
+            blend.previousPosition.y + (physics.position.y - blend.previousPosition.y) * blend.alpha};
+        const math::Vec3 moved = frame.pose.root - rootBefore;
+        const double boxMoved = std::hypot(box.x - boxBefore.x, box.y - boxBefore.y);
+        rootBefore = frame.pose.root;
+        boxBefore = box;
+        const auto apart = std::find_if(std::begin(parted), std::end(parted), [&](const Parted& p) {
+            return p.run == name && i >= p.from && i < p.to;
+        });
+        if (apart != std::end(parted)) {
+            complete = false;
+            if (apart->body) {
+                const Json& c = run["compact"][i];
+                check.equal(static_cast<int>(frame.move), c[0].get<int>(), at + " move");
+                check.near(physics.position.x, c[1], at + " box x");
+                check.near(physics.position.y, c[2], at + " box y");
+                check.near(frame.yawDeg, c[3], at + " yaw");
+            }
+            // (300 units/s against the box and a unit a frame: the driver's own limit)
+            check.require(std::hypot(moved.x, moved.y) <= boxMoved + 300 * number(fr[0]) + 1.01,
+                          at + ": the pelvis moves with the box");
+            check.equal(frame.restarted, false, at + " started afresh");
+            if (nextFull < fulls.size() && fulls[nextFull][0].get<std::size_t>() == i) {
+                ++nextFull;
+            }
             continue;
         }
+
         // every frame: the move, the box, the yaw, the root, the pelvis and the head
         const Json& c = run["compact"][i];
         check.equal(static_cast<int>(frame.move), c[0].get<int>(), at + " move");
@@ -220,7 +262,6 @@ void replay(reference::Check& check, const Json& run) {
         nearParams(check, paramsOf(body, frame.pose, biped::Head), c, 12, at + " head");
 
         // every few frames (and at a change of move) the whole pose
-        const Json& fulls = run["full"];
         if (nextFull < fulls.size() && fulls[nextFull][0].get<std::size_t>() == i) {
             compareFull(check, frame.pose, bat, fulls[nextFull++], at, swings);
         }
@@ -288,9 +329,8 @@ void replay(reference::Check& check, const Json& run) {
             check.setTolerance(1e-9);
         }
     }
-    check.equal(exactFrames < frames.size() ||
-                    (nextFull == run["full"].size() && nextEvent == run["events"].size() &&
-                     nextContact == run["contacts"].size() && nextSweep == run["sweeps"].size()),
+    check.equal(!complete || (nextFull == run["full"].size() && nextEvent == run["events"].size() &&
+                              nextContact == run["contacts"].size() && nextSweep == run["sweeps"].size()),
                 true, name + ": every record was reached");
 }
 

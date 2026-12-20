@@ -57,6 +57,19 @@ consumes (`Body::aerialStarted`, `Body::leftSlopeAtSpeed`) and writes the climb'
 The swing is an overlay: it runs while the move is `Idle`, `Gait` or `Air`; in any other it is cut off
 (`SwingEvent::End` with `cut`). The look follows `Overlay::lookTarget` over ~0.15 s in the same moves.
 
+## The pose stays with the body
+
+The generators keep springs, feet and hand-overs of their own and are made for ground a body can stand on.
+On other ground (a ledge narrower than a foot, the foot of a wall) one can run away from the body, and what
+it leaves goes on into the next. So the driver checks every pose before the style and the swing are laid on
+it (`src/sanity.cpp`):
+
+- The pelvis further than 2.2 m from where it is when she stands in the box, or not a number: the generators
+  are started afresh and `Frame::restarted` is set. This is the last resort: running and jumping all over
+  `rock-gallery` and `set-in-rock-2` never came to it.
+- The pelvis moving more than 12 m/s (and 4 cm a frame) in a way the box did not: the jump is taken out and
+  comes back in over the next frames (time constant 0.06 s).
+
 ## What a game supplies
 
 The body, a `platformer::Level` (solid query and bounds), the model, the tunings, an `Intent` per frame,
@@ -78,4 +91,8 @@ through `FixedStepLoop` and `BipedAnimator` on analytic levels, and compares to 
 yaw, the root and some joints every frame, the whole pose every 15th frame and at each change of move, the
 swing's events and contacts and the striker's sweep. `engine.animator.probes` compares the level's probes.
 In runs that swing, the arms' joints and the bat's points are compared to 2e-4: the arms' coordinate
-descent can end on another side of a 1e-9 decision in the two languages (as in `engine.biped.swing`).
+descent can end on another side of a 1e-9 decision in the two languages (as in `engine.biped.swing`). Where
+the animation is meant to part from the prototype (`parted` in the test: a double jump, a pelvis that sank by
+30 cm and more in one frame, ground too steep to stand on) the pose is not compared; the pelvis must move
+with the box instead. `engine.animator.sanity` runs, jumps and rolls on faces of 72 to 87 degrees, with and
+without chips, and checks in every frame that the pose is a number, near the box and without jumps.

@@ -80,6 +80,15 @@ int main(int argc, char** argv) {
         }
         const biped::QualityReport r = biped::gaitScenario(bodies.bat, tuning, scenario);
         const Json& o = s["out"];
+        if (ground == "steps") {
+            // The prototype's pelvis sinks without end when a step is out of a leg's reach; ours goes down by
+            // a part of the leg (mostLowered), which is meant to leave the feet nearer their places.
+            check.equal(r.frames, static_cast<int>(number(o[6])), at + " frames");
+            check.require(r.penetration < number(o[1]), at + ": less into the ground than the prototype");
+            check.require(r.pop < number(o[3]), at + ": smaller pops than the prototype's");
+            check.require(r.ikMiss < number(o[5]), at + ": feet nearer their places than the prototype's");
+            continue;
+        }
         check.near(r.drift, o[0], at + " drift");
         check.near(r.penetration, o[1], at + " penetration");
         check.near(r.hover, o[2], at + " hover");

@@ -57,3 +57,8 @@ foreach(scenario
     add_test(NAME engine.animator.${scenario}
         COMMAND animator_tests "${motion_fixtures}/animator-${scenario}.json")
 endforeach()
+# Ground no one can stand on: the body slips down it, and whatever it does the pose stays with the body.
+prkos_engine_test_program(steep_face_tests steepFaceTests.cpp LIBS prkos::animator)
+add_test(NAME engine.platformer.faces COMMAND steep_face_tests faces)
+set_tests_properties(engine.platformer.faces PROPERTIES TIMEOUT 120)
+add_test(NAME engine.animator.sanity COMMAND steep_face_tests sanity)

@@ -82,8 +82,10 @@ void climbSpeed(Body& p, const Frame& f, bool wasClimb) {
     const double cs = std::cos(p.climb->angleDeg * pi / 180);
     const double kA = p.climbShare;
     double base = *p.climbBaseSpeed;
-    const double target =
-        f.inp == sd ? (across ? *across / cs + (PL.climbSpeed - *across / cs) * kA : PL.climbSpeed) : 0.0;
+    // (where the slope turns into a wall she holds on)
+    const bool goesOn = f.inp == sd && !p.steepWallAhead;
+    const double going = across ? *across / cs + (PL.climbSpeed - *across / cs) * kA : PL.climbSpeed;
+    const double target = goesOn ? going : 0.0;
     base = base > target ? std::max(target, base - PL.slopeAcceleration * f.dt)
                          : std::min(target, base + PL.slopeAcceleration * f.dt);
     p.climbBaseSpeed = base;
@@ -241,8 +243,14 @@ void moveAlong(Body& p, const Frame& f, double boxHeight) {
             int up = 0;
             if (p.onGround && !p.steepWallAhead) {
                 for (int k = 1; k <= PL.stepUp; ++k) {
-                    if (!detail::hit(f.solid, PL, p.position.x + s, p.position.y - k, boxHeight)) {
-                        up = k;
+                    const math::Vec2 there{p.position.x + s, p.position.y - k};
+                    if (!detail::hit(f.solid, PL, there.x, there.y, boxHeight)) {
+                        // (not up along a steep face, from which she would slide down again, unless it is the
+                        // foot of a slope that is climbed)
+                        const int side = s > 0 ? 1 : -1;
+                        const bool stays = p.climb || !detail::steepFaceBeside(f.solid, PL, there, side) ||
+                                           detail::climbBeyond(f.solid, PL, there, side);
+                        up = stays ? k : 0;
                         break;
                     }
                 }
@@ -259,14 +267,32 @@ void moveAlong(Body& p, const Frame& f, double boxHeight) {
     }
 }
 
-// Along y in moves of at most a unit: landing on what is below, the head against what is above.
+// Down past a face too steep to stand on: aside, away from the rock, as far as the move down takes and a chip
+// on the face stands out.
+bool slipOffFace(Body& p, const Frame& f, double down, double boxHeight) {
+    const int side = detail::steepFaceUnder(f.solid, f.PL, p.position, boxHeight);
+    if (side == 0) {
+        return false;
+    }
+    for (double aside = 0.25; aside <= 2.5; aside += 0.25) {
+        if (!detail::hit(f.solid, f.PL, p.position.x - side * aside, p.position.y + down, boxHeight)) {
+            p.position.x -= side * aside;
+            p.position.y += down;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Along y in moves of at most a unit: landing on what is below (not on a face too steep to stand on, which
+// it slips down), the head against what is above.
 void moveVertically(Body& p, const Frame& f, double boxHeight) {
     double dy = p.velocity.y * f.dt;
     while (std::abs(dy) > 1e-6) {
         const double s = sign(dy) * std::min(1.0, std::abs(dy));
         if (!detail::hit(f.solid, f.PL, p.position.x, p.position.y + s, boxHeight)) {
             p.position.y += s;
-        } else {
+        } else if (!(s > 0 && !p.climb && slipOffFace(p, f, s, boxHeight))) {
             if (s > 0) {
                 p.onGround = true;
                 p.jumpsMade = 0;
@@ -304,7 +330,13 @@ void leaveOrKeepGround(Body& p, const Frame& f, double boxHeight) {
     }
     for (int k = 1; k <= PL.stepUp; ++k) {
         if (detail::hit(f.solid, PL, p.position.x, p.position.y + k, boxHeight)) {
-            p.position.y += k - 1;
+            const math::Vec2 there{p.position.x, p.position.y + k - 1};
+            if (!p.climb &&
+                (detail::steepFaceUnder(f.solid, PL, there, boxHeight) != 0 ||
+                 detail::overSteepEdge(f.solid, PL, there, k - 1, p.velocity.x * f.dt, boxHeight))) {
+                return; // off a wall, or over its top: she falls beside it
+            }
+            p.position.y = there.y;
             p.onGround = true;
             p.velocity.y = 0;
             p.jumpsMade = 0;

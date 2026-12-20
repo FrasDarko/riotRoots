@@ -87,7 +87,8 @@ struct Body {
     // ---- steep ground: the climb
     /// The slope being climbed, if any. For the animation (which faces up it while this is set).
     std::optional<ClimbContact> climb;
-    /// The ground ahead is steeper than the climb allows: a wall, no step up into it.
+    /// The ground ahead is steeper than the climb allows: a wall, no step up into it, and a climb that
+    /// comes to it stops there and holds on.
     bool steepWallAhead = false;
     /// The climb's base speed along the slope, units/s: what the limbs' rhythm multiplies. Nothing off
     /// a climb.

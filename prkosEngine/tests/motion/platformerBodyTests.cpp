@@ -135,6 +135,13 @@ void compareSample(reference::Check& check, const Body& p, const Json& s, const 
     check.near(p.groundSpeedPoint.speed, s[32], at + " speed curve speed");
 }
 
+// Where the body is meant to part from the prototype: ground steeper than is climbed is a wall, not ground to
+// stand on (engine.platformer.faces has the rules). The step from which a run is no longer compared; the
+// box's own rules go on. steep-wall: at the top of a slope of 72 degrees the prototype stands on it;
+// too-steep: it runs up 78 degrees at full speed; hill: over the far, upright end of a half circle it is set
+// down step by step, up to 8 units in each.
+const std::map<std::string, int> partsFrom = {{"steep-wall", 108}, {"too-steep", 47}, {"hill", 203}};
+
 void replay(reference::Check& check, const Json& run, const Model& model, const Json& walkCycles) {
     const std::string name = run["name"].get<std::string>();
     const TestLevel solid(run["level"]);
@@ -170,6 +177,8 @@ void replay(reference::Check& check, const Json& run, const Model& model, const 
     bool prevAerial = false;
     const int steps = run["steps"].get<int>();
     check.equal(static_cast<int>(keys.size()) == steps, true, name + ": keys for every step");
+    const auto parts = partsFrom.find(name);
+    const int comparedSteps = parts == partsFrom.end() ? steps : parts->second;
 
     for (int i = 0; i < steps; ++i) {
         const std::string at = name + " step " + std::to_string(i);
@@ -205,39 +214,41 @@ void replay(reference::Check& check, const Json& run, const Model& model, const 
 
         step(body, fixedStepSeconds, intent, level, model, walkCycle);
 
-        // The discrete state after every step; the time to a wall across with the cue that carries it.
-        if (nextEvent < events.size() && events[nextEvent][0].get<int>() == i) {
-            const Json& e = events[nextEvent++];
-            expectedBits = e[1].get<std::uint32_t>();
-            if (e.size() > 2) {
-                nearOptional(check, body.aerialStarted ? body.aerialStarted->wallSeconds : std::nullopt, e[2],
-                             at + " time to the wall across");
+        if (i < comparedSteps) {
+            // The discrete state after every step; the time to a wall across with the cue that carries it.
+            if (nextEvent < events.size() && events[nextEvent][0].get<int>() == i) {
+                const Json& e = events[nextEvent++];
+                expectedBits = e[1].get<std::uint32_t>();
+                if (e.size() > 2) {
+                    nearOptional(check, body.aerialStarted ? body.aerialStarted->wallSeconds : std::nullopt,
+                                 e[2], at + " time to the wall across");
+                }
             }
-        }
-        const std::uint32_t bits = bitsOf(body);
-        check.require(bits == expectedBits, at + ": state bits " + std::to_string(bits) + ", expected " +
-                                                std::to_string(expectedBits) +
-                                                " (differing: " + std::to_string(bits ^ expectedBits) + ")");
+            const std::uint32_t bits = bitsOf(body);
+            check.require(bits == expectedBits, at + ": state bits " + std::to_string(bits) + ", expected " +
+                                                    std::to_string(expectedBits) + " (differing: " +
+                                                    std::to_string(bits ^ expectedBits) + ")");
 
-        if (nextSample < samples.size() && samples[nextSample][0].get<int>() == i) {
-            compareSample(check, body, samples[nextSample++], at);
-        }
-        if (nextClimb < climbs.size() && climbs[nextClimb][0].get<int>() == i) {
-            const Json& c = climbs[nextClimb++];
-            const auto cycle = climbCycle(body, model, walkCycle);
-            check.equal(cycle.has_value(), true, at + " climb cycle");
-            check.equal(climbTopAtHands(body, PL, solid), c[1].get<int>() == 1, at + " top at the hands");
-            check.equal(climbAtFeet(body, PL, solid), c[2].get<int>() == 1, at + " slope at the feet");
-            if (cycle) {
-                check.near(cycle->phase, c[3], at + " cycle phase");
-                check.near(cycle->lengthCm, c[4], at + " cycle length");
-                check.near(cycle->frequencyHz, c[5], at + " cycle frequency");
-                check.near(cycle->speedMetresPerSecond, c[6], at + " cycle speed");
-                check.near(cycle->duty, c[7], at + " cycle duty");
-                check.near(cycle->climbShare, c[8], at + " cycle climb share");
-                check.near(cycle->ahead(model.climbRhythm, 0.1, 0.3), c[9], at + " cycle ahead");
-                check.near(cycle->phaseAt(model.climbRhythm, 0.4), c[10], at + " cycle phaseAt");
-                check.near(cycle->push(model.climbRhythm, 0.2), c[11], at + " cycle push");
+            if (nextSample < samples.size() && samples[nextSample][0].get<int>() == i) {
+                compareSample(check, body, samples[nextSample++], at);
+            }
+            if (nextClimb < climbs.size() && climbs[nextClimb][0].get<int>() == i) {
+                const Json& c = climbs[nextClimb++];
+                const auto cycle = climbCycle(body, model, walkCycle);
+                check.equal(cycle.has_value(), true, at + " climb cycle");
+                check.equal(climbTopAtHands(body, PL, solid), c[1].get<int>() == 1, at + " top at the hands");
+                check.equal(climbAtFeet(body, PL, solid), c[2].get<int>() == 1, at + " slope at the feet");
+                if (cycle) {
+                    check.near(cycle->phase, c[3], at + " cycle phase");
+                    check.near(cycle->lengthCm, c[4], at + " cycle length");
+                    check.near(cycle->frequencyHz, c[5], at + " cycle frequency");
+                    check.near(cycle->speedMetresPerSecond, c[6], at + " cycle speed");
+                    check.near(cycle->duty, c[7], at + " cycle duty");
+                    check.near(cycle->climbShare, c[8], at + " cycle climb share");
+                    check.near(cycle->ahead(model.climbRhythm, 0.1, 0.3), c[9], at + " cycle ahead");
+                    check.near(cycle->phaseAt(model.climbRhythm, 0.4), c[10], at + " cycle phaseAt");
+                    check.near(cycle->push(model.climbRhythm, 0.2), c[11], at + " cycle push");
+                }
             }
         }
 
@@ -251,8 +262,8 @@ void replay(reference::Check& check, const Json& run, const Model& model, const 
         body.leftSlopeAtSpeed = false;
         body.aerialStarted.reset();
     }
-    check.equal(nextEvent == events.size() && nextSample == samples.size() && nextClimb == climbs.size() &&
-                    nextReport == reports.size(),
+    check.equal(comparedSteps < steps || (nextEvent == events.size() && nextSample == samples.size() &&
+                                          nextClimb == climbs.size() && nextReport == reports.size()),
                 true, name + ": every record was reached");
 }
 
