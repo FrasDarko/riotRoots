@@ -19,7 +19,7 @@ otherwise. Numbers are medians of three runs. What is estimated is called an est
 | 06 | one direction for shadows and their casters, in steps | done and checked |
 | 07 | several areas of interest | done and checked |
 | 08 | camera transition between characters, overview | done and checked |
-| 09 | visibility, levels of detail, the windows' triangles | open |
+| 09 | visibility, levels of detail, the windows' triangles | done and checked; no levels of detail, the generator unchanged |
 | 10 | play does not depend on drawing | open |
 | 11 | identity and lasting state | open |
 | 12 | vegetation, animation, effects, sound | open |
@@ -386,6 +386,92 @@ they say. 14 reference pictures unchanged bit for bit on both GPUs; 274 tests; W
 Risk: the numbers of the way (0.3 s a doubling, 1.8 s at most, 2.5 widths at the hand-over) are a first proposal,
 to be tried in play.
 
+## 09 — Visibility and levels of detail of the buildings
+
+The buildings of a level are one list of triangles, drawn back to front without a depth test among themselves.
+All of it was handed to the GPU in every pass: for the picture in every frame, wherever the view was, and again
+for the shadows' depth and the material's skin where they were made anew.
+
+- **Only the triangles near what is drawn** (`src/triangleRuns.hpp`, `Appearance::nearBuildings`): the list is cut
+  into chunks of 512 consecutive triangles with a box round each, and a pass gets those whose boxes reach into
+  what it draws, in their order, joined where they follow each other. What is left out would not have touched a
+  pixel, so the picture is the same bit for bit. The picture, the shadows' depth and the skin each ask for their
+  own part: a building beside the view still casts its shadow into it. Nothing is sorted and no building
+  needs an entry of its own.
+- Where no building is in the view, their pass is left out, and with it the depth of the rock they are drawn
+  against.
+- `RenderStats::buildings` tells apart the triangles there are and those handed over for the picture, the shadows'
+  depth and the skin; the run report prints them with the draws.
+
+A whole frame with the GPU's work at rest, ms, medians of three runs, all triangles → those near:
+
+| Level, view | 780M | RTX 5050 |
+| --- | --- | --- |
+| set-in-rock-2, no building in the view, 8 m | 1.88 → 1.15 | 0.73 → 0.42 |
+| set-in-rock-2, at the buildings, 12 m | 2.51 → 1.91 | 1.02 → 0.86 |
+| set-in-rock-2, 40 m | 2.27 → 1.59 | 0.75 → 0.57 |
+| set-in-rock-2, the whole level | 3.09 → 2.93 | 0.86 → 0.86 |
+| windows, no building in the view, 8 m | 1.33 → 0.35 | 0.65 → 0.35 |
+| windows, at the buildings, 12 m | 2.81 → 2.09 | 1.33 → 1.05 |
+| windows, the whole level | 1.97 → 1.96 | 0.74 → 0.75 |
+
+p99 of the time between frames, ms, phase 08 → now:
+
+| Route | 780M | RTX 5050 |
+| --- | --- | --- |
+| fall44 | 11.1 (10.9–12.1) → 10.6 (10.4–10.8) | 11.5 (10.7–11.5) → 10.6 (10.4–11.4) |
+| turn20 | 13.0 (12.8–13.3) → 10.9 (10.8–11.2) | 10.6 (10.3–10.9) → 10.7 (10.6–10.8) |
+| zoom | 13.1 (13.0–13.3) → 11.1 (10.9–11.2) | 11.0 (10.6–11.7) → 10.8 (10.5–11.2) |
+| switch | 13.8 (12.9–13.8) → 10.8 (10.7–10.9) | 11.2 (11.0–11.2) → 10.8 (10.5–11.5) |
+| overview | 10.8 (10.5–10.9) → 10.6 (10.4–10.6) | 10.5 (10.4–10.6) → 10.5 (10.5–10.5) |
+
+- Of the 508,775 triangles of set-in-rock-2 the picture now takes 0 a frame in fall44, 50 thousand in switch and
+  160 thousand in zoom, which ends at the whole level.
+- The whole level on the 780M is from eight runs of each in turn: both lie about 2.75 or about 3.1 ms.
+- The longest frame did not change (zoom on the 780M 34–36 ms): it is not the triangles.
+- Detail stands in for less time on the 780M, 678 → 100 ms in zoom and 714 → 0 in fall44: preparing the rock takes
+  the processor half as long there (p99 5.6 → 3.1 ms), which shares its memory with the GPU.
+
+**No levels of detail.** 508,775 triangles that touch no pixel cost the 780M 0.75 ms a frame, so a coarser mesh for
+wide views could save at most that in a view that takes 3 of 16.7 ms, for a second mesh of 10 MiB and a change of
+mesh that must not be seen. It becomes worth its price with several times as many triangles in one view.
+
+**Where the windows' triangles come from** (`examples/windows.json`, 8 windows with 128 frames and 142 openings;
+every triangle counted once, the sum is that of the mesh):
+
+| Part | Triangles |
+| --- | --- |
+| ribs of the panoramas and the edges they share | 78,446 |
+| the frames' inner edges, rounded in 3 steps | 49,446 |
+| flat faces of the frames, bottoms of the vents | 37,586 |
+| grooves round the frames | 20,044 |
+| sills and reveals | 9,906 |
+| the rear walls round them | 22,882 |
+| everything else of the four buildings | 110,465 |
+| **the mesh** | **328,775** |
+| added where traces of the rock lie on it | 281,630 |
+| **drawn** | **610,405** |
+
+- The earlier pair of 283,993 and 114,841 triangles is two variants of a test scene and cannot be compared with
+  this level.
+- The windows' curves are not drawn too finely: between two of their points they are off by 0.36 mm in the median,
+  1.0 mm at p95 and 3.0 mm at most. At the closest view (2 m across, 640 pixels per metre) that is 0.2, 0.6 and 1.9
+  pixels, so no point can go without passing the 0.25 pixels that were set as the limit.
+- None of their points is doubled or in line with its neighbours. 479 triangles have no area as drawn, 110 come
+  twice: 0.2 % together.
+- The front walls and roofs near the rock grow from 33,994 to 288,102 triangles, cut to 6 cm so that their
+  corners can carry minerals and sediment; 60,043 of those added carry none. They are cut because a neighbour
+  shares their edge, and leaving them whole would open cracks.
+- So the generator stays as it is. **A job of its own for later**: laying the rock's traces on the buildings
+  as a texture, as the rock has them, would take up to 281,630 triangles off this level. It is another way to draw
+  them and needs its own comparison of pictures.
+
+Checks: `engine.render.triangle-runs` (400 views against every single triangle), `engine.render.terrain-shading` (ten
+views with and without rock, near against all: the same picture; nothing in view gives an empty one). They fail
+when a chunk, a corner or an edge of the view is left out, when runs are not joined or kept from before, when the
+shadows or the skin ask for another place, and when an empty view keeps the old picture. 14 reference pictures unchanged
+bit for bit on both GPUs; 275 tests; Windows builds. Leave out with `--without near-buildings`.
+
 ## Going on
 
-Next: phase 09, visibility and levels of detail of the buildings, and where the windows' triangles come from.
+Next: phase 10, play and its clocks do not depend on drawing.

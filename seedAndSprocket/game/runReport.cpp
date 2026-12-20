@@ -39,6 +39,8 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
     prkos::paint::RenderStats drawn;
     const auto raise = [](std::size_t& to, std::size_t value) { to = std::max(to, value); };
     double depthTexels = 0, rayTexels = 0, movedTexels = 0;
+    prkos::paint::BuildingWork triangles; // of all frames, and the most there were
+    std::size_t draws = 0;
     std::array<std::size_t, static_cast<std::size_t>(prkos::paint::ShadowWork::Cause::First) + 1> causes{};
     for (std::size_t i = 0; i < records.size(); ++i) {
         const FrameRecord& f = records[i];
@@ -80,6 +82,11 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
         rayTexels += static_cast<double>(f.drawn.shadows.rays);
         movedTexels += static_cast<double>(f.drawn.shadows.moved);
         ++causes.at(static_cast<std::size_t>(f.drawn.shadows.cause));
+        raise(triangles.all, f.drawn.buildings.all);
+        triangles.picture += f.drawn.buildings.picture;
+        triangles.depth += f.drawn.buildings.depth;
+        triangles.skin += f.drawn.buildings.skin;
+        draws += f.drawn.draws;
         worstHole = std::max(worstHole, f.rock.uncovered / view);
         worstStand = std::max(worstStand, stands / view);
         standsMs += stands > nothing ? shownMs : 0;
@@ -120,6 +127,12 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
     const double perFrame = 1e-6 / static_cast<double>(records.size());
     SDL_Log("run: shadow texels a frame, millions: depth=%.3f rays=%.3f moved=%.3f", depthTexels * perFrame,
             rayTexels * perFrame, movedTexels * perFrame);
+    SDL_Log("run: triangles of buildings a frame, thousands: picture=%.1f shadow depth=%.1f skin=%.1f, of "
+            "%.1f there are; draws of everything %.0f",
+            static_cast<double>(triangles.picture) * perFrame * 1000,
+            static_cast<double>(triangles.depth) * perFrame * 1000,
+            static_cast<double>(triangles.skin) * perFrame * 1000, static_cast<double>(triangles.all) / 1000,
+            static_cast<double>(draws) * perFrame * 1e6);
     std::string reasons;
     for (std::size_t i = 0; i < causes.size(); ++i) {
         reasons += std::string(i ? " " : "") +
@@ -145,12 +158,21 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
 
 void RunReport::save(const std::filesystem::path& file) const {
     std::ofstream out(file);
-    constexpr std::array<const char*, 25> columns{
-        "at_ms",        "sim_s",        "interval_ms",   "work_ms",      "prepare_ms",
-        "uploaded",     "texture_mib",  "wanted",        "detail",       "empty",
-        "earlier",      "outdated",     "resident",      "uncovered",    "late",
-        "shadow_cause", "shadow_depth", "shadow_rays",   "shadow_moved", "shadow_step_px",
-        "surfaces_mib", "coarser",      "elsewhere_mib", "switched",     "textures_made"};
+    constexpr std::array<const char*, 29> columns{"at_ms",          "sim_s",
+                                                  "interval_ms",    "work_ms",
+                                                  "prepare_ms",     "uploaded",
+                                                  "texture_mib",    "wanted",
+                                                  "detail",         "empty",
+                                                  "earlier",        "outdated",
+                                                  "resident",       "uncovered",
+                                                  "late",           "shadow_cause",
+                                                  "shadow_depth",   "shadow_rays",
+                                                  "shadow_moved",   "shadow_step_px",
+                                                  "surfaces_mib",   "coarser",
+                                                  "elsewhere_mib",  "switched",
+                                                  "textures_made",  "building_picture",
+                                                  "building_depth", "building_skin",
+                                                  "draws"};
     for (std::size_t i = 0; i < columns.size(); ++i) {
         out << (i ? "," : "") << columns[i];
     }
@@ -158,7 +180,7 @@ void RunReport::save(const std::filesystem::path& file) const {
     for (const FrameRecord& f : records) {
         const auto& r = f.rock;
         const auto share = [&](double pixels) { return pixels / view; };
-        const std::array<double, 25> row{f.atMs,
+        const std::array<double, 29> row{f.atMs,
                                          f.simSeconds,
                                          f.intervalMs,
                                          f.workMs,
@@ -182,7 +204,11 @@ void RunReport::save(const std::filesystem::path& file) const {
                                          static_cast<double>(f.coarser),
                                          static_cast<double>(f.memory.elsewhere) / (1 << 20),
                                          static_cast<double>(f.switched),
-                                         static_cast<double>(f.texturesMade)};
+                                         static_cast<double>(f.texturesMade),
+                                         static_cast<double>(f.drawn.buildings.picture),
+                                         static_cast<double>(f.drawn.buildings.depth),
+                                         static_cast<double>(f.drawn.buildings.skin),
+                                         static_cast<double>(f.drawn.draws)};
         static_assert(row.size() == columns.size());
         for (std::size_t i = 0; i < row.size(); ++i) {
             out << (i ? "," : "") << row[i];

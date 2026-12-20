@@ -1005,6 +1005,52 @@ int main(int argc, char** argv) {
                 }
             }
 
+            // -- only the buildings' triangles near what is drawn: the same picture as with all of them, in
+            // views that show much, little and nothing of the building, or let it reach in over one edge
+            // only, and its shadows with them
+            size_t given = 0, all = 0, away = 0;
+            for (const auto& tiles : {std::span<const TerrainQuad>{ahead}, std::span<const TerrainQuad>{}}) {
+                for (const auto& [centre, zoom] : {std::pair{WorldPoint{8, 8}, 1.},
+                                                   {WorldPoint{8, 8}, 6.},
+                                                   {WorldPoint{11.4, 4.2}, 12.},
+                                                   {WorldPoint{3, 12.5}, 3.},
+                                                   {WorldPoint{-5, 8}, 1.},
+                                                   {WorldPoint{15, 8}, 1.},
+                                                   {WorldPoint{8, -5.5}, 1.},
+                                                   {WorldPoint{8, 13.5}, 1.},
+                                                   {WorldPoint{8, 8}, .2},
+                                                   {WorldPoint{300, 8}, 1.}}) {
+                    std::array<std::vector<std::uint8_t>, 2> pictures;
+                    for (const bool near : {false, true}) {
+                        Appearance look;
+                        look.nearBuildings = near;
+                        look.shadowDetail = Detail::Half; // nothing it shows or casts stays for the next
+                        painter.draw(still, {SIZE, SIZE, SIZE, SIZE}, look, true,
+                                     {.rock = tiles, .buildings = concrete});
+                        look.shadowDetail = Detail::Full;
+                        requireGpu(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) && SDL_RenderClear(renderer),
+                                   "Clear the target");
+                        const auto stats = painter.draw({centre, zoom}, {SIZE, SIZE, SIZE, SIZE}, look, true,
+                                                        {.rock = tiles, .buildings = concrete});
+                        pictures[near] = readBack(renderer);
+                        if (near) {
+                            given += stats.buildings.picture;
+                            away = stats.buildings.picture; // of the last view
+                            all += stats.buildings.all;
+                        } else if (stats.buildings.picture != stats.buildings.all) {
+                            fail("not all triangles are drawn when all are asked for");
+                        }
+                    }
+                    if (pictures[0] != pictures[1]) {
+                        fail("the triangles near the view do not make the picture of all of them");
+                    }
+                }
+            }
+            std::cout << "triangles of the building near ten views: " << given << " of " << all << "\n";
+            if (given == 0 || given >= all || away != 0) {
+                fail("views are given triangles that are far from them");
+            }
+
             // -- shadows whose resolution goes in steps while the view zooms: most are kept on the way, they
             // look nearer to those of the screen's resolution than those of half of it do, and those of the
             // view at rest are the same

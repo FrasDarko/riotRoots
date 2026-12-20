@@ -201,6 +201,11 @@ A change of the material uploads nothing. In Foundry `--focus x y width --channe
 without light, `uv` slanting bands cut through space, which break where a surface's place does, and `normal`
 the normal the light takes.
 
+Their triangles are one list, whose order is the picture. A pass is handed only those near what it draws, in
+that order (`src/triangleRuns.hpp`: a box round every 512 consecutive ones; `engine.render.triangle-runs`), so
+the buildings far from the view cost nothing. `RenderStats::buildings` says how many there were for each pass,
+and `Appearance::nearBuildings` turns it off, to compare.
+
 Buildings cast shadows as the rock does: their triangles go into the shadow lattice, where they are solid
 behind their nearest depth, so a roof shades the inside behind it, a slab what hangs under it, and all of
 them the rock and the models, from the sun and from the lamps. They lie in the sun's shadows as

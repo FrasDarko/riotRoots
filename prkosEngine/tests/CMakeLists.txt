@@ -99,6 +99,10 @@ add_test(NAME engine.render.ceramic-tile COMMAND ceramic_tile_tests "${assets}/m
 prkos_engine_test_program(terrain_demand_tests terrainDemandTests.cpp INTERNAL LIBS prkos::render)
 add_test(NAME engine.render.terrain-demand COMMAND terrain_demand_tests)
 
+# Which triangles of the buildings a view is given.
+prkos_engine_test_program(triangle_runs_tests triangleRunsTests.cpp INTERNAL LIBS prkos::render)
+add_test(NAME engine.render.triangle-runs COMMAND triangle_runs_tests)
+
 # The terrain's GPU shading against the painter's picture, and the sun's shadows of rock and buildings. Needs an
 # SDL GPU device (no window); skipped (exit code 77) without one.
 prkos_engine_test_program(terrain_shading_tests terrainShadingTests.cpp INTERNAL

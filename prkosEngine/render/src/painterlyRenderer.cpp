@@ -5,6 +5,7 @@
 #include "prkos/procgen/terrain/scene.hpp"
 #include "prkos/procgen/terrainPaint/painter.hpp"
 #include "prkos/sokrat/scaleSteps.hpp"
+#include "triangleRuns.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -14,7 +15,6 @@
 #include <limits>
 #include <numbers>
 #include <optional>
-#include <ranges>
 namespace prkos::paint {
 namespace {
 using Canvas = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
@@ -273,9 +273,12 @@ struct PainterlyRenderer::Impl {
     struct BuildingSet {
         Buffer vertices;
         Uint32 count{};
+        TriangleRuns runs;
         std::shared_ptr<const std::vector<BuildingVertex>> shown;
     };
     BuildingSet buildingsSet, buildingsBehind;
+    bool nearBuildings = true;               ///< Appearance::nearBuildings, of this frame.
+    std::vector<TriangleRuns::Run> runsNear; ///< What findTriangles found last.
     /// The fine surface of their material, loaded with the first building.
     struct Ceramic {
         Texture surface, wear;
@@ -310,10 +313,9 @@ struct PainterlyRenderer::Impl {
         /// The view gets new texels in strips of so many.
         static constexpr int step = 64;
     } skin;
-    /// For the shadows the lattice keeps (castersOf): how many times each was uploaded, the box round the
-    /// buildings as drawn, and how far back the deepest of what they take reaches, metres.
+    /// For the shadows the lattice keeps (castersOf): how many times each was uploaded, and how far back the
+    /// deepest of what the buildings take reaches, metres.
     std::uint32_t cutUploads{}, buildingUploads{};
-    Bounds buildingBounds{};
     double cutDepthM{};
     /// The shadow lattice (castShadows): the depth of the rock and the buildings, the nearest depth of its
     /// 4 x 4 and 16 x 16 blocks, the texels in the sun's shadow (`hits`) and softened, and those in each
@@ -644,23 +646,16 @@ struct PainterlyRenderer::Impl {
                 set.vertices =
                     uploadBuffer(device, std::as_bytes(std::span{*given}), SDL_GPU_BUFFERUSAGE_VERTEX);
                 set.count = Uint32(given->size());
+                set.runs = TriangleRuns(*given);
             }
             return true;
         };
         if (show(buildingsSet, level.buildings)) {
-            buildingBounds = {};
             ++buildingUploads;
-            if (buildingsSet.count) {
-                const auto& shown = *buildingsSet.shown;
-                const auto [left, right] =
-                    std::ranges::minmax(shown | std::views::transform(&BuildingVertex::x));
-                const auto [top, bottom] =
-                    std::ranges::minmax(shown | std::views::transform(&BuildingVertex::y));
-                buildingBounds = {left, right, top, bottom};
-            }
         }
         show(buildingsBehind, level.buildingsBehind);
         stats.meshBytes += size_t(buildingsSet.count + buildingsBehind.count) * sizeof(BuildingVertex);
+        stats.buildings.all = size_t(buildingsSet.count + buildingsBehind.count) / 3;
         if (!ceramic && (buildingsSet.count || buildingsBehind.count)) {
             loadCeramic();
         }
@@ -755,10 +750,26 @@ struct PainterlyRenderer::Impl {
     SDL_GPUTextureSamplerBinding cutBinding() const {
         return {cut ? cut.get() : noTexture.get(), nearestSampler.get()};
     }
-    /// Draw the triangles of a set of buildings with the bound pipeline (building.vert), in a target whose
-    /// centre and scale `frame` holds, its depths from `zLo` on.
-    void drawBuildingTriangles(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const BuildingSet& set,
-                               const std::array<float, 4>& frame, double zLo, RenderStats& stats) {
+    /// The box of texels `area`, of `perMetre` to the metre, in level metres, with a texel to spare.
+    static Bounds metresOf(const Area& area, double perMetre) {
+        return {(area.x0 - 1) / perMetre, (area.x1 + 1) / perMetre, (area.y0 - 1) / perMetre,
+                (area.y1 + 1) / perMetre};
+    }
+    /// Find the triangles of a set of buildings to draw where only `area` is drawn (metresOf), for
+    /// drawBuildingTriangles. @return Whether there are any.
+    bool findTriangles(const BuildingSet& set, const Bounds& area) {
+        if (nearBuildings) {
+            set.runs.within(area, runsNear);
+        } else {
+            runsNear.assign(set.count ? 1 : 0, {0, set.count});
+        }
+        return !runsNear.empty();
+    }
+    /// Draw the triangles of a set of buildings that findTriangles found with the bound pipeline
+    /// (building.vert), in a target whose centre and scale `frame` holds, its depths from `zLo` on.
+    /// @return How many.
+    size_t drawBuildingTriangles(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const BuildingSet& set,
+                                 const std::array<float, 4>& frame, double zLo, RenderStats& stats) {
         const std::array<float, 12> place{frame[0],
                                           frame[1],
                                           frame[2],
@@ -772,8 +783,14 @@ struct PainterlyRenderer::Impl {
         SDL_PushGPUVertexUniformData(cmd, 0, place.data(), sizeof(place));
         const SDL_GPUBufferBinding vertices{set.vertices.get(), 0};
         SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
-        SDL_DrawGPUPrimitives(pass, set.count, 1, 0, 0);
-        ++stats.draws;
+        size_t drawn = 0;
+        for (const auto& run : runsNear) { // in their order, which is the picture's
+            SDL_DrawGPUPrimitives(pass, run.count, 1, run.first, 0);
+            drawn += run.count;
+        }
+        stats.draws += runsNear.size();
+        stats.vertices += drawn;
+        return drawn / 3;
     }
     SkinBlock skinBlock(const buildings::Material& m) const {
         constexpr auto& f = buildings::reliefField;
@@ -862,7 +879,8 @@ struct PainterlyRenderer::Impl {
             for (int j = repeats.y0; j < repeats.y1; j++) {
                 for (int i = repeats.x0; i < repeats.x1; i++) {
                     const Area repeat{i * skin.w, j * skin.h, (i + 1) * skin.w, (j + 1) * skin.h};
-                    const SDL_Rect scissor = fresh.meet(repeat).shifted(-repeat.x0, -repeat.y0).rect();
+                    const Area part = fresh.meet(repeat);
+                    const SDL_Rect scissor = part.shifted(-repeat.x0, -repeat.y0).rect();
                     SDL_SetGPUScissor(pass, &scissor);
                     SDL_BindGPUGraphicsPipeline(pass, buildingSkinNone.get());
                     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
@@ -872,8 +890,8 @@ struct PainterlyRenderer::Impl {
                         float((i + .5) * skin.w / perMetre), float((j + .5) * skin.h / perMetre),
                         float(2 * perMetre / skin.w), float(-2 * perMetre / skin.h)};
                     for (const auto* set : {&buildingsBehind, &buildingsSet}) { // as they are drawn
-                        if (set->count) {
-                            drawBuildingTriangles(cmd, pass, *set, frame, 0, stats);
+                        if (findTriangles(*set, metresOf(part, perMetre))) {
+                            stats.buildings.skin += drawBuildingTriangles(cmd, pass, *set, frame, 0, stats);
                         }
                     }
                 }
@@ -887,6 +905,7 @@ struct PainterlyRenderer::Impl {
     /// in front of their fronts), then their triangles in their own order where they lie in front of it, in
     /// the shadows castShadows cast. Those the rock covers: their triangles only, without shadows. Depths as
     /// the models' (paintModels).
+    /// @pre findTriangles found those of this set.
     /// @param light The level's light (levelLight()).
     /// @param sun Towards the level's sun (sunlight()).
     void drawBuildings(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const BuildingSet& set,
@@ -948,8 +967,7 @@ struct PainterlyRenderer::Impl {
             {skin.used ? skin.slopes.get() : noTexture.get(),
              skin.used ? skin.sampler.get() : nearestSampler.get()}};
         SDL_BindGPUFragmentSamplers(pass, 0, maps, 6);
-        drawBuildingTriangles(cmd, pass, set, frame, zLo, stats);
-        stats.vertices += set.count;
+        stats.buildings.picture += drawBuildingTriangles(cmd, pass, set, frame, zLo, stats);
     }
     /// Make room for a lattice of w x h texels.
     /// @return True when its textures were made anew: what they kept is gone.
@@ -1221,7 +1239,7 @@ struct PainterlyRenderer::Impl {
             casters.push_back({{buildingUploads, 0},
                                buildingsSet.count,
                                Caster::Kind::Buildings,
-                               texelsOf(buildingBounds)});
+                               texelsOf(buildingsSet.runs.bounds())});
         }
         if (cut) {
             const auto& f = *cutShown;
@@ -1383,12 +1401,13 @@ struct PainterlyRenderer::Impl {
                 SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
                 ++stats.draws;
             }
-            if (buildingsSet.count && !texelsOf(buildingBounds).meet(here).empty()) {
+            if (findTriangles(buildingsSet, metresOf(here, l.perMetre))) {
                 SDL_BindGPUGraphicsPipeline(pass, buildingDepth.get());
-                drawBuildingTriangles(cmd, pass, buildingsSet,
-                                      {float(centre.x), float(centre.y), float(2 * l.perMetre / l.w),
-                                       float(-2 * l.perMetre / l.h)},
-                                      zLo, stats);
+                stats.buildings.depth +=
+                    drawBuildingTriangles(cmd, pass, buildingsSet,
+                                          {float(centre.x), float(centre.y), float(2 * l.perMetre / l.w),
+                                           float(-2 * l.perMetre / l.h)},
+                                          zLo, stats);
             }
         }
         SDL_EndGPURenderPass(pass);
@@ -1913,14 +1932,17 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
     stats.targetBytes = impl->targetBytes();
     auto* cmd = SDL_AcquireGPUCommandBuffer(impl->device);
     requireGpu(cmd != nullptr, "Acquire material command");
+    impl->nearBuildings = look.nearBuildings;
     impl->showBuildings(level, stats);
     impl->keepSkin(cmd, level, camera, viewport, look, view, stats);
     impl->castShadows(cmd, level, camera, viewport, stats);
     impl->showDaylight(level.daylight, stats);
     bool first = true;
     const auto light = Impl::levelLight(level);
+    const double pixel = 1 / camera.pixelsPerMeter(viewport);
+    const Bounds seen{view.left - pixel, view.right + pixel, view.top - pixel, view.bottom + pixel};
     const auto drawBuildings = [&](const Impl::BuildingSet& set) {
-        if (set.count) {
+        if (impl->findTriangles(set, seen)) {
             auto* pass = impl->beginPass(cmd, first, true);
             impl->drawBuildings(cmd, pass, set, level, camera, viewport, look, light,
                                 sunlight(look.perspective), stats);
@@ -1936,6 +1958,9 @@ RenderStats PainterlyRenderer::draw(const Camera& camera, const Viewport& viewpo
         first = false;
     }
     drawBuildings(impl->buildingsSet);
+    if (first && impl->modelsShown.empty()) { // nothing is in the view: the picture is an empty one
+        SDL_EndGPURenderPass(impl->beginPass(cmd, first));
+    }
     // The models stand in the gameplay plane: in front of the rock and the buildings behind it, and of the
     // buildings' fronts, which never cover a character in the level's plane: the plane's own ground and walls
     // are solid. Among themselves they are depth tested.

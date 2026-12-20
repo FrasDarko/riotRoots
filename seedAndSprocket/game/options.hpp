@@ -53,6 +53,8 @@ struct Features {
     bool shadowSteps = true;
     /// While the view zooms its shadows keep their resolution for a while, and what was cast of them.
     bool shadowScale = true;
+    /// Only the buildings' triangles near what is drawn are handed to the GPU.
+    bool nearBuildings = true;
 };
 /// @brief What the player or a script asked for on the command line.
 struct Options {

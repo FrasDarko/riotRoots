@@ -130,6 +130,7 @@ Game::Game(const Options& requested)
     look.perspective = world.perspective();
     look.keepShadowDepth = options.features.shadowDepth;
     look.stepShadowScale = options.features.shadowScale;
+    look.nearBuildings = options.features.nearBuildings;
     if (options.daySeconds > 0) {
         day.emplace(options.daySeconds, options.dayStart);
     }

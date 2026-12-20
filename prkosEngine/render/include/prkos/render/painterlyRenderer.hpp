@@ -104,6 +104,9 @@ struct Appearance {
     /// coarser than the screen's, so that most of them are kept from frame to frame. Once it rests they are
     /// cast at the screen's own. Off: in every frame at the screen's own, all anew.
     bool stepShadowScale = false;
+    /// Hand the GPU only those triangles of the buildings that lie near what is drawn. The picture is the
+    /// same without; off, all of them are drawn in every pass: to compare with.
+    bool nearBuildings = true;
     bool operator==(const Appearance&) const = default;
 };
 /// @brief The light of PainterlyRenderer::drawModels, for models drawn without a level (a tool's test
@@ -144,6 +147,13 @@ struct ShadowWork {
 };
 /// @return "nothing", "casters", ...
 const char* causeName(ShadowWork::Cause cause);
+/// @brief The triangles of the buildings that were handed to the GPU for a frame, by what for.
+struct BuildingWork {
+    size_t all{};     ///< Those there are.
+    size_t picture{}; ///< For the picture itself.
+    size_t depth{};   ///< For the depth shadows are cast from, where it is cast anew.
+    size_t skin{};    ///< For the relief of their material, where it comes into view.
+};
 /// @brief Last-frame CPU elapsed milliseconds. Byte counts are live allocation estimates without driver
 /// padding.
 struct RenderStats {
@@ -154,6 +164,7 @@ struct RenderStats {
     size_t vertices{};    ///< Submitted triangle-list vertices.
     size_t models{};      ///< Model instances drawn in the view.
     ShadowWork shadows{};
+    BuildingWork buildings{};
 };
 /// @brief A vertex of the buildings set into the rock (Backdrop::buildings), three to a triangle.
 struct BuildingVertex {

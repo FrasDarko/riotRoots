@@ -147,7 +147,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   the shadows of a passing day keep their depth and move in steps of a pixel; the rock's textures have a
   hard limit, under which it is shown coarser, and are all made while the level loads; the rock around the
   other characters is painted before the view goes there; a change of character takes the camera there in one
-  movement, and the character takes commands when it can be seen well.
+  movement, and the character takes commands when it can be seen well; only the triangles of buildings near the
+  view are drawn.
 
 ## Missing
 
