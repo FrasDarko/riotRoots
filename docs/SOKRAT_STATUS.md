@@ -773,9 +773,10 @@ from the view and was not there in full detail (a stand-in counts as late):
 - Measured before the corrections above. After them `turn20`, `zoom` and `switch` on the 780M and `switch` on the
   RTX 5050 are the same within their scatter (p99 11.5, 12.9, 12.9 and 11.8 ms, no holes).
 
-What a player notices: never a hole in the rock; soft rock for a moment at the end of a zoom, a change of character
-or on four cores; one movement of the camera to the other character instead of a cut, who answers when seen well; no
-stutter while the sun turns on the weaker GPU. What was not tried is written in each phase; the main ones:
+What a player notices: never a hole in the rock; soft rock while the view zooms or goes to another character (0.25
+to 0.6 s at a time, gone before it rests) and on four cores; one movement of the camera to the other character
+instead of a cut, who answers when seen well; no stutter while the sun turns on the weaker GPU. What was not tried
+is written in each phase; the main ones:
 
 - **No weaker GPU and no Windows machine.** Four threads are not a weaker GPU. Windows builds in every phase and has
   not been run.
@@ -796,5 +797,14 @@ Leaving parts out: `--without` with `resident`, `foresight`, `interim`, `elsewhe
 
 ## Going on
 
-All phases of the specification are done. Next, asked for by the owner: find out by measuring which optimisation would
-help most now, and make it.
+All phases of the specification are done. The owner asked which optimisation would help most now, for the analysis
+only: nothing of it is begun.
+
+- What is left to wait for is loading: 3.2 s for the level and 0.7 to 0.9 s for the coarse rock; a change in Foundry
+  waits for much of the same code (phase 11). On the loading thread, `set-in-rock-2`: rock 1.38 s, buildings 0.39 s,
+  the traces about 0.75 s on all threads, then `refineShell` 0.54 s on one, the painter's `prepare` 0.2 s.
+- Single places in it: `refineShell` runs on one thread; `geometry::covers` goes through every edge of every ring
+  (60 % of the buildings' time); `jsm::toInt32` takes 30 % of the rock's processor time, with an `fmod` also for
+  numbers that already fit; `prepare` waits for the buildings without needing them. Together about 1 s, an estimate.
+- The painter (28 ms a tile on one thread, 300 tiles a second on 15) has no such place. The GPU's share is within
+  its time at 1920 x 1080; a weaker GPU or 3840 x 2160 would put the sun's shadows first (phase 13).
