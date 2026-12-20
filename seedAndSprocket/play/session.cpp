@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace seedAndSprocket::play {
 namespace {
@@ -39,7 +40,8 @@ Session::Session(const Arena& arena, const SessionTuning& tuning, const SeedKind
                  const SeedBehaviours& behaviours, SessionSetup setup)
     : arena_(&arena), tuning_(&tuning), kinds_(&kinds),
       level_{arena.solid, {0, 0, arena.width, arena.height}}, rig_(biped::defaultBodySpec()),
-      sourceThatWaits_(setup.sourceThatWaits), seeds_(kinds, behaviours), lastTiming_(tuning.timing) {
+      experiment_(setup.experiment), sourceThatWaits_(setup.sourceThatWaits), seeds_(kinds, behaviours),
+      lastTiming_(tuning.timing) {
     for (int i = 0; i < setup.batters; ++i) {
         addBatter();
     }
@@ -72,6 +74,7 @@ int Session::addBatter(std::optional<Vec2> spawn) {
                     : list.empty() ? Vec2{60, arena_->height - 141}
                                    : list[static_cast<std::size_t>(batterCount()) % list.size()];
     batters_.push_back(std::make_unique<Batter>(rig_, tuning_->batter, *arena_, at));
+    batterPrograms_.emplace_back();
     return batterCount() - 1;
 }
 
@@ -84,7 +87,77 @@ int Session::addCrawler(std::optional<Vec2> spawn) {
     bot.spawn = at;
     bot.place(*arena_, at);
     crawlerButtons_.emplace_back();
+    crawlerPrograms_.emplace_back();
     return crawlerCount() - 1;
+}
+
+const Session::Program& Session::program(CharacterRef who) const {
+    if (!has(who)) {
+        throw std::invalid_argument("the session has no such character");
+    }
+    return (who.kind == CharacterKind::Batter ? batterPrograms_
+                                              : crawlerPrograms_)[static_cast<std::size_t>(who.index)];
+}
+
+Session::Program& Session::program(CharacterRef who) {
+    return const_cast<Program&>(std::as_const(*this).program(who));
+}
+
+void Session::commandBy(CharacterRef who, CommandSource source, CommandWriter writer) {
+    Program& p = program(who);
+    if (source == CommandSource::Player || !writer) {
+        throw std::invalid_argument("a program that commands a character needs a writer and is no player");
+    }
+    if (source == CommandSource::Test && !experiment_) {
+        throw std::invalid_argument("test commands are for a session made for an experiment");
+    }
+    p = {source, std::move(writer), {}};
+    dropPresses(who);
+}
+
+void Session::commandByPlayer(CharacterRef who) {
+    program(who) = {};
+    dropPresses(who);
+}
+
+CommandSource Session::commandSource(CharacterRef who) const {
+    return program(who).source;
+}
+
+void Session::dropPresses(CharacterRef who) {
+    if (who.kind == CharacterKind::Batter) {
+        Batter& b = batter(who.index);
+        b.buttons = {};
+        b.pendingJump = b.pendingAerial = false;
+        // (a press that still waited for the ground belongs to who made it)
+        b.body.jumpBufferSeconds = b.body.aerialBufferSeconds = 0;
+    } else {
+        crawlerButtons_[static_cast<std::size_t>(who.index)] = {};
+    }
+}
+
+void Session::askPrograms() {
+    const auto ask = [&](std::vector<Program>& programs, CharacterKind kind) {
+        for (std::size_t i = 0; i < programs.size(); ++i) {
+            if (programs[i].writer) {
+                programs[i].asked = programs[i].writer({*this, {kind, static_cast<int>(i)}, stepCount_});
+            }
+        }
+    };
+    ask(batterPrograms_, CharacterKind::Batter);
+    ask(crawlerPrograms_, CharacterKind::Crawler);
+    for (std::size_t i = 0; i < batters_.size(); ++i) {
+        if (batterPrograms_[i].writer) {
+            Batter& b = *batters_[i];
+            b.buttons = batterPrograms_[i].asked;
+            b.intent = b.intentFor(b.buttons);
+        }
+    }
+    for (std::size_t i = 0; i < crawlers_.size(); ++i) {
+        if (crawlerPrograms_[i].writer) {
+            crawlerButtons_[i] = crawlerPrograms_[i].asked;
+        }
+    }
 }
 
 void Session::toSpawn(CharacterRef who) {
@@ -271,12 +344,23 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
 
     // The sources' presses, before the frame (the prototype's key handlers): switching, respawning,
     // throwing; then what each driven character is asked.
-    for (auto& b : batters_) {
-        b->buttons = {};
+    // What a program asked last stays held until it is asked again (a frame may have no step); its edges
+    // counted in their step.
+    const auto held = [](Program& p) {
+        p.asked.jumpPressed = p.asked.aerialPressed = false;
+        return p.asked;
+    };
+    for (std::size_t i = 0; i < batters_.size(); ++i) {
+        batters_[i]->buttons = held(batterPrograms_[i]);
     }
-    std::fill(crawlerButtons_.begin(), crawlerButtons_.end(), CharacterButtons{});
+    for (std::size_t i = 0; i < crawlers_.size(); ++i) {
+        crawlerButtons_[i] = held(crawlerPrograms_[i]);
+    }
     if (readers_.size() < sources.size()) {
         readers_.resize(sources.size());
+        for (std::size_t s = drivenBefore_.size(); s < sources.size(); ++s) {
+            drivenBefore_.push_back(controls_.driven(static_cast<int>(s)));
+        }
     }
     for (std::size_t s = 0; s < sources.size(); ++s) {
         const int source = static_cast<int>(s);
@@ -287,6 +371,19 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
         const std::optional<CharacterRef> who = controls_.driven(source);
         if (source == sourceThatWaits_ && who != before) {
             gate_.close(sources[s]);
+        }
+        // A change of character, by the switch or by a tool between two frames: nothing pressed for the one
+        // or the other before it counts after it, and the player who comes ends a companion's own decisions.
+        if (who != drivenBefore_[s]) {
+            for (const auto& changed : {drivenBefore_[s], who}) {
+                if (changed && has(*changed) && commandSource(*changed) == CommandSource::Player) {
+                    dropPresses(*changed);
+                }
+            }
+            if (who && has(*who) && commandSource(*who) == CommandSource::PuppetMaster) {
+                commandByPlayer(*who);
+            }
+            drivenBefore_[s] = who;
         }
         const prkos::input::ActionFrame f =
             source == sourceThatWaits_ ? gate_.pass(sources[s], actions_) : sources[s];
@@ -311,15 +408,15 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
                 throwSeed(c.index, target);
             }
         }
-        if (!who) {
-            continue;
+        if (!who || !has(*who) || commandSource(*who) != CommandSource::Player) {
+            continue; // (a program commands it: never both)
         }
-        if (who->kind == CharacterKind::Batter && who->index < batterCount()) {
+        if (who->kind == CharacterKind::Batter) {
             if (readers_[s].respawnPressed) {
                 toSpawn(*who);
             }
             batter(who->index).buttons = k;
-        } else if (who->kind == CharacterKind::Crawler && who->index < crawlerCount()) {
+        } else {
             if (readers_[s].respawnPressed) {
                 toSpawn(*who);
             }
@@ -330,9 +427,11 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
         b->intent = b->intentFor(b->buttons);
     }
 
-    // The fixed steps: every batter's body, then the seeds.
+    // The fixed steps: the programs asked, then every batter's body, then the seeds. (The Crawlers move once
+    // a frame, below, by what their programs asked last.)
     accumulator_ += dt;
     while (accumulator_ >= STEP) {
+        askPrograms();
         for (auto& b : batters_) {
             b->fixedStep(b->intent, level_, *arena_, STEP);
         }

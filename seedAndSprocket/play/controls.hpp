@@ -100,7 +100,17 @@ private:
     std::vector<int> driven_; // an index into owned_[source]
 };
 
-/// @brief What a character is asked in one frame. Edges are true for the frame they happened in.
+/// @brief What writes a character's commands. One of them at a time: they are never added up.
+enum class CommandSource {
+    Player, ///< The control source that drives it (`ControlAssignment`); while none does, it is asked
+            ///< nothing.
+    Test,   ///< A program in an isolated experiment (`SessionSetup::experiment`): a measurement, a test.
+    PuppetMaster, ///< A program in the game: the companion's own decisions. A player who takes the character
+                  ///< over ends them.
+};
+
+/// @brief What a character is asked in one frame, or by a program in one fixed step (`CommandWriter`,
+/// session.hpp). Edges are true for the frame, or the step, they happened in.
 struct CharacterButtons {
     bool left = false;
     bool right = false;

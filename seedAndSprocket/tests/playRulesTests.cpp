@@ -10,6 +10,10 @@
 //   courses      a course survives JSON and a file unchanged; bad documents are refused with a reason
 //   presets      every course in assets/courses loads and a batter at its spawn stands on ground
 //   controls     the bindings, the up-jumps rule, the switching and the handing over of characters
+//   commands     a player, a test or the companion commands a character, one at a time: the same commands
+//   give
+//                the same way whoever writes them, a press counts once however many steps a frame has, and
+//                none is carried over a change
 //   sliders      every tuning's slider table: keys, captions, ranges that hold the defaults, steps
 // Usage: play_rules_tests <rule> <assets folder>
 #include "play/playState.hpp"
@@ -23,6 +27,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <span>
 #include <string>
@@ -952,6 +957,205 @@ int handoverRule() {
     return r.finish("handover");
 }
 
+// ------------------------------------------------------------------------------------------ commands
+// Who writes a character's commands: a player, a test or the companion, one at a time.
+int commandsRule() {
+    Rules r;
+    Course course = flatCourse();
+    course.spawns.batters = {{400, 559}};
+    course.spawns.crawlers = {{1200, 559}};
+    const CourseMap map(course);
+    const Arena arena = map.arena();
+    const SessionTuning tuning;
+    const Kinds k;
+    constexpr double STEP = 1.0 / 120;
+    constexpr CharacterRef her{CharacterKind::Batter, 0}, machine{CharacterKind::Crawler, 0};
+    const SessionSetup experiment{.experiment = true};
+    const auto make = [&](SessionSetup setup) {
+        return std::make_unique<Session>(arena, tuning, k.kinds, k.behaviours, setup);
+    };
+
+    // A run by hand, its buttons kept step by step; the same given by a test moves both characters the same
+    // way, bit for bit, and at 30 frames a second her body too.
+    constexpr int frames = 420, change = 260;
+    std::vector<CharacterButtons> herTape, machineTape;
+    std::vector<std::vector<double>> byHand;
+    {
+        const auto s = make({});
+        Inputs in(s->actions(), 1);
+        const PlayActions& A = s->actions();
+        for (int i = 0; i < frames; ++i) {
+            const CharacterRef driven = *s->controls().driven(0);
+            s->step(STEP, in.frame(i, [&](int f, int, auto& v) {
+                value(v, A.right) = f >= 10 && f < 200 ? 1 : 0;
+                value(v, A.left) = f >= 300 ? 1 : 0;
+                value(v, A.walk) = f < 40 ? 1 : 0;
+                value(v, A.jump) = (f >= 90 && f < 120) || (f >= 130 && f < 150) ? 1 : 0;
+                value(v, A.aerial) = f == 220 ? 1 : 0;
+                value(v, A.switchCharacter) = f == change ? 1 : 0;
+            }));
+            const CharacterButtons shown = s->batter(0).buttons;
+            herTape.push_back(shown);
+            CharacterButtons steered;
+            steered.left = i >= 300;
+            machineTape.push_back(driven == machine ? steered : CharacterButtons{});
+            byHand.push_back(playState(*s));
+        }
+    }
+    const auto tape = [](const std::vector<CharacterButtons>& t) {
+        return
+            [&t](const CommandMoment& now) { return now.step < t.size() ? t[now.step] : CharacterButtons{}; };
+    };
+    {
+        const auto s = make(experiment);
+        s->commandBy(her, CommandSource::Test, tape(herTape));
+        s->commandBy(machine, CommandSource::Test, tape(machineTape));
+        bool same = true;
+        for (int i = 0; i < frames; ++i) {
+            s->step(STEP, {});
+            same = same && sameBits(playState(*s), byHand[static_cast<std::size_t>(i)]);
+        }
+        r.require(same, "recorded buttons move both characters as the player's did");
+        const auto slow = make(experiment);
+        slow->commandBy(her, CommandSource::Test, tape(herTape));
+        for (int i = 0; i < frames / 4; ++i) {
+            slow->step(4 * STEP, {});
+        }
+        r.require(slow->fixedSteps() == static_cast<std::uint64_t>(frames), "four steps in every frame");
+        r.require(std::abs(slow->batter(0).body.position.x - s->batter(0).body.position.x) < 1e-9 &&
+                      std::abs(slow->batter(0).body.position.y - s->batter(0).body.position.y) < 1e-9,
+                  "her body goes the same way at 30 frames a second");
+    }
+
+    // One press in a frame of several steps is one jump, not a jump and a double jump.
+    {
+        const auto s = make(experiment);
+        s->commandBy(her, CommandSource::Test, [](const CommandMoment& now) {
+            return CharacterButtons{.jumpHeld = now.step >= 41, .jumpPressed = now.step == 41};
+        });
+        int most = 0;
+        for (int i = 0; i < 25; ++i) {
+            s->step(6 * STEP, {});
+            most = std::max(most, s->batter(0).body.onGround ? 0 : s->batter(0).body.jumpsMade);
+        }
+        r.require(most == 1, "a press counts once");
+    }
+
+    // Both programs are asked before anyone moves, and see the same world.
+    {
+        const auto s = make(experiment);
+        std::vector<double> seenByHer, seenByMachine;
+        const auto look = [](std::vector<double>& out, bool right) {
+            return [&out, right](const CommandMoment& now) {
+                out.push_back(now.session.batter(0).body.position.x);
+                out.push_back(now.session.crawler(0).pose().position.x);
+                return CharacterButtons{.left = !right, .right = right};
+            };
+        };
+        s->commandBy(her, CommandSource::Test, look(seenByHer, true));
+        s->commandBy(machine, CommandSource::Test, look(seenByMachine, false));
+        for (int i = 0; i < 60; ++i) {
+            s->step(2 * STEP, {});
+        }
+        r.require(seenByHer.size() == 240 && sameBits(seenByHer, seenByMachine),
+                  "both are asked once a step, about the same moment");
+    }
+
+    // The player's keys and a program's commands are never added up; taking her over ends the companion's.
+    {
+        const auto s = make({});
+        Inputs in(s->actions(), 1);
+        const PlayActions& A = s->actions();
+        s->controls().drive(0, machine);
+        s->commandBy(her, CommandSource::PuppetMaster,
+                     [](const CommandMoment&) { return CharacterButtons{.left = true}; });
+        const auto keys = [&](int f, int, auto& v) {
+            value(v, A.right) = 1;
+            value(v, A.switchCharacter) = f == 60 ? 1 : 0;
+        };
+        const double from = s->batter(0).body.position.x;
+        for (int i = 0; i < 60; ++i) {
+            s->step(STEP, in.frame(i, keys));
+        }
+        r.require(s->batter(0).body.position.x < from - 10 && s->batter(0).body.velocity.x < 0,
+                  "the companion goes its own way while the player drives the other");
+        s->step(STEP, in.frame(60, keys));
+        r.require(s->commandSource(her) == CommandSource::Player,
+                  "the player who takes her over commands her");
+        const double turned = s->batter(0).body.position.x;
+        for (int i = 61; i < 160; ++i) {
+            s->step(STEP, in.frame(i, keys));
+        }
+        r.require(s->batter(0).body.position.x > turned, "and only the player does");
+        // While a program has her, the same keys do nothing to her.
+        s->commandBy(her, CommandSource::PuppetMaster,
+                     [](const CommandMoment&) { return CharacterButtons{}; });
+        for (int i = 160; i < 300; ++i) {
+            s->step(STEP, in.frame(i, keys));
+        }
+        r.require(s->batter(0).body.velocity.x == 0, "a held key does not move her beside a program");
+    }
+
+    // A change keeps how she moves, and forgets what was pressed: with the jump held across it she rises on
+    // and jumps no second time, and a press that waited for the ground is nobody's.
+    for (const bool buffered : {false, true}) {
+        const auto s = make({});
+        Inputs in(s->actions(), 1);
+        const PlayActions& A = s->actions();
+        bool pressedAgain = false;
+        int at = -1, jumps = 0;
+        bool wasOnGround = true;
+        for (int i = 0; i < 400; ++i) {
+            const prkos::platformer::Body before = s->batter(0).body;
+            // (pressed again just over the ground: it waits there for the landing)
+            pressedAgain = pressedAgain || (buffered && i > 80 && !before.onGround && before.velocity.y > 0 &&
+                                            before.jumpsMade == 2 && before.position.y > 545);
+            const bool now = at < 0 && (buffered ? before.jumpBufferSeconds > 0 && pressedAgain
+                                                 : i > 45 && !before.onGround && before.velocity.y < 0);
+            if (now) {
+                at = i;
+            }
+            s->step(STEP, in.frame(i, [&](int f, int, auto& v) {
+                value(v, A.right) = f >= 5 && at < 0 ? 1 : 0;
+                const bool second = buffered && f >= 62 && f < 70;
+                value(v, A.jump) = (f >= 40 && f < (buffered ? 60 : 400)) || second || pressedAgain ? 1 : 0;
+                value(v, A.switchCharacter) = f == at ? 1 : 0;
+            }));
+            const prkos::platformer::Body& after = s->batter(0).body;
+            if (now) {
+                r.require(after.velocity.x > 0 && std::abs(after.position.x - before.position.x) > 0.5 &&
+                              after.jump.has_value() == before.jump.has_value(),
+                          "the change keeps her speed and her jump");
+                r.require(after.jumpBufferSeconds == 0, "a waiting press is forgotten");
+            }
+            jumps += wasOnGround && !after.onGround && after.velocity.y < 0 ? 1 : 0;
+            wasOnGround = after.onGround;
+        }
+        r.require(at > 0, buffered ? "the case with a waiting press came" : "the case in the air came");
+        r.require(jumps == 1 && s->batter(0).body.onGround,
+                  "she lands and stays, " + std::to_string(jumps) + " jumps");
+    }
+
+    // Only an experiment takes test commands; nonsense is refused.
+    const auto refuses = [&](Session& s, CharacterRef who, CommandSource source, CommandWriter writer) {
+        try {
+            s.commandBy(who, source, std::move(writer));
+        } catch (const std::invalid_argument&) {
+            return true;
+        }
+        return false;
+    };
+    const auto still = [](const CommandMoment&) { return CharacterButtons{}; };
+    const auto game = make({});
+    const auto lab = make(experiment);
+    r.require(refuses(*game, her, CommandSource::Test, still), "a game refuses test commands");
+    r.require(!refuses(*lab, her, CommandSource::Test, still), "an experiment takes them");
+    r.require(refuses(*lab, her, CommandSource::Player, still), "a player is no program");
+    r.require(refuses(*lab, her, CommandSource::Test, {}), "a program needs a writer");
+    r.require(refuses(*lab, {CharacterKind::Crawler, 3}, CommandSource::Test, still), "nobody is there");
+    return r.finish("commands");
+}
+
 int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr, "usage: play_rules_tests <rule> <assets folder>\n");
@@ -986,6 +1190,9 @@ int main(int argc, char** argv) {
         }
         if (rule == "handover") {
             return handoverRule();
+        }
+        if (rule == "commands") {
+            return commandsRule();
         }
         if (rule == "sliders") {
             return slidersRule();

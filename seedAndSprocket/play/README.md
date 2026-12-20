@@ -20,7 +20,7 @@ Game units: 1 unit = 4 cm, x right, y down, 25 units a metre. The fixed step is 
 | `strikes.hpp` | `strikeFrame`: the bat against the seeds and any other `Strikeable` thing (prkos::strike) |
 | `shot.hpp` | The shot: its levels, its way and speed off the bat, the timing's levels and their windows |
 | `battingHelp.hpp` | The look-ahead, the meet (where and when the swing meets a seed) and the prediction of a release now |
-| `controls.hpp` | The game's actions and bindings (prkos::input), who drives which character |
+| `controls.hpp` | The game's actions and bindings (prkos::input), who drives which character, and what writes a character's commands (`CommandSource`) |
 | `playState.hpp` | The state of play and its events as numbers, and a digest of them, to compare two runs bit for bit |
 | `events.hpp` | What happened in a frame, for sound, effects and scores |
 | `sliders.hpp` | Slider and toggle metadata of the tunings, grouped like the prototype's panels |
@@ -71,6 +71,11 @@ exactly.
 - **A player.** `addBatter()` and/or `addCrawler()`, then `controls().assign(source, {...})` and one
   more `ActionFrame` in `step`'s sources. Nothing reads keys: a source is any `prkos::input` frame (a
   keyboard, a pad, a network peer, a script).
+- **A program instead of a player.** `commandBy(character, CommandSource::PuppetMaster, writer)`: the
+  writer is asked once every fixed step, before anyone moves, and answers with the buttons a player would
+  press; the rules move the character. One source commands a character at a time, what the former had
+  pressed is forgotten at a change, and a player who switches to the character takes it over.
+  `CommandSource::Test` is for measurements and tests, in a session made with `SessionSetup::experiment`.
 - **A tunable.** A member with its default and a comment in the tuning struct, and a row in its
   slider table (key, label, range, step, unit), so Puppetworks shows it.
 
