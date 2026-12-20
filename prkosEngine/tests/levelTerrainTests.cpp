@@ -1,12 +1,10 @@
 // Checks the bridge between the level (metres) and the terrain generator (world
 // units): the brief, its validation, the conversion of units, the ground survey
-// handed to level generation, reuse of unchanged solids, previews,
-// generation on several threads, the pieces the rock is generated in, and the
-// rock laid over rooms dug into it.
+// that buildings are cast on, reuse of unchanged solids, previews,
+// generation on several threads, and the pieces the rock is generated in.
 //
 //     level_terrain_tests
 #include "prkos/geometry/polygonChecks.hpp"
-#include "prkos/level/earthworks.hpp"
 #include "prkos/level/levelDocument.hpp"
 #include "prkos/level/levelTerrain.hpp"
 
@@ -314,8 +312,7 @@ void generationChecks() {
 }
 /// The terrain block of a level file: written, read back, validated.
 void documentChecks() {
-    const std::string bare = R"({"version": 3, "units": "m", "paths": [],
-        "generation": {"structure": "4.2", "space": "3.2", "assets": "slikarski-c-1", "seed": 5}})";
+    const std::string bare = R"({"version": 3, "units": "m"})";
     prkos::LevelDocument doc = prkos::LevelDocument::parse(bare);
     check(!doc.terrain, "a level without a terrain block has no terrain");
     check(doc.serialize().find("\"terrain\"") == std::string::npos, "and writes none");
@@ -354,166 +351,6 @@ void documentChecks() {
     check(throws([&] { (void)prkos::LevelDocument::parse(steep); }), "a view outside its limits is refused");
 }
 } // namespace
-
-/// Three rooms on one terrain: one raised on props over the ground, one sunk into the top of a
-/// bank, one dug into the rock below it.
-constexpr std::string_view groundedRooms = R"({"version":3,"units":"m",
-  "generation":{"structure":"4.2","space":"3.2","assets":"slikarski-c-1","architecture":"industrija-1.3","seed":37},
-  "paths":[],"nextObjectId":4,
-  "terrain":{"seed":37,"groundY":19.75,"curves":[
-    {"id":"walk-1","points":[{"x":0,"y":16.75},{"x":5,"y":16.5},{"x":10.75,"y":15.75},{"x":16.75,"y":15.75},
-      {"x":23.25,"y":16.25},{"x":31.75,"y":16},{"x":40,"y":16.25},{"x":48.25,"y":16},{"x":55.75,"y":15.75},
-      {"x":62.5,"y":16.25},{"x":68.75,"y":16.5},{"x":75,"y":16.75}]},
-    {"id":"walk-2","points":[{"x":15.75,"y":8.25},{"x":21.75,"y":7.5},{"x":29.25,"y":7},{"x":36.75,"y":7.5},
-      {"x":43.25,"y":7.75},{"x":47.5,"y":9},{"x":51.75,"y":12},{"x":55,"y":15.25},{"x":56,"y":16}]}],
-    "parameters":{}},
-  "environment":{"areas":[
-    {"id":"room-raised","purpose":"hall","snap":false,"bounds":{"left":2,"right":10,"top":8.5,"bottom":13.9},"roomEnvelopeV1":{}},
-    {"id":"room-sunk","purpose":"hall","snap":false,"bounds":{"left":24,"right":32,"top":3,"bottom":9},"roomEnvelopeV1":{}},
-    {"id":"room-dug","purpose":"workshop","snap":false,"bounds":{"left":36,"right":44,"top":10,"bottom":16.2},"roomEnvelopeV1":{}}]}})";
-
-/// @return Whether no plate of `works` covers the open space of a room: its space less the pieces of
-/// its shell (a dug room's roof hangs into it), within its outline (that of its rear wall): a tunnel's
-/// ceiling follows its own line, not its box.
-bool roomsClear(const prkos::LevelTerrain& rock, const prkos::ConstructionIslands& islands,
-                const prkos::Earthworks& works) {
-    const auto& plates = works.description.parts.plates;
-    std::vector<prkos::Bounds> interiors;
-    std::vector<const prkos::Ring*> outlines, shells;
-    for (const auto& [key, site] : islands.architectureSites()) {
-        for (const auto& space : site.plan->spaces) {
-            for (const auto& building : site.plan->buildings) {
-                for (const auto& piece : building.shell) {
-                    if (building.owner == space.owner && piece.boundary == "rear") {
-                        interiors.push_back(space.fittedBounds);
-                        outlines.push_back(&piece.outline);
-                    }
-                }
-            }
-        }
-        for (const auto& building : site.plan->buildings) {
-            for (const auto& piece : building.shell) {
-                if (piece.properties.physical) { // (not the rear wall, which lies behind the room)
-                    shells.push_back(&piece.outline);
-                }
-            }
-        }
-    }
-    check(interiors.size() >= 3, "the rooms are built");
-    // Sample the open space where it is drawn ...
-    bool clear = true;
-    for (size_t i = 0; i < interiors.size(); ++i) {
-        const auto room = interiors[i];
-        for (double x = room.left + .05; x < room.right; x += .2) {
-            for (double y = room.top + .05; y < room.bottom; y += .1) {
-                if (!prkos::insidePolygon({x, y}, *outlines[i]) ||
-                    std::ranges::any_of(shells, [&](const prkos::Ring* shell) {
-                        return prkos::insidePolygon({x, y}, *shell);
-                    })) {
-                    continue;
-                }
-                const auto at = rock.toUnits({x, y + prkos::walkFrontM});
-                clear = clear && std::ranges::none_of(plates, [&](const auto& plate) {
-                            return prkos::terrain::core::pointInRings({plate.ring}, at.x, at.y);
-                        });
-            }
-        }
-    }
-    // ... and no corner of a plate reaches into it.
-    for (const auto& plate : plates) {
-        for (size_t i = 0; i < plate.ring.size(); i += 2) {
-            const auto shown = rock.toMetres(plate.ring[i], plate.ring[i + 1]);
-            const prkos::WorldPoint p{shown.x, shown.y - prkos::walkFrontM};
-            bool inside = false;
-            for (size_t k = 0; k < interiors.size(); ++k) {
-                const auto room = interiors[k];
-                inside = inside || (p.x > room.left + .02 && p.x < room.right - .02 && p.y > room.top + .02 &&
-                                    p.y < room.bottom - .02 && prkos::insidePolygon(p, *outlines[k]));
-            }
-            clear = clear && (!inside || std::ranges::any_of(shells, [&](const prkos::Ring* shell) {
-                        return prkos::insidePolygon(p, *shell);
-                    }));
-        }
-    }
-    return clear;
-}
-
-void earthworksChecks() {
-    using prkos::terrain::PlateKind;
-    const auto document = prkos::LevelDocument::parse(groundedRooms);
-    const auto rock = prkos::generateTerrain(*document.terrain, prkos::TerrainDetail::Full, nullptr, {},
-                                             document.contentBounds());
-    prkos::ConstructionIslands islands;
-    islands.update(document, rock->ground);
-    const auto works = prkos::buildEarthworks(*rock, islands);
-    const auto& plates = works->description.parts.plates;
-    std::printf("earthworks: %zu lips, %zu stones and fillets\n", works->lips, works->boulders);
-    check(works->lips >= 6 && works->boulders >= 4, "rooms in rock get lips, and props on rock heaps");
-    check(works->scene.prisms.size() == plates.size(), "every plate is drawn");
-    check(prkos::terrain::toJson(prkos::buildEarthworks(*rock, islands)->description) ==
-              prkos::terrain::toJson(works->description),
-          "earthworks are deterministic");
-
-    bool simple = true, clockwise = true, roofCovered = false, floorCovered = false;
-    for (const auto& plate : plates) {
-        prkos::Ring ring;
-        for (size_t i = 0; i < plate.ring.size(); i += 2) {
-            ring.push_back(rock->toMetres(plate.ring[i], plate.ring[i + 1]));
-        }
-        simple = simple && prkos::geometry::simple(ring);
-        clockwise = clockwise && prkos::terrain::core::ringArea(plate.ring) > 0;
-        // The dug room is covered by rock along its roof and its floor slab, never inside it.
-        const bool over = std::ranges::any_of(ring, [](prkos::WorldPoint p) { return p.x > 37 && p.x < 43; });
-        const double top = std::ranges::min_element(ring, {}, &prkos::WorldPoint::y)->y;
-        roofCovered = roofCovered || (plate.kind != PlateKind::Talus && over && top > 9.2 && top < 10.4);
-        floorCovered = floorCovered || (plate.kind != PlateKind::Talus && over && top > 16.2 && top < 16.9);
-    }
-    check(simple, "every plate outline is simple");
-    check(clockwise, "plate outlines run like the terrain's");
-    check(roofCovered, "rock lies over the roof of the dug room");
-    check(floorCovered, "rock lies over the floor slab of the dug room");
-    check(roomsClear(*rock, islands, *works), "no earthwork covers the inside of a room");
-
-    // The frame's terrain embedding sets how far the rock laps over a room's shell, never into it.
-    const auto lapped = [&](double embeddingM) {
-        auto deeper = document;
-        for (auto& region : deeper.regions) {
-            region.envelope->frame.embeddingM = embeddingM;
-        }
-        prkos::ConstructionIslands built;
-        built.update(deeper, rock->ground);
-        const auto laid = prkos::buildEarthworks(*rock, built);
-        check(roomsClear(*rock, built, *laid), "an embedded room's inside stays clear");
-        double area = 0;
-        for (const auto& plate : laid->description.parts.plates) {
-            area += plate.kind == PlateKind::Talus ? 0. : prkos::terrain::core::ringArea(plate.ring);
-        }
-        return area;
-    };
-    const double usual = lapped(.35);
-    check(lapped(1.2) > usual && lapped(0.) < usual, "a deeper embedding laps more rock over the rooms");
-
-    prkos::ConstructionIslands empty;
-    empty.update(prkos::LevelDocument{}, rock->ground);
-    check(prkos::buildEarthworks(*rock, empty)->description.parts.plates.empty(), "no rooms, no earthworks");
-
-    // in the look of the rock they lie on, with its palette and colours
-    prkos::TerrainBrief styled = *document.terrain;
-    styled.look = prkos::TerrainLook::ochre();
-    styled.look.params.paletteId = 2;
-    styled.look.colours[0] = prkos::terrain::Rgb8{9, 9, 9};
-    const auto ochreRock =
-        prkos::generateTerrain(styled, prkos::TerrainDetail::Full, nullptr, {}, document.contentBounds());
-    prkos::ConstructionIslands onOchre;
-    onOchre.update(document, ochreRock->ground);
-    const auto ochreWorks = prkos::buildEarthworks(*ochreRock, onOchre);
-    check(ochreRock->description.visual.version == prkos::terrain::ochreVisualVersion &&
-              ochreWorks->description.visual == ochreRock->description.visual &&
-              ochreWorks->scene.visual.params.paletteId == 2 &&
-              ochreWorks->scene.colours[0] == prkos::terrain::Rgb8{9, 9, 9} &&
-              !ochreWorks->scene.bedding.empty(),
-          "earthworks are painted in the look of the rock");
-}
 
 /// The rock is generated in pieces: groups of curves whose rock may touch, and
 /// the plain ground between them. A piece keeps its rock exactly when
@@ -640,8 +477,7 @@ void lookChecks() {
     check(invalid([](prkos::TerrainBrief& b) { b.look.params.zoneM = NAN; }), "a number must be a number");
 
     // the file: a Legacy terrain writes no look, a new one writes all of it, and reads it back
-    const std::string bare = R"({"version": 3, "units": "m", "paths": [],
-        "generation": {"structure": "4.2", "space": "3.2", "assets": "slikarski-c-1", "seed": 5}})";
+    const std::string bare = R"({"version": 3, "units": "m"})";
     prkos::LevelDocument doc = prkos::LevelDocument::parse(bare);
     doc.terrain = referenceBrief();
     check(doc.serialize().find("\"look\"") == std::string::npos, "a Legacy terrain writes no look block");
@@ -742,7 +578,6 @@ int main() {
         generationChecks();
         pieceChecks();
         lookChecks();
-        earthworksChecks();
     } catch (const std::exception& error) {
         std::printf("FAIL  unexpected exception: %s\n", error.what());
         return 1;

@@ -2,7 +2,7 @@
 /// @brief A level's buildings cast in its rock, the same in every program that loads the level.
 /// @details The level keeps only the buildings' authored parts (LevelDocument::buildingRooms, tunnels,
 /// platforms, openings and style). Casting them needs what they meet outside: the ground characters walk on
-/// (every walking line the terrain was generated with, then the lines the designer drew) where entrances are
+/// (every walking line the terrain was generated with) where entrances are
 /// proposed and tunnels open, and the rock (LevelTerrain::solid) that supports anchor in and that the
 /// buildings are set into. The terrain's curves are not that ground: the rock's top strays from a curve, and
 /// the flat ground, the benches and the steps of a cliff have none. Foundry and the game both cast through
@@ -12,7 +12,7 @@
 ///   const auto terrain = prkos::generateTerrain(*document.terrain, prkos::TerrainDetail::Full, nullptr,
 ///                                               document.perspective, document.contentBounds());
 ///   const auto built = prkos::castBuildings(document, terrain);   // prkos::buildings::generate(...)
-///   const prkos::BuiltGround ground(terrain->ground, built, document.authored.paths);
+///   const prkos::BuiltGround ground(terrain->ground, built);
 /// @endcode
 #pragma once
 #include "prkos/level/levelDocument.hpp"
@@ -22,10 +22,9 @@
 #include <vector>
 
 namespace prkos {
-/// @return The lines a level's buildings meet outside: the terrain's walking lines (LevelTerrain::ground),
-/// then the drawn paths.
+/// @return The lines a level's buildings meet outside: the terrain's walking lines (LevelTerrain::ground).
 /// @param terrain The level's terrain in full detail (a preview has no walking lines), or null: none.
-std::vector<Path> buildingGround(const LevelDocument& document, const LevelTerrain* terrain);
+std::vector<Path> buildingGround(const LevelTerrain* terrain);
 
 /// @return The rock a level's buildings stand in, as they ask for it: what is solid in the gameplay plane
 /// (LevelTerrain::solid), and the rock behind it at a depth, such as the back of a cave.

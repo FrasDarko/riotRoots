@@ -82,10 +82,10 @@ const char* targetName(TunnelTarget target) {
 
 TunnelSnap snapTunnelPoint(WorldPoint point, double reach, double gridM, std::span<const Tunnel> tunnels,
                            std::span<const prkos::buildings::Room> rooms,
-                           std::span<const prkos::buildings::Building> cast, const prkos::organic::Id& skip) {
+                           std::span<const prkos::buildings::Building> cast, const prkos::Id& skip) {
     TunnelSnap found{point, TunnelTarget::Free, {}};
     double best = reach;
-    auto take = [&](WorldPoint at, double distance, TunnelTarget target, const prkos::organic::Id& owner) {
+    auto take = [&](WorldPoint at, double distance, TunnelTarget target, const prkos::Id& owner) {
         if (distance <= best) {
             best = distance;
             found = {at, target, owner};
@@ -267,7 +267,7 @@ Tunnel withPoint(const Tunnel& tunnel, size_t segment, WorldPoint at) {
     return next;
 }
 
-prkos::organic::Bounds spaceOf(const Tunnel& tunnel) {
+prkos::Bounds spaceOf(const Tunnel& tunnel) {
     size_t longest = 0;
     double most = -1;
     for (size_t k = 0; k + 1 < tunnel.points.size(); ++k) {
@@ -278,7 +278,7 @@ prkos::organic::Bounds spaceOf(const Tunnel& tunnel) {
     }
     const auto a = tunnel.points[longest].at, b = tunnel.points[longest + 1].at;
     const auto up = freeSide(a, b);
-    prkos::organic::Bounds box{a.x, a.x, a.y, a.y};
+    prkos::Bounds box{a.x, a.x, a.y, a.y};
     for (const size_t k : {longest, longest + 1}) {
         const auto p = tunnel.points[k].at;
         const double width = tunnel.widthAt(k);

@@ -84,14 +84,6 @@ std::u16string serializeKeys(std::span<const SeedKey> keys) {
 }
 } // namespace
 
-std::u16string compositeId(std::initializer_list<SeedKey> keys) {
-    return serializeKeys(std::span{keys.begin(), keys.size()});
-}
-
-std::u16string mountId(std::u16string_view module, std::u16string_view socket) {
-    return compositeId({module, socket});
-}
-
 std::uint32_t localSeed(std::uint32_t seed, std::span<const SeedKey> keys) {
     const auto json = serializeKeys(keys);
     for (std::size_t i = 0; i < json.size(); ++i) {

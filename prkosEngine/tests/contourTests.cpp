@@ -118,22 +118,6 @@ int main() {
                "a box cut out at the edge opens a notch");
     }
     {
-        using prkos::geometry::cornerCurve;
-        const auto curve = cornerCurve({0, 0}, {10, 0}, {10, 10}, 2, {.steps = 4});
-        expect(curve.size() == 5 && near(curve.front(), {8, 0}) && near(curve.back(), {10, 2}),
-               "a corner curve leaves each edge its radius from the corner");
-        const auto short_ = cornerCurve({9, 0}, {10, 0}, {10, 10}, 2, {.steps = 4});
-        expect(near(short_.front(), {9.55, 0}), "a curve takes at most 45 % of a short edge");
-        const auto square = prkos::Ring{{0, 0}, {4, 0}, {4, 4}, {0, 4}};
-        const size_t all[] = {0, 1, 2, 3};
-        const auto round = prkos::geometry::roundCorners(square, all, 1, {.steps = 6});
-        expect(round.size() == 28, "every corner becomes seven points");
-        expect(prkos::geometry::roundCorners(square, all, 0, {}) == square, "radius zero changes nothing");
-        const auto line = prkos::geometry::roundCorners(square, all, 1, {.closed = false});
-        expect(line.front() == square.front() && line.back() == square.back() && line.size() == 2 + 2 * 7,
-               "an open line keeps its ends");
-    }
-    {
         // A 10 m square whose corners have control points 1 m and 2 m along each edge.
         const prkos::WorldPoint corners[] = {{0, 0}, {10, 0}, {10, 10}, {0, 10}};
         prkos::Ring controls;

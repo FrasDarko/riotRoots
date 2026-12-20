@@ -45,8 +45,7 @@ std::vector<geometry::LabelledRing> labelledAll(std::span<const Ring> rings) {
 }
 } // namespace
 
-BuiltGround::BuiltGround(const GroundSurvey& terrain, std::span<const buildings::Building> buildings,
-                         std::span<const Path> drawn) {
+BuiltGround::BuiltGround(const GroundSurvey& terrain, std::span<const buildings::Building> buildings) {
     for (const auto& building : buildings) {
         taken.insert(taken.end(), building.taken.begin(), building.taken.end());
         structures.push_back(building.solid);
@@ -77,7 +76,6 @@ BuiltGround::BuiltGround(const GroundSurvey& terrain, std::span<const buildings:
     for (const auto& building : buildings) {
         walks.insert(walks.end(), building.floors.begin(), building.floors.end());
     }
-    walks.insert(walks.end(), drawn.begin(), drawn.end());
     for (const auto& [id, solid] : terrain.solids) {
         rock.push_back(solid);
     }

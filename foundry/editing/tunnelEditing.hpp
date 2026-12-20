@@ -38,7 +38,7 @@ const char* targetName(TunnelTarget target);
 struct TunnelSnap {
     prkos::WorldPoint at{};
     TunnelTarget target = TunnelTarget::Free;
-    prkos::organic::Id owner; ///< The room or tunnel snapped to; none for the grid.
+    prkos::Id owner; ///< The room or tunnel snapped to; none for the grid.
 };
 /// @brief Snap a point of a tunnel. Within `reach` of the pointer, the first that applies: the end of a
 /// tunnel, the foot of an open opening of `cast` (the middle of its floor edge in a side wall, of its
@@ -49,8 +49,7 @@ struct TunnelSnap {
 TunnelSnap snapTunnelPoint(prkos::WorldPoint point, double reach, double gridM,
                            std::span<const prkos::buildings::Tunnel> tunnels,
                            std::span<const prkos::buildings::Room> rooms,
-                           std::span<const prkos::buildings::Building> cast,
-                           const prkos::organic::Id& skip = {});
+                           std::span<const prkos::buildings::Building> cast, const prkos::Id& skip = {});
 /// @return The point of the segment from `a` to `b` nearest `point`; with `gridM` above 0 the one nearest
 /// the grid's point nearest `point`, where that is within `reach` of `point`.
 prkos::WorldPoint pointOnSegment(prkos::WorldPoint point, prkos::WorldPoint a, prkos::WorldPoint b,
@@ -93,7 +92,7 @@ std::optional<TunnelPart> tunnelPartAt(const prkos::buildings::Tunnel& tunnel, p
 prkos::buildings::Tunnel withPoint(const prkos::buildings::Tunnel& tunnel, size_t segment,
                                    prkos::WorldPoint at);
 /// @return The box round the clear space of the tunnel's longest segment, its points' widths included.
-prkos::organic::Bounds spaceOf(const prkos::buildings::Tunnel& tunnel);
+prkos::Bounds spaceOf(const prkos::buildings::Tunnel& tunnel);
 /// @brief A tunnel moved as a whole from `was` takes its windows with it; one that only bends or changes its
 /// widths leaves them where they are, and so do windows that differ from those of `was` already.
 void carryWindows(const prkos::buildings::Tunnel& was, prkos::buildings::Tunnel& tunnel);

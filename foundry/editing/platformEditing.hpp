@@ -39,7 +39,7 @@ const char* targetName(PlatformTarget target);
 struct PlatformSnap {
     prkos::WorldPoint at{};
     PlatformTarget target = PlatformTarget::Free;
-    prkos::organic::Id owner; ///< The room, tunnel, platform or path snapped to; none for the grid.
+    prkos::Id owner; ///< The room, tunnel, platform or path snapped to; none for the grid.
 };
 /// @brief Snap a point of a platform. Within `reach` of the pointer, the first that applies: the end of a
 /// platform, the floor at the end of a tunnel (its line where that is its floor, else the floor under its
@@ -52,7 +52,7 @@ PlatformSnap snapPlatformPoint(prkos::WorldPoint point, double reach, double gri
                                std::span<const prkos::buildings::Platform> platforms,
                                std::span<const prkos::buildings::Tunnel> tunnels,
                                std::span<const prkos::buildings::Room> rooms,
-                               std::span<const prkos::Path> ground, const prkos::organic::Id& skip = {});
+                               std::span<const prkos::Path> ground, const prkos::Id& skip = {});
 /// @return The point nearest `point` that point `k` of `platform` may take: across, between the points
 /// beside it and at least prkos::minimumPointSpacingM from them, on the side the platform runs; up or
 /// down, no segment to them steeper than prkos::buildings::platformSlopeDeg. `k` equal to the number of

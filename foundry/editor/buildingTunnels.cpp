@@ -146,7 +146,7 @@ void LevelEditor::pressTunnel(WorldPoint raw, WorldPoint snapped, double toleran
     auto copy = doc;
     next.id = copy.allocateId("tunnel");
     next.points = {{snapped}};
-    message = trunk ? "Branch of " + doc.ownerName(trunk->id) +
+    message = trunk ? "Branch of " + prkos::idText(trunk->id) +
                           " started. Click to place points; double-click or Enter finishes."
                     : "Tunnel started. Click to place points; double-click or Enter finishes; Esc cancels.";
     tunnelDraft = std::move(next);
@@ -160,7 +160,7 @@ void LevelEditor::followTunnelGesture(WorldPoint& point, double reach, bool bypa
     const auto& doc = session.document();
     const bool snapping = roomSnap && !bypass;
     const bool steps = ImGui::GetIO().KeyShift;
-    auto snapAt = [&](WorldPoint at, const prkos::organic::Id& skip, std::optional<WorldPoint> from) {
+    auto snapAt = [&](WorldPoint at, const prkos::Id& skip, std::optional<WorldPoint> from) {
         if (steps && from) {
             return TunnelSnap{
                 constrainDirection(*from, at, snapping ? roomGridM : 0), TunnelTarget::Step, {}};
@@ -291,7 +291,7 @@ void LevelEditor::retractTunnelPoint() {
     message = "Point taken back.";
 }
 
-bool LevelEditor::pickBuildingTunnel(WorldPoint point, double tolerance, const prkos::organic::Id& previous,
+bool LevelEditor::pickBuildingTunnel(WorldPoint point, double tolerance, const prkos::Id& previous,
                                      bool space) {
     const auto& tunnels = session.document().buildingTunnels;
     auto onLine = [&](const std::optional<TunnelPart>& part) {

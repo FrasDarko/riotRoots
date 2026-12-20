@@ -43,7 +43,7 @@ prkos::WorldPoint clampToTerrain(const prkos::TerrainBrief& brief, prkos::WorldP
 /// its progress to the right, simplified (Ramer-Douglas-Peucker, at most 24 points) and clamped
 /// into the band above the ground line.
 /// @return The curve, or an empty ring when the trail covers less than 1.25 m horizontally.
-prkos::organic::Ring strokeToCurve(const prkos::organic::Ring& trail, const prkos::TerrainBrief& brief);
+prkos::Ring strokeToCurve(const prkos::Ring& trail, const prkos::TerrainBrief& brief);
 
 /// @return The curve point nearest to `point` within `tolerance` metres, or nullopt. On a tie the
 /// point of the `preferred` curve wins (the one being edited).
@@ -72,9 +72,9 @@ bool removeCurvePoint(prkos::TerrainBrief& brief, CurvePoint point);
 std::vector<prkos::WorldPoint> joinedEnds(const prkos::TerrainBrief& brief);
 
 /// @return The collision outline of a generated terrain in metres (even-odd rings), for drawing.
-std::vector<prkos::organic::Ring> collisionOutline(const prkos::LevelTerrain& terrain);
+std::vector<prkos::Ring> collisionOutline(const prkos::LevelTerrain& terrain);
 
 /// @return A curve as the generator reads it (monotone cubic through its points), sampled every
 /// `step` metres and never below the ground line. For drawing.
-prkos::organic::Ring sampleCurve(const prkos::organic::Ring& points, double step, double groundY);
+prkos::Ring sampleCurve(const prkos::Ring& points, double step, double groundY);
 } // namespace foundry

@@ -108,8 +108,8 @@
 #include <vector>
 
 namespace prkos::buildings {
-/// How far a building reaches back from the gameplay plane by default, metres: as deep as the rooms
-/// of the architecture generator and the rock's walkable plates in the default view.
+/// How far a building reaches back from the gameplay plane by default, metres: as deep as the rock's
+/// walkable plates in the default view.
 inline constexpr double defaultDepthM = 3.8;
 
 /// @brief One room as the designer drew it: authored.

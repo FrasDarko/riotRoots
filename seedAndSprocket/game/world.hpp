@@ -60,6 +60,10 @@ public:
     prkos::Bounds bounds() const {
         return extent;
     }
+    /// @return What the level file holds that this version does not know, by name: it is not in the world.
+    const std::vector<std::string>& unknownFields() const {
+        return document.retainedFields();
+    }
     /// @return How long loading and generation took, in milliseconds.
     double loadMs() const {
         return loadMilliseconds;

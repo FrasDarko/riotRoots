@@ -130,7 +130,7 @@ void tunnelRules() {
     tunnel.points = {{{0, 0}}, {{10, 0}}};
     const auto id = session.addBuildingTunnel(tunnel);
     const auto& doc = session.document();
-    auto snap = [&](prkos::WorldPoint at, const prkos::organic::Id& skip = {}) {
+    auto snap = [&](prkos::WorldPoint at, const prkos::Id& skip = {}) {
         return foundry::snapTunnelPoint(at, .4, .5, doc.buildingTunnels, doc.buildingRooms,
                                         session.buildings(), skip);
     };
@@ -250,9 +250,8 @@ void sessionCommands() {
             "undo moves a room back and casts again");
 }
 // The entrance from tunnel `tunnel` into room `room` as cast, if there is one.
-const prkos::buildings::Cut* tunnelEntrance(const foundry::EditSession& session,
-                                            const prkos::organic::Id& room,
-                                            const prkos::organic::Id& tunnel) {
+const prkos::buildings::Cut* tunnelEntrance(const foundry::EditSession& session, const prkos::Id& room,
+                                            const prkos::Id& tunnel) {
     for (const auto& building : session.buildings()) {
         for (const auto& cut : building.openings) {
             if (cut.opening.room == room && cut.opening.other == tunnel) {
@@ -348,7 +347,7 @@ void platformRules() {
     const std::vector<prkos::buildings::Tunnel> tunnels{corridor, tube};
     const std::vector<prkos::buildings::Room> rooms{{u"room-1", {0, 8, 0, 4}}};
     const std::vector<prkos::Path> ground{{u"rock", {{-20, 10}, {20, 10}}}};
-    auto snap = [&](WorldPoint p, const prkos::organic::Id& skip = {}) {
+    auto snap = [&](WorldPoint p, const prkos::Id& skip = {}) {
         return foundry::snapPlatformPoint(p, .4, .5, platforms, tunnels, rooms, ground, skip);
     };
     auto found = snap({16.1, -1.8});
@@ -412,7 +411,7 @@ void platformRules() {
 
 // The supports and unsupported places cast for `platform`.
 std::pair<size_t, size_t> supportsOf(const std::vector<prkos::buildings::Building>& cast,
-                                     const prkos::organic::Id& platform) {
+                                     const prkos::Id& platform) {
     size_t supports = 0, missing = 0;
     for (const auto& building : cast) {
         for (const auto& s : building.supports) {

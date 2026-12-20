@@ -5,13 +5,12 @@ All coordinates are `double` **metres**, `x` to the right, **`y` downwards**.
 
 | Header | Gives you |
 | --- | --- |
-| `prkos/geometry/worldScale.hpp` | `WorldPoint`, surface sampling, point-in-polygon, mounts and module placement |
-| `prkos/geometry/shapes.hpp` | `Ring`, `Path` (a walkable line), `Bounds`, `Reservation`, `SolidRegion` (filled polygon with holes) |
+| `prkos/geometry/worldScale.hpp` | `WorldPoint`, point-in-polygon, collinear points merged |
+| `prkos/geometry/shapes.hpp` | `Ring`, `Path` (a walkable line), `Bounds`, `SolidRegion` (filled polygon with holes) |
 | `prkos/geometry/camera.hpp` | `Camera`, `Viewport`, `PixelPoint` — world ↔ pixels |
 | `prkos/geometry/perspective.hpp` | `Perspective`: the level's 2.5D view angle and sun, and where characters walk in depth |
-| `prkos/geometry/polygonChecks.hpp` | exact segment, ring and solid-region predicates (`intersects`, `simple`, `obstructed`, `blocksWalk`, `groundBelow`) |
-| `prkos/geometry/solidCuts.hpp` | cutting a box out of a solid region (`overlaps`, `cutBox`), for rooms dug into rock |
-| `prkos/geometry/contours.hpp` | the outline of joined boxes less boxes cut out of them (`boxOutlines`), rounded corners (`cornerCurve`, `roundCorners`) and the smooth curve of a control polygon (`smoothRing`), shared by the room and building generators; a ring with fewer points, within a tolerance of its own for every edge (`simplifyRing`) |
+| `prkos/geometry/polygonChecks.hpp` | exact segment and ring predicates (`intersects`, `simple`) |
+| `prkos/geometry/contours.hpp` | the outline of joined boxes less boxes cut out of them (`boxOutlines`) and the smooth curve of a control polygon (`smoothRing`), for the building generator; a ring with fewer points, within a tolerance of its own for every edge (`simplifyRing`) |
 | `prkos/geometry/polygonSlabs.hpp` | decomposition of polygons with holes into trapezoids |
 | `prkos/geometry/polygonBooleans.hpp` | union, difference and intersection of polygons of any angle with a label kept on every edge (`combine`), point-in-region (`covers`), and a polyline trimmed by a region (`trimPath`), for the tunnels of the building generator |
 | `prkos/geometry/daylight.hpp` | `sampleDaylight`: how much of the sky and the sun reaches each place, on a lattice over the dark ones, and `Daylight`, its result |

@@ -696,7 +696,7 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     for (const auto& room : doc.buildingRooms) {
         const auto& b = room.bounds;
         char label[160];
-        std::snprintf(label, sizeof label, "%s   %.1f x %.1f m###%s", doc.ownerName(room.id).c_str(),
+        std::snprintf(label, sizeof label, "%s   %.1f x %.1f m###%s", prkos::idText(room.id).c_str(),
                       b.right - b.left, b.bottom - b.top, prkos::idText(room.id).c_str());
         if (option(label, "Select this room.", room.id == selected)) {
             cancelGesture();
@@ -721,7 +721,7 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
             length += std::hypot(b.x - a.x, b.y - a.y);
         }
         char label[160];
-        std::snprintf(label, sizeof label, "%s   %.1f m long###%s", doc.ownerName(tunnel.id).c_str(), length,
+        std::snprintf(label, sizeof label, "%s   %.1f m long###%s", prkos::idText(tunnel.id).c_str(), length,
                       prkos::idText(tunnel.id).c_str());
         if (option(label, "Select this tunnel.", tunnel.id == selected)) {
             cancelGesture();
@@ -747,7 +747,7 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
             length += std::hypot(b.x - a.x, b.y - a.y);
         }
         char label[160];
-        std::snprintf(label, sizeof label, "%s   %.1f m long###%s", doc.ownerName(platform.id).c_str(),
+        std::snprintf(label, sizeof label, "%s   %.1f m long###%s", prkos::idText(platform.id).c_str(),
                       length, prkos::idText(platform.id).c_str());
         if (option(label, "Select this platform.", platform.id == selected)) {
             cancelGesture();
@@ -848,7 +848,7 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
            "Propose a hatch through the deck between rooms one above the other.");
     toggle("Automatic entrances", style.autoEntrances,
            "Propose an entrance through an outer wall where ground outside lies within a step of a room's "
-           "floor: a walkable surface of the terrain, a path or another roof. Rooms with no such ground "
+           "floor: a walkable surface of the terrain or another roof. Rooms with no such ground "
            "get one where ground lies further below, if any does.");
     slider("Passage height (m)", style.passageHeightM, .5f, 6.f,
            "How tall a passage or an entrance in a wall is. Where less than half a metre would be left "
@@ -967,7 +967,7 @@ void LevelEditor::inspectBuildingOpening() {
     const auto& doc = session.document();
     const auto& o = cut->opening;
     section("OPENING");
-    const auto room = doc.ownerName(o.room), other = o.other.empty() ? std::string{} : doc.ownerName(o.other);
+    const auto room = prkos::idText(o.room), other = o.other.empty() ? std::string{} : prkos::idText(o.other);
     if (o.kind == OpeningKind::Passage) {
         ImGui::TextWrapped("Passage between %s and %s", room.c_str(), other.c_str());
     } else if (o.kind == OpeningKind::Hatch) {

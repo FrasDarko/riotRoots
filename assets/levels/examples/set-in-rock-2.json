@@ -189,15 +189,7 @@
       }
     ]
   },
-  "generation": {
-    "architecture": "industrija-1.3",
-    "assets": "slikarski-c-1",
-    "seed": 37,
-    "space": "3.2",
-    "structure": "4.2"
-  },
   "nextObjectId": 15,
-  "paths": [],
   "terrain": {
     "curves": [
       {

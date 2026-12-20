@@ -1,6 +1,6 @@
 // The level document keeps the rooms, tunnels and platforms of cast buildings, their style, their material
-// and the designer's openings (buildingsV1), and the regions set aside. Cast on the level's terrain, a room
-// opens onto whatever the terrain lets characters walk on.
+// and the designer's openings (buildingsV1), and what a later version may hold beside them. Cast on the
+// level's terrain, a room opens onto whatever the terrain lets characters walk on.
 #include "prkos/level/levelBuildings.hpp"
 #include "prkos/level/levelDocument.hpp"
 #include <algorithm>
@@ -45,8 +45,8 @@ void roomsOnTerrain() {
     }
     const auto terrain = prkos::generateTerrain(*doc.terrain, prkos::TerrainDetail::Full, nullptr,
                                                 doc.perspective, prkos::Bounds{-30, 60, -10, 10});
-    expect(prkos::buildingGround(doc, terrain.get()) == terrain->ground.walks &&
-               prkos::buildingGround(doc, nullptr).empty(),
+    expect(prkos::buildingGround(terrain.get()) == terrain->ground.walks &&
+               prkos::buildingGround(nullptr).empty(),
            "buildings meet the ground the terrain was generated with, not the lines it was drawn with");
     expect(entrances(doc, terrain, 45, 10) == 2, "a room on the flat ground opens on both sides");
     expect(entrances(doc, terrain, 45, 10.5) == 2 && entrances(doc, terrain, 45, 9.5) == 2,
@@ -140,10 +140,7 @@ void rockBehindWalls() {
 int main() {
     roomsOnTerrain();
     rockBehindWalls();
-    const std::string head = R"({"version": 3, "units": "m", "paths": [], "foundationY": 0,
-        "generation": {"seed": 5, "structure": "4.2", "space": "3.2", "assets": "slikarski-c-1",
-                       "architecture": "industrija-1.3"},
-        "nextObjectId": 4,)";
+    const std::string head = R"({"version": 3, "units": "m", "nextObjectId": 4,)";
     windowsSaved(head);
     const auto doc = prkos::LevelDocument::parse(head + R"("buildingsV1": {
         "rooms": [{"id": "room-1", "left": 0, "right": 8, "top": -4, "bottom": 0,
@@ -295,23 +292,30 @@ int main() {
                     R"("buildingsV1": {"rooms": [{"id": "a", "left": 0, "right": 4, "top": -3, "bottom": 0,
         "windows": [{"left": 1, "right": 1, "top": -2, "bottom": -1}]}]}})"),
            "a window needs a width");
-    // Rooms of the earlier generator set aside: in the level's content and in its file, to the letter (an
-    // edited one loses its old `riseM` when it is saved), but not among what rooms are made from.
-    const std::string area = R"("environment": {"areas": [{"id": "room-7", "purpose": "hall", "note": "kept",
-        "bounds": {"left": 30, "right": 40, "top": -6, "bottom": 0},
-        "roomEnvelopeV1": {"boundaries": {"roof": {"riseM": 0.5}}}}]})";
-    const auto shown = prkos::LevelDocument::parse(head + area + "}");
-    auto aside = shown;
-    aside.setRegionsAside();
-    expect(shown.regions.size() == 1 && aside.regions.empty() && aside.regionsAside == shown.regions,
-           "regions are set aside");
-    expect(aside.contentBounds() == shown.contentBounds(), "regions set aside count in the content");
-    expect(shown.serialize().find("riseM") == std::string::npos &&
-               aside.serialize().find("\"riseM\": 0.5") != std::string::npos &&
-               aside.serialize().find("\"note\": \"kept\"") != std::string::npos,
-           "a region set aside is saved as it was read");
-    expect(prkos::LevelDocument::parse(aside.serialize()).regions == shown.regions,
-           "and is a region again when the file is read");
+    // What a later version may hold: kept to the letter on the objects that are kept, and named.
+    const auto later = prkos::LevelDocument::parse(head + R"("ropes": [{"id": "room-5", "lengthM": 4}],
+        "empty": {"list": [], "number": 0}, "buildingsV1": {"lifts": [{"id": "lift-1", "top": -4}],
+        "style": {"wallM": 0.6, "finish": "rough"},
+        "rooms": [{"id": "a", "left": 0, "right": 4, "top": -3, "bottom": 0, "use": {"kind": "store"}},
+                  {"id": "b", "left": 4, "right": 8, "top": -3, "bottom": 0, "use": {"kind": "hall"}}]}})");
+    expect(later.retainedFields() == std::vector<std::string>{"buildingsV1.lifts", "ropes"},
+           "unknown fields that say something are named");
+    auto changed = later;
+    expect(changed.allocateId("room") == u"room-4" && changed.allocateId("room") == u"room-6",
+           "an identifier of an unknown object is taken");
+    std::swap(changed.buildingRooms[0], changed.buildingRooms[1]);
+    changed.buildingRooms.pop_back();
+    changed.buildingStyle.wallM = prkos::buildings::Style{}.wallM;
+    const auto kept = changed.serialize();
+    for (const auto* text :
+         {R"("lengthM": 4)", R"("top": -4)", R"("number": 0)", R"("finish": "rough")", R"("kind": "hall")"}) {
+        expect(kept.find(text) != std::string::npos, text); // unknown data is saved as it was read
+    }
+    expect(kept.find("\"store\"") == std::string::npos && kept.find("wallM") == std::string::npos,
+           "but neither that of a deleted room nor a value set back to its default");
+    expect(prkos::LevelDocument::parse(kept).serialize() == kept, "and again when it is read again");
+    changed.buildingRooms.clear();
+    expect(changed.serialize().find("lift-1") != std::string::npos, "also when no building is left");
     if (failures == 0) {
         std::puts("level buildings: all checks passed");
     }

@@ -32,10 +32,8 @@ Lowest first. A layer may include only layers above it in this list (the exact t
 | `prkos::figures` | [procgen/figures/](procgen/figures/) | generated character models |
 | `prkos::character` | [character/](character/) | models that follow a pose; skins on disk |
 | `prkos::geometry` | [geometry/](geometry/) | metric points, curves, polygons, camera |
-| `prkos::structure` | [procgen/structure/](procgen/structure/) | organic load-bearing castings |
 | `prkos::terrain` | [procgen/terrain/](procgen/terrain/) | rock terrain: geometry, collision, walk lines |
 | `prkos::terrainPaint` | [procgen/terrainPaint/](procgen/terrainPaint/) | terrain painted into image tiles on the CPU |
-| `prkos::architecture` | [procgen/architecture/](procgen/architecture/) | buildings around authored rooms |
 | `prkos::buildings` | [procgen/buildings/](procgen/buildings/) | buildings cast in one piece from drawn rectangles |
 | `prkos::terrainContact` | [procgen/terrainContact/](procgen/terrainContact/) | what buildings set into the rock leave where they meet it |
 | `prkos::level` | [level/](level/) | level document and what is generated from it |

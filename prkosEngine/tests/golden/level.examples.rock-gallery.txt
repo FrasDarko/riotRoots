@@ -1,9 +1,3 @@
-document count=0 hash=5a66178979eda21b
+document count=0 hash=d198449edbcde51b
 terrain count=99 hash=5fbc5d3b7f59c556
 terrain-ground count=8 hash=f224eddce6c5b091
-structures count=0 hash=cbf29ce484222325
-structure-parts count=0 hash=cbf29ce484222325
-architecture-buildings count=0 hash=cbf29ce484222325
-architecture-pieces count=0 hash=cbf29ce484222325
-architecture-decisions count=0 hash=07fbc907b4bc9bf0
-survey-spaces count=32 hash=535dcb61fe4aace4

@@ -1,5 +1,5 @@
 /// @file
-/// @brief Stable UTF-16 identity and deterministic local variation compatible with Foundry.
+/// @brief Deterministic local variation: a repeatable seed from a list of keys.
 #pragma once
 #include <cstdint>
 #include <initializer_list>
@@ -18,10 +18,4 @@ using SeedKey = std::variant<std::u16string_view, std::int64_t>;
 std::uint32_t localSeed(std::uint32_t seed, std::span<const SeedKey> keys);
 /// @overload
 std::uint32_t localSeed(std::uint32_t seed, std::initializer_list<SeedKey> keys);
-/// @brief Return an owned JS-compatible JSON array string in the original key order.
-/// @see SeedKey
-std::u16string compositeId(std::initializer_list<SeedKey> keys);
-/// @brief Construct a stable socket identity from two borrowed component identifiers.
-/// @see compositeId
-std::u16string mountId(std::u16string_view module, std::u16string_view socket);
 } // namespace prkos

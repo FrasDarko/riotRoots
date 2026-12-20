@@ -13,8 +13,8 @@
 #include <thread>
 
 namespace {
+using prkos::Ring;
 using prkos::WorldPoint;
-using prkos::organic::Ring;
 
 void require(bool ok, const char* message) {
     if (!ok) {

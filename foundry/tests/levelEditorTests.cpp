@@ -45,6 +45,10 @@ LevelDocument settlement() {
 Json unknown(const LevelDocument& doc) {
     return Json::parse(doc.serialize()).at("futureExtension");
 }
+/// @return What a later version said of the first room, or nothing.
+std::string futureField(const LevelDocument& doc) {
+    return Json::parse(doc.serialize()).at("buildingsV1").at("rooms").at(0).value("futureField", "");
+}
 void documents() {
     LevelDocument empty;
     reconstructed(empty);
@@ -69,7 +73,7 @@ void documents() {
     }
     doc.buildingRooms.front().bounds.top -= .5;
     const auto saved = Json::parse(doc.serialize());
-    require(unknown(doc)["value"] == 1 &&
+    require(unknown(doc)["value"] == 1 && futureField(doc) == "kept" &&
                 LevelDocument::parse(saved.dump()).buildingRooms == doc.buildingRooms,
             "An edit beside unknown data was not saved");
     auto duplicate = saved;
@@ -81,6 +85,7 @@ void documents() {
 // walks become the curves of a terrain.
 void retiredGeology() {
     auto raw = Json::parse(LevelDocument{}.serialize());
+    raw["generation"]["seed"] = 37;
     raw["generation"]["bedrockY"] = 13.;
     raw["generation"]["geologicalComposition"] = 2;
     raw["paths"] = Json::parse(R"([
@@ -103,7 +108,7 @@ void retiredGeology() {
         session.setBuildingStyle(style);
     }
     auto saved = Json::parse(session.document().serialize());
-    require(saved["paths"][0] == raw["paths"][0] && saved["generation"]["bedrockY"] == 13. &&
+    require(saved["paths"] == raw["paths"] && saved["generation"]["bedrockY"] == 13. &&
                 saved["generation"]["geologicalComposition"] == 2,
             "Saving lost data of the retired generator");
     for (int i = 0; i < 141; ++i) {
@@ -117,7 +122,7 @@ void retiredGeology() {
     const auto marked = LevelDocument::parse(raw.dump());
     require(marked.terrain && marked.terrain->curves.size() == 1 &&
                 marked.terrain->curves.front().id == u"ledge" &&
-                Json::parse(marked.serialize())["paths"][0] == raw["paths"][0],
+                Json::parse(marked.serialize())["paths"] == raw["paths"],
             "The geological document default changed on save");
 }
 void edits(const std::filesystem::path& file) {

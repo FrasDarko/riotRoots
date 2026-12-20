@@ -119,7 +119,7 @@ void EditSession::edit(const std::function<void(prkos::LevelDocument&)>& operati
 void EditSession::refreshBuildings() {
     // Entrances are proposed where these meet a floor, and tunnels open where they reach them. Kept with
     // no buildings too, so that a tunnel being drawn into an empty level is cast with them.
-    auto ground = prkos::buildingGround(current, rock.get());
+    auto ground = prkos::buildingGround(rock.get());
     // The buildings stand in the rock: supports anchor in what they leave of it, tunnels open out of it and
     // entrances are not proposed into it. A new rock is another revision, and the buildings are cast again
     // with it, whichever changed first.
@@ -141,7 +141,7 @@ void EditSession::refreshBuildings() {
     castStyle = current.buildingStyle;
     castOpenings = current.buildingOpenings;
     castGround = std::move(ground);
-    built.emplace(rock ? rock->ground : prkos::GroundSurvey{}, cast, current.authored.paths);
+    built.emplace(rock ? rock->ground : prkos::GroundSurvey{}, cast);
 }
 prkos::buildings::Surroundings EditSession::surroundings(bool draft) const {
     auto around = prkos::rockAround(rock);

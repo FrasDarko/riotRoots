@@ -79,14 +79,12 @@ the table below on every test run.
 | figures | `procgen/figures/` | generated character models: the batter, her bat, the Crawler, a seed | math, model, rig, biped, crawler | no |
 | character | `character/` | a body and a skin together: models that follow a pose, skins on disk | math, collision, model, rig, biped, crawler, figures | no |
 | geometry | `geometry/` | metric points, curves, polygons, camera maths | core | no |
-| structure | `procgen/structure/` | organic load-bearing castings | core, geometry | no |
 | terrain | `procgen/terrain/` | rock terrain from walkable curves: geometry, collision, walk lines | — (standard library only) | no |
 | terrainPaint | `procgen/terrainPaint/` | turns a terrain into painted image tiles on the CPU | terrain | no |
-| architecture | `procgen/architecture/` | buildings: rooms, walls, roofs, openings | core, geometry, structure | no |
 | buildings | `procgen/buildings/` | buildings cast in one piece from drawn rectangles, and drawn in depth | core, geometry | no |
 | terrainContact | `procgen/terrainContact/` | what buildings set into the rock leave on it and on themselves: traces, broken rock, heaps, stones | core, geometry, terrain, buildings | no |
-| level | `level/` | the level document (load, save, validate) and what is generated from it | all of the above except terrainPaint and terrainContact | no |
-| render | `render/` | GPU renderer: meshes, materials, terrain tiles, 3D models | all `procgen` layers, model (and math), geometry, core | yes |
+| level | `level/` | the level document (load, save, validate) and what is generated from it | core, geometry, terrain, buildings | no |
+| render | `render/` | GPU renderer: terrain tiles, buildings, 3D models | terrain, terrainPaint, buildings, terrainContact, model (and math), geometry, core | yes |
 | runtime | `runtime/` | glue: from a generated level to a drawable scene | level, render and what they use | no |
 | platform | `platform/` | window, GPU device, input devices, asset folder (thin SDL wrappers) | core, geometry, input | yes |
 

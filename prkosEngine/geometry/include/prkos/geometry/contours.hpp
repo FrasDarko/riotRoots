@@ -1,6 +1,6 @@
 /// @file
-/// @brief Outlines made of boxes, corners rounded off and smooth curves through control polygons: the
-/// shared tools of every generator that turns rectangles drawn by a designer into cast, rounded shapes.
+/// @brief Outlines made of boxes and smooth curves through control polygons: the shared tools of every
+/// generator that turns rectangles drawn by a designer into cast, rounded shapes.
 /// @details Metres, +X right, +Y down. A closed ring returned here keeps the solid on its right: the
 /// outward normal of an edge from `a` to `b` is `(b.y - a.y, -(b.x - a.x))`. On screen the outline of
 /// a solid runs clockwise and the outline of a hole in it counter-clockwise.
@@ -12,12 +12,8 @@
 ///   const prkos::Bounds door[] = {{5.5, 6.5, 2, 4}};
 ///   auto opened = prkos::geometry::boxOutlines(rooms, door); // a notch where the door is cut out
 ///
-///   // Round its corners: each curve leaves its edges 1 m from the corner.
-///   const std::vector<size_t> all{0, 1, 2, 3, 4, 5};
-///   prkos::Ring cast = prkos::geometry::roundCorners(rings.front(), all, 1., {.steps = 8});
-///
-///   // Or one curve with continuous curvature: a corner with control points 1 m and 2 m along each
-///   // edge leaves its edges exactly 1 m from the corner and runs straight beyond.
+///   // One curve with continuous curvature: a corner with control points 1 m and 2 m along each edge
+///   // leaves its edges exactly 1 m from the corner and runs straight beyond.
 ///   prkos::Ring controls{{-2, 0}, {-1, 0}, {0, 0}, {0, 1}, {0, 2}, ...};
 ///   prkos::Ring smooth = prkos::geometry::smoothRing(controls, .1);
 /// @endcode
@@ -26,25 +22,6 @@
 #include <span>
 
 namespace prkos::geometry {
-/// @brief How corners are rounded.
-struct CornerStyle {
-    int steps = 6;          ///< Segments of each corner's curve.
-    double edgeShare = .45; ///< A curve takes at most this share of either edge it leaves.
-    bool closed = true;     ///< The ring closes; an open line never rounds its two ends.
-};
-/// @brief The curve that rounds the corner `at` between the edge from `before` and the edge to `after`:
-/// a quadratic curve with the corner as its control point, so it is tangent to both edges.
-/// @param radiusM How far from the corner the curve leaves each edge, metres; at most
-/// `style.edgeShare` of that edge. Zero gives the corner itself, `style.steps + 1` times.
-/// @return `style.steps + 1` points from the edge coming from `before` to the edge going to `after`.
-Ring cornerCurve(WorldPoint before, WorldPoint at, WorldPoint after, double radiusM,
-                 const CornerStyle& style);
-/// @brief Round chosen corners of a ring (or an open line), each by cornerCurve() between its original
-/// neighbours.
-/// @param corners Indices into `ring`, in any order. The ends of an open line stay as they are.
-/// @param radiusM As for cornerCurve(). Zero or less returns `ring` unchanged.
-Ring roundCorners(const Ring& ring, std::span<const size_t> corners, double radiusM,
-                  const CornerStyle& style);
 /// @brief The outline of the union of axis-aligned boxes: every boundary of the area they cover,
 /// with collinear corners merged.
 /// @details Boxes that overlap or share part of an edge join into one outline; boxes that touch at a

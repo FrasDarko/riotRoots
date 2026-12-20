@@ -15,13 +15,8 @@ bool insideEvenOdd(const terrain::Rings& rings, double x, double y) {
     return inside;
 }
 } // namespace
-std::vector<Path> buildingGround(const LevelDocument& document, const LevelTerrain* terrain) {
-    std::vector<Path> ground;
-    if (terrain) {
-        ground = terrain->ground.walks;
-    }
-    ground.insert(ground.end(), document.authored.paths.begin(), document.authored.paths.end());
-    return ground;
+std::vector<Path> buildingGround(const LevelTerrain* terrain) {
+    return terrain ? terrain->ground.walks : std::vector<Path>{};
 }
 
 buildings::Surroundings rockAround(std::shared_ptr<const LevelTerrain> terrain) {
@@ -58,7 +53,7 @@ buildings::Surroundings rockAround(std::shared_ptr<const LevelTerrain> terrain) 
 std::vector<buildings::Building> castBuildings(const LevelDocument& document,
                                                std::shared_ptr<const LevelTerrain> terrain,
                                                buildings::Surroundings around) {
-    const auto ground = buildingGround(document, terrain.get());
+    const auto ground = buildingGround(terrain.get());
     auto rock = rockAround(std::move(terrain));
     around.rock = std::move(rock.rock);
     around.rockBehind = std::move(rock.rockBehind);

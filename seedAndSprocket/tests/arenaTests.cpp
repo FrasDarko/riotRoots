@@ -400,7 +400,7 @@ void built(const fs::path& assets) {
 void buildingsAlone(const fs::path& assets) {
     auto document = prkos::LevelDocument::load(assets / "levels/examples/set-in-rock.json");
     document.terrain.reset();
-    const LoadedLevel loaded(std::move(document));
+    const LoadedLevel loaded(document);
     const auto drawn = loaded.document.contentBounds().value();
     require(std::abs(drawn.bottom - 21.5) < 1e-9 && loaded.bounds.bottom > drawn.bottom + 0.1,
             "the level reaches under the lowest floor drawn, to y " + std::to_string(loaded.bounds.bottom));

@@ -40,7 +40,7 @@ void LevelEditor::inspect(prkos::Camera& camera) {
                                   selected.empty() ? "Choose..." : prkos::idText(selected).c_str())) {
                 auto list = [&](const auto& items, Kind ownerKind, const char* hint) {
                     for (const auto& item : items) {
-                        if (option((doc.ownerName(item.id) + "###" + prkos::idText(item.id)).c_str(), hint,
+                        if (option((prkos::idText(item.id) + "###" + prkos::idText(item.id)).c_str(), hint,
                                    item.id == selected)) {
                             selected = item.id;
                             kind = ownerKind;

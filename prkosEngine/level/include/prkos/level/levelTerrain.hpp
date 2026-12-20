@@ -5,14 +5,13 @@
 /// parameters (a TerrainBrief, saved in the level file). `generateTerrain` runs
 /// the terrain generator on it and returns an immutable LevelTerrain: the
 /// description of the rock, the scene a painter draws, a collision test, and
-/// the ground survey that level generation builds on (rooms avoid the rock,
-/// decks may stand on it).
+/// the ground survey that buildings are set into and characters walk on.
 ///
 /// The level works in metres, the generator in its own world units (24 per
 /// metre) inside a world that starts at (0, 0). This file is the only place
 /// where the two meet. The designer does not size that world: it is the
 /// terrain's extent (terrainExtent), which reaches around the curves and under
-/// everything else the level holds, so the ground carries every room and deck.
+/// everything else the level holds, so the ground carries every room and platform.
 ///
 /// The rock is generated in pieces (TerrainPiece): the curves whose rock may
 /// touch in a world of their own, the plain ground between such groups in
@@ -38,7 +37,7 @@
 ///   document.contentBounds());
 ///
 ///   bool blocked = terrain->solid({30, 18});       // exact collision test, metres
-///   islands.update(document, terrain->ground);     // structures respect and use the rock
+///   auto built = prkos::castBuildings(document, terrain); // buildings open onto its ground
 ///   for (const prkos::Path& walk : terrain->ground.walks) { /* where a character can stand */ }
 /// @endcode
 ///
@@ -304,7 +303,7 @@ struct TerrainPiece {
     terrain::Description rock;
 };
 
-/// @brief A generated terrain. Immutable; share it between the level cache, the
+/// @brief A generated terrain. Immutable; share it between the buildings cast in it, the
 /// renderer and the game.
 class LevelTerrain {
 public:
@@ -317,9 +316,8 @@ public:
     /// painting parameters reach the painter here (the pieces keep only what built them).
     terrain::scene::Scene scene;
     /// The depth of the front of the walkable plates, in generator units (the scene's z, +z away from the
-    /// viewer): characters walk halfway back over them, and the front of every room and of the rock laid
-    /// over it (Earthworks) stands here, so that rooms and rock cast their shadows on each other where
-    /// they lie.
+    /// viewer): characters walk halfway back over them, and the front of every building stands here, so that
+    /// buildings and rock cast their shadows on each other where they lie.
     double frontZ{};
     /// Collision outlines as solid regions and the walkable lines as paths, in
     /// metres. Empty in a Preview.
@@ -355,8 +353,7 @@ private:
 /// @brief Run the terrain generator on a brief.
 /// @param previous The terrain this one replaces, or null. Its pieces that did
 /// not change are taken over instead of generated (a Full one also serves a
-/// Preview), and solid regions that did not change keep their shared object,
-/// so level generation reuses everything that stands on or beside them.
+/// Preview), and solid regions that did not change keep their shared object.
 /// @param view The level's perspective: the rock is built for its view angle
 /// (the depth of its walkable plates follows from it) and lit by its sun.
 /// @param content The bounds of the level's other content

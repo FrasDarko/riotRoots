@@ -15,11 +15,11 @@
 
 namespace foundry {
 namespace {
+using prkos::Bounds;
 using prkos::WorldPoint;
 using prkos::buildings::CastWindow;
 using prkos::buildings::Window;
 using prkos::buildings::WindowKind;
-using prkos::organic::Bounds;
 
 constexpr SDL_Color windowColour{140, 190, 214, 255}, chosenColour{255, 213, 128, 255},
     emptyColour{235, 96, 96, 255}, snapColour{100, 210, 247, 255};
@@ -78,7 +78,7 @@ std::string outcome(const CastWindow* cast) {
 }
 } // namespace
 
-const std::vector<Window>* LevelEditor::windowsOf(const prkos::organic::Id& owner) const {
+const std::vector<Window>* LevelEditor::windowsOf(const prkos::Id& owner) const {
     const auto& doc = session.document();
     const auto room = std::ranges::find(doc.buildingRooms, owner, &prkos::buildings::Room::id);
     if (room != doc.buildingRooms.end()) {
@@ -104,7 +104,7 @@ const CastWindow* LevelEditor::castOf(const WindowPlace& place) const {
     return nullptr;
 }
 
-double LevelEditor::wallLiftM(const prkos::organic::Id& owner) const {
+double LevelEditor::wallLiftM(const prkos::Id& owner) const {
     const auto& doc = session.document();
     const auto tunnel = std::ranges::find(doc.buildingTunnels, owner, &prkos::buildings::Tunnel::id);
     const double depth =
@@ -119,7 +119,7 @@ bool LevelEditor::pickBuildingWindow(WorldPoint point, double tolerance, bool wi
     }
     const auto& doc = session.document();
     double smallest = 0;
-    auto look = [&](const prkos::organic::Id& owner, const std::vector<Window>& windows) {
+    auto look = [&](const prkos::Id& owner, const std::vector<Window>& windows) {
         const WorldPoint at{point.x, point.y + (windows.empty() ? 0 : wallLiftM(owner))};
         for (size_t k = 0; k < windows.size(); ++k) {
             const auto& b = windows[k].bounds;
@@ -367,7 +367,7 @@ void LevelEditor::drawWindowGuides(SDL_Renderer* renderer, const prkos::Camera& 
         checkSdl(SDL_RenderLine(renderer, float(p.x), float(p.y), float(q.x), float(q.y)), "Draw a window");
     };
     // On the wall, as it is seen: higher by what the view raises its depth.
-    auto box = [&](const prkos::organic::Id& owner, Bounds b, bool corners) {
+    auto box = [&](const prkos::Id& owner, Bounds b, bool corners) {
         const double lift = wallLiftM(owner);
         b.top -= lift;
         b.bottom -= lift;
@@ -385,7 +385,7 @@ void LevelEditor::drawWindowGuides(SDL_Renderer* renderer, const prkos::Camera& 
         }
     };
     const bool shown = overlays || tool == Tool::Building;
-    const auto guides = [&](const prkos::organic::Id& owner, const std::vector<Window>& windows) {
+    const auto guides = [&](const prkos::Id& owner, const std::vector<Window>& windows) {
         for (size_t k = 0; k < windows.size(); ++k) {
             const WindowPlace place{owner, k};
             const bool current = chosenWindow == place;
@@ -426,7 +426,7 @@ void LevelEditor::drawWindowGuides(SDL_Renderer* renderer, const prkos::Camera& 
     canvasNotes.push_back({at, size, chosenColour});
 }
 
-void LevelEditor::inspectWindows(const prkos::organic::Id& ownerId, const Bounds& wall) {
+void LevelEditor::inspectWindows(const prkos::Id& ownerId, const Bounds& wall) {
     const auto owner = ownerId; // an edit replaces the room or tunnel it came from
     auto windows = *windowsOf(owner);
     const auto before = windows;

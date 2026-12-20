@@ -23,14 +23,12 @@
 #     figures        the prototype's figures as skinned models      -> math, model, rig, biped, crawler
 #     character      models that follow a rig's pose; skins on disk -> math, model, rig, biped, crawler, figures
 #     geometry       metric shapes, curves, camera projection       -> core
-#     structure      procedural cast structures                     -> geometry
 #     terrain        procedural rock terrain from walk curves       -> (nothing)
 #     terrainPaint   paints terrain scenes into pictures on the CPU -> terrain
-#     architecture   procedural rooms and buildings                 -> structure
 #     buildings      buildings cast in one piece from rectangles    -> geometry
 #     terrainContact what buildings set into the rock leave on it  -> buildings, terrain
-#     level          level document, terrain, generation cache      -> architecture, terrain
-#     render         paint meshes, terrain tiles, SDL GPU renderer  -> architecture, terrainPaint
+#     level          level document, its terrain and buildings      -> buildings, terrain
+#     render         terrain tiles, buildings, models on SDL GPU    -> buildings, terrainContact, terrainPaint, model
 #     runtime        level -> render scene assembly                 -> level, render
 #     platform       window, GPU device, input devices (SDL)        -> geometry, input
 cmake_minimum_required(VERSION 3.25)
@@ -63,10 +61,8 @@ add_subdirectory(model)
 add_subdirectory(procgen/figures)
 add_subdirectory(character)
 add_subdirectory(geometry)
-add_subdirectory(procgen/structure)
 add_subdirectory(procgen/terrain)
 add_subdirectory(procgen/terrainPaint)
-add_subdirectory(procgen/architecture)
 add_subdirectory(procgen/buildings)
 add_subdirectory(procgen/terrainContact)
 add_subdirectory(level)
@@ -78,7 +74,7 @@ add_subdirectory(platform)
 add_library(prkos_engine INTERFACE)
 target_link_libraries(prkos_engine INTERFACE
     prkos::core prkos::math prkos::collision prkos::rig prkos::biped prkos::crawler prkos::platformer prkos::animator prkos::ballistics prkos::strike
-    prkos::input prkos::model prkos::figures prkos::character prkos::geometry prkos::structure prkos::terrain prkos::terrainPaint prkos::architecture
+    prkos::input prkos::model prkos::figures prkos::character prkos::geometry prkos::terrain prkos::terrainPaint
     prkos::buildings prkos::terrainContact prkos::level prkos::render prkos::runtime prkos::platform)
 add_library(prkos::engine ALIAS prkos_engine)
 

@@ -115,7 +115,7 @@ void LevelEditor::followPlatformGesture(WorldPoint& point, double reach, bool by
     const auto& doc = session.document();
     const bool snapping = roomSnap && !bypass;
     const bool steps = ImGui::GetIO().KeyShift;
-    auto snapAt = [&](WorldPoint at, const prkos::organic::Id& skip, std::optional<WorldPoint> from) {
+    auto snapAt = [&](WorldPoint at, const prkos::Id& skip, std::optional<WorldPoint> from) {
         if (steps && from) {
             return PlatformSnap{
                 constrainDirection(*from, at, snapping ? roomGridM : 0), PlatformTarget::Step, {}};
@@ -254,7 +254,7 @@ void LevelEditor::retractPlatformPoint() {
     message = "Point taken back.";
 }
 
-bool LevelEditor::pickBuildingPlatform(WorldPoint point, double tolerance, const prkos::organic::Id& previous,
+bool LevelEditor::pickBuildingPlatform(WorldPoint point, double tolerance, const prkos::Id& previous,
                                        bool space) {
     const auto& platforms = session.document().buildingPlatforms;
     auto onTop = [&](const std::optional<PlatformPart>& part) {

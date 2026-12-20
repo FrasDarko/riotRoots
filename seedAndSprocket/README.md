@@ -54,7 +54,7 @@ gamepad plays the second one.
 seedAndSprocket/
   app/main.cpp        options, error reporting, exit codes (0 ok, 1 runtime error, 2 wrong usage)
   game/options.*      the command line
-  game/world.*        a loaded level: document → terrain → structures → drawable scene
+  game/world.*        a loaded level: document → terrain → buildings → drawable scene
   game/freeCamera.hpp camera movement (flown or following) with interpolation between simulation steps
   game/dayCycle.*     the day passing: the sun's and the moon's light, the sky drawn behind the level
   game/lanterns.*     the lamps: lanterns hung along the ground, the one the batter carries, their glow
@@ -89,14 +89,14 @@ The simulation always advances in equal steps, so the game behaves the same at 3
 frames per second and can be replayed exactly. Drawing never changes game state. There is no vertical
 sync: play shows at most 120 frames a second, a measurement (`--frames`) as many as it can.
 
-Loading generates the level once: the terrain first (its rock is the ground the structures stand
-on), then the structures and the buildings, cast as Foundry casts them (`prkos::castBuildings`). The
+Loading generates the level once: the terrain first (its rock is the ground the buildings are set
+into), then the buildings, cast as Foundry casts them (`prkos::castBuildings`). The
 buildings set into the rock take it away where characters meet it (`prkos::BuiltGround`), and are drawn as
 Foundry draws them (`prkos::paint::prepareBuildingScene`): in their material, with the rock cut round them and
 the traces they leave on it, in the light of the day and the lamps. Their supports are for the eye only:
 characters pass them. Drawing does not block the window: the terrain is painted in tiles on
-worker threads and materials load in the background; each appears when it is ready. With `--frames`, frames shown before that moment are not counted, so timings
-and captures always describe the finished picture.
+worker threads and appears when it is ready. With `--frames`, frames shown before that moment are not
+counted, so timings and captures always describe the finished picture.
 
 ## Where new code goes
 

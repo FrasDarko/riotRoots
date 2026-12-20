@@ -5,41 +5,6 @@
 #include <utility>
 
 namespace prkos::geometry {
-Ring cornerCurve(WorldPoint before, WorldPoint at, WorldPoint after, double radiusM,
-                 const CornerStyle& style) {
-    auto toward = [&](WorldPoint other) {
-        const double length = std::hypot(other.x - at.x, other.y - at.y),
-                     t = length > 0. ? std::min(radiusM, style.edgeShare * length) / length : 0.;
-        return WorldPoint{std::lerp(at.x, other.x, t), std::lerp(at.y, other.y, t)};
-    };
-    const auto from = toward(before), to = toward(after);
-    Ring curve;
-    curve.reserve(size_t(style.steps) + 1);
-    for (int k = 0; k <= style.steps; ++k) {
-        const double t = double(k) / style.steps, u = 1. - t;
-        curve.push_back({u * u * from.x + 2. * u * t * at.x + t * t * to.x,
-                         u * u * from.y + 2. * u * t * at.y + t * t * to.y});
-    }
-    return curve;
-}
-Ring roundCorners(const Ring& ring, std::span<const size_t> corners, double radiusM,
-                  const CornerStyle& style) {
-    if (radiusM <= 0. || corners.empty()) {
-        return ring;
-    }
-    Ring out;
-    const size_t n = ring.size();
-    for (size_t i = 0; i < n; ++i) {
-        const bool end = !style.closed && (i == 0 || i + 1 == n);
-        if (end || std::ranges::find(corners, i) == corners.end()) {
-            out.push_back(ring[i]);
-            continue;
-        }
-        const auto curve = cornerCurve(ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n], radiusM, style);
-        out.insert(out.end(), curve.begin(), curve.end());
-    }
-    return out;
-}
 std::vector<Ring> boxOutlines(std::span<const Bounds> boxes, std::span<const Bounds> cutOut) {
     // The boxes' coordinates cut the plane into cells; a cell is solid when a box covers its middle and
     // no box cut out does.

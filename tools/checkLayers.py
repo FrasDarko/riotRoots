@@ -37,18 +37,15 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "character": {"math", "collision", "model", "motion/rig", "motion/biped", "motion/crawler",
                   "procgen/figures"},
     "geometry": {"core"},
-    "procgen/structure": {"core", "geometry"},
     "procgen/terrain": set(),                     # standard library only: a faithful port
     "procgen/terrainPaint": {"procgen/terrain"},
-    "procgen/architecture": {"core", "geometry", "procgen/structure"},
     "procgen/buildings": {"core", "geometry"},
     "procgen/terrainContact": {"core", "geometry", "procgen/terrain", "procgen/buildings"},
-    "level": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/architecture",
-              "procgen/buildings"},
+    "level": {"core", "geometry", "procgen/terrain", "procgen/buildings"},
     "render": {"core", "math", "model", "geometry", "procgen/terrain", "procgen/terrainPaint",
                "procgen/buildings", "procgen/terrainContact"},
-    "runtime": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/terrainPaint",
-                "procgen/architecture", "procgen/buildings", "procgen/terrainContact", "level", "render"},
+    "runtime": {"core", "geometry", "procgen/terrain", "procgen/terrainPaint", "procgen/buildings",
+                "procgen/terrainContact", "level", "render"},
     "platform": {"core", "geometry", "input"},
 }
 
@@ -96,7 +93,7 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
 
 
 def engine_module_of(include: str) -> str | None:
-    """Map "prkos/procgen/structure/organic.hpp" to "procgen/structure"."""
+    """Map "prkos/procgen/buildings/buildings.hpp" to "procgen/buildings"."""
     if not include.startswith("prkos/"):
         return None
     rest = include[len("prkos/"):]

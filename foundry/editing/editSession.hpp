@@ -99,7 +99,7 @@ public:
         return cast;
     }
     /// @return What characters meet (prkos::BuiltGround): the terrain's walking lines and solid less what the
-    /// buildings take of the rock, the buildings' floors and solid, and the level's drawn paths as drawn.
+    /// buildings take of the rock, and the buildings' floors and solid.
     /// Made again with the buildings; borrowed until the next edit, undo or redo. Empty before a document.
     const prkos::BuiltGround& builtGround() const {
         static const prkos::BuiltGround none(prkos::GroundSurvey{}, {});
@@ -114,7 +114,7 @@ public:
                    std::span<const prkos::buildings::Tunnel> tunnels,
                    std::span<const prkos::buildings::Platform> platforms) const;
     /// @return Where characters walk outside the buildings, as the buildings were cast with: the
-    /// terrain's walking lines and the authored paths. Borrowed as buildings() is.
+    /// terrain's walking lines. Borrowed as buildings() is.
     const std::vector<prkos::Path>& buildingGround() const {
         return castGround;
     }

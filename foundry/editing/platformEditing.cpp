@@ -80,10 +80,10 @@ const char* targetName(PlatformTarget target) {
 PlatformSnap snapPlatformPoint(WorldPoint point, double reach, double gridM,
                                std::span<const Platform> platforms, std::span<const Tunnel> tunnels,
                                std::span<const prkos::buildings::Room> rooms,
-                               std::span<const prkos::Path> ground, const prkos::organic::Id& skip) {
+                               std::span<const prkos::Path> ground, const prkos::Id& skip) {
     PlatformSnap found{point, PlatformTarget::Free, {}};
     double best = reach;
-    auto take = [&](WorldPoint at, double distance, PlatformTarget target, const prkos::organic::Id& owner) {
+    auto take = [&](WorldPoint at, double distance, PlatformTarget target, const prkos::Id& owner) {
         if (distance <= best) {
             best = distance;
             found = {at, target, owner};
@@ -112,7 +112,7 @@ PlatformSnap snapPlatformPoint(WorldPoint point, double reach, double gridM,
     if (found.target != PlatformTarget::Free) {
         return found;
     }
-    auto lines = [&](const auto& points, PlatformTarget target, const prkos::organic::Id& owner) {
+    auto lines = [&](const auto& points, PlatformTarget target, const prkos::Id& owner) {
         for (size_t s = 0; s + 1 < points.size(); ++s) {
             const WorldPoint a = points[s], b = points[s + 1];
             const double distance = length(minus(point, lerp(a, b, along(point, a, b))));

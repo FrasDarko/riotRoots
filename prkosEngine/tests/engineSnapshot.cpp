@@ -13,7 +13,6 @@
 /// The only input kind is `level` (Foundry level document).
 #include "prkos/level/builtGround.hpp"
 #include "prkos/level/levelBuildings.hpp"
-#include "prkos/level/spatialSurvey.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
 #include "prkos/runtime/buildingScene.hpp"
 
@@ -86,17 +85,11 @@ public:
         add(p.x);
         add(p.y);
     }
-    void add(const organic::Bounds& b) {
+    void add(const Bounds& b) {
         add(b.left);
         add(b.right);
         add(b.top);
         add(b.bottom);
-    }
-    void add(const Mount& m) {
-        add(m.id);
-        add(m.position);
-        add(m.kind);
-        add(m.justification);
     }
     template <class T> void add(const std::optional<T>& value) {
         add(value.has_value());
@@ -133,151 +126,10 @@ public:
         add(item.second);
     }
 
-    void add(const organic::GuidePoint& p) {
-        add(static_cast<const WorldPoint&>(p));
-        add(p.s);
-    }
-    void add(const organic::Part& p) {
-        add(p.id);
-        add(p.kind);
-        add(p.outline);
-        add(p.holes);
-        add(p.guide);
-        add(p.neckY);
-    }
-    void add(const organic::Node& n) {
-        add(n.id);
-        add(n.kind);
-        add(n.position);
-        add(n.required);
-        add(n.anchorId);
-    }
-    void add(const organic::Edge& e) {
-        add(e.id);
-        add(e.kind);
-        add(e.from);
-        add(e.to);
-        add(e.points);
-    }
-    void add(const organic::Decision& d) {
-        add(d.pathId);
-        add(d.rejection);
-        add(d.anchors);
-        add(d.arches);
-        add(d.branches);
-        add(d.contacts);
-    }
-    void add(const organic::Path& p) {
+    void add(const Path& p) {
         add(p.id);
         add(p.points);
     }
-    void add(const organic::Structure& s) {
-        add(s.seed);
-        add(s.graph.nodes);
-        add(s.graph.edges);
-        add(s.parts);
-        add(s.contours);
-        add(s.built);
-        add(s.decisions);
-        add(s.gameplay);
-    }
-
-    void add(const architecture::Space& s) {
-        add(s.owner);
-        add(s.parent);
-        add(s.fittedBounds);
-        add(s.profile);
-        add(s.layer);
-        add(s.routes);
-        add(s.conflict);
-    }
-    void add(const architecture::Panel& p) {
-        add(p.id);
-        add(p.room);
-        add(p.mount);
-        add(p.target);
-        add(p.roots);
-        add(p.role);
-        add(p.reason);
-        add(p.outline);
-        add(p.rim);
-        add(p.seat);
-        add(p.depth);
-        add(p.recess);
-        add(p.daylightEligible);
-        add(p.crossing);
-    }
-    void add(const architecture::Divider& d) {
-        add(d.id);
-        add(d.mounts);
-        add(d.a);
-        add(d.b);
-    }
-    void add(const architecture::Entrance& e) {
-        add(e.connection);
-        add(e.route);
-        add(e.root);
-        add(e.receiver);
-        add(e.point);
-        add(e.right);
-        add(e.upperLap);
-        add(e.lowerLap);
-    }
-    void add(const architecture::RoomPiece& p) {
-        add(p.id);
-        add(p.peer);
-        add(p.boundary);
-        add(p.role);
-        add(p.properties.structural);
-        add(p.properties.physical);
-        add(p.properties.traversable);
-        add(p.properties.shelters);
-        add(p.properties.visible);
-        add(p.outline);
-        add(p.walk);
-        add(p.holes);
-    }
-    void add(const architecture::RoomOpening& o) {
-        add(o.owner);
-        add(o.peer);
-        add(o.boundary);
-        add(o.a);
-        add(o.b);
-        add(o.glazed);
-        add(o.window);
-    }
-    void add(const architecture::Building& b) {
-        add(b.id);
-        add(b.owner);
-        add(b.bounds);
-        add(b.roof);
-        add(b.floor);
-        add(b.roots);
-        add(b.deckReceivers);
-        add(bool(b.frame));
-        if (b.frame) {
-            add(*b.frame);
-        }
-        add(b.panels);
-        add(b.dividers);
-        add(b.entrances);
-        add(b.frameDepth);
-        add(b.wallDepth);
-        add(b.eye);
-        add(b.shell);
-        add(b.openings);
-        add(b.profiles);
-    }
-    void add(const architecture::Decision& d) {
-        add(d.owner);
-        add(d.reason);
-        add(d.bounds);
-        add(d.source);
-        add(d.field);
-        add(d.alternatives);
-        add(d.optionalOpening);
-    }
-
     void add(const buildings::Hollow& h) {
         add(h.rooms);
         add(h.box);
@@ -471,7 +323,7 @@ template <class Fill> void line(std::ostream& out, const char* name, size_t coun
 
 /// @brief The buildings cast in a level: their shapes, what characters meet of them, and what is drawn.
 void snapshotBuildings(const LevelDocument& doc, const std::shared_ptr<const LevelTerrain>& terrain,
-                       const GroundSurvey& survey, std::ostream& out) {
+                       std::ostream& out) {
     const auto built = castBuildings(doc, terrain);
     line(out, "buildings", built.size(), [&](Digest& d) { d.add(built); });
     size_t supports = 0, windows = 0;
@@ -490,7 +342,7 @@ void snapshotBuildings(const LevelDocument& doc, const std::shared_ptr<const Lev
             d.add(building.windows);
         }
     });
-    const BuiltGround ground(survey, built, doc.authored.paths);
+    const BuiltGround ground(terrain ? terrain->ground : GroundSurvey{}, built);
     line(out, "built-ground", ground.walks.size(), [&](Digest& d) {
         d.add(ground.walks);
         d.add(ground.taken);
@@ -525,13 +377,14 @@ void snapshotBuildings(const LevelDocument& doc, const std::shared_ptr<const Lev
     });
 }
 
-/// @brief Snapshot a Foundry level: document round trip, terrain, islands, architecture, buildings and
-/// survey.
+/// @brief Snapshot a Foundry level: document round trip, terrain and buildings.
 void snapshotLevel(const std::filesystem::path& file, std::ostream& out) {
     const auto doc = LevelDocument::load(file);
-    line(out, "document", doc.authored.paths.size(), [&](Digest& d) { d.add(doc.serialize()); });
+    const auto& rooms = doc.buildingRooms;
+    line(out, "document", rooms.size() + doc.buildingTunnels.size() + doc.buildingPlatforms.size(),
+         [&](Digest& d) { d.add(doc.serialize()); });
 
-    // The terrain, when the level has one: its description, and its ground as input of the structures.
+    // The terrain, when the level has one: its description, and its ground as input of the buildings.
     std::shared_ptr<const LevelTerrain> terrain;
     if (doc.terrain) {
         terrain = generateTerrain(*doc.terrain, TerrainDetail::Full, nullptr, {}, doc.contentBounds());
@@ -546,60 +399,9 @@ void snapshotLevel(const std::filesystem::path& file, std::ostream& out) {
             d.add(terrain->ground.walks);
         });
     }
-    ConstructionIslands islands;
-    islands.update(doc, terrain ? terrain->ground : GroundSurvey{});
-    if (!doc.buildingRooms.empty() || !doc.buildingTunnels.empty() || !doc.buildingPlatforms.empty()) {
-        snapshotBuildings(doc, terrain, islands.ground(), out);
+    if (!rooms.empty() || !doc.buildingTunnels.empty() || !doc.buildingPlatforms.empty()) {
+        snapshotBuildings(doc, terrain, out);
     }
-
-    size_t parts = 0;
-    for (const auto& [id, assembly] : islands.assemblies()) {
-        parts += assembly.world->parts.size();
-    }
-    line(out, "structures", islands.assemblies().size(), [&](Digest& d) {
-        for (const auto& [id, assembly] : islands.assemblies()) {
-            d.add(id);
-            d.add(*assembly.world);
-        }
-    });
-    line(out, "structure-parts", parts, [&](Digest& d) {
-        for (const auto& [id, assembly] : islands.assemblies()) {
-            d.add(assembly.world->parts);
-        }
-    });
-
-    size_t buildings = 0, pieces = 0;
-    for (const auto& [id, site] : islands.architectureSites()) {
-        buildings += site.plan->buildings.size();
-        for (const auto& b : site.plan->buildings) {
-            pieces += b.shell.size();
-        }
-    }
-    line(out, "architecture-buildings", buildings, [&](Digest& d) {
-        for (const auto& [id, site] : islands.architectureSites()) {
-            d.add(id);
-            d.add(site.plan->spaces);
-            d.add(site.plan->occupiedRoutes);
-            d.add(site.plan->buildings);
-        }
-    });
-    line(out, "architecture-pieces", pieces, [&](Digest& d) {
-        for (const auto& [id, site] : islands.architectureSites()) {
-            for (const auto& b : site.plan->buildings) {
-                d.add(b.shell);
-                d.add(b.openings);
-            }
-        }
-    });
-    line(out, "architecture-decisions", islands.openRoutes().size(), [&](Digest& d) {
-        for (const auto& [id, site] : islands.architectureSites()) {
-            d.add(site.plan->decisions);
-        }
-        d.add(islands.openRoutes());
-    });
-
-    const auto survey = SpatialSurvey::measure(doc, islands);
-    line(out, "survey-spaces", survey.spaces.size(), [&](Digest& d) { d.add(survey.report()); });
 }
 
 std::string readFile(const std::filesystem::path& file) {

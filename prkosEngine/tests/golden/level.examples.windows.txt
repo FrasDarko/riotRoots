@@ -1,4 +1,4 @@
-document count=0 hash=76ebf5f77c68f049
+document count=7 hash=0e7e75a0c17794c7
 terrain count=134 hash=33eb40f80332d47a
 terrain-ground count=4 hash=1934d8076808d14c
 buildings count=4 hash=6a6dd0c87e881b8c
@@ -8,9 +8,3 @@ built-ground count=16 hash=727de3b70bb39edd
 building-mesh count=1831215 hash=0f9bc180b1f49600
 building-cut count=1066452 hash=6e6e46b127d23140
 building-contact count=39 hash=ea30a4deebd9385b
-structures count=0 hash=cbf29ce484222325
-structure-parts count=0 hash=cbf29ce484222325
-architecture-buildings count=0 hash=cbf29ce484222325
-architecture-pieces count=0 hash=cbf29ce484222325
-architecture-decisions count=0 hash=07fbc907b4bc9bf0
-survey-spaces count=11 hash=339137acf4a1d2f5

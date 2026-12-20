@@ -8,8 +8,8 @@
 
 namespace foundry {
 namespace {
+using prkos::Ring;
 using prkos::WorldPoint;
-using prkos::organic::Ring;
 
 // The prototype's editor measures in generator units; these are its constants in metres.
 constexpr double unit = 1 / prkos::terrainUnitsPerMetre;

@@ -3,7 +3,6 @@
 /// @brief Vertical parity decomposition of simple metric polygons in the +Y-down world plane.
 #include "prkos/geometry/shapes.hpp"
 #include <algorithm>
-#include <array>
 #include <span>
 #include <utility>
 #include <vector>
@@ -119,10 +118,5 @@ template <class Visitor> void ringTrapezoids(std::span<const Ring* const> bounda
     for (const auto& piece : open) {
         close(piece, xs.back());
     }
-}
-/// @brief Decompose a simple polygon with one optional aperture. Both input rings remain caller-owned.
-template <class Visitor> void slabs(const Ring& outline, const Ring& hole, Visitor emit) {
-    const std::array<const Ring*, 2> boundaries{&outline, &hole};
-    ringSlabs(boundaries, emit);
 }
 } // namespace prkos::geometry

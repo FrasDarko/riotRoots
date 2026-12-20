@@ -327,17 +327,12 @@ void collision() {
     terrain.solids[u"rock"] = std::make_shared<const prkos::SolidRegion>(
         prkos::solidRegion({{-20, 0}, {40, 0}, {40, 30}, {-20, 30}}));
     terrain.walks.push_back({u"top", {{-20, 0}, {40, 0}}});
-    const std::vector<prkos::Path> drawn{{u"line", {{-20, -1}, {40, -1}}}};
     Room cellar{u"cellar", {5, 15, -2, 3}};
     const auto built = generate(std::span{&cellar, 1}, style);
-    const prkos::BuiltGround ground(terrain, built, drawn);
+    const prkos::BuiltGround ground(terrain, built);
     const auto pieces = std::ranges::count_if(
         ground.walks, [](const prkos::Path& w) { return w.id == u"top" || w.id == u"top#2"; });
     expect(pieces == 2, "the rock's top is cut where the room takes it");
-    expect(std::ranges::find(ground.walks, prkos::Id(u"line"), &prkos::Path::id) != ground.walks.end() &&
-               std::ranges::find(ground.walks, prkos::Id(u"line"), &prkos::Path::id)->points ==
-                   drawn[0].points,
-           "a drawn line is kept as drawn");
     expect(std::ranges::any_of(ground.walks, [](const prkos::Path& w) { return w.id == u"cellar"; }),
            "the room's floor is walked on");
     expect(!ground.solid({10, 1}) && ground.solid({10, 5}) && ground.solid({2, 1}),

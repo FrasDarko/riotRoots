@@ -137,6 +137,9 @@ Game::Game(const Options& requested)
     if (!SDL_SetRenderVSync(graphics.renderer(), 0)) {
         SDL_Log("Vertical sync could not be set: %s", SDL_GetError());
     }
+    for (const std::string& field : world.unknownFields()) {
+        SDL_Log("The level holds \"%s\", which this version does not know and does not show", field.c_str());
+    }
     SDL_Log("Level ready in %.1f ms", world.loadMs());
 }
 

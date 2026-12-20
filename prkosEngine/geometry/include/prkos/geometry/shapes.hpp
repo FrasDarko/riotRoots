@@ -6,7 +6,6 @@
 /// @code
 ///   prkos::Path deck{u"deck", {{0, 2}, {6, 2}, {10, 1}}};       // open walking line, X increasing
 ///   prkos::Bounds box{.left = 2, .right = 4, .top = 0, .bottom = 2};
-///   prkos::Reservation keepClear{u"doorway", box};              // space generators must leave open
 ///   prkos::Ring outline = deck.points;                          // same storage, closes implicitly
 ///   auto ground = prkos::solidRegion({{-8, 4}, {8, 4}, {8, 9}, {-8, 9}});  // filled polygon, no holes
 ///   bool buried = ground.contains({0, 6});                    // true: inside the exterior
@@ -32,13 +31,6 @@ struct Path {
 struct Bounds {
     double left, right, top, bottom;
     bool operator==(const Bounds&) const = default;
-};
-
-/// @brief Authored space that generated solids and their blend clearance must leave open.
-struct Reservation {
-    Id id;
-    Bounds bounds;
-    bool operator==(const Reservation&) const = default;
 };
 
 /// @brief A filled metric polygon with optional holes, such as solid ground that generators must respect.
@@ -67,13 +59,4 @@ inline SolidRegion solidRegion(Ring exterior, std::vector<Ring> holes = {}) {
     return {std::move(exterior), std::move(holes), box};
 }
 
-/// @brief Historical spellings. The structural generator introduced these shapes, so existing code
-/// refers to them as `organic::Id`, `organic::Ring` and so on. New code uses the `prkos::` names.
-namespace organic {
-using prkos::Bounds;
-using prkos::Id;
-using prkos::Path;
-using prkos::Reservation;
-using prkos::Ring;
-} // namespace organic
 } // namespace prkos

@@ -405,8 +405,7 @@ opens the same file: `build/release/bin/seed-and-sprocket path/to/level.json`.
 
 What a file holds that this version does not know is neither shown nor changed: Foundry says so when the
 level opens, lists it under **Preserved fields** in the Selection tab and writes it back when it saves.
-That includes the drawn surfaces, mounts, reservations and rooms of the generators before the cast
-buildings. Levels saved with the retired rock generator open with their walk lines converted to terrain lines.
+That includes objects drawn with tools Foundry no longer has. Levels saved with the retired rock generator open with their walk lines converted to terrain lines.
 Saving keeps their original records.
 
 ## Command line
