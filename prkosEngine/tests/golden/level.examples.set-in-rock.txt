@@ -1,6 +1,13 @@
 document count=0 hash=114a4d5116ef6572
 terrain count=104 hash=0e70b21cdcf16ccb
 terrain-ground count=8 hash=fa33ff941652ca51
+buildings count=2 hash=05797530a1736cdf
+building-supports count=1 hash=9b90df9407f55350
+building-windows count=0 hash=15f36ff867d1098d
+built-ground count=11 hash=6a3da29a6c6c6b16
+building-mesh count=298809 hash=472a50aafe9131f1
+building-cut count=174114 hash=1cf5fc6dedfd6828
+building-contact count=30 hash=7d8d705dbb380276
 structures count=0 hash=cbf29ce484222325
 structure-parts count=0 hash=cbf29ce484222325
 architecture-buildings count=0 hash=cbf29ce484222325
