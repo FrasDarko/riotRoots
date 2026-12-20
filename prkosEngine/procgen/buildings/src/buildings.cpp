@@ -1197,7 +1197,7 @@ struct Level {
     std::vector<Ring> walks;                   ///< Where characters walk outside: the ground and every roof.
     std::vector<TunnelShape> shapes;           ///< By tunnel.
     std::vector<PlatformShape> slabs;          ///< By platform.
-    std::vector<detail::Landing> landings;     ///< By platform: the rock standing on its ends.
+    std::vector<Region> landings;              ///< By platform: the rock standing on its ends.
     std::vector<Cluster> clusters;             ///< In the order of the buildings.
 };
 Level levelOf(std::span<const Room> drawn, const Style& style, std::span<const Path> ground,
@@ -1279,9 +1279,8 @@ Level levelOf(std::span<const Room> drawn, const Style& style, std::span<const P
                });
     };
     for (size_t p = 0; p < platforms.size(); ++p) {
-        level.landings.push_back(rock && platforms[p].terrainMasking
-                                     ? detail::landing(level.slabs[p], bareRock)
-                                     : detail::Landing{});
+        level.landings.push_back(
+            rock && platforms[p].terrainMasking ? detail::landing(level.slabs[p], bareRock) : Region{});
     }
     // A tunnel joins the rooms whose structure it reaches, and the tunnels whose structure it meets; a
     // platform the rooms, tunnels and platforms its slab reaches.
@@ -1706,7 +1705,7 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
             }
             if (platforms[p].terrainMasking) {
                 auto taken = slab;
-                const auto& standing = level.landings[p].cast;
+                const auto& standing = level.landings[p];
                 if (!standing.empty()) {
                     taken.insert(taken.end(), standing.begin(), standing.end());
                     taken = combine(taken, {}, BooleanOp::Union);
@@ -1739,14 +1738,14 @@ void addTunnels(Building& building, Region& base, const Level& level, const Clus
         }
     }
 }
-// The rock a building takes, once it is cast (Building::cut, Building::taken): the parts of its elements
+// The rock a building takes, once it is cast (Building::cut): the parts of its elements
 // that cut the terrain, the open openings through it, less what lies where elements keep the rock.
 void takeRock(Building& building, const Level& level, const Cluster& cluster, const Group& group,
               std::span<const Tunnel> tunnels, std::span<const Platform> platforms, const Style& style) {
     const auto& rooms = level.rooms;
-    // Where elements that keep the rock lie: exact for the collision, grown for the cast by as far as a
-    // room's face may swell (never into the elements that cut it).
-    Region keeps, keepsExact, cuts, roomCells;
+    // Where elements that keep the rock lie, grown by as far as a room's face may swell (never into the
+    // elements that cut it).
+    Region keeps, cuts, roomCells;
     const auto add = [](Region& to, const Region& what) { to.insert(to.end(), what.begin(), what.end()); };
     const double grow = style.maxSwellM + style.wallM;
     for (const auto i : group.members) {
@@ -1755,21 +1754,14 @@ void takeRock(Building& building, const Level& level, const Cluster& cluster, co
             cuts.push_back(boxRing(c, 0));
             roomCells.push_back(boxRing(c, 0));
         } else {
-            keepsExact.push_back(boxRing(c, 0));
             keeps.push_back(boxRing({c.left - grow, c.right + grow, c.top - grow, c.bottom + grow}, 0));
         }
     }
     for (const auto t : cluster.tunnels) {
-        add(tunnels[t].terrainMasking ? cuts : keepsExact, level.shapes[t].outer);
-        if (!tunnels[t].terrainMasking) {
-            add(keeps, level.shapes[t].outer);
-        }
+        add(tunnels[t].terrainMasking ? cuts : keeps, level.shapes[t].outer);
     }
     for (const auto p : cluster.platforms) {
-        add(platforms[p].terrainMasking ? cuts : keepsExact, level.slabs[p].slab);
-        if (!platforms[p].terrainMasking) {
-            add(keeps, level.slabs[p].slab);
-        }
+        add(platforms[p].terrainMasking ? cuts : keeps, level.slabs[p].slab);
     }
     if (!roomCells.empty()) {
         // The rooms' faces, and their structure where it runs on past them: the face rounds a corner off
@@ -1810,21 +1802,6 @@ void takeRock(Building& building, const Level& level, const Cluster& cluster, co
         std::erase_if(building.cut, [](const CutPart& part) { return part.rings.empty(); });
     }
     building.masksTerrain = !building.cut.empty();
-    if (building.cut.empty()) {
-        return;
-    }
-    // Exact: the solid with the spaces it keeps free inside, and the open openings.
-    auto whole = labelledAll(building.solid, 0);
-    for (const auto& hollow : building.hollows) {
-        whole.push_back(geometry::labelled(hollow.box, 0));
-    }
-    add(whole, labelledAll(building.tunnelSpace, 0));
-    add(whole, labelledAll(open, 0));
-    for (const auto p : cluster.platforms) {
-        add(whole, level.landings[p].exact);
-    }
-    building.taken = detail::plain(keepsExact.empty() ? combine(whole, {}, BooleanOp::Union)
-                                                      : combine(whole, keepsExact, BooleanOp::Difference));
 }
 // The stretches of a cut part's edges that `rock` lies against outside (CutPart::covered): sampled every
 // tenth of a metre along each edge, as far out as the contact is wide and a little more, there and as far

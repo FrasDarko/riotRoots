@@ -2,14 +2,14 @@
 /// @brief A Foundry level as the arena characters play in: its ground rasterised once into a bitmap in game
 /// units, and where the characters start.
 /// @details A level's ground (`prkos::BuiltGround`: the rock's solid regions, with holes where the earlier
-/// rooms are dug in, less what buildings set into the rock take of it, the buildings' own solid, and the
-/// walkable lines) is exact but slow to ask: collision probes are made many times in every step.
+/// rooms are dug in, less what buildings set into the rock take of it, the buildings as they are cast, and
+/// the walkable lines) is exact but slow to ask: collision probes are made many times in every step.
 /// `LevelArena` therefore fills a bitmap of 2 cm cells (two to a game unit of 4 cm, as the play library's
 /// courses are) once, by scanlines, and answers `play::Arena`'s solid query from it: a cell is solid when its
 /// centre is inside a region and outside that region's holes and what the buildings take, or inside a
-/// building's solid. The rock's rings are made plain first (`playOutline`, outline.hpp): floors stay within
-/// 4 cm of the drawn rock, walls and ceilings within 20 cm. Beyond the left and right edges are walls, above
-/// is open sky and below an open pit, as on a course.
+/// building as it is cast. The rock's rings are made plain first (`playOutline`, outline.hpp): floors stay
+/// within 4 cm of the drawn rock, walls and ceilings within 20 cm. Beyond the left and right edges are walls,
+/// above is open sky and below an open pit, as on a course.
 ///
 /// Units. The level is in metres, y down, from anywhere; the arena is in game units (25 to a metre), x to the
 /// right, y down, from the top left of the rectangle it was made for. `originM` is where unit (0, 0) lies in
@@ -51,7 +51,8 @@ struct StartOptions {
 
 /// @return The rectangle a level plays in, metres: what the designer drew, the terrain, and the buildings as
 /// they are cast, whose walls and floors reach beyond the rooms drawn (without a terrain the lowest floor
-/// would lie on the rectangle's edge, over the pit). The working area round the origin for an empty level.
+/// would lie on the rectangle's edge, over the pit), with terrainHeadroomM over their roofs: nobody gets
+/// above the rectangle. The working area round the origin for an empty level.
 prkos::Bounds levelExtent(const prkos::LevelDocument& document,
                           std::span<const prkos::buildings::Building> built);
 

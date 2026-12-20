@@ -116,6 +116,7 @@ Playground generate(const profile::MovementProfile& her, const Options& options)
     made.ground.push_back({u"ground", {}});
     made.style.seed = options.seed;
     made.style.autoEntrances = false; // every way in is drawn
+    made.style.swell = 0;             // a face stands where a gap is measured to it
     double x = 0;
     for (const Zone zone : options.zones) {
         Course course(made, her, options, zone, x);

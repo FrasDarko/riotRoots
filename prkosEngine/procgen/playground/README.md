@@ -16,7 +16,9 @@ rooms, tunnels, platforms, openings — and `prkos::playgroundLevel` (level/) ma
 
 - **Edges are built, not rock.** The rock's surface strays from its drawn line by up to 0.7 m, so every edge a
   test is measured from is the end of a slab, the face of a room or the floor of a tunnel. The rock lies a bed's
-  depth under the slabs, and its faces start behind their ends. Only the end of the Terrain zone and the floor
+  depth under the slabs, and its faces start behind their ends. What is cast is what she meets, so faces do
+  not swell (`Style::swell` 0) and a roof in a test carries a slab from face to face: without one its corners
+  are round. Only the end of the Terrain zone and the floor
   of a cave are walked on as rock.
 - **A gap is the measure's share**, `ratio * JD`, or `ratio * reach(dy)` where the edges differ in height. It is
   never stretched to fill a length: what is left of one goes to the ends (`fit`).

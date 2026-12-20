@@ -47,9 +47,14 @@ std::vector<geometry::LabelledRing> labelledAll(std::span<const Ring> rings) {
 
 BuiltGround::BuiltGround(const GroundSurvey& terrain, std::span<const buildings::Building> buildings) {
     for (const auto& building : buildings) {
-        taken.insert(taken.end(), building.taken.begin(), building.taken.end());
-        structures.push_back(building.solid);
-        structureBoxes.push_back(boundsOf(building.solid));
+        for (const auto& part : building.cut) {
+            taken.insert(taken.end(), part.rings.begin(), part.rings.end());
+        }
+        auto& structure = structures.emplace_back();
+        for (const auto& part : building.section) {
+            structure.push_back(part.ring);
+        }
+        structureBoxes.push_back(boundsOf(structure));
     }
     takenBox = boundsOf(taken);
     const auto region = labelledAll(taken);

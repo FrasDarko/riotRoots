@@ -19,7 +19,8 @@ would take about 20 MiB.
 A level's lines therefore cost something when it loads, not while it is played: a frame asks the bitmap the
 same number of questions however many lines filled it. The rock's outline is made plain before it is filled
 (`playOutline`) for another reason: its chips and notches, a few centimetres deep, are ledges a body catches
-on as it goes down a wall. What is drawn stays as generated; the buildings' solid is filled as it is cast.
+on as it goes down a wall. What is drawn stays as generated; the buildings' mass is filled as it is cast and
+drawn, its curves in cells.
 
 Start rules, until a level document has spawn points: the given point dropped onto the ground, else the
 start of the first walkable line, else the centre of the top edge dropped onto the ground; the Crawler three

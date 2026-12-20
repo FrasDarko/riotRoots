@@ -284,16 +284,15 @@ PlatformShape platformShape(const Platform& platform, size_t owner,
     return shape;
 }
 
-Landing landing(const PlatformShape& shape, const std::function<bool(WorldPoint)>& rock) {
-    Landing found;
+Region landing(const PlatformShape& shape, const std::function<bool(WorldPoint)>& rock) {
+    Region found;
     if (shape.top.size() < 2) {
         return found;
     }
-    const auto add = [](Region& to, const Region& what) { to.insert(to.end(), what.begin(), what.end()); };
     for (const bool start : {true, false}) {
         if (start ? shape.joinedStart : shape.joinedEnd) {
-            add(found.exact, standingOn(shape.top, start, rock));
-            add(found.cast, standingOn(shape.joined, start, rock));
+            const auto standing = standingOn(shape.joined, start, rock);
+            found.insert(found.end(), standing.begin(), standing.end());
         }
     }
     return found;

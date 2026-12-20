@@ -52,19 +52,16 @@ void roomInRock() {
     expect(b.cut[0].depthM == style.depthM, "as far back as the room reaches");
     expect(cuts(b, {6, -3}) && cuts(b, {-.2, -3}) && cuts(b, {6, .2}), "its inside, walls and floor slab");
     expect(!cuts(b, {-1.2, -3}) && !cuts(b, {6, -7.5}), "nothing well outside its envelope");
-    expect(covers(b.taken, {6, -3}) && covers(b.taken, {-.2, -3}) && !covers(b.taken, {-.4, -3}),
-           "exactly the footprint in the gameplay plane");
     hall.terrainMasking = false;
     const auto kept = generate(std::span{&hall, 1}, style);
-    expect(kept.size() == 1 && !kept[0].masksTerrain && kept[0].cut.empty() && kept[0].taken.empty(),
+    expect(kept.size() == 1 && !kept[0].masksTerrain && kept[0].cut.empty(),
            "with masking off the rock stays whole over it");
 
     // Two rooms side by side, one keeping the rock: only the other's part is cut.
     std::vector<Room> pair{{u"dug", {0, 8, -4, 0}}, {u"kept", {8, 16, -4, 0}}};
     pair[1].terrainMasking = false;
     const auto mixed = generate(pair, style);
-    expect(mixed.size() == 1 && cuts(mixed[0], {4, -2}) && !cuts(mixed[0], {12, -2}) &&
-               covers(mixed[0].taken, {4, -2}) && !covers(mixed[0].taken, {12, -2}),
+    expect(mixed.size() == 1 && cuts(mixed[0], {4, -2}) && !cuts(mixed[0], {12, -2}),
            "a building takes the rock only where its elements ask to");
 }
 
@@ -170,23 +167,21 @@ void landings() {
         return;
     }
     const auto& b = built[0];
-    expect(cuts(b, {.2, -.6}) && cuts(b, {-.4, -.6}) && covers(b.taken, {.2, -.6}) &&
-               covers(b.taken, {-.4, -.6}),
+    expect(cuts(b, {.2, -.6}) && cuts(b, {-.4, -.6}),
            "the stump on the start of the bridge goes, the part past the end with it");
-    expect(!cuts(b, {-1, .2}) && !covers(b.taken, {-.4, .2}), "the ledge under the stump stays");
-    expect(cuts(b, {18.2, -.15}) && cuts(b, {19.8, -.15}) && covers(b.taken, {19.8, -.15}),
+    expect(!cuts(b, {-1, .2}), "the ledge under the stump stays");
+    expect(cuts(b, {18.2, -.15}) && cuts(b, {19.8, -.15}),
            "the edge of a higher ledge on the end of the bridge goes");
-    expect(!cuts(b, {20.6, -.15}) && !covers(b.taken, {20.1, -.15}), "past the end the ledge goes on");
+    expect(!cuts(b, {20.6, -.15}), "past the end the ledge goes on");
     const auto field = cutField(built, style);
     expect(field.distanceAt({19, -.02}) < 0 && field.distanceAt({19, .02}) < 0,
            "no strip of rock is left along the top of the slab");
-    expect(!cuts(b, {10, -.3}) && !covers(b.taken, {10, -.3}), "nothing is taken over the open span");
+    expect(!cuts(b, {10, -.3}), "nothing is taken over the open span");
 
     // A ledge that rises over the slab only some way in from its end; one the slab is laid level with.
     const auto rising = rockWhere([](WorldPoint p) { return p.x < 1 && p.y > (p.x < .4 ? .03 : -.25); });
     const auto over = generate({}, style, {}, {}, {}, std::span{&bridge, 1}, rising);
-    expect(!over.empty() && cuts(over[0], {.7, -.1}) && covers(over[0].taken, {.7, -.1}),
-           "rock that rises over the slab past its end goes too");
+    expect(!over.empty() && cuts(over[0], {.7, -.1}), "rock that rises over the slab past its end goes too");
     // The slab falls away from the ledge: past the ledge's edge its plates stand further over the slab.
     const Platform falling{.id = u"falling", .points = {{0, 0}, {20, 5}}};
     const auto level = rockWhere([](WorldPoint p) { return p.x < 1 && p.y > -.25; });
@@ -199,14 +194,12 @@ void landings() {
 
     const auto cliff = rockWhere([](WorldPoint p) { return p.x < 1 || (p.x > 19 && p.y > -5); });
     const auto set = generate({}, style, {}, {}, {}, std::span{&bridge, 1}, cliff);
-    expect(!set.empty() && !cuts(set[0], {.5, -.5}) && !cuts(set[0], {19.5, -.5}) &&
-               !covers(set[0].taken, {19.5, -.5}),
+    expect(!set.empty() && !cuts(set[0], {.5, -.5}) && !cuts(set[0], {19.5, -.5}),
            "no passage is dug into a cliff the slab runs into");
     auto keeps = bridge;
     keeps.terrainMasking = false;
     const auto whole = generate({}, style, {}, {}, {}, std::span{&keeps, 1}, ledges);
-    expect(!whole.empty() && whole[0].cut.empty() && whole[0].taken.empty(),
-           "a platform that keeps the rock takes nothing of it");
+    expect(!whole.empty() && whole[0].cut.empty(), "a platform that keeps the rock takes nothing of it");
 }
 
 // A room's cut holds its structure where the cast face rounds off a corner that an entrance leaves square:
@@ -223,7 +216,7 @@ void structureInCut() {
     const auto& b = built[0];
     const WorldPoint slabEnd{-style.wallM / 2 + .05, style.wallM / 2};
     expect(std::ranges::any_of(b.openings, [](const Cut& c) { return c.opening.wall == Wall::Left; }) &&
-               !prkos::insidePolygon(slabEnd, b.outline[0]) && covers(b.taken, slabEnd) && cuts(b, slabEnd),
+               !prkos::insidePolygon(slabEnd, b.outline[0]) && cuts(b, slabEnd),
            "the end of the floor slab, outside the face's rounding, is cut out of the rock");
 }
 
@@ -345,6 +338,44 @@ void collision() {
                std::ranges::count_if(whole.walks, [](const prkos::Path& w) { return w.id == u"top"; }) == 1,
            "a room that keeps the rock makes no passable space in it");
 }
+
+// The collision of a building is its mass as it is cast and drawn: round where it is round.
+void castCollision() {
+    const Style style;
+    const Room hall{u"hall", {0, 12, -6, 0}};
+    const Platform balcony{.id = u"balcony", .points = {{12.25, -3}, {17, -3}}};
+    const auto built = generate(std::span{&hall, 1}, style, {}, {}, {}, std::span{&balcony, 1});
+    expect(built.size() == 1, "one building");
+    const prkos::BuiltGround ground({}, built);
+    const auto& b = built.front();
+    std::vector<Ring> cast;
+    for (const auto& part : b.section) {
+        cast.push_back(part.ring);
+    }
+    int apart = 0, rounded = 0;
+    for (double x = -1; x < 18; x += .05) {
+        for (double y = -7; y < 1; y += .05) {
+            apart += ground.solid({x, y}) != covers(cast, {x, y});
+            rounded += ground.solid({x, y}) != covers(b.solid, {x, y});
+        }
+    }
+    expect(apart == 0, "solid where the cast is, free where it is not");
+    expect(rounded > 400, "which is more than a square metre from the shape before casting");
+    expect(covers(b.solid, {-.15, -5.9}) && !ground.solid({-.15, -5.9}) && ground.solid({6, -5.9}),
+           "the corner of the roof is round, its middle where it was");
+    expect(!covers(b.solid, {.3, -.05}) && ground.solid({.3, -.05}) && !ground.solid({2, -.05}),
+           "the floor meets the wall in a cove");
+    expect(!covers(b.solid, {12.4, -3.1}) && ground.solid({12.4, -3.1}) && !ground.solid({15, -3.1}),
+           "and so does the balcony outside");
+
+    // In the rock: up to the round corner it stays solid, with no gap beside the shell.
+    prkos::GroundSurvey terrain;
+    terrain.solids[u"rock"] = std::make_shared<const prkos::SolidRegion>(
+        prkos::solidRegion({{-20, -20}, {40, -20}, {40, 20}, {-20, 20}}));
+    const prkos::BuiltGround dug(terrain, generate(std::span{&hall, 1}, style));
+    expect(dug.solid({-.15, -5.9}) && dug.solid({-.2, -6.1}) && !dug.solid({6, -3}),
+           "the rock fills the corner the cast rounds off");
+}
 } // namespace
 
 int main() {
@@ -357,6 +388,7 @@ int main() {
     tunnelEnds();
     buriedEntrance();
     collision();
+    castCollision();
     if (failures) {
         std::printf("terrain cut: %d checks failed\n", failures);
         return 1;

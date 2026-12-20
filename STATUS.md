@@ -57,8 +57,9 @@ One page: what works, what is in progress, what is missing. Update it when that 
   decisions. Buildings are drawn in the level's view: the
   front cross-section, every room's rear wall with its windows, the tops of roofs and floors, and the
   front's edges rounded back into the depth (profile E: by the local thickness, with coves at the rear
-  wall and jambs in side openings; or flat with a bevel). The cast outline never changes the rooms'
-  floors or their solid. A level that holds objects of the earlier generators keeps them in its file:
+  wall and jambs in side openings; or flat with a bevel). What is drawn is what characters
+  meet (`prkos/level/builtGround.hpp`): they run down a rounded roof, stop in the cove at a wall and bump
+  their heads on a vault. A level that holds objects of the earlier generators keeps them in its file:
   Foundry names them when it opens and neither it nor the game shows them.
 - All buildings of a level are cast from one ceramic with patches of four colours in its mass
   (`prkos/procgen/buildings/material.hpp`): a pattern in space that runs on over coves, rounded edges, tunnels,

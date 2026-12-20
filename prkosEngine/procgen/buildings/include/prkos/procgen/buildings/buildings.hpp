@@ -38,8 +38,9 @@
 ///    corners and where partitions and decks join the shell the structure thickens gradually
 ///    (`Style::cornerThickening`); the edges of openings are rounded by `Style::openingRadiusM`.
 ///
-/// The cast shapes are for the eye only: the footprint, the openings' boxes, the floors and the solid
-/// they give are exact and do not depend on how buildings are cast.
+/// The footprint, the openings' boxes, the floors and the solid they give are exact: what the generator lays
+/// out with. What characters meet is the mass as it is cast (`section`), every curve of it: rounded roofs,
+/// coves and haunches (prkos/level/builtGround.hpp).
 ///
 /// Tunnels (`Tunnel`) are drawn as lines of points: corridors, slopes and shafts in one line. A tunnel is
 /// the band of its clear width along its line, measured square to each segment: above the line where
@@ -62,7 +63,7 @@
 /// rear walls of rooms and tunnels last, where the finished building and the rock leave them room.
 ///
 /// Buildings are set into the terrain: each room, tunnel and platform that asks to (`terrainMasking`, on
-/// by default) takes the rock of its cast envelope (Building::cut; Building::taken in the gameplay plane),
+/// by default) takes the rock of its cast envelope (Building::cut),
 /// derived again from the terrain and the buildings whenever either changes, so the terrain is never cut
 /// for good and the order in which the two were drawn does not matter. Supports stand on the rock that
 /// is left, a tunnel's end opens where the tunnel leaves the rock, and an entrance into the rock is not
@@ -403,7 +404,7 @@ struct Hollow {
 };
 /// @brief One ring of a building's cast cross-section.
 struct SectionRing {
-    Ring ring; ///< Solid on the right. For the eye only.
+    Ring ring; ///< Solid on the right.
     /// For each edge (from point k to point k + 1): whether it faces into the building (a room, an
     /// opening, a tunnel) rather than out of it.
     std::vector<bool> inner;
@@ -424,7 +425,7 @@ struct Interior {
 enum class CutOf { Rooms, Tunnels, Platform, Openings };
 /// @brief A part of the rock a building takes: its envelope there, and how far back it reaches.
 struct CutPart {
-    std::vector<Ring> rings; ///< Solid on the right, filled by non-zero winding. For the eye only.
+    std::vector<Ring> rings; ///< Solid on the right, filled by non-zero winding.
     double depthM{};         ///< How far back from the front of the building it reaches, metres.
     /// How far the rock left covers its outer edge, metres (cutField()): Style::contactM, for a platform's
     /// slab a quarter of its thickness at most, so that the slab shows.
@@ -462,14 +463,15 @@ struct Building {
     /// the tunnel's identifier, exactly on its drawn line where that is the floor, cut where a shaft, a
     /// junction or a room's hollow takes over. Exact. Gameplay.
     std::vector<Path> floors;
-    /// The solid in the gameplay plane, exact: the footprint less the hollows and the open openings, with
+    /// The solid before it is cast, exact: the footprint less the hollows and the open openings, with
     /// the tunnels' structure (solid on the right of each ring: the outer rings clockwise on screen,
-    /// holes counter-clockwise). Gameplay: the cast shapes never change it.
+    /// holes counter-clockwise).
     std::vector<Ring> solid;
     /// The free space of its tunnels, exact: the band of each one's clear width along its line, tunnels
     /// that join as one; solid on the right as a hollow's box is. Gameplay.
     std::vector<Ring> tunnelSpace;
-    std::vector<SectionRing> section; ///< The solid cast, ring for ring: what is drawn.
+    /// The solid cast, ring for ring: what is drawn, and gameplay: what characters stand on and run into.
+    std::vector<SectionRing> section;
     /// The inside of the building cast as the section is: its hollows with the open passages and hatches
     /// between them (and the entrances into tunnels) at the style's depth, then the space of its tunnels
     /// outside them, deepest first. Behind each lies its rear wall; an entrance or a tunnel's open end
@@ -489,13 +491,9 @@ struct Building {
     /// platforms, part by part with how far back each reaches; less the parts of the elements that keep the
     /// rock (their exact place, a room's grown by Style::maxSwellM). The terrain itself is never changed:
     /// T = T0 - cut, recomputed whenever either changes, so the order in which they were drawn does not
-    /// matter. Its supports stand on the rock that is left. For the eye only.
+    /// matter. Its supports stand on the rock that is left. Gameplay too: the terrain's collision less this,
+    /// with `section`, is what characters meet.
     std::vector<CutPart> cut;
-    /// What it takes of the rock in the gameplay plane, exact: the footprint with its hollows and open
-    /// openings, the tunnels' structure and space and the slabs, of the same elements as `cut` (solid on the
-    /// right). Gameplay: the terrain's collision less this, with `solid` and `floors`, is what characters
-    /// meet.
-    std::vector<Ring> taken;
     /// It cuts the terrain where it lies in it (`cut` is not empty): it has an element that does.
     bool masksTerrain{};
     Bounds bounds{}; ///< Of the cast outline and the supports.
@@ -540,9 +538,9 @@ struct Surroundings {
 /// another platform's, or lies on one, is cast with it in one piece: the seam goes, the openings stay open
 /// (a platform never fills a tunnel's space or an open opening), and it blends into what it joins by
 /// Platform::jointRadiusM, under the slab and above it, where a wall rises from its top in a cove; the tops
-/// of two slabs that cross blend by half as much. The floors stay the drawn lines: the coves are cast, not
-/// walked on. Where what it joins is cast rounded away at the joint, the slab's cast runs on into it and
-/// fills the notch under the drawn end, so only the joint is rounded; where the wall it joins is cast
+/// of two slabs that cross blend by half as much. The floors stay the drawn lines, up to the wall: the cove
+/// rises over their end. Where what it joins is cast rounded away at the joint, the slab's cast runs on into
+/// it and fills the notch under the drawn end, so only the joint is rounded; where the wall it joins is cast
 /// thinner than drawn, the slab ends inside the wall and never shows in the room behind. Touching a closed
 /// wall opens no entrance, but its top is ground for the open end of a tunnel: level with the tunnel's floor,
 /// the two are one floor. A free end is rounded from below by Platform::endRoundingM, its top kept to the

@@ -106,8 +106,7 @@ void freeSlab() {
         auto kept = slab;
         kept.terrainMasking = false;
         const auto behind = generate({}, style, {}, {}, {}, std::span{&kept, 1});
-        expect(behind.size() == 1 && !behind[0].masksTerrain && behind[0].cut.empty() &&
-                   behind[0].taken.empty(),
+        expect(behind.size() == 1 && !behind[0].masksTerrain && behind[0].cut.empty(),
                "one that keeps the rock lies behind it");
     }
     expect(b.floors.size() == 1 && b.floors[0].id == u"deck" &&

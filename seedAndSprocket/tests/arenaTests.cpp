@@ -16,6 +16,8 @@
 //              in the room dug into the cliff stands on its floor and runs through the tunnel into the hall
 //   buildings  the same buildings without the cliff: the level reaches under their lowest floor, and a batter
 //              with no other ground starts on one of them
+//   round      a batter run off a rounded roof follows its curve down, on it and never in it, and against the
+//              wall inside she stops in the cove
 // Usage: arena_tests <case> <assets folder> [level names in levels/examples]
 #include "arena/levelArena.hpp"
 #include "arena/outline.hpp"
@@ -418,6 +420,58 @@ void buildingsAlone(const fs::path& assets) {
                 ", " + std::to_string(arena.toMetres(feet).y) + ") m");
     std::puts("  buildings alone: ok");
 }
+
+// A hall with rounded corners, nothing else: her feet are where its outline is drawn.
+void round(const fs::path& assets) {
+    prkos::LevelDocument document;
+    document.buildingRooms = {{u"hall", {0, 14, -7, 0}}};
+    const LoadedLevel loaded(std::move(document));
+    const arena::LevelArena arena(*loaded.ground, loaded.bounds);
+    const play::SeedBehaviours behaviours;
+    const play::SeedKinds kinds = play::loadSeedKinds(assets / "seeds/kinds.json", behaviours);
+    const play::SessionTuning tuning;
+    const prkos::math::Vec2 box{tuning.batter.model.params.width, tuning.batter.model.params.height};
+    // Runs from a place to the right; how far down or up the ground took her.
+    const auto run = [&](prkos::WorldPoint from, double seconds) {
+        play::Session session(arena.arena(), tuning, kinds, behaviours,
+                              {.batters = 0, .crawlers = 0, .sources = 0, .experiment = true});
+        session.addBatter(arena.toUnits(from));
+        play::CharacterButtons asked;
+        session.commandBy({play::CharacterKind::Batter, 0}, play::CommandSource::Test,
+                          [&](const play::CommandMoment&) { return asked; });
+        const auto& body = session.batter(0).body;
+        double stood = 0, lowest = -1e9, highest = 1e9;
+        for (int k = 0; k < 60 + int(seconds * 120); ++k) {
+            asked.right = k >= 60;
+            session.step(1.0 / 120, {});
+            require(!prkos::platformer::boxHits(arena.arena().solid, body.position, box.x, box.y),
+                    "she is never inside the building");
+            const double y = arena.toMetres(body.position).y;
+            if (k == 59) {
+                require(body.onGround, "she stands before she runs");
+                stood = y;
+            }
+            if (k >= 60 && body.onGround) {
+                bool touches = false;
+                for (double x = -box.x / 2; x <= box.x / 2; x += 1) {
+                    for (const double under : {0.5, 1.0, 1.5, 2.0}) {
+                        touches |= arena.solid(body.position.x + x, body.position.y + under);
+                    }
+                }
+                require(touches, "on the ground she touches it");
+                lowest = std::max(lowest, y);
+                highest = std::min(highest, y);
+            }
+        }
+        return std::pair{lowest - stood, stood - highest};
+    };
+    const auto [down, over] = run({9, -7.6}, 1.2);
+    require(down > 0.4, "the round corner takes her down before she falls, " + std::to_string(down) + " m");
+    require(over < 0.1, "nothing on the roof lifts her");
+    const auto [under, up] = run({9, -0.1}, 1.5);
+    require(under < 0.05 && up < 0.45, "inside she stays on the floor, or stands up in the cove at the wall");
+    std::printf("  round: %.2f m down along the roof's corner, %.2f m up at the wall inside\n", down, up);
+}
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -446,11 +500,13 @@ int main(int argc, char** argv) try {
         built(assets);
     } else if (which == "buildings") {
         buildingsAlone(assets);
+    } else if (which == "round") {
+        round(assets);
     } else {
         std::fprintf(
             stderr,
-            "usage: arena_tests holes|edges|outline|spawns|level|session|built|buildings <assets folder> "
-            "[levels]\n");
+            "usage: arena_tests holes|edges|outline|spawns|chosen|level|session|built|buildings|round "
+            "<assets folder> [levels]\n");
         return 2;
     }
     std::printf("game.arena.%s: passed\n", which.c_str());

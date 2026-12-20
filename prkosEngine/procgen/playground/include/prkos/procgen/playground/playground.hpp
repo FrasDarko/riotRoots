@@ -7,9 +7,10 @@
 /// that needs no profile afterwards.
 ///
 /// Every edge a test is measured from is the end of a slab, the face of a room or the floor of a tunnel,
-/// whose collision is exact (prkos::buildings::Building::solid). The rock's is not: its surface strays from
-/// the drawn line by up to 0.7 m. So the rock lies under the slabs and behind them, and is walked on itself
-/// only where a test is about rock (a stretch of the Terrain zone, the floor of a cave).
+/// which are cast where they are drawn: the faces do not swell, and a roof that is jumped from or to has a
+/// slab from face to face, where the corners of a roof are otherwise rounded away. The rock's surface strays
+/// from the drawn line by up to 0.7 m. So the rock lies under the slabs and behind them, and is walked on
+/// itself only where a test is about rock (a stretch of the Terrain zone, the floor of a cave).
 ///
 /// How a zone is laid out. The walkway runs from left to right; each zone starts and ends on it at height 0.
 /// First come the places of taking off and landing, then what carries them:

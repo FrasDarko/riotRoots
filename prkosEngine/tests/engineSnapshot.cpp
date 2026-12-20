@@ -246,7 +246,6 @@ public:
         add(b.section);
         add(b.interior);
         add(b.cut);
-        add(b.taken);
         add(b.masksTerrain);
         add(b.bounds);
     }

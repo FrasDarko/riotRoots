@@ -69,19 +69,16 @@ Region castInto(const PlatformShape& shape, const Platform& platform, size_t own
 /// Rock standing on the end of a slab is cleared where it is lower than this, metres (a little more than a
 /// character): higher, it is the cliff the slab runs into.
 inline constexpr double looseRockM = 2;
-/// @brief The rock that stands on the ends of a slab set into it, above its top: what the slab takes besides
-/// its own place, so that its end lies open on the ledge it joins and no stump of the ledge is left on it.
-struct Landing {
-    Region exact; ///< Up to the drawn ends: gameplay.
-    Region cast;  ///< Up to the ends as they are drawn on into the rock: for the eye.
-};
-/// @brief Find what stands on the ends of a slab. From each joined end inwards, as far as the slab lies in
+/// @brief The rock that stands on the ends of a slab set into it, above its top, up to the ends as they are
+/// drawn on into the rock: what the slab takes besides its own place, so that its end lies open on the ledge
+/// it joins and no stump of the ledge is left on it.
+/// @details From each joined end inwards, as far as the slab lies in
 /// the rock without a break, the rock over its top where that is lower than looseRockM; and past the end,
 /// at its level, a stump no wider than a metre with nothing behind it higher than a step. Nothing where no
 /// rock stands over the top (a slab laid level with a ledge). A ledge that goes on past the end stays, and so
 /// does everything where the rock over the end is a cliff.
 /// @param rock Whether a point lies in the rock and in no room or tunnel.
-Landing landing(const PlatformShape& shape, const std::function<bool(WorldPoint)>& rock);
+Region landing(const PlatformShape& shape, const std::function<bool(WorldPoint)>& rock);
 
 /// @brief What lies at a point, as every building is cast: what a support finds under its slab.
 enum class Mass : std::uint8_t {

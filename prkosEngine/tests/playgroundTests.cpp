@@ -170,7 +170,7 @@ void checkTest(const Played& level, const Test& test, double floorUnder) {
         return;
     }
     const bool left = test.measure != Measure::WJD; // a shaft is measured between its walls
-    const double yFrom = left ? test.from.y + .05 : test.to.y + .3, yTo = test.to.y + (left ? .05 : .3);
+    const double yFrom = left ? test.from.y + .05 : test.to.y + .1, yTo = test.to.y + (left ? .05 : .1);
     const double way = test.to.x > test.from.x ? 1 : -1;
     require(level.solid(test.from.x - way * .02, yFrom) && !level.solid(test.from.x + way * .02, yFrom),
             what + "the first edge is where it should be");
@@ -196,12 +196,17 @@ void checkHeadroom(const Played& level, const Test& test, const MovementProfile&
     }
 }
 
-/// Room for her over every slab's top and along the floor of every passable tunnel.
+/// Room for her over every slab's top and along the floor of every passable tunnel. In the cove a slab meets
+/// a wall or a higher slab in, over what rises there.
 void checkWay(const Played& level, const Playground& made, const MovementProfile& her) {
-    const double H = her.at(Measure::H);
-    const auto clear = [&](double x, double y, const std::string& what) {
+    const double H = her.at(Measure::H), W = her.at(Measure::W);
+    const auto clear = [&](double x, double y, const std::string& what, double cove = 0) {
+        double rise = 0;
+        while (rise < cove && level.solid(x, y - rise - .08)) {
+            rise += .02;
+        }
         for (double up = .08; up < H; up += .1) {
-            require(!level.solid(x, y - up), what + " is free over " + at({x, y}));
+            require(!level.solid(x, y - rise - up), what + " is free over " + at({x, y}));
         }
     };
     for (const auto& slab : made.platforms) {
@@ -219,8 +224,26 @@ void checkWay(const Played& level, const Playground& made, const MovementProfile
                     return x > over.points.front().x - .05 && x < over.points.back().x + .05 &&
                            over.points.front().y < y - .05 && over.points.front().y > y - H - .5;
                 });
-                if (!inWall && !underStep) {
-                    clear(x, y, "the way");
+                // On a ledge over the walkway, inside or out, the cove under her and the vault or the cove
+                // over her meet at the wall: she stands from her width on.
+                const bool atLedgeWall = a.y < -.5 && std::ranges::any_of(
+                                                          made.rooms,
+                                                          [&](const auto& room) {
+                                                              const double face = made.style.wallM / 2 + W;
+                                                              return std::abs(x - room.bounds.left) < face ||
+                                                                     std::abs(x - room.bounds.right) < face;
+                                                          });
+                const double reach = slab.jointRadiusM;
+                const bool atWall = std::ranges::any_of(made.rooms, [&](const auto& room) {
+                    return std::abs(x - room.bounds.left) < reach + .3 ||
+                           std::abs(x - room.bounds.right) < reach + .3;
+                });
+                const bool atStep = std::ranges::any_of(made.platforms, [&](const auto& over) {
+                    return x > over.points.front().x - reach && x < over.points.back().x + reach &&
+                           over.points.front().y < y - .05 && over.points.front().y > y - H - .5;
+                });
+                if (!inWall && !underStep && !atLedgeWall) {
+                    clear(x, y, "the way", atWall || atStep ? reach : 0);
                 }
             }
         }

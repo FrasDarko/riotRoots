@@ -10,7 +10,7 @@ The results are immutable and take over what an edit did not touch from the ones
 | `prkos/level/levelTerrain.hpp` | `prkos::TerrainBrief` (the authored terrain), `prkos::generateTerrain` and `prkos::LevelTerrain` (the rock, its collision, its ground survey and the depth at which buildings stand, `frontZ`), `prkos::terrainControls` (the parameters an editor shows; `prkos::terrainCurveControls` those a single curve may set for the rock under it and for the cave it is the floor of, holes and tiers among them, `TerrainBrief::curveParameters`, saved in the curve's `parameters`), `prkos::terrainExtent` (where the generator builds: around the curves, with room for the benches of a tall free end, and under the rest of the level), `prkos::TerrainPiece` (the pieces the rock is generated in: each group of curves whose rock touches in a world of its own, plain ground between them, joined into one terrain; an edit regenerates only the pieces it changes, on several threads). The rock is built for the level's `Perspective` (`LevelDocument::perspective`, saved as `view`) |
 | `prkos/level/groundSurvey.hpp` | `prkos::GroundSurvey`: solid regions and the walkable lines on them, from whichever generator made them |
 | `prkos/level/levelBuildings.hpp` | `prkos::castBuildings`: a level's buildings cast in its rock, with the ground lines they meet (`prkos::buildingGround`: the terrain's walking lines as generated), as Foundry and the game both cast them |
-| `prkos/level/builtGround.hpp` | `prkos::BuiltGround`: what characters meet where buildings are set into the rock: the terrain's walk lines and solid less what the buildings take (`Building::taken`), and the buildings' own floors and solid |
+| `prkos/level/builtGround.hpp` | `prkos::BuiltGround`: what characters meet where buildings are set into the rock: the terrain's walk lines and solid less what the buildings take (`Building::cut`), the buildings' own floors, and their mass as it is cast and drawn (`Building::section`) |
 | `prkos/level/levelDaylight.hpp` | `prkos::LevelDaylight`: the daylight of a level (`prkos/geometry/daylight.hpp`): how much of the sky and the sun reaches its dark caves, worked out again only when the terrain changes |
 | `prkos/level/playgroundLevel.hpp` | `prkos::playgroundLevel`: a playground (`prkos/procgen/playground`) as an ordinary level, which keeps nothing of the movement profile it was laid out to |
 
@@ -40,7 +40,7 @@ const auto built = prkos::castBuildings(document, rock);
 const prkos::BuiltGround ground(rock ? rock->ground : prkos::GroundSurvey{}, built);
 
 for (const prkos::Path& walk : ground.walks) { /* walkable rock tops, then the buildings' floors */ }
-bool blocked = ground.solid({30, 18}); // in the rock the buildings leave, or in a building's solid
+bool blocked = ground.solid({30, 18}); // in the rock the buildings leave, or in a building as it is cast
 ```
 
 To change the level, edit the document and generate again. A terrain takes over the pieces of the one

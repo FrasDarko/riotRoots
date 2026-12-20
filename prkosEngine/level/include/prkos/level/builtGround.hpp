@@ -2,11 +2,12 @@
 /// @brief What characters meet where buildings are set into the rock: the terrain's collision less what
 /// the buildings take of it, with the buildings' own floors and solid.
 /// @details A building that cuts the terrain (prkos::buildings::Building::cut) takes the rock of its
-/// envelope; in the gameplay plane that is Building::taken, exact. The terrain itself is never changed:
-/// this is derived again from the terrain and the buildings as they are, so it does not matter which was
-/// drawn first. Of the terrain's derived collision only what lies in what the buildings take goes: its
-/// walk lines are cut there and its solid has a hole there. The buildings' floors and solid are their own
-/// exact gameplay shapes (Building::floors, Building::solid); supports and the cast shapes add nothing. A
+/// envelope. The terrain itself is never changed: this is derived again from the terrain and the buildings as
+/// they are, so it does not matter which was drawn first. Of the terrain's derived collision only what lies
+/// in what the buildings take goes: its walk lines are cut there and its solid has a hole there. The
+/// buildings are solid as they are cast (Building::section), which is how they are drawn: a roof is round
+/// where it looks round, and a slab meets a wall in a cove. Their floors are the drawn lines
+/// (Building::floors); over the end of one at a wall the cove rises. Supports and windows add nothing. A
 /// building that keeps the rock (terrainMasking off) takes nothing: the rock stays solid over it, and no
 /// passable space appears where it is drawn behind the rock.
 ///
@@ -14,7 +15,7 @@
 ///   const auto& built = session.buildings();                  // prkos::buildings::generate(...)
 ///   const prkos::BuiltGround ground(terrain->ground, built);  // terrain: a prkos::LevelTerrain
 ///   for (const prkos::Path& walk : ground.walks) { /* rock tops, then floors */ }
-///   bool blocked = ground.solid({12, 4});                     // rock not taken, or a building's solid
+///   bool blocked = ground.solid({12, 4});                     // rock not taken, or a building
 /// @endcode
 #pragma once
 #include "prkos/level/groundSurvey.hpp"
@@ -33,15 +34,15 @@ public:
     /// line's identifier, the later pieces with "#2", "#3", ... after it); then the buildings' floors,
     /// building by building. Each with strictly increasing x.
     std::vector<Path> walks;
-    /// What the buildings take of the rock, all of them, exact (solid on the right, non-zero winding).
+    /// What the buildings take of the rock, all of them (solid on the right, non-zero winding).
     std::vector<Ring> taken;
     /// The terrain's solid regions, as given: solid where `taken` does not take them.
     std::vector<std::shared_ptr<const SolidRegion>> rock;
-    /// Each building's solid (Building::solid): solid on the right, non-zero winding; solid whatever the
-    /// rock and `taken` say.
+    /// Each building's mass as it is cast (Building::section): solid on the right, non-zero winding; solid
+    /// whatever the rock and `taken` say.
     std::vector<std::vector<Ring>> structures;
     /// @return Whether a point is solid: in the terrain's solid and not taken by a building, or in a
-    /// building's solid.
+    /// building as it is cast.
     bool solid(WorldPoint point) const;
     /// @return Whether a building takes the rock at a point.
     bool takes(WorldPoint point) const;

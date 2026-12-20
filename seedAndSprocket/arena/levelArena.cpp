@@ -38,7 +38,9 @@ prkos::Bounds levelExtent(const prkos::LevelDocument& document,
         include(prkos::terrainExtent(*document.terrain, content));
     }
     for (const auto& building : built) {
-        include(building.bounds);
+        auto reach = building.bounds;
+        reach.top -= prkos::terrainHeadroomM; // room to stand and jump on its roof
+        include(reach);
     }
     return box.left <= box.right ? box : prkos::Bounds{-8, 8, -5, 5};
 }

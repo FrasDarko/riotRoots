@@ -12,16 +12,26 @@ namespace {
 double entranceOf(const Course& c) {
     return 1.3 * c.height();
 }
+/// How a building ends at the top.
+enum class Roof {
+    Round, ///< As it is cast: its corners rounded away.
+    Edged, ///< With a slab from face to face, whose ends are edges to jump from and to.
+};
 /// A building across the walkway, from its left face on, open on both sides at the ground.
-buildings::Room& building(Course& c, double wide, double roofH) {
+void building(Course& c, double wide, double roofH, Roof roof) {
     c.edge();
     buildings::Room& room = c.room(c.x, c.x + wide, roofH, 0);
-    c.x += wide;
     c.entrance(room, Wall::Left, 0, entranceOf(c));
     c.entrance(room, Wall::Right, 0, entranceOf(c));
     c.windows(room, 1);
+    if (roof == Roof::Edged) {
+        auto& deck = c.platform({Course::at(c.x, roofH), Course::at(c.x + wide, roofH)});
+        // Its ends stay whole: blended into the round corner under it, they would draw in from the face.
+        deck.endRoundingM = 0;
+        deck.jointRadiusM = .1;
+    }
+    c.x += wide;
     c.begin();
-    return room;
 }
 } // namespace
 
@@ -131,13 +141,13 @@ void twoBuildings(Course& c) {
         c.walk(wide + apart);
     }
     double length = c.stopAndGo() + extra();
-    building(c, length, roof);
+    building(c, length, roof, Roof::Edged);
     Edge from{c.x, roof};
     const auto next = [&](std::string name, double gap, double rise) {
         c.walk(gap);
         const Edge to{c.x, from.h + rise};
         length = c.stopAndGo() + extra();
-        building(c, length, to.h);
+        building(c, length, to.h, Roof::Edged);
         c.test(std::move(name), Measure::JD, usualRatio, from, to, length);
         from = {c.x, to.h};
     };
@@ -153,11 +163,11 @@ void twoBuildings(Course& c) {
     const auto off = c.her[Measure::WJD], lift = c.her[Measure::WJH];
     if (off && lift) {
         const double gap = std::max(usualRatio * *off, 1.5 * c.width()), high = .5 * JH + *lift;
-        building(c, c.stopAndGo() + extra(), high);
+        building(c, c.stopAndGo() + extra(), high, Roof::Edged);
         const Edge foot{c.x, 0};
         c.walk(gap);
         length = c.stopAndGo() + extra();
-        building(c, length, high);
+        building(c, length, high, Roof::Edged);
         c.test("65 % of WJD, wall to wall", Measure::WJD, gap / *off, foot, {foot.x + gap, high}, length);
         c.walk(c.landing());
     } else {
@@ -173,10 +183,10 @@ void twoBuildings(Course& c) {
         constexpr int levels = 3;
         const double between = std::max(.5 * *reach, step ? 2 * c.width() : 0), gap = 2 * wide + between;
         const double roofH = first + levels * each;
-        building(c, c.stopAndGo() + extra(), roofH);
+        building(c, c.stopAndGo() + extra(), roofH, Roof::Round);
         const double left = c.x;
         c.walk(gap);
-        building(c, c.stopAndGo() + extra(), roofH);
+        building(c, c.stopAndGo() + extra(), roofH, Roof::Round);
         if (step) {
             const double middle = left + gap / 2, half = .75 * c.width();
             c.stand(middle - half, middle + half, first - each, 0);

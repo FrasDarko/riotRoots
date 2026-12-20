@@ -100,7 +100,7 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
    top meets a tunnel mouth's floor with no threshold and a room's wall without opening it, and it
    blends into what it joins over `jointRadiusM`, under the slab and above it: a wall rises from its
    top in a cove, and the tops of two slabs that cross blend over half as much (the floors stay the
-   drawn lines; a cove is cast, not walked on). Every such curve leaves and meets the faces along
+   drawn lines, a cove rising over their end). Every such curve leaves and meets the faces along
    them, also where a face bends within its reach. The slab joins that structure before either is rounded: where
    the structure's cast is rounded away at a joined end (a slab leaving a rounded corner), the slab's
    cast runs on into it and the notch under the drawn end is filled, so no end face and no second
@@ -218,7 +218,7 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     mesh, the outline or the collision; its patterns have seeds of their own, so its borders do not follow
     the colours'.
 
-12. **Set into the terrain** (`Building::cut`, `Building::taken`, `cutField`). The terrain itself is
+12. **Set into the terrain** (`Building::cut`, `cutField`). The terrain itself is
     never changed: T = T0 − (E ∪ O ∪ P) is derived from the terrain and the buildings as they are,
     whenever either changes, so it does not matter which was drawn first, and moving or deleting a
     building gives the rock back, caves and all. E is the whole cast envelope of the rooms and tunnels
@@ -229,8 +229,8 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     ledge a little higher than a bridge, with a stump up to a metre wide past the end, so that the end
     lies open on the ledge. They dig no passage into a cliff they run into, nor past their ends. An element that keeps the rock takes
     nothing: its exact place (a room's grown by `maxSwellM` and a wall) stays out of its building's cut,
-    it is drawn behind the rock and makes no space in it. `taken` is the same in the gameplay plane,
-    exact; `prkos::BuiltGround` (`prkos::level`) takes it out of the terrain's collision. `cutField`
+    it is drawn behind the rock and makes no space in it. `prkos::BuiltGround` (`prkos::level`) takes the
+    same cut out of the terrain's collision. `cutField`
     samples the cut for a renderer: the rock is cut back to each part of the envelope less its contact
     (`CutPart::contactM`: `Style::contactM`, 0.22 m, a quarter of a slab's thickness at most), so that it
     covers the shell's rounded outer edge where the two meet: only along the stretches of the edge the
@@ -282,8 +282,11 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     from, its own values and whatever of the building and the rock is near enough to matter, so a change
     elsewhere takes it over from the previous cast (`Surroundings::previous`).
 
-What a player collides with is exact and does not depend on the casting: `Building::floors`,
-`Building::solid`, `Building::tunnelSpace` and the openings' boxes.
+What a player collides with is what is drawn: the cast `Building::section`, with its rounded roofs, coves,
+haunches and joints, in the rock less `Building::cut` (`prkos::BuiltGround`). The shapes before casting
+(`Building::solid`, `Building::tunnelSpace`, the openings' boxes) are what the generator lays out with, and
+`Building::floors` are the lines floors were drawn at: level between the coves, which rise over their ends.
+Supports and windows add nothing.
 
 ## Example
 

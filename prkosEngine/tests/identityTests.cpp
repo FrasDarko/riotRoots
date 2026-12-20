@@ -112,7 +112,6 @@ std::string difference(const Building& a, const Building& b) {
         {"footprint", sameRings(a.footprint, b.footprint)},
         {"solid", sameRings(a.solid, b.solid)},
         {"space of the tunnels", sameRings(a.tunnelSpace, b.tunnelSpace)},
-        {"what it takes of the rock", sameRings(a.taken, b.taken)},
         {"hollows", is_permutation(a.hollows, b.hollows)},
         {"floors", is_permutation(a.floors, b.floors)},
         {"windows", is_permutation(a.windows, b.windows)},

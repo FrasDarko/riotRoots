@@ -38,7 +38,7 @@ public:
         return generatedTerrain;
     }
     /// @return The ground as characters meet it: the terrain's rock less what the buildings set into it take,
-    /// with the buildings' solid and floors.
+    /// with the buildings as cast and their floors.
     const prkos::BuiltGround& ground() const {
         return *builtGround;
     }
