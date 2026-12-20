@@ -59,7 +59,7 @@ prkos_engine_test_program(identity_tests identityTests.cpp LIBS prkos::runtime)
 
 add_test(NAME engine.geometry.metric-and-camera COMMAND metric_tests)
 add_test(NAME engine.geometry.daylight COMMAND daylight_tests)
-foreach(rule coverage foresight lightSteps samples scaleSteps viewPath workPlan)
+foreach(rule coverage foresight lightSteps quality samples scaleSteps viewPath workPlan)
     add_test(NAME engine.sokrat.${rule} COMMAND sokrat_tests ${rule})
 endforeach()
 add_test(NAME engine.input.controls COMMAND input_tests)

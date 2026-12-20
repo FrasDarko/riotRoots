@@ -62,8 +62,10 @@ std::uint64_t digestOfPoses(std::span<const prkos::paint::ModelInstance> instanc
 } // namespace
 
 Game::Game(const Options& requested)
-    : options(requested),
-      window({.title = "Seed & Sprocket", .width = 1280, .height = 720, .hidden = requested.hidden}),
+    : options(requested), window({.title = "Seed & Sprocket",
+                                  .width = requested.width,
+                                  .height = requested.height,
+                                  .hidden = requested.hidden}),
       graphics(window.handle()),
       painter(requireGpu(graphics), graphics.renderer(), prkos::platform::assetRoot()),
       terrainLayer(requireGpu(graphics), prkos::platform::assetRoot()), world(levelToLoad(requested)),
@@ -73,7 +75,8 @@ Game::Game(const Options& requested)
       wardrobe(prkos::platform::assetRoot(), &painter), machines(prkos::platform::assetRoot(), &painter),
       pods(&painter), cast(wardrobe, machines, pods), scripted(session.actions().set),
       shadowSteps({.pixels = requested.features.shadowSteps ? requested.shadowStepPixels : 0,
-                   .depth = prkos::terrainUnitsPerMetre}) {
+                   .depth = prkos::terrainUnitsPerMetre}),
+      quality(options) {
     SDL_Log("Arena of %d x %d cells ready in %.1f ms, %.2f MiB", levelArena.columns(), levelArena.rows(),
             levelArena.buildMs(), static_cast<double>(levelArena.bytes()) / (1024 * 1024));
 
@@ -148,6 +151,7 @@ Game::Game(const Options& requested)
     look.keepShadowDepth = options.features.shadowDepth;
     look.stepShadowScale = options.features.shadowScale;
     look.nearBuildings = options.features.nearBuildings;
+    look.shadowDetail = quality.shadows();
     if (options.daySeconds > 0) {
         day.emplace(options.daySeconds, options.dayStart);
     }
@@ -171,7 +175,7 @@ Game::Game(const Options& requested)
                                 .foresee = options.features.foresight,
                                 .interim = options.features.interim,
                                 .trace = route.has_value()});
-        terrainLayer.setDetail(options.detail);
+        terrainLayer.setDetail(quality.rock());
         terrainLayer.show({terrain, &terrain->scene}, placement, world.buildings().contact);
         SDL_Log("Terrain generated in %.1f ms (%zu pieces %.1f, joined %.1f, ground %.1f)",
                 terrain->piecesMs + terrain->joinMs + terrain->surveyMs, terrain->pieces.size(),
@@ -266,6 +270,7 @@ int Game::run() {
         }
 
         if (window.minimized()) {
+            quality.follow({.counts = false});
             SDL_Delay(50); // nothing to draw; do not spin
             continue;
         }
@@ -282,6 +287,9 @@ int Game::run() {
         }
         const Uint64 done = SDL_GetTicksNS();
         countFrame(done, static_cast<double>(done - now) * 1e-6);
+        if (playing) { // (a bounded run waits for the rock without playing)
+            followLoad(playSeconds, static_cast<double>(done - now) * 1e-6);
+        }
         if (route) {
             routeReport.add({.atMs = static_cast<double>(done - began) * 1e-6,
                              .simSeconds = simulatedSeconds,
@@ -603,6 +611,20 @@ int Game::lanternCarrier() const {
     return session.batterCount() > 0 ? 0 : -1;
 }
 
+void Game::followLoad(double seconds, double workMs) {
+    // Not a moment of loading, a stall of the machine, or the picture that is saved.
+    const bool counts = seconds < longestFrameSeconds && !session.paused && !captured;
+    const auto& shadows = drawn.shadows;
+    if (quality.follow({.seconds = seconds,
+                        .workMs = workMs,
+                        .shadowsCast = shadows.depth + shadows.rays > shadows.lattice / 8,
+                        .counts = counts,
+                        .hold = camera.travelling()})) {
+        terrainLayer.setDetail(quality.rock());
+        look.shadowDetail = quality.shadows();
+    }
+}
+
 void Game::countFrame(Uint64 now, double workMs) {
     auto& f = frameRate;
     f.frames++;
@@ -617,6 +639,10 @@ void Game::countFrame(Uint64 now, double workMs) {
     if (rock.coverage.late > 0 && length > 0 && static_cast<size_t>(length) < f.text.size()) {
         std::snprintf(f.text.data() + length, f.text.size() - length, "  rock: %zu tiles late, %.0f %% empty",
                       rock.coverage.late, 100 * rock.coverage.uncovered / std::max(1., rock.coverage.wanted));
+    }
+    if (const std::string coarser = quality.lowered(); !coarser.empty()) {
+        const size_t used = std::strlen(f.text.data());
+        std::snprintf(f.text.data() + used, f.text.size() - used, "%s", coarser.c_str());
     }
     f.since = now;
     f.frames = 0;

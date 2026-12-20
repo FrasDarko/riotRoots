@@ -12,6 +12,7 @@ knows a clock, a GPU or the level format, so that every decision can be tested w
 | `prkos/sokrat/lightSteps.hpp` | `LightSteps`: when the shadows of a light that turns evenly would lie visibly elsewhere and are cast anew |
 | `prkos/sokrat/scaleSteps.hpp` | `ScaleSteps`: at what scale to make something for the screen while the view zooms, so that the last frame's can be kept |
 | `prkos/sokrat/viewPath.hpp` | `ViewPath`: the way of a view to another place, out, across and in again in one movement |
+| `prkos/sokrat/quality.hpp` | `QualityGovernor`: which quality setting to lower when frames take too long, whether that helped, and when to raise it again |
 | `prkos/sokrat/samples.hpp` | `Samples`: a bounded store of measurements and their percentiles |
 
 Depends on: `prkos::geometry`. No SDL. Target: `prkos::sokrat`.

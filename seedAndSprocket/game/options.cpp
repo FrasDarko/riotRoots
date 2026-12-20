@@ -11,7 +11,7 @@
 namespace seedAndSprocket {
 namespace {
 /// The parts `--without` knows.
-constexpr std::array<std::pair<std::string_view, bool Features::*>, 11> featureTable{
+constexpr std::array<std::pair<std::string_view, bool Features::*>, 12> featureTable{
     {{"resident", &Features::resident},
      {"foresight", &Features::foresight},
      {"elsewhere", &Features::elsewhere},
@@ -22,7 +22,8 @@ constexpr std::array<std::pair<std::string_view, bool Features::*>, 11> featureT
      {"shadow-depth", &Features::shadowDepth},
      {"shadow-steps", &Features::shadowSteps},
      {"shadow-scale", &Features::shadowScale},
-     {"near-buildings", &Features::nearBuildings}}};
+     {"near-buildings", &Features::nearBuildings},
+     {"quality", &Features::quality}}};
 std::string featureNames() {
     std::string names;
     for (const auto& [name, part] : featureTable) {
@@ -35,7 +36,9 @@ std::string featureNames() {
 std::string usage() {
     return "usage: seed-and-sprocket [level.json] [--detail quarter|half|full] [--focus x y widthM] "
            "[--frames N] "
-           "[--capture file.png] [--hidden] [--spawn x y] [--crawler-spawn x y] [--batters N] [--crawlers N] "
+           "[--capture file.png] [--hidden] [--size W H] [--shadow-detail quarter|half|full] "
+           "[--target-fps F] [--least-detail D] [--least-shadow-detail D] [--spawn x y] "
+           "[--crawler-spawn x y] [--batters N] [--crawlers N] "
            "[--skin id] "
            "[--demo] [--day S] [--day-start F] [--no-lamps] [--sync] [--route name] [--report file.csv] "
            "[--require-cover] [--rock-memory M] "
@@ -49,6 +52,14 @@ std::string usage() {
            "  --capture-at S  with --route and --capture: the frame after S seconds instead\n"
            "  --detail D    paint the rock at a quarter, half or the full (default) resolution of the\n"
            "                screen\n"
+           "  --shadow-detail D  cast the shadows at a quarter, half or the full (default) resolution of "
+           "the screen\n"
+           "  --target-fps F  the frame rate to hold (default 60) by drawing coarser when frames are late;\n"
+           "                a run of --frames keeps its quality unless this is given\n"
+           "  --least-detail D, --least-shadow-detail D  how coarse the rock (default full: never coarser) "
+           "and\n"
+           "                the shadows (default half) may get for that\n"
+           "  --size W H    the window's size (default 1280 720)\n"
            "  --focus X Y W start with the free camera on (X, Y) level metres, W metres across\n"
            "  --spawn X Y   the characters start at (X, Y) level metres, dropped onto the ground\n"
            "                (default: the start of the first walkable line)\n"
@@ -137,6 +148,25 @@ int countAfter(const char* option, int argc, char** argv, int& i) {
     }
     return static_cast<int>(value);
 }
+
+int pixelsAfter(const char* option, int argc, char** argv, int& i) {
+    const double value = numberAfter(option, argc, argv, i);
+    if (value < 64 || value > 16384 || value != std::floor(value)) {
+        throw std::invalid_argument(std::string(option) + " needs whole numbers from 64 to 16384");
+    }
+    return static_cast<int>(value);
+}
+
+prkos::paint::Detail detailAfter(const char* option, int argc, char** argv, int& i) {
+    const std::string_view value = i + 1 < argc ? argv[++i] : "";
+    for (int d = 0; d < int(prkos::paint::Detail::Count); ++d) {
+        if (value == prkos::paint::detailName(prkos::paint::Detail(d))) {
+            return prkos::paint::Detail(d);
+        }
+    }
+    throw std::invalid_argument(std::string(option) + " needs quarter, half or full, got '" +
+                                std::string(value) + "'");
+}
 } // namespace
 
 Options parseOptions(int argc, char** argv) {
@@ -159,18 +189,21 @@ Options parseOptions(int argc, char** argv) {
                 throw std::invalid_argument("--frames needs a positive whole number, got '" +
                                             std::string(value) + "'");
             }
+        } else if (argument == "--size") {
+            options.width = pixelsAfter("--size", argc, argv, i);
+            options.height = pixelsAfter("--size", argc, argv, i);
         } else if (argument == "--detail") {
-            const std::string_view value = i + 1 < argc ? argv[++i] : "";
-            bool known = false;
-            for (int d = 0; d < int(prkos::paint::Detail::Count); ++d) {
-                if (value == prkos::paint::detailName(prkos::paint::Detail(d))) {
-                    options.detail = prkos::paint::Detail(d);
-                    known = true;
-                }
-            }
-            if (!known) {
-                throw std::invalid_argument("--detail needs quarter, half or full, got '" +
-                                            std::string(value) + "'");
+            options.detail = detailAfter("--detail", argc, argv, i);
+        } else if (argument == "--shadow-detail") {
+            options.shadowDetail = detailAfter("--shadow-detail", argc, argv, i);
+        } else if (argument == "--least-detail") {
+            options.leastDetail = detailAfter("--least-detail", argc, argv, i);
+        } else if (argument == "--least-shadow-detail") {
+            options.leastShadowDetail = detailAfter("--least-shadow-detail", argc, argv, i);
+        } else if (argument == "--target-fps") {
+            options.targetFps = numberAfter("--target-fps", argc, argv, i);
+            if (!(*options.targetFps >= 10 && *options.targetFps <= 1000)) {
+                throw std::invalid_argument("--target-fps needs a number from 10 to 1000");
             }
         } else if (argument == "--focus") {
             double values[3]{};

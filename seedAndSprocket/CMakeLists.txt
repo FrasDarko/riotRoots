@@ -88,6 +88,12 @@ if(BUILD_TESTING)
              COMMAND seed-and-sprocket "${PROJECT_SOURCE_DIR}/assets/levels/examples/set-in-rock-2.json"
                      --spawn 112 20 --crawler-spawn 290 20 --route switch --require-cover --hidden)
     set_tests_properties(seed-and-sprocket.route.switch PROPERTIES LABELS gui)
+    # A frame rate nothing holds: what is drawn gets coarser, as far as it may.
+    add_test(NAME seed-and-sprocket.quality
+             COMMAND seed-and-sprocket "${PROJECT_SOURCE_DIR}/assets/levels/examples/set-in-rock-2.json" --hidden
+                     --demo --sync --frames 400 --target-fps 1000 --least-detail half)
+    set_tests_properties(seed-and-sprocket.quality PROPERTIES LABELS gui
+        PASS_REGULAR_EXPRESSION "Quality, (shadows|rock) full -> half")
     # Play is the same however it is drawn and wherever the camera looks.
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_FOUND)

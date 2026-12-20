@@ -55,6 +55,8 @@ struct Features {
     bool shadowScale = true;
     /// Only the buildings' triangles near what is drawn are handed to the GPU.
     bool nearBuildings = true;
+    /// What is drawn gets coarser when frames take too long, and finer again when there is room (Quality).
+    bool quality = true;
 };
 /// @brief What the player or a script asked for on the command line.
 struct Options {
@@ -65,7 +67,14 @@ struct Options {
     /// With a route: save the frame after so many simulated seconds instead. That frame takes longer than it
     /// does in play, so a route that takes a picture measures nothing.
     std::optional<double> captureAt;
+    int width = 1280, height = 720;                           ///< The window's, in the units of the desktop.
     prkos::paint::Detail detail = prkos::paint::Detail::Full; ///< How finely images are made.
+    prkos::paint::Detail shadowDetail = prkos::paint::Detail::Full; ///< And the sun's and the lamps' shadows.
+    /// How coarse the two may get to hold the frame rate (Quality). The rock's is the player's to allow.
+    prkos::paint::Detail leastDetail = prkos::paint::Detail::Full;
+    prkos::paint::Detail leastShadowDetail = prkos::paint::Detail::Half;
+    /// The frame rate that is to be held, by those two. Empty: 60, but a run of `frames` keeps its quality.
+    std::optional<double> targetFps;
     /// Start with the free camera centred on this point, level metres, `focusWidthM` across; empty follows
     /// the batter.
     std::optional<prkos::WorldPoint> focus;

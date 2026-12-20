@@ -23,7 +23,7 @@ otherwise. Numbers are medians of three runs. What is estimated is called an est
 | 10 | play does not depend on drawing | done and checked; a hit depends on the frame rate, as before |
 | 11 | identity and lasting state | done and checked for what exists; nothing is saved or destroyed yet |
 | 12 | vegetation, animation, effects, sound | done and checked for the characters; the rest written down for when it exists |
-| 13 | quality that follows the load | open |
+| 13 | quality that follows the load | done and checked; not tried on a GPU that cannot hold 60 |
 | 14 | scenarios and hand-over | open |
 
 Decisions of the project's owner: work stays on the branch `sokrat`, which is pushed phase by phase and not
@@ -624,6 +624,80 @@ Checks: `seed-and-sprocket.play-apart-from-drawing`. It fails when characters ou
 events out of view are lost. 279 tests; 14 reference pictures unchanged; Windows builds. Nothing changed in what a
 frame does.
 
+## 13 — Quality that follows the load
+
+Every lever was first tried by hand, at 1920 x 1080 (`--size`), whole frames with the GPU's work, the sun turning,
+views at rest; medians of three runs on the 780M, milliseconds (median / p95):
+
+| | 12 m of rock and buildings | 40 m | 12 m of windows |
+| --- | --- | --- | --- |
+| everything as it is | 5.0 / 9.4 | 3.3 / 5.1 | 5.0 / 8.7 |
+| shadows cast again after 2 pixels, not 1 | 5.0 / 8.8 | 3.2 / 4.9 | 4.9 / 8.6 |
+| **shadows at half the resolution** (`--shadow-detail half`) | 4.9 / **6.2** | 3.3 / 4.7 | 4.9 / **7.0** |
+| **rock at half the resolution** (`--detail half`) | **3.2** / 7.1 | **1.7** / 2.9 | 4.3 / 7.9 |
+| without lamps | 5.0 / 9.3 | 3.7 / 5.5 | 5.0 / 8.7 |
+| without the steps of phase 06 | 9.0 / 11.0 | 5.9 / 7.5 | 8.4 / 10.5 |
+
+So two things make a frame cheaper: coarser shadows take the peaks, coarser rock the ground they stand on. The
+others were not made levers. Shadows at half the resolution change 2.9 % of the picture's pixels, 0.06 % by more
+than 16 of 255.
+
+- `sokrat::QualityGovernor` looks at the last two seconds. Frames are too slow when 95 of 100 do not stay within 1.1
+  of the target in each quarter of them: one stall, or half a second of them, changes nothing. If the late frames
+  are those with shadows cast, the shadows go down a step; if the others are late as well, the rock does. Two
+  seconds later it compares: a step that made the frames faster by less than 5 % is taken back and not tried again
+  for a minute, then two, four, up to fifteen.
+- A setting is raised after five seconds in which the frames stay within 0.8 of the target, also counting what the
+  step had saved. One that has to be lowered again within a minute waits twice as long the next time.
+- `Quality` (the game) gives it its limits: the finest is what the player wants (`--detail`, `--shadow-detail`), the
+  coarsest what the player allows (`--least-detail`, `--least-shadow-detail`), the target `--target-fps` (60). By
+  default the shadows may go to half, **the rock is never made softer unless the player allows it**. Every change is
+  logged with its reason, the old and the new value, what is expected and what came of it; the corner with the frame
+  rate shows what is lowered.
+- Nothing is changed while the camera is on its way to another character; nothing is counted while the window is
+  minimised, play is paused or a frame took longer than 0.25 s. The wait for the frame limit is not part of a
+  frame's time. The clock is the time that is played.
+- A run of `--frames` keeps its quality unless it names a target, so pictures and measurements stay comparable.
+  Fixed everywhere: `--without quality`.
+
+What the specification lists and was not made a lever, and why:
+
+| Strain | What answers it |
+| --- | --- |
+| the painting falls behind | nothing new: tiles are painted by when they are needed, places elsewhere get at most half of the workers and only what the view leaves (phases 03, 07) |
+| uploads pile up | nothing new: they are limited by the time a frame has for them (phase 03) |
+| geometry | there are no coarser buildings; they would save at most 0.75 ms (phase 09) |
+| transparent effects | there are none |
+| memory | at once, in `TerrainLayer`: coarser tiles, under a hard limit (phase 04) |
+| not known | the quality stays |
+
+Fixed quality → quality that follows the load, 780M at 1920 x 1080, medians of three runs of 1500 frames with the
+GPU's work, the first seconds before the change among them:
+
+| View at rest | Target, frames a second | median ms | p95 ms | p99 ms | Changes a run |
+| --- | --- | --- | --- | --- | --- |
+| 12 m of rock and buildings | 60 | 5.0 → 5.0 | 9.1 → 9.1 | 10.3 → 10.3 | 0 |
+| 12 m of rock and buildings | 130 | 5.0 → 4.9 | **9.0 → 6.4** | 10.4 → 10.1 | 1: shadows to half |
+| 12 m of windows | 130 | 5.0 → 4.9 | 8.5 → 8.3 | 9.6 → 8.8 | 1, 1 and 0: the frames lie on the limit of 8.5 |
+
+On the routes `switch` and `turn20` at the target of 60, on both GPUs, nothing was changed in any of twelve runs and
+the times of the frames are the same within their scatter (780M p99 13.2 → 12.2 and 11.9 → 12.1 ms, RTX 12.4 → 11.6
+and 12.1 → 12.2). Neither was it in `switch` with a day of 20 s and a target of 130, which has the change of
+character, the sun and the lamps at once: the GPU's 1.1 of the target are passed at no time for long enough.
+
+Not known: whether these numbers are right for a machine that is really weaker. The 780M holds 60 frames a second at
+1920 x 1080 without any of it, so what was tried is a target it cannot hold, not a GPU that cannot hold 60. A
+compositor that makes the game wait for the screen would count as a slow frame; that is why 1.1 of the target are
+allowed.
+
+Checks: `engine.sokrat.quality` (simulated machines: accidents, a machine that just holds the target, shadows or the
+picture too slow, a step in vain, ten minutes about the limit, pauses, a view on its way, fixed quality, eight
+frames a second), `seed-and-sprocket.quality`, and play is the same while the quality falls
+(`seed-and-sprocket.play-apart-from-drawing`). They fail when one moment is enough, when a step in vain is kept or
+tried again at once, when a setting is raised without counting what it saved or without waiting longer each time,
+when pauses or the camera's way are not heeded, and when shadows are lowered for a slow picture. 281 tests; 14
+reference pictures unchanged; Windows builds.
+
 ## Going on
 
-Next: phase 13, quality that follows the load.
+Next: phase 14, the scenarios and the hand-over.

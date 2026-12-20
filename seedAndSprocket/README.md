@@ -9,6 +9,7 @@ build/release/bin/seed-and-sprocket path/to/level.json                       # a
 build/release/bin/seed-and-sprocket --frames 600                             # run 600 frames, print frame timings, exit
 build/release/bin/seed-and-sprocket --frames 60 --capture shot.png --hidden  # save a picture, no window
 build/release/bin/seed-and-sprocket --detail half                            # paint the rock at half the screen's resolution
+build/release/bin/seed-and-sprocket --target-fps 120 --least-detail half     # hold 120 frames a second, if need be with softer rock and shadows
 build/release/bin/seed-and-sprocket --focus 22 42 16                         # free camera on the point (22, 42), showing 16 m across
 build/release/bin/seed-and-sprocket --spawn 31 14 --batters 2 --crawlers 2   # start at (31, 14) m; a second batter and Crawler for the first gamepad
 build/release/bin/seed-and-sprocket --skin protagonistica-b                  # another skin of the batter
@@ -27,6 +28,11 @@ A day and a night pass every minute (`--day`): the sun rises on the left, crosse
 right, then the moon does, and the light, its colour and the sky behind the level follow them. Six
 lanterns hang along the ground around where play starts, and the batter carries one in her left hand
 (`--no-lamps` takes them away). On a weak GPU both are expensive; see `docs/PERFORMANCE.md`.
+
+When frames are late for two seconds on end (60 a second, `--target-fps`), the game draws coarser: the shadows
+down to half the resolution, the rock only if `--least-detail` allows it. It takes a step back that did not
+help, and returns to the full quality when there is room. The log says each time why and what came of it, the
+corner with the frame rate what is lowered. `--without quality` fixes it.
 
 | Keys | |
 | --- | --- |
@@ -58,6 +64,7 @@ seedAndSprocket/
   game/world.*        a loaded level: document → terrain → buildings → drawable scene
   game/dayCycle.*     the day passing: the sun's and the moon's light, the sky drawn behind the level
   game/lanterns.*     the lamps: lanterns hung along the ground, the one the batter carries, their glow
+  game/quality.*      how finely the rock and the shadows are drawn, by how long the frames take
   game/glow.*         a round patch of light drawn on the SDL renderer (the sun, the moon, a lamp's glow)
   game/game.*         window, renderer, input, the play session, the frame loop
   play/               the play rules, headless: batters, Crawlers, seeds, hits, the batting help,

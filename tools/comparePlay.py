@@ -23,6 +23,8 @@ DRAWN = {
     "nothing prepared ahead": ["--without", "resident,foresight,elsewhere,way,kept-textures,interim"],
     "every shadow anew, every triangle": ["--without", "shadow-depth,shadow-steps,shadow-scale,near-buildings"],
     "little room for the rock": ["--rock-memory", "16", "--day", "20"],
+    "the quality falls": ["--sync", "--target-fps", "1000", "--least-detail", "quarter",
+                          "--least-shadow-detail", "quarter"],
     "the camera elsewhere": ["--focus", "30", "0", "60"],
     "nobody in view": ["--focus", "30", "-30", "8"],
 }

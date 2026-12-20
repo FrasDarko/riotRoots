@@ -20,6 +20,7 @@
 #include "game/dayCycle.hpp"
 #include "game/lanterns.hpp"
 #include "game/options.hpp"
+#include "game/quality.hpp"
 #include "game/route.hpp"
 #include "game/runReport.hpp"
 #include "game/world.hpp"
@@ -109,6 +110,9 @@ private:
     int reportRoute() const;
     /// @return The batter who carries the lantern: the one the keyboard drives, else the first; -1 for none.
     int lanternCarrier() const;
+    /// @brief Let the quality follow how long the frame took that was just shown.
+    /// @param seconds What it stands for in play. @param workMs Making it, without the wait for the limit.
+    void followLoad(double seconds, double workMs);
     /// @brief Count a frame that took `workMs` to make (without the wait for the frame limit), ended at
     /// `now`, for the frame rate in the corner.
     void countFrame(Uint64 now, double workMs);
@@ -142,6 +146,7 @@ private:
     prkos::sokrat::LightSteps shadowSteps; ///< When the day's shadows are cast anew.
     double shadowsMovedPx = 0;             ///< How far they moved in this frame when they were.
     std::optional<Lanterns> lanterns;      ///< The lamps, when there are any.
+    Quality quality;                       ///< How finely it is drawn.
     prkos::paint::Appearance look;  ///< How the level is drawn: its view, the sky's light and the lamps.
     bool freeCameraOn = false;      ///< The keyboard flies the camera; the characters stand.
     bool lastFrameComplete = false; ///< The last picture was complete (no rock was still being painted).
@@ -156,11 +161,12 @@ private:
     std::vector<double> frameMs;              ///< One entry per counted frame, for the timing report.
     double loadingSeconds{};   ///< Time spent showing incomplete frames, see loadingAllowanceSeconds.
     double simulatedSeconds{}; ///< What simulate() has stepped through so far.
-    prkos::paint::TerrainLayerStats rock;              ///< Of the last drawn frame.
-    prkos::paint::RenderStats drawn;                   ///< Of drawing that frame.
-    std::optional<Route> route;                        ///< What leads the camera instead of the player.
-    bool captured = false;                             ///< The route's picture is saved.
-    RunReport routeReport{1280. * 720, targetFrameMs}; ///< The frames of the route.
+    prkos::paint::TerrainLayerStats rock; ///< Of the last drawn frame.
+    prkos::paint::RenderStats drawn;      ///< Of drawing that frame.
+    std::optional<Route> route;           ///< What leads the camera instead of the player.
+    bool captured = false;                ///< The route's picture is saved.
+    RunReport routeReport{double(options.width) * options.height,
+                          targetFrameMs}; ///< The frames of the route.
     /// How play stood after every frame it played (Options::playLog).
     struct PlayMark {
         std::uint64_t fixedSteps{}, digest{}; ///< play::digestOf, of this frame and all before it.
