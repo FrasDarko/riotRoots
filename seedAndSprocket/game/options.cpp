@@ -11,9 +11,11 @@
 namespace seedAndSprocket {
 namespace {
 /// The parts `--without` knows.
-constexpr std::array<std::pair<std::string_view, bool Features::*>, 5> featureTable{
+constexpr std::array<std::pair<std::string_view, bool Features::*>, 7> featureTable{
     {{"resident", &Features::resident},
      {"foresight", &Features::foresight},
+     {"elsewhere", &Features::elsewhere},
+     {"kept-textures", &Features::keptTextures},
      {"interim", &Features::interim},
      {"shadow-depth", &Features::shadowDepth},
      {"shadow-steps", &Features::shadowSteps}}};
@@ -29,7 +31,8 @@ std::string featureNames() {
 std::string usage() {
     return "usage: seed-and-sprocket [level.json] [--detail quarter|half|full] [--focus x y widthM] "
            "[--frames N] "
-           "[--capture file.png] [--hidden] [--spawn x y] [--batters N] [--crawlers N] [--skin id] "
+           "[--capture file.png] [--hidden] [--spawn x y] [--crawler-spawn x y] [--batters N] [--crawlers N] "
+           "[--skin id] "
            "[--demo] [--day S] [--day-start F] [--no-lamps] [--sync] [--route name] [--report file.csv] "
            "[--require-cover] [--rock-memory M] "
            "[--shadow-step P] [--without part,...] [--version] [--help]\n"
@@ -44,6 +47,7 @@ std::string usage() {
            "  --focus X Y W start with the free camera on (X, Y) level metres, W metres across\n"
            "  --spawn X Y   the characters start at (X, Y) level metres, dropped onto the ground\n"
            "                (default: the start of the first walkable line)\n"
+           "  --crawler-spawn X Y  the first Crawler starts there instead\n"
            "  --batters N   batters in the session (default 1); the second is driven by the first gamepad\n"
            "  --crawlers N  Crawlers in the session (default 1)\n"
            "  --skin ID     the batter's skin (default design-b)\n"
@@ -58,6 +62,7 @@ std::string usage() {
            "                the rock, print what the frames were made of and exit: " +
            std::string(Route::names) +
            "\n"
+           "                (switch plays the demo without --focus and changes characters)\n"
            "  --report F    with --route: write every frame to F\n"
            "  --require-cover  with --route: exit with 3 when a frame had a hole in the rock\n"
            "  --rock-memory M  at most M MiB of rock on the GPU besides the coarse one (default 256); a "
@@ -177,6 +182,9 @@ Options parseOptions(int argc, char** argv) {
         } else if (argument == "--spawn") {
             const double x = numberAfter("--spawn", argc, argv, i);
             options.spawn = prkos::WorldPoint{x, numberAfter("--spawn", argc, argv, i)};
+        } else if (argument == "--crawler-spawn") {
+            const double x = numberAfter("--crawler-spawn", argc, argv, i);
+            options.crawlerSpawn = prkos::WorldPoint{x, numberAfter("--crawler-spawn", argc, argv, i)};
         } else if (argument == "--batters") {
             options.batters = countAfter("--batters", argc, argv, i);
         } else if (argument == "--crawlers") {
@@ -251,9 +259,16 @@ Options parseOptions(int argc, char** argv) {
     if (options.route.empty() && (options.requireCover || options.captureAt || !options.report.empty())) {
         throw std::invalid_argument("--report, --require-cover and --capture-at need --route");
     }
-    if (!options.route.empty() && (options.frames > 0 || !options.focus)) {
-        throw std::invalid_argument("--route needs --focus, where it starts, and ends by itself, without "
-                                    "--frames");
+    if (!options.route.empty()) {
+        const bool leads = Route::named(options.route, {})->leads();
+        if (options.frames > 0 || leads != options.focus.has_value()) {
+            throw std::invalid_argument("--route ends by itself, without --frames, and needs --focus, where "
+                                        "it starts; switch follows the characters and takes none");
+        }
+        options.demo = options.demo || !leads; // the script changes the characters
+    }
+    if (options.crawlerSpawn && options.crawlers == 0) {
+        throw std::invalid_argument("--crawler-spawn needs a Crawler");
     }
     return options;
 }

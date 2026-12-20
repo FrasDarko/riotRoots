@@ -25,6 +25,9 @@ std::optional<Route> Route::named(std::string_view name, const RouteView& start)
                       {.seconds = 1.5, .widthM = 200},
                       {.seconds = 1.5, .widthM = start.widthM},
                       {.seconds = rest}};
+    } else if (name == "switch") {
+        route.legs = {{.seconds = 9}};
+        route.moments = {3, 5, 7, 7.3};
     } else {
         return std::nullopt;
     }

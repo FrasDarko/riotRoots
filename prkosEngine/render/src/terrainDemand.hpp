@@ -1,11 +1,13 @@
 /// @file
-/// @brief Which tiles of the terrain a view needs: now, soon, for the shadows cast into it, and round it.
+/// @brief Which tiles of the terrain a view needs: now, soon, for the shadows cast into it, and round it; and
+/// those another view needs that may be shown next.
 /// @details Places are counted in cells, the tiles of the finest level (terrainLayer.cpp). Pure: the same
 /// view asks for the same tiles.
 ///
 /// @code
 ///   std::vector<TileWish> wishes;
 ///   tileWishes({.view = moving, .level = 3, .pixelsPerUnit = 6.7, .world = {285, 60}}, wishes);
+///   alsoWishes({.view = other, .level = 3, .pixelsPerUnit = 6.7, .world = {285, 60}}, 1, wishes);
 ///   for (const TileWish& w : wishes) { /* w.now: part of this frame's picture or of its shadows */ }
 /// @endcode
 #pragma once
@@ -43,10 +45,18 @@ struct TileWish {
     int level{}, ix{}, iy{};
     sokrat::Use use{};
     bool now = false;         ///< In view, or casting into it, as it is now.
+    bool elsewhere = false;   ///< Only a view needs it that may be shown, beyond the horizon (alsoWishes).
     double needed{}, until{}; ///< Seconds from now (sokrat::Job).
     double tie{};
 };
 /// @brief List what the view needs, each tile once.
 /// @param out Replaced.
 void tileWishes(const TileDemand& demand, std::vector<TileWish>& out);
+/// @brief Add to the wishes of the view that is shown what another one needs, each tile still once: one that
+/// both need keeps the earlier time, the more important use and the longer stay of the two.
+/// @param there The other view, as it is now; its speed foretells where it will be when it is shown. What it
+/// will have left by then is left out, and what lies round it.
+/// @param soonest Seconds from now before which it is not shown: none of its tiles is needed earlier. Within
+/// the horizon of `there` it is as good as foreseen, and its tiles count as the shown view's own.
+void alsoWishes(TileDemand there, double soonest, std::vector<TileWish>& wishes);
 } // namespace prkos::paint

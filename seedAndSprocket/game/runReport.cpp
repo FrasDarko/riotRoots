@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <string>
 
@@ -33,6 +34,7 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
     // How long something was seen: until the next frame replaced it.
     double holeMs = 0, longestMs = 0, runMs = 0, standsMs = 0, worstHole = 0, worstStand = 0;
     std::size_t mostBytes = 0, coarserFrames = 0;
+    std::vector<double> afterSwitch; // how long something stood in for detail, from each change to the next
     prkos::paint::TerrainMemory rockMost;
     prkos::paint::RenderStats drawn;
     const auto raise = [](std::size_t& to, std::size_t value) { to = std::max(to, value); };
@@ -49,9 +51,10 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
         raise(mostBytes, f.textureBytes);
         for (const auto part :
              {&prkos::paint::TerrainMemory::needed, &prkos::paint::TerrainMemory::ahead,
-              &prkos::paint::TerrainMemory::standing, &prkos::paint::TerrainMemory::resident,
-              &prkos::paint::TerrainMemory::unused, &prkos::paint::TerrainMemory::free,
-              &prkos::paint::TerrainMemory::staging, &prkos::paint::TerrainMemory::surfaces}) {
+              &prkos::paint::TerrainMemory::elsewhere, &prkos::paint::TerrainMemory::standing,
+              &prkos::paint::TerrainMemory::resident, &prkos::paint::TerrainMemory::unused,
+              &prkos::paint::TerrainMemory::free, &prkos::paint::TerrainMemory::staging,
+              &prkos::paint::TerrainMemory::surfaces}) {
             raise(rockMost.*part, f.memory.*part);
         }
         for (const auto part :
@@ -60,6 +63,12 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
             raise(drawn.*part, f.drawn.*part);
         }
         coarserFrames += f.coarser > 0;
+        if (f.switched) {
+            afterSwitch.push_back(0);
+        }
+        if (!afterSwitch.empty()) {
+            afterSwitch.back() += stands > nothing ? shownMs : 0;
+        }
         if (f.shadowsMovedPx > 0) {
             stepPixels.add(f.shadowsMovedPx);
             if (lastStepMs >= 0) {
@@ -89,13 +98,23 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
     SDL_Log("run: holes frames=%zu total_ms=%.0f longest_ms=%.0f worst=%.1f%% of the view", framesWithHoles(),
             holeMs, longestMs, 100 * worstHole);
     SDL_Log("run: stand_ins total_ms=%.0f worst=%.1f%% of the view", standsMs, 100 * worstStand);
+    if (!afterSwitch.empty()) {
+        std::string each;
+        for (const double switchMs : afterSwitch) {
+            each += " " + std::to_string(std::lround(switchMs));
+        }
+        SDL_Log("run: after each change of character something stood in for detail, ms:%s", each.c_str());
+    }
     const auto mib = [](std::size_t bytes) { return static_cast<double>(bytes) / (1 << 20); };
-    SDL_Log("run: tile textures at most %.0f MiB", mib(mostBytes));
-    SDL_Log("run: rock at most, MiB by use: needed=%.0f ahead=%.0f standing=%.0f resident=%.0f unused=%.0f "
-            "free=%.0f; staging=%.0f, painted in memory=%.0f; coarser for want of room in %zu frames",
-            mib(rockMost.needed), mib(rockMost.ahead), mib(rockMost.standing), mib(rockMost.resident),
-            mib(rockMost.unused), mib(rockMost.free), mib(rockMost.staging), mib(rockMost.surfaces),
-            coarserFrames);
+    SDL_Log("run: tile textures at most %.0f MiB; made before the first frame %zu, after it %zu",
+            mib(mostBytes), records.front().texturesMade,
+            records.back().texturesMade - records.front().texturesMade);
+    SDL_Log("run: rock at most, MiB by use: needed=%.0f ahead=%.0f elsewhere=%.0f standing=%.0f "
+            "resident=%.0f unused=%.0f free=%.0f; staging=%.0f, painted in memory=%.0f; coarser for want of "
+            "room in %zu frames",
+            mib(rockMost.needed), mib(rockMost.ahead), mib(rockMost.elsewhere), mib(rockMost.standing),
+            mib(rockMost.resident), mib(rockMost.unused), mib(rockMost.free), mib(rockMost.staging),
+            mib(rockMost.surfaces), coarserFrames);
     SDL_Log("run: drawing at most, MiB: targets=%.0f of them shadows=%.0f, textures=%.0f meshes=%.0f",
             mib(drawn.targetBytes), mib(drawn.shadowBytes), mib(drawn.textureBytes), mib(drawn.meshBytes));
     const double perFrame = 1e-6 / static_cast<double>(records.size());
@@ -126,11 +145,12 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
 
 void RunReport::save(const std::filesystem::path& file) const {
     std::ofstream out(file);
-    constexpr std::array<const char*, 22> columns{
-        "at_ms",        "sim_s",          "interval_ms",  "work_ms",      "prepare_ms",   "uploaded",
-        "texture_mib",  "wanted",         "detail",       "empty",        "earlier",      "outdated",
-        "resident",     "uncovered",      "late",         "shadow_cause", "shadow_depth", "shadow_rays",
-        "shadow_moved", "shadow_step_px", "surfaces_mib", "coarser"};
+    constexpr std::array<const char*, 25> columns{
+        "at_ms",        "sim_s",        "interval_ms",   "work_ms",      "prepare_ms",
+        "uploaded",     "texture_mib",  "wanted",        "detail",       "empty",
+        "earlier",      "outdated",     "resident",      "uncovered",    "late",
+        "shadow_cause", "shadow_depth", "shadow_rays",   "shadow_moved", "shadow_step_px",
+        "surfaces_mib", "coarser",      "elsewhere_mib", "switched",     "textures_made"};
     for (std::size_t i = 0; i < columns.size(); ++i) {
         out << (i ? "," : "") << columns[i];
     }
@@ -138,7 +158,7 @@ void RunReport::save(const std::filesystem::path& file) const {
     for (const FrameRecord& f : records) {
         const auto& r = f.rock;
         const auto share = [&](double pixels) { return pixels / view; };
-        const std::array<double, 22> row{f.atMs,
+        const std::array<double, 25> row{f.atMs,
                                          f.simSeconds,
                                          f.intervalMs,
                                          f.workMs,
@@ -159,7 +179,10 @@ void RunReport::save(const std::filesystem::path& file) const {
                                          static_cast<double>(f.drawn.shadows.moved),
                                          f.shadowsMovedPx,
                                          static_cast<double>(f.memory.surfaces) / (1 << 20),
-                                         static_cast<double>(f.coarser)};
+                                         static_cast<double>(f.coarser),
+                                         static_cast<double>(f.memory.elsewhere) / (1 << 20),
+                                         static_cast<double>(f.switched),
+                                         static_cast<double>(f.texturesMade)};
         static_assert(row.size() == columns.size());
         for (std::size_t i = 0; i < row.size(); ++i) {
             out << (i ? "," : "") << row[i];

@@ -92,11 +92,18 @@ struct TerrainPolicy {
     /// The most textures of all other tiles. Above it the longest unseen are released, never one that is
     /// listed or asked for, so that a view which needs more takes more.
     size_t textureBytes = size_t{96} << 20;
+    /// Textures made while the terrain loads, if more than textureBytes, and kept for good, whether tiles
+    /// fill them or not: a busy GPU takes 1 to 4 ms to make one, and a view that zooms out needs dozens at
+    /// once. As much as mostBytes: none is ever made in play, and the memory stays what it is.
+    size_t keptBytes = 0;
     /// The most textures of all other tiles, whatever a view needs. Nothing is painted that would not fit:
     /// what is only foreseen goes first, then what an earlier view left behind, and where the view's own
     /// tiles do not fit it takes coarser ones. A GPU that has no room for as much sets a lower limit itself,
     /// until the next show() or setPolicy(). The default is none, an editor's.
     size_t mostBytes = SIZE_MAX;
+    /// Of that, the most for what only views elsewhere need (TerrainInterest): they get what the view shown
+    /// leaves, and give it back when that one needs it.
+    size_t elsewhereBytes = size_t{64} << 20;
     /// Tiles painted before the terrain was changed stand in until the new ones are ready: an edit does not
     /// blank the picture. Off: what stands in is always this terrain as it is now.
     bool showEarlier = true;
@@ -155,18 +162,32 @@ struct TilePace {
 /// @brief What the rock takes, in bytes by the formats of its textures, without what a driver adds. On a GPU
 /// that shares the computer's memory all of it lies there; nothing is counted twice.
 struct TerrainMemory {
-    size_t needed{};   ///< Textures the view takes: in it, or casting shadows into it.
-    size_t ahead{};    ///< Those it is foreseen to take, and those round it.
-    size_t standing{}; ///< Those that stand in for late ones, or may: coarser ones, an earlier view's.
-    size_t resident{}; ///< The whole terrain, kept coarsely.
-    size_t unused{};   ///< Held with no use at present: the first to go.
-    size_t free{};     ///< Released, kept to be filled again.
-    size_t staging{};  ///< The transfer buffer of the uploads.
-    size_t surfaces{}; ///< Painted tiles in the computer's memory: being painted, waiting, and to be reused.
+    size_t needed{};    ///< Textures the view takes: in it, or casting shadows into it.
+    size_t ahead{};     ///< Those it is foreseen to take, and those round it.
+    size_t elsewhere{}; ///< Those only a view needs that may be shown next (TerrainInterest).
+    size_t standing{};  ///< Those that stand in for late ones, or may: coarser ones, an earlier view's.
+    size_t resident{};  ///< The whole terrain, kept coarsely, with the textures reserved for it.
+    size_t unused{};    ///< Held with no use at present: the first to go.
+    size_t free{};      ///< Released, kept to be filled again.
+    size_t staging{};   ///< The transfer buffer of the uploads.
+    size_t surfaces{};  ///< Painted tiles in the computer's memory: being painted, waiting, and to be reused.
     /// @return All of it on the GPU but for the transfer buffer.
     size_t textures() const {
-        return needed + ahead + standing + resident + unused + free;
+        return needed + ahead + elsewhere + standing + resident + unused + free;
     }
+};
+
+/// @brief A place the view may go to next, by a cut or on a way of its own: another character's, say. Its
+/// tiles are painted by workers the view that is shown has nothing to do for, at most half of them, as far as
+/// it leaves room. Where the two overlap nothing is painted twice, and what one no longer needs the other
+/// keeps.
+struct TerrainInterest {
+    Camera camera; ///< As it would be shown there now. How it moves from one prepare() to the next foretells
+                   ///< where it will be.
+    /// Seconds from now before which it is not shown. The view shown is foreseen 0.6 s: beyond that this is
+    /// only a place it may go to, and the view's own tiles always come first. Nearer, it is on its way there,
+    /// and the tiles count as its own.
+    double soonest = 1;
 };
 
 /// @brief What the last prepare() did.
@@ -178,6 +199,9 @@ struct TerrainLayerStats {
     size_t uploaded{};          ///< Tiles that became textures in this frame.
     size_t textures{};          ///< Tiles held as textures.
     size_t textureBytes{};      ///< Their memory, with the released textures kept to be filled again.
+    size_t texturesMade{};      ///< Textures made since the layer exists, three for a tile (keptBytes).
+    size_t elsewhere{};         ///< Tiles only the views elsewhere need (TerrainInterest).
+    size_t elsewhereReady{};    ///< Of those, usable.
     size_t coarser{};       ///< By how many levels it is coarser than the view would take, for want of room.
     TerrainMemory memory{}; ///< The same by what it is kept for; only with TerrainPolicy::trace.
     double pixelsPerUnit{}; ///< The chosen tile resolution.
@@ -277,8 +301,10 @@ public:
     /// its shadows into the view; the uploads of finished tiles are submitted together.
     /// @param sun How the frame's shadows are cast, when not in the terrain's own light
     /// (Appearance::shadowRay): the side of the light is where this ray goes.
+    /// @param elsewhere Where the view may go next, in the same order in every call.
     TerrainLayerStats prepare(const Camera& camera, const Viewport& viewport,
-                              const std::optional<terrain::paint::ShadowRay>& sun = {});
+                              const std::optional<terrain::paint::ShadowRay>& sun = {},
+                              std::span<const TerrainInterest> elsewhere = {});
     /// @return The tiles the last prepare() chose: those that cover the view, what stands in
     /// for those that are late (TerrainQuad::part), each place once, and those painted ahead
     /// of the view, so that the shadows the renderer keeps have their depth before

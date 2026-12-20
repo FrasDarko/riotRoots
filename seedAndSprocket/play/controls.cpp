@@ -115,6 +115,12 @@ std::optional<CharacterRef> ControlAssignment::driven(int source) const {
                  [static_cast<std::size_t>(driven_[static_cast<std::size_t>(source)])];
 }
 
+std::optional<CharacterRef> ControlAssignment::next(int source) const {
+    ControlAssignment after = *this;
+    after.switchNext(source);
+    return after.driven(source);
+}
+
 std::optional<int> ControlAssignment::driverOf(CharacterRef character) const {
     for (int s = 0; s < sources(); ++s) {
         if (driven(s) == character) {

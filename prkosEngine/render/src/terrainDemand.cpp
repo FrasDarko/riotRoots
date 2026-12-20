@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
+#include <tuple>
 
 namespace prkos::paint {
 namespace {
@@ -111,6 +113,36 @@ void tileWishes(const TileDemand& d, std::vector<TileWish>& out) {
             wish.until = (last ? from + stay.leaves : std::min(from + stay.leaves, to)) - d.worth;
             out.push_back(wish);
         });
+    }
+}
+
+void alsoWishes(TileDemand there, double soonest, std::vector<TileWish>& wishes) {
+    const auto place = [](const TileWish& w) { return std::tuple(w.level, w.iy, w.ix); };
+    std::vector<std::size_t> known(wishes.size()); // by place, to find them
+    std::iota(known.begin(), known.end(), std::size_t{0});
+    const auto placeOf = [&](std::size_t i) { return place(wishes[i]); };
+    std::ranges::sort(known, {}, placeOf);
+
+    const bool certain = soonest <= there.horizon; // as near as what the shown view is foreseen to need
+    there.horizon += soonest;
+    std::vector<TileWish> others;
+    tileWishes(there, others);
+    for (TileWish& w : others) {
+        if (w.use == Use::Around || w.until <= soonest) {
+            continue;
+        }
+        w.needed = std::max(w.needed, soonest);
+        w.now = false;
+        const auto same = std::ranges::lower_bound(known, place(w), {}, placeOf);
+        if (same == known.end() || placeOf(*same) != place(w)) {
+            w.elsewhere = !certain;
+            wishes.push_back(w); // (beyond those in `known`: `others` has each tile once)
+            continue;
+        }
+        TileWish& both = wishes[*same];
+        both.use = std::min(both.use, w.use);
+        both.needed = std::min(both.needed, w.needed);
+        both.until = std::max(both.until, w.until);
     }
 }
 } // namespace prkos::paint

@@ -76,5 +76,10 @@ if(BUILD_TESTING)
                          --focus 290 -50 8 --route ${route} --require-cover --hidden)
         set_tests_properties(seed-and-sprocket.route.${route} PROPERTIES LABELS gui)
     endforeach()
+    # The same when the player changes to a character at the other end of the level and back.
+    add_test(NAME seed-and-sprocket.route.switch
+             COMMAND seed-and-sprocket "${PROJECT_SOURCE_DIR}/assets/levels/examples/set-in-rock-2.json"
+                     --spawn 112 20 --crawler-spawn 290 20 --route switch --require-cover --hidden)
+    set_tests_properties(seed-and-sprocket.route.switch PROPERTIES LABELS gui)
     add_subdirectory(tests)
 endif()

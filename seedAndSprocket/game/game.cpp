@@ -92,6 +92,23 @@ Game::Game(const Options& requested)
     demoScript.hold(actions.right, 3.2, 1.6);
     demoScript.tap(actions.jump, 3.7, 0.3);
 
+    if (options.crawlerSpawn) {
+        if (const auto at = levelArena.spawnAt(*options.crawlerSpawn, {tuning.batter.model.params.width,
+                                                                       tuning.batter.model.params.height})) {
+            session.moveSpawn({play::CharacterKind::Crawler, 0}, *at);
+        } else {
+            SDL_Log("No ground for the Crawler at (%.1f, %.1f) m", options.crawlerSpawn->x,
+                    options.crawlerSpawn->y);
+        }
+    }
+    if (!options.route.empty()) {
+        route =
+            Route::named(options.route, {options.focus.value_or(prkos::WorldPoint{}), options.focusWidthM});
+        for (const double at : route->switches()) {
+            demoScript.tap(actions.switchCharacter, at);
+        }
+    }
+
     // One short step, so that the first picture already has the characters in their poses.
     session.step(1.0 / 120, std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
 
@@ -105,9 +122,6 @@ Game::Game(const Options& requested)
                                       : prkos::math::Vec2{session.crawler(0).pose().position.x,
                                                           session.crawler(0).pose().position.y});
         camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
-    }
-    if (!options.route.empty()) {
-        route = Route::named(options.route, {*options.focus, options.focusWidthM});
     }
     look.perspective = world.perspective();
     look.keepShadowDepth = options.features.shadowDepth;
@@ -128,6 +142,7 @@ Game::Game(const Options& requested)
         const std::size_t most = static_cast<std::size_t>(options.rockMemoryMiB) << 20;
         terrainLayer.setPolicy({.resident = options.features.resident,
                                 .textureBytes = std::min(prkos::paint::TerrainPolicy{}.textureBytes, most),
+                                .keptBytes = options.features.keptTextures ? most : 0,
                                 .mostBytes = most,
                                 .showEarlier = false, // nothing changes the rock in play
                                 .foresee = options.features.foresight,
@@ -252,10 +267,12 @@ int Game::run() {
                              .prepareMs = rock.prepareMs,
                              .uploaded = rock.uploaded,
                              .textureBytes = rock.textureBytes,
+                             .texturesMade = rock.texturesMade,
                              .memory = rock.memory,
                              .coarser = rock.coarser,
                              .drawn = drawn,
                              .rock = rock.coverage,
+                             .switched = switched,
                              .shadowsMovedPx = shadowsMovedPx});
             presented = done;
             running = running && simulatedSeconds < route->seconds();
@@ -363,33 +380,59 @@ void Game::runSession(double frameSeconds) {
             actionFrames[source] = controls[source].update(devices);
         }
     }
+    const auto before = session.controls().driven(0);
     session.step(frameSeconds,
                  std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
+    switched = session.controls().driven(0) != before;
     if (day) {
         day->advance(frameSeconds);
     }
 
-    // The camera aims at the character the keyboard drives, a little above its feet.
-    if (!freeCameraOn) {
-        if (const auto who = session.controls().driven(0)) {
-            prkos::math::Vec2 feet;
-            if (who->kind == play::CharacterKind::Batter) {
-                feet = session.batter(who->index).drawnPosition;
-            } else {
-                const auto& position = session.crawler(who->index).pose().position;
-                feet = {position.x, position.y};
-            }
-            const prkos::WorldPoint at = levelArena.toMetres(feet);
-            const prkos::Bounds box = world.bounds();
-            camera.lookAt({std::clamp(at.x, box.left, box.right),
-                           std::clamp(at.y - lookAboveFeetM, box.top, box.bottom)});
-        }
+    // The camera aims at the character the keyboard drives.
+    if (const auto who = session.controls().driven(0); who && !freeCameraOn) {
+        camera.lookAt(lookPoint(*who));
+    }
+}
+
+prkos::WorldPoint Game::lookPoint(play::CharacterRef who) const {
+    prkos::math::Vec2 feet;
+    if (who.kind == play::CharacterKind::Batter) {
+        feet = session.batter(who.index).drawnPosition;
+    } else {
+        const auto& position = session.crawler(who.index).pose().position;
+        feet = {position.x, position.y};
+    }
+    const prkos::WorldPoint at = levelArena.toMetres(feet);
+    const prkos::Bounds box = world.bounds();
+    return {std::clamp(at.x, box.left, box.right), std::clamp(at.y - lookAboveFeetM, box.top, box.bottom)};
+}
+
+void Game::lookElsewhere() {
+    elsewhere.clear();
+    if (!options.features.elsewhere) {
+        return;
+    }
+    const double widthM = freeCameraOn ? followWidthM : camera.aimedWidth();
+    const auto add = [&](play::CharacterRef who) {
+        elsewhere.push_back(
+            {.camera = FreeCamera::resting(lookPoint(who), widthM), .soonest = switchSeconds});
+    };
+    if (camera.leaving()) {
+        elsewhere.push_back({.camera = FreeCamera::resting(camera.aimedAt(), camera.aimedWidth()),
+                             .soonest = camera.secondsToAim()});
+    }
+    const auto driven = session.controls().driven(0), next = session.controls().next(0);
+    if (driven && freeCameraOn) {
+        add(*driven);
+    }
+    if (next && next != driven) {
+        add(*next);
     }
 }
 
 void Game::simulate(double seconds) {
     simulatedSeconds += seconds;
-    if (route) {
+    if (route && route->leads()) {
         followRoute();
         return;
     }
@@ -434,7 +477,8 @@ bool Game::draw(double alpha) {
     }
     const prkos::Camera view = shown = camera.interpolated(alpha);
     takeLight(view, viewport);
-    rock = terrainLayer.prepare(view, viewport, look.shadowRay);
+    lookElsewhere();
+    rock = terrainLayer.prepare(view, viewport, look.shadowRay, elsewhere);
     cast.dress(session, levelArena.originM());
     if (lanterns) {
         lanterns->gather(session, lanternCarrier(), cast, levelArena.originM(), look.perspective.rise,

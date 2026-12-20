@@ -15,6 +15,7 @@
 ///   seed-and-sprocket --day-start .75              start at midnight
 ///   seed-and-sprocket --demo --frames 300 --hidden --sync   frame times with the GPU's work in them
 ///   seed-and-sprocket --focus 290 -45 8 --route fall44 --report fall.csv    a measured trip of the camera
+///   seed-and-sprocket --spawn 112 20 --crawler-spawn 290 20 --route switch    change characters far apart
 ///   seed-and-sprocket --without resident           play without one of the parts of SOKRAT, to compare
 ///   seed-and-sprocket --version
 /// @endcode
@@ -35,6 +36,10 @@ struct Features {
     bool resident = true;
     /// Rock is painted by when the view will need it, not only for where the view is.
     bool foresight = true;
+    /// Rock is painted where the view may go next: where the characters are that it does not follow.
+    bool elsewhere = true;
+    /// The textures of the rock are all made while the level loads: none is made in play.
+    bool keptTextures = true;
     /// Rock that will be late is painted two levels coarser first.
     bool interim = true;
     /// While only the light turns, the depth its shadows are cast from is kept.
@@ -58,6 +63,8 @@ struct Options {
     double focusWidthM = 16;
     /// Where the characters start, level metres (dropped onto the ground); empty: the first walkable line.
     std::optional<prkos::WorldPoint> spawn;
+    std::optional<prkos::WorldPoint>
+        crawlerSpawn;              ///< Where the first Crawler starts instead, beside `spawn`.
     int batters = 1;               ///< Batters in the session (the first is driven by the keyboard).
     int crawlers = 1;              ///< Crawlers in the session.
     std::string skin = "design-b"; ///< The batter's skin (a folder of assets/characters/batter/skins).
@@ -69,8 +76,8 @@ struct Options {
     bool lamps = true; ///< Lanterns hang along the ground and the batter carries one (Lanterns).
     /// Wait for the GPU to finish each frame, so that the frame timings hold its work (a measurement).
     bool synchronize = false;
-    /// Follow this camera route (Route::named) from `focus` on, in real time and without waiting for the
-    /// rock, then print a RunReport and exit. Empty: play.
+    /// Follow this camera route (Route::named) from `focus` on, or the characters where the route leads no
+    /// camera, in real time and without waiting for the rock, then print a RunReport and exit. Empty: play.
     std::string route;
     std::filesystem::path report; ///< Write every frame of the route here, as comma separated values.
     /// How far a shadow may lie from its place before it is cast again while the day passes, pixels

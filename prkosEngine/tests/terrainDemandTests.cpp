@@ -1,6 +1,8 @@
 // engine.render.terrain-demand: which tiles a view asks for, against a plain walk over time and space. Every
 // tile a view holds now or will hold within its horizon, at the level it then has, is asked for by the time
-// it is needed; so is every tile a shadow in the view may come from; none is asked for twice. No GPU.
+// it is needed; so is every tile a shadow in the view may come from; none is asked for twice. With another
+// view that may be shown next, what the shown one asks for stays as it was, and the other's tiles are asked
+// for once, no earlier than it can be shown. No GPU.
 #include "render/src/terrainDemand.hpp"
 
 #include <cmath>
@@ -21,9 +23,7 @@ void require(bool condition, const std::string& message) {
     }
 }
 using Found = std::map<std::tuple<int, int, int>, TileWish>;
-Found find(const TileDemand& demand) {
-    std::vector<TileWish> wishes;
-    tileWishes(demand, wishes);
+Found sorted(const TileDemand& demand, const std::vector<TileWish>& wishes) {
     Found found;
     for (const TileWish& w : wishes) {
         require(found.emplace(std::tuple(w.level, w.ix, w.iy), w).second, "A tile is asked for twice");
@@ -32,6 +32,11 @@ Found find(const TileDemand& demand) {
                 "A tile lies outside the world");
     }
     return found;
+}
+Found find(const TileDemand& demand) {
+    std::vector<TileWish> wishes;
+    tileWishes(demand, wishes);
+    return sorted(demand, wishes);
 }
 /// The tile of a level at a place.
 const TileWish* at(const Found& found, int level, double x, double y) {
@@ -92,6 +97,53 @@ void run() {
                 require(wish.now == (wish.use != sokrat::Use::Around) && std::isinf(wish.until),
                         "A resting view needs what it needs now, for good, and what lies around it");
             }
+        }
+    }
+    // two views, side by side, one over the other, or far apart
+    for (int round = 0; round < 200; round++) {
+        const auto view = [&](double x, double y, double width) {
+            TileDemand demand{.view = {.edge = {x, y, x + width, y + width * 9 / 16}},
+                              .pixelsPerUnit = 1280 / (width * cellUnits),
+                              .world = {120, 60},
+                              .shadow = {-5, -4},
+                              .horizon = .6};
+            demand.level = terrainTileLevel(demand.pixelsPerUnit, demand.detail);
+            return demand;
+        };
+        TileDemand shown = view(pick(0, 100), pick(0, 50), 6);
+        TileDemand next = view(shown.view.edge[0] + pick(-20, 20), shown.view.edge[1] + pick(-10, 10), 6);
+        const double drift = round % 2 ? pick(-30, 30) : 0, soonest = pick(.5, 2);
+        next.view.speed = {drift, 0, drift, 0};
+        std::vector<TileWish> wishes;
+        tileWishes(shown, wishes);
+        const Found alone = sorted(shown, wishes);
+        alsoWishes(next, soonest, wishes);
+        const Found both = sorted(shown, wishes);
+        for (const auto& [key, wish] : both) {
+            const auto before = alone.find(key);
+            require(wish.elsewhere == (before == alone.end() && soonest > shown.horizon),
+                    "A tile is not told to be the other view's alone, or wrongly so");
+            if (before != alone.end()) {
+                const TileWish& own = before->second;
+                require(wish.now == own.now && wish.needed <= own.needed && wish.until >= own.until &&
+                            wish.use <= own.use && wish.needed >= std::min(own.needed, soonest),
+                        "Another view takes something from what the shown one asks for");
+            } else {
+                require(!wish.now && wish.needed >= soonest && wish.until > soonest,
+                        "A tile is asked for before the other view can be shown, or after it is left");
+            }
+        }
+        require(alone.size() <= both.size(), "Another view takes tiles away");
+        for (int i = 0; i < 200; i++) { // what the other view holds once it is shown
+            const double t = soonest + pick(0, .6);
+            const auto e = next.view.after(t).edge;
+            const double px = pick(e[0], e[2]), py = pick(e[1], e[3]);
+            if (px < 0 || py < 0 || px >= next.world[0] || py >= next.world[1]) {
+                continue;
+            }
+            const TileWish* wish = at(both, next.level, px, py);
+            require(wish && wish->use == sokrat::Use::View && wish->needed <= t + 1e-9,
+                    "A tile the other view will need is not asked for in time");
         }
     }
     // a tile that would be seen too shortly has no use left to wait for

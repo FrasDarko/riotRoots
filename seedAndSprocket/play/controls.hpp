@@ -81,6 +81,9 @@ public:
     void switchNext(int source);
     /// @return The character the source drives, none when it owns none.
     std::optional<CharacterRef> driven(int source) const;
+    /// @return The character switchNext() would change to: the driven one when it owns no other, none when it
+    /// owns none.
+    std::optional<CharacterRef> next(int source) const;
     /// @return The source that drives the character now, none when none does.
     std::optional<int> driverOf(CharacterRef character) const;
     /// @return The source that owns it, none when none does.

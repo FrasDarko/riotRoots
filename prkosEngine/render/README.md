@@ -59,6 +59,14 @@ OchreV1 look (`Shading::ochre`, `misc.z` 2) carries its albedo in the terms inst
 once in linear light (the same test compares that picture too). `TerrainLayer::setMask` paints one of the
 masks of that look instead, for inspection, which the shader shows as it is (`misc.z` 3).
 
+`TerrainLayer::prepare` also takes the places the view may go to next (`TerrainInterest`: the camera as it would
+be there, and how soon): another character's, or where the camera is on its way to. `alsoWishes` adds what they
+need to the view's own list, each tile once, with the earlier time and the more important use of the two, so that
+a tile two views need is painted once and stays while either needs it. Beyond the 0.6 s the view itself is
+foreseen they come after all its own tiles and share `TerrainPolicy::elsewhereBytes`, as far as the view leaves
+it; nearer than that they count as its own. `TerrainLayerStats::elsewhere` and `elsewhereReady` say how far they
+are. Without any, as in an editor, nothing changes.
+
 A tile that is not ready when the view needs it is late, and `TerrainLayer::quads` lists for its place what
 there is: tiles of another resolution held from before, tiles of the terrain before its last change (an
 editor's default, `TerrainPolicy::showEarlier`) and, with `TerrainPolicy::resident`, the whole terrain painted
@@ -70,11 +78,16 @@ of, and `TerrainLayer::pace` how long tiles wait and take.
 What the tiles take is bounded twice. `TerrainPolicy::textureBytes` is a budget: above it the longest unseen are
 released, but a view that needs more gets more. `TerrainPolicy::mostBytes` is a limit (an editor has none): a
 tile is painted only when there is a place for it besides all that is held and on its way. To make one, tiles
-without a use go first, then those only foreseen, then an earlier view's, and these only where the resident
-rock stands in. A view whose own tiles do not fit takes them a level coarser, now and ahead
-(`TerrainLayerStats::coarser`), and goes back once a fifth of the limit would stay free. A GPU that refuses a
-texture lowers the limit to what it had room for. With `TerrainPolicy::trace`, `TerrainLayerStats::memory` says
-what the tiles are kept for.
+without a use go first, then those for views elsewhere, then those only foreseen, then an earlier view's, and
+these only where the resident rock stands in. A view whose own tiles do not fit takes them a level coarser, now
+and ahead (`TerrainLayerStats::coarser`), and goes back once a fifth of the limit would stay free. A GPU that
+refuses a texture lowers the limit to what it had room for. With `TerrainPolicy::trace`,
+`TerrainLayerStats::memory` says what the tiles are kept for.
+
+Released textures are filled again. To make one costs a tenth of a millisecond while the terrain loads and 1 to 4
+on a busy GPU, so `TerrainPolicy::keptBytes` makes as many as a game will need at the start and keeps them: with
+as much as `mostBytes` none is made in play (`TerrainLayerStats::texturesMade`), and the memory is the same all
+the time.
 
 A tile's resolution follows from the camera's pixels per metre (`terrainTileLevel` in `detail.hpp`): at Full
 detail each of its pixels covers 0.7 to 1.43 of the screen's, and the painter fades the rock's details by it.

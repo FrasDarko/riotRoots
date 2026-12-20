@@ -68,6 +68,10 @@ public:
     size_t freeBytes() const {
         return waiting;
     }
+    /// @return How many textures were made: the others were filled again.
+    size_t madeCount() const {
+        return made;
+    }
     /// @return The bytes of the textures handed out and not given back.
     size_t usedBytes() const {
         return handed;
@@ -106,7 +110,7 @@ private:
     SDL_GPUDevice* device{};
     Texture make(const Shape& shape);
     void releaseFree(size_t left);
-    size_t most = 0, waiting = 0, handed = 0, limit = SIZE_MAX;
+    size_t most = 0, waiting = 0, handed = 0, limit = SIZE_MAX, made = 0;
     GpuOwner<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer> staging;
     Uint8* mapped{};
     Uint32 used = 0;

@@ -8,7 +8,8 @@
 // is not released by the same update that lists it, however little room there is. Within a hard limit a view
 // that needs more takes coarser tiles and stays covered, the same way there and back leaves the same memory,
 // a GPU that refuses textures leaves a covered picture, and terrains changed while tiles are painted leave
-// nothing behind.
+// nothing behind. Where the view may go next is painted before it goes there, once, and only with what the
+// view itself leaves.
 //
 //     terrain_layer_tests <staged assets>
 //
@@ -26,9 +27,11 @@
 #include <cmath>
 #include <condition_variable>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -59,12 +62,23 @@ public:
         }
         wake.notify_all();
     }
+    /// Count the tiles painted from now on.
+    void countAnew() {
+        std::lock_guard lock(mutex);
+        places.clear();
+    }
+    /// How many tiles were painted more than once.
+    size_t repeated() {
+        std::lock_guard lock(mutex);
+        return size_t(std::ranges::count_if(places, [](const auto& p) { return p.second > 1; }));
+    }
     void fail(double pixelsPerUnit) {
         std::lock_guard lock(mutex);
         failing = pixelsPerUnit;
     }
     double rockUntil = 1e9;
-    std::atomic<int> tries{0}; ///< How many failing tiles were tried.
+    std::atomic<int> tries{0};   ///< How many failing tiles were tried.
+    std::atomic<int> waiting{0}; ///< How many workers are held back now.
 
     TilePainter painter() {
         return [this](const tp::PreparedScene&, const tp::TileRequest& request, tp::PaintContext&,
@@ -75,7 +89,10 @@ public:
                     ++tries;
                     throw std::runtime_error("this tile fails, as the test asked");
                 }
+                ++waiting;
                 wake.wait(lock, [&] { return request.pixelsPerUnit != held; });
+                --waiting;
+                places[{request.pixelsPerUnit, request.worldX, request.worldY}]++;
             }
             const int n = terrainTilePixels;
             out.width = out.height = n;
@@ -90,6 +107,8 @@ private:
     std::mutex mutex;
     std::condition_variable wake;
     double held = 0, failing = 0;
+    std::map<std::array<double, 3>, int>
+        places; ///< How often the tile of a resolution and place was painted.
 };
 /// Lets a painter go when a check fails: the layer waits for its workers as it is destroyed. Declared after
 /// the layer, so that it goes first.
@@ -110,10 +129,11 @@ struct View {
 };
 /// Prepare the view until `done` (or fail after 20 s).
 template <class Done>
-TerrainLayerStats until(TerrainLayer& layer, const View& view, const std::string& what, Done done) {
+TerrainLayerStats until(TerrainLayer& layer, const View& view, const std::string& what, Done done,
+                        std::span<const TerrainInterest> elsewhere = {}) {
     const auto start = SDL_GetTicks();
     while (true) {
-        const auto stats = layer.prepare(view.camera, view.viewport);
+        const auto stats = layer.prepare(view.camera, view.viewport, {}, elsewhere);
         if (done(stats)) {
             return stats;
         }
@@ -360,7 +380,7 @@ void run(SDL_GPUDevice* device, const std::string& assets) {
     }
     // what a view needs without a limit, and the same with one
     const auto besidesResident = [](const TerrainMemory& m) { return m.textures() - m.resident; };
-    size_t needs = 0;
+    size_t needs = 0, around = 0;
     {
         Painter painter;
         TerrainLayer layer(device, assets, 4, painter.painter());
@@ -373,6 +393,10 @@ void run(SDL_GPUDevice* device, const std::string& assets) {
                     stats.memory.resident == layer.resident().tiles * terrainTileBytes &&
                     stats.memory.textures() == stats.textureBytes,
                 "The record of the memory does not add up");
+        around = until(layer, close, "what lies round the view",
+                       [&](const auto&) { return layer.pace().open == 0; })
+                     .memory.ahead /
+                 terrainTileBytes;
     }
     { // a hard limit
         Painter painter;
@@ -438,6 +462,164 @@ void run(SDL_GPUDevice* device, const std::string& assets) {
         stats =
             until(layer, close, "the view with room again", [&](const auto&) { return layer.complete(); });
         require(stats.coarser == 0, "A limit of an earlier terrain is kept");
+    }
+    { // textures made while the terrain loads, for all that is ever held
+        Painter painter;
+        TerrainLayer layer(device, assets, 4, painter.painter());
+        const Released released{painter};
+        TerrainPolicy policy{.resident = true,
+                             .textureBytes = 4 * terrainTileBytes,
+                             .keptBytes = 3 * needs * terrainTileBytes,
+                             .mostBytes = 3 * needs * terrainTileBytes,
+                             .trace = true};
+        // there and back, again and again: @return how many textures were made after the first picture
+        const auto madeOnTheWay = [&] {
+            layer.setPolicy(policy);
+            layer.show(scene(), placement);
+            until(layer, close, "the first picture", [&](const auto&) {
+                return layer.complete() && layer.resident().ready == layer.resident().tiles;
+            });
+            const size_t first = layer.prepare(close.camera, close.viewport).texturesMade;
+            size_t last = first;
+            for (int way = 0; way < 4; way++) {
+                const View there({way % 2 == 0 ? 70. : 20., 10}, widthM);
+                last = until(layer, there, "the other end", [&](const auto& s) {
+                           require(besidesResident(s.memory) <= policy.mostBytes,
+                                   "The kept textures take more than the hard limit");
+                           return layer.complete();
+                       }).texturesMade;
+            }
+            return last - first;
+        };
+        require(madeOnTheWay() == 0, "A texture is made in play though as many are kept as may be held");
+        // room for little more than a view: every way there displaces many tiles at once
+        policy.keptBytes = policy.mostBytes = (needs + needs / 4 + 1) * terrainTileBytes;
+        layer.show(nullptr, placement);
+        require(madeOnTheWay() == 0, "Textures of tiles displaced together are released and made again");
+        policy.keptBytes = 0;
+        layer.show(nullptr, placement);
+        require(madeOnTheWay() > 0, "The count of textures made in play says nothing");
+    }
+    { // where the view may go next
+        Painter painter;
+        TerrainLayer layer(device, assets, 4, painter.painter());
+        const Released released{painter};
+        // (a budget for the view alone: what is kept elsewhere comes on top of it)
+        TerrainPolicy policy{.resident = true, .textureBytes = needs * terrainTileBytes, .trace = true};
+        layer.setPolicy(policy);
+        layer.show(scene(), placement);
+        const View other({70, 20}, widthM);
+        const std::array there{TerrainInterest{other.camera}}, back{TerrainInterest{close.camera}};
+        const auto ready = [&](const auto& s) {
+            return layer.complete() && s.elsewhere > 0 && s.elsewhereReady == s.elsewhere;
+        };
+        auto stats = until(layer, close, "the view and the place elsewhere", ready, there);
+        require(stats.memory.elsewhere == stats.elsewhere * terrainTileBytes &&
+                    stats.memory.needed == needs * terrainTileBytes &&
+                    stats.memory.textures() == stats.textureBytes,
+                "What is painted for a view elsewhere is not told apart");
+        // there and back again with no worker left to paint: what was the view is now elsewhere, and is kept
+        painter.hold(fine);
+        const size_t before = layer.pace().finished;
+        for (int turn = 0; turn < 4; turn++) {
+            const bool away = turn % 2 == 0;
+            for (int frame = 0; frame < 5; frame++) {
+                stats = layer.prepare(away ? other.camera : close.camera, close.viewport, {},
+                                      away ? back : there);
+                addsUp(stats.coverage);
+                require(stats.coverage.late == 0 && near(stats.coverage.detail, viewPixels),
+                        "The view comes to a place painted for it and finds tiles late" +
+                            told(stats.coverage));
+            }
+        }
+        require(layer.pace().finished == before, "Something was painted though the workers were held");
+        painter.release();
+        // a place not painted yet gets half the workers, and the view the others as soon as it needs them
+        until(
+            layer, close, "nothing left to paint",
+            [&](const auto& s) { return ready(s) && layer.pace().open == 0; }, there);
+        painter.hold(fine);
+        const std::array third{TerrainInterest{View({45, 35}, widthM).camera}};
+        until(
+            layer, close, "the place elsewhere to be begun",
+            [&](const auto&) { return painter.waiting == 2; }, third);
+        for (int i = 0; i < 30; i++) {
+            layer.prepare(close.camera, close.viewport, {}, third);
+            SDL_Delay(1);
+            require(painter.waiting == 2, "A place elsewhere takes more than half of the workers");
+        }
+        until(
+            layer, View({70, -10}, widthM), "workers for the view",
+            [&](const auto&) { return painter.waiting == 4; }, third);
+        painter.release();
+
+        // both in one picture: nothing more is painted than for the one alone
+        const View beside({20.5, 10}, widthM);
+        until(layer, close, "the view", [&](const auto&) { return layer.complete(); });
+        stats = layer.prepare(close.camera, close.viewport, {}, std::array{TerrainInterest{close.camera}});
+        require(stats.elsewhere == 0 && stats.elsewhereReady == 0,
+                "A view of the same place asks for tiles of its own");
+        const std::array halfOn{
+            TerrainInterest{beside.camera}}; // (half a metre away: a leap, until it rests)
+        until(
+            layer, close, "the few tiles only the view beside needs",
+            [&](const auto& s) { return s.elsewhere < needs / 2 && s.elsewhereReady == s.elsewhere; },
+            halfOn);
+
+        // the two pass by each other: covered all the way, and, with room for all, no tile painted twice
+        policy.textureBytes = size_t{1} << 30;
+        layer.setPolicy(policy);
+        painter.countAnew();
+        for (int step = 0; step <= 100; step++) {
+            const View one({20 + .5 * step, 10}, widthM), two({70 - .5 * step, 10}, widthM);
+            stats = layer.prepare(one.camera, one.viewport, {}, std::array{TerrainInterest{two.camera}});
+            addsUp(stats.coverage);
+            require(stats.coverage.uncovered == 0, "Two views that pass by each other leave a hole");
+            SDL_Delay(2);
+        }
+        const View end({70, 10}, widthM);
+        until(layer, end, "the end of the way", [&](const auto&) { return layer.complete(); }, back);
+        require(painter.repeated() == 0, "Tiles two views need at the same time are painted twice");
+    }
+    { // a place elsewhere gets only what the view leaves
+        Painter painter;
+        TerrainLayer layer(device, assets, 4, painter.painter());
+        const Released released{painter};
+        constexpr size_t spare = 8;
+        TerrainPolicy policy{
+            .resident = true, .mostBytes = (needs + around + spare) * terrainTileBytes, .trace = true};
+        layer.setPolicy(policy);
+        layer.show(scene(), placement);
+        const View other({70, 20}, widthM);
+        const std::array there{TerrainInterest{other.camera}};
+        bool within = true;
+        const auto keepsTo = [&](const auto& s) {
+            within = within && besidesResident(s.memory) <= policy.mostBytes;
+            return layer.complete();
+        };
+        auto stats = until(
+            layer, close, "the view and a part of the place elsewhere",
+            [&](const auto& s) { return keepsTo(s) && s.elsewhereReady > 0 && layer.pace().open == 0; },
+            there);
+        require(stats.coarser == 0 && stats.elsewhereReady < stats.elsewhere &&
+                    stats.memory.ahead == around * terrainTileBytes &&
+                    stats.memory.elsewhere <= spare * terrainTileBytes,
+                "A view elsewhere takes room from the one that is shown");
+        // less room, and the view moves on: the tiles elsewhere give way to it
+        policy.mostBytes = (needs + spare / 2) * terrainTileBytes;
+        layer.setPolicy(policy);
+        const View on({40, 10}, widthM);
+        stats = until(layer, on, "the next view", keepsTo, there);
+        require(within && stats.coarser == 0, "A view elsewhere keeps its tiles from the one that is shown");
+        policy.elsewhereBytes = 0;
+        layer.setPolicy(policy);
+        layer.show(scene(), placement);
+        stats = until(layer, on, "the same level anew", [&](const auto&) { return layer.complete(); }, there);
+        for (int i = 0; i < 50; i++) {
+            stats = layer.prepare(on.camera, on.viewport, {}, there);
+            SDL_Delay(1);
+        }
+        require(stats.elsewhere > 0 && stats.elsewhereReady == 0, "No share, and yet it was painted");
     }
     { // terrains changed while their tiles are painted
         Painter painter;

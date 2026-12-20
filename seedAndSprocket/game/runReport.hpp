@@ -26,10 +26,12 @@ struct FrameRecord {
     double prepareMs{};         ///< Of that, the rock's tiles: planning and uploads (TerrainLayer::prepare).
     std::size_t uploaded{};     ///< Tiles uploaded for it.
     std::size_t textureBytes{}; ///< What the rock's tiles take on the GPU.
+    std::size_t texturesMade{}; ///< How many textures were made for them so far.
     prkos::paint::TerrainMemory memory{}; ///< The same by what it is kept for.
     std::size_t coarser{};                ///< Levels the rock is coarser than the view would take.
     prkos::paint::RenderStats drawn{};    ///< What drawing it took, the sun's shadows among it.
     prkos::paint::TerrainCoverage rock{};
+    bool switched = false; ///< Another character was taken in this frame.
     /// How far the turning light moved the shadow of something a metre nearer in this frame; 0 when the
     /// shadows kept their direction.
     double shadowsMovedPx{};

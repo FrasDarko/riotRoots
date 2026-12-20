@@ -17,7 +17,7 @@ otherwise. Numbers are medians of three runs. What is estimated is called an est
 | 04 | memory limits and replacing resources | done and checked |
 | 05 | keep the shadows' depth when only the sun turns | done and checked |
 | 06 | one direction for shadows and their casters, in steps | done and checked |
-| 07 | several areas of interest | open |
+| 07 | several areas of interest | done and checked |
 | 08 | camera transition between characters, overview | open |
 | 09 | visibility, levels of detail, the windows' triangles | open |
 | 10 | play does not depend on drawing | open |
@@ -242,8 +242,8 @@ Without steps → with steps of 1 pixel, medians of three runs:
 - In a day of 60 s the shadows of a view 8 m wide step 30 times a second, every 33 ms, by 1.3 pixels; the light
   turns by 0.3 pixels a frame. 0.5 pixels: every 17 ms, 0.47 million texels; 2 pixels: every 58 ms by 2.2, 0.14
   million. Their frame times do not differ from those of 1 pixel, which stays. A longer day steps less often.
-- **Open:** zooming on the 780M, p99 about 35 ms: the lattice has another resolution in every frame and is cast
-  in full. To be taken up with the camera's transitions in phase 08.
+- Open after this phase: zooming on the 780M, p99 about 35 ms. Phase 07 found what most of it was; the lattice,
+  which has another resolution in every frame and is cast in full, is left for phase 08.
 
 The view at (112 m, 20 m), 12 m wide, at 0.44 of the day and, for the light from the other side, at 0.06,
 against the same picture with tiles prepared for twice the width and height at the same scale: before, up to 7
@@ -256,6 +256,69 @@ steps the 14 reference pictures are as after phase 05; with steps up to 2.7 % of
 picture differ from the even direction, by up to 20 of 255, and up to 0.2 % of the close evening view, by up to
 30: shadow edges within the step. 267 tests; Windows builds. Leave out with `--without shadow-steps`.
 
+## 07 — Several areas of interest
+
+- `TerrainLayer::prepare` takes the places the view may go to next (`TerrainInterest`: a camera there, and how
+  soon at the earliest). The game names where the camera is on its way to, the driven character while the free
+  camera is elsewhere, and the character a change (Tab) would come to (`Game::lookElsewhere`).
+- What they need joins the view's own list by place (`alsoWishes`): a tile both need is painted and held once,
+  with the earlier time and the more important use of the two, and stays while either needs it.
+- The view shown comes first, with all that is for it. A place elsewhere gets workers that have nothing else to
+  do, at most half of them (a painting cannot be broken off), and at most `TerrainPolicy::elsewhereBytes` (64
+  MiB) of what the view leaves of the limit. It gives way to everything but an earlier view's tiles. The place
+  the camera is already on its way to counts as the view's own.
+- Nothing was to be done for play itself: all characters are simulated once a frame whatever the view shows, in
+  one world, so two areas never compute one twice, and walls do not matter to what is prepared.
+- **The rock's textures are made while the level loads** (`TerrainPolicy::keptBytes`, in the game the whole
+  limit). Found because this phase made zooming on the 780M slower (p99 33 to 41 ms): most of a long frame there
+  was not casting shadows, as phase 06 supposed, but making textures, up to 38 ms in one frame. One costs 0.07
+  ms while the level loads and 1 to 4 ms in play, and those of a wide view were released after it and made again
+  for the next. The price: the rock takes 274 MiB all the time (with the resident 18), where it took 114 to 192
+  at most. `--rock-memory M` lowers it.
+
+The route `switch` plays the demo for 9 s with the batter at 112 m and the Crawler at 290 m and changes between
+them at 3, 5, 7 and 7.3 s. For how long something stood in for detail after each change, ms, medians of three
+runs, before (`--without elsewhere,kept-textures`) and after:
+
+| Change | 780M | RTX 5050 |
+| --- | --- | --- |
+| 1, there for the first time | 959 → 602 | 933 → 599 |
+| 2, back | 870 → 575 | 839 → 566 |
+| 3 | 307 → 295 | 291 → 285 |
+| 4, 0.3 s later | 708 → 561 | 824 → 557 |
+
+What is left is about as long as the camera's flight over 178 m of rock: phase 08 takes it up.
+
+p99 of the time between frames, ms, with the scatter of the three runs:
+
+| Route | 780M | RTX 5050 |
+| --- | --- | --- |
+| fall44 | 11.6 (11.5–11.8) → 11.4 (11.2–11.6) | 10.9 (10.5–11.1) → 11.1 (10.6–12.6) |
+| turn20 | 13.2 (12.5–13.7) → 13.3 (12.8–13.4) | 11.4 (11.4–11.6) → 11.5 (10.5–12.0) |
+| zoom | 29.3 (29.2–32.3) → 26.3 (23.9–28.0) | 12.4 (11.7–13.0) → 11.6 (11.3–11.7) |
+| switch | 17.8 (16.6–19.8) → 14.4 (13.4–15.2) | 12.0 (11.8–12.3) → 11.4 (10.6–12.1) |
+
+- No holes in any run. Places elsewhere took at most 74 MiB on the led routes and 120 during a change, while the
+  start is kept for the way back.
+- With `--rock-memory 64` the changes take 437, 566, 302 and 553 ms on the 780M, of rock a level coarser.
+- The zoom was measured again with the final code, the other routes before its last correction, which changes
+  nothing where no texture was made in play. That earlier series had the zoom on the 780M at 32.2 → 20.5 ms, so
+  how much is gained differs from series to series; its p95 is higher in both (14.1 → 16.0 and 14.3 → 15.8).
+- The zoom is still above 16.7 ms: casting the whole lattice at a new resolution in every frame is what
+  remains.
+
+Checks: `engine.render.terrain-demand` (wishes of two views), `engine.render.terrain-layer` (there and back with
+no worker left to paint, half the workers at most, the same place asks for nothing, two views that pass by each
+other without painting a tile twice, little room; no texture made in play with all of them kept, also when many
+tiles are displaced at once), `game.play.controls` (who is next), `seed-and-sprocket.route.switch`. They fail when the
+view does not come first, when a place elsewhere takes all workers, does not give way or is not kept, and when
+the kept textures are ignored, miscounted or released together. 14 reference pictures unchanged bit for bit on
+both GPUs; 269 tests; Windows builds. Leave out with `--without elsewhere` and `--without kept-textures`.
+
+Risk: two characters are named at most, the next one only: with many of them a change to the one after it finds
+coarse rock, as before.
+
 ## Going on
 
-Next: phase 07 (several areas of interest), then 08, which also takes up the zoom on the 780M.
+Next: phase 08, the camera's transition between characters; it also takes up what remains of the zoom on the
+780M.

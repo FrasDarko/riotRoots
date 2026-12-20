@@ -63,6 +63,9 @@ private:
     static constexpr double targetFrameMs = 1000. / 60;
     /// Play shows at most so many frames a second (there is no vertical sync); a bounded run is not limited.
     static constexpr double frameLimitHz = 120;
+    /// The rock round a character the view does not follow is painted for a change that soon: after what the
+    /// view itself is foreseen to need (TerrainInterest::soonest).
+    static constexpr double switchSeconds = 1;
     /// The frame rate in the corner is worked out over so many seconds.
     static constexpr double frameRateSeconds = 0.5;
 
@@ -78,6 +81,12 @@ private:
     /// @brief The character the keyboard drives starts at this point of the level from now on, and stands
     /// there; the camera follows it again. Nothing happens over the pit.
     void startAt(prkos::WorldPoint point);
+    /// @return What the camera looks at to show a character: a little above its feet, within the level.
+    prkos::WorldPoint lookPoint(play::CharacterRef who) const;
+    /// @brief List where the view goes next, for the rock to be painted there too: where the camera is on its
+    /// way to, the character the switch key would change to and, while the camera flies free, the one it
+    /// would come back to.
+    void lookElsewhere();
     void simulate(double seconds);
     /// @brief Take the light of this frame, once for all that is made and drawn in it: the sky's, and the way
     /// its shadows are cast, which follows in steps (prkos::sokrat::LightSteps) in a view of `view`'s scale.
@@ -127,7 +136,9 @@ private:
     bool freeCameraOn = false;      ///< The keyboard flies the camera; the characters stand.
     bool lastFrameComplete = false; ///< The last picture was complete (no rock was still being painted).
     FreeCamera camera;
-    prkos::Camera shown;                      ///< The view of the last picture: what a click points into.
+    prkos::Camera shown; ///< The view of the last picture: what a click points into.
+    std::vector<prkos::paint::TerrainInterest> elsewhere; ///< Where the view may go next (lookElsewhere).
+    bool switched = false;                    ///< The frame being made is the first of another character.
     std::optional<prkos::WorldPoint> clicked; ///< Where the next frame of play puts the character.
     std::vector<double> frameMs;              ///< One entry per counted frame, for the timing report.
     double loadingSeconds{};   ///< Time spent showing incomplete frames, see loadingAllowanceSeconds.

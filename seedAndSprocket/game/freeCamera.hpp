@@ -63,6 +63,24 @@ public:
     prkos::WorldPoint aimedAt() const {
         return target.center;
     }
+    /// @return Whether it is on its way to a place that is not in view yet: more than half its width away.
+    bool leaving() const {
+        return distance() > 8 / current.zoom;
+    }
+    /// @return About how many seconds until it is there: off by no more than a tenth of its width.
+    double secondsToAim() const {
+        return std::max(0., std::log(std::max(distance(), 1e-9) * current.zoom / 1.6) / followRate);
+    }
+    /// @return How many metres across it is aimed to show.
+    double aimedWidth() const {
+        return 16 / target.zoom;
+    }
+    /// @return The view of `widthM` metres across on `centre`, once it would rest there.
+    static prkos::Camera resting(prkos::WorldPoint centre, double widthM) {
+        FreeCamera camera;
+        camera.focus(centre, widthM);
+        return camera.current;
+    }
     /// @brief Advance by `seconds` of simulated time.
     void step(double seconds, const CameraInput& input) {
         previous = current;
@@ -92,6 +110,9 @@ public:
     }
 
 private:
+    double distance() const {
+        return std::hypot(target.center.x - current.center.x, target.center.y - current.center.y);
+    }
     static constexpr double minimumZoom = 0.02, maximumZoom = 8;
     static constexpr double panScreensPerSecond = 0.6; ///< Fraction of the view width crossed per second.
     static constexpr double zoomPerNotch = 1.2;

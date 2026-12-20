@@ -685,6 +685,8 @@ int controlsRule() {
         c.assign(0, {b0, c0});
         c.assign(1, {b1});
         r.require(c.driven(0) == b0 && c.driven(1) == b1, "each drives its first");
+        r.require(c.next(0) == c0 && c.driven(0) == b0 && c.next(1) == b1 && !c.next(5),
+                  "the next character is told without changing to it");
         c.switchNext(0);
         r.require(c.driven(0) == c0 && c.driverOf(c0) == 0 && !c.driverOf(b0), "switched to the Crawler");
         c.switchNext(0);

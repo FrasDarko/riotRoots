@@ -156,7 +156,9 @@ Texture TextureStore::make(const Shape& shape) {
     if (waiting + handed + shape.bytes() > limit) {
         throw std::runtime_error("Create texture: no room, as asked for");
     }
-    return sampledTexture(device, shape.w, shape.h, shape.format);
+    Texture texture = sampledTexture(device, shape.w, shape.h, shape.format);
+    made++;
+    return texture;
 }
 Texture TextureStore::add(const void* pixels, Uint32 w, Uint32 h, SDL_GPUTextureFormat format,
                           Uint32 pixelBytes) {
