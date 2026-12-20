@@ -148,9 +148,8 @@ private:
     std::optional<Lanterns> lanterns;      ///< The lamps, when there are any.
     Quality quality;                       ///< How finely it is drawn.
     prkos::paint::Appearance look;  ///< How the level is drawn: its view, the sky's light and the lamps.
-    bool freeCameraOn = false;      ///< The keyboard flies the camera; the characters stand.
     bool lastFrameComplete = false; ///< The last picture was complete (no rock was still being painted).
-    FreeCamera camera;
+    FreeCamera camera;              ///< While it is flown (FreeCamera::fly) the characters stand.
     std::optional<play::CharacterRef>
         followed;        ///< Whom the camera follows or goes to; none while it is free.
     prkos::Camera shown; ///< The view of the last picture: what a click points into.

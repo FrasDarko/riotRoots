@@ -43,9 +43,9 @@ struct QualityFrame {
     double seconds{};         ///< Since the frame before.
     double workMs{};          ///< Making it, without the wait for a limit of the frame rate.
     bool shadowsCast = false; ///< Shadows were cast for it, more than what moved into view.
-    bool counts = true;       ///< Not while something loads, the game is paused or the window is not shown.
-    /// The view is on its way somewhere: measured, but nothing is changed meanwhile.
-    bool hold = false;
+    /// Not while something loads, the game is paused, the window is not shown, or the view is on its way
+    /// somewhere: how long those frames take says nothing about the ones that follow.
+    bool counts = true;
 };
 /// @brief When to change something. The numbers are a starting point, to be tried on weaker machines.
 struct QualityLimits {

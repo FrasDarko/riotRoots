@@ -7,9 +7,9 @@
 // policy says so; a tile that fails is given up after a few tries and never counts as empty; what stands in
 // is not released by the same update that lists it, however little room there is. Within a hard limit a view
 // that needs more takes coarser tiles and stays covered, the same way there and back leaves the same memory,
-// a GPU that refuses textures leaves a covered picture, and terrains changed while tiles are painted leave
-// nothing behind. Where the view may go next is painted before it goes there, once, and only with what the
-// view itself leaves.
+// a GPU that refuses textures leaves a covered picture and room for others, and terrains changed while tiles
+// are painted leave nothing behind. Where the view may go next is painted before it goes there, once, and
+// only with what the view itself leaves.
 //
 //     terrain_layer_tests <staged assets>
 //
@@ -500,6 +500,83 @@ void run(SDL_GPUDevice* device, const std::string& assets) {
         layer.show(nullptr, placement);
         require(madeOnTheWay() > 0, "The count of textures made in play says nothing");
     }
+    { // so little room that not even the coarsest tiles fit, after a view that had to take coarser ones
+        Painter painter;
+        TerrainLayer layer(device, assets, 4, painter.painter());
+        const Released released{painter};
+        layer.setPolicy({.resident = true,
+                         .residentBytes = size_t{1} << 20,
+                         .textureBytes = terrainTileBytes,
+                         .mostBytes = terrainTileBytes,
+                         .trace = true});
+        layer.show(scene(), placement);
+        auto stats = until(layer, close, "the terrain", [](const auto& s) { return s.visible > 0; });
+        require(stats.coarser > 2,
+                "The view takes tiles only " + std::to_string(stats.coarser) + " levels coarser");
+        const View all({38, 12}, 150);
+        for (int i = 0; i < 3; i++) { // (it takes the coarsest there are, and comes to an end)
+            stats = layer.prepare(all.camera, all.viewport);
+            require(stats.pixelsPerUnit >= tilePixelsPerUnit(coarsestTileLevel),
+                    "A view takes tiles coarser than there are");
+        }
+    }
+    { // a hard limit and no resident tiles: what an earlier view left gives way bit by bit
+        Painter painter;
+        TerrainLayer layer(device, assets, 4, painter.painter());
+        const Released released{painter};
+        TerrainPolicy policy{.textureBytes = 4 * terrainTileBytes,
+                             .mostBytes = (needs + needs / 4 + 1) * terrainTileBytes,
+                             .trace = true};
+        layer.setPolicy(policy);
+        layer.show(scene(), placement);
+        until(layer, close, "the first view", [&](const auto&) { return layer.complete(); });
+        // (the old view lies within the new one, whose tiles are others, and both do not fit)
+        const View wider({20, 10}, 2 * widthM);
+        bool within = true;
+        const auto stats = until(layer, wider, "a wider view with the old one in it", [&](const auto& s) {
+            within = within && s.memory.textures() - s.memory.free <= policy.mostBytes;
+            return layer.complete();
+        });
+        require(within && stats.coarser == 0 && near(stats.coverage.detail, viewPixels),
+                "A wider view takes more than the hard limit, or not its own tiles");
+    }
+    { // a view at the resolution of the resident tiles: they are its own
+        Painter painter;
+        TerrainLayer layer(device, assets, 8, painter.painter());
+        const Released released{painter};
+        layer.setPolicy({.resident = true, .trace = true});
+        layer.show(scene(), placement);
+        const View all({38, 12}, 512 / (tilePixelsPerUnit(-2) * upm));
+        until(layer, all, "the whole terrain",
+              [&](const auto&) { return layer.complete() && layer.pace().open == 0; });
+        require(layer.resident().level == -2 && painter.repeated() == 0,
+                "A tile that is the view's and resident is painted twice");
+    }
+    { // textures made ahead where the whole terrain does not fit, and where the GPU refuses them
+        Painter painter;
+        TerrainLayer layer(device, assets, 4, painter.painter());
+        const Released released{painter};
+        const size_t most = 3 * needs * terrainTileBytes;
+        layer.setPolicy({.resident = true,
+                         .residentBytes = 1,
+                         .textureBytes = 4 * terrainTileBytes,
+                         .keptBytes = most,
+                         .mostBytes = most});
+        layer.show(scene(), placement);
+        require(
+            until(layer, close, "the terrain", [](const auto& s) { return s.visible > 0; }).textureBytes >=
+                    most &&
+                layer.resident().doesNotFit,
+            "No textures are made ahead for a terrain that does not fit as a whole");
+        TerrainLayer poor(device, assets, 4, painter.painter());
+        poor.refuseTexturesAbove(most / 2);
+        poor.setPolicy({.resident = true, .keptBytes = most, .mostBytes = most});
+        poor.show(scene(), placement);
+        const size_t left =
+            until(poor, close, "the terrain", [](const auto& s) { return s.visible > 0; }).textureBytes;
+        require(left > 0 && left <= most / 4 + terrainTileBytes,
+                "A GPU that refuses textures is left without room for anything else");
+    }
     { // where the view may go next
         Painter painter;
         TerrainLayer layer(device, assets, 4, painter.painter());
@@ -565,6 +642,21 @@ void run(SDL_GPUDevice* device, const std::string& assets) {
             layer, close, "the few tiles only the view beside needs",
             [&](const auto& s) { return s.elsewhere < needs / 2 && s.elsewhereReady == s.elsewhere; },
             halfOn);
+
+        // two places named in another order: neither has moved
+        const std::array firstThen{TerrainInterest{.camera = other.camera, .id = 1},
+                                   TerrainInterest{.camera = View({66, 20}, widthM).camera, .id = 2}},
+            secondThen{firstThen[1], firstThen[0]};
+        for (int i = 0; i < 100; i++) { // (until they have come to rest)
+            stats = layer.prepare(close.camera, close.viewport, {}, firstThen);
+            SDL_Delay(10);
+        }
+        const size_t resting = stats.elsewhere;
+        for (int i = 0; i < 5; i++) {
+            stats = layer.prepare(close.camera, close.viewport, {}, secondThen);
+            require(stats.elsewhere == resting, "A place named in another order is taken to have moved");
+            SDL_Delay(10);
+        }
 
         // the two pass by each other: covered all the way, and, with room for all, no tile painted twice
         policy.textureBytes = size_t{1} << 30;

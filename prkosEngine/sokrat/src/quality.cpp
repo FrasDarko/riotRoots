@@ -161,7 +161,7 @@ const QualityDecision* QualityGovernor::follow(const QualityFrame& frame) {
     judged = false;
     if (!frame.counts) { // what comes after is measured from the beginning
         window.clear();
-        since = clock;
+        since = std::max(since, clock);
         roomSince = -1;
         return nullptr;
     }
@@ -173,7 +173,7 @@ const QualityDecision* QualityGovernor::follow(const QualityFrame& frame) {
     while (window.front().at <= clock - limits.windowSeconds) {
         window.pop_front();
     }
-    if (frame.hold || clock - since < limits.windowSeconds || window.size() < limits.leastFrames) {
+    if (clock - since < limits.windowSeconds || window.size() < limits.leastFrames) {
         return nullptr;
     }
     const double nowMs = slowest(0, clock);

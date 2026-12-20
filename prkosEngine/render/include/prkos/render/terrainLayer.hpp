@@ -188,6 +188,8 @@ struct TerrainInterest {
     /// only a place it may go to, and the view's own tiles always come first. Nearer, it is on its way there,
     /// and the tiles count as its own.
     double soonest = 1;
+    /// Which place it is, the same from one prepare() to the next: how fast it moves is told by this one.
+    int id = 0;
 };
 
 /// @brief Where the view shown is known to be later: on a way somebody leads it, which says more than the
@@ -308,7 +310,7 @@ public:
     /// its shadows into the view; the uploads of finished tiles are submitted together.
     /// @param sun How the frame's shadows are cast, when not in the terrain's own light
     /// (Appearance::shadowRay): the side of the light is where this ray goes.
-    /// @param elsewhere Where the view may go next, in the same order in every call.
+    /// @param elsewhere Where the view may go next, each with an id of its own.
     /// @param way Where it is known to be from now on, in order, beginning now and ending where it will rest;
     /// what is painted ahead follows it. Empty: the view is foreseen by its speed.
     TerrainLayerStats prepare(const Camera& camera, const Viewport& viewport,

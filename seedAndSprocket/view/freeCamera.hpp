@@ -99,6 +99,23 @@ public:
     void lookWide(double widthM) {
         target.zoom = std::clamp(16 / std::max(widthM, .1), minimumZoom, maximumZoom);
     }
+    /// @brief The player flies it from now on. How wide play was shown is kept for land().
+    void fly() {
+        playZoom = flies ? playZoom : target.zoom;
+        flies = true;
+    }
+    /// @brief Back to play: aim to show as much as before fly(), wherever travelTo() or lookAt() leads next.
+    void land() {
+        target.zoom = flies ? playZoom : target.zoom;
+        flies = false;
+    }
+    bool flying() const {
+        return flies;
+    }
+    /// @return How many metres across play is shown, also while the player flies the camera.
+    double playWidth() const {
+        return 16 / (flies ? playZoom : target.zoom);
+    }
     /// @return Where the view is aimed.
     prkos::WorldPoint aimedAt() const {
         return target.center;
@@ -201,5 +218,7 @@ private:
     prkos::Camera follows{}; ///< Eases toward the target; what is shown, but for while it travels there.
     prkos::sokrat::ViewPath path{{.widest = 16 / minimumZoom}};
     double lastStep = 0; ///< Seconds between `previous` and `current`.
+    bool flies = false;  ///< The player flies it: between fly() and land().
+    double playZoom = 1; ///< The target's when that began.
 };
 } // namespace seedAndSprocket

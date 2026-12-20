@@ -280,8 +280,8 @@ struct TerrainLayer::Impl {
     std::uint64_t uploadsMade = 0;
     bool wasComplete = true; // nothing has been asked for yet
     // what the view needs and in which order it is painted (demand(), plan())
-    sokrat::MovingSpeed speed{speedSmoothing};       ///< Of the view's edges, cells per second.
-    std::vector<sokrat::MovingSpeed> elsewhereSpeed; ///< The same of each view elsewhere (TerrainInterest).
+    sokrat::MovingSpeed speed{speedSmoothing};         ///< Of the view's edges, cells per second.
+    std::map<int, sokrat::MovingSpeed> elsewhereSpeed; ///< The same by TerrainInterest::id.
     std::optional<Clock::time_point> lastUpdate;
     std::vector<TileWish> wishes;
     std::vector<TileKey> wishKeys; ///< Of the same tiles.
@@ -575,8 +575,10 @@ struct TerrainLayer::Impl {
                 store->prepare(1, n, n, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM, 8);
                 store->prepare(2, n, n, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4);
             }
-        } catch (const std::exception& failure) { // tiles make their own, or wait
+        } catch (const std::exception& failure) {
+            // tiles make their own, or wait; what else is drawn needs room as well
             SDL_Log("Textures for the terrain: %s", failure.what());
+            store->keepFree(store->freeBytes() / 2);
         }
     }
     /// Give a tile's textures back. It must not be listed any more.
@@ -672,8 +674,9 @@ struct TerrainLayer::Impl {
     }
     /// Make room within mostBytes() for the tiles the view needs and does not have, before anything is
     /// listed: first what nothing asks for, the longest unseen first, then what only a view elsewhere needs,
-    /// then what is only foreseen, the latest needed first, then what an earlier view left, when the
-    /// resident tiles stand in for it. The first two also make room for what is foreseen.
+    /// then what is only foreseen, the latest needed first, then what an earlier view left: all of it when
+    /// the resident tiles stand in for it, else only as much as can be painted at once, since it stands in
+    /// itself. The first two also make room for what is foreseen.
     void makeRoom(const std::vector<TileKey>& visible) {
         size_t missing = 0, soon = 0;
         for (size_t i = 0; i < wishes.size(); i++) {
@@ -719,18 +722,23 @@ struct TerrainLayer::Impl {
                     spare.push_back({Spared::Foreseen, -w.needed, key});
                 } else if (covered || !earlier.contains(key)) {
                     spare.push_back({Spared::Elsewhere, -w.tie, key});
+                } else {
+                    spare.push_back({Spared::Earlier, double(tile.lastDrawn), key});
                 }
             } else if (!earlier.contains(key)) {
                 spare.push_back({Spared::Never, double(tile.lastDrawn), key});
-            } else if (covered) {
+            } else {
                 spare.push_back({Spared::Earlier, double(tile.lastDrawn), key});
             }
         }
         std::ranges::sort(spare, [](const Spare& a, const Spare& b) {
             return std::tie(a.use, a.first, a.key) < std::tie(b.use, b.first, b.key);
         });
+        const size_t next = covered ? missing : std::min(missing, workers.size());
         for (const Spare& s : spare) {
-            if (!fits(s.use <= Spared::Elsewhere ? missing + soon : missing)) {
+            if (!fits(s.use <= Spared::Elsewhere  ? missing + soon
+                      : s.use == Spared::Foreseen ? missing
+                                                  : next)) {
                 drop(s.key);
             }
         }
@@ -1019,6 +1027,9 @@ void TerrainLayer::Impl::keepResident(const Generation& g) {
         resident = {};
         const auto level = residentTileLevel(g.width, g.height, budget);
         resident.doesNotFit = policy.resident && !level;
+        if (policy.keptBytes > 0 && !(policy.resident && level)) {
+            makeTextures(0);
+        }
         if (resident.doesNotFit) {
             SDL_Log("The whole terrain (%.0f x %.0f m) does not fit into %.0f MiB: places may stay empty "
                     "while the view moves fast",
@@ -1181,13 +1192,13 @@ TileDemand TerrainLayer::Impl::demandOf(const Generation& g, const Camera& camer
 int TerrainLayer::Impl::fittingDemand(const Generation& g, TileDemand view) {
     const double most = double(mostBytes());
     // a level finer than the last view's is tried again, but has to leave some room: not back and forth
-    int down = std::max(0, coarser - 1);
+    const int furthest = std::max(0, view.level - coarsestTileLevel);
+    int down = std::clamp(coarser - 1, 0, furthest);
     while (true) {
         view.coarser = down;
         tileWishes(view, wishes);
         const double need = double(std::ranges::count_if(wishes, &TileWish::now)) * double(terrainTileBytes);
-        if (need <= (down < coarser ? most * (1 - roomToSpare) : most) ||
-            view.level - down == coarsestTileLevel) {
+        if (need <= (down < coarser ? most * (1 - roomToSpare) : most) || down >= furthest) {
             break;
         }
         down++;
@@ -1229,13 +1240,16 @@ void TerrainLayer::Impl::lookAlong(const Generation& g, const Viewport& viewport
 void TerrainLayer::Impl::lookElsewhere(const Generation& g, const Viewport& viewport,
                                        std::span<const TerrainInterest> elsewhere, double secondsSinceLast,
                                        const std::optional<tp::ShadowRay>& sun) {
-    elsewhereSpeed.resize(elsewhere.size(), sokrat::MovingSpeed{speedSmoothing});
-    for (size_t i = 0; i < elsewhere.size(); i++) {
-        const Camera& camera = elsewhere[i].camera;
-        elsewhereSpeed[i].follow(cellsSeen(g, camera, viewport), secondsSinceLast);
-        TileDemand there = demandOf(g, camera, viewport, elsewhereSpeed[i].speed(), sun);
+    std::erase_if(elsewhereSpeed, [&](const auto& known) {
+        return std::ranges::find(elsewhere, known.first, &TerrainInterest::id) == elsewhere.end();
+    });
+    for (const TerrainInterest& place : elsewhere) {
+        auto& itsSpeed =
+            elsewhereSpeed.try_emplace(place.id, sokrat::MovingSpeed{speedSmoothing}).first->second;
+        itsSpeed.follow(cellsSeen(g, place.camera, viewport), secondsSinceLast);
+        TileDemand there = demandOf(g, place.camera, viewport, itsSpeed.speed(), sun);
         there.coarser = coarser;
-        alsoWishes(there, elsewhere[i].soonest, wishes);
+        alsoWishes(there, place.soonest, wishes);
     }
     nameWishes(g);
 }
@@ -1410,11 +1424,13 @@ bool TerrainLayer::Impl::plan(const Generation& g, Clock::time_point now) {
         space--;
         return false;
     });
+    std::set<TileKey> listed; // a coarse tile may be the view's own as well
     std::lock_guard lock(mutex);
     wanted.clear();
     for (const sokrat::Planned& p : workPlan.order) {
-        if (!painting.contains(jobKeys[p.id])) { // a worker may have taken it meanwhile
-            wanted.push_back(jobKeys[p.id]);
+        const TileKey& key = jobKeys[p.id];
+        if (!painting.contains(key) && listed.insert(key).second) { // a worker may have taken it meanwhile
+            wanted.push_back(key);
         }
     }
     if (policy.trace) {

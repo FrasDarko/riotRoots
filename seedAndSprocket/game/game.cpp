@@ -137,8 +137,9 @@ Game::Game(const Options& requested)
 
     camera.frame(world.bounds());
     if (options.focus) {
+        camera.lookWide(followWidthM); // (what play goes back to)
+        camera.fly();
         camera.focus(*options.focus, options.focusWidthM);
-        freeCameraOn = true;
     } else {
         const prkos::WorldPoint start = levelArena.toMetres(
             session.batterCount() > 0 ? session.batter(0).drawnPosition
@@ -166,10 +167,12 @@ Game::Game(const Options& requested)
         const prkos::paint::TerrainPlacement placement{.origin = {terrain->extent.left, terrain->extent.top},
                                                        .unitsPerMetre = prkos::terrainUnitsPerMetre,
                                                        .frontZ = terrain->frontZ};
-        const std::size_t most = static_cast<std::size_t>(options.rockMemoryMiB) << 20;
+        const std::size_t most = static_cast<std::size_t>(options.rockMemoryMiB) << 20,
+                          usualMost = static_cast<std::size_t>(Options{}.rockMemoryMiB) << 20;
         terrainLayer.setPolicy({.resident = options.features.resident,
                                 .textureBytes = std::min(prkos::paint::TerrainPolicy{}.textureBytes, most),
-                                .keptBytes = options.features.keptTextures ? most : 0,
+                                // (a limit beyond what there usually is says: as much as is needed)
+                                .keptBytes = options.features.keptTextures ? std::min(most, usualMost) : 0,
                                 .mostBytes = most,
                                 .showEarlier = false, // nothing changes the rock in play
                                 .foresee = options.features.foresight,
@@ -240,6 +243,7 @@ int Game::run() {
     if (!coverGround()) {
         return 0;
     }
+    clicked.reset(); // nothing was shown yet to click on
     const Uint64 began = SDL_GetTicksNS();
     Uint64 presented = began;
     Uint64 previous = SDL_GetTicksNS();
@@ -373,17 +377,19 @@ bool Game::handleEvents() {
             if (event.key.key == SDLK_F3 && !event.key.repeat) {
                 frameRate.shown = !frameRate.shown;
             }
-            if (event.key.key == SDLK_F) {
+            if (event.key.key == SDLK_F && !event.key.repeat) {
+                camera.fly();
                 if (options.features.transition) {
                     camera.travelTo(world.bounds());
                 } else {
                     camera.frame(world.bounds());
                 }
-                freeCameraOn = true;
             }
             if (event.key.key == SDLK_V && !event.key.repeat) {
-                freeCameraOn = !freeCameraOn;
-                if (freeCameraOn) {
+                if (camera.flying()) {
+                    camera.land();
+                } else {
+                    camera.fly();
                     camera.stopTravelling();
                 }
             }
@@ -413,10 +419,7 @@ void Game::startAt(prkos::WorldPoint point) {
         return;
     }
     session.moveSpawn(*who, *at);
-    if (freeCameraOn) {
-        freeCameraOn = false;
-        camera.lookWide(followWidthM); // (the whole level may be in view)
-    }
+    camera.land();
 }
 
 void Game::runSession(double frameSeconds) {
@@ -426,7 +429,7 @@ void Game::runSession(double frameSeconds) {
     }
     static const prkos::input::Devices none{};
     // The keyboard flies the camera while it is free, and the characters stand.
-    const prkos::input::Devices& devices = freeCameraOn ? none : inputDevices.state();
+    const prkos::input::Devices& devices = camera.flying() ? none : inputDevices.state();
     for (std::size_t source = 0; source < controls.size(); ++source) {
         if (source == 0 && options.demo) {
             actionFrames[0] = scripted.update(demoScript.valuesAt(demoSeconds));
@@ -436,7 +439,7 @@ void Game::runSession(double frameSeconds) {
         }
     }
     const auto before = session.controls().driven(0);
-    if (session.waiting(0) && !freeCameraOn && before &&
+    if (session.waiting(0) && !camera.flying() && before &&
         camera.shows(lookPoint(*before), options.handOverWidths)) {
         session.handOver();
     }
@@ -459,7 +462,7 @@ void Game::runSession(double frameSeconds) {
 
 void Game::followDriven() {
     const auto who = session.controls().driven(0);
-    if (!who || freeCameraOn) {
+    if (!who || camera.flying()) {
         followed.reset();
         return;
     }
@@ -504,17 +507,18 @@ void Game::lookElsewhere() {
     if (!options.features.elsewhere) {
         return;
     }
-    const double widthM = freeCameraOn ? followWidthM : camera.aimedWidth();
     const auto add = [&](play::CharacterRef who) {
-        elsewhere.push_back(
-            {.camera = FreeCamera::resting(lookPoint(who), widthM), .soonest = switchSeconds});
+        elsewhere.push_back({.camera = FreeCamera::resting(lookPoint(who), camera.playWidth()),
+                             .soonest = switchSeconds,
+                             .id = 2 * who.index + (who.kind == play::CharacterKind::Crawler)});
     };
     if (camera.leaving() && way.empty()) {
         elsewhere.push_back({.camera = FreeCamera::resting(camera.aimedAt(), camera.aimedWidth()),
-                             .soonest = camera.secondsToAim()});
+                             .soonest = camera.secondsToAim(),
+                             .id = -1});
     }
     const auto driven = session.controls().driven(0), next = session.controls().next(0);
-    if (driven && freeCameraOn) {
+    if (driven && camera.flying()) {
         add(*driven);
     }
     if (next && next != driven) {
@@ -533,7 +537,7 @@ void Game::simulate(double seconds) {
     using prkos::input::Key;
     const auto held = [&](Key first, Key second) { return keys.key(first) || keys.key(second); };
     CameraInput input;
-    if (freeCameraOn) {
+    if (camera.flying()) {
         input.moveX = (held(Key::Right, Key::D) ? 1.0 : 0.0) - (held(Key::Left, Key::A) ? 1.0 : 0.0);
         input.moveY = (held(Key::Down, Key::S) ? 1.0 : 0.0) - (held(Key::Up, Key::W) ? 1.0 : 0.0);
     }
@@ -612,14 +616,14 @@ int Game::lanternCarrier() const {
 }
 
 void Game::followLoad(double seconds, double workMs) {
-    // Not a moment of loading, a stall of the machine, or the picture that is saved.
-    const bool counts = seconds < longestFrameSeconds && !session.paused && !captured;
+    // Not a moment of loading, a stall of the machine, the picture that is saved, or the way to another
+    // character.
+    const bool counts = seconds < longestFrameSeconds && !session.paused && !captured && !camera.travelling();
     const auto& shadows = drawn.shadows;
     if (quality.follow({.seconds = seconds,
                         .workMs = workMs,
                         .shadowsCast = shadows.depth + shadows.rays > shadows.lattice / 8,
-                        .counts = counts,
-                        .hold = camera.travelling()})) {
+                        .counts = counts})) {
         terrainLayer.setDetail(quality.rock());
         look.shadowDetail = quality.shadows();
     }

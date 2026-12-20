@@ -615,8 +615,7 @@ void quality() {
     { // nothing is decided while nothing is measured, or while the view is on its way
         auto q = governor();
         Machine machine{.pictureMs = 12, .shadowsMs = 12};
-        require(machine.play(q, 20, [](QualityFrame& f, double) { f.counts = false; }).empty() &&
-                    machine.play(q, 20, [](QualityFrame& f, double) { f.hold = true; }).empty(),
+        require(machine.play(q, 20, [](QualityFrame& f, double) { f.counts = false; }).empty(),
                 "The quality changes during a pause or on the way to another place");
         require(machine.play(q, 5).size() == 1, "Nothing is decided after a pause");
         auto often = governor();

@@ -17,6 +17,7 @@ void require(bool condition, const std::string& message) {
 }
 constexpr double step = 1. / 120;
 constexpr prkos::WorldPoint here{112, 20}, far{290, 24}, near{114, 20};
+constexpr prkos::Bounds level{.left = 0, .right = 380, .top = -60, .bottom = 20};
 double width(const FreeCamera& camera) {
     return 16 / camera.interpolated(1).zoom;
 }
@@ -155,13 +156,39 @@ void interrupted() {
     require(camera.shows(far, 1.01) && std::abs(width(camera) - wanted) < 1e-6,
             "The view does not arrive after many changes");
     // and all of the level, from edge to edge
-    camera.travelTo(prkos::Bounds{0, -60, 380, 20});
+    camera.travelTo(level);
     for (int i = 0; i < 600; i++) {
         camera.step(step, {});
     }
     FreeCamera framed;
-    framed.frame({0, -60, 380, 20});
-    require(apart(camera.interpolated(1), framed.interpolated(1)) < 1e-6, "The whole level is not framed");
+    framed.frame(level);
+    require(apart(camera.interpolated(1), framed.interpolated(1)) < 1e-6 && width(camera) > 380,
+            "The whole level is not framed");
+}
+/// The player takes the camera, looks at all of the level and gives it back: play is shown as before.
+void flown() {
+    FreeCamera camera;
+    camera.focus(here, 8);
+    camera.nudgeZoom(1);
+    const double before = camera.aimedWidth();
+    camera.land(); // (nobody flies it)
+    require(!camera.flying() && camera.aimedWidth() == before, "Play is shown otherwise without a flight");
+    camera.fly();
+    camera.travelTo(level);
+    for (int i = 0; i < 600; i++) {
+        camera.step(step, {});
+    }
+    camera.fly(); // (again, while all of the level is in view)
+    require(camera.flying() && width(camera) > 380 && std::abs(camera.playWidth() - before) < 1e-9,
+            "In flight " + std::to_string(width(camera)) + " m are shown, and play was with " +
+                std::to_string(camera.playWidth()) + " m, not " + std::to_string(before));
+    camera.land();
+    camera.travelTo(here, camera.aimedWidth());
+    for (int i = 0; i < 600; i++) {
+        camera.step(step, {});
+    }
+    require(!camera.flying() && camera.shows(here, 1.01) && std::abs(width(camera) - before) < 1e-6,
+            "The camera does not come back to how play was shown");
 }
 } // namespace
 
@@ -170,6 +197,7 @@ int main() {
         arrives();
         near_();
         interrupted();
+        flown();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());
         return 1;
