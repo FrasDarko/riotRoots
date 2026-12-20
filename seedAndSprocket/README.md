@@ -16,6 +16,7 @@ build/release/bin/seed-and-sprocket --demo --frames 75 --hidden --capture a.png 
 build/release/bin/seed-and-sprocket --day 30 --day-start .75                 # a day and a night in 30 s, starting at midnight
 build/release/bin/seed-and-sprocket --day 0 --no-lamps                       # the level's own sun, standing still, and no lamps
 build/release/bin/seed-and-sprocket --demo --frames 300 --hidden --sync      # frame timings with the GPU's work in them
+build/release/bin/seed-and-sprocket --focus 60 10 8 --route pan20 --hidden   # a measured trip of the camera: holes, stand-ins, late tiles
 ```
 
 You play a batter and a Crawler standing on the level's ground. The camera follows the one the keyboard
@@ -40,7 +41,7 @@ lanterns hang along the ground around where play starts, and the batter carries 
 | V | free camera (arrows or WASD fly it, the characters stand); V again to follow |
 | F | frame the whole level (free camera) |
 | mouse wheel, Q / E | zoom |
-| F3 | hide or show the frame rate (top left: frames a second, the time a frame takes, rock tiles still painted) |
+| F3 | hide or show the frame rate (top left: frames a second, the time a frame takes, rock tiles in view that are late) |
 | Esc | quit |
 
 A gamepad plays too: the d-pad or left stick runs, South jumps, East lets go, West or the right trigger
@@ -95,7 +96,8 @@ buildings set into the rock take it away where characters meet it (`prkos::Built
 Foundry draws them (`prkos::paint::prepareBuildingScene`): in their material, with the rock cut round them and
 the traces they leave on it, in the light of the day and the lamps. Their supports are for the eye only:
 characters pass them. Drawing does not block the window: the terrain is painted in tiles on
-worker threads and appears when it is ready. With `--frames`, frames shown before that moment are not
+worker threads. Loading ends once all of the rock is painted coarsely (`prkos::paint::TerrainPolicy`), so
+detail that is late in play shows as coarse rock and never as a hole. With `--frames`, frames shown before that moment are not
 counted, so timings and captures always describe the finished picture.
 
 ## Where new code goes

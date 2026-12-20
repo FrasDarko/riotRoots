@@ -104,6 +104,9 @@ Game::Game(const Options& requested)
                                                           session.crawler(0).pose().position.y});
         camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
     }
+    if (!options.route.empty()) {
+        route = Route::named(options.route, {*options.focus, options.focusWidthM});
+    }
     look.perspective = world.perspective();
     if (options.daySeconds > 0) {
         day.emplace(options.daySeconds, options.dayStart);
@@ -119,6 +122,10 @@ Game::Game(const Options& requested)
         const prkos::paint::TerrainPlacement placement{.origin = {terrain->extent.left, terrain->extent.top},
                                                        .unitsPerMetre = prkos::terrainUnitsPerMetre,
                                                        .frontZ = terrain->frontZ};
+        terrainLayer.setPolicy({.resident = options.features.resident,
+                                .showEarlier = false, // nothing changes the rock in play
+                                .trace = route.has_value()});
+        terrainLayer.setDetail(options.detail);
         terrainLayer.show({terrain, &terrain->scene}, placement, world.buildings().contact);
         SDL_Log("Terrain generated in %.1f ms (%zu pieces %.1f, joined %.1f, ground %.1f)",
                 terrain->piecesMs + terrain->joinMs + terrain->surveyMs, terrain->pieces.size(),
@@ -143,7 +150,47 @@ Game::Game(const Options& requested)
     SDL_Log("Level ready in %.1f ms", world.loadMs());
 }
 
+bool Game::coverGround() {
+    if (!world.terrain() || !options.features.resident) {
+        return true;
+    }
+    const Uint64 start = SDL_GetTicksNS();
+    const auto elapsedMs = [start] { return static_cast<double>(SDL_GetTicksNS() - start) * 1e-6; };
+    while (true) {
+        if (!handleEvents()) {
+            return false;
+        }
+        if (const auto viewport = window.viewport(); prkos::platform::drawable(viewport)) {
+            terrainLayer.prepare(camera.interpolated(1), viewport);
+        }
+        const auto kept = terrainLayer.resident();
+        const bool settled = kept.tiles > 0 && kept.ready + kept.failed == kept.tiles;
+        if (terrainLayer.covered() || settled || kept.doesNotFit) {
+            SDL_Log(
+                "Coarse rock ready in %.1f ms: %zu of %zu tiles at %.0f pixels per metre, at most %.1f MiB",
+                elapsedMs(), kept.ready, kept.tiles,
+                prkos::paint::tilePixelsPerUnit(kept.level) * prkos::terrainUnitsPerMetre,
+                static_cast<double>(kept.tiles * prkos::paint::terrainTileBytes) / (1024 * 1024));
+            return true;
+        }
+        if (elapsedMs() > coverAllowanceSeconds * 1000) {
+            SDL_Log("Play begins without the coarse rock: %zu of %zu tiles after %.1f ms", kept.ready,
+                    kept.tiles, elapsedMs());
+            return true;
+        }
+        checkSdl(SDL_SetRenderDrawColor(graphics.renderer(), 18, 27, 33, 255), "Set background colour");
+        checkSdl(SDL_RenderClear(graphics.renderer()), "Clear frame");
+        checkSdl(SDL_RenderPresent(graphics.renderer()), "Present frame");
+        SDL_Delay(1);
+    }
+}
+
 int Game::run() {
+    if (!coverGround()) {
+        return 0;
+    }
+    const Uint64 began = SDL_GetTicksNS();
+    Uint64 presented = began;
     Uint64 previous = SDL_GetTicksNS();
     Uint64 deadline = previous; // when the next frame may start, for the frame limit
     frameRate.since = previous;
@@ -160,7 +207,8 @@ int Game::run() {
         // A bounded run (--frames) plays only on the frames it counts, so that the picture after N frames is
         // the same however long the rock took to paint meanwhile.
         const bool playing = options.frames == 0 || lastFrameComplete;
-        const double playSeconds = options.demo ? demoFrameSeconds : elapsed;
+        // A route is there to show what real time does to the picture, so it follows the real clock.
+        const double playSeconds = options.demo && !route ? demoFrameSeconds : elapsed;
         if (playing) {
             runSession(playSeconds);
         }
@@ -187,6 +235,16 @@ int Game::run() {
         }
         const Uint64 done = SDL_GetTicksNS();
         countFrame(done, static_cast<double>(done - now) * 1e-6);
+        if (route) {
+            routeReport.add({.atMs = static_cast<double>(done - began) * 1e-6,
+                             .simSeconds = simulatedSeconds,
+                             .intervalMs = static_cast<double>(done - presented) * 1e-6,
+                             .workMs = static_cast<double>(done - now) * 1e-6,
+                             .textureBytes = rock.textureBytes,
+                             .rock = rock.coverage});
+            presented = done;
+            running = running && simulatedSeconds < route->seconds();
+        }
         if (options.frames == 0) {
             deadline += static_cast<Uint64>(1e9 / frameLimitHz);
             if (deadline > done) {
@@ -199,7 +257,25 @@ int Game::run() {
     if (options.frames > 0) {
         reportTimings();
     }
-    return 0;
+    return route ? reportRoute() : 0;
+}
+
+void Game::followRoute() {
+    if (route) {
+        const RouteView view = route->at(simulatedSeconds);
+        camera.place(view.centre, view.widthM);
+    }
+}
+
+int Game::reportRoute() const {
+    routeReport.log(terrainLayer.pace());
+    if (!options.report.empty()) {
+        routeReport.save(options.report);
+    }
+    if (routeReport.frames() == 0) {
+        return 1; // nothing was measured
+    }
+    return options.requireCover && routeReport.framesWithHoles() > 0 ? 3 : 0;
 }
 
 bool Game::handleEvents() {
@@ -297,6 +373,11 @@ void Game::runSession(double frameSeconds) {
 }
 
 void Game::simulate(double seconds) {
+    simulatedSeconds += seconds;
+    if (route) {
+        followRoute();
+        return;
+    }
     // Held keys are sampled per step, so movement speed does not depend on the frame rate.
     const prkos::input::Devices& keys = inputDevices.state();
     using prkos::input::Key;
@@ -323,8 +404,7 @@ bool Game::draw(double alpha) {
         checkSdl(SDL_RenderClear(renderer), "Clear frame");
     }
     const prkos::Camera view = shown = camera.interpolated(alpha);
-    terrainLayer.setDetail(options.detail);
-    frameRate.rockMissing = terrainLayer.prepare(view, viewport).missing;
+    rock = terrainLayer.prepare(view, viewport);
     cast.dress(session, levelArena.originM());
     look.sky = day ? std::optional(day->light()) : std::nullopt;
     if (lanterns) {
@@ -336,14 +416,19 @@ bool Game::draw(double alpha) {
     painter.draw(view, viewport, look, options.synchronize, level, cast.instances());
     Lanterns::drawGlows(renderer, view, viewport, look.lamps);
     const bool finished = !world.terrain() || terrainLayer.complete();
-    const bool lastFrame = options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;
-    if (lastFrame && finished && !options.capture.empty()) {
+    // a route's picture shows what was there at that moment, finished or not
+    const bool wanted =
+        route ? !captured && simulatedSeconds >= options.captureAt.value_or(route->seconds())
+              : finished && options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;
+    if (wanted && !options.capture.empty()) {
+        captured = true;
         prkos::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(
             SDL_RenderReadPixels(renderer, nullptr));
         checkSdl(pixels != nullptr, "Read frame for capture");
         checkSdl(SDL_SavePNG(pixels.get(), options.capture.string().c_str()), "Save capture");
     }
-    if (frameRate.shown && options.frames == 0) { // a measurement's frames and captures stay as they were
+    if (frameRate.shown && options.frames == 0 &&
+        !route) { // a measurement's frames and captures stay as they were
         drawFrameRate(renderer);
     }
     checkSdl(SDL_RenderPresent(renderer), "Present frame");
@@ -368,9 +453,9 @@ void Game::countFrame(Uint64 now, double workMs) {
     }
     const int length = std::snprintf(f.text.data(), f.text.size(), "%.0f fps  frame %.1f ms, slowest %.1f ms",
                                      f.frames / seconds, f.workMs / f.frames, f.worstMs);
-    if (f.rockMissing > 0 && length > 0 && static_cast<size_t>(length) < f.text.size()) {
-        std::snprintf(f.text.data() + length, f.text.size() - length, "  rock: %zu tiles missing",
-                      f.rockMissing);
+    if (rock.coverage.late > 0 && length > 0 && static_cast<size_t>(length) < f.text.size()) {
+        std::snprintf(f.text.data() + length, f.text.size() - length, "  rock: %zu tiles late, %.0f %% empty",
+                      rock.coverage.late, 100 * rock.coverage.uncovered / std::max(1., rock.coverage.wanted));
     }
     f.since = now;
     f.frames = 0;
@@ -404,7 +489,10 @@ void Game::reportTimings() const {
     const auto at = [&](double share) {
         return sorted[static_cast<size_t>(share * static_cast<double>(sorted.size() - 1))];
     };
-    SDL_Log("frames=%zu backend=%s first_ms=%.2f median_ms=%.2f p95_ms=%.2f max_ms=%.2f", frameMs.size(),
-            graphics.backendName().c_str(), frameMs.front(), at(0.5), at(0.95), sorted.back());
+    const auto over = std::ranges::count_if(sorted, [](double ms) { return ms > targetFrameMs; });
+    SDL_Log("frames=%zu backend=%s first_ms=%.2f median_ms=%.2f p95_ms=%.2f p99_ms=%.2f max_ms=%.2f "
+            "over_target=%.2f%%",
+            frameMs.size(), graphics.backendName().c_str(), frameMs.front(), at(0.5), at(0.95), at(0.99),
+            sorted.back(), 100. * static_cast<double>(over) / static_cast<double>(sorted.size()));
 }
 } // namespace seedAndSprocket

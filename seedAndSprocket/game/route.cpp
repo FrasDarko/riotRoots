@@ -1,0 +1,55 @@
+#include "game/route.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+
+namespace seedAndSprocket {
+std::optional<Route> Route::named(std::string_view name, const RouteView& start) {
+    Route route;
+    route.from = start;
+    const double rest = 1;
+    if (name == "still") {
+        route.legs = {{.seconds = 6}};
+    } else if (name == "pan10") {
+        route.legs = {{.seconds = rest}, {.seconds = 8, .dx = 80}, {.seconds = rest}};
+    } else if (name == "pan20") {
+        route.legs = {{.seconds = rest}, {.seconds = 4, .dx = 80}, {.seconds = rest}};
+    } else if (name == "turn20") {
+        route.legs = {
+            {.seconds = rest}, {.seconds = 2, .dx = 40}, {.seconds = 2, .dx = -40}, {.seconds = rest}};
+    } else if (name == "fall44") {
+        route.legs = {{.seconds = rest}, {.seconds = 1.75, .dy = 77}, {.seconds = 2}};
+    } else if (name == "zoom") {
+        route.legs = {{.seconds = rest},
+                      {.seconds = 1.5, .widthM = 200},
+                      {.seconds = 1.5, .widthM = start.widthM},
+                      {.seconds = rest}};
+    } else {
+        return std::nullopt;
+    }
+    return route;
+}
+
+RouteView Route::at(double seconds) const {
+    RouteView view = from;
+    for (const Leg& leg : legs) {
+        const double share = std::clamp(seconds / leg.seconds, 0., 1.);
+        view.centre.x += leg.dx * share;
+        view.centre.y += leg.dy * share;
+        if (leg.widthM > 0) { // evenly in how much larger things get
+            view.widthM *= std::pow(leg.widthM / view.widthM, share);
+        }
+        seconds -= leg.seconds;
+        if (seconds <= 0) {
+            break;
+        }
+    }
+    return view;
+}
+
+double Route::seconds() const {
+    return std::accumulate(legs.begin(), legs.end(), 0.,
+                           [](double sum, const Leg& leg) { return sum + leg.seconds; });
+}
+} // namespace seedAndSprocket

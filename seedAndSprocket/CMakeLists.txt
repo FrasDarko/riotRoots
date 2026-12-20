@@ -68,5 +68,13 @@ if(BUILD_TESTING)
                  COMMAND seed-and-sprocket "${level}" --frames 60 --hidden)
         set_tests_properties(seed-and-sprocket.play.${level_name} PROPERTIES LABELS gui)
     endforeach()
+    # The camera's fastest trips through the widest example level: never a hole in the rock, however late its
+    # detail is.
+    foreach(route fall44 turn20 zoom)
+        add_test(NAME seed-and-sprocket.route.${route}
+                 COMMAND seed-and-sprocket "${PROJECT_SOURCE_DIR}/assets/levels/examples/set-in-rock-2.json"
+                         --focus 290 -50 8 --route ${route} --require-cover --hidden)
+        set_tests_properties(seed-and-sprocket.route.${route} PROPERTIES LABELS gui)
+    endforeach()
     add_subdirectory(tests)
 endif()

@@ -139,6 +139,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
   gaits, style, joint editor, self tests) and a Curves page (speed, jump and climb graphs with live
   markers, the physics sliders).
 
+## In progress
+
+- SOKRAT, which decides what of a level is prepared when and what stands in while it is late
+  (`prkosEngine/sokrat`), on the branch `sokrat`: [docs/SOKRAT_STATUS.md](docs/SOKRAT_STATUS.md). Done: the
+  game shows coarse rock where detail is late, never a hole.
+
 ## Missing
 
 - Gameplay beyond batting: no enemies, pickups, progression, sound or scores. Levels have no spawn

@@ -21,6 +21,8 @@
 #include "game/freeCamera.hpp"
 #include "game/lanterns.hpp"
 #include "game/options.hpp"
+#include "game/route.hpp"
+#include "game/runReport.hpp"
 #include "game/world.hpp"
 #include "play/session.hpp"
 #include "prkos/input/controls.hpp"
@@ -44,7 +46,7 @@ public:
     /// @throws std::runtime_error when no GPU is available or the level cannot be loaded.
     explicit Game(const Options& options);
     /// @brief Run until the window closes or the requested number of frames has been shown.
-    /// @return Zero on a normal exit.
+    /// @return Zero on a normal exit; 3 when a route had holes that were not allowed (Options::requireCover).
     int run();
 
 private:
@@ -54,12 +56,21 @@ private:
     static constexpr double longestFrameSeconds = 0.25;
     /// A bounded run (`--frames`) waits this long for the rock to be painted before counting frames anyway.
     static constexpr double loadingAllowanceSeconds = 30;
+    /// Play begins once the coarse rock is ready, or after so long without it.
+    static constexpr double coverAllowanceSeconds = 10;
+    /// The longest a frame may take for 60 frames a second, milliseconds.
+    static constexpr double targetFrameMs = 1000. / 60;
     /// Play shows at most so many frames a second (there is no vertical sync); a bounded run is not limited.
     static constexpr double frameLimitHz = 120;
     /// The frame rate in the corner is worked out over so many seconds.
     static constexpr double frameRateSeconds = 0.5;
 
     bool handleEvents();
+    /// @brief The last part of loading: until something stands in for every tile of rock that will be late
+    /// (TerrainLayer::covered), so that play never shows a hole. It does not wait for the detail, nor for
+    /// ever.
+    /// @return False when the window was closed meanwhile.
+    bool coverGround();
     /// One drawn frame of play: the actions of the keyboard (or the demo's script) and the gamepad run the
     /// session for `frameSeconds`, and the camera aims at the character the keyboard drives.
     void runSession(double frameSeconds);
@@ -69,6 +80,10 @@ private:
     void simulate(double seconds);
     /// @return False while the picture is incomplete because rock is still being painted.
     bool draw(double alpha);
+    /// @brief Follow the route, when there is one, to where it is after `simulatedSeconds`.
+    void followRoute();
+    /// @return The exit code of a route that has ended, once its report is written.
+    int reportRoute() const;
     /// @return The batter who carries the lantern: the one the keyboard drives, else the first; -1 for none.
     int lanternCarrier() const;
     /// @brief Count a frame that took `workMs` to make (without the wait for the frame limit), ended at
@@ -109,7 +124,12 @@ private:
     prkos::Camera shown;                      ///< The view of the last picture: what a click points into.
     std::optional<prkos::WorldPoint> clicked; ///< Where the next frame of play puts the character.
     std::vector<double> frameMs;              ///< One entry per counted frame, for the timing report.
-    double loadingSeconds{}; ///< Time spent showing incomplete frames, see loadingAllowanceSeconds.
+    double loadingSeconds{};   ///< Time spent showing incomplete frames, see loadingAllowanceSeconds.
+    double simulatedSeconds{}; ///< What simulate() has stepped through so far.
+    prkos::paint::TerrainLayerStats rock;              ///< Of the last drawn frame.
+    std::optional<Route> route;                        ///< What leads the camera instead of the player.
+    bool captured = false;                             ///< The route's picture is saved.
+    RunReport routeReport{1280. * 720, targetFrameMs}; ///< The frames of the route.
     /// The frame rate shown in the corner while playing (F3 hides it): the frames since `since` and the work
     /// in them, the text of the last period.
     struct FrameRate {
@@ -117,7 +137,6 @@ private:
         Uint64 since{};
         int frames{};
         double workMs{}, worstMs{};
-        size_t rockMissing{}; ///< Rock tiles in view still being painted, at the last frame.
         std::array<char, 128> text{};
     } frameRate;
 };

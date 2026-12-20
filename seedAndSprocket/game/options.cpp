@@ -1,21 +1,39 @@
 #include "game/options.hpp"
 
+#include "game/route.hpp"
+
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <stdexcept>
 #include <string_view>
 
 namespace seedAndSprocket {
+namespace {
+/// The parts `--without` knows.
+constexpr std::array<std::pair<std::string_view, bool Features::*>, 1> featureTable{
+    {{"resident", &Features::resident}}};
+std::string featureNames() {
+    std::string names;
+    for (const auto& [name, part] : featureTable) {
+        names += (names.empty() ? "" : ", ") + std::string(name);
+    }
+    return names;
+}
+} // namespace
+
 std::string usage() {
     return "usage: seed-and-sprocket [level.json] [--detail quarter|half|full] [--focus x y widthM] "
            "[--frames N] "
            "[--capture file.png] [--hidden] [--spawn x y] [--batters N] [--crawlers N] [--skin id] "
-           "[--demo] [--day S] [--day-start F] [--no-lamps] [--sync] [--version] [--help]\n"
+           "[--demo] [--day S] [--day-start F] [--no-lamps] [--sync] [--route name] [--report file.csv] "
+           "[--require-cover] [--without part,...] [--version] [--help]\n"
            "\n"
            "  level.json    a level saved from Foundry (default: the staged example level)\n"
            "  --frames N    stop after N frames and print frame timings (no frame limit; play is held\n"
            "                to 120 frames a second)\n"
-           "  --capture F   with --frames: save the last frame as a PNG picture\n"
+           "  --capture F   with --frames or --route: save the last frame as a PNG picture\n"
+           "  --capture-at S  with --route and --capture: the frame after S seconds instead\n"
            "  --detail D    paint the rock at a quarter, half or the full (default) resolution of the\n"
            "                screen\n"
            "  --focus X Y W start with the free camera on (X, Y) level metres, W metres across\n"
@@ -31,6 +49,15 @@ std::string usage() {
            "  --no-lamps    no lanterns along the ground and none in the batter's hand\n"
            "  --hidden      do not show the window\n"
            "  --sync        wait for the GPU every frame, so that --frames times its work too\n"
+           "  --route NAME  move the camera from --focus on, at the speed of play and without waiting for\n"
+           "                the rock, print what the frames were made of and exit: " +
+           std::string(Route::names) +
+           "\n"
+           "  --report F    with --route: write every frame to F\n"
+           "  --require-cover  with --route: exit with 3 when a frame had a hole in the rock\n"
+           "  --without P   leave out parts of SOKRAT, to compare: " +
+           featureNames() +
+           "\n"
            "\n"
            "  A D / arrows run, W / up / Z / K / Space jump, J / X swing, B throw, C aerial, Shift walk,\n"
            "  R respawn, Tab switches batter and Crawler; a gamepad plays as well.\n"
@@ -41,6 +68,32 @@ std::string usage() {
 }
 
 namespace {
+std::string_view textAfter(const char* option, const char* what, int argc, char** argv, int& i) {
+    if (i + 1 >= argc) {
+        throw std::invalid_argument(std::string(option) + " needs " + what);
+    }
+    return argv[++i];
+}
+
+/// Switch off the parts named in `list`, separated by commas.
+void leaveOut(std::string_view list, Features& features) {
+    while (!list.empty()) {
+        const std::string_view name = list.substr(0, list.find(','));
+        list.remove_prefix(std::min(list.size(), name.size() + 1));
+        bool known = false;
+        for (const auto& [part, member] : featureTable) {
+            if (part == name) {
+                features.*member = false;
+                known = true;
+            }
+        }
+        if (!known) {
+            throw std::invalid_argument("--without knows " + featureNames() + ", not '" + std::string(name) +
+                                        "'");
+        }
+    }
+}
+
 double numberAfter(const char* option, int argc, char** argv, int& i) {
     const std::string_view text = i + 1 < argc ? argv[++i] : "";
     double value = 0;
@@ -138,6 +191,20 @@ Options parseOptions(int argc, char** argv) {
             options.lamps = false;
         } else if (argument == "--sync") {
             options.synchronize = true;
+        } else if (argument == "--route") {
+            options.route = textAfter("--route", "a route's name", argc, argv, i);
+            if (!Route::named(options.route, {})) {
+                throw std::invalid_argument("--route knows " + std::string(Route::names) + ", not '" +
+                                            options.route + "'");
+            }
+        } else if (argument == "--report") {
+            options.report = textAfter("--report", "a file name", argc, argv, i);
+        } else if (argument == "--require-cover") {
+            options.requireCover = true;
+        } else if (argument == "--without") {
+            leaveOut(textAfter("--without", "a part's name", argc, argv, i), options.features);
+        } else if (argument == "--capture-at") {
+            options.captureAt = numberAfter("--capture-at", argc, argv, i);
         } else if (argument == "--capture") {
             if (i + 1 >= argc) {
                 throw std::invalid_argument("--capture needs a file name");
@@ -155,8 +222,16 @@ Options parseOptions(int argc, char** argv) {
     if (options.batters == 0 && options.crawlers == 0) {
         throw std::invalid_argument("--batters 0 --crawlers 0: nobody plays");
     }
-    if (!options.capture.empty() && options.frames == 0) {
-        throw std::invalid_argument("--capture needs --frames, so the game knows which frame to save");
+    if (!options.capture.empty() && options.frames == 0 && options.route.empty()) {
+        throw std::invalid_argument(
+            "--capture needs --frames or --route, so the game knows which frame to save");
+    }
+    if (options.route.empty() && (options.requireCover || options.captureAt || !options.report.empty())) {
+        throw std::invalid_argument("--report, --require-cover and --capture-at need --route");
+    }
+    if (!options.route.empty() && (options.frames > 0 || !options.focus)) {
+        throw std::invalid_argument("--route needs --focus, where it starts, and ends by itself, without "
+                                    "--frames");
     }
     return options;
 }

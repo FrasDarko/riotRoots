@@ -27,7 +27,8 @@ than "just under 16 ms". Treat a number measured here as a lower bound.
    level's rock is generated in pieces (`prkos::TerrainPiece`), and only the pieces an edit reaches
    are generated again, side by side on worker threads.
 4. **Only what is visible is drawn or uploaded.** Tiles outside the view are neither painted nor
-   kept on the GPU beyond a memory ceiling.
+   kept on the GPU beyond a memory ceiling. The game keeps one coarse copy of the whole rock besides
+   (`TerrainPolicy::resident`, at most 32 MiB), so that a late tile is never a hole.
 5. **The frame loop does not allocate, read files, or wait for workers.**
 6. **Shipping builds use link-time optimisation** (`cmake --preset shipping`).
 
@@ -37,11 +38,12 @@ Frame time of the game, without vertical sync, on a fixed number of frames:
 
 ```sh
 build/release/bin/seed-and-sprocket [level.json] --frames 600
-# frames=600 backend=vulkan first_ms=… median_ms=… p95_ms=… max_ms=…
+# frames=600 backend=vulkan first_ms=… median_ms=… p95_ms=… p99_ms=… max_ms=… over_target=…
 ```
 
 `first_ms` is the time to the first complete frame (level load, generation, material upload);
-`median_ms`, `p95_ms` and `max_ms` describe the frames after it. Report all four, with the machine
+`median_ms`, `p95_ms`, `p99_ms` and `max_ms` describe the frames after it, and `over_target` is the share
+that took longer than 16.67 ms. Report them all, with the machine
 and the level, never an average FPS alone: a smooth median with a bad maximum is a stutter.
 
 The game opens framing the whole level. To measure at the zoom a player sees, point the camera with
@@ -59,6 +61,15 @@ every frame, so the times hold its work; measure the GPU's cost with it:
 
 ```sh
 build/release/bin/seed-and-sprocket --demo --frames 300 --hidden --sync
+```
+
+`--frames` holds play back until a frame's rock is painted, so it cannot show what a fast view looks like.
+`--route` does: it leads the camera along a fixed way in real time (`seedAndSprocket/game/route.hpp`), waits for
+nothing and prints how long frames took, how much of the view was a hole or a coarse stand-in and how late
+the tiles were (`--report` writes every frame to a file):
+
+```sh
+build/release/bin/seed-and-sprocket assets/levels/examples/set-in-rock-2.json --focus 290 -50 8 --route fall44 --hidden
 ```
 
 What the shadows cost the GPU is also printed by the shading test:

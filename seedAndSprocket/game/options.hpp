@@ -14,6 +14,8 @@
 ///   seed-and-sprocket --day 0 --no-lamps           the level's own sun, standing still; no lamps
 ///   seed-and-sprocket --day-start .75              start at midnight
 ///   seed-and-sprocket --demo --frames 300 --hidden --sync   frame times with the GPU's work in them
+///   seed-and-sprocket --focus 290 -45 8 --route fall44 --report fall.csv    a measured trip of the camera
+///   seed-and-sprocket --without resident           play without one of the parts of SOKRAT, to compare
 ///   seed-and-sprocket --version
 /// @endcode
 #pragma once
@@ -26,12 +28,21 @@
 #include <string>
 
 namespace seedAndSprocket {
+/// @brief The parts of SOKRAT, which decides what is prepared and shown while a level plays. All of them are
+/// on in play; `--without` leaves one out, to compare with and to tell which one is at fault.
+struct Features {
+    /// The whole terrain is kept painted coarsely and stands in for tiles that are late.
+    bool resident = true;
+};
 /// @brief What the player or a script asked for on the command line.
 struct Options {
     std::filesystem::path level; ///< Level to load. Empty selects the default staged level.
     int frames = 0;      ///< Stop after this many presented frames. Zero runs until the window closes.
     bool hidden = false; ///< Do not show the window (automated runs and benchmarks).
-    std::filesystem::path capture; ///< Save the last presented frame here as PNG. Needs `frames`.
+    std::filesystem::path capture; ///< Save the last presented frame here as PNG. Needs `frames` or `route`.
+    /// With a route: save the frame after so many simulated seconds instead. That frame takes longer than it
+    /// does in play, so a route that takes a picture measures nothing.
+    std::optional<double> captureAt;
     prkos::paint::Detail detail = prkos::paint::Detail::Full; ///< How finely images are made.
     /// Start with the free camera centred on this point, level metres, `focusWidthM` across; empty follows
     /// the batter.
@@ -50,6 +61,12 @@ struct Options {
     bool lamps = true; ///< Lanterns hang along the ground and the batter carries one (Lanterns).
     /// Wait for the GPU to finish each frame, so that the frame timings hold its work (a measurement).
     bool synchronize = false;
+    /// Follow this camera route (Route::named) from `focus` on, in real time and without waiting for the
+    /// rock, then print a RunReport and exit. Empty: play.
+    std::string route;
+    std::filesystem::path report; ///< Write every frame of the route here, as comma separated values.
+    bool requireCover = false;    ///< With a route: exit with 3 when any frame had a hole in the rock.
+    Features features;
     bool version = false; ///< Print the version and exit.
     bool help = false;    ///< Print usage() and exit.
 };

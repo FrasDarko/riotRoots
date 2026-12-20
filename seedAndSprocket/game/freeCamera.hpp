@@ -43,6 +43,14 @@ public:
         lookWide(widthM);
         previous = current = target;
     }
+    /// @brief Be there at the next simulation step, without easing: for a camera led along a way of its own
+    /// (Route), called instead of step().
+    void place(prkos::WorldPoint centre, double widthM) {
+        previous = current;
+        lookAt(centre);
+        lookWide(widthM);
+        current = target;
+    }
     /// @brief Aim at a point: the view eases toward it over the next steps (`focus` jumps).
     void lookAt(prkos::WorldPoint centre) {
         target.center = centre;
