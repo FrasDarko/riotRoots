@@ -179,7 +179,9 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     section there, so a slab's length is never taken for its thickness), the rear wall meets floors and ceilings
     in a cove (`rearCoveM`), which runs out over half a metre where a curve leads out of the building,
     and a side opening's wall returns as a jamb in the back of the depth
-    (`jambM`), but not where a tunnel runs in, whose space goes on behind it; without it, the faces are flat with a bevel (`bevelM`). The whole building is one
+    (`jambM`), drawn on behind the wall over the opening so that the eye finds no gap between that wall,
+    which may be cast further out than drawn, and the rear wall, but not where a tunnel runs in, whose space
+    goes on behind it; without it, the faces are flat with a bevel (`bevelM`). The whole building is one
     material: inside a hollow a surface is lit less the deeper it lies, continuously, so no edge of
     light shows where one kind of surface turns into another (along a curve from inside to outside the
     shade fades, `MeshVertex::hollow`), and every vertex gives back where it lies

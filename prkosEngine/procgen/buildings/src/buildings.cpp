@@ -2054,7 +2054,8 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
                 auto spaces = inside;
                 std::vector<WorldPoint> square;
                 detail::Region holes, through;
-                // Past the opening's rounding along the wall, and past the swelling of its outer face.
+                // Past the opening's rounding along the wall, and past the swelling of its outer face; not
+                // over a doorway, where the wall goes on and, cast, may stand further out than drawn.
                 const double along = style.openingRadiusM + touchM,
                              out = style.maxSwellM + along + style.wallM;
                 for (const auto* c : outward) {
@@ -2070,9 +2071,9 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
                     if (c->opening.wall == Wall::Roof) {
                         b = {b.left - along, b.right + along, b.top - out, b.bottom};
                     } else if (c->opening.wall == Wall::Left) {
-                        b = {b.left - out, b.right, b.top - along, b.bottom + along};
+                        b = {b.left - out, b.right, b.top, b.bottom + along};
                     } else {
-                        b = {b.left, b.right + out, b.top - along, b.bottom + along};
+                        b = {b.left, b.right + out, b.top, b.bottom + along};
                     }
                     through.push_back(detail::boxRing(b, 0));
                 }

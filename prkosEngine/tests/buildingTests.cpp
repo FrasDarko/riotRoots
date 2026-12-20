@@ -709,6 +709,67 @@ int main() {
         expect(prkos::buildings::lightness(front, sun) > prkos::buildings::lightness(deep, sun),
                "inside, a floor is lit less the deeper it lies");
     }
+    // No holes: wherever the eye looks at a building's cast face, over and beside its doorways too, the mesh
+    // shows something of it.
+    for (const double width : {3., 12., 20.}) {
+        for (const double height : {2.6, 4., 6., 10., 16.}) {
+            const std::vector<Room> rooms{{u"hall", {0, width, -height, 0}},
+                                          {u"next", {width, width + 5, -3, 0}}};
+            const std::vector<prkos::Path> ground{{u"w", {{-9, 0}, {-.3, 0}}},
+                                                  {u"e", {{width + 5.3, 0}, {width + 14, 0}}}};
+            const auto built = generate(rooms, style, {}, ground);
+            const auto mesh = prkos::buildings::extrude(built, style, prkos::Perspective{});
+            const auto& b = built.front();
+            const auto name = std::to_string(width) + " x " + std::to_string(height) + " m";
+            expect(b.openings.size() == 3, "a hall with two entrances and a passage, " + name);
+            const double lift = prkos::Perspective{}.rise * style.depthM;
+            for (const auto& cut : b.openings) {
+                const auto& box = cut.box;
+                const prkos::Bounds seen{box.left - .5, box.right + .5, box.top - 2 * lift, box.bottom};
+                using Triangle = std::array<WorldPoint, 3>; // in the front plane
+                std::vector<Triangle> triangles;
+                for (size_t i = 0; i < mesh.vertices.size(); i += 3) {
+                    Triangle t;
+                    for (size_t k = 0; k < 3; ++k) {
+                        t[k] = {mesh.vertices[i + k].x, mesh.vertices[i + k].y - prkos::walkFrontM};
+                    }
+                    const auto [left, right] = std::ranges::minmax(t, {}, &WorldPoint::x);
+                    const auto [top, bottom] = std::ranges::minmax(t, {}, &WorldPoint::y);
+                    if (left.x < seen.right && right.x > seen.left && top.y < seen.bottom &&
+                        bottom.y > seen.top) {
+                        triangles.push_back(t);
+                    }
+                }
+                const auto shown = [&](WorldPoint eye) {
+                    return std::ranges::any_of(triangles, [&](const Triangle& t) {
+                        const auto side = [&](WorldPoint from, WorldPoint to) {
+                            return (to.x - from.x) * (eye.y - from.y) - (to.y - from.y) * (eye.x - from.x);
+                        };
+                        const double s0 = side(t[0], t[1]), s1 = side(t[1], t[2]), s2 = side(t[2], t[0]);
+                        return (s0 >= 0 && s1 >= 0 && s2 >= 0) || (s0 <= 0 && s1 <= 0 && s2 <= 0);
+                    });
+                };
+                const double outward = cut.opening.kind == OpeningKind::Passage ? 0
+                                       : cut.opening.wall == Wall::Left         ? -1
+                                                                                : 1;
+                int open = 0;
+                for (double y = seen.top; y < seen.bottom; y += .031) {
+                    for (double x = seen.left; x < seen.right; x += .023) {
+                        const WorldPoint at{x, y};
+                        // Out of doors beside the doorway, round the end of the wall over it too, the eye
+                        // looks past the building.
+                        const bool beside = y > box.top - style.openingRadiusM &&
+                                            (x - (outward < 0 ? box.left : box.right)) * outward > 0;
+                        const bool edge = std::ranges::any_of(
+                            b.outline, [&](const Ring& ring) { return distanceToRing(at, ring) < .02; });
+                        open += insideOutline(b, at) && !beside && !edge && !shown(at) ? 1 : 0;
+                    }
+                }
+                expect(open == 0, "no hole over or beside a doorway, " + name + ": " + std::to_string(open) +
+                                      " points at the one from " + std::to_string(box.left) + " m");
+            }
+        }
+    }
     // Tunnels. A tunnel drawn along its floor: the line is where characters walk, the space above it
     // whichever way it was drawn.
     using prkos::buildings::Tunnel;

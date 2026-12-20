@@ -467,7 +467,9 @@ struct Builder {
     }
 
     // A jamb: the wall drawn on behind a doorway through it, from the rear wall forward to `jambM` before
-    // it, its front end round.
+    // it, its front end round. It runs on up behind the wall over the doorway, to where the doorway's top
+    // lies on the rear wall in the view: no face of that wall runs back below its end, and where it leans,
+    // the eye would look through between its edge and the rear wall's.
     void jamb(const Bounds& box, double depth) {
         const double half = jambShare * (box.right - box.left), radius = jambRound * half;
         const double centre = (box.left + box.right) / 2, start = std::max(0., depth - style.jambM);
@@ -487,7 +489,7 @@ struct Builder {
             z = std::min(z, depth);
             const auto normal = normalOf({nx, 0}, nz);
             low.at.push_back({centre + x, box.bottom});
-            high.at.push_back({centre + x, box.top});
+            high.at.push_back({centre + x, box.top - rise * (depth - z)});
             low.back.push_back(z);
             high.back.push_back(z);
             low.normal.push_back(normal);
