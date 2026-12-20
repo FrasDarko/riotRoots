@@ -67,6 +67,15 @@ at one coarse level and never released. They are cut to whole cells of the grid 
 go on casting theirs without being drawn (`drawn`). `TerrainLayerStats::coverage` says what the view is made
 of, and `TerrainLayer::pace` how long tiles wait and take.
 
+What the tiles take is bounded twice. `TerrainPolicy::textureBytes` is a budget: above it the longest unseen are
+released, but a view that needs more gets more. `TerrainPolicy::mostBytes` is a limit (an editor has none): a
+tile is painted only when there is a place for it besides all that is held and on its way. To make one, tiles
+without a use go first, then those only foreseen, then an earlier view's, and these only where the resident
+rock stands in. A view whose own tiles do not fit takes them a level coarser, now and ahead
+(`TerrainLayerStats::coarser`), and goes back once a fifth of the limit would stay free. A GPU that refuses a
+texture lowers the limit to what it had room for. With `TerrainPolicy::trace`, `TerrainLayerStats::memory` says
+what the tiles are kept for.
+
 A tile's resolution follows from the camera's pixels per metre (`terrainTileLevel` in `detail.hpp`): at Full
 detail each of its pixels covers 0.7 to 1.43 of the screen's, and the painter fades the rock's details by it.
 

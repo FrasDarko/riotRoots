@@ -31,7 +31,8 @@ std::string usage() {
            "[--frames N] "
            "[--capture file.png] [--hidden] [--spawn x y] [--batters N] [--crawlers N] [--skin id] "
            "[--demo] [--day S] [--day-start F] [--no-lamps] [--sync] [--route name] [--report file.csv] "
-           "[--require-cover] [--shadow-step P] [--without part,...] [--version] [--help]\n"
+           "[--require-cover] [--rock-memory M] "
+           "[--shadow-step P] [--without part,...] [--version] [--help]\n"
            "\n"
            "  level.json    a level saved from Foundry (default: the staged example level)\n"
            "  --frames N    stop after N frames and print frame timings (no frame limit; play is held\n"
@@ -59,6 +60,9 @@ std::string usage() {
            "\n"
            "  --report F    with --route: write every frame to F\n"
            "  --require-cover  with --route: exit with 3 when a frame had a hole in the rock\n"
+           "  --rock-memory M  at most M MiB of rock on the GPU besides the coarse one (default 256); a "
+           "view\n"
+           "                that needs more takes coarser tiles\n"
            "  --shadow-step P  while the day passes, cast the shadows again once they lie P pixels from "
            "their\n"
            "                place (default 1)\n"
@@ -194,6 +198,12 @@ Options parseOptions(int argc, char** argv) {
             if (options.dayStart < 0 || options.dayStart >= 1) {
                 throw std::invalid_argument("--day-start needs a share of the day from 0 up to 1");
             }
+        } else if (argument == "--rock-memory") {
+            const double value = numberAfter("--rock-memory", argc, argv, i);
+            if (value < 16 || value > 65536 || value != std::floor(value)) {
+                throw std::invalid_argument("--rock-memory needs a whole number of MiB from 16 to 65536");
+            }
+            options.rockMemoryMiB = static_cast<int>(value);
         } else if (argument == "--shadow-step") {
             options.shadowStepPixels = numberAfter("--shadow-step", argc, argv, i);
             if (options.shadowStepPixels <= 0) {

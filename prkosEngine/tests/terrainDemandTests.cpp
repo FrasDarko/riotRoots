@@ -53,6 +53,7 @@ void run() {
                           .world = {120, 60},
                           .shadow = {pick(-7, 7), pick(-7, 0)}};
         demand.level = terrainTileLevel(demand.pixelsPerUnit, demand.detail);
+        demand.coarser = round % 3; // what does not fit is taken coarser, now and later alike
         const bool moves = round % 4 != 0;
         if (moves) {
             const double dx = pick(-40, 40), dy = pick(-40, 40), grow = pick(-.3, 2) * width;
@@ -70,7 +71,8 @@ void run() {
             if (sx < 0 || sy < 0 || sx >= demand.world[0] || sy >= demand.world[1]) {
                 continue;
             }
-            const int level = terrainTileLevel(demand.pixelsPerUnit * width / (e[2] - e[0]), demand.detail);
+            const int own = terrainTileLevel(demand.pixelsPerUnit * width / (e[2] - e[0]), demand.detail);
+            const int level = std::max(own - demand.coarser, coarsestTileLevel);
             const TileWish* wish = at(found, level, sx, sy);
             require(wish && wish->use != sokrat::Use::Around, "A tile the view needs is not asked for");
             require(share > 0 || wish->use == sokrat::Use::View, "A tile in view is asked for as a caster");
@@ -79,6 +81,11 @@ void run() {
             if (t == 0) {
                 require(wish->now, "A tile of this frame is not marked as one");
             }
+        }
+        for (const auto& [key, wish] : found) { // none of a level no moment of the view has
+            require(std::get<0>(key) <= std::max(demand.level - demand.coarser, coarsestTileLevel) ||
+                        demand.view.speed[2] < demand.view.speed[0],
+                    "A tile finer than the view takes is asked for");
         }
         if (!moves) {
             for (const auto& [key, wish] : found) {

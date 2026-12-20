@@ -28,7 +28,8 @@ than "just under 16 ms". Treat a number measured here as a lower bound.
    are generated again, side by side on worker threads.
 4. **Only what is visible is drawn or uploaded.** Tiles outside the view are neither painted nor
    kept on the GPU beyond a memory ceiling. The game keeps one coarse copy of the whole rock besides
-   (`TerrainPolicy::resident`, at most 32 MiB), so that a late tile is never a hole.
+   (`TerrainPolicy::resident`, at most 32 MiB), so that a late tile is never a hole. All other tiles of
+   the game's rock take at most 256 MiB (`--rock-memory M`); a view that needs more is shown coarser.
 5. **The frame loop does not allocate, read files, or wait for workers.**
 6. **Shipping builds use link-time optimisation** (`cmake --preset shipping`).
 

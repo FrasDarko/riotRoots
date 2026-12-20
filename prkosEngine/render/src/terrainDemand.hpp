@@ -29,6 +29,7 @@ constexpr sokrat::Cells cellsOfTile(int level, int ix, int iy) {
 struct TileDemand {
     sokrat::MovingView view;
     int level{};            ///< The level of its tiles now (terrainTileLevel).
+    int coarser{};          ///< It takes tiles so many levels coarser, now and later: for want of room.
     double pixelsPerUnit{}; ///< The screen's, now.
     Detail detail = Detail::Full;
     std::array<double, 2> world{};  ///< The terrain's size in cells.

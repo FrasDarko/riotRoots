@@ -57,7 +57,8 @@ public:
     void prepare(size_t count, Uint32 w, Uint32 h, SDL_GPUTextureFormat format, Uint32 pixelBytes);
     /// @brief Upload one level of texels (rows top to bottom, `pixelBytes` each) to a sampled texture. It
     /// holds them once submit() was called.
-    /// @throws std::runtime_error when the GPU has no room; what was added before stays valid.
+    /// @throws std::runtime_error when the GPU has no room, not even once the waiting textures are released;
+    /// what was added before stays valid.
     Texture add(const void* pixels, Uint32 w, Uint32 h, SDL_GPUTextureFormat format, Uint32 pixelBytes);
     /// @brief Submit the uploads added so far.
     void submit();
@@ -66,6 +67,19 @@ public:
     /// @return The bytes of the textures waiting to be used again.
     size_t freeBytes() const {
         return waiting;
+    }
+    /// @return The bytes of the textures handed out and not given back.
+    size_t usedBytes() const {
+        return handed;
+    }
+    /// @return The bytes of the transfer buffer; 0 before the first upload.
+    size_t stagingBytes() const {
+        return staging ? stageBytes : 0;
+    }
+    /// @brief Fail as a GPU without room would when textures beyond so many bytes are to be made, the waiting
+    /// ones included: for tests.
+    void refuseAbove(size_t bytes) {
+        limit = bytes;
     }
 
 private:
@@ -90,7 +104,9 @@ private:
         Shape shape;
     };
     SDL_GPUDevice* device{};
-    size_t most = 0, waiting = 0;
+    Texture make(const Shape& shape);
+    void releaseFree(size_t left);
+    size_t most = 0, waiting = 0, handed = 0, limit = SIZE_MAX;
     GpuOwner<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer> staging;
     Uint8* mapped{};
     Uint32 used = 0;

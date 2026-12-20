@@ -92,6 +92,11 @@ struct TerrainPolicy {
     /// The most textures of all other tiles. Above it the longest unseen are released, never one that is
     /// listed or asked for, so that a view which needs more takes more.
     size_t textureBytes = size_t{96} << 20;
+    /// The most textures of all other tiles, whatever a view needs. Nothing is painted that would not fit:
+    /// what is only foreseen goes first, then what an earlier view left behind, and where the view's own
+    /// tiles do not fit it takes coarser ones. A GPU that has no room for as much sets a lower limit itself,
+    /// until the next show() or setPolicy(). The default is none, an editor's.
+    size_t mostBytes = SIZE_MAX;
     /// Tiles painted before the terrain was changed stand in until the new ones are ready: an edit does not
     /// blank the picture. Off: what stands in is always this terrain as it is now.
     bool showEarlier = true;
@@ -147,6 +152,23 @@ struct TilePace {
     size_t open{};          ///< Not finished yet: asked for or being painted.
 };
 
+/// @brief What the rock takes, in bytes by the formats of its textures, without what a driver adds. On a GPU
+/// that shares the computer's memory all of it lies there; nothing is counted twice.
+struct TerrainMemory {
+    size_t needed{};   ///< Textures the view takes: in it, or casting shadows into it.
+    size_t ahead{};    ///< Those it is foreseen to take, and those round it.
+    size_t standing{}; ///< Those that stand in for late ones, or may: coarser ones, an earlier view's.
+    size_t resident{}; ///< The whole terrain, kept coarsely.
+    size_t unused{};   ///< Held with no use at present: the first to go.
+    size_t free{};     ///< Released, kept to be filled again.
+    size_t staging{};  ///< The transfer buffer of the uploads.
+    size_t surfaces{}; ///< Painted tiles in the computer's memory: being painted, waiting, and to be reused.
+    /// @return All of it on the GPU but for the transfer buffer.
+    size_t textures() const {
+        return needed + ahead + standing + resident + unused + free;
+    }
+};
+
 /// @brief What the last prepare() did.
 struct TerrainLayerStats {
     size_t visible{};           ///< Tiles that cover the view at the chosen resolution, with those that cast
@@ -156,8 +178,10 @@ struct TerrainLayerStats {
     size_t uploaded{};          ///< Tiles that became textures in this frame.
     size_t textures{};          ///< Tiles held as textures.
     size_t textureBytes{};      ///< Their memory, with the released textures kept to be filled again.
-    double pixelsPerUnit{};     ///< The chosen tile resolution.
-    double prepareMs{};         ///< Time spent in prepare(), including the uploads.
+    size_t coarser{};       ///< By how many levels it is coarser than the view would take, for want of room.
+    TerrainMemory memory{}; ///< The same by what it is kept for; only with TerrainPolicy::trace.
+    double pixelsPerUnit{}; ///< The chosen tile resolution.
+    double prepareMs{};     ///< Time spent in prepare(), including the uploads.
 };
 
 /// @brief The constants that light a terrain's tiles (prkos::terrain::paint::Shading), laid out as the
@@ -273,6 +297,9 @@ public:
     TerrainResident resident() const;
     /// @return The life of the tiles so far (TerrainPolicy::trace).
     const TilePace& pace() const;
+    /// @brief From now on fail to make textures beyond so many bytes, as a GPU without room for more: for
+    /// tests of what happens then.
+    void refuseTexturesAbove(size_t bytes);
 
 private:
     struct Impl;

@@ -146,8 +146,9 @@ struct RenderStats {
     double frameMs{}, fenceMs{};   ///< Pass setup/submission plus compositor enqueue, and optional GPU wait.
     double encodeMs{}, submitMs{}; ///< Profiled acquisition/encoding and CPU fence-submission call.
     size_t textureBytes{}, meshBytes{}, targetBytes{}, draws{};
-    size_t vertices{}; ///< Submitted triangle-list vertices.
-    size_t models{};   ///< Model instances drawn in the view.
+    size_t shadowBytes{}; ///< Of the targets, the shadow lattice's.
+    size_t vertices{};    ///< Submitted triangle-list vertices.
+    size_t models{};      ///< Model instances drawn in the view.
     ShadowWork shadows{};
 };
 /// @brief A vertex of the buildings set into the rock (Backdrop::buildings), three to a triangle.

@@ -5,7 +5,10 @@
 // resident tile that holds it. A tile without rock is empty only once it is painted; one that only casts
 // shadows into the view is neither late nor a hole; tiles of an earlier terrain never stand in where the
 // policy says so; a tile that fails is given up after a few tries and never counts as empty; what stands in
-// is not released by the same update that lists it, however little room there is.
+// is not released by the same update that lists it, however little room there is. Within a hard limit a view
+// that needs more takes coarser tiles and stays covered, the same way there and back leaves the same memory,
+// a GPU that refuses textures leaves a covered picture, and terrains changed while tiles are painted leave
+// nothing behind.
 //
 //     terrain_layer_tests <staged assets>
 //
@@ -354,6 +357,115 @@ void run(SDL_GPUDevice* device, const std::string& assets) {
                 }
             }
         }
+    }
+    // what a view needs without a limit, and the same with one
+    const auto besidesResident = [](const TerrainMemory& m) { return m.textures() - m.resident; };
+    size_t needs = 0;
+    {
+        Painter painter;
+        TerrainLayer layer(device, assets, 4, painter.painter());
+        const Released released{painter};
+        layer.setPolicy({.resident = true, .trace = true});
+        layer.show(scene(), placement);
+        const auto stats = until(layer, close, "the view", [&](const auto&) { return layer.complete(); });
+        needs = stats.visible;
+        require(stats.coarser == 0 && stats.memory.needed == needs * terrainTileBytes &&
+                    stats.memory.resident == layer.resident().tiles * terrainTileBytes &&
+                    stats.memory.textures() == stats.textureBytes,
+                "The record of the memory does not add up");
+    }
+    { // a hard limit
+        Painter painter;
+        TerrainLayer layer(device, assets, 4, painter.painter());
+        const Released released{painter};
+        TerrainPolicy policy{.resident = true,
+                             .textureBytes = 4 * terrainTileBytes,
+                             .mostBytes = needs / 2 * terrainTileBytes,
+                             .trace = true};
+        layer.setPolicy(policy);
+        layer.show(scene(), placement);
+        bool within = true;
+        const auto keepsTo = [&](const auto& s) {
+            within = within && besidesResident(s.memory) <= policy.mostBytes;
+            return layer.complete();
+        };
+        auto stats = until(layer, close, "a view with half the room", keepsTo);
+        addsUp(stats.coverage);
+        require(stats.coarser > 0 && near(stats.coverage.detail, viewPixels),
+                "A view that does not fit does not take coarser tiles");
+        // room for little more than the view: there and back, again and again
+        policy.mostBytes = (needs + needs / 4 + 1) * terrainTileBytes;
+        layer.setPolicy(policy);
+        stats = until(layer, close, "a view that fits", keepsTo);
+        require(stats.coarser == 0, "Finer tiles are not taken again once there is room");
+        std::vector<size_t> after;
+        for (int way = 0; way < 5; way++) {
+            for (int step = 0; step <= 60; step++) {
+                const double x = 20 + (step <= 30 ? step : 60 - step);
+                stats = layer.prepare(View({x, 10}, widthM).camera, close.viewport);
+                keepsTo(stats);
+                require(layer.resident().ready < layer.resident().tiles || stats.coverage.uncovered == 0,
+                        "A moving view with little room has a hole" + told(stats.coverage));
+                SDL_Delay(1);
+            }
+            stats = until(layer, close, "the way back", keepsTo);
+            after.push_back(stats.memory.needed + stats.memory.resident);
+        }
+        require(within, "The tiles take more than the hard limit");
+        require(std::ranges::count(after, after.front()) == std::ptrdiff_t(after.size()) &&
+                    stats.coarser == 0,
+                "The same way leaves other tiles every time");
+    }
+    { // a GPU that has no room for what the view needs
+        Painter painter;
+        TerrainLayer layer(device, assets, 4, painter.painter());
+        const Released released{painter};
+        layer.refuseTexturesAbove((6 + needs / 2) * terrainTileBytes);
+        layer.setPolicy({.resident = true, .trace = true});
+        layer.show(scene(), placement);
+        auto stats =
+            until(layer, close, "what there is room for", [&](const auto&) { return layer.complete(); });
+        require(stats.coarser > 0 && layer.covered() && stats.coverage.uncovered == 0,
+                "A view without room on the GPU is not covered by coarser tiles" + told(stats.coverage));
+        const size_t failed = layer.pace().failed;
+        for (int i = 0; i < 50; i++) {
+            stats = layer.prepare(close.camera, close.viewport);
+            SDL_Delay(1);
+        }
+        require(layer.pace().failed == failed, "What the GPU has no room for is tried again and again");
+        layer.refuseTexturesAbove(SIZE_MAX);
+        layer.show(scene(), placement); // another level: the room is measured anew
+        stats =
+            until(layer, close, "the view with room again", [&](const auto&) { return layer.complete(); });
+        require(stats.coarser == 0, "A limit of an earlier terrain is kept");
+    }
+    { // terrains changed while their tiles are painted
+        Painter painter;
+        constexpr unsigned workers = 3;
+        TerrainLayer layer(device, assets, workers, painter.painter());
+        const Released released{painter};
+        layer.setPolicy({.resident = true, .showEarlier = false, .trace = true});
+        const std::array levels{scene(), scene()};
+        TerrainLayerStats stats;
+        for (int i = 0; i < 40; i++) {
+            layer.show(levels[size_t(i % 2)], placement);
+            for (int frame = 0; frame <= i % 4; frame++) {
+                stats = layer.prepare(close.camera, close.viewport);
+                require(stats.coverage.outdated == 0, "Tiles of an earlier level are shown");
+                require(stats.memory.surfaces <= (48 + 2 * workers) * terrainTileBytes,
+                        "Painted tiles pile up in the computer's memory");
+                SDL_Delay(1);
+            }
+        }
+        stats = until(layer, close, "the last level", [&](const auto&) { return layer.complete(); });
+        stats = layer.prepare(close.camera, close.viewport);
+        require(stats.memory.needed == needs * terrainTileBytes && stats.memory.unused == 0 &&
+                    stats.memory.resident == layer.resident().tiles * terrainTileBytes &&
+                    layer.pace().failed == 0,
+                "Levels changed while they were painted leave something behind");
+        layer.show(nullptr, placement);
+        stats = until(layer, close, "nothing", [&](const auto&) { return layer.complete(); });
+        require(layer.quads().empty(), "Something is shown of a level that was taken away");
     }
     { // no room for the whole terrain
         Painter painter;

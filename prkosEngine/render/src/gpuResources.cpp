@@ -152,6 +152,12 @@ Texture uploadPixels(SDL_GPUDevice* device, const void* pixels, Uint32 w, Uint32
     allocated += size_t{w} * h * pixelBytes;
     return texture;
 }
+Texture TextureStore::make(const Shape& shape) {
+    if (waiting + handed + shape.bytes() > limit) {
+        throw std::runtime_error("Create texture: no room, as asked for");
+    }
+    return sampledTexture(device, shape.w, shape.h, shape.format);
+}
 Texture TextureStore::add(const void* pixels, Uint32 w, Uint32 h, SDL_GPUTextureFormat format,
                           Uint32 pixelBytes) {
     const Shape shape{w, h, format, pixelBytes};
@@ -167,7 +173,15 @@ Texture TextureStore::add(const void* pixels, Uint32 w, Uint32 h, SDL_GPUTexture
         waiting -= shape.bytes();
         free.erase(found);
     } else {
-        texture = sampledTexture(device, w, h, format);
+        try {
+            texture = make(shape);
+        } catch (const std::runtime_error&) { // those of other shapes that wait may be in the way
+            if (free.empty()) {
+                throw;
+            }
+            releaseFree(0);
+            texture = make(shape);
+        }
     }
     if (!staging) {
         SDL_GPUTransferBufferCreateInfo info{};
@@ -183,6 +197,7 @@ Texture TextureStore::add(const void* pixels, Uint32 w, Uint32 h, SDL_GPUTexture
     std::memcpy(mapped + used, pixels, shape.bytes());
     uploads.push_back({texture.get(), shape, used});
     shapes[texture.get()] = shape;
+    handed += shape.bytes();
     used += Uint32((shape.bytes() + 255) / 256 * 256); // an offset every format accepts
     return texture;
 }
@@ -212,6 +227,7 @@ void TextureStore::giveBack(Texture texture) {
     }
     const Shape shape = known->second;
     shapes.erase(known);
+    handed -= shape.bytes();
     // (one added and given back before submit() is filled all the same, then filled again)
     waiting += shape.bytes();
     free.push_back({std::move(texture), shape});
@@ -219,7 +235,10 @@ void TextureStore::giveBack(Texture texture) {
 }
 void TextureStore::keepFree(size_t bytes) {
     most = bytes;
-    while (waiting > most) { // the longest waiting first
+    releaseFree(most);
+}
+void TextureStore::releaseFree(size_t left) {
+    while (waiting > left) { // the longest waiting first
         waiting -= free.front().shape.bytes();
         std::erase_if(uploads, [&](const Upload& u) { return u.texture == free.front().texture.get(); });
         free.erase(free.begin());
@@ -228,7 +247,7 @@ void TextureStore::keepFree(size_t bytes) {
 void TextureStore::prepare(size_t count, Uint32 w, Uint32 h, SDL_GPUTextureFormat format, Uint32 pixelBytes) {
     const Shape shape{w, h, format, pixelBytes};
     for (size_t i = 0; i < count && waiting + shape.bytes() <= most; i++) {
-        free.push_back({sampledTexture(device, w, h, format), shape});
+        free.push_back({make(shape), shape});
         waiting += shape.bytes();
     }
 }

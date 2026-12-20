@@ -14,7 +14,7 @@ otherwise. Numbers are medians of three runs. What is estimated is called an est
 | 01 | tell a hole, a stand-in and late detail apart | done and checked; DIA-03 (shadow texels) came with phase 05 |
 | 02 | the whole rock kept coarsely, no holes | done and checked |
 | 03 | paint by the time of need | done and checked; the 780M's frame times accepted with phase 05 |
-| 04 | memory limits and replacing resources | uploads done with 03; the rest next |
+| 04 | memory limits and replacing resources | done and checked |
 | 05 | keep the shadows' depth when only the sun turns | done and checked |
 | 06 | one direction for shadows and their casters, in steps | done and checked |
 | 07 | several areas of interest | open |
@@ -123,6 +123,59 @@ Checks: `engine.sokrat.foresight`, `engine.sokrat.workPlan`, `engine.render.terr
 over time and space), `engine.render.terrain-layer`; 14 reference pictures unchanged bit for bit on both GPUs;
 265 tests; Windows builds. Leave out with `--without foresight,interim`.
 
+## 04 — Memory limits
+
+- `TerrainMemory`: what the rock's textures are kept for (the view, ahead of it, standing in, resident, no use,
+  released and kept to be filled again), the transfer buffer, and the painted tiles in the computer's memory.
+  `RenderStats::shadowBytes` is the lattice's. The route report prints the most of each. Nothing is counted
+  twice, also where the GPU shares the computer's memory.
+- `TerrainPolicy::textureBytes` (96 MiB) stays a budget that a view may exceed. New is a hard limit,
+  `TerrainPolicy::mostBytes`: 256 MiB in the game (`--rock-memory M`), none in Foundry. The resident rock (at
+  most 32 MiB) comes on top of it.
+- A tile has its place before it is painted: what is held and what is on its way counts. Room is made from what
+  has no use, then from what is only foreseen, then from an earlier view's tiles, these only where the resident
+  rock stands in. What is in view is never released for it.
+- Where a view's own tiles do not fit it takes them a level coarser, now and ahead, and goes back once a fifth
+  of the limit would stay free.
+- A GPU that refuses a texture lowers the limit to what it had room for (until the next level or policy); the
+  tiles held stay, the rest is tried again within it. Releasing is left to SDL, which waits for the frames that
+  still read a texture; the device is never waited for.
+- Another level, or the same one changed, while tiles are painted: late results of the earlier one are thrown
+  away and its textures go back to be filled again.
+
+Medians of three runs, p99 of the time between frames, ms, and the most rock textures, MiB (with the resident
+18). "Before" is the binary of phase 06, run in turn with the others:
+
+| Route | 780M: before, 256 MiB, 64 MiB | RTX 5050: before, 256 MiB, 64 MiB | Textures: before, 256 MiB, 64 MiB |
+| --- | --- | --- | --- |
+| fall44 | 12.2, 11.7, 10.8 | 10.6, 10.6, 10.2 | 119, 118, 82 |
+| turn20 | 13.1, 13.1, 9.6 | 11.1, 11.3, 9.6 | 179, 177, 82 |
+| zoom | 31.7, 32.4, 22.2 | 12.3, 12.2, 11.4 | 192, 194, 82 |
+
+- No holes in any of the 54 runs. The default limit changes nothing on these routes: they need 177 to 194 MiB.
+  With 64 MiB the rock is a level coarser in all of turn20, in 78 % of the frames of fall44 and 47 % of zoom,
+  and detail of that level is late for at most 0.05 s in the first two.
+- Found by the runs with 64 MiB: the tiles ahead of the view were still asked for at its full resolution. They
+  took the room and were never seen (701 of 841 in turn20), and the coarse rock was in view for 4.6 of 5.9 s.
+  Now `TileDemand::coarser` holds for both, and the test of the demand walks it.
+- What several areas of interest would need at once, each 8 m wide and at rest: 24 MiB at (112 m, 20 m), 124
+  MiB at (290 m, 20 m), and 5 MiB for an overview of the whole level; together 153 MiB besides the resident
+  18. So a start, a destination and an overview fit into the limit, if what is foreseen gives way.
+- These are estimates by the textures' formats. Read from the drivers during turn20, the process takes at most
+  712 MiB on the RTX 5050 and 775 on the 780M (with 64 MiB: 548 and 644). Known parts: 128 to 141 before the
+  level is loaded, rock 177 and 8, targets 144 (of them shadows 137), the materials' textures 110, meshes 31.
+  The rest, 100 to 180 MiB, is what the drivers add: they take memory in blocks of 32 to 64 MiB.
+
+Checks: `engine.render.texture-store` (a GPU that refuses, textures given back and filled again),
+`engine.render.terrain-layer` (the record adds up; the limit holds in every frame and the view is covered; five
+ways there and back leave the memory as it was; a GPU without room; 40 changes of the level while tiles are
+painted), `engine.render.terrain-demand`. They fail without the reservation, without making room, and when the
+tiles ahead forget the coarser level. 14 reference pictures unchanged bit for bit on both GPUs; 268 tests;
+Windows builds. Without a limit: `--rock-memory 65536`.
+
+Risk: the limit is for the rock alone. The shadows' lattice and the materials' textures are bounded by the
+window's size and by the level's content, not by a limit of their own; phase 13 has to weigh them together.
+
 ## 05 — Keeping the shadows' depth
 
 - The lattice's depth and its minima over 4 × 4 and 16 × 16 texels do not depend on the light. When only the
@@ -205,5 +258,4 @@ picture differ from the even direction, by up to 20 of 255, and up to 0.2 % of t
 
 ## Going on
 
-Next: the rest of phase 04 (a record of memory by kind, a hard limit, changing the level while
-tiles are painted, a failing allocation), then 07.
+Next: phase 07 (several areas of interest), then 08, which also takes up the zoom on the 780M.

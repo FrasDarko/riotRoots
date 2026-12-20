@@ -125,7 +125,10 @@ Game::Game(const Options& requested)
         const prkos::paint::TerrainPlacement placement{.origin = {terrain->extent.left, terrain->extent.top},
                                                        .unitsPerMetre = prkos::terrainUnitsPerMetre,
                                                        .frontZ = terrain->frontZ};
+        const std::size_t most = static_cast<std::size_t>(options.rockMemoryMiB) << 20;
         terrainLayer.setPolicy({.resident = options.features.resident,
+                                .textureBytes = std::min(prkos::paint::TerrainPolicy{}.textureBytes, most),
+                                .mostBytes = most,
                                 .showEarlier = false, // nothing changes the rock in play
                                 .foresee = options.features.foresight,
                                 .interim = options.features.interim,
@@ -249,8 +252,10 @@ int Game::run() {
                              .prepareMs = rock.prepareMs,
                              .uploaded = rock.uploaded,
                              .textureBytes = rock.textureBytes,
+                             .memory = rock.memory,
+                             .coarser = rock.coarser,
+                             .drawn = drawn,
                              .rock = rock.coverage,
-                             .shadows = shadows,
                              .shadowsMovedPx = shadowsMovedPx});
             presented = done;
             running = running && simulatedSeconds < route->seconds();
@@ -437,7 +442,7 @@ bool Game::draw(double alpha) {
     }
     prkos::paint::Backdrop level{.rock = terrainLayer.quads(), .daylight = world.daylight()};
     world.buildings().show(level);
-    shadows = painter.draw(view, viewport, look, options.synchronize, level, cast.instances()).shadows;
+    drawn = painter.draw(view, viewport, look, options.synchronize, level, cast.instances());
     Lanterns::drawGlows(renderer, view, viewport, look.lamps);
     const bool finished = !world.terrain() || terrainLayer.complete();
     // a route's picture shows what was there at that moment, finished or not

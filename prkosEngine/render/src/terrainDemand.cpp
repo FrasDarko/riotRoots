@@ -63,13 +63,14 @@ void tileWishes(const TileDemand& d, std::vector<TileWish>& out) {
         double from{}, to{};
     };
     constexpr int moments = 8;
-    std::array<Span, moments + 1> spans{{{d.level, 0, 0}}};
+    const auto taken = [&d](int level) { return std::max(level - d.coarser, coarsestTileLevel); };
+    std::array<Span, moments + 1> spans{{{taken(d.level), 0, 0}}};
     size_t count = 1;
     for (int i = 1; moves && i <= moments; i++) {
         const double at = d.horizon * i / moments;
         const Box box = d.view.after(at).edge;
         const double later = std::max(box[2] - box[0], width / 64);
-        const int level = terrainTileLevel(d.pixelsPerUnit * width / later, d.detail);
+        const int level = taken(terrainTileLevel(d.pixelsPerUnit * width / later, d.detail));
         spans[count - 1].to = at;
         if (level != spans[count - 1].level) {
             spans[count++] = {level, d.horizon * (i - 1) / moments, at};

@@ -76,6 +76,8 @@ struct Options {
     /// How far a shadow may lie from its place before it is cast again while the day passes, pixels
     /// (prkos::sokrat::LightSteps).
     double shadowStepPixels = 1;
+    /// The most GPU memory for the rock's tiles besides the coarse rock, MiB (TerrainPolicy::mostBytes).
+    int rockMemoryMiB = 256;
     bool requireCover = false; ///< With a route: exit with 3 when any frame had a hole in the rock.
     Features features;
     bool version = false; ///< Print the version and exit.

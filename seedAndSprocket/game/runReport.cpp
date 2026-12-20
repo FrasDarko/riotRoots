@@ -32,7 +32,10 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
     double lastStepMs = -1;
     // How long something was seen: until the next frame replaced it.
     double holeMs = 0, longestMs = 0, runMs = 0, standsMs = 0, worstHole = 0, worstStand = 0;
-    std::size_t mostBytes = 0;
+    std::size_t mostBytes = 0, coarserFrames = 0;
+    prkos::paint::TerrainMemory rockMost;
+    prkos::paint::RenderStats drawn;
+    const auto raise = [](std::size_t& to, std::size_t value) { to = std::max(to, value); };
     double depthTexels = 0, rayTexels = 0, movedTexels = 0;
     std::array<std::size_t, static_cast<std::size_t>(prkos::paint::ShadowWork::Cause::First) + 1> causes{};
     for (std::size_t i = 0; i < records.size(); ++i) {
@@ -43,7 +46,20 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
         }
         const double shownMs = i + 1 < records.size() ? records[i + 1].intervalMs : 0;
         const double stands = f.rock.resident + f.rock.earlier + f.rock.outdated;
-        mostBytes = std::max(mostBytes, f.textureBytes);
+        raise(mostBytes, f.textureBytes);
+        for (const auto part :
+             {&prkos::paint::TerrainMemory::needed, &prkos::paint::TerrainMemory::ahead,
+              &prkos::paint::TerrainMemory::standing, &prkos::paint::TerrainMemory::resident,
+              &prkos::paint::TerrainMemory::unused, &prkos::paint::TerrainMemory::free,
+              &prkos::paint::TerrainMemory::staging, &prkos::paint::TerrainMemory::surfaces}) {
+            raise(rockMost.*part, f.memory.*part);
+        }
+        for (const auto part :
+             {&prkos::paint::RenderStats::targetBytes, &prkos::paint::RenderStats::shadowBytes,
+              &prkos::paint::RenderStats::textureBytes, &prkos::paint::RenderStats::meshBytes}) {
+            raise(drawn.*part, f.drawn.*part);
+        }
+        coarserFrames += f.coarser > 0;
         if (f.shadowsMovedPx > 0) {
             stepPixels.add(f.shadowsMovedPx);
             if (lastStepMs >= 0) {
@@ -51,10 +67,10 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
             }
             lastStepMs = f.atMs;
         }
-        depthTexels += static_cast<double>(f.shadows.depth);
-        rayTexels += static_cast<double>(f.shadows.rays);
-        movedTexels += static_cast<double>(f.shadows.moved);
-        ++causes.at(static_cast<std::size_t>(f.shadows.cause));
+        depthTexels += static_cast<double>(f.drawn.shadows.depth);
+        rayTexels += static_cast<double>(f.drawn.shadows.rays);
+        movedTexels += static_cast<double>(f.drawn.shadows.moved);
+        ++causes.at(static_cast<std::size_t>(f.drawn.shadows.cause));
         worstHole = std::max(worstHole, f.rock.uncovered / view);
         worstStand = std::max(worstStand, stands / view);
         standsMs += stands > nothing ? shownMs : 0;
@@ -73,7 +89,15 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
     SDL_Log("run: holes frames=%zu total_ms=%.0f longest_ms=%.0f worst=%.1f%% of the view", framesWithHoles(),
             holeMs, longestMs, 100 * worstHole);
     SDL_Log("run: stand_ins total_ms=%.0f worst=%.1f%% of the view", standsMs, 100 * worstStand);
-    SDL_Log("run: tile textures at most %.0f MiB", static_cast<double>(mostBytes) / (1 << 20));
+    const auto mib = [](std::size_t bytes) { return static_cast<double>(bytes) / (1 << 20); };
+    SDL_Log("run: tile textures at most %.0f MiB", mib(mostBytes));
+    SDL_Log("run: rock at most, MiB by use: needed=%.0f ahead=%.0f standing=%.0f resident=%.0f unused=%.0f "
+            "free=%.0f; staging=%.0f, painted in memory=%.0f; coarser for want of room in %zu frames",
+            mib(rockMost.needed), mib(rockMost.ahead), mib(rockMost.standing), mib(rockMost.resident),
+            mib(rockMost.unused), mib(rockMost.free), mib(rockMost.staging), mib(rockMost.surfaces),
+            coarserFrames);
+    SDL_Log("run: drawing at most, MiB: targets=%.0f of them shadows=%.0f, textures=%.0f meshes=%.0f",
+            mib(drawn.targetBytes), mib(drawn.shadowBytes), mib(drawn.textureBytes), mib(drawn.meshBytes));
     const double perFrame = 1e-6 / static_cast<double>(records.size());
     SDL_Log("run: shadow texels a frame, millions: depth=%.3f rays=%.3f moved=%.3f", depthTexels * perFrame,
             rayTexels * perFrame, movedTexels * perFrame);
@@ -102,11 +126,11 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
 
 void RunReport::save(const std::filesystem::path& file) const {
     std::ofstream out(file);
-    constexpr std::array<const char*, 20> columns{
-        "at_ms",        "sim_s",        "interval_ms", "work_ms",      "prepare_ms",
-        "uploaded",     "texture_mib",  "wanted",      "detail",       "empty",
-        "earlier",      "outdated",     "resident",    "uncovered",    "late",
-        "shadow_cause", "shadow_depth", "shadow_rays", "shadow_moved", "shadow_step_px"};
+    constexpr std::array<const char*, 22> columns{
+        "at_ms",        "sim_s",          "interval_ms",  "work_ms",      "prepare_ms",   "uploaded",
+        "texture_mib",  "wanted",         "detail",       "empty",        "earlier",      "outdated",
+        "resident",     "uncovered",      "late",         "shadow_cause", "shadow_depth", "shadow_rays",
+        "shadow_moved", "shadow_step_px", "surfaces_mib", "coarser"};
     for (std::size_t i = 0; i < columns.size(); ++i) {
         out << (i ? "," : "") << columns[i];
     }
@@ -114,7 +138,7 @@ void RunReport::save(const std::filesystem::path& file) const {
     for (const FrameRecord& f : records) {
         const auto& r = f.rock;
         const auto share = [&](double pixels) { return pixels / view; };
-        const std::array<double, 20> row{f.atMs,
+        const std::array<double, 22> row{f.atMs,
                                          f.simSeconds,
                                          f.intervalMs,
                                          f.workMs,
@@ -129,11 +153,13 @@ void RunReport::save(const std::filesystem::path& file) const {
                                          share(r.resident),
                                          share(r.uncovered),
                                          static_cast<double>(r.late),
-                                         static_cast<double>(f.shadows.cause),
-                                         static_cast<double>(f.shadows.depth),
-                                         static_cast<double>(f.shadows.rays),
-                                         static_cast<double>(f.shadows.moved),
-                                         f.shadowsMovedPx};
+                                         static_cast<double>(f.drawn.shadows.cause),
+                                         static_cast<double>(f.drawn.shadows.depth),
+                                         static_cast<double>(f.drawn.shadows.rays),
+                                         static_cast<double>(f.drawn.shadows.moved),
+                                         f.shadowsMovedPx,
+                                         static_cast<double>(f.memory.surfaces) / (1 << 20),
+                                         static_cast<double>(f.coarser)};
         static_assert(row.size() == columns.size());
         for (std::size_t i = 0; i < row.size(); ++i) {
             out << (i ? "," : "") << row[i];

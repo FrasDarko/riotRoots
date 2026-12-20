@@ -1498,6 +1498,7 @@ struct PainterlyRenderer::Impl {
         shadeModels(cmd, stats);
         shadeCapsules(cmd, stats);
         stats.targetBytes += l.bytes();
+        stats.shadowBytes = l.bytes();
     }
     /// Lay the models' shadows over the sun's and the lamps' where the view shows them (modelShadow.frag):
     /// into `shaded` and `lampShaded`, which the rock and the buildings take instead.

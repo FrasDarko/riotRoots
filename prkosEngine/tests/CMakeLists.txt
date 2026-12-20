@@ -117,6 +117,12 @@ add_test(NAME engine.render.terrain-layer COMMAND terrain_layer_tests "${PRKOS_S
 set_tests_properties(engine.render.terrain-layer PROPERTIES SKIP_RETURN_CODE 77 LABELS gui TIMEOUT 120
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
+# The textures filled again and again. Needs an SDL GPU device (no window); skipped (exit code 77) without one.
+prkos_engine_test_program(texture_store_tests textureStoreTests.cpp INTERNAL LIBS prkos::render)
+add_test(NAME engine.render.texture-store COMMAND texture_store_tests)
+set_tests_properties(engine.render.texture-store PROPERTIES SKIP_RETURN_CODE 77 LABELS gui TIMEOUT 60
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
 # The batter standing in a level, drawn by the renderer's model pass: by hand as PNG pictures and what the pass
 # costs (model_probe <staged assets> <asset sources> <output folder> <level.json> [shot ...]); as a test, no
 # model changes nothing and her pictures match golden/render.models.txt. Needs an SDL GPU device (no window);

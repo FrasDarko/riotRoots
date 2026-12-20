@@ -47,6 +47,8 @@ constexpr int interimLevels = 2;
 constexpr size_t mostUnsent = 48;
 /// Textures of released tiles that wait to be filled again: what the budget leaves, or so many at least.
 constexpr size_t freeTextureBytes = 16 * terrainTileBytes;
+/// Coarser tiles taken for want of room are given up again once the finer ones would leave this share free.
+constexpr double roomToSpare = .2;
 constexpr double firstPaintSeconds = 0.05; ///< What a tile takes, until some were measured.
 constexpr int tileLevels = finestTileLevel - coarsestTileLevel + 1;
 
@@ -259,6 +261,10 @@ struct TerrainLayer::Impl {
     TerrainResident resident;
     size_t residentTextureBytes = 0;
     std::map<TileKey, int> failures; ///< How often a tile could not be made.
+    std::string refusal;             ///< Why the GPU had none.
+    size_t refusedAbove = SIZE_MAX;  ///< The GPU had no room for more than this besides the resident tiles.
+    int coarser = 0;                 ///< The view takes tiles so many levels coarser, for want of room.
+    std::set<TileKey> onTheWay;      ///< Being painted or waiting for their upload, as of this update.
     // what stands in for late tiles, rebuilt by every update that has some
     std::vector<Stand> stands;
     std::vector<sokrat::Source> sources;
@@ -439,11 +445,15 @@ struct TerrainLayer::Impl {
             }
             Tile tile;
             if (!p.problem.empty() || !makeTile(p, tile)) {
-                if (failures.empty()) { // the first says why; there may be hundreds
-                    SDL_Log("A tile of the terrain could not be made: %s",
-                            p.problem.empty() ? SDL_GetError() : p.problem.c_str());
+                if (p.problem.empty() && !isResident(p.key)) {
+                    noRoom(); // asked for again once there is
+                } else {
+                    if (failures.empty()) { // the first says why; there may be hundreds
+                        SDL_Log("A tile of the terrain could not be made: %s",
+                                (p.problem.empty() ? refusal : p.problem).c_str());
+                    }
+                    failures[p.key]++;
                 }
-                failures[p.key]++;
                 pace.failed += policy.trace;
                 lives.erase(p.key);
                 continue;
@@ -475,11 +485,28 @@ struct TerrainLayer::Impl {
         store->submit();
         return count;
     }
+    bool isResident(const TileKey& key) const {
+        return std::ranges::find(residentKeys, key) != residentKeys.end();
+    }
+    /// The textures of the tiles besides the resident ones, and the most they may take.
+    size_t heldBytes() const {
+        return textureBytes - std::min(textureBytes, residentTextureBytes);
+    }
+    size_t mostBytes() const {
+        return std::min(policy.mostBytes, refusedAbove);
+    }
+    /// The GPU refused a texture: from now on no more is painted than it had room for.
+    void noRoom() {
+        if (heldBytes() < refusedAbove) {
+            refusedAbove = heldBytes();
+            SDL_Log("The GPU has no room for more than %.0f MiB of rock in view: %s",
+                    double(refusedAbove) / (1 << 20), refusal.c_str());
+        }
+    }
     /// What a painted tile is to the view of the last update, the most important first: what stands in for
     /// others, what is in view, what shadows it, what will be needed, the rest.
     int importance(const TileKey& key) const {
-        if (std::ranges::find(residentKeys, key) != residentKeys.end() ||
-            std::ranges::find(interims, key) != interims.end()) {
+        if (isResident(key) || std::ranges::find(interims, key) != interims.end()) {
             return 0;
         }
         const auto found = std::ranges::find(wishKeys, key);
@@ -507,7 +534,8 @@ struct TerrainLayer::Impl {
             tile.light = store->add(p.surface.light.data(), w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4);
             tile.material =
                 store->add(p.surface.material.data(), w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4);
-        } catch (const std::exception&) {
+        } catch (const std::exception& failure) {
+            refusal = failure.what();
             release(tile);
             return false;
         }
@@ -518,14 +546,16 @@ struct TerrainLayer::Impl {
     }
     /// Make the textures of the budget now, while the terrain loads: the first views fill it anyway.
     void makeTextures() {
-        store->keepFree(policy.textureBytes > textureBytes ? policy.textureBytes - textureBytes : 0);
+        const size_t budget = std::min(policy.textureBytes, mostBytes());
+        store->keepFree(budget > textureBytes ? budget - textureBytes : 0);
         const size_t count =
-            (policy.textureBytes - std::min(policy.textureBytes, textureBytes + store->freeBytes())) /
-            terrainTileBytes;
+            (budget - std::min(budget, textureBytes + store->freeBytes())) / terrainTileBytes;
         const Uint32 n = terrainTilePixels;
         try {
-            store->prepare(count, n, n, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM, 8);
-            store->prepare(count * 2, n, n, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4);
+            for (size_t i = 0; i < count; i++) {
+                store->prepare(1, n, n, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM, 8);
+                store->prepare(2, n, n, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4);
+            }
         } catch (const std::exception& failure) { // tiles make their own, or wait
             SDL_Log("Textures for the terrain: %s", failure.what());
         }
@@ -599,6 +629,60 @@ struct TerrainLayer::Impl {
         });
     }
 
+    void drop(const TileKey& key) {
+        const auto tile = tiles.find(key);
+        noteReleased(key, tile->second);
+        release(tile->second);
+        tiles.erase(tile);
+    }
+    /// Make room within mostBytes() for the tiles the view needs and does not have, before anything is
+    /// listed: first what nothing asks for, the longest unseen first, then what is only foreseen, the latest
+    /// needed first, then what an earlier view left, when the resident tiles stand in for it.
+    void makeRoom(const std::vector<TileKey>& visible) {
+        const size_t missing = size_t(std::ranges::count_if(visible, [this](const TileKey& key) {
+            return !held(key) && !givenUp(key) && !onTheWay.contains(key);
+        }));
+        const size_t coming = (missing + onTheWay.size()) * terrainTileBytes;
+        const auto fits = [&] { return coming <= mostBytes() && heldBytes() <= mostBytes() - coming; };
+        if (fits()) {
+            return;
+        }
+        std::set<TileKey> untouched(visible.begin(), visible.end());
+        untouched.insert(residentKeys.begin(), residentKeys.end());
+        struct Spare {
+            int use;      ///< 0: none, 1: foreseen, 2: an earlier view's.
+            double first; ///< The smaller goes first.
+            TileKey key;
+        };
+        std::map<TileKey, double> needed;
+        for (size_t i = 0; i < wishes.size(); i++) {
+            needed.emplace(wishKeys[i], wishes[i].needed);
+        }
+        std::set<TileKey> earlier(lastComplete.begin(), lastComplete.end());
+        earlier.insert(interims.begin(), interims.end());
+        std::vector<Spare> spare;
+        for (const auto& [key, tile] : tiles) {
+            if (untouched.contains(key)) {
+                continue;
+            }
+            if (const auto wish = needed.find(key); wish != needed.end()) {
+                spare.push_back({1, -wish->second, key});
+            } else if (!earlier.contains(key)) {
+                spare.push_back({0, double(tile.lastDrawn), key});
+            } else if (resident.tiles > 0 && resident.ready == resident.tiles) {
+                spare.push_back({2, double(tile.lastDrawn), key});
+            }
+        }
+        std::ranges::sort(spare, [](const Spare& a, const Spare& b) {
+            return std::tie(a.use, a.first, a.key) < std::tie(b.use, b.first, b.key);
+        });
+        for (const Spare& s : spare) {
+            if (fits()) {
+                break;
+            }
+            drop(s.key);
+        }
+    }
     /// Release the least recently listed textures above the budget, never those on
     /// screen.
     void evict(const std::set<TileKey>& keep) {
@@ -617,10 +701,7 @@ struct TerrainLayer::Impl {
             if (textureBytes <= budget - policy.textureBytes / 4) {
                 break;
             }
-            const auto tile = tiles.find(key);
-            noteReleased(key, tile->second);
-            release(tile->second);
-            tiles.erase(tile);
+            drop(key);
         }
     }
 
@@ -663,9 +744,11 @@ struct TerrainLayer::Impl {
     void standIn(const Generation& g, std::span<const TileKey> late);
     TerrainCoverage cover(const Generation& g, std::span<const TileKey> inView,
                           const std::array<double, 4>& seen, double cellPixels);
-    void demand(const Generation& g, const Camera& camera, const Viewport& viewport, int level,
-                const std::array<double, 4>& seen, const std::optional<tp::ShadowRay>& sun,
-                Clock::time_point now);
+    void demand(const Generation& g, const Camera& camera, const Viewport& viewport, int level, int down,
+                const std::array<double, 4>& seen, const std::optional<tp::ShadowRay>& sun);
+    int fittingDemand(const Generation& g, const Camera& camera, const Viewport& viewport,
+                      const std::array<double, 4>& seen, const std::optional<tp::ShadowRay>& sun);
+    TerrainMemory memory(const std::vector<TileKey>& visible) const;
     bool plan(const Generation& g, Clock::time_point now);
     bool held(const TileKey& key) const {
         return tiles.contains(key);
@@ -813,6 +896,7 @@ void TerrainLayer::show(std::shared_ptr<const terrain::scene::Scene> scene, Terr
         impl->shownEmpty = !impl->pendingScene;
     }
     impl->wasComplete = false; // until a prepare() has listed what was asked for
+    impl->refusedAbove = SIZE_MAX;
     impl->wake.notify_all();
 }
 
@@ -821,7 +905,14 @@ void TerrainLayer::setPolicy(const TerrainPolicy& policy) {
         impl->pace = TilePace();
         impl->lives.clear();
     }
+    if (policy != impl->policy) {
+        impl->refusedAbove = SIZE_MAX;
+    }
     impl->policy = policy;
+}
+
+void TerrainLayer::refuseTexturesAbove(size_t bytes) {
+    impl->store->refuseAbove(bytes);
 }
 
 void TerrainLayer::setDetail(Detail detail) {
@@ -978,13 +1069,12 @@ TerrainCoverage TerrainLayer::Impl::cover(const Generation& g, std::span<const T
     return made;
 }
 
-// List the tiles the view needs (tileWishes): `seen` is the view in cells, `level` that of its tiles, `sun`
-// how the frame's shadows are cast when not in the terrain's own light.
+// List the tiles the view needs (tileWishes): `seen` is the view in cells, `level` that of its tiles, `down`
+// of them given up for want of room, `sun` how the frame's shadows are cast when not in the terrain's own
+// light.
 void TerrainLayer::Impl::demand(const Generation& g, const Camera& camera, const Viewport& viewport,
-                                int level, const std::array<double, 4>& seen,
-                                const std::optional<tp::ShadowRay>& sun, Clock::time_point now) {
-    const double seconds = lastUpdate ? std::chrono::duration<double>(now - *lastUpdate).count() : 0;
-    speed.follow(seen, seconds);
+                                int level, int down, const std::array<double, 4>& seen,
+                                const std::optional<tp::ShadowRay>& sun) {
     // the rock that casts shadows into the view: as far towards the light as the rays go (as the painter)
     const auto own = g.shading->shadowRay();
     const std::array<double, 2> ray =
@@ -992,6 +1082,7 @@ void TerrainLayer::Impl::demand(const Generation& g, const Camera& camera, const
     const double reach = (sun ? sun->reach : double(g.shading->shadowLimits()[2])) / cellUnits;
     TileDemand view{.view = {.edge = seen},
                     .level = level,
+                    .coarser = down,
                     .pixelsPerUnit = camera.pixelsPerMeter(viewport) / g.placement.unitsPerMetre,
                     .detail = detail,
                     .world = {g.width / cellUnits, g.height / cellUnits},
@@ -1006,6 +1097,49 @@ void TerrainLayer::Impl::demand(const Generation& g, const Camera& camera, const
     for (const TileWish& w : wishes) {
         wishKeys.push_back({g.contents(w.level, w.ix, w.iy), mask, w.level, w.ix, w.iy});
     }
+}
+
+// List the tiles the view needs at the level it takes, or at a coarser one where those do not fit into
+// mostBytes(). @return The level.
+int TerrainLayer::Impl::fittingDemand(const Generation& g, const Camera& camera, const Viewport& viewport,
+                                      const std::array<double, 4>& seen,
+                                      const std::optional<tp::ShadowRay>& sun) {
+    const int level = terrainTileLevel(camera.pixelsPerMeter(viewport) / g.placement.unitsPerMetre, detail);
+    const double most = double(mostBytes());
+    // a level finer than the last view's is tried again, but has to leave some room: not back and forth
+    int down = std::max(0, coarser - 1);
+    while (true) {
+        demand(g, camera, viewport, level, down, seen, sun);
+        const double need = double(std::ranges::count_if(wishes, &TileWish::now)) * double(terrainTileBytes);
+        if (need <= (down < coarser ? most * (1 - roomToSpare) : most) || level - down == coarsestTileLevel) {
+            break;
+        }
+        down++;
+    }
+    coarser = down;
+    return level - down;
+}
+
+// What the tiles take, by what they are kept for: the view's are `visible`.
+TerrainMemory TerrainLayer::Impl::memory(const std::vector<TileKey>& visible) const {
+    TerrainMemory m;
+    const std::set<TileKey> needed(visible.begin(), visible.end()),
+        foreseen(wishKeys.begin(), wishKeys.end()), kept(residentKeys.begin(), residentKeys.end());
+    std::set<TileKey> standing(lastComplete.begin(), lastComplete.end());
+    standing.insert(interims.begin(), interims.end());
+    for (const Listed& listed : shown) {
+        standing.insert(listed.key);
+    }
+    for (const auto& [key, tile] : tiles) {
+        (kept.contains(key)       ? m.resident
+         : needed.contains(key)   ? m.needed
+         : foreseen.contains(key) ? m.ahead
+         : standing.contains(key) ? m.standing
+                                  : m.unused) += tile.bytes;
+    }
+    m.free = store->freeBytes();
+    m.staging = store->stagingBytes();
+    return m;
 }
 
 // Decide what the workers paint next, in which order: what stands in for everything else, then what the view
@@ -1064,7 +1198,7 @@ bool TerrainLayer::Impl::plan(const Generation& g, Clock::time_point now) {
                 lateness[p.id] = p.lateness();
             }
         }
-        std::map<TileKey, sokrat::Job> coarser;
+        std::map<TileKey, sokrat::Job> first;
         for (size_t i = 0; i < asked; i++) {
             const TileKey key = jobKeys[i];
             const int level = std::max(key.level - interimLevels, coarsestTileLevel);
@@ -1074,14 +1208,14 @@ bool TerrainLayer::Impl::plan(const Generation& g, Clock::time_point now) {
             }
             const int n = key.level - level, ix = key.ix >> n, iy = key.iy >> n;
             auto& job =
-                coarser
+                first
                     .try_emplace({g.contents(level, ix, iy), mask, level, ix, iy},
                                  sokrat::Job{.needed = jobs[i].needed, .until = jobs[i].until, .tie = -1})
                     .first->second;
             job.needed = std::min(job.needed, jobs[i].needed);
             job.until = std::max(job.until, jobs[i].until);
         }
-        for (const auto& [key, job] : coarser) {
+        for (const auto& [key, job] : first) {
             interims.push_back(key);
             if (wantedYet(key)) {
                 ask(key, job);
@@ -1092,12 +1226,17 @@ bool TerrainLayer::Impl::plan(const Generation& g, Clock::time_point now) {
         }
     }
 
+    // Every tile has its place before it is painted: what is held and what is on its way leave so much.
+    const size_t taken = heldBytes() + onTheWay.size() * terrainTileBytes;
+    size_t space = mostBytes() > taken ? (mostBytes() - taken) / terrainTileBytes : 0;
     std::erase_if(workPlan.order, [&](const sokrat::Planned& p) {
         const bool future = p.id < asked && !jobNow[p.id];
-        if (future && room == 0) {
+        const bool counts = jobs[p.id].use != sokrat::Use::Base;
+        if ((future && room == 0) || (counts && space == 0)) {
             return true;
         }
         room -= future;
+        space -= counts;
         return false;
     });
     std::lock_guard lock(mutex);
@@ -1128,6 +1267,11 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
     {
         std::lock_guard lock(m.mutex);
         g = m.current;
+        m.onTheWay.clear();
+        for (const auto& [key, since] : m.painting) {
+            m.onTheWay.insert(key);
+        }
+        stats.memory.surfaces = (m.painting.size() + m.spareSurfaces.size()) * terrainTileBytes;
     }
     std::vector<TileKey> visible; // what this frame's picture takes: in view, or casting into it
     std::vector<TileKey> inView;  // those of `visible` on the screen itself
@@ -1137,8 +1281,6 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
     if (g) {
         m.keepResident(*g);
         const double upm = g->placement.unitsPerMetre;
-        const int level = terrainTileLevel(camera.pixelsPerMeter(viewport) / upm, m.detail);
-        stats.pixelsPerUnit = tilePixelsPerUnit(level);
         const WorldPoint a = camera.unproject({0, 0}, viewport);
         const WorldPoint b = camera.unproject(
             {static_cast<double>(viewport.pixelWidth), static_cast<double>(viewport.pixelHeight)}, viewport);
@@ -1146,7 +1288,11 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
         seenCells = {cellAt(a.x, g->placement.origin.x), cellAt(a.y, g->placement.origin.y),
                      cellAt(b.x, g->placement.origin.x), cellAt(b.y, g->placement.origin.y)};
         cellPixels = cellUnits / upm * camera.pixelsPerMeter(viewport);
-        m.demand(*g, camera, viewport, level, seenCells, sun, start);
+        m.speed.follow(seenCells,
+                       m.lastUpdate ? std::chrono::duration<double>(start - *m.lastUpdate).count() : 0);
+        const int level = m.fittingDemand(*g, camera, viewport, seenCells, sun);
+        stats.pixelsPerUnit = tilePixelsPerUnit(level);
+        stats.coarser = size_t(m.coarser);
         for (size_t i = 0; i < m.wishes.size(); i++) {
             const TileWish& w = m.wishes[i];
             if (w.now) {
@@ -1163,6 +1309,7 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
                 m.noteSeen(key, start);
             }
         }
+        m.makeRoom(visible);
         if (m.plan(*g, start)) {
             m.wake.notify_all();
         }
@@ -1227,9 +1374,10 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
         keep.insert(listed.key); // also what stands in, whatever view it was painted for
     }
     m.evict(keep);
-    const size_t used = m.textureBytes - std::min(m.textureBytes, m.residentTextureBytes);
+    const size_t used = m.heldBytes(), most = m.mostBytes();
     m.store->keepFree(
-        std::max(freeTextureBytes, m.policy.textureBytes - std::min(m.policy.textureBytes, used)));
+        std::min(std::max(freeTextureBytes, m.policy.textureBytes - std::min(m.policy.textureBytes, used)),
+                 most - std::min(most, used)));
     // Complete once the terrain of the last show() is prepared and fully painted, or, after show(null),
     // once the previous terrain is gone.
     const bool settled = m.shownEmpty ? !g : (g && g->id == m.shownId);
@@ -1239,6 +1387,11 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
     stats.missing = size_t(missing);
     stats.textures = m.tiles.size();
     stats.textureBytes = m.textureBytes + m.store->freeBytes();
+    if (m.policy.trace) {
+        const size_t surfaces = stats.memory.surfaces;
+        stats.memory = m.memory(visible);
+        stats.memory.surfaces = surfaces;
+    }
     stats.prepareMs = millisecondsSince(start);
     return stats;
 }
