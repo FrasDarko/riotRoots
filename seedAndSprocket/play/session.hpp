@@ -122,6 +122,10 @@ public:
     const CrawlerBot& crawler(int i) const {
         return crawlers_[static_cast<std::size_t>(i)];
     }
+    /// @brief The character starts here from now on, and is put here at once: what R and a fall out of the
+    /// level bring it back to. Not part of a recording: a replay has the spawns its session began with.
+    /// @param at The bottom centre of a batter's box; a Crawler is set on the ground below.
+    void moveSpawn(CharacterRef who, prkos::math::Vec2 at);
     /// @brief Every Crawler built anew from `SessionTuning::crawlerDimensions`.
     void rebuildCrawlers();
 
@@ -167,6 +171,8 @@ public:
     }
 
 private:
+    /// @brief The character back at its spawn.
+    void toSpawn(CharacterRef who);
     void animateBatter(int index, double dt, double alpha);
     MeetWorld meetWorld(const Batter& b) const;
 

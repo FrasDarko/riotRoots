@@ -81,6 +81,17 @@ public:
     /// @param liftUnits The most it is lifted. @return Empty when there is no ground below, or the point is
     /// buried deeper than `liftUnits`.
     std::optional<double> dropOnto(double x, double fromY, double liftUnits = 400) const;
+    /// @brief Where a character starts that is put at a point of the level while it is played: with its feet
+    /// there (in the air too: it falls), or at the nearest place within 4 m that has room for it, beside a
+    /// wall or under a ceiling. From deeper in the rock it is lifted onto the ground above.
+    /// @param boxUnits The character's width and height.
+    /// @return The bottom centre of its box, units; empty where there is no ground below to land on.
+    /// @code
+    ///   if (const auto at = level.spawnAt(camera.unproject(pointer, view), {params.width, params.height})) {
+    ///       session.moveSpawn(*session.controls().driven(0), *at);
+    ///   }
+    /// @endcode
+    std::optional<prkos::math::Vec2> spawnAt(prkos::WorldPoint pointM, prkos::math::Vec2 boxUnits) const;
 
     /// @return Level metres of unit (0, 0).
     prkos::WorldPoint originM() const {

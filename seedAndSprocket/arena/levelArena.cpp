@@ -1,6 +1,7 @@
 #include "arena/levelArena.hpp"
 
 #include "arena/outline.hpp"
+#include "prkos/motion/platformer/step.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -195,6 +196,48 @@ std::optional<double> LevelArena::dropOnto(double x, double fromY, double liftUn
             return y + step;
         }
         y += step;
+    }
+    return std::nullopt;
+}
+
+std::optional<prkos::math::Vec2> LevelArena::spawnAt(prkos::WorldPoint pointM,
+                                                     prkos::math::Vec2 boxUnits) const {
+    constexpr double step = 2; // 8 cm
+    constexpr int reach = 50;  // steps: 4 m
+    const double half = boxUnits.x / 2;
+    const auto room = [&](prkos::math::Vec2 at) {
+        return at.x >= half && at.x <= arena_.width - half && at.y > boxUnits.y && at.y < arena_.height &&
+               !prkos::platformer::boxHits(arena_.solid, at, boxUnits.x, boxUnits.y);
+    };
+    const auto nearestRoom = [&](prkos::math::Vec2 wanted) {
+        std::optional<prkos::math::Vec2> found;
+        int nearest = reach * reach + 1; // steps, squared
+        for (int row = -reach; row <= reach; ++row) {
+            for (int column = -reach; column <= reach; ++column) {
+                const int distance = row * row + column * column;
+                const prkos::math::Vec2 at{wanted.x + step * column, wanted.y + step * row};
+                if (distance < nearest && room(at)) {
+                    nearest = distance;
+                    found = at;
+                }
+            }
+        }
+        return found;
+    };
+    const prkos::math::Vec2 wanted = toUnits(pointM);
+    auto found = nearestRoom(wanted);
+    if (!found) {
+        if (const auto above = dropOnto(wanted.x, wanted.y, arena_.height)) {
+            found = nearestRoom({wanted.x, *above - 1});
+        }
+    }
+    if (!found) {
+        return std::nullopt;
+    }
+    for (const double x : {found->x, found->x - half, found->x + half - 0.5}) {
+        if (dropOnto(x, found->y - 1)) {
+            return found;
+        }
     }
     return std::nullopt;
 }

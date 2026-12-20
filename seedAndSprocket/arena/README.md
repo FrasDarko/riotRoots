@@ -23,7 +23,8 @@ on as it goes down a wall. What is drawn stays as generated; the buildings' soli
 
 Start rules, until a level document has spawn points: the given point dropped onto the ground, else the
 start of the first walkable line, else the centre of the top edge dropped onto the ground; the Crawler three
-metres beside the batter on the same ground, more batters and Crawlers beside them.
+metres beside the batter on the same ground, more batters and Crawlers beside them. `spawnAt` is for a point
+chosen while playing (the game's click): the point itself in the air, else the nearest place with room.
 
 ```cpp
 const prkos::Bounds bounds = arena::levelExtent(document, built);             // built: prkos::castBuildings
@@ -32,7 +33,7 @@ play::Session session(level.arena(), tuning, kinds, behaviours, {.batters = 1, .
 prkos::WorldPoint feet = level.toMetres(session.batter(0).drawnPosition);
 ```
 
-Tests: `ctest -R game.arena` (holes, edges, spawns, the plain outline's tolerances, the bitmap against
+Tests: `ctest -R game.arena` (holes, edges, spawns, chosen points, the plain outline's tolerances, the bitmap against
 `BuiltGround::solid` on the example levels within them, a session standing and running on one, and on
 `set-in-rock` a batter running from the room dug into the cliff through the tunnel into the hall, and the same
 buildings without the cliff).

@@ -87,6 +87,21 @@ int Session::addCrawler(std::optional<Vec2> spawn) {
     return crawlerCount() - 1;
 }
 
+void Session::toSpawn(CharacterRef who) {
+    if (who.kind == CharacterKind::Batter) {
+        Batter& b = batter(who.index);
+        b.respawn(*arena_, b.spawn);
+    } else {
+        CrawlerBot& c = crawler(who.index);
+        c.place(*arena_, c.spawn);
+    }
+}
+
+void Session::moveSpawn(CharacterRef who, Vec2 at) {
+    (who.kind == CharacterKind::Batter ? batter(who.index).spawn : crawler(who.index).spawn) = at;
+    toSpawn(who);
+}
+
 void Session::rebuildCrawlers() {
     for (CrawlerBot& c : crawlers_) {
         c.rebuild(tuning_->crawlerDimensions);
@@ -285,14 +300,13 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
             continue;
         }
         if (who->kind == CharacterKind::Batter && who->index < batterCount()) {
-            Batter& b = batter(who->index);
             if (readers_[s].respawnPressed) {
-                b.respawn(*arena_, b.spawn);
+                toSpawn(*who);
             }
-            b.buttons = k;
+            batter(who->index).buttons = k;
         } else if (who->kind == CharacterKind::Crawler && who->index < crawlerCount()) {
             if (readers_[s].respawnPressed) {
-                crawler(who->index).place(*arena_, crawler(who->index).spawn);
+                toSpawn(*who);
             }
             crawlerButtons_[static_cast<std::size_t>(who->index)] = k;
         }

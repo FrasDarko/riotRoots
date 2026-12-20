@@ -19,7 +19,8 @@ build/release/bin/seed-and-sprocket --demo --frames 300 --hidden --sync      # f
 ```
 
 You play a batter and a Crawler standing on the level's ground. The camera follows the one the keyboard
-drives. Characters start at `--spawn`, otherwise at the start of the level's first walkable line.
+drives. Characters start at `--spawn`, otherwise at the start of the level's first walkable line; a click in
+the level moves the start of the one you drive (with F and a click you are anywhere in the level at once).
 
 A day and a night pass every minute (`--day`): the sun rises on the left, crosses the sky and sets on the
 right, then the moon does, and the light, its colour and the sky behind the level follow them. Six
@@ -33,7 +34,8 @@ lanterns hang along the ground around where play starts, and the batter carries 
 | J or X | swing the bat (hold to charge) |
 | B | the Crawler throws a seed to the batter |
 | C | the batter's aerial; Shift walks |
-| R | respawn the one you drive |
+| left click | put the one you drive there: in the air it falls, in rock or too close to it it goes to the nearest place with room. It starts there from now on, and a free camera follows it again |
+| R | respawn the one you drive, at its start or where you last clicked |
 | Tab | drive the other of the batter and the Crawler |
 | V | free camera (arrows or WASD fly it, the characters stand); V again to follow |
 | F | frame the whole level (free camera) |

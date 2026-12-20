@@ -39,13 +39,17 @@ public:
     }
     /// @brief Centre on `centre` and show `widthM` metres across.
     void focus(prkos::WorldPoint centre, double widthM) {
-        target.center = centre;
-        target.zoom = std::clamp(16 / std::max(widthM, .1), minimumZoom, maximumZoom);
+        lookAt(centre);
+        lookWide(widthM);
         previous = current = target;
     }
     /// @brief Aim at a point: the view eases toward it over the next steps (`focus` jumps).
     void lookAt(prkos::WorldPoint centre) {
         target.center = centre;
+    }
+    /// @brief Aim to show `widthM` metres across: the view eases to it as well.
+    void lookWide(double widthM) {
+        target.zoom = std::clamp(16 / std::max(widthM, .1), minimumZoom, maximumZoom);
     }
     /// @return Where the view is aimed.
     prkos::WorldPoint aimedAt() const {

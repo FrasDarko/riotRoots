@@ -6,8 +6,9 @@
 /// `play::Session` on the level's ground (`arena::LevelArena`): each frame it is given the keyboard's and
 /// the gamepad's actions, which run it in fixed steps of its own, and `stage::Cast` turns it into model
 /// instances the renderer lights and shadows with the level. The camera follows the character the
-/// keyboard drives, or flies free (V). A day passes over the level as play goes on (DayCycle), lanterns hang
-/// along the ground and the batter carries one (Lanterns).
+/// keyboard drives, or flies free (V); a click puts that character, and its spawn, where it points. A day
+/// passes over the level as play goes on (DayCycle), lanterns hang along the ground and the batter carries
+/// one (Lanterns).
 ///
 /// @code
 ///   seedAndSprocket::Options options = seedAndSprocket::parseOptions(argc, argv);
@@ -62,6 +63,9 @@ private:
     /// One drawn frame of play: the actions of the keyboard (or the demo's script) and the gamepad run the
     /// session for `frameSeconds`, and the camera aims at the character the keyboard drives.
     void runSession(double frameSeconds);
+    /// @brief The character the keyboard drives starts at this point of the level from now on, and stands
+    /// there; the camera follows it again. Nothing happens over the pit.
+    void startAt(prkos::WorldPoint point);
     void simulate(double seconds);
     /// @return False while the picture is incomplete because materials are still loading.
     bool draw(double alpha);
@@ -103,8 +107,10 @@ private:
     bool freeCameraOn = false;        ///< The keyboard flies the camera; the characters stand.
     bool lastFrameComplete = false;   ///< The last picture was complete (no material was still loading).
     FreeCamera camera;
-    std::vector<double> frameMs; ///< One entry per counted frame, for the timing report.
-    double loadingSeconds{};     ///< Time spent showing incomplete frames, see loadingAllowanceSeconds.
+    prkos::Camera shown;                      ///< The view of the last picture: what a click points into.
+    std::optional<prkos::WorldPoint> clicked; ///< Where the next frame of play puts the character.
+    std::vector<double> frameMs;              ///< One entry per counted frame, for the timing report.
+    double loadingSeconds{}; ///< Time spent showing incomplete frames, see loadingAllowanceSeconds.
     /// The frame rate shown in the corner while playing (F3 hides it): the frames since `since` and the work
     /// in them, the text of the last period.
     struct FrameRate {

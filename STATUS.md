@@ -173,7 +173,7 @@ One page: what works, what is in progress, what is missing. Update it when that 
   Crawlers, each driven by a control source through input actions (keyboard, gamepad); seed kinds as
   data; anything can be made strikeable by the bat; the batting help; exact replay.
 - The game plays in Foundry levels: a batter and a Crawler start on the level's first walkable line
-  (`--spawn x y` overrides), the camera follows, seeds are thrown and batted. They meet a plainer rock than
+  (`--spawn x y` overrides, a click moves the start), the camera follows, seeds are thrown and batted. They meet a plainer rock than
   the one drawn: floors within 4 cm of it, walls and ceilings without chips to catch on. Buildings are part of
   the level: characters walk on their floors, through their openings and tunnels and over their platforms
   (supports let them pass), and they look as in Foundry, set into the rock with their material and the traces

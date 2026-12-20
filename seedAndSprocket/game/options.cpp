@@ -34,6 +34,8 @@ std::string usage() {
            "\n"
            "  A D / arrows run, W / up / Z / K / Space jump, J / X swing, B throw, C aerial, Shift walk,\n"
            "  R respawn, Tab switches batter and Crawler; a gamepad plays as well.\n"
+           "  A click puts the character you drive there; R and a fall out of the level bring it back "
+           "there.\n"
            "  V free camera (arrows / WASD fly it), F frames the level, mouse wheel or Q / E zoom, F3 hides "
            "the frame rate, Esc quits\n";
 }

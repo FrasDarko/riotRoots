@@ -250,6 +250,28 @@ int playersRule() {
     }));
     r.require(std::abs(s.batter(2).body.position.x - 1100) < 1e-9, "the third player's respawn");
     r.require(s.batter(1).body.position.x == x1, "nobody else respawned");
+    // a spawn moved during play: it is there at once, and its respawn brings it back there
+    s.moveSpawn({CharacterKind::Batter, b}, {900, 400});
+    s.moveSpawn({CharacterKind::Crawler, c}, {1000, 400});
+    r.require(s.batter(b).body.position.x == 900 && s.batter(b).body.position.y == 400,
+              "a batter is put at her new spawn, in the air");
+    for (int i = 0; i < 60; ++i) {
+        s.step(FRAME, in.frame(i, [&](int, int source, auto& v) {
+            if (source == 2) {
+                value(v, A.left) = 1;
+            }
+        }));
+    }
+    r.require(s.batter(b).body.position.x < 880 && s.batter(b).body.position.y > 550,
+              "she fell to the ground and ran on");
+    r.require(std::abs(s.crawler(c).pose().position.x - 1000) < 5, "a Crawler is put at its new spawn");
+    s.step(FRAME, in.frame(0, [&](int, int source, auto& v) {
+        if (source == 2) {
+            value(v, A.respawn) = 1;
+        }
+    }));
+    r.require(std::abs(s.batter(b).body.position.x - 900) < 1e-9, "her respawn is the new one");
+    r.require(s.batter(1).body.position.x == x1, "nobody else's spawn moved");
     return r.finish("players");
 }
 

@@ -6,6 +6,8 @@
 //              steps, a cave's floor counts as one, whichever way the ring winds
 //   spawns     the start rules: a given point dropped onto the ground, the start of the first walkable line,
 //              the centre of the top edge; the Crawler on the same ground beside the batter
+//   chosen     a point chosen while playing: the point itself in the air, the nearest place with room beside
+//              a wall and under a ceiling, the ground above from deep in the rock, nothing over a pit
 //   level      <level.json>...: on a level's real ground the bitmap agrees with `BuiltGround::solid` at
 //              sample points further from an edge than the outline is made plain by, and along the
 //              terrain's walk lines within 8 cm; prints the time and the memory it took
@@ -23,6 +25,7 @@
 #include "prkos/level/levelBuildings.hpp"
 #include "prkos/level/levelDocument.hpp"
 #include "prkos/level/levelTerrain.hpp"
+#include "prkos/motion/platformer/step.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -194,6 +197,35 @@ void spawns() {
         require(std::abs(s.crawlers[0].y - s.batters[0].y) < 0.6, "on the same ground");
     }
     std::puts("  spawns: ok");
+}
+
+void chosen() {
+    // Ground from y = 8 m for the left 14 m, a pit right of it; a cliff 4 m wide on its left, and a ceiling
+    // over x 8 to 10 m that leaves 2 m.
+    prkos::GroundSurvey ground = block({{0, 1}, {4, 1}, {4, 8}, {14, 8}, {14, 18}, {0, 18}});
+    ground.solids[u"ceiling"] =
+        std::make_shared<const prkos::SolidRegion>(prkos::solidRegion({{8, 5}, {10, 5}, {10, 6}, {8, 6}}));
+    const arena::LevelArena level(rockOnly(ground), {0, 20, 0, 20});
+    const prkos::math::Vec2 box{18, 44};
+    const auto at = [&](double xM, double yM) {
+        const auto units = level.spawnAt({xM, yM}, box);
+        require(units.has_value(), "a place for (" + std::to_string(xM) + ", " + std::to_string(yM) + ") m");
+        require(!prkos::platformer::boxHits(level.arena().solid, *units, box.x, box.y),
+                "she has room where she is put");
+        return level.toMetres(*units);
+    };
+    const auto near = [](prkos::WorldPoint a, prkos::WorldPoint b, double within) {
+        return std::hypot(a.x - b.x, a.y - b.y) <= within;
+    };
+    require(near(at(6, 4), {6, 4}, 1e-9), "in the air: just there");
+    require(near(at(6, 8.1), {6, 8}, .12), "a little in the floor: on it");
+    require(near(at(4.1, 6), {4.36, 6}, .12), "too close to the wall: beside it, at the same height");
+    require(near(at(3, 6), {4.36, 6}, .12), "in the wall: out of it, not up it");
+    require(near(at(9, 7.6), {9, 7.8}, .25), "head in the ceiling: down under it");
+    require(near(at(7, 15), {7, 8}, .12), "deep in the rock: on the ground above");
+    require(!level.spawnAt({17, 5}, box), "over the pit: nowhere");
+    require(!level.spawnAt({-9, 5}, box), "outside the level: nowhere");
+    std::puts("  chosen: ok");
 }
 
 // A level's ground as the game makes it.
@@ -407,6 +439,8 @@ int main(int argc, char** argv) try {
         outline();
     } else if (which == "spawns") {
         spawns();
+    } else if (which == "chosen") {
+        chosen();
     } else if (which == "level") {
         level(assets, names);
     } else if (which == "session" && !names.empty()) {

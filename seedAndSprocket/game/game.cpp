@@ -226,6 +226,12 @@ bool Game::handleEvents() {
                 freeCameraOn = !freeCameraOn;
             }
             break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            if (const prkos::Viewport viewport = window.viewport();
+                event.button.button == SDL_BUTTON_LEFT && prkos::platform::drawable(viewport)) {
+                clicked = shown.unproject(viewport.toPixels(event.button.x, event.button.y), viewport);
+            }
+            break;
         case SDL_EVENT_MOUSE_WHEEL:
             camera.nudgeZoom(event.wheel.y);
             break;
@@ -236,7 +242,26 @@ bool Game::handleEvents() {
     return true;
 }
 
+void Game::startAt(prkos::WorldPoint point) {
+    const auto who = session.controls().driven(0);
+    const auto& params = tuning.batter.model.params;
+    const auto at = levelArena.spawnAt(point, {params.width, params.height});
+    if (!who || !at) {
+        SDL_Log("No ground to start on at (%.1f, %.1f) m", point.x, point.y);
+        return;
+    }
+    session.moveSpawn(*who, *at);
+    if (freeCameraOn) {
+        freeCameraOn = false;
+        camera.lookWide(followWidthM); // (the whole level may be in view)
+    }
+}
+
 void Game::runSession(double frameSeconds) {
+    if (clicked) {
+        startAt(*clicked);
+        clicked.reset();
+    }
     static const prkos::input::Devices none{};
     // The keyboard flies the camera while it is free, and the characters stand.
     const prkos::input::Devices& devices = freeCameraOn ? none : inputDevices.state();
@@ -298,7 +323,7 @@ bool Game::draw(double alpha) {
         checkSdl(SDL_SetRenderDrawColor(renderer, 18, 27, 33, 255), "Set background colour");
         checkSdl(SDL_RenderClear(renderer), "Clear frame");
     }
-    const prkos::Camera view = camera.interpolated(alpha);
+    const prkos::Camera view = shown = camera.interpolated(alpha);
     terrainLayer.setDetail(options.detail);
     earthLayer.setDetail(options.detail);
     // The rock behind the structures and in front of them where they are dug in, drawn and lit with them.
