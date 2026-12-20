@@ -267,6 +267,49 @@ Tunnel withPoint(const Tunnel& tunnel, size_t segment, WorldPoint at) {
     return next;
 }
 
+prkos::organic::Bounds spaceOf(const Tunnel& tunnel) {
+    size_t longest = 0;
+    double most = -1;
+    for (size_t k = 0; k + 1 < tunnel.points.size(); ++k) {
+        if (const double l = length(minus(tunnel.points[k + 1].at, tunnel.points[k].at)); l > most) {
+            most = l;
+            longest = k;
+        }
+    }
+    const auto a = tunnel.points[longest].at, b = tunnel.points[longest + 1].at;
+    const auto up = freeSide(a, b);
+    prkos::organic::Bounds box{a.x, a.x, a.y, a.y};
+    for (const size_t k : {longest, longest + 1}) {
+        const auto p = tunnel.points[k].at;
+        const double width = tunnel.widthAt(k);
+        const double above = alongFloor(tunnel, longest) ? width : width / 2, below = above - width;
+        for (const double across : {above, below}) {
+            const WorldPoint q{p.x + up.x * across, p.y + up.y * across};
+            box = {std::min(box.left, q.x), std::max(box.right, q.x), std::min(box.top, q.y),
+                   std::max(box.bottom, q.y)};
+        }
+    }
+    return box;
+}
+
+void carryWindows(const Tunnel& was, Tunnel& tunnel) {
+    if (was.windows.empty() || tunnel.windows != was.windows || tunnel.points.size() != was.points.size()) {
+        return;
+    }
+    const auto by = minus(tunnel.points[0].at, was.points[0].at);
+    for (size_t k = 0; k < was.points.size(); ++k) {
+        if (length(minus(minus(tunnel.points[k].at, was.points[k].at), by)) > 1e-9) {
+            return;
+        }
+    }
+    for (auto& window : tunnel.windows) {
+        window.bounds.left += by.x;
+        window.bounds.right += by.x;
+        window.bounds.top += by.y;
+        window.bounds.bottom += by.y;
+    }
+}
+
 double slopeDeg(WorldPoint a, WorldPoint b) {
     return std::atan2(a.y - b.y, std::abs(b.x - a.x)) * 180 / std::numbers::pi;
 }

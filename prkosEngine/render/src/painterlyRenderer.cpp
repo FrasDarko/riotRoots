@@ -845,7 +845,7 @@ struct PainterlyRenderer::Impl {
     /// the look shows it.
     struct CeramicBlock {
         std::array<std::array<float, 4>, 4> pigments;
-        std::array<float, 4> scales, weights, thresholds, tile, chipping, minerals, sediment, skin;
+        std::array<float, 4> scales, weights, thresholds, tile, chipping, minerals, sediment, skin, windows;
         std::array<std::uint32_t, 4> seeds;
     };
     CeramicBlock ceramicBlock(const Backdrop& backdrop, const Appearance& look) const {
@@ -881,6 +881,7 @@ struct PainterlyRenderer::Impl {
             block.skin = {float(skin.perMetre / skin.w), float(skin.perMetre / skin.h),
                           float(buildings::reliefField.steepest), 0};
         }
+        block.windows = {float(buildings::grooveDepthM), float(buildings::cleanRelief), 0, 0};
         block.seeds = {m.seed, 0, 0, 0};
         return block;
     }

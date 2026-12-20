@@ -27,11 +27,16 @@ namespace prkos {
 /// @param terrain The level's terrain in full detail (a preview has no walking lines), or null: none.
 std::vector<Path> buildingGround(const LevelDocument& document, const LevelTerrain* terrain);
 
+/// @return The rock a level's buildings stand in, as they ask for it: what is solid in the gameplay plane
+/// (LevelTerrain::solid), and the rock behind it at a depth, such as the back of a cave.
+/// @param terrain Kept alive by the functions returned; null: no rock.
+buildings::Surroundings rockAround(std::shared_ptr<const LevelTerrain> terrain);
+
 /// @brief Cast a level's buildings in its rock (prkos::buildings::generate).
 /// @param terrain The level's terrain in full detail, or null: neither its ground nor its rock. Kept alive by
 /// the cast's rock test.
-/// @param around What an editor keeps between casts (previous buildings, draft, rock revision); its `rock`
-/// is set from `terrain`.
+/// @param around What an editor keeps between casts (previous buildings, draft, rock revision); its rock
+/// is set from `terrain` (rockAround()).
 std::vector<buildings::Building> castBuildings(const LevelDocument& document,
                                                std::shared_ptr<const LevelTerrain> terrain,
                                                buildings::Surroundings around = {});

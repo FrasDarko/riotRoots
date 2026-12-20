@@ -829,9 +829,10 @@ const char* LevelEditor::toolHint() const {
                    "= "
                    "next mode";
         case BuildingMode::Opening:
-            return "Opening: click a wall, partition, deck or roof = open it  |  drag an opening = move  |  "
-                   "drag "
-                   "an end = resize  |  Delete = close or remove  |  B = next mode";
+            return "Opening: click a wall, partition, deck or roof = open it  |  drag across a rear wall = "
+                   "new "
+                   "window  |  drag an opening or a window = move, its end or edge = resize  |  Delete = "
+                   "close or remove  |  B = next mode";
         case BuildingMode::Tunnel:
             return "Tunnel: click = point  |  double-click or Enter = finish  |  Backspace = take back a "
                    "point  "

@@ -58,7 +58,8 @@
 /// into what it joins. Under a slab that hangs free the generator places a support (`Support`): a bridge,
 /// a cantilever or a branching column, anchored in the rock the caller describes (`Surroundings`) or in
 /// the buildings; where nothing can anchor one, the place is reported (`Unsupported`). Supports are for
-/// the eye only, like the casting. A room's windows (`Window`) go through its rear wall.
+/// the eye only, like the casting. Windows (`Window`, prkos/procgen/buildings/windows.hpp) are cut into the
+/// rear walls of rooms and tunnels last, where the finished building and the rock leave them room.
 ///
 /// Buildings are set into the terrain: each room, tunnel and platform that asks to (`terrainMasking`, on
 /// by default) takes the rock of its cast envelope (Building::cut; Building::taken in the gameplay plane),
@@ -99,6 +100,7 @@
 #pragma once
 #include "prkos/geometry/shapes.hpp"
 #include "prkos/procgen/buildings/supports.hpp"
+#include "prkos/procgen/buildings/windows.hpp"
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -110,17 +112,11 @@ namespace prkos::buildings {
 /// of the architecture generator and the rock's walkable plates in the default view.
 inline constexpr double defaultDepthM = 3.8;
 
-/// @brief A window through a room's rear wall: authored with its room, and moved with it.
-struct Window {
-    Bounds bounds{};    ///< Where it lies in the level; only what lies inside the room's rear wall is cut.
-    double radiusM = 1; ///< How round its corners are, in the level's plane.
-    bool operator==(const Window&) const = default;
-};
 /// @brief One room as the designer drew it: authored.
 struct Room {
     Id id;
     Bounds bounds{};               ///< Its place in the level; `bottom` is its floor.
-    std::vector<Window> windows{}; ///< Through its rear wall: the background shows through them.
+    std::vector<Window> windows{}; ///< In its rear wall (prkos/procgen/buildings/windows.hpp).
     /// Set into the terrain where it lies in it: its envelope, inside and all, takes the rock
     /// (Building::cut). Off: the rock stays whole over it and it is drawn behind the rock, with no space
     /// of its own in the rock's collision.
@@ -184,7 +180,6 @@ struct Style {
     /// How far forward from the rear wall the side wall returns at a doorway (a passage, or an entrance
     /// through a side wall): a jamb in the back of the depth; in front of it the passage stays free.
     double jambM = 1.42;
-    double windowEdgeM = .26; ///< How wide the soft edge round a window through the rear wall is.
     /// How wide the end ribs of supports are: the scale of the support material. Bridges and columns
     /// scale their ribs by it, cantilevers are drawn in it.
     double ribM = .36;
@@ -234,7 +229,8 @@ struct Tunnel {
     /// Cut the terrain where it lies in it, so the passage shows: an editor draws it in front of the rock,
     /// otherwise behind.
     bool terrainMasking = true;
-    bool inherit = true; ///< Take the wall thickness and the depth from the buildings' style.
+    bool inherit = true;           ///< Take the wall thickness and the depth from the buildings' style.
+    std::vector<Window> windows{}; ///< In its rear wall, in the level's plane: vents, mostly.
     /// @return Its wall thickness, as cast with `style`.
     double wall(const Style& style) const {
         return inherit ? style.wallM : wallM;
@@ -259,6 +255,9 @@ inline constexpr double platformSlopeDeg = 70;
 enum class SupportMode {
     Auto, ///< Supports where nothing carries it: a bridge, a cantilever or a column (see generate()).
     None, ///< None: the slab hangs free, its joints with what it reaches kept.
+    /// As Auto, and inside a room too: there the room's own walls and floor carry it, and its supports stand
+    /// in the room, in front of the rear wall. With Auto a room is kept free of them.
+    Indoors,
 };
 /// @brief A platform as the designer drew it: authored. A slab whose top is its drawn line, where
 /// characters walk; from a building or a cliff it is a cantilever, between two a bridge, between two
@@ -481,9 +480,9 @@ struct Building {
     /// its rooms (Support::platform empty).
     std::vector<Support> supports;
     std::vector<Unsupported> unsupported; ///< In the order of `supports`.
-    /// The windows through the rear walls of its rooms: the rooms' windows inside their hollows, their
-    /// corners round, solid on the right as a hollow's box is. For the eye only.
-    std::vector<Ring> windows;
+    /// The windows in the rear walls of its rooms and its tunnels, by room, then by tunnel, in document
+    /// order: fitted to the wall, the supports and the rock as they finally stand. For the eye only.
+    std::vector<CastWindow> windows;
     /// The rock it takes where it is set into the terrain (Room::terrainMasking, Tunnel::terrainMasking,
     /// Platform::terrainMasking), as cast: the whole envelope of its rooms and of its tunnels (walls, floors,
     /// roofs and the space inside them, to the rear wall), the open openings through it and the slabs of its
@@ -511,6 +510,10 @@ struct Surroundings {
     /// in it; an entrance that leads into it is `blocked`. None: no rock. Must be pure (the same point, the
     /// same answer).
     std::function<bool(WorldPoint)> rock;
+    /// Whether rock lies behind a point of the plane anywhere between two depths, metres behind the gameplay
+    /// plane: what closes off a rear wall from outside although the plane itself is free there (the back of a
+    /// cave). None: only `rock` tells, which is taken to run on behind the plane. Must be pure.
+    std::function<bool(WorldPoint, double, double)> rockBehind;
     /// Changes whenever `rock` does: supports cast with another revision are not reused.
     std::uint64_t rockRevision{};
     /// Leave out the supports' surfaces (an editor shows the outline while a gesture lasts).

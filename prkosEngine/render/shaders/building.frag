@@ -9,7 +9,7 @@
 layout(location = 0) in vec3 materialAt;
 layout(location = 1) in vec2 positionM;
 layout(location = 2) in vec4 facing; // The geometry's normal; w: how open the place lies to the level's light.
-layout(location = 3) in vec2 settledThere;
+layout(location = 3) in vec4 settledThere; // building.vert.
 layout(location = 4) in float z;
 layout(location = 0) out vec4 pixel;
 layout(set = 2, binding = 0) uniform sampler2D castShadow;     // The sun's softened shadow.

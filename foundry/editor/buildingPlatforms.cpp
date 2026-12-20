@@ -494,6 +494,13 @@ void LevelEditor::inspectBuildingPlatform(prkos::Camera& camera) {
     tip("Place supports where the slab needs them: on the ground and where it joins nothing, none; between "
         "two bearings a bridge; from one a cantilever; else a column from the ground below.");
     ImGui::SameLine();
+    if (ImGui::RadioButton("Indoors too", next.supports == SupportMode::Indoors)) {
+        next.supports = SupportMode::Indoors;
+    }
+    traceItem("Indoors too");
+    tip("As Auto, and in the rooms as well: a column stands on a room's floor under the slab. Windows in the "
+        "wall behind it keep clear of where it meets the wall.");
+    ImGui::SameLine();
     if (ImGui::RadioButton("No supports", next.supports == SupportMode::None)) {
         next.supports = SupportMode::None;
     }

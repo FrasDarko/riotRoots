@@ -57,12 +57,94 @@ void roomsOnTerrain() {
 }
 } // namespace
 
+// Windows by kind: only what differs from the kind's own sizes is written, and what no window has is refused.
+void windowsSaved(const std::string& head) {
+    using namespace prkos::buildings;
+    prkos::LevelDocument doc = prkos::LevelDocument::parse(head + R"("buildingsV1": {"rooms": []}})");
+    Room hall{u"hall", {0, 30, -8, 0}};
+    for (const auto kind : {WindowKind::Plain, WindowKind::Mosaic, WindowKind::Honeycomb,
+                            WindowKind::BranchNetwork, WindowKind::LongSpan, WindowKind::Clerestory}) {
+        hall.windows.push_back(windowOf(kind, {1, 29, -7, -1}));
+    }
+    auto& mosaic = hall.windows[1];
+    mosaic.cells = 24;
+    mosaic.variety = .5;
+    mosaic.organic = 1.5;
+    mosaic.gapM = .25;
+    mosaic.frameM = .12;
+    mosaic.seed = 4000000000;
+    hall.windows[2].ribM = .3;
+    hall.windows[3].radiusM = .6;
+    doc.buildingRooms = {hall};
+    Tunnel tunnel{u"bore", {{{30, 0}}, {{40, 0}}}};
+    tunnel.windows = {windowOf(WindowKind::Vent, {32, 38, -2, 0})};
+    doc.buildingTunnels = {tunnel};
+    Platform deck{u"deck", {{0, -4}, {12, -4}}};
+    deck.supports = SupportMode::Indoors;
+    doc.buildingPlatforms = {deck};
+    const auto text = doc.serialize();
+    const auto again = prkos::LevelDocument::parse(text);
+    expect(again.buildingRooms == doc.buildingRooms && again.buildingTunnels == doc.buildingTunnels &&
+               again.buildingPlatforms == doc.buildingPlatforms,
+           "windows of every kind, a tunnel's vents and indoor supports survive saving");
+    size_t variety = 0;
+    for (size_t at = text.find("\"variety\""); at != std::string::npos;
+         at = text.find("\"variety\"", at + 1)) {
+        ++variety;
+    }
+    expect(variety == 1 && text.find("frames") == std::string::npos,
+           "only what differs from the kind's own sizes is written, and nothing of what is cast");
+    const auto refused = [&](const std::string& window) {
+        return rejected(head + R"("buildingsV1": {"rooms": [{"id": "a", "left": 0, "right": 9, "top": -5,
+            "bottom": 0, "windows": [{"left": 1, "right": 8, "top": -4, "bottom": -1)" +
+                        window + "}]}]}}");
+    };
+    expect(!refused(R"(, "kind": "mosaic", "cells": 12)"), "a mosaic is read");
+    expect(refused(R"(, "kind": "rose")") && refused(R"(, "kind": 2)") &&
+               refused(R"(, "kind": "mosaic", "gapM": 3)") && refused(R"(, "kind": "mosaic", "cells": -1)") &&
+               refused(R"(, "kind": "mosaic", "cells": 2.5)") && refused(R"(, "kind": "vent", "seed": -4)") &&
+               refused(R"(, "ribM": "thin")"),
+           "an unknown kind, or a value of another kind or outside its range, is refused");
+}
+// The rock behind the plane: a wall of rock that stands back from the front closes a window there, and what
+// lies further back than it asks for does not.
+void rockBehindWalls() {
+    prkos::LevelDocument doc;
+    doc.terrain.emplace();
+    doc.terrain->seed = 37;
+    doc.terrain->groundY = 10;
+    doc.terrain->curves = {{u"hill", {{2, 2}, {30, 2}}}};
+    for (const auto* open : {"arches", "legs", "holeDensity"}) {
+        doc.terrain->setParameter(open, 0);
+    }
+    const auto terrain = prkos::generateTerrain(*doc.terrain, prkos::TerrainDetail::Full, nullptr,
+                                                doc.perspective, prkos::Bounds{-30, 60, -10, 10});
+    const auto around = prkos::rockAround(terrain);
+    expect(around.rock && around.rockBehind && around.rock({5, 6}) == terrain->solid({5, 6}) &&
+               !around.rock({45, 5}) && !around.rockBehind({45, 5}, 3, 5),
+           "over the open ground there is no rock, in the plane or behind it");
+    expect(!around.rockBehind({5, 6}, 1000, 1001), "nor a thousand metres back");
+    const auto none = prkos::rockAround(nullptr);
+    expect(!none.rock && !none.rockBehind, "no terrain, no rock");
+    // Through castBuildings: the same room has windows over the ground and none inside the hill.
+    const auto openings = [&](double left) {
+        auto level = doc;
+        level.buildingRooms = {{u"room", {left, left + 8, 5, 10}}};
+        level.buildingRooms[0].windows = {
+            prkos::buildings::windowOf(prkos::buildings::WindowKind::Mosaic, {left, left + 8, 5, 10})};
+        return prkos::castBuildings(level, terrain).at(0).windows.at(0).frames.size();
+    };
+    expect(openings(45) > 3 && openings(12) == 0, "a level's rock closes the windows inside it");
+}
+
 int main() {
     roomsOnTerrain();
+    rockBehindWalls();
     const std::string head = R"({"version": 3, "units": "m", "paths": [], "foundationY": 0,
         "generation": {"seed": 5, "structure": "4.2", "space": "3.2", "assets": "slikarski-c-1",
                        "architecture": "industrija-1.3"},
         "nextObjectId": 4,)";
+    windowsSaved(head);
     const auto doc = prkos::LevelDocument::parse(head + R"("buildingsV1": {
         "rooms": [{"id": "room-1", "left": 0, "right": 8, "top": -4, "bottom": 0,
                    "windows": [{"left": 1, "right": 3, "top": -3, "bottom": -1, "radiusM": 0.4}]},
@@ -84,8 +166,9 @@ int main() {
            "building rooms are read");
     expect(doc.buildingRooms[0].windows.size() == 1 &&
                doc.buildingRooms[0].windows[0].bounds == prkos::Bounds{1, 3, -3, -1} &&
+               doc.buildingRooms[0].windows[0].kind == prkos::buildings::WindowKind::Plain &&
                doc.buildingRooms[0].windows[0].radiusM == .4 && doc.buildingRooms[1].windows.empty(),
-           "a room keeps its windows");
+           "a room keeps its windows; one without a kind is plain");
     const prkos::buildings::Style defaults;
     expect(doc.buildingStyle.wallM == .6 && doc.buildingStyle.jointPinch == .8 &&
                doc.buildingStyle.seed == 7 && doc.buildingStyle.coveM == defaults.coveM &&

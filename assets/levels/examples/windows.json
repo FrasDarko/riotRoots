@@ -1,0 +1,217 @@
+{
+  "version": 3,
+  "units": "m",
+  "generation": {
+    "structure": "4.2",
+    "space": "3.2",
+    "assets": "slikarski-c-1",
+    "architecture": "industrija-1.3",
+    "seed": 37
+  },
+  "paths": [],
+  "nextObjectId": 1,
+  "terrain": {
+    "seed": 11,
+    "groundY": 0.0,
+    "curves": [
+      {
+        "id": "hillside",
+        "points": [
+          {
+            "x": -12,
+            "y": 0
+          },
+          {
+            "x": 40,
+            "y": 0
+          },
+          {
+            "x": 88,
+            "y": 0
+          },
+          {
+            "x": 92,
+            "y": -1.5
+          },
+          {
+            "x": 102,
+            "y": -4
+          },
+          {
+            "x": 110,
+            "y": -8.5
+          },
+          {
+            "x": 122,
+            "y": -12
+          },
+          {
+            "x": 150,
+            "y": -12
+          }
+        ]
+      }
+    ],
+    "parameters": {
+      "arches": 0,
+      "legs": 0,
+      "holeDensity": 0
+    },
+    "look": {
+      "version": 2,
+      "palette": "ochre"
+    }
+  },
+  "buildingsV1": {
+    "rooms": [
+      {
+        "id": "long-hall",
+        "left": 0,
+        "right": 42,
+        "top": -8,
+        "bottom": 0,
+        "windows": [
+          {
+            "left": 1.5,
+            "right": 12.5,
+            "top": -7,
+            "bottom": -1,
+            "kind": "honeycomb",
+            "seed": 3
+          },
+          {
+            "left": 14.5,
+            "right": 26.5,
+            "top": -7,
+            "bottom": -1,
+            "kind": "branches",
+            "seed": 2
+          },
+          {
+            "left": 28.5,
+            "right": 40.5,
+            "top": -7,
+            "bottom": -1,
+            "kind": "longSpan",
+            "seed": 1
+          }
+        ]
+      },
+      {
+        "id": "tower",
+        "left": 48,
+        "right": 54,
+        "top": -24,
+        "bottom": 0,
+        "windows": [
+          {
+            "left": 48,
+            "right": 54,
+            "top": -24,
+            "bottom": 0,
+            "kind": "mosaic",
+            "seed": 4
+          }
+        ]
+      },
+      {
+        "id": "deck-hall",
+        "left": 60,
+        "right": 86,
+        "top": -13,
+        "bottom": 0,
+        "windows": [
+          {
+            "left": 60,
+            "right": 86,
+            "top": -13,
+            "bottom": 0,
+            "kind": "mosaic",
+            "seed": 6
+          }
+        ]
+      },
+      {
+        "id": "half-buried",
+        "left": 94,
+        "right": 112,
+        "top": -9,
+        "bottom": -1.5,
+        "windows": [
+          {
+            "left": 94,
+            "right": 112,
+            "top": -9,
+            "bottom": -1.5,
+            "kind": "clerestory",
+            "seed": 2
+          }
+        ]
+      },
+      {
+        "id": "deep-room",
+        "left": 122,
+        "right": 134,
+        "top": 0,
+        "bottom": 5,
+        "windows": [
+          {
+            "left": 122,
+            "right": 134,
+            "top": 0,
+            "bottom": 5,
+            "kind": "vent",
+            "seed": 3
+          }
+        ]
+      }
+    ],
+    "tunnels": [
+      {
+        "id": "descent",
+        "points": [
+          {
+            "x": 112,
+            "y": -1.5
+          },
+          {
+            "x": 118,
+            "y": 1
+          },
+          {
+            "x": 122,
+            "y": 5
+          }
+        ],
+        "windows": [
+          {
+            "left": 112.5,
+            "right": 119,
+            "top": -4,
+            "bottom": 0,
+            "kind": "vent",
+            "seed": 5
+          }
+        ]
+      }
+    ],
+    "platforms": [
+      {
+        "id": "deck",
+        "points": [
+          {
+            "x": 60.4,
+            "y": -7
+          },
+          {
+            "x": 75,
+            "y": -7
+          }
+        ],
+        "supports": "indoors",
+        "inherit": false,
+        "ribM": 0.7
+      }
+    ]
+  }
+}

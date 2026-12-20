@@ -70,9 +70,9 @@ public:
     /// @brief Move or resize a building room as one undo step. Moved (its size kept), its windows go with it.
     /// @throws std::invalid_argument for an unknown room or a rectangle without width or height.
     void setBuildingRoom(const prkos::organic::Id& id, prkos::organic::Bounds bounds);
-    /// @brief Set a building room's windows as one undo step.
+    /// @brief Set the windows of a building room or tunnel as one undo step.
     /// @param amend As for updateRegion.
-    /// @throws std::invalid_argument for an unknown room or a window the level document refuses.
+    /// @throws std::invalid_argument for an unknown owner or a window the level document refuses.
     void setBuildingWindows(const prkos::organic::Id& id, std::vector<prkos::buildings::Window> windows,
                             bool amend = false);
     /// @brief Set whether a building room is set into the terrain (prkos::buildings::Room::terrainMasking)
@@ -86,7 +86,7 @@ public:
     prkos::organic::Id addBuildingTunnel(prkos::buildings::Tunnel tunnel);
     /// @brief Change a building tunnel (the one with its identifier): its path, widths or settings. Where
     /// the path changes, the entrances decided for it go where it now passes again (their `at` is
-    /// forgotten); closed ones stay closed.
+    /// forgotten); closed ones stay closed. Moved as a whole, its windows go with it (carryWindows()).
     /// @param amend As for updateRegion.
     /// @throws std::invalid_argument for an unknown tunnel, or one outside the ranges Foundry offers.
     void setBuildingTunnel(const prkos::buildings::Tunnel& tunnel, bool amend = false);

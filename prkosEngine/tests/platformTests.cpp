@@ -631,24 +631,6 @@ void tunnelMouth() {
     expect(ramped && bored, "the tunnel's floor runs to its end and the ramp's from there");
 }
 
-void windows() {
-    Room hall{u"hall", {0, 10, -5, 0}};
-    hall.windows.push_back({{2, 5, -4, -1}, .5});
-    hall.windows.push_back({{-3, -1, -4, -1}, .5}); // outside the room: nothing
-    const auto built = generate(std::span{&hall, 1}, Style{});
-    expect(built.size() == 1 && built[0].windows.size() == 1, "a window inside its room's rear wall");
-    if (built.size() == 1 && built[0].windows.size() == 1) {
-        const auto& w = built[0].windows[0];
-        double left = 1e300, right = -1e300;
-        for (const auto p : w) {
-            left = std::min(left, p.x);
-            right = std::max(right, p.x);
-        }
-        expect(std::abs(left - 2) < 1e-9 && std::abs(right - 5) < 1e-9, "as wide as drawn");
-        expect(std::ranges::none_of(w, [](WorldPoint p) { return near(p, {2, -4}, .1); }),
-               "its corners round");
-    }
-}
 bool covered(const Mesh& mesh, Face face, float x, float y) {
     for (size_t t = 0; t + 2 < mesh.vertices.size(); t += 3) {
         const auto &a = mesh.vertices[t], &b = mesh.vertices[t + 1], &c = mesh.vertices[t + 2];
@@ -1212,7 +1194,6 @@ int main() {
     materialFrame();
     thinRock();
     tunnelMouth();
-    windows();
     drawn();
     curvedSurfaces();
     if (failures) {

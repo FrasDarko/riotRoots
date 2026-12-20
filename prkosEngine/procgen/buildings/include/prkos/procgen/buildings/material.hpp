@@ -166,6 +166,10 @@ ReliefSizes reliefSizes(const Material& material);
 /// test). At 0 nothing is crackled and at 1 everything.
 double zoneThreshold(double coverage);
 
+/// The frames and the ribs of windows are the same material without its pigments, its wear and its skin: the
+/// dominant colour alone, with this share of the fine surface's relief.
+inline constexpr double cleanRelief = .28;
+
 /// @brief What one pixel covers of a surface: how its place changes to the next pixel across and down,
 /// metres.
 struct PixelOnSurface {

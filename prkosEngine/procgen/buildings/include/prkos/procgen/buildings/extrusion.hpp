@@ -8,8 +8,10 @@
 ///
 /// - the rear walls of the buildings' insides, the deepest first: behind its rooms and the passages and
 ///   hatches between them alike, so an opening between rooms never shows as a hole in it; an entrance
-///   or the open end of a tunnel opens to what lies behind the building, and so does a room's window,
-///   its edge curving softly back into it (Style::windowEdgeM);
+///   or the open end of a tunnel opens to what lies behind the building, and so do the openings of a
+///   window (CastWindow), each in its clean frame, whose inner edge curves back into the wall, with the
+///   sill under it, the ribs of a panorama across it and a shallow groove round the frame; a vent has a
+///   bottom;
 /// - every face running back from an edge that faces the viewer: tops of roofs, floors and decks, the
 ///   sills of openings and the rounded parts of the section between them; the front faces of the
 ///   supports under platforms, each part lower down further away; behind a doorway through a side wall,
@@ -79,8 +81,16 @@ struct MeshVertex {
     /// How much of a hollow's shade the corner takes, 0 to 1; negative: all for `Rear` and `Inner`, none for
     /// the rest. Set where one smooth curve passes from inside to outside, so that the light does not jump.
     float hollow{-1};
+    /// 1 on the clean ceramic of a window's frame, its ribs and the inside of its openings; else 0. Every
+    /// triangle has one value: where the clean ceramic ends, a triangle does.
+    float clean{};
+    /// On the strip of wall round a window's frame that holds its groove: how far across it, from just over 0
+    /// at the frame to 1; 0 everywhere else. The groove is grooveDepthM deep in the middle.
+    float groove{};
     bool operator==(const MeshVertex&) const = default;
 };
+/// How deep the groove round a window's frame is, metres: -grooveDepthM sin^2(pi MeshVertex::groove).
+inline constexpr double grooveDepthM = .004;
 /// @brief Triangles of buildings, three vertices each, in the order they must be drawn: whatever is
 /// drawn later lies in front.
 struct Mesh {

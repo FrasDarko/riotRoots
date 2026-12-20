@@ -270,8 +270,11 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
                 cancelGesture();
                 selected.clear();
                 kind = Kind::None;
-                if (!pickBuildingOpening(raw, tolerance) && !addBuildingOpening(raw, tolerance)) {
-                    message = "Click a wall, a partition, a deck or a roof of a building to open it.";
+                // ... a window the same way; drag across a rear wall to draw one.
+                if (!pickBuildingOpening(raw, tolerance) && !addBuildingOpening(raw, tolerance) &&
+                    !pickBuildingWindow(raw, tolerance, true) && !startBuildingWindow(raw)) {
+                    message = "Click a wall, a partition, a deck or a roof of a building to open it, or drag "
+                              "across a rear wall to draw a window.";
                 }
                 dirtyCanvas = true;
                 break;
@@ -704,6 +707,8 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
                           "Explore rooms, tunnels and a platform cast in one piece and set into a terrain."},
                   {"set-in-rock-2", "Settlement in the rock",
                    "Explore twelve rooms, three tunnels and three platforms spread over a long terrain."},
+                  {"windows", "Windows",
+                   "Explore mosaics, panoramas, clerestories and vents fitted to walls, a column and rock."},
                   {"rock-gallery", "Rock gallery",
                    "Shape a generated rock terrain: drag the points of its walk lines (Terrain tool)."},
                   {"rounded", "Rounded viaduct",
@@ -846,8 +851,8 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
              "a wall opens it. B cycles the modes."},
             {BuildingMode::Opening, "Opening",
              "Open the structure: click a wall, a partition, a deck or a roof; drag an opening to move it, "
-             "an "
-             "end to resize it. B cycles the modes."},
+             "an end to resize it. Drag across a rear wall to draw a window of the chosen kind. B cycles the "
+             "modes."},
             {BuildingMode::Tunnel, "Tunnel",
              "Draw tunnels: corridors, slopes and shafts, one point per click; a click on a tunnel starts a "
              "branch. B cycles the modes."},
@@ -859,6 +864,10 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
                 chooseBuildingMode(mode);
             }
             ImGui::SameLine(0, mode == BuildingMode::Platform ? -1.f : 2 * u);
+        }
+        if (buildingMode == BuildingMode::Opening) {
+            chooseWindowKind();
+            ImGui::SameLine();
         }
         if (buildingMode == BuildingMode::Tunnel) {
             if (toggled(

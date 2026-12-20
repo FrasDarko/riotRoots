@@ -92,6 +92,11 @@ std::optional<TunnelPart> tunnelPartAt(const prkos::buildings::Tunnel& tunnel, p
 /// where the two points around it set their own, none otherwise.
 prkos::buildings::Tunnel withPoint(const prkos::buildings::Tunnel& tunnel, size_t segment,
                                    prkos::WorldPoint at);
+/// @return The box round the clear space of the tunnel's longest segment, its points' widths included.
+prkos::organic::Bounds spaceOf(const prkos::buildings::Tunnel& tunnel);
+/// @brief A tunnel moved as a whole from `was` takes its windows with it; one that only bends or changes its
+/// widths leaves them where they are, and so do windows that differ from those of `was` already.
+void carryWindows(const prkos::buildings::Tunnel& was, prkos::buildings::Tunnel& tunnel);
 /// @return How steep the segment from `a` to `b` is, degrees from the horizontal, up positive: what the
 /// canvas shows while it is drawn.
 double slopeDeg(prkos::WorldPoint a, prkos::WorldPoint b);

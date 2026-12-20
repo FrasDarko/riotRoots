@@ -80,10 +80,11 @@ document.save("my-level.json");
   where they differ from their defaults. Tunnels themselves are derived and never saved; their
   settings outlive them, so a tunnel that is dug again keeps its settings.
 - Building rooms, tunnels, platforms and how they are cast (`buildingsV1`: its `rooms` with their
-  `windows` and, when off, `terrainMasking`, its `tunnels` and `platforms` with their points and the
-  settings that differ from their defaults, and the `style` values that differ from their defaults,
-  `contactM` among them) are decisions; the buildings themselves (`prkos/procgen/buildings`), the
-  platforms' supports and what they take of the rock among them, are cast again from them, so the
-  terrain is never saved cut. Building tunnels are drawn paths and have nothing to do with the dug
-  tunnels of `tunnelsV1`.
+  `windows` and, when off, `terrainMasking`, its `tunnels`, with `windows` too, and `platforms` with their
+  points and the settings that differ from their defaults, and the `style` values that differ from their
+  defaults, `contactM` among them) are decisions. The buildings themselves (`prkos/procgen/buildings`),
+  their openings, windows and supports and what they take of the rock among them, are cast again from them,
+  so the terrain is never saved cut. Building tunnels are drawn paths and have nothing to do with the dug
+  tunnels of `tunnelsV1`. A window is saved as its rectangle, its kind and the values that differ from that
+  kind's; one without a kind is a plain opening.
 - `generateTerrain` may run on any thread. `ConstructionIslands` belongs to one thread at a time.

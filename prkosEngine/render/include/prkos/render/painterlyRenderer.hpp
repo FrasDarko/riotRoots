@@ -148,7 +148,8 @@ struct BuildingVertex {
     /// light gets there (prkos::buildings::openness), 0..127.
     std::array<std::int8_t, 4> normal{};
     /// The minerals and the sediment on it where it meets the rock (prkos/procgen/terrainContact/shell.hpp),
-    /// 0..255 each; the other two are not used.
+    /// then the clean ceramic of a window and how far across the groove round it the place lies
+    /// (prkos::buildings::MeshVertex::clean, groove), 0..255 each.
     std::array<std::uint8_t, 4> settled{};
     bool operator==(const BuildingVertex&) const = default;
 };

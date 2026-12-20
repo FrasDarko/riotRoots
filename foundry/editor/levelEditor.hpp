@@ -356,6 +356,7 @@ private:
         std::uint64_t revision{};
         std::optional<prkos::organic::Bounds> draft;
         std::optional<prkos::buildings::Opening> opening, preview;
+        std::optional<prkos::buildings::Window> window;
         std::optional<prkos::buildings::Tunnel> tunnel;
         std::optional<prkos::buildings::Platform> platform;
         prkos::Perspective view;
@@ -390,7 +391,7 @@ private:
     bool buildingGesture() const;
     /// @return Whether the buildings are shown as a gesture would leave them (draftCast).
     bool castingDraft() const {
-        return roomDraft || openingDraft || tunnelPreview || platformPreview ||
+        return roomDraft || openingDraft || windowDraft || tunnelPreview || platformPreview ||
                (openingPreview && openingPreview->decision);
     }
     /// @brief Select the building opening under `point` (pickBuildingOpening), else the building room,
@@ -418,6 +419,52 @@ private:
     void inspectBuildings(prkos::Camera& camera);
     /// @brief The selected building room's size and position, in metres, editable.
     void inspectBuildingRoom(prkos::Camera& camera);
+    // ---- windows of buildings (buildingWindows.cpp): rectangles on the rear wall of a room or a tunnel,
+    // drawn where that wall is seen
+    /// @brief A window by its room or tunnel and its place among that one's windows.
+    struct WindowPlace {
+        prkos::organic::Id owner;
+        size_t index{};
+        bool operator==(const WindowPlace&) const = default;
+    };
+    /// The chosen window; while one is drawn, the place after its owner's last. Its owner is `selected` too.
+    std::optional<WindowPlace> chosenWindow;
+    bool windowGrab{};      ///< It is being drawn, moved or resized.
+    bool revealWindow{};    ///< The inspector scrolls to the window just chosen on the canvas.
+    unsigned windowEdges{}; ///< The edges (BoxEdge) in the hand; none moves it.
+    /// The chosen window as the drag in progress would leave it; none outside such a drag.
+    std::optional<prkos::buildings::Window> windowDraft;
+    prkos::buildings::WindowKind windowKind = prkos::buildings::WindowKind::Mosaic; ///< Of the next one.
+    /// @return The windows of a room or a tunnel; null for anything else. Borrowed until the next edit.
+    const std::vector<prkos::buildings::Window>* windowsOf(const prkos::organic::Id& owner) const;
+    /// @return The chosen window, if it is still there.
+    const prkos::buildings::Window* selectedWindow() const;
+    /// @return A window as cast in the shown buildings; null where it has no wall.
+    const prkos::buildings::CastWindow* castOf(const WindowPlace& place) const;
+    /// @return How much higher than its place in the level the rear wall of a room or tunnel is drawn.
+    double wallLiftM(const prkos::organic::Id& owner) const;
+    /// @brief Choose the smallest window under `point`, ready to be dragged: by an edge within `tolerance`
+    /// to resize it or, with `within`, anywhere inside to move it. Only while windows are shown.
+    /// @return Whether there was one.
+    bool pickBuildingWindow(prkos::WorldPoint point, double tolerance, bool within);
+    /// @brief Begin to draw a window on the rear wall under `point`. @return Whether there is one.
+    bool startBuildingWindow(prkos::WorldPoint point);
+    /// @brief Take the chosen window in the hand at `point` and select its room or tunnel.
+    void grabWindow(prkos::WorldPoint point);
+    /// @brief Cast the buildings with the chosen window where the pointer takes it, snapped to its room, the
+    /// windows beside it and the grid.
+    void followWindowGesture(prkos::WorldPoint point, double reach, bool bypass);
+    void finishWindowGesture();
+    void deleteBuildingWindow();
+    /// @return A seed no window of the level has yet.
+    std::uint32_t freshWindowSeed() const;
+    /// @brief The choice of the next window's kind, in the toolbar and the inspector.
+    void chooseWindowKind();
+    void drawWindowGuides(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view,
+                          float scale);
+    /// @brief The inspector's section for the windows of a room or tunnel. `wall`: where its rear wall is.
+    void inspectWindows(const prkos::organic::Id& owner, const prkos::organic::Bounds& wall);
+
     /// The opening of a cast building chosen on the canvas, by its place (kind, rooms, wall); kept apart
     /// from `selected`, which names authored objects.
     std::optional<prkos::buildings::Opening> chosenOpening;

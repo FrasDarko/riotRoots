@@ -1,3 +1,4 @@
+#include "planeField.hpp"
 #include "prkos/procgen/buildings/supports.hpp"
 #include <algorithm>
 #include <cmath>
@@ -6,86 +7,13 @@
 
 namespace prkos::buildings {
 namespace {
+using detail::distanceField;
 /// The most grid nodes one support's surface is solved on; a larger support takes a coarser grid.
 constexpr size_t mostNodes = 4'000'000;
 /// The outline's distance field is kept exact this many cells from the rim; further in only its sign
 /// matters. The joined solid's is kept exact as far as its widest blend reaches.
 constexpr int bandCells = 3;
 
-struct Grid {
-    double left{}, top{}, cell{};
-    int nx{}, ny{};
-    size_t at(int i, int j) const {
-        return size_t(j) * size_t(nx) + size_t(i);
-    }
-    WorldPoint point(int i, int j) const {
-        return {left + i * cell, top + j * cell};
-    }
-    /// A field at any point inside the grid, linear between its nodes.
-    double sample(std::span<const float> field, WorldPoint p) const {
-        const double fx = std::clamp((p.x - left) / cell, 0., nx - 1.001),
-                     fy = std::clamp((p.y - top) / cell, 0., ny - 1.001);
-        const int i = int(fx), j = int(fy);
-        const double u = fx - i, v = fy - j;
-        return (1 - v) * ((1 - u) * field[at(i, j)] + u * field[at(i + 1, j)]) +
-               v * ((1 - u) * field[at(i, j + 1)] + u * field[at(i + 1, j + 1)]);
-    }
-};
-double segmentDistance(WorldPoint p, WorldPoint a, WorldPoint b) {
-    const double dx = b.x - a.x, dy = b.y - a.y, squared = dx * dx + dy * dy;
-    double t = squared > 0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / squared : 0;
-    t = std::clamp(t, 0., 1.);
-    return std::hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
-}
-// The signed distance to rings at every node: negative inside (non-zero winding), exact within `band`
-// cells and ± the band beyond.
-std::vector<float> distanceField(std::span<const Ring> rings, const Grid& g, int cells) {
-    const double band = cells * g.cell;
-    std::vector<float> field(size_t(g.nx) * size_t(g.ny), float(band));
-    for (const auto& ring : rings) {
-        for (size_t k = 0; k < ring.size(); ++k) {
-            const auto a = ring[k], b = ring[(k + 1) % ring.size()];
-            const int i0 = std::max(0, int(std::floor((std::min(a.x, b.x) - band - g.left) / g.cell)));
-            const int i1 = std::min(g.nx - 1, int(std::ceil((std::max(a.x, b.x) + band - g.left) / g.cell)));
-            const int j0 = std::max(0, int(std::floor((std::min(a.y, b.y) - band - g.top) / g.cell)));
-            const int j1 = std::min(g.ny - 1, int(std::ceil((std::max(a.y, b.y) + band - g.top) / g.cell)));
-            for (int j = j0; j <= j1; ++j) {
-                for (int i = i0; i <= i1; ++i) {
-                    auto& f = field[g.at(i, j)];
-                    f = std::min(f, float(segmentDistance(g.point(i, j), a, b)));
-                }
-            }
-        }
-    }
-    // The sign, row by row, by the winding of the rings round each node.
-    std::vector<std::pair<double, int>> crossings;
-    for (int j = 0; j < g.ny; ++j) {
-        const double y = g.top + j * g.cell;
-        crossings.clear();
-        for (const auto& ring : rings) {
-            for (size_t k = 0; k < ring.size(); ++k) {
-                const auto a = ring[k], b = ring[(k + 1) % ring.size()];
-                if ((a.y <= y) != (b.y <= y)) {
-                    const double x = a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x);
-                    crossings.emplace_back(x, b.y > a.y ? 1 : -1);
-                }
-            }
-        }
-        std::ranges::sort(crossings);
-        int winding = 0;
-        size_t next = 0;
-        for (int i = 0; i < g.nx; ++i) {
-            const double x = g.left + i * g.cell;
-            while (next < crossings.size() && crossings[next].first < x) {
-                winding += crossings[next++].second;
-            }
-            if (winding != 0) {
-                field[g.at(i, j)] = -field[g.at(i, j)];
-            }
-        }
-    }
-    return field;
-}
 } // namespace
 
 double supportHalfThickness(double r, double limitM) {
@@ -143,7 +71,7 @@ std::vector<SurfaceVertex> supportSurface(std::span<const Ring> outline, const S
     if (!(right > left) || !(bottom > top) || !(settings.cellM > 0)) {
         return triangles;
     }
-    Grid g;
+    detail::PlaneGrid g;
     g.cell = settings.cellM;
     while ((right - left) / g.cell * ((bottom - top) / g.cell) > double(mostNodes)) {
         g.cell *= 1.25;
@@ -152,7 +80,7 @@ std::vector<SurfaceVertex> supportSurface(std::span<const Ring> outline, const S
     g.top = top - 2 * g.cell;
     g.nx = int(std::ceil((right - left) / g.cell)) + 5;
     g.ny = int(std::ceil((bottom - top) / g.cell)) + 5;
-    const auto field = distanceField(outline, g, bandCells);
+    const auto field = distanceField(outline, g, bandCells * g.cell);
     const size_t count = field.size();
     auto inside = [&](size_t k) { return field[k] < 0; };
     // What the support is joined to, and how far its front comes forward round the joints.
@@ -162,7 +90,7 @@ std::vector<SurfaceVertex> supportSurface(std::span<const Ring> outline, const S
     }
     const auto joined = settings.joined.empty()
                             ? std::vector<float>{}
-                            : distanceField(settings.joined, g, int(std::ceil(widest / g.cell)) + 2);
+                            : distanceField(settings.joined, g, (std::ceil(widest / g.cell) + 2) * g.cell);
     auto hiddenByJoined = [&](size_t k) { return !joined.empty() && joined[k] < 0; };
     // How far the front comes forward round the joints at `p`, `distance` from what it is joined to, and
     // how steeply it does there (the blend's slope away from the solid, −de/dw, taken no nearer the

@@ -22,6 +22,7 @@ std::vector<BuildingVertex> buildingVertices(const buildings::Mesh& mesh) {
     out.reserve(mesh.vertices.size());
     for (const auto& v : mesh.vertices) {
         out.push_back(vertex(v.x, v.y, v.depth, v.normal, buildings::openness(v)));
+        out.back().settled = {0, 0, byte(v.clean), byte(v.groove)};
     }
     return out;
 }
@@ -32,16 +33,18 @@ std::vector<BuildingVertex> buildingVertices(const buildings::Mesh& mesh,
     out.reserve(shell.size());
     for (const auto& v : shell) {
         std::array<float, 3> normal{};
-        float open = 0;
+        float open = 0, clean = 0, groove = 0;
         for (size_t k = 0; k < 3; ++k) { // of the triangle, as they would be interpolated over it
             const auto& corner = mesh.vertices[v.triangle + k];
             for (size_t axis = 0; axis < 3; ++axis) {
                 normal[axis] += v.weights[k] * corner.normal[axis];
             }
             open += v.weights[k] * buildings::openness(corner);
+            clean += v.weights[k] * corner.clean;
+            groove += v.weights[k] * corner.groove;
         }
         out.push_back(vertex(v.x, v.y, v.depth, normal, open));
-        out.back().settled = {byte(v.minerals), byte(v.sediment), 0, 0};
+        out.back().settled = {byte(v.minerals), byte(v.sediment), byte(clean), byte(groove)};
     }
     return out;
 }

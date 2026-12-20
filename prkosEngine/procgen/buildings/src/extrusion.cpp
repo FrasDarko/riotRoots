@@ -27,7 +27,7 @@ constexpr double smoothCorner = .866; // 30 degrees
 /// light; nearer the front, in proportion.
 constexpr float hollowShade = .38f;
 /// A rounded edge or a cove is drawn in this many steps.
-constexpr int roundSteps = 4, coveSteps = 4;
+constexpr int roundSteps = 4, coveSteps = 4, windowRoundSteps = 3;
 /// The structure is probed for its thickness this far in from an edge, at most.
 constexpr double thickestM = 3;
 /// How far along an edge reaches what happens at its end: a thinner rounding, a cove running out.
@@ -38,6 +38,12 @@ constexpr int endSteps = 4;
 /// share of that, drawn in this many steps across.
 constexpr double jambShare = .53, jambRound = .89;
 constexpr int jambSteps = 8;
+/// The bottom of a vent takes this much of a hollow's shade: it lies in a hollow of its own.
+constexpr float recessShade = 1.3f;
+/// Surfaces of a window that meet in a curve overlap by this much, so that no seam shows between them.
+constexpr double underlapM = .01;
+/// Where the groove round a frame begins (MeshVertex::groove): 0 would be the plain wall.
+constexpr float grooveStart = 1 / 255.f;
 
 WorldPoint unit(WorldPoint v) {
     const double length = std::hypot(v.x, v.y);
@@ -429,40 +435,116 @@ struct Builder {
         return {v.x * s, v.y * s};
     }
 
-    // A window's soft edge: from the rear wall round into the opening, which shows what lies behind.
-    void window(const Ring& ring, double depth) {
-        const auto n = normalsOf(ring);
-        double left = ring[0].x, right = left, top = ring[0].y, bottom = top;
-        for (const auto p : ring) {
-            left = std::min(left, p.x);
-            right = std::max(right, p.x);
-            top = std::min(top, p.y);
-            bottom = std::max(bottom, p.y);
-        }
-        const double e = std::min(style.windowEdgeM, .45 * std::min(right - left, bottom - top));
-        if (e <= 0) {
-            return;
-        }
-        Line from;
-        for (size_t k = 0; k < ring.size(); ++k) {
-            from.at.push_back(ring[k]);
-            from.back.push_back(depth);
-            from.normal.push_back(towardsViewer);
-        }
-        for (int s = 1; s <= roundSteps; ++s) {
-            const double theta = std::numbers::pi / 2 * s / roundSteps;
-            Line to;
-            for (size_t k = 0; k < ring.size(); ++k) {
-                // The window's ring has the window on its right: its outward normal points out of it.
-                const WorldPoint centre{-n.corners[k].x, -n.corners[k].y};
-                to.at.push_back(along(ring[k], centre, e * std::sin(theta)));
-                to.back.push_back(depth + e * (1 - std::cos(theta)));
-                to.normal.push_back(normalOf(times(centre, std::sin(theta)), std::cos(theta)));
+    // Fill rings (even-odd) at one depth, facing the viewer, in few pieces however many points the rings
+    // have: a wall with the openings of a whole mosaic in it.
+    void fillMerged(std::span<const Ring* const> rings, const MeshVertex& like,
+                    std::vector<MeshVertex>& out) const {
+        geometry::ringTrapezoids(rings, [&](const Ring& q) {
+            for (const size_t k : {0, 1, 2, 0, 2, 3}) {
+                auto v = at(q[k], like.depth, like.normal, like.face, like.hollow);
+                v.clean = like.clean;
+                out.push_back(v);
             }
-            for (size_t k = 0; k < ring.size(); ++k) {
-                quad(from, to, k, (k + 1) % ring.size(), Face::Rear, rear);
+        });
+    }
+    // What of a window lies behind the face of its wall and shows in its openings, drawn before the wall: the
+    // sills, from the rounding of the edge through the wall, and the bottom of a vent.
+    void behindWall(const CastWindow& window) {
+        std::vector<MeshVertex> drawn;
+        for (const auto& frame : window.frames) {
+            for (const auto& pane : frame.panes) {
+                const size_t count = pane.ring.size();
+                if (window.blind) {
+                    const Ring* bottom = &pane.ring;
+                    fillMerged({&bottom, 1},
+                               {0, 0, float(window.faceM + window.thicknessM), towardsViewer, Face::Rear,
+                                recessShade, 1},
+                               drawn);
+                }
+                const auto n = normalsOf(pane.ring); // out of the opening, into the ceramic round it
+                for (size_t k = 0; k < count; ++k) {
+                    const size_t j = (k + 1) % count;
+                    // The ceramic faces into the opening; only what faces up is seen.
+                    if (n.edges[k].y <= 1e-9) {
+                        continue;
+                    }
+                    const auto corner = [&](size_t v, bool far) {
+                        // Starting a little under the rounding drawn over it.
+                        const double rim =
+                            std::max(0., pane.rimM[v] - (window.ribs.empty() ? 0. : underlapM));
+                        const double back = !far           ? rim
+                                            : window.blind ? window.thicknessM
+                                                           : std::max(rim, window.thicknessM - rim);
+                        return at(pane.ring[v], window.faceM + back,
+                                  normalOf({-n.corners[v].x, -n.corners[v].y}, 0), Face::Rear);
+                    };
+                    const auto a0 = corner(k, false), b0 = corner(j, false), b1 = corner(j, true),
+                               a1 = corner(k, true);
+                    drawn.insert(drawn.end(), {a0, b0, b1, a0, b1, a1});
+                }
             }
-            from = std::move(to);
+        }
+        for (auto& v : drawn) {
+            v.clean = 1;
+        }
+        rear.insert(rear.end(), drawn.begin(), drawn.end());
+    }
+    // A window's frames on the face of their wall, drawn after it: the groove round each, its clean face, and
+    // its inner edge curving back; or, with ribs, the one surface of that edge and them.
+    void onWall(const CastWindow& window) {
+        std::vector<MeshVertex> drawn;
+        for (const auto& frame : window.frames) {
+            const std::array<const Ring*, 2> face{&frame.outer, &frame.mouth};
+            fillMerged(face, {0, 0, float(window.faceM), towardsViewer, Face::Rear}, drawn);
+            const auto& mouth = frame.mouth;
+            if (!window.ribs.empty() || frame.panes.size() != 1 ||
+                frame.panes[0].ring.size() != mouth.size()) {
+                continue;
+            }
+            const auto& pane = frame.panes[0];
+            const auto lineAt = [&](double theta, double out = 0) { // `out`: so far out over the frame
+                Line line;
+                for (size_t k = 0; k < mouth.size(); ++k) {
+                    const WorldPoint in{pane.ring[k].x - mouth[k].x, pane.ring[k].y - mouth[k].y};
+                    const double sine = std::sin(theta), cosine = std::cos(theta);
+                    line.at.push_back(
+                        along({mouth[k].x + in.x * sine, mouth[k].y + in.y * sine}, unit(in), -out));
+                    line.back.push_back(window.faceM + pane.rimM[k] * (1 - cosine));
+                    line.normal.push_back(normalOf(times(unit(in), sine), cosine));
+                }
+                return line;
+            };
+            auto from = lineAt(0, underlapM);
+            for (int s = 1; s <= windowRoundSteps; ++s) {
+                auto to = lineAt(std::numbers::pi / 2 * s / windowRoundSteps);
+                for (size_t k = 0; k < mouth.size(); ++k) {
+                    quad(from, to, k, (k + 1) % mouth.size(), Face::Rear, drawn);
+                }
+                from = std::move(to);
+            }
+        }
+        for (const auto& v : window.ribs) {
+            drawn.push_back(at({v.x, v.y}, v.depth, v.normal, Face::Rear));
+        }
+        for (auto& v : drawn) {
+            v.clean = 1;
+        }
+        rear.insert(rear.end(), drawn.begin(), drawn.end());
+        for (const auto& frame : window.frames) {
+            const auto n = normalsOf(frame.outer); // into the opening's side: the frame lies on the right
+            const size_t count = frame.outer.size();
+            for (size_t k = 0; k < count && window.grooveM > 0; ++k) {
+                const size_t j = (k + 1) % count;
+                const auto corner = [&](size_t v, bool far) {
+                    auto c = at(far ? along(frame.outer[v], n.corners[v], window.grooveM) : frame.outer[v],
+                                window.faceM, towardsViewer, Face::Rear);
+                    c.groove = far ? 1 : grooveStart;
+                    return c;
+                };
+                const auto a0 = corner(k, false), b0 = corner(j, false), b1 = corner(j, true),
+                           a1 = corner(k, true);
+                rear.insert(rear.end(), {a0, b0, b1, a0, b1, a1});
+            }
         }
     }
 
@@ -633,18 +715,27 @@ Mesh extrude(std::span<const Building> buildings, const Style& style, const Pers
         for (const auto& ring : inside->rings) {
             back.push_back(&ring);
         }
-        std::vector<const Ring*> windows;
-        if (inside->depthM == style.depthM) {
-            for (const auto& window : building->windows) {
-                if (insideEvenOdd(inside->rings, window.front())) {
-                    windows.push_back(&window);
+        const auto inThisWall = [&](const CastWindow& window) {
+            return std::abs(window.faceM - inside->depthM) < 1e-9 && !window.frames.empty() &&
+                   insideEvenOdd(inside->rings, window.frames.front().outer.front());
+        };
+        std::vector<const CastWindow*> windows;
+        for (const auto& window : building->windows) {
+            if (inThisWall(window)) {
+                windows.push_back(&window);
+                builder.behindWall(window);
+                for (const auto& frame : window.frames) {
+                    back.push_back(&frame.mouth); // the wall runs on under the frame: no seam between them
                 }
             }
         }
-        back.insert(back.end(), windows.begin(), windows.end());
-        builder.fill(back, inside->depthM, Face::Rear, builder.rear);
+        if (windows.empty()) {
+            builder.fill(back, inside->depthM, Face::Rear, builder.rear);
+            continue;
+        }
+        builder.fillMerged(back, {0, 0, float(inside->depthM), towardsViewer, Face::Rear}, builder.rear);
         for (const auto* window : windows) {
-            builder.window(*window, inside->depthM);
+            builder.onWall(*window);
         }
     }
     for (const auto& building : buildings) {

@@ -62,10 +62,16 @@ LevelEditor::LevelEditor(const char* filename, SDL_Window* window, Graphics& gra
 }
 void LevelEditor::cancelGesture() {
     dirtyCanvas |= dragging || !draft.empty() || curveDrag || trail || terrainDraft || roomDraft ||
-                   openingDraft || tunnelDraft || tunnelPreview || platformDraft || platformPreview;
+                   openingDraft || windowDraft || tunnelDraft || tunnelPreview || platformDraft ||
+                   platformPreview;
     draft.clear();
     roomDraft.reset();
     openingDraft.reset();
+    windowDraft.reset();
+    windowGrab = false;
+    if (!selectedWindow()) {
+        chosenWindow.reset(); // it was being drawn, or undone
+    }
     tunnelDraft.reset();
     tunnelPreview.reset();
     platformDraft.reset();
@@ -102,6 +108,7 @@ bool LevelEditor::confirm(std::string requested) {
 }
 void LevelEditor::selectAt(WorldPoint point, double tolerance, bool inspectFields) {
     chosenOpening.reset();
+    chosenWindow.reset();
     tunnelPoint.reset();
     platformPoint.reset();
     auto previous = std::move(selected);
@@ -431,6 +438,10 @@ void LevelEditor::action(SDL_Keycode key, prkos::Camera& camera, bool saveAs) tr
         }
         if (chosenOpening) {
             deleteBuildingOpening();
+            break;
+        }
+        if (chosenWindow) {
+            deleteBuildingWindow();
             break;
         }
         if (kind == Kind::BuildingTunnel) {

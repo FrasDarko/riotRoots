@@ -67,7 +67,7 @@ canvas. Foundry stops you there, so the level is never lost.
 | Surface | P | drag once for a straight deck, or click its vertices one by one. **Enter** finishes, **Esc** cancels. |
 | Mount | A | click below a deck to place a bearing that can carry it |
 | Reserve | R | drag a rectangle that construction must keep free |
-| Building | B | four modes; **B** again goes on to the next. **Room**: drag a rectangle to draw a room; drag a room to move it, its edges and corners to resize it; double-click a wall, deck or roof to open it. **Opening**: click a wall, deck or roof to open it; before the click, the opening it would add is outlined in green with what it does, and the buildings are shown as it would leave them. **Tunnel**: click the points of a tunnel (below). **Platform**: click the points of a platform's top (below). |
+| Building | B | four modes; **B** again goes on to the next. **Room**: drag a rectangle to draw a room; drag a room to move it, its edges and corners to resize it; double-click a wall, deck or roof to open it. **Opening**: click a wall, deck or roof to open it; before the click, the opening it would add is outlined in green with what it does, and the buildings are shown as it would leave them. Drag across a rear wall to draw a window of the kind chosen on the toolbar (below). **Tunnel**: click the points of a tunnel (below). **Platform**: click the points of a platform's top (below). |
 
 ### Buildings
 
@@ -117,9 +117,9 @@ rooms meet are (**Joint pinch**), how unlike one room's sides are (**Asymmetry**
 structure thickens round corners and where rooms join (**Corner thickening**), how deep the
 buildings reach back, and a seed that varies the swelling. **Rounded edges (profile E)**, on by
 default, rounds the front's edges back into the depth by the local thickness, with a cove where the
-rear wall meets a floor or a ceiling (**Rear cove**), a jamb in the back of each side opening
-(**Jamb depth**) and a soft edge round windows (**Window edge**); off, the faces are flat with a
-**Bevel** along the front. **Rib width** sets the width of the platforms' supports. **Openings**
+rear wall meets a floor or a ceiling (**Rear cove**) and a jamb in the back of each side opening
+(**Jamb depth**); off, the faces are flat with a **Bevel** along the front. **Rib width** sets the
+width of the platforms' supports. **Openings**
 turns automatic passages, hatches and entrances on and off and sets the passages' height, the width of
 hatches and roof openings and how far their edges are rounded. Each slider is one undo step. **Material** sets what all the level's buildings are cast from, a matt ceramic
 with patches of four colours in its mass: the **Palette** (five of them), the **Pattern seed** (where the
@@ -133,9 +133,42 @@ corner and joint and stays where it is while you lengthen a platform or move a w
 buildings look, and nothing is cast again. Buildings are drawn in the level's view: the front shows the cut through the mass,
 every room shows its rear wall, and the tops of roofs and floors run back.
 
-A room's **Windows** (in its section of the tab) go through its rear wall: **Add window** opens one in
-its upper middle, and its sides and corner radius are set in metres. A window shows only where the rear
-wall is, and moves with its room.
+#### Windows
+
+Windows open the rear wall of a room or a tunnel. You draw a rectangle where you want them; what is
+cast in it follows from the building. In the Building tool's **Opening** mode choose the kind on the
+toolbar and drag across a rear wall, or press **Add window** in the inspector of a selected room or
+tunnel. The kinds:
+
+| Kind | What it casts |
+| --- | --- |
+| **Mosaic** | many openings of unlike sizes that fit together like a puzzle, each in a clean frame of its own; for a tall tower draw one over its whole height |
+| **Panorama: honeycomb** | one large opening, divided by ribs into a few round cells |
+| **Panorama: branches** | one large opening with a rib that branches across it |
+| **Panorama: long span** | one large opening for a long hall, thin forks of ribs near its ends only |
+| **Clerestory** | a shallow band along the top of what is free of the wall, for rooms half in the rock |
+| **Vent** | a few small blind recesses, for tunnels and rooms inside the rock |
+| **Plain** | one opening with one frame |
+
+Openings keep clear of floors, ceilings, decks, platforms, the rock behind the wall, other windows and
+supports, and prefer not to lie behind a column. When any of those changes they are arranged anew by
+themselves, whichever was drawn first; your rectangle stays as you drew it. The panel says what came of it
+(**9 openings, fitted to what is free of the wall**), and a rectangle in which nothing could be cast is
+outlined in red. A window never digs: behind a wall in the rock only a vent can be cast.
+
+Click a window in Opening mode to choose it, drag it to move it, an edge or a corner to resize it;
+**Delete** removes it. It moves with its room, and with a tunnel that is moved as a whole. In the
+inspector, under **Windows**, the chosen one has:
+
+- **Type**: another kind starts with the sizes that suit it;
+- **Cell count** (mosaic and honeycomb; **Auto** goes by the area), **Size variety** and **Organic** (how
+  far borders, outline and ribs bend);
+- **Frame gap**, **Frame width**, **Rib width** (panoramas) and **Rounding**, in metres;
+- **Seed** and **Next**: another arrangement; the same seed always gives the same one;
+- its sides in metres, and **Remove window**.
+
+Every change is one undo step. **File → Examples → Windows** shows every kind but the plain one in a hall, a tower, a
+room with a platform and a column, a room half in the rock and rooms inside it.
 
 #### Buildings in the rock
 
@@ -238,7 +271,8 @@ on another platform, a deck or a roof it widens into that top and keeps clear of
 from the end by itself when the lower platform is drawn shorter. Supports stand only on what is left:
 on rock no building takes, never on their own slab, and never through a room's free space. Where
 nothing can carry it, the slab stays and the place is marked with a red cross, **no support**.
-**No supports** keeps the slab and its joints alone.
+**Indoors too** also lets a column stand on a room's floor under a platform in that room; windows in the
+wall behind make way for it. **No supports** keeps the slab and its joints alone.
 
 The **Select** tool (or the Platform mode, for the selected platform's points) edits a platform: drag
 a point to move it (its supports follow), a segment to move both its ends; a double click on its top

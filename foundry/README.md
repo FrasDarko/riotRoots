@@ -19,6 +19,7 @@ foundry/
                 rockLook.cpp      its Rock look section and the mask views of the rock
                 buildingTool.cpp  the Building tool, the buildings drawn in depth, the Buildings tab
                 buildingContacts.cpp  the traces where buildings meet the rock, and their joints
+                buildingWindows.cpp  windows: drawing, choosing, resizing and their inspector
                 buildingTunnels.cpp  the Building tool's Tunnel mode and tunnel editing
                 buildingPlatforms.cpp  the Building tool's Platform mode and platform editing
                 levelEditor.cpp   commands (action), selection, canvas drawing

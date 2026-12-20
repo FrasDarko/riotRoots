@@ -377,7 +377,6 @@ constexpr std::pair<const char*, double buildings::Style::*> styleFields[] = {
     {"bevelM", &buildings::Style::bevelM},
     {"rearCoveM", &buildings::Style::rearCoveM},
     {"jambM", &buildings::Style::jambM},
-    {"windowEdgeM", &buildings::Style::windowEdgeM},
     {"ribM", &buildings::Style::ribM},
     {"contactM", &buildings::Style::contactM}};
 constexpr std::pair<const char*, bool buildings::Style::*> styleSwitches[] = {
@@ -469,6 +468,79 @@ buildings::Opening openingFrom(const Json& record) {
     }
     return opening;
 }
+// Windows are saved as their rectangle, their kind and the numbers that differ from that kind's own.
+constexpr std::pair<buildings::WindowKind, const char*> windowKinds[] = {
+    {buildings::WindowKind::Plain, "plain"},
+    {buildings::WindowKind::Mosaic, "mosaic"},
+    {buildings::WindowKind::Honeycomb, "honeycomb"},
+    {buildings::WindowKind::BranchNetwork, "branches"},
+    {buildings::WindowKind::LongSpan, "longSpan"},
+    {buildings::WindowKind::Clerestory, "clerestory"},
+    {buildings::WindowKind::Vent, "vent"}};
+constexpr std::pair<const char*, double buildings::Window::*> windowFields[] = {
+    {"radiusM", &buildings::Window::radiusM}, {"variety", &buildings::Window::variety},
+    {"organic", &buildings::Window::organic}, {"gapM", &buildings::Window::gapM},
+    {"frameM", &buildings::Window::frameM},   {"ribM", &buildings::Window::ribM}};
+Json buildingWindowsJson(const std::vector<buildings::Window>& windows) {
+    auto list = Json::array();
+    for (const auto& window : windows) {
+        const auto& b = window.bounds;
+        Json record{{"left", b.left}, {"right", b.right}, {"top", b.top}, {"bottom", b.bottom}};
+        for (const auto& [kind, name] : windowKinds) {
+            if (kind == window.kind) {
+                record["kind"] = name;
+            }
+        }
+        const auto usual = buildings::windowOf(window.kind, b);
+        for (const auto& [name, field] : windowFields) {
+            if (window.*field != usual.*field) {
+                record[name] = window.*field;
+            }
+        }
+        if (window.cells != usual.cells) {
+            record["cells"] = window.cells;
+        }
+        if (window.seed != usual.seed) {
+            record["seed"] = window.seed;
+        }
+        list.push_back(std::move(record));
+    }
+    return list;
+}
+std::vector<buildings::Window> buildingWindowsFrom(const Json& owner) {
+    std::vector<buildings::Window> windows;
+    if (!owner.contains("windows")) {
+        return windows;
+    }
+    for (const auto& record : array(owner, "windows")) {
+        ensure(record.is_object(), "Expected a window object");
+        auto kind = buildings::WindowKind::Plain;
+        if (record.contains("kind")) {
+            ensure(record.at("kind").is_string(), "A window's kind must be a name");
+            const auto name = record.at("kind").get<std::string>();
+            const auto known =
+                std::ranges::find_if(windowKinds, [&](const auto& k) { return name == k.second; });
+            ensure(known != std::end(windowKinds), "Unknown kind of window");
+            kind = known->first;
+        }
+        auto window = buildings::windowOf(kind, bounds(record));
+        for (const auto& [name, field] : windowFields) {
+            if (record.contains(name)) {
+                ensure(record.at(name).is_number(), std::string("A window's ") + name + " must be a number");
+                window.*field = record.at(name).get<double>();
+            }
+        }
+        if (record.contains("cells")) {
+            ensure(record.at("cells").is_number_integer(), "A window's cells must be a whole number");
+            window.cells = record.at("cells").get<int>();
+        }
+        if (record.contains("seed")) {
+            window.seed = seedValue(record.at("seed"));
+        }
+        windows.push_back(window);
+    }
+    return windows;
+}
 Json buildingTunnelJson(const buildings::Tunnel& tunnel) {
     Json record{{"id", idText(tunnel.id)}};
     auto points = Json::array();
@@ -493,6 +565,9 @@ Json buildingTunnelJson(const buildings::Tunnel& tunnel) {
         if (tunnel.*field != defaults.*field) {
             record[name] = tunnel.*field;
         }
+    }
+    if (!tunnel.windows.empty()) {
+        record["windows"] = buildingWindowsJson(tunnel.windows);
     }
     return record;
 }
@@ -529,6 +604,7 @@ buildings::Tunnel buildingTunnelFrom(const Json& record) {
             tunnel.*field = record.at(name).get<bool>();
         }
     }
+    tunnel.windows = buildingWindowsFrom(record);
     return tunnel;
 }
 Json buildingPlatformJson(const buildings::Platform& platform) {
@@ -546,6 +622,8 @@ Json buildingPlatformJson(const buildings::Platform& platform) {
     }
     if (platform.supports == buildings::SupportMode::None) {
         record["supports"] = "none";
+    } else if (platform.supports == buildings::SupportMode::Indoors) {
+        record["supports"] = "indoors";
     }
     if (platform.inherit != defaults.inherit) {
         record["inherit"] = platform.inherit;
@@ -574,8 +652,11 @@ buildings::Platform buildingPlatformFrom(const Json& record) {
     if (record.contains("supports")) {
         ensure(record.at("supports").is_string(), "A platform's supports must be a string");
         const auto mode = record.at("supports").get<std::string>();
-        ensure(mode == "auto" || mode == "none", "A platform's supports are auto or none");
-        platform.supports = mode == "none" ? buildings::SupportMode::None : buildings::SupportMode::Auto;
+        ensure(mode == "auto" || mode == "none" || mode == "indoors",
+               "A platform's supports are auto, indoors or none");
+        platform.supports = mode == "none"      ? buildings::SupportMode::None
+                            : mode == "indoors" ? buildings::SupportMode::Indoors
+                                                : buildings::SupportMode::Auto;
     }
     if (record.contains("inherit")) {
         ensure(record.at("inherit").is_boolean(), "Platform inherit must be true or false");
@@ -650,16 +731,7 @@ Json buildingsJson(const std::vector<buildings::Room>& rooms, const buildings::S
                    {"top", b.top},
                    {"bottom", b.bottom}};
         if (!room.windows.empty()) {
-            auto windows = Json::array();
-            for (const auto& window : room.windows) {
-                const auto& w = window.bounds;
-                windows.push_back({{"left", w.left},
-                                   {"right", w.right},
-                                   {"top", w.top},
-                                   {"bottom", w.bottom},
-                                   {"radiusM", window.radiusM}});
-            }
-            saved["windows"] = std::move(windows);
+            saved["windows"] = buildingWindowsJson(room.windows);
         }
         if (!room.terrainMasking) {
             saved["terrainMasking"] = false;
@@ -715,17 +787,7 @@ void buildingsFrom(const Json& record, std::vector<buildings::Room>& rooms, buil
     for (const auto& item : array(record, "rooms")) {
         ensure(item.is_object(), "Expected a building room object");
         buildings::Room room{owner(item), bounds(item)};
-        if (item.contains("windows")) {
-            for (const auto& window : array(item, "windows")) {
-                ensure(window.is_object(), "Expected a window object");
-                buildings::Window w{bounds(window)};
-                if (window.contains("radiusM")) {
-                    ensure(window.at("radiusM").is_number(), "A window's radius must be a number");
-                    w.radiusM = window.at("radiusM").get<double>();
-                }
-                room.windows.push_back(w);
-            }
-        }
+        room.windows = buildingWindowsFrom(item);
         if (item.contains("terrainMasking")) {
             ensure(item.at("terrainMasking").is_boolean(), "A room's terrainMasking must be true or false");
             room.terrainMasking = item.at("terrainMasking").get<bool>();
@@ -945,24 +1007,26 @@ void LevelDocument::validate() const {
         validateFrame(edit.frame);
         validateInfill(edit.infill);
     }
+    const auto validateWindows = [](const std::vector<buildings::Window>& windows) {
+        for (const auto& window : windows) {
+            const auto& w = window.bounds;
+            ensure(window.valid() && w.right - w.left >= minimumPointSpacingM &&
+                       w.bottom - w.top >= minimumPointSpacingM,
+                   "Invalid building window");
+        }
+    };
     for (const auto& room : buildingRooms) {
         const auto& b = room.bounds;
         ensure(!room.id.empty() && ids.insert(room.id).second && std::isfinite(b.left) &&
                    std::isfinite(b.right) && std::isfinite(b.top) && std::isfinite(b.bottom) &&
                    b.right - b.left >= minimumPointSpacingM && b.bottom - b.top >= minimumPointSpacingM,
                "Invalid or duplicate building room");
-        for (const auto& window : room.windows) {
-            const auto& w = window.bounds;
-            ensure(std::isfinite(w.left) && std::isfinite(w.right) && std::isfinite(w.top) &&
-                       std::isfinite(w.bottom) && w.right - w.left >= minimumPointSpacingM &&
-                       w.bottom - w.top >= minimumPointSpacingM && std::isfinite(window.radiusM) &&
-                       window.radiusM >= 0 && window.radiusM <= 10,
-                   "Invalid building window");
-        }
+        validateWindows(room.windows);
     }
     for (const auto& tunnel : buildingTunnels) {
         ensure(!tunnel.id.empty() && ids.insert(tunnel.id).second && tunnel.valid(),
                "Invalid or duplicate building tunnel");
+        validateWindows(tunnel.windows);
     }
     for (const auto& platform : buildingPlatforms) {
         ensure(!platform.id.empty() && ids.insert(platform.id).second && platform.valid(),

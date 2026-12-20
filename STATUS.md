@@ -106,8 +106,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
   decisions. Buildings are drawn in the level's view: the
   front cross-section, every room's rear wall with its windows, the tops of roofs and floors, and the
   front's edges rounded back into the depth (profile E: by the local thickness, with coves at the rear
-  wall, jambs in side openings and soft window edges; or flat with a bevel). The cast outline never changes the rooms' floors
-  or their solid. Foundry no longer generates, shows or edits the earlier rooms: a level that holds them
+  wall and jambs in side openings; or flat with a bevel). The cast outline never changes the rooms'
+  floors or their solid. Foundry no longer generates, shows or edits the earlier rooms: a level that holds them
   keeps them in its file, the game still shows them, and Foundry's code for editing them is still to be
   removed.
 - All buildings of a level are cast from one ceramic with patches of four colours in its mass
@@ -116,6 +116,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
   it. Its skin has large shallow cells, cracked along their borders and finely crackled in places, as relief
   the light sees (kept on the GPU as the view moves). The designer sets the palette, the seed, the patch size,
   the cells, the crackle and the strengths in Foundry's Buildings tab.
+- Rear walls of rooms and tunnels have windows (`prkos/procgen/buildings/windows.hpp`): the designer draws a
+  rectangle in Opening mode and picks a kind (a mosaic of openings that fit together, three panoramas
+  with ribs, a clerestory, vents), and the openings, clean ceramic frames and ribs are cast from it by
+  seed. They follow the finished building: floors, decks, supports and rock keep their place, whichever was
+  drawn first, and only the windows a change reaches are worked out again. A platform can ask for columns
+  inside a room. Windows are open; there is no glass, and no light of its own comes in through them.
 - Buildings also have tunnels: the designer clicks their points in the Building tool's Tunnel mode,
   with snapping (tunnel ends, openings, tunnel lines, room floors, the grid), 15 degree steps and a
   live cast. One tunnel is a corridor, a slope and a shaft in turn; its line is its floor (exactly

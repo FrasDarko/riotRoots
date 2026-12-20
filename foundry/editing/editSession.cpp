@@ -1,11 +1,13 @@
 #include "editSession.hpp"
 #include "prkos/core/localSeed.hpp"
 #include "prkos/level/levelBuildings.hpp"
+#include "tunnelEditing.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <random>
 #include <stdexcept>
+#include <utility>
 namespace foundry {
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -350,11 +352,7 @@ void EditSession::refreshBuildings() {
     built.emplace(rock ? rock->ground : prkos::GroundSurvey{}, cast, current.authored.paths);
 }
 prkos::buildings::Surroundings EditSession::surroundings(bool draft) const {
-    prkos::buildings::Surroundings around;
-    if (rock) {
-        // The rock lives as long as the session's terrain; the cast keeps the one it was made with.
-        around.rock = [terrain = rock](prkos::WorldPoint p) { return terrain->solid(p); };
-    }
+    auto around = prkos::rockAround(rock);
     around.rockRevision = castRockRevision;
     around.draft = draft;
     around.previous = cast;
@@ -553,6 +551,9 @@ void EditSession::translateMany(const std::set<prkos::organic::Id>& owners, prko
                     for (auto& point : tunnel.points) {
                         movePoint(point.at);
                     }
+                    for (auto& window : tunnel.windows) {
+                        moveBounds(window.bounds);
+                    }
                     followTunnel(doc, tunnel.id);
                     ++moved;
                 }
@@ -658,10 +659,14 @@ void EditSession::setBuildingWindows(const prkos::organic::Id& id,
     edit(
         [&](auto& doc) {
             const auto room = std::ranges::find(doc.buildingRooms, id, &prkos::buildings::Room::id);
-            if (room == doc.buildingRooms.end()) {
-                throw std::invalid_argument("Select an existing building room.");
+            const auto tunnel = std::ranges::find(doc.buildingTunnels, id, &prkos::buildings::Tunnel::id);
+            if (room != doc.buildingRooms.end()) {
+                room->windows = std::move(windows);
+            } else if (tunnel != doc.buildingTunnels.end()) {
+                tunnel->windows = std::move(windows);
+            } else {
+                throw std::invalid_argument("Select an existing building room or tunnel.");
             }
-            room->windows = std::move(windows);
             doc.validate();
         },
         {}, false, amend);
@@ -723,7 +728,8 @@ void EditSession::setBuildingTunnel(const prkos::buildings::Tunnel& tunnel, bool
                 throw std::invalid_argument("Select an existing tunnel.");
             }
             const bool moved = it->points != tunnel.points || it->line != tunnel.line;
-            *it = tunnel;
+            const auto was = std::exchange(*it, tunnel);
+            carryWindows(was, *it);
             if (moved) {
                 followTunnel(doc, tunnel.id);
             }

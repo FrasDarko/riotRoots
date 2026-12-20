@@ -13,6 +13,7 @@ void main() {
 #else
 layout(location = 0) in vec3 materialAt;
 layout(location = 2) in vec4 facing;
+layout(location = 3) in vec4 settledThere; // z: the clean ceramic of a window, which has no such skin.
 // Metres. Of the large cells' network and the fine crackle's (ReliefSizes): one over the cells' size, how far
 // their borders are displaced, one over the waves of that, the reach.
 layout(set = 3, binding = 0, std140) uniform Skin {
@@ -156,6 +157,10 @@ vec3 skinSlope(vec3 outward) {
     return slope * min(1., crackle.w / max(length(slope), 1e-6));
 }
 void main() {
+    if (settledThere.z > .5) { // alike over a triangle
+        texel = vec4(vec3(128. / 255.), 1);
+        return;
+    }
     vec3 n = normalize(facing.xyz);
     vec3 slope = skinSlope(vec3(n.xy, -n.z)); // in the material's frame, where z runs back
     texel = vec4((slope / crackle.w * 127. + 128.) / 255., 1);

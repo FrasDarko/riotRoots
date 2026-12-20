@@ -10,13 +10,17 @@ platforms that need them, and draws it all in depth in the level's oblique view.
 | --- | --- |
 | `prkos/procgen/buildings/buildings.hpp` | `Room` (with its `Window`s), `Tunnel`, `Platform` and `Opening` (authored), `Style` (how buildings are cast), `Surroundings` (the rock, and the previous cast to reuse), `generate` and its `Building`: the exact footprint, the cast outline, the hollows, the partitions and decks rooms share, the tunnels' space, the openings (`Cut`), the floors, the gameplay solid, its cast section, the supports and the places left `Unsupported`, and what it takes of the rock (`cut`, `taken`) |
 | `prkos/procgen/buildings/supports.hpp` | The geometry of supports: `bridgeGraph`, `cantileverGraph` and `treeGraph` (layouts as graphs of ribs), `supportOutline` (the rings a graph casts) and `supportSurface` (its rounded face in depth) |
+| `prkos/procgen/buildings/windows.hpp` | `Window` (authored: a rectangle on a rear wall, a `WindowKind` and its sizes), `windowOf` (a window with the sizes that suit its kind) and `CastWindow`: the clean frames, the openings and the ribs cast from it |
 | `prkos/procgen/buildings/terrainCut.hpp` | `cutField`: the rock the buildings take as a field a renderer samples (the signed distance to the edge of the cut, the contact with the shell left in, and how far back it reaches) |
 | `prkos/procgen/buildings/extrusion.hpp` | `extrude`: a building as triangles in draw order (the rear wall with its windows, the supports, faces running back, the front cross-section with its rounded or bevelled edge), where each vertex lies in the material and how much of the light gets there |
 | `prkos/procgen/buildings/material.hpp` | `Material`: what a level's buildings are cast from, a ceramic with pigment of four colours in its mass and a skin of shallow, cracked cells; its `palettes`, `pigmentShares`, which pigment lies at a place, and `reliefAt`, the height and slope of its skin there |
 
 Internal: `src/casting.hpp` (the control polygon of a cast ring, shared by rooms, tunnels and
-platforms), `src/tunnels.hpp` (a tunnel's exact space and structure, and their casting) and
-`src/platforms.hpp` (a platform's slab and cast shape, and where its supports go).
+platforms), `src/tunnels.hpp` (a tunnel's exact space and structure, and their casting),
+`src/platforms.hpp` (a platform's slab and cast shape, and where its supports go), `src/windows.hpp`
+(casting one window; `src/windowSites.cpp` finds what stands round it), `src/windowLayout.hpp` (how a
+window is divided: cells, branches, spans) and `src/planeField.hpp` (distance fields on a grid and the
+outlines at a distance, for supports and windows).
 
 Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prkos::buildings`. Metres,
 +X right, +Y down.
@@ -145,8 +149,9 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     narrowed; the ribs along the face stay hidden in it, narrowed to fit, or are left out, G with
     them, and the joints between ribs and face are rounded by `jointRadiusM`. A building holds a
     support only where it reaches as far back as the support does (it passes behind a shallower
-    one). No part of a support may reach into a room, a tunnel or an open opening. Where nothing can
-    anchor one
+    one). No part of a support may reach into a room, a tunnel or an open opening, unless the platform
+    asks for it: on `SupportMode::Indoors` a column may stand on a room's floor under the slab. Where
+    nothing can anchor one
     the slab stays and the place is reported (`Building::unsupported`). A support's outline is
     `supportOutline` of its graph, blended into the buildings it is seated in, its depth
     `supportSurface` (profile E, about 0.30 m deep for a
@@ -161,7 +166,7 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
 11. **Depth** (`extrude`). The cast section is extruded back, drawn higher by the view's rise: the
     rear walls behind the building's inside (its rooms and the passages and hatches between them, so
     an opening between rooms never shows as a hole in it, at `Style::depthM`; its tunnels and
-    platforms at their own depth), the windows through it with a soft edge (`windowEdgeM`), the
+    platforms at their own depth), the windows through it (step 13), the
     supports behind the slab, the faces running back that the eye sees from above (each as deep as
     the room, tunnel or platform it belongs to) and the front cross-section (no front wall). Faces
     and supports are drawn lower first; a sloping face is drawn in pieces that each rise 3 cm at
@@ -242,6 +247,41 @@ Depends on: `prkos::geometry` (and `core`). No SDL, deterministic. Target: `prko
     there or not. An entrance that would lead into the rock is not proposed; an authored one there
     stays, `Cut::blocked`, so the designer sees it.
 
+13. **Windows** (`Building::windows`), cast last, into the rear walls of rooms and tunnels. The designer's
+    rectangle says where windows are wanted and is never changed; the finished building decides what
+    becomes of it.
+
+    *Where.* On a grid over the rectangle the free part of the wall is found by distance: less a strip
+    along floors, side walls, ceilings, decks and platforms (wider by the cove, and by what the fronts of
+    ceilings and decks hide in the level's oblique view), less 0.3 m round a support that comes as far back as
+    the wall, less the frames of the windows before it, and, for a window that goes through, less what
+    has no free space behind it: rock, or a deeper tunnel. A support that stands in front of the wall
+    takes nothing but makes a place less wanted, so openings move out from behind it where they can.
+    Every field is taken from the finished supports and walls, so the order of drawing does not matter.
+    A window never digs and never moves a wall; where nothing is free nothing is cast.
+
+    *How it is divided.* A `Mosaic` fills the outline with cells of three size classes: seeds are spread
+    with the seed's own random numbers, weighted, and settled as a power diagram; one smooth warp bends all
+    borders together, so neighbours keep fitting like the pieces of a puzzle and no cell is a copy of
+    another. Each cell then gets an opening of its own by metric distances: half the gap off the border,
+    a frame, rounded corners. A cell too small for an opening is taken out and the rest settle again.
+    A `Clerestory` is the same in one row along the top of what is free, and a `Vent` group two to five
+    small recesses, in the arrangement out of six that keeps most. The panoramas are one opening with one
+    frame and ribs: `Honeycomb` the borders of four to seven large cells, `BranchNetwork` a main rib
+    across with branches that leave it at a slant, `LongSpan` a thin fork at either end and a free middle.
+    An arrangement that would leave a splinter of an opening is tried again, then with fewer branches.
+
+    *In depth.* The edge of an opening curves back into the wall over a quarter circle and the wall's
+    thickness shows below it as a sill. Ribs are oval in section, lie in the middle of the wall and widen
+    into the frame; frame edge, ribs and forks are one surface found on one grid from the distance to the
+    openings, with its normal from the same function, so there are no seams, loose ends or doubled
+    profiles. Frames and ribs are the building's ceramic without its pigment pattern and wear
+    (`MeshVertex::clean`), with a shallow groove round each frame that only bends the light.
+
+    Windows are for the eye: no floor, no collision. A cast window carries a `key` of what it was derived
+    from, its own values and whatever of the building and the rock is near enough to matter, so a change
+    elsewhere takes it over from the previous cast (`Surroundings::previous`).
+
 What a player collides with is exact and does not depend on the casting: `Building::floors`,
 `Building::solid`, `Building::tunnelSpace` and the openings' boxes.
 
@@ -265,6 +305,11 @@ for (const auto& v : mesh.vertices) {                          // three per tria
     const auto p = prkos::buildings::materialPosition(mesh, v);
     const auto shares = prkos::buildings::pigmentShares(material, p); // of its palette's four colours
 }
+
+// A mosaic over the hall's rear wall: the openings it has room for, each in a clean frame.
+rooms[0].windows.push_back(prkos::buildings::windowOf(prkos::buildings::WindowKind::Mosaic, {1, 11, -4, -1}));
+built = prkos::buildings::generate(rooms, style, {}, ground);
+built.front().windows.front().frames;
 
 // A balcony out of the store's right wall, over rock that ends at the wall: a cantilever under it.
 prkos::buildings::Platform balcony{.id = u"balcony", .points = {{18.25, -2}, {26, -2}}};

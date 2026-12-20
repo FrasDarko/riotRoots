@@ -156,6 +156,10 @@ over a texel, so that cracks narrower than one fade instead of flickering. As th
 that comes into it is drawn; a change of the buildings, the material or the zoom's half octave draws the view
 anew. `building.frag` looks the slopes up and adds them to the tile's. Wear (chips, and fine
 scratches) takes the layered pack's growth fields, more outside, on tops and along front edges, in patches.
+The frames and ribs of windows are the same ceramic left clean (`MeshVertex::clean`): the palette's main
+colour alone, about a quarter of the fine relief (`buildings::cleanRelief`) and none of the skin, the wear or
+the minerals. The groove round a frame is not in the mesh: `MeshVertex::groove` says how far across it a pixel
+lies, and `grooveSlope` bends the normal there by the mean slope over the pixel, so it fades from afar.
 A change of the material uploads nothing. In Foundry `--focus x y width --channel albedo` captures the colour
 without light, `uv` slanting bands cut through space, which break where a surface's place does, and `normal`
 the normal the light takes.

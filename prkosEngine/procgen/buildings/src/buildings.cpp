@@ -5,6 +5,7 @@
 #include "prkos/geometry/contours.hpp"
 #include "prkos/procgen/buildings/terrainCut.hpp"
 #include "tunnels.hpp"
+#include "windows.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1883,33 +1884,6 @@ std::vector<std::vector<WorldPoint>> coveredStretches(const CutPart& part,
     }
     return lines;
 }
-// A window, inside the hollow of its room, its corners round: the window's side on the right.
-Ring windowRing(const Window& window, const Bounds& hollow) {
-    const Bounds b{std::max(window.bounds.left, hollow.left), std::min(window.bounds.right, hollow.right),
-                   std::max(window.bounds.top, hollow.top), std::min(window.bounds.bottom, hollow.bottom)};
-    if (width(b) < .05 || height(b) < .05) {
-        return {};
-    }
-    const double r = std::clamp(window.radiusM, 0., std::min(width(b), height(b)) / 2 - 1e-6);
-    const std::array<WorldPoint, 4> centres{{{b.right - r, b.top + r},
-                                             {b.right - r, b.bottom - r},
-                                             {b.left + r, b.bottom - r},
-                                             {b.left + r, b.top + r}}};
-    const int pieces = r > 1e-6 ? std::max(2, int(std::ceil(r * std::numbers::pi / 2 / chordM))) : 0;
-    Ring ring;
-    for (size_t c = 0; c < 4; ++c) {
-        // Clockwise on screen: from the top right corner round.
-        const double from = -std::numbers::pi / 2 + double(c) * std::numbers::pi / 2;
-        for (int k = 0; k <= pieces; ++k) {
-            const double a = from + std::numbers::pi / 2 * k / std::max(pieces, 1);
-            ring.push_back({centres[c].x + r * std::cos(a), centres[c].y + r * std::sin(a)});
-            if (pieces == 0) {
-                break;
-            }
-        }
-    }
-    return ring;
-}
 double lineY(std::span<const WorldPoint> line, double x) {
     if (x <= line.front().x) {
         return line.front().y;
@@ -1932,7 +1906,7 @@ bool Style::valid() const {
            in(cornerThickening, 0, 1) && in(coveM, 0, 2) && in(vault, 0, .5) && in(depthM, .5, 20) &&
            in(bevelM, 0, .3) && in(partitionM, .1, 2) && in(passageHeightM, .5, 6) &&
            in(passageWidthM, .3, 6) && in(openingRadiusM, 0, 1) && in(rearCoveM, 0, 2) && in(jambM, 0, 10) &&
-           in(windowEdgeM, 0, 1) && in(ribM, .1, 2) && in(contactM, 0, .5);
+           in(ribM, .1, 2) && in(contactM, 0, .5);
 }
 
 std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
@@ -1944,6 +1918,7 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
     std::vector<Building> built;
     std::vector<Region> bases; // by building: its solid without its platforms
     std::vector<double> slabDepths(platforms.size(), style.depthM);
+    std::vector<Bounds> roomHollows(rooms.size(), Bounds{});
     for (const auto& cluster : level.clusters) {
         const auto group = membersOf(level, cluster);
         Building building;
@@ -1987,6 +1962,7 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
             const auto& hollows = frame.hollows;
             std::vector<Bounds> cellList, boxes;
             for (const auto i : group.members) {
+                roomHollows[i] = hollows[i];
                 cellList.push_back(cells[i]);
                 if (width(hollows[i]) > touchM && height(hollows[i]) > touchM) {
                     boxes.push_back(hollows[i]);
@@ -2095,13 +2071,6 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
             }
             if (!cast.interior.empty()) {
                 building.interior.push_back({cast.interior, style.depthM});
-            }
-            for (const auto i : group.members) {
-                for (const auto& window : rooms[i].windows) {
-                    if (auto ring = windowRing(window, hollows[i]); ring.size() >= 3) {
-                        building.windows.push_back(std::move(ring));
-                    }
-                }
             }
         }
         Region base;
@@ -2227,6 +2196,10 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
         }
         return depth >= back;
     };
+    const auto inRoom = [&](size_t o, WorldPoint q) {
+        return std::ranges::any_of(built[o].hollows,
+                                   [&](const Hollow& hollow) { return insidePolygon(q, hollow.box); });
+    };
     // What lies at a point for a support reaching `back` behind the gameplay plane: a structure holds it
     // only where it reaches as far back (it passes behind a shallower one).
     const auto holderFor = [&](double back) {
@@ -2239,8 +2212,9 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
             return std::nullopt;
         };
     };
-    const auto massFor = [&](double back) {
-        return [&, back, holder = holderFor(back)](WorldPoint q) {
+    // With `indoors` a building whose rooms are no such space: its supports stand in them.
+    const auto massFor = [&](double back, std::optional<size_t> indoors = std::nullopt) {
+        return [&, back, indoors, holder = holderFor(back)](WorldPoint q) {
             if (holder(q)) {
                 return detail::Mass::Structure;
             }
@@ -2248,10 +2222,14 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
                 if (!contains(sectionBoxes[o], q)) {
                     continue;
                 }
-                bool inside =
+                const bool open =
                     std::ranges::any_of(openBoxes[o], [&](const Bounds& box) { return contains(box, q); });
+                bool inside = open;
                 for (const auto& ring : insides[o]) {
                     inside = inside != (ring.size() >= 3 && insidePolygon(q, ring));
+                }
+                if (inside && !open && indoors == o && inRoom(o, q)) {
+                    return detail::Mass::Air;
                 }
                 if (inside) {
                     return detail::Mass::Cavity;
@@ -2365,7 +2343,7 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
     for (size_t b = 0; b < built.size(); ++b) {
         for (const auto p : level.clusters[b].platforms) {
             const auto& shape = level.slabs[p];
-            if (platforms[p].supports != SupportMode::Auto || shape.top.size() < 2) {
+            if (platforms[p].supports == SupportMode::None || shape.top.size() < 2) {
                 continue;
             }
             double height = 0;
@@ -2475,13 +2453,14 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
             });
         };
         const double back = detail::supportBackM(depth, rib);
+        const bool indoors = slab && platforms[p].supports == SupportMode::Indoors;
         const detail::SupportSite site{&platform,
                                        &shape,
                                        depth,
                                        rib,
                                        standing,
                                        carries,
-                                       massFor(back),
+                                       massFor(back, indoors ? std::optional(b) : std::nullopt),
                                        holderFor(back),
                                        structureFor(back),
                                        sectionsFor(back),
@@ -2509,6 +2488,8 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
         }
         building.bounds = ringsBounds(rings);
     }
+    // Last of all the windows: they give way to everything that stands by now and move nothing.
+    detail::addWindows(built, rooms, roomHollows, tunnels, style, around);
     return built;
 }
 

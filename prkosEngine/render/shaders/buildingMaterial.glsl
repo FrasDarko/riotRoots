@@ -18,6 +18,8 @@ layout(set = 3, binding = 1, std140) uniform Ceramic {
     vec4 sediment;
     vec4 skin;        // What the kept slopes of the skin cover before they repeat, one over metres across and
                       // down; their range, 0 when there are none.
+    vec4 windows;     // How deep the groove round a window's frame is, metres; the share of the fine relief on
+                      // the clean ceramic of a window.
     uvec4 seeds;      // x: of the noises.
 };
 
@@ -94,13 +96,31 @@ float edgeOf(float width, float amount, float pixel) {
     return max(clamp(amount, .04, width), 1.5 * pixel);
 }
 
+// The slope of the groove round a window's frame, on its wall: `across` runs from just over 0 at the frame to 1,
+// 0 off the groove. Its height is -grooveDepthM sin^2(pi across) (prkos/procgen/buildings/extrusion.hpp); the
+// slope is the mean over the pixel, so from afar the groove calms down to the plain wall.
+vec2 grooveSlope(float across, vec2 drawnAt) {
+    vec2 metres = vec2(dFdx(drawnAt.x), dFdy(drawnAt.y));
+    vec2 pixel = vec2(dFdx(across), dFdy(across));
+    float wide = length(pixel);
+    if (across <= 0. || wide >= 1.) {
+        return vec2(0);
+    }
+    const float pi = 3.14159265;
+    float left = wide > 1e-4 ? sin(pi * wide) / (pi * wide) : 1.;
+    return -windows.x * pi * sin(2. * pi * across) * left * pixel / metres;
+}
 // What is seen of the material at `p`: its linear colour, and the normal the light takes, from the geometry's
 // normal `n` (towards the viewer in z). `open`: how much light the place gets, 1 outside and at the front, less
-// the deeper it lies in a hollow. `settled`: minerals and sediment there, 0 to 1. `drawnAt`: where it is drawn,
-// level metres.
-vec3 ceramicAt(vec3 p, inout vec3 n, float open, vec2 settled, vec2 drawnAt) {
+// the deeper it lies in a hollow. `settled`: minerals and sediment there, 0 to 1; whether it is the clean
+// ceramic of a window's frame; how far across the groove round one. `drawnAt`: where it is drawn, level metres.
+vec3 ceramicAt(vec3 p, inout vec3 n, float open, vec4 settled, vec2 drawnAt) {
     float zone;
+    bool clean = settled.z > .5; // alike over a triangle
     vec3 colour = pigmentAt(p, zone);
+    if (clean) {
+        colour = pigments[0].rgb;
+    }
     vec3 outward = vec3(n.xy, -n.z); // in the material's frame, where z runs back
     Triplanar t = triplanar(p, outward);
 
@@ -113,7 +133,7 @@ vec3 ceramicAt(vec3 p, inout vec3 n, float open, vec2 settled, vec2 drawnAt) {
     // are equalised, so an amount is also the share that shows: about a twentieth at a wear of .5.
     float edge = 4. * n.z * n.z * (1. - n.z * n.z) * smoothstep(.8, .95, open);
     float exposure = mix(.6, 1., smoothstep(.62, 1., open)) * (.7 + .5 * edge + .4 * max(-n.y, 0.));
-    float worn = pigments[2].w * exposure * smoothstep(-.35, .6, zone);
+    float worn = clean ? 0. : pigments[2].w * exposure * smoothstep(-.35, .6, zone);
     // (sampled for every pixel: its gradients need them all)
     vec3 rim;
     vec2 growth = laidOn(ceramicWear, t, tile.y, chipping.w, rim);
@@ -125,13 +145,19 @@ vec3 ceramicAt(vec3 p, inout vec3 n, float open, vec2 settled, vec2 drawnAt) {
     float scratches = .3 * worn;
     colour *= 1. - .10 * grown(growth.y, scratches, edgeOf(.2, scratches, pixel.y));
 
-    // What settled where the rock meets the building (terrain::paint::ochre::settled).
-    colour = mix(colour, minerals.rgb, minerals.w * settled.x);
-    colour = mix(colour, sediment.rgb, sediment.w * settled.y);
-
-    slope += (textureLod(ceramicSkin, drawnAt * skin.xy, 0.).xyz * 255. - 128.) / 127. * skin.z;
+    vec2 groove = grooveSlope(settled.w, drawnAt);
+    if (clean) {
+        // A window's frame and ribs: the same mass, plain and nearly smooth.
+        slope *= windows.y;
+    } else {
+        // What settled where the rock meets the building (terrain::paint::ochre::settled).
+        colour = mix(colour, minerals.rgb, minerals.w * settled.x);
+        colour = mix(colour, sediment.rgb, sediment.w * settled.y);
+        slope += (textureLod(ceramicSkin, drawnAt * skin.xy, 0.).xyz * 255. - 128.) / 127. * skin.z;
+    }
     // The height's gradient along the surface tilts the normal away from where it rises.
     slope *= pigments[1].w;
+    slope.xy += groove;
     vec3 tilted = normalize(outward - (slope - dot(slope, outward) * outward));
     n = vec3(tilted.xy, -tilted.z);
     return colour;

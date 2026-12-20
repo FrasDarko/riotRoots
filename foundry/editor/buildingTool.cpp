@@ -73,6 +73,9 @@ std::vector<prkos::buildings::Opening> decidedWith(const prkos::LevelDocument& d
 } // namespace
 
 bool LevelEditor::buildingGesture() const {
+    if (windowGrab) {
+        return dragging && (tool == Tool::Building || tool == Tool::Select);
+    }
     if (tunnelGrab || platformGrab) {
         return dragging && (tool == Tool::Building || tool == Tool::Select);
     }
@@ -120,6 +123,7 @@ const prkos::buildings::Cut* LevelEditor::openingAt(WorldPoint point, double tol
 
 bool LevelEditor::pickBuildingOpening(WorldPoint point, double tolerance) {
     chosenOpening.reset();
+    chosenWindow.reset();
     openingDraft.reset();
     if (!overlays && tool != Tool::Building) {
         return false; // not shown
@@ -331,12 +335,18 @@ bool LevelEditor::pickBuildingRoom(WorldPoint point, double tolerance, const prk
             best = &room;
         }
     }
+    // A room's edge before a window's that lies along it.
+    const unsigned edges = best ? edgesNear(best->bounds, point, tolerance) : 0;
+    if (edges == 0 && pickBuildingWindow(point, tolerance, false)) {
+        return true;
+    }
+    chosenWindow.reset();
     if (!best) {
         return false;
     }
     selected = best->id;
     kind = Kind::BuildingRoom;
-    resizeEdges = edgesNear(best->bounds, point, tolerance);
+    resizeEdges = edges;
     origin = pointer = point;
     dragging = true;
     // The Building tool keeps its own tab in front: it shows the room too.
@@ -346,6 +356,10 @@ bool LevelEditor::pickBuildingRoom(WorldPoint point, double tolerance, const prk
 }
 
 void LevelEditor::followBuildingGesture(WorldPoint& point, double reach, double tolerance, bool bypass) {
+    if (windowGrab) {
+        followWindowGesture(point, reach, bypass);
+        return;
+    }
     if (tunnelGrab || (tool == Tool::Building && buildingMode == BuildingMode::Tunnel)) {
         followTunnelGesture(point, reach, bypass);
         return;
@@ -410,6 +424,10 @@ void LevelEditor::followBuildingGesture(WorldPoint& point, double reach, double 
 }
 
 void LevelEditor::finishBuildingGesture(WorldPoint point) {
+    if (windowGrab) {
+        finishWindowGesture();
+        return;
+    }
     if (tunnelGrab) {
         finishTunnelGesture();
         return;
@@ -462,6 +480,7 @@ void LevelEditor::drawBuildings(SDL_Renderer* renderer, const prkos::Camera& cam
                       roomDraft,
                       openingDraft,
                       openingPreview ? openingPreview->decision : std::nullopt,
+                      windowDraft,
                       tunnelPreview,
                       platformPreview,
                       visibleView()};
@@ -601,6 +620,7 @@ void LevelEditor::drawBuildingGuides(SDL_Renderer* renderer, const prkos::Camera
             line({roomDraft->left - .3, *snapY}, {roomDraft->right + .3, *snapY});
         }
     }
+    drawWindowGuides(renderer, camera, view, scale);
     drawTunnelGuides(renderer, camera, view, scale);
     drawPlatformGuides(renderer, camera, view, scale);
 }
@@ -649,59 +669,8 @@ void LevelEditor::inspectBuildingRoom(prkos::Camera& camera) {
     traceItem("Terrain masking##room");
     tip("Set the room into the terrain where it lies in it: its envelope, the space inside and all, takes "
         "the rock. Off: the rock stays whole over it, it is drawn behind the rock and makes no space in it.");
-    // Windows through the rear wall: where it shows, and only there.
-    section("WINDOWS");
-    auto windows = room->windows;
-    for (size_t k = 0; k < windows.size(); ++k) {
-        auto& w = windows[k];
-        ImGui::PushID(int(k));
-        ImGui::Text("Window %zu   %.2f x %.2f m", k + 1, w.bounds.right - w.bounds.left,
-                    w.bounds.bottom - w.bounds.top);
-        const std::pair<const char*, double*> sides[] = {{"Left (m)##window", &w.bounds.left},
-                                                         {"Right (m)##window", &w.bounds.right},
-                                                         {"Top (m)##window", &w.bounds.top},
-                                                         {"Bottom (m)##window", &w.bounds.bottom}};
-        for (const auto& [label, field] : sides) {
-            toolkit::inputNumber(label, *field);
-            traceItem(label);
-            tip("Enter applies the value. A window shows only where the rear wall of the room is.");
-        }
-        float radius = float(w.radiusM);
-        if (ImGui::SliderFloat("Corner radius (m)##window", &radius, 0.f, 5.f, "%.2f")) {
-            w.radiusM = radius;
-        }
-        traceItem("Corner radius (m)##window");
-        tip("How round the window's corners are; no more than half its smaller side.");
-        if (button("Remove window", "Close this window in the rear wall.")) {
-            windows.erase(windows.begin() + std::ptrdiff_t(k));
-            ImGui::PopID();
-            break;
-        }
-        ImGui::PopID();
-    }
-    if (button("Add window", "Open a window through the room's rear wall, in its upper middle.")) {
-        const double width = b.right - b.left, height = b.bottom - b.top;
-        const double half = std::min(2., width * .2);
-        const double middle = (b.left + b.right) / 2;
-        windows.push_back({{middle - half, middle + half, b.top + height * .2,
-                            b.top + height * .2 + std::min(2.5, height * .4)},
-                           std::min(1., half * .4)});
-    }
-    if (windows != room->windows) {
-        try {
-            editStart = SDL_GetTicksNS();
-            const auto id = room->id;
-            session.setBuildingWindows(id, std::move(windows), amending);
-            editName = "building room";
-            message = "Windows updated.";
-            dirtyCanvas = true;
-        } catch (const std::exception& error) {
-            message = error.what();
-        }
-        amending = ImGui::IsAnyItemActive();
-    } else {
-        amending = amending && ImGui::IsAnyItemActive();
-    }
+    // Its windows are in the rear wall, the room's own part of it.
+    inspectWindows(selected, b);
     if (button("Focus room", "Fit this room in the canvas.")) {
         fit(camera, canvasView, true);
     }
@@ -732,6 +701,7 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
         if (option(label, "Select this room.", room.id == selected)) {
             cancelGesture();
             chosenOpening.reset();
+            chosenWindow.reset();
             selected = room.id;
             kind = Kind::BuildingRoom;
             group.clear();
@@ -758,6 +728,7 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
         if (option(label, "Select this tunnel.", tunnel.id == selected)) {
             cancelGesture();
             chosenOpening.reset();
+            chosenWindow.reset();
             selected = tunnel.id;
             kind = Kind::BuildingTunnel;
             tunnelPoint.reset();
@@ -785,6 +756,7 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
         if (option(label, "Select this platform.", platform.id == selected)) {
             cancelGesture();
             chosenOpening.reset();
+            chosenWindow.reset();
             selected = platform.id;
             kind = Kind::BuildingPlatform;
             platformPoint.reset();
@@ -857,8 +829,6 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
     slider("Jamb depth (m)", style.jambM, 0.f, 5.f,
            "How far into the depth from the back a side opening's jamb reaches; in front of it the passage "
            "stays free.");
-    slider("Window edge (m)", style.windowEdgeM, 0.f, 1.f,
-           "How wide the soft edge round a window through the rear wall is.");
     ImGui::EndDisabled();
     slider("Rib width (m)", style.ribM, .1f, 2.f,
            "How wide the end ribs of the platforms' supports are; the others scale with it.");

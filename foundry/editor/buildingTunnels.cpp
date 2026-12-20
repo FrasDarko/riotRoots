@@ -47,20 +47,23 @@ const Tunnel* LevelEditor::selectedTunnel() const {
 void LevelEditor::chooseBuildingMode(BuildingMode mode) {
     cancelGesture();
     chosenOpening.reset();
+    chosenWindow.reset();
     buildingMode = mode;
     tool = Tool::Building;
     inspector = true;
     focusBuildings = true;
     dirtyCanvas = true;
-    message = mode == BuildingMode::Room
-                  ? "Drag a rectangle to draw a room. Drag a room to move it, its edges to resize it."
-              : mode == BuildingMode::Opening
-                  ? "Click a wall, a partition, a deck or a roof to open it; drag an opening to move it."
-              : mode == BuildingMode::Tunnel
-                  ? "Click to place the points of a tunnel; double-click or Enter finishes it. A click on a "
-                    "tunnel starts a branch."
-                  : "Click to place the points of a platform's top; double-click or Enter finishes it. Its "
-                    "supports are placed as it is drawn.";
+    message =
+        mode == BuildingMode::Room
+            ? "Drag a rectangle to draw a room. Drag a room to move it, its edges to resize it."
+        : mode == BuildingMode::Opening
+            ? "Click a wall, a partition, a deck or a roof to open it; drag across a rear wall to draw a "
+              "window."
+        : mode == BuildingMode::Tunnel
+            ? "Click to place the points of a tunnel; double-click or Enter finishes it. A click on a "
+              "tunnel starts a branch."
+            : "Click to place the points of a platform's top; double-click or Enter finishes it. Its "
+              "supports are placed as it is drawn.";
 }
 
 void LevelEditor::previewTunnel(std::optional<Tunnel> next) {
@@ -91,6 +94,7 @@ void LevelEditor::previewTunnel(std::optional<Tunnel> next) {
                 }
             }
         }
+        carryWindows(*it, *tunnelPreview);
         *it = *tunnelPreview;
     }
     draftCast = session.draftBuildings(doc.buildingRooms, openings, tunnels, doc.buildingPlatforms);
@@ -594,7 +598,8 @@ void LevelEditor::inspectBuildingTunnel(prkos::Camera& camera) {
             slider("Width (m)", *p.widthM, .5f, 12.f, "The clear width at this point.");
         }
     }
-    if (next != *tunnel) {
+    const bool changed = next != *tunnel;
+    if (changed) {
         try {
             editStart = SDL_GetTicksNS();
             session.setBuildingTunnel(next, amending);
@@ -607,6 +612,9 @@ void LevelEditor::inspectBuildingTunnel(prkos::Camera& camera) {
         amending = ImGui::IsAnyItemActive();
     } else {
         amending = amending && ImGui::IsAnyItemActive();
+    }
+    if (!changed) {
+        inspectWindows(selected, spaceOf(*tunnel));
     }
     if (button("Focus tunnel", "Fit this tunnel in the canvas.")) {
         fit(camera, canvasView, true);

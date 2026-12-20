@@ -4,7 +4,8 @@
 // covers it. For its colour (building.frag) and for the shadow lattice (buildingDepth.frag).
 layout(location = 0) in vec3 position; // Where it is drawn, level metres; how far behind the front, metres.
 layout(location = 1) in vec4 normal;   // x right, y down, z towards the viewer; w: how open it lies to the light.
-layout(location = 2) in vec4 settled;  // Minerals and sediment.
+layout(location = 2) in vec4 settled;  // Minerals and sediment; the clean ceramic of a window; how far across the
+                                       // groove round it (prkos::buildings::MeshVertex).
 layout(set = 1, binding = 0, std140) uniform Frame {
     vec4 camera; // Centre of the view in metres, then 2 * pixels per metre / width and -2 * ... / height.
     vec4 depths; // The depth of the buildings' front and the units per metre (the terrain's); the nearest
@@ -14,7 +15,7 @@ layout(set = 1, binding = 0, std140) uniform Frame {
 layout(location = 0) out vec3 materialAt; // Where it lies before the projection (materialPosition()).
 layout(location = 1) out vec2 positionM;  // Level metres, as drawn.
 layout(location = 2) out vec4 facing;
-layout(location = 3) out vec2 settledThere;
+layout(location = 3) out vec4 settledThere;
 layout(location = 4) out float z;         // In the terrain's units.
 void main() {
     z = depths.x + position.z * depths.y;
@@ -23,5 +24,5 @@ void main() {
     materialAt = vec3(position.x, position.y + view.x * position.z - view.y, position.z);
     positionM = position.xy;
     facing = normal;
-    settledThere = settled.xy;
+    settledThere = settled;
 }

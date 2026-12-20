@@ -1,6 +1,7 @@
 // Interface test of the Building tool and the Buildings tab: rooms drawn, stacked, moved and resized on
 // the canvas with snapping, selected and deleted, the casting style and the material changed with a
-// slider, and a proposed passage chosen, closed, opened again and made lower. It drives a hidden Foundry
+// slider, a proposed passage chosen, closed, opened again and made lower, and a window drawn on a rear wall,
+// moved, resized, changed and removed. It drives a hidden Foundry
 // window with synthetic SDL input, saves with Ctrl+S after every step and checks the saved level.
 //
 //   building_tool_tests <yard.json> <scratch folder>
@@ -45,6 +46,62 @@ std::optional<prkos::buildings::Cut> passage(EditorDriver& d) {
         }
     }
     return std::nullopt;
+}
+
+// Windows in a hall of their own: drawn across its rear wall where that is seen, with the rectangle kept as
+// drawn; moved, resized, changed and removed.
+void windows(EditorDriver& d) {
+    d.drag(d.x(-18.1), d.y(-7.1), d.x(-5.9), d.y(.1));
+    const auto saved = [&]() -> Json {
+        const auto level = d.save();
+        for (const auto& room : level.at("buildingsV1").at("rooms")) {
+            if (room.at("left") == -18.) {
+                return room.value("windows", Json::array());
+            }
+        }
+        throw std::runtime_error("the hall is gone");
+    };
+    const auto sides = [](const Json& window) {
+        return std::array<double, 4>{window.at("left").get<double>(), window.at("right").get<double>(),
+                                     window.at("top").get<double>(), window.at("bottom").get<double>()};
+    };
+    const auto document = prkos::LevelDocument::load(d.level);
+    // The wall lies back by the buildings' depth and is drawn that much higher.
+    const double lift = document.perspective.rise * document.buildingStyle.depthM - prkos::walkFrontM;
+    const double middle = d.y(-3 - lift);
+    d.press(SDLK_B, SDL_SCANCODE_B); // on to openings
+    d.drag(d.x(-16.1), d.y(-4.6 - lift), d.x(-8.9), d.y(-1.4 - lift));
+    auto list = saved();
+    requireThat(list.size() == 1 && sides(list[0]) == std::array<double, 4>{-16, -9, -4.5, -1.5} &&
+                    list[0].at("kind") == "mosaic" && list[0].at("seed") == 1,
+                "a rectangle dragged across the rear wall is a mosaic, on the grid");
+    // Its inside moves it, an edge resizes it.
+    d.drag(d.x(-12.5), float(middle), d.x(-12), float(middle));
+    requireThat(sides(saved()[0]) == std::array<double, 4>{-15.5, -8.5, -4.5, -1.5},
+                "dragging a window moves it");
+    d.drag(d.x(-8.5), float(middle), d.x(-7.55), float(middle));
+    requireThat(sides(saved()[0]) == std::array<double, 4>{-15.5, -7.5, -4.5, -1.5},
+                "dragging its edge resizes it");
+    d.undo(1);
+    requireThat(sides(saved()[0]) == std::array<double, 4>{-15.5, -8.5, -4.5, -1.5}, "undo restores it");
+
+    // The inspector has the window's values.
+    d.click(d.x(-12.5), float(middle));
+    d.measure();
+    requireThat(d.controls.contains("Type##window") && d.controls.contains("Frame gap (m)##window") &&
+                    !d.controls.contains("Rib width (m)##window"),
+                "a mosaic shows its gap and no ribs");
+    const auto [gapX, gapY] = d.controls["Frame gap (m)##window"];
+    d.drag(gapX - 20, gapY, gapX + 400, gapY);
+    requireThat(saved()[0].at("gapM").get<double>() > .59, "a slider widens the gap");
+    d.undo(1);
+    requireThat(!saved()[0].contains("gapM"), "as one step");
+
+    d.click(d.x(-12.5), float(middle));
+    d.press(SDLK_DELETE, SDL_SCANCODE_DELETE);
+    requireThat(saved().empty(), "Delete removes the window, not the room");
+    d.undo(1);
+    requireThat(saved().size() == 1, "and undo brings it back");
 }
 
 void run(EditorDriver& d) {
@@ -178,6 +235,7 @@ void run(EditorDriver& d) {
     d.undo(1);
     d.save();
     requireThat(*passage(d)->opening.size == *proposed->opening.size, "undo restores the opening");
+    windows(d);
 }
 } // namespace
 

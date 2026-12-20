@@ -550,6 +550,59 @@ void sessionWindows() {
     require(doc.buildingRooms[0].windows.empty() && session.undo() &&
                 doc.buildingRooms[0].windows.size() == 1,
             "windows removed, and back with undo");
+
+    // A change to a value keeps the rectangle; what is cast follows it, and only while a slider is held is it
+    // one step with the change before.
+    using namespace prkos::buildings;
+    auto mosaic = windowOf(WindowKind::Mosaic, {10, 22, -6, 0});
+    session.setBuildingWindows(hall, {mosaic});
+    const auto first = session.buildings()[0].windows[0].frames;
+    require(first.size() > 3, "a mosaic is cast with its room");
+    mosaic.gapM = .3;
+    session.setBuildingWindows(hall, {mosaic});
+    mosaic.gapM = .4;
+    session.setBuildingWindows(hall, {mosaic}, true);
+    require(session.buildings()[0].windows[0].frames != first && session.undo() &&
+                session.buildings()[0].windows[0].frames == first &&
+                doc.buildingRooms[0].windows[0].gapM < .2,
+            "undo takes a whole slider gesture back, and the same mosaic comes again");
+
+    // A draft shows the windows the edit will leave.
+    auto rooms = doc.buildingRooms;
+    rooms[0].windows[0].seed = 31;
+    const auto draft =
+        session.draftBuildings(rooms, doc.buildingOpenings, doc.buildingTunnels, doc.buildingPlatforms);
+    session.setBuildingWindows(hall, rooms[0].windows);
+    require(draft[0].windows == session.buildings()[0].windows, "a draft's windows are the final ones");
+
+    // A tunnel's windows: set the same way, carried by a move of the whole tunnel, left by a bend.
+    Tunnel bore{{}, {{{40, 0}}, {{50, 0}}}};
+    const auto tunnel = session.addBuildingTunnel(bore);
+    session.setBuildingWindows(tunnel, {windowOf(WindowKind::Vent, {42, 48, -2.4, 0})});
+    auto moved = doc.buildingTunnels[0];
+    for (auto& point : moved.points) {
+        point.at.x += 5;
+    }
+    session.setBuildingTunnel(moved);
+    require(doc.buildingTunnels[0].windows[0].bounds == prkos::Bounds{47, 53, -2.4, 0},
+            "a tunnel moved as a whole takes its windows with it");
+    moved = doc.buildingTunnels[0];
+    moved.points[1].at.x += 5;
+    session.setBuildingTunnel(moved);
+    require(doc.buildingTunnels[0].windows[0].bounds == prkos::Bounds{47, 53, -2.4, 0},
+            "a tunnel drawn longer leaves them where they are");
+    session.translate(tunnel, {-5, 1});
+    require(doc.buildingTunnels[0].windows[0].bounds == prkos::Bounds{42, 48, -1.4, 1},
+            "a tunnel moved by a delta takes them along");
+    require(foundry::spaceOf(bore) == prkos::Bounds{40, 50, -bore.clearWidthM, 0},
+            "the space of a level tunnel is its clear height over its floor");
+    refused = false;
+    try {
+        session.setBuildingWindows(u"nobody", {});
+    } catch (const std::invalid_argument&) {
+        refused = true;
+    }
+    require(refused, "only a room or a tunnel has windows");
 }
 } // namespace
 
