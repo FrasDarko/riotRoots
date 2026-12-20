@@ -16,8 +16,8 @@
 
 namespace foundry {
 namespace {
+using prkos::Bounds;
 using prkos::WorldPoint;
-using prkos::organic::Bounds;
 
 constexpr SDL_Color roomColour{150, 205, 168, 255}, chosenColour{255, 213, 128, 255},
     snapColour{100, 210, 247, 255}, proposedColour{120, 190, 255, 255}, decidedColour{240, 150, 90, 255},
@@ -316,7 +316,7 @@ void LevelEditor::deleteBuildingOpening() {
     message = "Opening removed.";
 }
 
-bool LevelEditor::pickBuildingRoom(WorldPoint point, double tolerance, const prkos::organic::Id& previous) {
+bool LevelEditor::pickBuildingRoom(WorldPoint point, double tolerance, const prkos::Id& previous) {
     if (pickBuildingOpening(point, tolerance)) {
         return true;
     }
@@ -705,8 +705,6 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
             selected = room.id;
             kind = Kind::BuildingRoom;
             group.clear();
-            fieldSelection.clear();
-            selectedVertex.reset();
             dirtyCanvas = true;
         }
     }
@@ -733,8 +731,6 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
             kind = Kind::BuildingTunnel;
             tunnelPoint.reset();
             group.clear();
-            fieldSelection.clear();
-            selectedVertex.reset();
             dirtyCanvas = true;
         }
     }
@@ -761,8 +757,6 @@ void LevelEditor::inspectBuildings(prkos::Camera& camera) {
             kind = Kind::BuildingPlatform;
             platformPoint.reset();
             group.clear();
-            fieldSelection.clear();
-            selectedVertex.reset();
             dirtyCanvas = true;
         }
     }

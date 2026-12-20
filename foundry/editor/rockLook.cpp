@@ -192,6 +192,5 @@ void LevelEditor::maskRock() {
     const bool masks = terrain && terrain->scene.visual.version == prkos::terrain::ochreVisualVersion;
     const auto mask = masks ? rockMask : std::nullopt;
     terrainLayer->setMask(mask);
-    earthLayer->setMask(mask);
 }
 } // namespace foundry

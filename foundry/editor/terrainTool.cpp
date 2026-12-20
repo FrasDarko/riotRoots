@@ -26,8 +26,8 @@
 namespace foundry {
 namespace {
 using prkos::PixelPoint;
+using prkos::Ring;
 using prkos::WorldPoint;
-using prkos::organic::Ring;
 
 constexpr double pointReach = 12; // drawable pixels (before display scaling), as in the prototype
 constexpr double curveReach = 10;
@@ -115,7 +115,7 @@ void dashed(SDL_Renderer* renderer, PixelPoint a, PixelPoint b, double dash, dou
 }
 
 /// The terrain a new level gets: flat ground under whatever the level holds already, in the OchreV1 look.
-prkos::TerrainBrief defaultTerrain(const std::optional<prkos::organic::Bounds>& content) {
+prkos::TerrainBrief defaultTerrain(const std::optional<prkos::Bounds>& content) {
     prkos::TerrainBrief brief;
     brief.look = prkos::TerrainLook::ochre();
     if (content) {
@@ -250,7 +250,7 @@ void LevelEditor::settleTerrain() {
 }
 
 bool LevelEditor::materialShown(Graphics& graphics) const {
-    return graphics.materialRenderer() && session.document().versions.assets == "slikarski-c-1";
+    return graphics.materialRenderer() != nullptr;
 }
 
 void LevelEditor::updateTerrain(Graphics& graphics) {
@@ -258,16 +258,11 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
     if (!materialShown(graphics)) {
         // The rock is painted for the material renderer only; without it the canvas fills its silhouette.
         terrainLayer.reset();
-        earthLayer.reset();
         shownTerrain = nullptr;
         shownLayer = nullptr;
-        earthworks.reset();
-        earthRevision.reset();
     } else if (!terrainLayer) {
         terrainLayer =
             std::make_unique<prkos::paint::TerrainLayer>(graphics.gpuDevice(), prkos::platform::assetRoot());
-        earthLayer = std::make_unique<prkos::paint::TerrainLayer>(graphics.gpuDevice(),
-                                                                  prkos::platform::assetRoot(), 2);
     }
     updateContacts();
     // A terrain with buildings replaces the one shown together with what they leave on it.
@@ -288,34 +283,6 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         }
         terrainLayer->show(std::move(picture), placement, layer);
         dirtyCanvas = true;
-    }
-    if (earthLayer && (earthRevision != session.currentRevision() || earthTerrain != terrain.get())) {
-        // The rooms or the rock changed: lay the rock over the rooms again. Painting starts over only
-        // when the plates or their colours are not the same as before (an edit far from any room keeps them).
-        earthRevision = session.currentRevision();
-        earthTerrain = terrain.get();
-        std::shared_ptr<const prkos::Earthworks> works;
-        if (terrain && terrain->detail == prkos::TerrainDetail::Full) {
-            works = prkos::buildEarthworks(*terrain, session.islands());
-        }
-        const auto alike = [](const prkos::Earthworks& a, const prkos::Earthworks& b) {
-            return a.scene.visual == b.scene.visual && a.scene.colours == b.scene.colours &&
-                   prkos::terrain::toJson(a.description) == prkos::terrain::toJson(b.description);
-        };
-        if (!earthworks || !works || !alike(*earthworks, *works)) {
-            prkos::paint::TerrainPlacement placement;
-            if (terrain) {
-                placement.origin = {terrain->extent.left, terrain->extent.top};
-                placement.unitsPerMetre = prkos::terrainUnitsPerMetre;
-                placement.frontZ = terrain->frontZ;
-            }
-            earthworks = std::move(works);
-            earthLayer->show(earthworks ? std::shared_ptr<const prkos::terrain::scene::Scene>(
-                                              earthworks, &earthworks->scene)
-                                        : nullptr,
-                             placement);
-            dirtyCanvas = true;
-        }
     }
     if (pendingTerrain && session.currentRevision() != pendingRevision) {
         // Another edit reached the document first; the draft was made on an older one.
@@ -351,14 +318,13 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
         viewDraft.reset();
         pendingView = false;
     }
-    if (terrainLayer && (!terrainLayer->complete() || !earthLayer->complete())) {
+    if (terrainLayer && !terrainLayer->complete()) {
         dirtyCanvas = true; // tiles are still arriving from the painting threads
     }
 }
 
 bool LevelEditor::busy() const {
-    return renderStats.pending || (terrainLayer && !terrainLayer->complete()) ||
-           (earthLayer && !earthLayer->complete()) || terrainPreview.busy() ||
+    return renderStats.pending || (terrainLayer && !terrainLayer->complete()) || terrainPreview.busy() ||
            (contactRevision && contacts.busy());
 }
 
@@ -504,22 +470,10 @@ void LevelEditor::drawTerrain(SDL_Renderer* renderer, const prkos::Camera& camer
     }
 }
 
-void LevelEditor::drawEarthworks(const prkos::Camera& camera, const prkos::Viewport& view) {
-    earthPrepared = false;
-    if (earthLayer && !(terrainDraft && previewTerrain)) {
-        earthLayer->setDetail(appearance.detail);
-        rockUploads += earthLayer->prepare(camera, view).uploaded;
-        earthPrepared = true;
-    }
-}
-
 prkos::paint::Backdrop LevelEditor::backdrop() const {
     prkos::paint::Backdrop rock;
     if (terrainPrepared) {
         rock.behind = terrainLayer->quads();
-    }
-    if (earthPrepared) {
-        rock.front = earthLayer->quads();
     }
     rock.daylight = light;
     rock.cut = buildingCut;
@@ -602,7 +556,7 @@ void LevelEditor::drawTerrainGuides(SDL_Renderer* renderer, const prkos::Camera&
 
 void LevelEditor::inspectView() {
     section("VIEW");
-    // A slider edits a draft: the rooms follow at once, the rock is built for the view on release.
+    // A slider edits a draft: the buildings follow at once, the rock is built for the view on release.
     prkos::Perspective shown = visibleView();
     auto changed = [&] {
         viewDraft = shown;
@@ -624,7 +578,7 @@ void LevelEditor::inspectView() {
     }
     traceItem("View angle");
     tip("How steeply the world is seen from above. Steeper shows more of every upper face: the walkable "
-        "tops of the rock and the floors and roofs of rooms. Saved with the level.");
+        "tops of the rock and the floors and roofs of buildings. Saved with the level.");
     commitWhenReleased();
     float sun = float(shown.sunDeg);
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
@@ -634,7 +588,7 @@ void LevelEditor::inspectView() {
         changed();
     }
     traceItem("Sun angle");
-    tip("Where the sunlight comes from, for the rock and the rooms alike: positive from the left. Saved "
+    tip("Where the sunlight comes from, for the rock and the buildings alike: positive from the left. Saved "
         "with the level.");
     commitWhenReleased();
     if (button("Default view", "Seen from 10 degrees, sun 25 degrees from the left.",
@@ -809,18 +763,8 @@ const char* LevelEditor::toolHint() const {
                    : "Terrain: drag points  |  Shift+drag = draw a new level  |  click a line = select  |  "
                      "double-click = add point  |  double-click or right-click a point = delete";
     case Tool::Select:
-        return "Select: click an element  |  drag it to move  |  drag empty space = pan  |  Alt+click = "
-               "insert vertex  |  double-click a tunnel = insert point  |  Ctrl+click = group";
-    case Tool::Surface:
-        return "Surface: drag once for a straight deck, or click its vertices one by one  |  Enter = finish  "
-               "|  "
-               "Esc = cancel";
-    case Tool::Anchor:
-        return "Mount: click a bearing point below a deck";
-    case Tool::Reserve:
-        return "Reserve: drag a rectangle to keep construction out of it";
-    case Tool::Region:
-        return "Region: drag a rectangle to create a room  |  select it to move, drag its edges to resize";
+        return "Select: click an element  |  drag it to move  |  drag empty space = pan  |  "
+               "double-click a tunnel = insert point  |  Ctrl+click = group";
     case Tool::Building:
         switch (buildingMode) {
         case BuildingMode::Room:

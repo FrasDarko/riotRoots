@@ -1,8 +1,8 @@
 # Foundry: user guide
 
 Foundry is the level editor of Seed & Sprocket. You sketch the level roughly: you draw the lines the player
-walks on and place buildings. The engine generates the rest: rock, decks, supports, rooms and their
-materials. Everything you do is one undoable step, and a level file stores only your decisions. The
+walks on and place buildings. The engine generates the rest: rock, the mass of the buildings, their
+openings, supports and materials. Everything you do is one undoable step, and a level file stores only your decisions. The
 generated parts are rebuilt every time the level is opened.
 
 ```sh
@@ -22,9 +22,9 @@ platform cast in one piece and set into a terrain.
    painted rock appears when you release.
 4. In the inspector's **Terrain** tab, move the sliders: number of arches, hole density, cap thickness
    and so on. **New seed** rolls a different rock for the same lines.
-5. Add structures with **Surface** (decks), **Mount** (bearings) and **Building** (rooms). Decks stand
-   on the rock below them by themselves; a **Mount** is only needed where you want a column of your
-   own. Rooms that touch are cast as one building (below).
+5. Press **B** and drag a rectangle to draw a room. Rooms that touch are cast as one building, and a
+   building drawn into the rock is set into it. **B** again goes on to openings, tunnels and platforms
+   (below).
 6. Press **Ctrl+S** to save. On the first save Foundry asks for a path.
 
 ## The screen
@@ -34,8 +34,8 @@ platform cast in one piece and set into a terrain.
 | Toolbar | file menu, undo and redo, the tools, zoom (**-**, **+**, **1:1**, **Fit**) and the inspector toggle |
 | Hint line | how the current tool is used, under the toolbar |
 | Canvas | the level as the game draws it, plus the guides of the current tool |
-| Minimap | the whole level in the lower-right corner: rock, structures, lines and the visible area (white). Click or drag in it to move there. |
-| Inspector | **Selection**, **Terrain**, **Buildings**, **Display** and **Survey** tabs on the right |
+| Minimap | the whole level in the lower-right corner: rock, buildings, lines and the visible area (white). Click or drag in it to move there. |
+| Inspector | **Selection**, **Terrain**, **Buildings** and **Display** tabs on the right |
 | Status line | saved or modified, the scale in pixels per metre and the last message |
 
 Hover over any button or field to see what it does. When a control is greyed out, its tooltip
@@ -62,11 +62,8 @@ canvas. Foundry stops you there, so the level is never lost.
 
 | Tool | Key | Use |
 | --- | --- | --- |
-| Select | V | click an element to inspect it, drag it to move it. Drag a deck vertex or a room edge to reshape it. **Alt+click** inserts a vertex; a double click on a tunnel or a platform inserts a point. **Ctrl+click** groups elements. |
+| Select | V | click an element to inspect it, drag it to move it. Drag a room edge to resize it; a double click on a tunnel or a platform inserts a point. **Ctrl+click** groups elements. |
 | Terrain | T | draw and shape the rock (below) |
-| Surface | P | drag once for a straight deck, or click its vertices one by one. **Enter** finishes, **Esc** cancels. |
-| Mount | A | click below a deck to place a bearing that can carry it |
-| Reserve | R | drag a rectangle that construction must keep free |
 | Building | B | four modes; **B** again goes on to the next. **Room**: drag a rectangle to draw a room; drag a room to move it, its edges and corners to resize it; double-click a wall, deck or roof to open it. **Opening**: click a wall, deck or roof to open it; before the click, the opening it would add is outlined in green with what it does, and the buildings are shown as it would leave them. Drag across a rear wall to draw a window of the kind chosen on the toolbar (below). **Tunnel**: click the points of a tunnel (below). **Platform**: click the points of a platform's top (below). |
 
 ### Buildings
@@ -88,7 +85,7 @@ H stays an H.
 Buildings get their openings by themselves, as proposals. Where two rooms side by side have the height
 for one, a **passage** is cut through their partition from the higher floor up, with a rounded lintel;
 one that would leave less than half a metre of partition above it takes all the height. Where ground
-outside (any walkable surface of the terrain, a path or another building's roof) lies at most half a
+outside (any walkable surface of the terrain or another building's roof) lies at most half a
 metre over or under a room's floor beside an outer wall, an **entrance** is cut through that wall; rooms
 joined by passages that have no such ground get one where ground lies at most 1.2 m below a floor, and
 none where nothing is near or where the rock stands before the wall. **Hatches** through the
@@ -193,7 +190,7 @@ entrance that leads into solid rock is outlined in red: the rock outside is not 
 close it, move it or reach it with a tunnel. A tunnel whose end comes out of the rock into a cave or
 the open air gets an opening there; an end in solid rock stays closed. The **Walkable** lines of the
 Terrain tab show what characters walk on: the rock's tops outside what the buildings take, the
-buildings' floors and the drawn paths.
+buildings' floors.
 
 Where rock and building meet, the rock keeps traces of it: round the edge it is broken to pieces, smaller
 ones nearer the building, and some have fallen out, while other stretches stay almost untouched. Sediment
@@ -250,8 +247,8 @@ runs one way across, and no segment is steeper than 70 degrees: a point the poin
 stays at the steepest it may. Every point stays where it is placed, the ends too.
 
 Points snap, in this order, to the ends of platforms, the floor at the end of a tunnel (its mouth, with
-no threshold), the top of a platform, the floors of rooms, the walking lines of the terrain and paths,
-and the room grid; the target is marked and named before you click. While you draw or drag, the slab
+no threshold), the top of a platform, the floors of rooms, the walking lines of the terrain and the
+room grid; the target is marked and named before you click. While you draw or drag, the slab
 is shown as it would be cast with its supports in outline; on release they are placed in depth. A slab
 that reaches a room, a tunnel or another platform, or lies on one, is cast with it in one piece: it
 blends into the wall under the slab and above it, where the wall rises from its top in a cove, the tops
@@ -282,10 +279,6 @@ far it blends into what it joins, below and above (**Joint radius**), its suppor
 building settings** off, its own depth and rib width; for the chosen point its position. Every change,
 the supports with it, is one undo step.
 
-Levels may also hold rooms of the earlier generator (the `areas` of their `environment`, with their
-tunnels and skins). Foundry no longer shows or edits them: it says so when such a level opens, builds
-the level without them and leaves their records in the file as they are.
-
 ### Terrain
 
 The rock is generated from **lines**. Each line is a level of terrain that the player walks on. A
@@ -306,8 +299,7 @@ it.
 - A **green circle** marks a line end that joins another line. The generator builds a ramp there,
   between the two levels.
 - The **green lines** are where a character can actually walk: the rock's tops as the generator
-  found them, less what buildings set into the rock take, with the buildings' floors and the drawn
-  paths. Turn them off with **Walkable** in the Terrain tab.
+  found them, less what buildings set into the rock take, with the buildings' floors. Turn them off with **Walkable** in the Terrain tab.
 - The **dashed line** is the ground line: everything below it is solid. The terrain has no size of
   its own. It reaches a few metres beyond its lines and under everything else the level holds,
   growing in 10 m steps. A line may rise at most 120 m above the ground line. Moving the terrain's
@@ -375,45 +367,46 @@ buildings alike, and is saved with the level:
 Buildings follow a slider at once; the rock is built for the new view when it is released, as one undo
 step. Characters walk the same distance behind the front of rock and of floors: both show a third
 of a metre of their upper face in front of a character's feet. One light, the level's sun and ambient
-light, lights rock, decks and buildings alike, each answering by its material, and they cast their
+light, lights rock and buildings alike, each answering by its material, and they cast their
 shadows on each other: a roof or a platform shades what lies below it, inside and out, and the rock
 around it, and the rock shades them. The back of a closed cave gets less of it, so that a lamp shows
 there.
 
 The **Lamp** (K) is a small light that follows the pointer over the canvas in the plane characters move
-in, as if one of them carried it, to see how the relief of the rock, the decks and the buildings answers
+in, as if one of them carried it, to see how the relief of the rock and the buildings answers
 to light. Its sliders set how far it reaches and how strong it is. It lights them as the sun does, and
 they cast its shadows. On the rock it brightens along the stone's own colours. **Normal and height
-relief** (H) turns the relief of decks and buildings off, to see their colours and shapes without it.
+relief** (H) turns the relief of buildings off, to see their colours and shapes without it.
 The sun's shadows are kept and cast again where the level changes or the view moves on, the lamp's
 in every frame; the rock and buildings up to about 8 m beyond the canvas on the side of the sun are drawn into
 them as well, because their shadows fall into view.
 
-**Detail**, at the bottom of the tab, sets how finely the rock is painted and the decks' surfaces are
-loaded: **Full** (the default) about as finely as the screen shows them, **Half** at half that
-resolution, **Quarter** at a quarter. Coarser detail paints and loads faster and takes less memory;
+**Detail**, at the bottom of the tab, sets how finely the rock is painted: **Full** (the default) about as finely as the screen shows them, **Half** at half that
+resolution, **Quarter** at a quarter. Coarser detail paints faster and takes less memory;
 the picture stays until the new one is ready. The game takes the same choice as `--detail`.
 
 ## Keyboard
 
 | Key | Action | Key | Action |
 | --- | --- | --- | --- |
-| V T P A R B | tools | D | Draw mode of the Terrain tool |
+| V T B | tools | D | Draw mode of the Terrain tool |
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo | Delete | delete the selection |
 | Ctrl+S, Shift+F2 | save, save as | Ctrl+O, N | open, new level |
 | F, Home | fit the level | + - | zoom |
-| W | Why? (show the generator's reasons) | G | structural guides |
-| M | material channel | H | relief of decks and buildings |
-| S | level seed | Esc | cancel a gesture or dialog |
-| F1 | help | K | lamp at the pointer |
+| G | guides of the buildings | K | lamp at the pointer |
+| M | material channel | H | relief of buildings |
+| F1 | help | Esc | cancel a gesture or dialog |
 
 ## Files
 
-A level is one JSON file (see `prkosEngine/level/README.md`). The `terrain` block holds the seed, the
-area, the ground line, the lines and the shape parameters that differ from their defaults. The game
+A level is one JSON file (see `prkosEngine/level/README.md`). The `buildingsV1` block holds the rooms,
+openings, tunnels, platforms and how they are cast; the `terrain` block holds the seed, the ground line, the lines and the shape parameters that differ from their defaults. The game
 opens the same file: `build/release/bin/seed-and-sprocket path/to/level.json`.
 
-Levels saved with the retired rock generator open with their walk lines converted to terrain lines.
+What a file holds that this version does not know is neither shown nor changed: Foundry says so when the
+level opens, lists it under **Preserved fields** in the Selection tab and writes it back when it saves.
+That includes the drawn surfaces, mounts, reservations and rooms of the generators before the cast
+buildings. Levels saved with the retired rock generator open with their walk lines converted to terrain lines.
 Saving keeps their original records.
 
 ## Command line
@@ -424,10 +417,9 @@ Saving keeps their original records.
 | `--capture image.png` | save the first finished frame and exit (waits for materials and terrain tiles) |
 | `--hidden` | do not show the window; use with `--capture` |
 | `--focus x y width` | capture a clean canvas centred at (x, y), `width` metres wide |
-| `--view clean\|diagnostic\|collision`, `--channel …` | what a capture shows |
+| `--view clean\|diagnostic`, `--channel …` | what a capture shows: `diagnostic` adds the guides |
 | `--contacts off\|on\|joints` | the traces where buildings meet the rock: hidden, shown (the default), or with the joints by kind, how far the rock is broken (amber) and gone (white), and what is kept clear |
 | `--trace` | log timings of edits, frames and material uploads |
-| `--case A..I [--seed 7\|37\|144]`, `--metric` | the generator labs instead of the editor |
 | `--version` | print the version and exit |
 
 For example, to capture an image of a level without a window:

@@ -2,12 +2,11 @@
 #
 #   app/        process entry point and the event loop
 #   graphics/   Foundry's graphics shell on top of the engine's platform layer
-#   editing/    document editing, undo history and placement logic (no window, no UI: unit-testable)
+#   editing/    document editing and undo history (no window, no UI: unit-testable)
 #   editor/     the level editor workspace: tools, canvas, inspectors
 #   ui/         Foundry's own shared widgets (the ImGui lifetime and generic widgets are in ../toolkit)
-#   view/       drawing primitives shared by the editor and the labs
-#   labs/       stand-alone study modes for single generators
-#   tests/      headless editing tests and interactive GPU probes
+#   view/       drawing primitives of the editor's canvas
+#   tests/      headless editing tests and interface tests
 #
 # Sources include each other relative to this folder, e.g. #include "editing/editSession.hpp".
 
@@ -15,7 +14,7 @@ set(FOUNDRY_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # Everything that changes a level without drawing anything. Tests link this library directly.
 add_library(foundry_editing STATIC editing/boxEditing.cpp editing/contactWorker.cpp
-    editing/editSession.cpp editing/roomPlacement.cpp editing/platformEditing.cpp editing/terrainCurves.cpp
+    editing/editSession.cpp editing/platformEditing.cpp editing/terrainCurves.cpp
     editing/terrainLook.cpp editing/terrainPreview.cpp editing/tunnelEditing.cpp)
 find_package(Threads REQUIRED)
 target_include_directories(foundry_editing PUBLIC "${FOUNDRY_SOURCE_DIR}")
@@ -33,7 +32,7 @@ add_library(foundry_editor STATIC ${foundry_editor_sources})
 target_link_libraries(foundry_editor PUBLIC foundry_editing foundry_graphics prkos::toolkit)
 prkos_warnings(foundry_editor)
 
-file(GLOB foundry_sources CONFIGURE_DEPENDS app/*.cpp labs/*.cpp)
+file(GLOB foundry_sources CONFIGURE_DEPENDS app/*.cpp)
 add_executable(foundry ${foundry_sources})
 target_link_libraries(foundry PRIVATE foundry_editor)
 prkos_warnings(foundry)

@@ -1,7 +1,7 @@
 #pragma once
 /// @file
 /// @brief Drawing, moving and resizing a rectangle with the pointer, snapped to a grid and to the lines
-/// of what is around it: the rules every rectangle tool shares (rooms of either generator, reservations).
+/// of what is around it: the rules every rectangle tool shares (rooms, windows).
 /// @details Metres, +Y down. Head-less; the editor keeps only the gesture.
 /// @code
 ///   // A room's right edge is dragged: it follows the pointer, snapped to the 0.5 m grid or to the
@@ -26,7 +26,7 @@ unsigned edgesNear(prkos::Bounds box, prkos::WorldPoint point, double tolerance)
 /// @return `box` with `edges` moved by `delta` (the whole box when `edges` is 0); dragged past each
 /// other, two edges swap, so left stays left of right and top above bottom.
 prkos::Bounds dragBox(prkos::Bounds box, unsigned edges, prkos::WorldPoint delta);
-/// @brief A line on one axis that a dragged edge may snap to: the edge of another box, a floor, a bed.
+/// @brief A line on one axis that a dragged edge may snap to: the edge of another box.
 struct SnapLine {
     double at;        ///< Its coordinate on the axis, metres.
     bool low = true;  ///< The box's lower edge on the axis (left or top) may snap to it.

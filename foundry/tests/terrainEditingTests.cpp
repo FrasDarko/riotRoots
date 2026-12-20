@@ -143,22 +143,22 @@ void sessionEdits(const std::filesystem::path& examples) {
     session.setTerrain(brief);
     require(session.terrain()->detail == prkos::TerrainDetail::Full, "a preview is never adopted");
 
-    // Removing the terrain removes the ground under the structures.
+    // Removing the terrain removes the ground under the buildings.
     session.setTerrain(std::nullopt);
-    require(!session.terrain() && session.islands().ground().solids.empty(), "no terrain, no ground");
+    require(!session.terrain() && session.builtGround().rock.empty(), "no terrain, no ground");
     require(session.undo() && session.terrain(), "undo brings the terrain back");
 
     // The ground reaches under the rest of the level: content inside the terrain's extent keeps the rock,
     // content beyond it widens the ground, content too far away is refused.
     const auto kept = session.terrain();
-    session.reserve({.left = 20, .right = 30, .top = 5, .bottom = 10});
+    session.addBuildingRoom({.left = 20, .right = 30, .top = 5, .bottom = 10});
     require(session.terrain() == kept, "content inside the extent keeps the rock");
-    session.reserve({.left = 120, .right = 130, .top = 5, .bottom = 10});
+    session.addBuildingRoom({.left = 120, .right = 130, .top = 5, .bottom = 10});
     require(session.terrain()->extent.right == 140 && session.terrain()->solid({125, 22}),
             "content beyond it widens the ground");
     const auto wide = session.currentRevision();
     try {
-        session.reserve({.left = 800, .right = 810, .top = 5, .bottom = 10});
+        session.addBuildingRoom({.left = 800, .right = 810, .top = 5, .bottom = 10});
         require(false, "content that would make the terrain too wide is refused");
     } catch (const std::invalid_argument&) {
     }

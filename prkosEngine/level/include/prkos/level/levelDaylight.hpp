@@ -30,6 +30,8 @@ public:
     /// object until one of them changes.
     std::shared_ptr<const geometry::Daylight> update(const ConstructionIslands& islands,
                                                      const LevelTerrain* terrain, const Perspective& view);
+    /// @return The light of `terrain` alone: that of its caves.
+    std::shared_ptr<const geometry::Daylight> update(const LevelTerrain* terrain, const Perspective& view);
     /// @return Milliseconds the last change took to work out.
     double lastMs() const {
         return ms;

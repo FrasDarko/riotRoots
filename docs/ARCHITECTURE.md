@@ -137,9 +137,8 @@ foundry/
   view/       drawing of level content on the canvas
   ui/         Foundry's own widgets (shared ones are in toolkit/)
   graphics/   Foundry's own 2D drawing helpers
-  labs/       inspection views of single generators (organic castings)
   editing/    edit session: document + undo history + commands      ← head-less, unit-tested
-              terrain line rules and the background terrain worker
+              rules of the Terrain and Building tools and their background workers
   shaders/    editor-only shaders
   tests/      head-less tests, and one interface test that drives the real window
 ```

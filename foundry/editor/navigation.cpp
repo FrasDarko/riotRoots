@@ -25,7 +25,7 @@ constexpr SDL_Color minimapBackground{30, 30, 30, 255}, minimapAir{58, 58, 58, 2
     minimapGround{44, 44, 44, 255}, minimapRock{201, 122, 51, 255}, minimapStructure{140, 168, 170, 255};
 } // namespace
 
-std::optional<prkos::organic::Bounds> LevelEditor::extent(bool selectedOnly) const {
+std::optional<prkos::Bounds> LevelEditor::extent(bool selectedOnly) const {
     double left = std::numeric_limits<double>::infinity(), right = -left, top = left, bottom = right;
     auto include = [&](WorldPoint p) {
         left = std::min(left, p.x);
@@ -33,45 +33,12 @@ std::optional<prkos::organic::Bounds> LevelEditor::extent(bool selectedOnly) con
         top = std::min(top, p.y);
         bottom = std::max(bottom, p.y);
     };
-    auto wanted = [&](const prkos::organic::Id& id) {
-        return !selectedOnly || id == selected || group.contains(id);
-    };
+    auto wanted = [&](const prkos::Id& id) { return !selectedOnly || id == selected || group.contains(id); };
     const auto& doc = session.document();
-    for (const auto& path : doc.authored.paths) {
-        if (wanted(path.id)) {
-            std::ranges::for_each(path.points, include);
-        }
-    }
-    for (const auto& a : doc.authored.anchors) {
-        if (wanted(a.id)) {
-            include(a.position);
-        }
-    }
-    for (const auto& a : doc.moduleMounts()) {
-        if (wanted(a.id)) {
-            include(a.position);
-        }
-    }
-    for (const auto& b : doc.beds) {
-        if (wanted(b.id)) {
-            include({b.left, b.top});
-            include({b.right, b.top});
-        }
-    }
-    auto includeBounds = [&](const prkos::organic::Bounds& b) {
+    auto includeBounds = [&](const prkos::Bounds& b) {
         include({b.left, b.top});
         include({b.right, b.bottom});
     };
-    for (const auto& r : doc.authored.reservations) {
-        if (wanted(r.id)) {
-            includeBounds(r.bounds);
-        }
-    }
-    for (const auto& r : doc.regions) {
-        if (wanted(r.id)) {
-            includeBounds(r.bounds);
-        }
-    }
     for (const auto& r : doc.buildingRooms) {
         if (wanted(r.id)) {
             includeBounds(r.bounds);
@@ -99,15 +66,6 @@ std::optional<prkos::organic::Bounds> LevelEditor::extent(bool selectedOnly) con
             include({building.bounds.left, building.bounds.top - rise});
         }
     }
-    auto includeSurvey = [&](const auto& owners) {
-        for (const auto& owner : owners) {
-            if (wanted(owner.id)) {
-                includeBounds(owner.bounds);
-            }
-        }
-    };
-    includeSurvey(doc.surveyedSolids());
-    includeSurvey(doc.surveyMarks());
     if (doc.terrain) {
         if (!selectedOnly) {
             includeBounds(prkos::terrainExtent(*doc.terrain, doc.contentBounds()));
@@ -121,7 +79,7 @@ std::optional<prkos::organic::Bounds> LevelEditor::extent(bool selectedOnly) con
     if (!std::isfinite(left)) {
         return std::nullopt;
     }
-    return prkos::organic::Bounds{left, right, top, bottom};
+    return prkos::Bounds{left, right, top, bottom};
 }
 
 void LevelEditor::fit(prkos::Camera& camera, const prkos::Viewport& view, bool selectedOnly) const {
@@ -261,13 +219,6 @@ bool LevelEditor::minimap(Graphics& graphics, prkos::Camera& camera, float left,
             fillSilhouette(renderer, collisionOutline(*terrain), mapCamera, mapView);
         }
         color(renderer, minimapStructure);
-        for (const auto& [id, assembly] : session.islands().assemblies()) {
-            fillSilhouette(renderer, assembly.world->contours, mapCamera, mapView);
-        }
-        for (const auto& region : session.document().regions) {
-            const auto& b = region.bounds;
-            fillBox({b.left, b.top}, {b.right, b.bottom});
-        }
         for (const auto& building : session.buildings()) {
             fillSilhouette(renderer, building.outline, mapCamera, mapView);
         }

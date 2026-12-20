@@ -1,5 +1,4 @@
 #include "editSession.hpp"
-#include "prkos/core/localSeed.hpp"
 #include "prkos/level/levelBuildings.hpp"
 #include "tunnelEditing.hpp"
 #include <algorithm>
@@ -14,143 +13,25 @@ using Clock = std::chrono::steady_clock;
 double elapsed(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
-const prkos::GroundSurvey& groundOf(const std::shared_ptr<const prkos::LevelTerrain>& terrain) {
-    static const prkos::GroundSurvey none;
-    return terrain ? terrain->ground : none;
-}
-auto findSurface(prkos::LevelDocument& doc, const prkos::organic::Id& id) {
-    auto it = std::find_if(doc.authored.paths.begin(), doc.authored.paths.end(),
-                           [&](const auto& path) { return path.id == id; });
-    if (it == doc.authored.paths.end()) {
-        throw std::invalid_argument("Select an existing surface");
+// The building room with this identifier, which must be there.
+auto& roomIn(auto& doc, const prkos::Id& id) {
+    const auto it = std::ranges::find(doc.buildingRooms, id, &prkos::buildings::Room::id);
+    if (it == doc.buildingRooms.end()) {
+        throw std::logic_error("History owner is missing");
     }
-    return it;
+    return *it;
 }
-// Whether a room has windows, which follow it and so are not kept by a step that keeps only its bounds.
-bool hasWindows(const prkos::LevelDocument& doc, const prkos::organic::Id& room) {
-    const auto it = std::ranges::find(doc.buildingRooms, room, &prkos::buildings::Room::id);
-    return it != doc.buildingRooms.end() && !it->windows.empty();
+// Whether moving this owner changes nothing but a room's bounds: it is a building room without windows,
+// which would move with it.
+bool boundsAlone(const prkos::LevelDocument& doc, const prkos::Id& owner) {
+    const auto it = std::ranges::find(doc.buildingRooms, owner, &prkos::buildings::Room::id);
+    return it != doc.buildingRooms.end() && it->windows.empty();
 }
 // A tunnel's path changed: the entrances decided for it go where it passes now.
-void followTunnel(prkos::LevelDocument& doc, const prkos::organic::Id& tunnel) {
+void followTunnel(prkos::LevelDocument& doc, const prkos::Id& tunnel) {
     for (auto& opening : doc.buildingOpenings) {
         if (opening.kind == prkos::buildings::OpeningKind::Entrance && opening.other == tunnel) {
             opening.at.reset();
-        }
-    }
-}
-// Only materialize new relationships involving edited rooms. An existing v3 level
-// can be opened or saved without adopting constraints on untouched buildings.
-using Region = prkos::architecture::Region;
-using Id = prkos::organic::Id;
-const Region* roomIn(const prkos::LevelDocument& doc, const Id& id) {
-    auto it = std::ranges::find(doc.regions, id, &Region::id);
-    return it == doc.regions.end() || !it->envelope ? nullptr : &*it;
-}
-auto openingChoice(const Region& room, const std::string& side) {
-    const prkos::architecture::BoundaryEdit automatic;
-    const auto& edits = room.envelope->boundaries;
-    const auto& e = edits.contains(side) ? edits.at(side) : automatic;
-    return std::tuple(e.opening, e.openingSizeM, e.openingOffsetM);
-}
-bool openingEdited(const prkos::LevelDocument& before, const Region& after, const std::string& side) {
-    const auto* old = roomIn(before, after.id);
-    return old && openingChoice(*old, side) != openingChoice(after, side);
-}
-bool rememberPassages(prkos::LevelDocument& next, const prkos::ConstructionIslands& geometry,
-                      const std::set<Id>& changed, const prkos::LevelDocument* previous) {
-    bool added = false;
-    for (const auto& [key, site] : geometry.architectureSites()) {
-        for (const auto& building : site.plan->buildings) {
-            for (const auto& opening : building.openings) {
-                if (opening.window || (opening.boundary != "right" && opening.boundary != "floor") ||
-                    (!changed.contains(opening.owner) && !changed.contains(opening.peer))) {
-                    continue;
-                }
-                const auto* peer = roomIn(next, opening.peer);
-                auto owner = std::ranges::find(next.regions, opening.owner, &Region::id);
-                if (!peer || owner == next.regions.end() || !owner->envelope) {
-                    continue;
-                }
-                if (previous &&
-                    (openingEdited(*previous, *owner, opening.boundary) ||
-                     openingEdited(*previous, *peer, opening.boundary == "right" ? "left" : "roof"))) {
-                    continue;
-                }
-                auto& joints = owner->envelope->passages;
-                if (std::ranges::none_of(joints, [&](const auto& j) {
-                        return j.peer == peer->id && j.side == opening.boundary;
-                    })) {
-                    joints.push_back({peer->id, opening.boundary,
-                                      opening.boundary == "right" ? opening.b.y - opening.a.y
-                                                                  : opening.b.x - opening.a.x});
-                    added = true;
-                }
-            }
-        }
-    }
-    return added;
-}
-std::set<Id> changedRooms(const prkos::LevelDocument& before, const prkos::LevelDocument& next) {
-    std::set<Id> changed;
-    for (const auto& room : next.regions) {
-        if (!room.envelope) {
-            continue;
-        }
-        const auto* old = roomIn(before, room.id);
-        if (!old || room != *old) {
-            changed.insert(room.id);
-        }
-    }
-    for (const auto& room : before.regions) {
-        if (room.envelope && !roomIn(next, room.id)) {
-            changed.insert(room.id);
-        }
-    }
-    return changed;
-}
-void prepareRoomEdit(const prkos::LevelDocument& before, prkos::LevelDocument& next) {
-    for (auto& room : next.regions) {
-        if (!room.envelope) {
-            continue;
-        }
-        const auto* old = roomIn(before, room.id);
-        if (old) {
-            room.envelope->passages = old->envelope->passages;
-        }
-        std::erase_if(room.envelope->passages, [&](const auto& joint) {
-            const auto* peer = roomIn(next, joint.peer);
-            return !peer || openingEdited(before, room, joint.side) ||
-                   openingEdited(before, *peer, joint.side == "right" ? "left" : "roof");
-        });
-    }
-}
-// The first fit discovers new connections. Account for the subsequent site-only update
-// that installs the measured constraints as part of the same editor transaction.
-void includeRefit(prkos::UpdateStats& first, const prkos::UpdateStats& fit) {
-    first.dependencyMs += fit.dependencyMs;
-    first.generationMs += fit.generationMs;
-    first.unionMs += fit.unionMs;
-    first.generated += fit.generated;
-    first.reused += fit.reused;
-    auto& a = first.architecture;
-    const auto& b = fit.architecture;
-    a.generated += b.generated;
-    a.reused += b.reused;
-    a.framesBuilt += b.framesBuilt;
-    a.framesReused += b.framesReused;
-    a.spatialMs += b.spatialMs;
-    a.organizationMs += b.organizationMs;
-    a.boundaryMs += b.boundaryMs;
-    a.attachmentMs += b.attachmentMs;
-    a.frameMs += b.frameMs;
-    a.infillMs += b.infillMs;
-    for (auto pair : {std::pair{&first.changedStructures, &fit.changedStructures},
-                      std::pair{&first.changedSites, &fit.changedSites}}) {
-        for (const auto& id : *pair.second) {
-            if (std::ranges::find(*pair.first, id) == pair.first->end()) {
-                pair.first->push_back(id);
-            }
         }
     }
 }
@@ -199,120 +80,31 @@ void EditSession::prepareHistory(std::vector<Snapshot>& history) {
             delete entry;
         });
     cold.document->save(*archive);
-    cold.regionsAside = !cold.document->regionsAside.empty();
     cold.archive = std::move(archive);
     cold.document.reset();
 }
-EditSession::RestoreGeometry EditSession::captureGeometry(const prkos::LevelDocument& doc,
-                                                          const prkos::organic::Id& owner) {
-    // Store the exact metric values on both sides of a common drag. Subtracting its delta during undo
-    // would not recover the original doubles after rounding. Larger/group edits use the spillable snapshot.
-    auto capture = [&](auto collection, auto coordinates) -> RestoreGeometry {
-        const auto& items = collection(doc);
-        auto it =
-            std::find_if(items.begin(), items.end(), [&](const auto& item) { return item.id == owner; });
-        if (it == items.end()) {
-            return {};
-        }
-        if constexpr (std::is_same_v<std::decay_t<decltype((*it).*coordinates)>, prkos::organic::Ring>) {
-            if (((*it).*coordinates).size() > 32) {
-                return {};
-            }
-        }
-        return [collection, coordinates, owner, value = (*it).*coordinates](prkos::LevelDocument& target) {
-            auto& group = collection(target);
-            auto item = std::find_if(group.begin(), group.end(),
-                                     [&](const auto& record) { return record.id == owner; });
-            if (item == group.end()) {
-                throw std::logic_error("History owner is missing");
-            }
-            (*item).*coordinates = value;
-        };
-    };
-    if (auto geometry = capture([](auto& d) -> auto& { return d.authored.reservations; },
-                                &prkos::organic::Reservation::bounds)) {
-        return geometry;
-    }
-    if (auto geometry =
-            capture([](auto& d) -> auto& { return d.authored.anchors; }, &prkos::Mount::position)) {
-        return geometry;
-    }
-    if (auto geometry =
-            capture([](auto& d) -> auto& { return d.regions; }, &prkos::architecture::Region::bounds)) {
-        return geometry;
-    }
-    if (auto geometry =
-            capture([](auto& d) -> auto& { return d.buildingRooms; }, &prkos::buildings::Room::bounds)) {
-        return geometry;
-    }
-    return capture([](auto& d) -> auto& { return d.authored.paths; }, &prkos::organic::Path::points);
-}
 void EditSession::edit(const std::function<void(prkos::LevelDocument&)>& operation,
-                       const prkos::organic::Id& geometryOwner, bool visualOnly, bool amend) {
+                       const prkos::Id& movedRoom, bool amend) {
     const auto start = Clock::now();
     auto next = current;
     operation(next);
+    next.validate();
     // Generate a changed terrain first: an invalid brief fails the edit before anything is published.
-    auto nextTerrain = visualOnly ? rock : terrainOf(next);
-    // Reserve history capacity before cache publication so a failed allocation cannot split the transaction.
+    auto nextTerrain = terrainOf(next);
+    // Reserve history capacity before publication so a failed allocation cannot split the transaction.
     prepareHistory(past);
     Snapshot snapshot{{}, revision};
-    const auto changed =
-        (!visualOnly && next.regions != current.regions) ? changedRooms(current, next) : std::set<Id>{};
-    if (!geometryOwner.empty() && changed.empty()) {
-        auto before = captureGeometry(current, geometryOwner);
-        auto after = captureGeometry(next, geometryOwner);
-        if (before && after) {
-            snapshot.geometry =
-                std::make_shared<GeometryStep>(GeometryStep{std::move(before), std::move(after)});
-        }
-    }
-    if (!snapshot.geometry) {
+    if (!movedRoom.empty()) {
+        // Store the exact metric values on both sides of a common drag. Subtracting its delta during undo
+        // would not recover the original doubles after rounding. Larger edits use the spillable snapshot.
+        snapshot.moved = {movedRoom, roomIn(current, movedRoom).bounds, roomIn(next, movedRoom).bounds};
+    } else {
         snapshot.document = std::make_unique<prkos::LevelDocument>();
     }
     modificationMs = elapsed(start);
-    snapshot.visualOnly = visualOnly;
-    if (visualOnly) {
-        latest = {};
-    } else if (!changed.empty() ||
-               std::ranges::any_of(next.regions, [](const auto& r) { return r.envelope.has_value(); })) {
-        if (!changed.empty()) {
-            prepareRoomEdit(current, next);
-        }
-        auto candidate = cache;
-        auto stats = candidate.update(next, groundOf(nextTerrain));
-        // A new footing or receiver can seat a previously unsupported pair without a room edit.
-        // Look only at old and new sites actually invalidated by this transaction.
-        auto affected = changed;
-        for (const auto& key : stats.changedSites) {
-            for (const auto* sites : {&cache.architectureSites(), &candidate.architectureSites()}) {
-                if (auto site = sites->find(key); site != sites->end()) {
-                    for (const auto& r : site->second.input.regions) {
-                        if (r.envelope) {
-                            affected.insert(r.id);
-                        }
-                    }
-                }
-            }
-        }
-        const bool retained = rememberPassages(next, cache, affected, &current);
-        const bool discovered = rememberPassages(next, candidate, affected, nullptr);
-        if (retained || discovered) {
-            if (snapshot.geometry) {
-                snapshot.document = std::make_unique<prkos::LevelDocument>();
-                snapshot.geometry.reset();
-            }
-            includeRefit(stats, candidate.update(next, groundOf(nextTerrain)));
-        }
-        latest = std::move(stats);
-        cache = std::move(candidate);
-        rock = std::move(nextTerrain);
-    } else {
-        rebuild(next, std::move(nextTerrain));
-    }
+    rock = std::move(nextTerrain);
     // An amending change keeps the latest step, whose saved state is the one before the gesture.
-    const bool continues = amend && !past.empty() && !past.back().geometry && !past.back().visualOnly &&
-                           (past.back().document || past.back().archive);
+    const bool continues = amend && !past.empty() && !past.back().moved;
     if (!continues) {
         if (snapshot.document) {
             *snapshot.document = std::move(current);
@@ -366,21 +158,6 @@ EditSession::draftBuildings(std::span<const prkos::buildings::Room> rooms,
     return prkos::buildings::generate(rooms, current.buildingStyle, openings, castGround, tunnels, platforms,
                                       surroundings(true));
 }
-const prkos::organic::Ring* EditSession::walkProfile(const prkos::organic::Id& id) const {
-    for (const auto& [key, assembly] : cache.assemblies()) {
-        const auto it = std::ranges::find(assembly.input.paths, id, &prkos::organic::Path::id);
-        if (it != assembly.input.paths.end()) {
-            return &it->points;
-        }
-    }
-    return nullptr;
-}
-void EditSession::assignSkin(prkos::SkinScope scope, const prkos::organic::Id& owner,
-                             const std::string& name) {
-    if (current.skins.local(scope, owner) != name) {
-        edit([&](auto& doc) { doc.skins.assign(scope, owner, name); }, {}, true);
-    }
-}
 std::shared_ptr<const prkos::LevelTerrain> EditSession::terrainOf(const prkos::LevelDocument& doc) const {
     if (!doc.terrain) {
         return nullptr;
@@ -400,13 +177,9 @@ std::shared_ptr<const prkos::LevelTerrain> EditSession::terrainOf(const prkos::L
     return prkos::generateTerrain(*doc.terrain, prkos::TerrainDetail::Full, rock.get(), doc.perspective,
                                   content);
 }
-void EditSession::rebuild(const prkos::LevelDocument& doc,
-                          std::shared_ptr<const prkos::LevelTerrain> terrain) {
-    latest = cache.update(doc, groundOf(terrain));
-    rock = std::move(terrain);
-}
 void EditSession::replace(prkos::LevelDocument document) {
-    rebuild(document, terrainOf(document));
+    document.validate();
+    rock = terrainOf(document);
     modificationMs = 0;
     current = std::move(document);
     past.clear();
@@ -415,78 +188,13 @@ void EditSession::replace(prkos::LevelDocument document) {
     refreshBuildings();
     markSaved();
 }
-void EditSession::classifySpace(const std::string& key, const std::string& classification) {
-    edit([&](auto& doc) {
-        if (!doc.canClassify(key)) {
-            throw std::invalid_argument("This original spatial classification is protected.");
-        }
-        if (classification.empty()) {
-            doc.spatialOverrides.erase(key);
-        } else {
-            doc.spatialOverrides[key] = classification;
-        }
-    });
-}
-void EditSession::rebindSpace(const std::string& previous, const std::string& replacement) {
-    edit([&](auto& doc) {
-        if (!doc.canClassify(replacement) || doc.spatialOverrides.contains(replacement)) {
-            throw std::invalid_argument("Select an automatic measured space first.");
-        }
-        doc.spatialOverrides.emplace(replacement, doc.spatialOverrides.at(previous));
-        doc.spatialOverrides.erase(previous);
-    });
-}
-void EditSession::setFoundationY(double metres) {
-    if (!std::isfinite(metres) || std::abs(metres) >= 1e6) {
-        throw std::invalid_argument("Survey datum exceeds the metric document range.");
-    }
-    edit([&](auto& doc) { doc.foundationY = metres; });
-}
 void EditSession::useExample(prkos::LevelDocument sample) {
     edit([&](auto& doc) { doc = std::move(sample); });
 }
-prkos::organic::Id EditSession::addSurface(prkos::organic::Ring points) {
-    prkos::organic::Id id;
-    edit([&](auto& doc) {
-        id = doc.allocateId("surface");
-        doc.authored.paths.push_back({id, std::move(points)});
-    });
-    return id;
-}
-void EditSession::addAnchor(prkos::WorldPoint point, const prkos::organic::Id& owner) {
-    edit([&](auto& doc) {
-        const auto id = doc.allocateId("mount");
-        doc.authored.anchors.push_back({id, point});
-        if (!owner.empty()) {
-            findSurface(doc, owner);
-            doc.settings[owner].requiredAnchor = id;
-        }
-    });
-}
-void EditSession::reserve(prkos::organic::Bounds bounds) {
-    edit([&](auto& doc) { doc.authored.reservations.push_back({doc.allocateId("space"), bounds}); });
-}
-void EditSession::reshape(const prkos::organic::Id& id, prkos::organic::Ring points) {
-    const bool sameCount = findSurface(current, id)->points.size() == points.size();
-    edit(
-        [&](auto& doc) {
-            auto path = findSurface(doc, id);
-            // The legacy bulk replacement preserves slots by index. Explicit topology operations track
-            // individual insertions/removals and keep imported vertex extensions on surviving vertices.
-            while (path->points.size() > points.size()) {
-                doc.editVertex(id, path->points.size() - 1, std::nullopt);
-            }
-            while (path->points.size() < points.size()) {
-                doc.editVertex(id, path->points.size(), points[path->points.size()]);
-            }
-            path->points = std::move(points);
-        },
-        sameCount ? id : prkos::organic::Id{});
-}
-void EditSession::translate(const prkos::organic::Id& id, prkos::WorldPoint delta) {
+void EditSession::translate(const prkos::Id& id, prkos::WorldPoint delta) {
     translateMany({id}, delta);
 }
-void EditSession::translateMany(const std::set<prkos::organic::Id>& owners, prkos::WorldPoint delta) {
+void EditSession::translateMany(const std::set<prkos::Id>& owners, prkos::WorldPoint delta) {
     if (owners.empty()) {
         throw std::invalid_argument("Select authored owners to move");
     }
@@ -503,32 +211,6 @@ void EditSession::translateMany(const std::set<prkos::organic::Id>& owners, prko
                 box.top += delta.y;
                 box.bottom += delta.y;
             };
-            for (auto& path : doc.authored.paths) {
-                if (owners.contains(path.id)) {
-                    for (auto& point : path.points) {
-                        movePoint(point);
-                    }
-                    ++moved;
-                }
-            }
-            for (auto& mount : doc.authored.anchors) {
-                if (owners.contains(mount.id)) {
-                    movePoint(mount.position);
-                    ++moved;
-                }
-            }
-            for (auto& area : doc.authored.reservations) {
-                if (owners.contains(area.id)) {
-                    moveBounds(area.bounds);
-                    ++moved;
-                }
-            }
-            for (auto& region : doc.regions) {
-                if (owners.contains(region.id)) {
-                    moveBounds(region.bounds);
-                    ++moved;
-                }
-            }
             for (auto& room : doc.buildingRooms) {
                 if (owners.contains(room.id)) {
                     moveBounds(room.bounds);
@@ -562,34 +244,11 @@ void EditSession::translateMany(const std::set<prkos::organic::Id>& owners, prko
                 throw std::invalid_argument("A selected owner no longer exists");
             }
         },
-        // A room's windows move with it: a step that keeps its bounds alone would lose them.
-        owners.size() == 1 && !hasWindows(current, *owners.begin()) ? *owners.begin() : prkos::organic::Id{});
+        owners.size() == 1 && boundsAlone(current, *owners.begin()) ? *owners.begin() : prkos::Id{});
 }
-void EditSession::editVertex(const prkos::organic::Id& owner, size_t index,
-                             std::optional<prkos::WorldPoint> position) {
-    edit([&](auto& doc) { doc.editVertex(owner, index, position); });
-}
-void EditSession::configureSurface(const prkos::organic::Id& owner, prkos::SurfaceSettings settings) {
-    edit([&](auto& doc) {
-        findSurface(doc, owner);
-        doc.settings[owner] = std::move(settings);
-    });
-}
-void EditSession::setReservationLayer(const prkos::organic::Id& owner, std::string layer) {
-    edit([&](auto& doc) {
-        if (layer.empty()) {
-            doc.reservationLayers.erase(owner);
-        } else {
-            doc.reservationLayers[owner] = std::move(layer);
-        }
-    });
-}
-void EditSession::erase(const prkos::organic::Id& id) {
+void EditSession::erase(const prkos::Id& id) {
     edit([&](auto& doc) {
         const auto matches = [&](const auto& item) { return item.id == id; };
-        if (std::erase_if(doc.regions, matches)) {
-            return;
-        }
         if (std::erase_if(doc.buildingRooms, matches) || std::erase_if(doc.buildingTunnels, matches)) {
             std::erase_if(doc.buildingOpenings, [&](const prkos::buildings::Opening& opening) {
                 return opening.room == id || opening.other == id;
@@ -603,19 +262,11 @@ void EditSession::erase(const prkos::organic::Id& id) {
             doc.terrain->curveParameters.erase(id);
             return;
         }
-        if (std::erase_if(doc.authored.anchors, matches)) {
-            return;
-        }
-        if (std::erase_if(doc.authored.reservations, matches)) {
-            doc.reservationLayers.erase(id);
-            return;
-        }
-        doc.authored.paths.erase(findSurface(doc, id));
-        doc.settings.erase(id);
+        throw std::invalid_argument("Select an existing element.");
     });
 }
 namespace {
-void requireArea(prkos::organic::Bounds b) {
+void requireArea(prkos::Bounds b) {
     if (!(std::isfinite(b.left) && std::isfinite(b.right) && std::isfinite(b.top) &&
           std::isfinite(b.bottom) && b.right - b.left >= prkos::minimumPointSpacingM &&
           b.bottom - b.top >= prkos::minimumPointSpacingM)) {
@@ -623,16 +274,16 @@ void requireArea(prkos::organic::Bounds b) {
     }
 }
 } // namespace
-prkos::organic::Id EditSession::addBuildingRoom(prkos::organic::Bounds bounds) {
+prkos::Id EditSession::addBuildingRoom(prkos::Bounds bounds) {
     requireArea(bounds);
-    prkos::organic::Id id;
+    prkos::Id id;
     edit([&](auto& doc) {
         id = doc.allocateId("room");
         doc.buildingRooms.push_back({id, bounds});
     });
     return id;
 }
-void EditSession::setBuildingRoom(const prkos::organic::Id& id, prkos::organic::Bounds bounds) {
+void EditSession::setBuildingRoom(const prkos::Id& id, prkos::Bounds bounds) {
     requireArea(bounds);
     edit(
         [&](auto& doc) {
@@ -652,10 +303,10 @@ void EditSession::setBuildingRoom(const prkos::organic::Id& id, prkos::organic::
             }
             room->bounds = bounds;
         },
-        hasWindows(current, id) ? prkos::organic::Id{} : id);
+        boundsAlone(current, id) ? id : prkos::Id{});
 }
-void EditSession::setBuildingWindows(const prkos::organic::Id& id,
-                                     std::vector<prkos::buildings::Window> windows, bool amend) {
+void EditSession::setBuildingWindows(const prkos::Id& id, std::vector<prkos::buildings::Window> windows,
+                                     bool amend) {
     edit(
         [&](auto& doc) {
             const auto room = std::ranges::find(doc.buildingRooms, id, &prkos::buildings::Room::id);
@@ -667,11 +318,10 @@ void EditSession::setBuildingWindows(const prkos::organic::Id& id,
             } else {
                 throw std::invalid_argument("Select an existing building room or tunnel.");
             }
-            doc.validate();
         },
-        {}, false, amend);
+        {}, amend);
 }
-void EditSession::setBuildingRoomMasking(const prkos::organic::Id& id, bool masking) {
+void EditSession::setBuildingRoomMasking(const prkos::Id& id, bool masking) {
     edit([&](auto& doc) {
         const auto room = std::ranges::find(doc.buildingRooms, id, &prkos::buildings::Room::id);
         if (room == doc.buildingRooms.end()) {
@@ -680,7 +330,7 @@ void EditSession::setBuildingRoomMasking(const prkos::organic::Id& id, bool mask
         room->terrainMasking = masking;
     });
 }
-prkos::organic::Id EditSession::addBuildingPlatform(prkos::buildings::Platform platform) {
+prkos::Id EditSession::addBuildingPlatform(prkos::buildings::Platform platform) {
     if (!platform.valid()) {
         throw std::invalid_argument(
             "A platform needs two points apart, running one way across, no segment steeper than 70 degrees.");
@@ -705,9 +355,9 @@ void EditSession::setBuildingPlatform(const prkos::buildings::Platform& platform
             }
             *it = platform;
         },
-        {}, false, amend);
+        {}, amend);
 }
-prkos::organic::Id EditSession::addBuildingTunnel(prkos::buildings::Tunnel tunnel) {
+prkos::Id EditSession::addBuildingTunnel(prkos::buildings::Tunnel tunnel) {
     if (!tunnel.valid()) {
         throw std::invalid_argument("A tunnel needs two points apart, and its values inside their ranges.");
     }
@@ -734,19 +384,19 @@ void EditSession::setBuildingTunnel(const prkos::buildings::Tunnel& tunnel, bool
                 followTunnel(doc, tunnel.id);
             }
         },
-        {}, false, amend);
+        {}, amend);
 }
 void EditSession::setBuildingStyle(const prkos::buildings::Style& style, bool amend) {
     if (!style.valid()) {
         throw std::invalid_argument("A building style value is outside its range.");
     }
-    edit([&](auto& doc) { doc.buildingStyle = style; }, {}, false, amend);
+    edit([&](auto& doc) { doc.buildingStyle = style; }, {}, amend);
 }
 void EditSession::setBuildingMaterial(const prkos::buildings::Material& material, bool amend) {
     if (!material.valid()) {
         throw std::invalid_argument("A building material value is outside its range.");
     }
-    edit([&](auto& doc) { doc.buildingMaterial = material; }, {}, false, amend);
+    edit([&](auto& doc) { doc.buildingMaterial = material; }, {}, amend);
 }
 void EditSession::setBuildingOpening(const prkos::buildings::Opening& opening) {
     const bool between = opening.kind != prkos::buildings::OpeningKind::Entrance;
@@ -775,104 +425,6 @@ void EditSession::clearBuildingOpening(const prkos::buildings::Opening& place) {
         std::erase_if(doc.buildingOpenings, [&](const auto& o) { return o.samePlace(place); });
     });
 }
-prkos::organic::Id EditSession::addRegion(prkos::organic::Bounds bounds, std::string purpose,
-                                          bool spaceFirst) {
-    prkos::organic::Id id;
-    edit([&](auto& doc) {
-        if (!doc.hasArchitecture()) {
-            throw std::invalid_argument("Region editing requires space 3.2 and industrial architecture 1.3.");
-        }
-        prkos::architecture::Region region;
-        region.id = id = doc.allocateId("region");
-        region.bounds = bounds;
-        if (spaceFirst) {
-            region.envelope.emplace();
-        }
-        region.purpose = std::move(purpose);
-        doc.regions.push_back(std::move(region));
-    });
-    return id;
-}
-const prkos::architecture::Decision* EditSession::roomPlacementIssue(const prkos::organic::Id& owner) const {
-    for (const auto& [key, site] : islands().architectureSites()) {
-        const auto& plan = *site.plan;
-        const auto space = std::ranges::find(plan.spaces, owner, &prkos::architecture::Space::owner);
-        if (space != plan.spaces.end() && space->conflict) {
-            const auto reason =
-                std::ranges::find(plan.decisions, owner, &prkos::architecture::Decision::owner);
-            if (reason != plan.decisions.end()) {
-                return &*reason;
-            }
-        }
-        // A framed region drawn over a room is not planned at all.
-        const auto displaced = std::ranges::find_if(
-            plan.decisions, [&](const auto& d) { return d.owner == owner && d.reason == "room-owns-space"; });
-        if (displaced != plan.decisions.end()) {
-            return &*displaced;
-        }
-    }
-    return nullptr;
-}
-void EditSession::updateRegion(prkos::architecture::Region region, bool amend) {
-    edit(
-        [&](auto& doc) {
-            auto it = std::find_if(doc.regions.begin(), doc.regions.end(),
-                                   [&](const auto& r) { return r.id == region.id; });
-            if (it == doc.regions.end()) {
-                throw std::invalid_argument("Select an existing functional region.");
-            }
-            *it = std::move(region);
-        },
-        {}, false, amend);
-}
-void EditSession::setTunnel(const prkos::organic::Id& tunnel, prkos::TunnelEdit settings, bool amend) {
-    edit(
-        [&](auto& doc) {
-            if (settings == prkos::TunnelEdit{}) {
-                doc.tunnels.erase(tunnel);
-            } else {
-                doc.tunnels[tunnel] = std::move(settings);
-            }
-        },
-        {}, false, amend);
-}
-void EditSession::correctField(const prkos::organic::Id& field, std::string role) {
-    setFieldChoice(field, std::move(role), {});
-}
-void EditSession::setFieldChoice(const prkos::organic::Id& field, std::string role,
-                                 prkos::architecture::FieldChoice choice) {
-    edit([&](auto& doc) {
-        if (!doc.canEditChoice(field)) {
-            throw std::invalid_argument("Unsupported architectural field or correction format.");
-        }
-        if (!role.empty() && (!choice.lockedRole.empty() || choice.suppressOpening)) {
-            throw std::invalid_argument("Choose one field mode: override, lock or suppression.");
-        }
-        if (choice == prkos::architecture::FieldChoice{}) {
-            doc.fieldChoices.erase(field);
-        } else {
-            doc.fieldChoices[field] = std::move(choice);
-        }
-        if (role.empty()) {
-            doc.fieldCorrections.erase(field);
-        } else {
-            doc.fieldCorrections[field] = std::move(role);
-        }
-    });
-}
-void EditSession::setSeed(std::uint32_t seed) {
-    edit([&](auto& doc) {
-        // Saved reference levels may spell out the old automatic seed. Keep that
-        // provenance through a level reroll, while preserving an authored route seed.
-        for (auto& [id, settings] : doc.settings) {
-            if (settings.seed &&
-                *settings.seed == prkos::localSeed(doc.authored.seed, {id, u"terrain"}) % 1000000) {
-                settings.seed = prkos::localSeed(seed, {id, u"terrain"}) % 1000000;
-            }
-        }
-        doc.authored.seed = seed;
-    });
-}
 void EditSession::setPerspective(const prkos::Perspective& view) {
     if (!view.valid()) {
         throw std::invalid_argument("The view angle or the sun angle is outside its range");
@@ -892,30 +444,23 @@ bool EditSession::restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to
     const auto start = Clock::now();
     auto& snapshot = from.back();
     std::optional<prkos::LevelDocument> loaded;
-    if (snapshot.geometry) {
+    if (snapshot.moved) {
         loaded = current;
-        const auto& restoreGeometry = &from == &past ? snapshot.geometry->before : snapshot.geometry->after;
-        restoreGeometry(*loaded);
+        const auto& moved = *snapshot.moved;
+        roomIn(*loaded, moved.room).bounds = &from == &past ? moved.before : moved.after;
     } else if (!snapshot.document) {
         loaded = prkos::LevelDocument::load(*snapshot.archive);
-        if (snapshot.regionsAside) {
-            loaded->setRegionsAside();
-        }
     }
     auto& restored = snapshot.document ? *snapshot.document : *loaded;
+    auto restoredTerrain = terrainOf(restored);
     prepareHistory(to);
     Snapshot inverse{{}, revision};
-    inverse.geometry = snapshot.geometry;
-    if (!inverse.geometry) {
+    inverse.moved = snapshot.moved;
+    if (!inverse.moved) {
         inverse.document = std::make_unique<prkos::LevelDocument>();
     }
     modificationMs = elapsed(start);
-    inverse.visualOnly = snapshot.visualOnly;
-    if (snapshot.visualOnly) {
-        latest = {};
-    } else {
-        rebuild(restored, terrainOf(restored));
-    }
+    rock = std::move(restoredTerrain);
     if (inverse.document) {
         *inverse.document = std::move(current);
     }

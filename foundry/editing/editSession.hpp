@@ -2,25 +2,28 @@
 /// @brief Native authoring transactions and history, independent of display or input devices.
 #pragma once
 #include "prkos/level/builtGround.hpp"
-#include "prkos/level/constructionIslands.hpp"
+#include "prkos/level/levelDocument.hpp"
 #include "prkos/level/levelTerrain.hpp"
+#include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
+#include <set>
 namespace foundry {
-/// @brief Owns one working document, its generated terrain and islands, and authored-only undo states.
+/// @brief Owns one working document, its generated terrain and buildings, and authored-only undo states.
 /// @details Each edit validates and builds before publication. A failed edit leaves the current
 /// document and history intact. Only the editor thread accesses this object.
 ///
 /// The terrain is regenerated (TerrainDetail::Full) whenever an edit, undo or redo changes the
 /// document's TerrainBrief or its extent (prkos::terrainExtent, which follows the rest of the level in
-/// 10 m steps); the islands are then rebuilt on its ground survey. An edit that would make the terrain
+/// 10 m steps); the buildings are then cast again in it. An edit that would make the terrain
 /// too large to generate throws std::invalid_argument and changes nothing.
 /// @code
 ///   foundry::EditSession session;
 ///   session.replace(prkos::LevelDocument::load("level.json"));
 ///   auto brief = session.document().terrain.value_or(prkos::TerrainBrief{});
 ///   brief.setParameter("arches", 3);
-///   session.setTerrain(brief);                   // one undo step: new rock, islands on its ground
+///   session.setTerrain(brief);                   // one undo step: new rock, the buildings in it
 ///   const auto& rock = session.terrain();        // what the canvas paints
 ///   session.undo();                              // the previous rock is back
 /// @endcode
@@ -31,81 +34,55 @@ public:
     /// @brief Load a sample as a single undoable authored edit. The caller retains its current file
     /// association.
     void useExample(prkos::LevelDocument sample);
-    /// @return The published metric tread for picking and measurement, or null for an unknown owner.
-    const prkos::organic::Ring* walkProfile(const prkos::organic::Id& id) const;
-    /// @brief Set a measured space classification by boundary identity. Empty restores inference.
-    void classifySpace(const std::string& key, const std::string& classification);
-    /// @brief Explicitly reconnect a stale spatial classification to one selected boundary in one undo step.
-    void rebindSpace(const std::string& previous, const std::string& replacement);
-    /// @brief Set the survey's vertical datum in metres, without supplying a physical foundation.
-    void setFoundationY(double metres);
-    /// @brief Create an open metric tread. Points must progress left to right.
-    prkos::organic::Id addSurface(prkos::organic::Ring points);
-    /// @brief Define an explicit physical mounting point in world meters.
-    void addAnchor(prkos::WorldPoint point, const prkos::organic::Id& owner = {});
-    /// @brief Reserve an axis-aligned box of gameplay space in meters.
-    void reserve(prkos::organic::Bounds bounds);
-    /// @brief Commit one gesture with the resulting vertices of an existing surface.
-    void reshape(const prkos::organic::Id& id, prkos::organic::Ring points);
-    /// @brief Translate an authored mount or reserved area by a finite world-metre displacement.
-    void translate(const prkos::organic::Id& id, prkos::WorldPoint delta);
-    /// @brief Delete an authored path, mount, reservation, region, building room, tunnel or platform, or
-    /// terrain line and its interpreted settings (the openings decided for a building room or tunnel too).
-    void erase(const prkos::organic::Id& id);
-    /// @brief Create a metric functional region and commit its placement as one undoable gesture.
-    /// @param spaceFirst Create a physical room envelope instead of a framed region.
-    prkos::organic::Id addRegion(prkos::organic::Bounds bounds, std::string purpose = "hall",
-                                 bool spaceFirst = false);
-    /// @return The recorded refusal for a conflicted region, or for a framed region drawn over a room,
-    /// or null. Borrowed until the next edit.
-    const prkos::architecture::Decision* roomPlacementIssue(const prkos::organic::Id& owner) const;
-    /// @brief Commit geometry and properties together as one undoable authored operation.
-    /// @param amend Fold this change into the latest undo step, as a slider does while it is held:
-    /// undo then returns to the state before the whole gesture.
-    void updateRegion(prkos::architecture::Region region, bool amend = false);
+    /// @brief Translate a building room, tunnel or platform by a finite world-metre displacement.
+    void translate(const prkos::Id& id, prkos::WorldPoint delta);
+    /// @brief Delete a building room, tunnel or platform, or a terrain line, and its interpreted settings
+    /// (the openings decided for a building room or tunnel too).
+    void erase(const prkos::Id& id);
     /// @brief Draw a room of the level's cast buildings (prkos/procgen/buildings) as one undo step.
     /// @return Its new identifier.
     /// @throws std::invalid_argument for a rectangle without width or height.
-    prkos::organic::Id addBuildingRoom(prkos::organic::Bounds bounds);
+    prkos::Id addBuildingRoom(prkos::Bounds bounds);
     /// @brief Move or resize a building room as one undo step. Moved (its size kept), its windows go with it.
     /// @throws std::invalid_argument for an unknown room or a rectangle without width or height.
-    void setBuildingRoom(const prkos::organic::Id& id, prkos::organic::Bounds bounds);
+    void setBuildingRoom(const prkos::Id& id, prkos::Bounds bounds);
     /// @brief Set the windows of a building room or tunnel as one undo step.
-    /// @param amend As for updateRegion.
+    /// @param amend Fold this change into the latest undo step, as a slider does while it is held:
+    /// undo then returns to the state before the whole gesture.
     /// @throws std::invalid_argument for an unknown owner or a window the level document refuses.
-    void setBuildingWindows(const prkos::organic::Id& id, std::vector<prkos::buildings::Window> windows,
+    void setBuildingWindows(const prkos::Id& id, std::vector<prkos::buildings::Window> windows,
                             bool amend = false);
     /// @brief Set whether a building room is set into the terrain (prkos::buildings::Room::terrainMasking)
     /// as one undo step: on, its envelope takes the rock; off, the rock stays whole over it.
     /// @throws std::invalid_argument for an unknown room.
-    void setBuildingRoomMasking(const prkos::organic::Id& id, bool masking);
+    void setBuildingRoomMasking(const prkos::Id& id, bool masking);
     /// @brief Draw a tunnel of the level's buildings as one undo step. Its identifier is replaced by a
     /// new one.
     /// @return Its new identifier.
     /// @throws std::invalid_argument for a tunnel outside the ranges Foundry offers (Tunnel::valid).
-    prkos::organic::Id addBuildingTunnel(prkos::buildings::Tunnel tunnel);
+    prkos::Id addBuildingTunnel(prkos::buildings::Tunnel tunnel);
     /// @brief Change a building tunnel (the one with its identifier): its path, widths or settings. Where
     /// the path changes, the entrances decided for it go where it now passes again (their `at` is
     /// forgotten); closed ones stay closed. Moved as a whole, its windows go with it (carryWindows()).
-    /// @param amend As for updateRegion.
+    /// @param amend As for setBuildingWindows().
     /// @throws std::invalid_argument for an unknown tunnel, or one outside the ranges Foundry offers.
     void setBuildingTunnel(const prkos::buildings::Tunnel& tunnel, bool amend = false);
     /// @brief Draw a platform of the level's buildings as one undo step: its slab, its joints and its
     /// supports are cast with them. Its identifier is replaced by a new one.
     /// @return Its new identifier.
     /// @throws std::invalid_argument for a platform outside the ranges Foundry offers (Platform::valid).
-    prkos::organic::Id addBuildingPlatform(prkos::buildings::Platform platform);
+    prkos::Id addBuildingPlatform(prkos::buildings::Platform platform);
     /// @brief Change a building platform (the one with its identifier): its line or settings, its supports
     /// with them, in one undo step.
-    /// @param amend As for updateRegion.
+    /// @param amend As for setBuildingWindows().
     /// @throws std::invalid_argument for an unknown platform, or one outside the ranges Foundry offers.
     void setBuildingPlatform(const prkos::buildings::Platform& platform, bool amend = false);
     /// @brief Change how the level's buildings are cast.
-    /// @param amend As for updateRegion.
+    /// @param amend As for setBuildingWindows().
     /// @throws std::invalid_argument when a value is outside its range (prkos::buildings::Style::valid).
     void setBuildingStyle(const prkos::buildings::Style& style, bool amend = false);
     /// @brief Change what the level's buildings are cast from: only how they look, so nothing is cast again.
-    /// @param amend As for updateRegion.
+    /// @param amend As for setBuildingWindows().
     /// @throws std::invalid_argument when a value is outside its range (prkos::buildings::Material::valid).
     void setBuildingMaterial(const prkos::buildings::Material& material, bool amend = false);
     /// @brief Decide an opening of the level's buildings as one undo step: move, resize, close or add
@@ -141,26 +118,8 @@ public:
     const std::vector<prkos::Path>& buildingGround() const {
         return castGround;
     }
-    /// @brief Set a generated tunnel's settings (LevelDocument::tunnels); the defaults clear them.
-    /// @param amend As for updateRegion.
-    void setTunnel(const prkos::organic::Id& tunnel, prkos::TunnelEdit settings, bool amend = false);
-    /// @brief Set or clear a local, stable facade field correction. An empty role restores automatic
-    /// selection.
-    void correctField(const prkos::organic::Id& field, std::string role);
-    /// @brief Set a lock, optional aperture suppression or opening variation atomically with its role.
-    /// @details Empty role and default choice restore Auto. Missing owners retain their authored exceptions.
-    void setFieldChoice(const prkos::organic::Id& field, std::string role,
-                        prkos::architecture::FieldChoice choice);
-    /// @brief Update one route's supported depth, curvature, local seed and physical bearing settings.
-    void configureSurface(const prkos::organic::Id& owner, prkos::SurfaceSettings settings);
-    /// @brief Set the collision or architectural plane of an authored reservation.
-    void setReservationLayer(const prkos::organic::Id& owner, std::string layer);
-    /// @brief Insert before the given index or remove the vertex. Coordinates are in world metres.
-    void editVertex(const prkos::organic::Id& owner, size_t index, std::optional<prkos::WorldPoint> position);
     /// @brief Translate all selected authored owners by the same metric displacement in one transaction.
-    void translateMany(const std::set<prkos::organic::Id>& owners, prkos::WorldPoint delta);
-    /// @brief Change the global generation seed.
-    void setSeed(std::uint32_t seed);
+    void translateMany(const std::set<prkos::Id>& owners, prkos::WorldPoint delta);
     /// @brief Add, change or remove (nullopt) the level's terrain brief as one undoable edit.
     /// @throws std::invalid_argument when the brief is invalid (see prkos::TerrainBrief::validate) or
     /// its extent too large.
@@ -213,52 +172,37 @@ public:
     const prkos::LevelDocument& document() const {
         return current;
     }
-    /// @return Borrowed cache of the currently published revision.
-    const prkos::ConstructionIslands& islands() const {
-        return cache;
-    }
-    /// @brief Change one appearance assignment in history without invoking structural work.
-    void assignSkin(prkos::SkinScope scope, const prkos::organic::Id& owner, const std::string& name);
-    /// @return Exclusive stage measurements for the last committed edit.
-    const prkos::UpdateStats& stats() const {
-        return latest;
-    }
-    /// @return Milliseconds spent preparing the last transaction before dependency analysis.
+    /// @return Milliseconds spent preparing the last transaction before the buildings are cast.
     double documentMs() const {
         return modificationMs;
     }
 
 private:
-    using RestoreGeometry = std::function<void(prkos::LevelDocument&)>;
-    struct GeometryStep {
-        RestoreGeometry before, after;
+    /// A building room moved or resized, and nothing else.
+    struct MovedRoom {
+        prkos::Id room;
+        prkos::Bounds before, after;
     };
     struct Snapshot {
         std::unique_ptr<prkos::LevelDocument> document;
 
         std::uint64_t revision;
         std::shared_ptr<const std::filesystem::path> archive{};
-        bool
-            regionsAside{}; ///< The archived document had its regions set aside, which its file does not say.
-        std::shared_ptr<const GeometryStep> geometry{};
-        bool visualOnly{};
+        std::optional<MovedRoom> moved{}; ///< Instead of a document, where it is all that changed.
     };
     /// Older authored snapshots spill to private, session-owned temporary files; undo never evicts them.
     /// Restore reads and validates before changing live state. Archive lifetime follows its history entry.
     void prepareHistory(std::vector<Snapshot>& history);
     std::shared_ptr<const std::filesystem::path> historyDirectory;
     static void reserveSnapshot(std::vector<Snapshot>& history);
-    void edit(const std::function<void(prkos::LevelDocument&)>& operation,
-              const prkos::organic::Id& geometryOwner = {}, bool visualOnly = false, bool amend = false);
-    static RestoreGeometry captureGeometry(const prkos::LevelDocument& doc, const prkos::organic::Id& owner);
+    /// @param movedRoom The building room whose bounds are all that changes, if that is so.
+    void edit(const std::function<void(prkos::LevelDocument&)>& operation, const prkos::Id& movedRoom = {},
+              bool amend = false);
     bool restore(std::vector<Snapshot>& from, std::vector<Snapshot>& to);
     prkos::LevelDocument current;
     /// @return The terrain of a document: the published one when its brief, view and extent are unchanged.
     std::shared_ptr<const prkos::LevelTerrain> terrainOf(const prkos::LevelDocument& document) const;
-    void rebuild(const prkos::LevelDocument& document, std::shared_ptr<const prkos::LevelTerrain> terrain);
     std::shared_ptr<const prkos::LevelTerrain> rock, offered;
-
-    prkos::ConstructionIslands cache;
     /// @brief Cast the current document's buildings again if their rooms, tunnels, style, openings or
     /// walking lines changed.
     void refreshBuildings();
@@ -275,7 +219,6 @@ private:
     std::vector<prkos::Path> castGround;
     std::optional<prkos::BuiltGround> built; ///< Of `cast` and the rock it was made with.
     std::vector<Snapshot> past, future;
-    prkos::UpdateStats latest;
     std::uint64_t revision{}, savedRevision{}, sequence{};
     double modificationMs{};
 };

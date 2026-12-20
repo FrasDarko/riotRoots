@@ -4,7 +4,6 @@
 # terrain editing, the look of the rock, save and reload. Interface (run by ctest, skipped without a
 # desktop): the Terrain tool, the Rock look section and the camera, the Building tool and its Tunnel and
 # Platform modes.
-# Probes (built, run by hand): open a real window and measure or capture the GPU renderer.
 set(assets "${PRKOS_ASSETS_SOURCE}")
 set(level_fixtures "${PRKOS_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
 
@@ -16,7 +15,7 @@ target_link_libraries(level_tests PRIVATE foundry_editing nlohmann_json::nlohman
 prkos_warnings(level_tests)
 prkos_windows_runtime(level_tests)
 add_test(NAME foundry.editing.level-and-local-edits COMMAND level_tests
-    "${level_fixtures}" "${CMAKE_CURRENT_BINARY_DIR}/roundtrip.foundry.json")
+    "${CMAKE_CURRENT_BINARY_DIR}/roundtrip.foundry.json")
 
 add_executable(terrain_editing_tests terrainEditingTests.cpp)
 target_link_libraries(terrain_editing_tests PRIVATE foundry_editing)
@@ -105,37 +104,3 @@ add_test(NAME foundry.editor.building-platform COMMAND building_platform_tool_te
     "${level_fixtures}/empty.json" "${CMAKE_CURRENT_BINARY_DIR}/building-platform-tool")
 set_tests_properties(foundry.editor.building-platform PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
-
-add_executable(history_probe EXCLUDE_FROM_ALL historyProbe.cpp)
-target_link_libraries(history_probe PRIVATE foundry_editing)
-prkos_warnings(history_probe)
-
-# ---- interactive GPU probes -------------------------------------------------------------------
-# They use POSIX timing and an X11/Wayland desktop, so they are Linux development tools only.
-if(PRKOS_BUILD_PROBES AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    function(foundry_probe name)
-        add_executable(${name} ${ARGN})
-        target_include_directories(${name} PRIVATE "${PRKOS_ENGINE_SOURCE_DIR}")
-        target_link_libraries(${name} PRIVATE foundry_graphics foundry_editing nlohmann_json::nlohmann_json)
-        add_dependencies(${name} foundry_assets)
-        prkos_warnings(${name})
-    endfunction()
-    foundry_probe(painter_probe probes/painterProbe.cpp "${FOUNDRY_SOURCE_DIR}/labs/labCases.cpp")
-    foundry_probe(architecture_probe probes/architectureProbe.cpp)
-    foundry_probe(window_pacing probes/windowPacing.cpp "${FOUNDRY_SOURCE_DIR}/labs/labCases.cpp")
-
-    # The OpenGL comparison renderer consumes the same GLSL, mechanically rewritten to core 3.3.
-    set(gl_shaders)
-    foreach(shader casting.vert casting.frag parity.frag)
-        set(output "${PRKOS_STAGED_ASSETS}/shaders/${shader}.330")
-        add_custom_command(OUTPUT "${output}"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${PRKOS_STAGED_ASSETS}/shaders"
-            COMMAND "${CMAKE_COMMAND}" "-Dinput=${PRKOS_RENDER_SHADER_DIR}/${shader}" "-Doutput=${output}"
-                -P "${CMAKE_CURRENT_SOURCE_DIR}/probes/backend/probeShader.cmake"
-            DEPENDS "${PRKOS_RENDER_SHADER_DIR}/${shader}" "${PRKOS_RENDER_SHADER_DIR}/lamp.glsl"
-                "${PRKOS_RENDER_SHADER_DIR}/shadow.glsl" probes/backend/probeShader.cmake VERBATIM)
-        list(APPEND gl_shaders "${output}")
-    endforeach()
-    foundry_probe(backend_probe probes/backend/compare.cpp probes/backend/glPainter.cpp
-        "${FOUNDRY_SOURCE_DIR}/labs/labCases.cpp" ${gl_shaders})
-endif()

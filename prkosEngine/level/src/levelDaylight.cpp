@@ -109,4 +109,10 @@ std::shared_ptr<const geometry::Daylight> LevelDaylight::update(const Constructi
     sunDeg = view.sunDeg;
     return latest;
 }
+
+std::shared_ptr<const geometry::Daylight> LevelDaylight::update(const LevelTerrain* terrain,
+                                                                const Perspective& view) {
+    static const ConstructionIslands none;
+    return update(none, terrain, view);
+}
 } // namespace prkos

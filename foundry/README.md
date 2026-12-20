@@ -6,12 +6,12 @@ on it.
 ```
 foundry/
   app/        main(): command line, window, event loop (waits for input unless something is busy)
-  editing/    headless and unit-tested: EditSession (document, undo, generated terrain, islands and
+  editing/    headless and unit-tested: EditSession (document, undo, generated terrain and
               buildings), terrainCurves (rules of the Terrain tool), terrainLook (the edits of the
               rock's look and what they cost), terrainPreview (background generation), boxEditing
               (rules of every rectangle tool), tunnelEditing and platformEditing (rules of drawing
-              and editing building tunnels and platforms), roomPlacement, contactWorker (background
-              traces where buildings meet the rock)
+              and editing building tunnels and platforms), contactWorker (background traces where
+              buildings meet the rock)
   editor/     LevelEditor, the workspace: one file per concern
                 workspace.cpp     layout, toolbar, canvas input, shortcuts, dialogs
                 navigation.cpp    camera controls, fitting, the minimap
@@ -23,16 +23,13 @@ foundry/
                 buildingTunnels.cpp  the Building tool's Tunnel mode and tunnel editing
                 buildingPlatforms.cpp  the Building tool's Platform mode and platform editing
                 levelEditor.cpp   commands (action), selection, canvas drawing
-                inspector.cpp, surveyPanel.cpp, roomGesture.cpp (snapping of room rectangles)
-                regionInspector.cpp, frameEditor.cpp, shapeEditor.cpp, the Region tool's gestures
-                and roomPlacement: the editing of the earlier rooms, which nothing opens any more
-                (LevelEditor::readLevel sets them aside); to be removed
+                inspector.cpp     the inspector's tabs
+                roomGesture.cpp   snapping of room rectangles
   ui/         Foundry's shared widgets (tooltips, buttons); the Dear ImGui lifetime and the numeric
               field come from ../toolkit
-  view/       drawing helpers shared by the editor and the labs
+  view/       drawing helpers of the canvas and the minimap
   graphics/   window, GPU device and the material renderer
-  labs/       stand-alone studies of single generators (--case, --metric)
-  tests/      headless editing tests (ctest) and GPU probes (built by hand)
+  tests/      headless editing tests and interface tests (ctest)
 ```
 
 ## How a frame works
@@ -47,8 +44,8 @@ foundry/
    terrain tiles painting or a terrain generating.
 
 All edits go through `EditSession`. One call is one undo step, and a call that throws changes
-nothing. The session regenerates the terrain when the terrain brief changes and the islands on its
-ground. The editor never generates anything itself. It only edits the document and shows the results.
+nothing. The session regenerates the terrain when the terrain brief changes and casts the buildings again
+in it. The editor never generates anything itself. It only edits the document and shows the results.
 
 An edit of the rock's look that only paints it (palette, colours, the parameters that are not
 `prkos::LookControl::built`) generates no piece again: the session is handed a terrain that shares every

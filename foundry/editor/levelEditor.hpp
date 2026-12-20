@@ -8,14 +8,11 @@
 #include "editing/terrainPreview.hpp"
 #include "editing/tunnelEditing.hpp"
 #include "graphics/graphics.hpp"
-#include "prkos/level/earthworks.hpp"
 #include "prkos/level/levelDaylight.hpp"
-#include "prkos/level/spatialSurvey.hpp"
-#include "prkos/procgen/architecture/roomShape.hpp"
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/render/terrainLayer.hpp"
 #include "toolkit/uiContext.hpp"
-#include "view/organicView.hpp"
+#include "view/canvasDrawing.hpp"
 #include <imgui.h>
 #include <span>
 namespace foundry {
@@ -33,9 +30,8 @@ public:
     /// @brief Render a clean gallery frame using the same canvas, culling and published meshes as editing.
     /// @param widthM Horizontal world extent around the camera centre, in metres.
     /// @param look Capture lighting and material inspection channel, applied before drawing.
-    /// @param section Hide optical rear pieces to expose the physical cross-section.
     void captureCanvas(Graphics& graphics, prkos::Camera& camera, const prkos::Viewport& view, double widthM,
-                       bool trace, const prkos::paint::Appearance& look, bool diagnostics, bool section);
+                       bool trace, const prkos::paint::Appearance& look, bool diagnostics);
     /// @return True after the user confirms a pending window close.
     bool closing() const {
         return closeApproved;
@@ -55,87 +51,37 @@ public:
     void showContacts(ContactView view);
 
 private:
-    enum class Tool { Select, Surface, Anchor, Reserve, Region, Terrain, Building };
-    /// `Tunnel` is a generated tunnel of the earlier rooms; `BuildingTunnel` one drawn with the buildings.
-    enum class Kind {
-        None,
-        Surface,
-        Anchor,
-        Reservation,
-        Region,
-        Tunnel,
-        BuildingRoom,
-        BuildingTunnel,
-        BuildingPlatform
-    };
+    enum class Tool { Select, Terrain, Building };
+    enum class Kind { None, BuildingRoom, BuildingTunnel, BuildingPlatform };
     /// What the Building tool draws: rooms (and their openings, by a double click), openings, tunnels or
     /// platforms.
     enum class BuildingMode { Room, Opening, Tunnel, Platform };
-    enum class Prompt { None, Open, Save, Seed, Report, Image };
+    enum class Prompt { None, Open, Save, Image };
     toolkit::UiContext ui;
     EditSession session;
     Tool tool = Tool::Select;
     Kind kind = Kind::None;
     Prompt prompt = Prompt::None;
     std::filesystem::path file;
-    prkos::organic::Id selected, fieldSelection;
-    std::string roomBoundary = "floor";
-    std::set<prkos::organic::Id> group;
-    std::optional<size_t> selectedVertex;
-    /// @brief Inspect a stable generated field and commit supported exceptions after reading its evidence.
-    void inspectField();
+    prkos::Id selected;
+    std::set<prkos::Id> group;
     unsigned resizeEdges{}; ///< Left, right, top and bottom handle bits for the current metric drag.
-    prkos::organic::Bounds regionPreview(prkos::organic::Bounds bounds) const;
     bool roomSnap = true;
     double roomGridM = .5; ///< Session grid for room creation, moves and resizes, in metres.
     std::optional<double> snapX, snapY;
-    std::optional<prkos::organic::Bounds> placementBounds;
-    std::vector<prkos::architecture::RoomOpening> placementOpenings;
-    /// @brief Snap the pointer of a region gesture (snapBoxPointer with the regions around it).
-    void adjustRoomPointer(prkos::WorldPoint& point, double reach, bool bypass);
-    /// @brief Snap the pointer of a rectangle gesture to the grid, to the edges of `peers` and to floor
-    /// levels nearby, and set snapX and snapY to the lines it snapped to.
+    /// @brief Snap the pointer of a rectangle gesture to the grid, to the edges of `peers`, and
+    /// set snapX and snapY to the lines it snapped to.
     /// @param moved The rectangle being moved or resized (by resizeEdges, from `origin`); none while a
     /// new one is drawn from `origin`.
     /// @param bypass Snap nothing (Alt held); nor does a gesture while the toolbar's Snap is off.
     void snapBoxPointer(prkos::WorldPoint& point, double reach, bool bypass,
-                        std::optional<prkos::organic::Bounds> moved,
-                        std::span<const prkos::organic::Bounds> peers);
-    void previewRoom(prkos::organic::Bounds bounds);
-    void choosePurpose(std::string& purpose, bool envelope = true);
-    void inspectRegion(const prkos::architecture::Region& region);
-    /// @brief The ROOM GEOMETRY section: edits the shape of `next`. A slider previews its outline on
-    /// the canvas and changes the room when released, as one undo step.
-    void inspectShape(prkos::architecture::Region& next);
-    /// @brief The selected room's shape as the canvas shows it: its outline (following a preview) and
-    /// the control points a designer can drag.
-    struct ShapeOverlay {
-        prkos::architecture::ShellOutline outline;
-        std::vector<prkos::WorldPoint> handles;
-        std::vector<bool> smooth;
-    };
-    std::optional<ShapeOverlay> shapeOverlay() const;
-    /// @brief Start dragging the control point under `point` of the selected room, if there is one.
-    bool grabShapeHandle(prkos::WorldPoint point, double reach);
-    /// @brief The STRUCTURAL FRAME and WALL INFILL sections of a room or a tunnel.
-    /// @return Whether a value changed.
-    bool inspectLayers(prkos::architecture::FrameDesign& frame, prkos::architecture::InfillDesign& infill,
-                       bool tunnel);
-    /// @brief Inspect a generated tunnel: its geometry, frame and infill, kept by its identifier.
-    void inspectTunnel(const prkos::organic::Id& tunnel);
-    /// @return The generated tunnel with this identifier in the current plan, if it exists.
-    const prkos::architecture::Region* findTunnel(const prkos::organic::Id& tunnel) const;
+                        std::optional<prkos::Bounds> moved, std::span<const prkos::Bounds> peers);
     /// True while a slider that changed the level is still held: its next changes amend the same undo
     /// step, so the level follows the slider live and one undo takes the whole drag back.
     bool amending{};
     bool amendingMaterial{}; ///< The same for the building material's sliders.
-    std::optional<prkos::architecture::RoomShape> shapePreview; ///< Transient shape until released.
-    prkos::organic::Id shapeOwner;                              ///< The room `shapePreview` belongs to.
-    std::optional<size_t> shapeHandle;                          ///< The control point being dragged.
-    prkos::organic::Ring draft;
     prkos::WorldPoint origin{}, pointer{};
-    std::optional<size_t> vertex;
-    bool dragging{}, why{}, help{}, inspector = true, dirtyCanvas = true, needsFit = true, closeApproved{};
+    bool dragging{}, help{}, inspector = true, dirtyCanvas = true, needsFit = true, closeApproved{};
     bool showPrompt{}, showConfirmation{}, focusSelection{};
     std::optional<std::uint64_t> paintedRevision;
     std::string message = "Ready", input, confirmation;
@@ -145,26 +91,10 @@ private:
     prkos::paint::Lamp lamp{.strength = 1.5f}; ///< The lamp at the pointer, kept while it is off.
     /// Light the view with the lamp while it is on (Appearance::lamps), and draw the canvas again.
     void placeLamp();
-    bool drawRoomEnvelope = true;          ///< Default to the physical room grammar when drawing a region.
-    std::string newPurpose = "hall";       ///< Purpose chosen before drawing the region rectangle.
-    std::optional<double> roundingPreview; ///< Transient trim in metres until the slider is released.
-    void surveyPanel(prkos::Camera& camera);
-    void refreshSurvey();
-    prkos::SpatialSurvey survey;
-    std::optional<std::uint64_t> surveyRevision;
-    std::string measuredKey;
-    int surveyLayer{};
-    bool surveyVisible{}, measureScale{};
-    bool snapGrid{}, showGrid = true, firstStroke{}, pinMount{};
+    bool snapGrid{}, showGrid = true;
     bool overlays = true, materialAvailable{};
     prkos::paint::Appearance appearance;
     prkos::paint::RenderStats renderStats;
-    std::optional<std::uint64_t> sceneRevision;
-    bool sectionScene{}; ///< The cached scene contains only the front room pieces during section capture.
-    std::vector<prkos::paint::Instance> scene;
-    /// Visible rejection messages borrow static English strings and track the cached camera in drawable
-    /// pixels.
-    std::vector<std::pair<prkos::PixelPoint, std::string>> rejectionLabels;
     /// The metric grid of the last drawn canvas, in its drawable pixels, for the scale that workspace()
     /// writes along the axes. `step` is 0 while the grid is hidden.
     struct GridScale {
@@ -184,29 +114,21 @@ private:
     double uiMs{}, sceneMs{};
     bool repainted{};
     void cancelGesture();
-    void selectAt(prkos::WorldPoint point, double tolerance, bool inspectFields);
-    prkos::organic::Ring preview() const;
+    void selectAt(prkos::WorldPoint point, double tolerance);
     void action(SDL_Keycode key, prkos::Camera& camera, bool saveAs = false);
     void accept(prkos::Camera& camera, Graphics& graphics);
-    /// @brief Read a level as Foundry opens it: with the rooms of the earlier generator
-    /// (prkos::LevelDocument::regions) set aside. They are not generated, shown or edited, and the level
-    /// keeps them as they are.
-    static prkos::LevelDocument readLevel(const std::filesystem::path& path);
     /// @return What the status line says of the level just opened.
     std::string openedMessage() const;
     bool confirm(std::string requested);
     void fit(prkos::Camera& camera, const prkos::Viewport& view, bool selectedOnly = false) const;
     void paintCanvas(Graphics& graphics, const prkos::Camera& camera, float scale);
-    void drawCanvas(Graphics& graphics, const prkos::Camera& camera, const prkos::Viewport& view, float scale,
-                    bool section = false);
+    void drawCanvas(Graphics& graphics, const prkos::Camera& camera, const prkos::Viewport& view,
+                    float scale);
     void workspace(Graphics& graphics, prkos::Camera& camera, const prkos::Viewport& view, float scale);
     /// @brief Write the grid's values in metres along the axes of the canvas shown at `pos`.
     void gridLabels(ImVec2 pos, float width, float height) const;
     void canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, float scale, bool hovered);
     void inspect(prkos::Camera& camera);
-    /// @brief Edit inherited appearance on the native inspector and reload registered PNGs on demand.
-    void inspectSkins(prkos::paint::PainterlyRenderer& painter);
-    prkos::organic::Id skinRoom, skinElement; ///< Stable selection in the visual inspector only.
     void dialogs(prkos::Camera& camera, Graphics& graphics);
     void shortcuts(prkos::Camera& camera, bool canvasHovered);
 
@@ -224,8 +146,8 @@ private:
     bool navigate(prkos::Camera& camera, prkos::PixelPoint cursor, bool hovered);
     /// @brief Begin a pan with the left button on empty space; a release without movement is a click.
     void panFromClick(prkos::WorldPoint point);
-    /// @return Everything worth showing, in metres: the terrain's extent, authored elements and regions.
-    std::optional<prkos::organic::Bounds> extent(bool selectedOnly = false) const;
+    /// @return Everything worth showing, in metres: the terrain's extent and the buildings.
+    std::optional<prkos::Bounds> extent(bool selectedOnly = false) const;
     /// @brief Keep the zoom between "the level at half its fitted size" and 8, and the view on the level.
     void clampCamera(prkos::Camera& camera, const prkos::Viewport& view) const;
     double minimumZoom(const prkos::Viewport& view) const;
@@ -239,7 +161,7 @@ private:
     SdlOwner<SDL_Texture, SDL_DestroyTexture> minimapTexture;
     std::optional<std::uint64_t> minimapRevision;
     const prkos::LevelTerrain* minimapTerrain{};
-    prkos::organic::Bounds minimapBounds{};
+    prkos::Bounds minimapBounds{};
     bool minimapDrag{}, showMinimap = true;
 
     // ---- terrain (terrainTool.cpp): the walk curves of the rock, edited as in the terrain prototype
@@ -248,47 +170,39 @@ private:
     const prkos::LevelTerrain* shownTerrain{}; ///< What terrainLayer paints.
     /// ... and what the buildings leave on it.
     std::shared_ptr<const prkos::terrain::contact::Layer> shownLayer;
-    /// The rock laid over the rooms where they meet the terrain, drawn after them.
-    std::unique_ptr<prkos::paint::TerrainLayer> earthLayer;
-    std::shared_ptr<const prkos::Earthworks> earthworks;       ///< What earthLayer paints.
-    std::optional<std::uint64_t> earthRevision;                ///< The revision earthworks were laid for.
-    const prkos::LevelTerrain* earthTerrain{};                 ///< ... and the terrain.
     TerrainPreview terrainPreview;                             ///< Generates terrainDraft in the background.
     std::shared_ptr<const prkos::LevelTerrain> previewTerrain; ///< Newest generated terrainDraft.
     /// The brief a gesture or a slider is changing; committed to the session when it ends.
     std::optional<prkos::TerrainBrief> terrainDraft;
-    prkos::organic::Id activeCurve;            ///< The selected curve: double-click adds points to it.
-    std::optional<CurvePoint> curveDrag;       ///< The point being dragged.
-    std::optional<CurvePoint> curveHover;      ///< The point under the pointer.
-    std::optional<prkos::organic::Ring> trail; ///< A new curve being drawn.
-    bool drawMode{};                           ///< Dragging on empty space draws a new curve.
-    bool focusTerrain{};                       ///< Bring the inspector's Terrain tab to the front.
-    bool showWalks = true;                     ///< Show the walkable lines the generator found.
+    prkos::Id activeCurve;                ///< The selected curve: double-click adds points to it.
+    std::optional<CurvePoint> curveDrag;  ///< The point being dragged.
+    std::optional<CurvePoint> curveHover; ///< The point under the pointer.
+    std::optional<prkos::Ring> trail;     ///< A new curve being drawn.
+    bool drawMode{};                      ///< Dragging on empty space draws a new curve.
+    bool focusTerrain{};                  ///< Bring the inspector's Terrain tab to the front.
+    bool showWalks = true;                ///< Show the walkable lines the generator found.
     /// The mask of the OchreV1 look the rock is painted as, for inspection; it is not part of the level.
     std::optional<prkos::terrain::paint::MaskView> rockMask;
     const char* lookEdit{}; ///< The edit of the Rock look section in terrainDraft, until it is committed.
     /// @brief The Rock look section of the Terrain tab (rockLook.cpp).
     void inspectRockLook(const prkos::TerrainBrief& shown);
-    /// @brief Paint both layers of the rock as rockMask, where the rock has masks.
+    /// @brief Paint the rock as rockMask, where the rock has masks.
     void maskRock();
     /// @brief Pointer input of the Terrain tool.
     void terrainInput(prkos::Camera& camera, prkos::WorldPoint point, float scale, bool hovered);
     /// @brief Follow the session's terrain and the background preview. Call once per frame.
     void updateTerrain(Graphics& graphics);
-    /// @return Whether the material renderer draws this document: there is a GPU device, and the document
-    /// uses the asset set it paints. Without it rooms and rock are drawn as silhouettes.
+    /// @return Whether the material renderer draws the canvas: there is a GPU device. Without it the rock is
+    /// drawn as a silhouette and the buildings plain.
     bool materialShown(Graphics& graphics) const;
     /// @brief Draw the rock: the preview during a gesture; otherwise with `lit` prepare its tiles for the
     /// material renderer to draw and light (backdrop()), without it fill its silhouette.
     void drawTerrain(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view,
                      bool lit);
-    /// @brief Prepare the rock laid over the rooms for the material renderer, as drawTerrain() does; nothing
-    /// while a terrain gesture shows its preview.
-    void drawEarthworks(const prkos::Camera& camera, const prkos::Viewport& view);
     /// The rock prepared this frame for the material renderer, and the level's daylight.
     prkos::paint::Backdrop backdrop() const;
-    bool terrainPrepared{}, earthPrepared{}; ///< In this frame, for backdrop().
-    /// The light inside the rooms and caves of the published level, worked out again when it changes; the
+    bool terrainPrepared{}; ///< In this frame, for backdrop().
+    /// The light inside the caves of the published level, worked out again when it changes; the
     /// field of this frame and of the cached picture.
     prkos::LevelDaylight daylight;
     std::shared_ptr<const prkos::geometry::Daylight> light, paintedLight;
@@ -323,7 +237,7 @@ private:
     /// @brief Finish a view change: the terrain is generated for it on the worker first, as a terrain edit.
     void commitView();
     void applyView();
-    /// @brief The inspector's View section: view angle and sun of the rock and the rooms.
+    /// @brief The inspector's View section: view angle and sun of the rock and the buildings.
     void inspectView();
     /// @return The index of activeCurve in a brief, if it is there.
     std::optional<size_t> activeIndex(const prkos::TerrainBrief& brief) const;
@@ -345,7 +259,7 @@ private:
 
     // ---- buildings (buildingTool.cpp): the rooms of cast buildings (prkos/procgen/buildings)
     /// The room being drawn, moved or resized, where it would go now; none outside such a gesture.
-    std::optional<prkos::organic::Bounds> roomDraft;
+    std::optional<prkos::Bounds> roomDraft;
     /// The buildings cast with `roomDraft` in place of the room it changes, while there is one.
     std::vector<prkos::buildings::Building> draftCast;
     /// The shown buildings in depth, kept until they, the level's view or the style change: those drawn
@@ -354,7 +268,7 @@ private:
     prkos::buildings::Mesh buildingMesh, hiddenMesh;
     struct MeshKey {
         std::uint64_t revision{};
-        std::optional<prkos::organic::Bounds> draft;
+        std::optional<prkos::Bounds> draft;
         std::optional<prkos::buildings::Opening> opening, preview;
         std::optional<prkos::buildings::Window> window;
         std::optional<prkos::buildings::Tunnel> tunnel;
@@ -398,7 +312,7 @@ private:
     /// ready to be dragged: by an edge or a corner within `tolerance` to resize it, inside to move it.
     /// The `previous` selection wins a shared edge, then the smallest room.
     /// @return Whether there was one.
-    bool pickBuildingRoom(prkos::WorldPoint point, double tolerance, const prkos::organic::Id& previous);
+    bool pickBuildingRoom(prkos::WorldPoint point, double tolerance, const prkos::Id& previous);
     /// @brief Snap the pointer of a building gesture and cast the buildings again where the room
     /// would go now.
     /// @param tolerance How near the pointer structure is picked, as a click picks it.
@@ -406,7 +320,7 @@ private:
     /// @brief Commit a building gesture released at `point`: the new room, or the moved one.
     void finishBuildingGesture(prkos::WorldPoint point);
     /// @brief Draw the buildings in depth with the level's sun: those that cut the terrain over the rock
-    /// and the earlier rooms (unless the material renderer painted them: buildingsPainted), the others
+    /// (unless the material renderer painted them: buildingsPainted), the others
     /// (`behind`) before the rock. Makes their meshes again when they change.
     void drawBuildings(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view,
                        bool behind);
@@ -423,7 +337,7 @@ private:
     // drawn where that wall is seen
     /// @brief A window by its room or tunnel and its place among that one's windows.
     struct WindowPlace {
-        prkos::organic::Id owner;
+        prkos::Id owner;
         size_t index{};
         bool operator==(const WindowPlace&) const = default;
     };
@@ -436,13 +350,13 @@ private:
     std::optional<prkos::buildings::Window> windowDraft;
     prkos::buildings::WindowKind windowKind = prkos::buildings::WindowKind::Mosaic; ///< Of the next one.
     /// @return The windows of a room or a tunnel; null for anything else. Borrowed until the next edit.
-    const std::vector<prkos::buildings::Window>* windowsOf(const prkos::organic::Id& owner) const;
+    const std::vector<prkos::buildings::Window>* windowsOf(const prkos::Id& owner) const;
     /// @return The chosen window, if it is still there.
     const prkos::buildings::Window* selectedWindow() const;
     /// @return A window as cast in the shown buildings; null where it has no wall.
     const prkos::buildings::CastWindow* castOf(const WindowPlace& place) const;
     /// @return How much higher than its place in the level the rear wall of a room or tunnel is drawn.
-    double wallLiftM(const prkos::organic::Id& owner) const;
+    double wallLiftM(const prkos::Id& owner) const;
     /// @brief Choose the smallest window under `point`, ready to be dragged: by an edge within `tolerance`
     /// to resize it or, with `within`, anywhere inside to move it. Only while windows are shown.
     /// @return Whether there was one.
@@ -463,7 +377,7 @@ private:
     void drawWindowGuides(SDL_Renderer* renderer, const prkos::Camera& camera, const prkos::Viewport& view,
                           float scale);
     /// @brief The inspector's section for the windows of a room or tunnel. `wall`: where its rear wall is.
-    void inspectWindows(const prkos::organic::Id& owner, const prkos::organic::Bounds& wall);
+    void inspectWindows(const prkos::Id& owner, const prkos::Bounds& wall);
 
     /// The opening of a cast building chosen on the canvas, by its place (kind, rooms, wall); kept apart
     /// from `selected`, which names authored objects.
@@ -555,8 +469,7 @@ private:
     /// `previous` first, then the points and lines of every tunnel, or with `space` the clear space
     /// along them. A double click on the selected tunnel's line inserts a point there.
     /// @return Whether there was one.
-    bool pickBuildingTunnel(prkos::WorldPoint point, double tolerance, const prkos::organic::Id& previous,
-                            bool space);
+    bool pickBuildingTunnel(prkos::WorldPoint point, double tolerance, const prkos::Id& previous, bool space);
     /// @brief Delete the selected tunnel's chosen point, or the tunnel.
     void deleteBuildingTunnel();
     /// @brief Draw the tunnels' lines (the floor solid with ticks toward the space, a centre line dashed, a
@@ -596,7 +509,7 @@ private:
     /// tops of every platform, or with `space` the slab under them. A double click on the selected
     /// platform's top inserts a point there.
     /// @return Whether there was one.
-    bool pickBuildingPlatform(prkos::WorldPoint point, double tolerance, const prkos::organic::Id& previous,
+    bool pickBuildingPlatform(prkos::WorldPoint point, double tolerance, const prkos::Id& previous,
                               bool space);
     /// @brief Delete the selected platform's chosen point, or the platform.
     void deleteBuildingPlatform();

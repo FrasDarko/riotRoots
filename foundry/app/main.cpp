@@ -1,6 +1,4 @@
 #include "editor/levelEditor.hpp"
-#include "labs/lab.hpp"
-#include "labs/scene.hpp"
 #include "prkos/core/buildInfo.hpp"
 #include "prkos/platform/window.hpp"
 #include <charconv>
@@ -27,173 +25,61 @@ prkos::Viewport measure(SDL_Window* window) {
 struct CaptureView {
     prkos::paint::Appearance appearance;
     prkos::WorldPoint center{};
-    double widthM{};               ///< Positive after `--focus`; zero captures the interactive frame.
-    bool diagnostics{}, section{}; ///< Structural guides with Why?, or the physical cross-section.
+    double widthM{};    ///< Positive after `--focus`; zero captures the interactive frame.
+    bool diagnostics{}; ///< With the editor's guides.
 };
 
-struct Controls {
-    prkos::Camera camera;
-    bool help = false;
-    bool focused = false;
-    bool dragging = false;
-    bool pointerInside = false;
-    Uint64 lastMotionMs = 0;
-};
-
-bool handleEvent(const SDL_Event& event, Controls& controls, const prkos::Viewport& view,
-                 foundry::OrganicLab* lab, float scale) {
-    switch (event.type) {
-    case SDL_EVENT_QUIT:
-    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-        return false;
-    case SDL_EVENT_WINDOW_FOCUS_GAINED:
-        controls.focused = true;
-        break;
-    case SDL_EVENT_WINDOW_FOCUS_LOST:
-        controls.focused = false;
-        controls.dragging = false;
-        break;
-    case SDL_EVENT_WINDOW_MOUSE_ENTER:
-    case SDL_EVENT_MOUSE_MOTION:
-        controls.pointerInside = true;
-        controls.lastMotionMs = SDL_GetTicks();
-        if (event.type == SDL_EVENT_MOUSE_MOTION && controls.dragging && drawable(view)) {
-            controls.camera.pan(view.toPixels(event.motion.xrel, event.motion.yrel), view);
-        }
-        break;
-    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
-        controls.pointerInside = false;
-        break;
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
-    case SDL_EVENT_MOUSE_BUTTON_UP:
-        if (lab && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT &&
-            drawable(view)) {
-            lab->key(lab->controlAt(view.toPixels(event.button.x, event.button.y), scale), controls.camera,
-                     view);
-        }
-        if (event.button.button == SDL_BUTTON_MIDDLE) {
-            controls.dragging = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-        }
-        break;
-    case SDL_EVENT_MOUSE_WHEEL:
-        if (drawable(view)) {
-            const auto cursor = view.toPixels(event.wheel.mouse_x, event.wheel.mouse_y);
-            const double steps =
-                event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y;
-            controls.camera.zoomAt(cursor, steps, view);
-        }
-        break;
-    case SDL_EVENT_KEY_DOWN:
-        if (lab && !event.key.repeat && drawable(view) && lab->key(event.key.key, controls.camera, view)) {
-            break;
-        }
-        switch (event.key.key) {
-        case SDLK_ESCAPE:
-            return false;
-        case SDLK_F1:
-            if (!event.key.repeat) {
-                controls.help = !controls.help;
-            }
-            break;
-        case SDLK_HOME:
-            controls.camera = {};
-            break;
-        case SDLK_LEFT:
-        case SDLK_RIGHT:
-        case SDLK_UP:
-        case SDLK_DOWN:
-            if (drawable(view)) {
-                const int dx = (event.key.key == SDLK_LEFT) - (event.key.key == SDLK_RIGHT);
-                const int dy = (event.key.key == SDLK_UP) - (event.key.key == SDLK_DOWN);
-                controls.camera.pan(view.toPixels(40 * dx, 40 * dy), view);
-            }
-            break;
-        }
-        break;
-    }
-    return true;
-}
-
-int run(const char* capturePath, bool trace, int example, unsigned seed, const char* filename,
-        const CaptureView& captureView, bool hidden, foundry::LevelEditor::ContactView contacts) {
+int run(const char* capturePath, bool trace, const char* filename, const CaptureView& captureView,
+        bool hidden, foundry::LevelEditor::ContactView contacts) {
     const prkos::platform::VideoSession video;
     foundry::SdlOwner<SDL_Window, SDL_DestroyWindow> window(SDL_CreateWindow(
-        "Seed & Sprocket Foundry", example == -2 ? 1200 : 960, example == -2 ? 720 : 600,
+        "Seed & Sprocket Foundry", 1200, 720,
         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (hidden ? SDL_WINDOW_HIDDEN : 0)));
     checkSdl(window != nullptr, "Create Foundry window");
     checkSdl(SDL_SetWindowMinimumSize(window.get(), 480, 300), "Set minimum viewport size");
     foundry::Graphics graphics(window.get());
-    const foundry::Scene scene;
-    Controls controls;
-    std::optional<foundry::OrganicLab> lab;
-    std::optional<foundry::LevelEditor> editor;
-    if (example == -2) {
-        editor.emplace(filename, window.get(), graphics);
-        editor->showContacts(contacts);
-    }
-    if (example >= 0) {
-        lab.emplace(example, seed);
-        lab->fit(controls.camera, measure(window.get()));
-    }
-    controls.focused = (SDL_GetWindowFlags(window.get()) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    prkos::Camera camera;
+    foundry::LevelEditor editor(filename, window.get(), graphics);
+    editor.showContacts(contacts);
     bool running = true;
     int settleFrames = 2;
     while (running) {
         const auto view = measure(window.get());
         const float uiScale = SDL_GetWindowDisplayScale(window.get());
-        const auto idleMs = SDL_GetTicks() - controls.lastMotionMs;
-        float mouseX, mouseY;
-        SDL_GetMouseState(&mouseX, &mouseY);
         const float hudScale = uiScale > 0 ? uiScale : 1;
-        const auto cursor = drawable(view) ? view.toPixels(mouseX, mouseY) : prkos::PixelPoint{};
-        const bool overHint = cursor.x >= view.pixelWidth - 140 * hudScale && cursor.y < 40 * hudScale;
-        const bool hoverPending =
-            controls.focused && controls.pointerInside && !controls.dragging && !controls.help && overHint;
-        const bool showHelp = controls.help || (hoverPending && idleMs >= 700);
         if (drawable(view) && !(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
             const auto startNs = SDL_GetTicksNS();
-            if (editor) {
-                if (capturePath && captureView.widthM > 0) {
-                    controls.camera.center = captureView.center;
-                    editor->captureCanvas(graphics, controls.camera, view, captureView.widthM, trace,
-                                          captureView.appearance, captureView.diagnostics,
-                                          captureView.section);
-                } else {
-                    editor->draw(graphics, controls.camera, view, hudScale);
-                }
-                if (editor->closing()) {
-                    break;
-                }
-            } else if (lab) {
-                lab->draw(graphics, controls.camera, view, hudScale, showHelp,
-                          controls.pointerInside ? lab->controlAt(cursor, hudScale) : 0);
+            if (capturePath && captureView.widthM > 0) {
+                camera.center = captureView.center;
+                editor.captureCanvas(graphics, camera, view, captureView.widthM, trace,
+                                     captureView.appearance, captureView.diagnostics);
             } else {
-                drawScene(graphics, scene, controls.camera, view, showHelp, hudScale);
+                editor.draw(graphics, camera, view, hudScale);
             }
-            if (capturePath && !(editor && editor->busy())) {
+            if (editor.closing()) {
+                break;
+            }
+            if (capturePath && !editor.busy()) {
                 foundry::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(
                     SDL_RenderReadPixels(graphics.drawTarget(), nullptr));
                 checkSdl(pixels != nullptr, "Read rendered frame");
                 checkSdl(SDL_SavePNG(pixels.get(), capturePath), "Save captured frame");
             }
             checkSdl(SDL_RenderPresent(graphics.drawTarget()), "Present frame");
-            if (editor) {
-                editor->presented(double(SDL_GetTicksNS() - startNs) / 1e6, trace);
-            }
+            editor.presented(double(SDL_GetTicksNS() - startNs) / 1e6, trace);
             if (trace || capturePath) {
-                SDL_Log("video=%s window=%dx%d pixels=%dx%d density=%.2f displayScale=%.2f focus=%d "
+                SDL_Log("video=%s window=%dx%d pixels=%dx%d density=%.2f displayScale=%.2f "
                         "center=(%.4f,%.4f) zoom=%.4f frame_ms=%.2f",
                         SDL_GetCurrentVideoDriver(), view.windowWidth, view.windowHeight, view.pixelWidth,
-                        view.pixelHeight, SDL_GetWindowPixelDensity(window.get()), uiScale, controls.focused,
-                        controls.camera.center.x, controls.camera.center.y, controls.camera.zoom,
-                        double(SDL_GetTicksNS() - startNs) / 1.0e6);
+                        view.pixelHeight, SDL_GetWindowPixelDensity(window.get()), uiScale, camera.center.x,
+                        camera.center.y, camera.zoom, double(SDL_GetTicksNS() - startNs) / 1.0e6);
             }
-            if (capturePath && !(editor && editor->busy())) {
+            if (capturePath && !editor.busy()) {
                 break;
             }
         }
         SDL_Event event;
-        if (editor && (editor->busy() || settleFrames > 0) && drawable(view) &&
+        if ((editor.busy() || settleFrames > 0) && drawable(view) &&
             !(SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
             // Allow ImGui input transitions to settle and asynchronous material publication to finish.
             // A warm idle editor then blocks on SDL events.
@@ -203,26 +89,16 @@ int run(const char* capturePath, bool trace, int example, unsigned seed, const c
             if (!SDL_WaitEventTimeout(&event, 16)) {
                 continue;
             }
-        } else if (!editor && hoverPending && idleMs < 700) {
-            if (!SDL_WaitEventTimeout(&event, static_cast<Sint32>(700 - idleMs))) {
-                continue;
-            }
         } else {
             checkSdl(SDL_WaitEvent(&event), "Wait for editor event");
         }
         do {
-            // Re-read drawable metrics after resize events before interpreting another input event.
-            const auto currentView = measure(window.get());
-            if (editor) {
-                running = editor->event(event);
-                settleFrames = 2;
-                // Preserve down/up transitions for quick clicks in an event-driven immediate-mode UI.
-                if (event.type != SDL_EVENT_MOUSE_MOTION) {
-                    break;
-                }
-                continue;
+            running = editor.event(event);
+            settleFrames = 2;
+            // Preserve down/up transitions for quick clicks in an event-driven immediate-mode UI.
+            if (event.type != SDL_EVENT_MOUSE_MOTION) {
+                break;
             }
-            running = handleEvent(event, controls, currentView, lab ? &*lab : nullptr, hudScale);
         } while (running && SDL_PollEvent(&event));
     }
     return 0;
@@ -235,9 +111,7 @@ int main(int argc, char** argv) {
     }
     const char* capture = nullptr;
     bool trace = false;
-    int example = -2;
     const char* filename = nullptr;
-    unsigned seed = 37;
     bool hidden = false;
     auto contacts = foundry::LevelEditor::ContactView::On;
     CaptureView captureView;
@@ -247,7 +121,6 @@ int main(int argc, char** argv) {
             capture = argv[++i];
         } else if (option == "--open" && i + 1 < argc) {
             filename = argv[++i];
-            example = -2;
         } else if (option == "--channel" && i + 1 < argc) {
             const std::array<std::string_view, 8> names{"lit", "silhouette", "coverage", "albedo",
                                                         "uv",  "normal",     "height",   "roughness"};
@@ -270,8 +143,7 @@ int main(int argc, char** argv) {
         } else if (option == "--view" && i + 1 < argc) {
             const std::string_view view = argv[++i];
             captureView.diagnostics = view == "diagnostic";
-            captureView.section = view == "collision";
-            if (!captureView.diagnostics && !captureView.section && view != "clean") {
+            if (!captureView.diagnostics && view != "clean") {
                 return 2;
             }
         } else if (option == "--lamp" && i + 2 < argc) {
@@ -308,34 +180,19 @@ int main(int argc, char** argv) {
             contacts = static_cast<foundry::LevelEditor::ContactView>(it - names.begin());
         } else if (option == "--hidden") {
             hidden = true; // with --capture: render and save a frame without showing a window
-        } else if (option == "--metric") {
-            example = -1;
-        } else if (option == "--case" && i + 1 < argc && std::string_view(argv[i + 1]).size() == 1 &&
-                   *argv[i + 1] >= 'A' && *argv[i + 1] <= 'I') {
-            example = *argv[++i] - 'A';
-        } else if (option == "--seed" && i + 1 < argc) {
-            std::string_view arg = argv[++i];
-            const auto parsed = std::from_chars(arg.data(), arg.data() + arg.size(), seed);
-            if (parsed.ec != std::errc{} || parsed.ptr != arg.data() + arg.size()) {
-                return 2;
-            }
         } else {
-            std::fputs("Usage: foundry [--open level.json | --case A..I | --metric] [--focus x y widthM] "
-                       "[--view clean|diagnostic|collision] "
+            std::fputs("Usage: foundry [--open level.json] [--focus x y widthM] "
+                       "[--view clean|diagnostic] "
                        "[--channel lit|silhouette|coverage|albedo|uv|normal|height|roughness] "
-                       "[--lamp x y] [--detail quarter|half|full] [--seed uint32] "
+                       "[--lamp x y] [--detail quarter|half|full] "
                        "[--trace] [--contacts off|on|joints] "
                        "[--capture image.png] [--hidden]\n",
                        stderr);
             return 2;
         }
     }
-    if (seed != 7 && seed != 37 && seed != 144) {
-        std::fputs("The industrial lab accepts seeds 7, 37 and 144.\n", stderr);
-        return 2;
-    }
     try {
-        return run(capture, trace, example, seed, filename, captureView, hidden, contacts);
+        return run(capture, trace, filename, captureView, hidden, contacts);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Foundry: %s\n", error.what());
         return 1;

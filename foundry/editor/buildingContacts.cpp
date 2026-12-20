@@ -2,7 +2,7 @@
 // kept in step with the published level on a worker thread, and the development view of the joints.
 #include "levelEditor.hpp"
 
-#include "view/organicView.hpp"
+#include "view/canvasDrawing.hpp"
 
 #include <cmath>
 

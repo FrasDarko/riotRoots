@@ -1,4 +1,3 @@
-#include "editing/roomPlacement.hpp"
 #include "levelEditor.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
@@ -17,32 +16,22 @@ struct ToolInfo {
     int tool;         ///< LevelEditor::Tool
     SDL_Keycode code; ///< The shortcut, as action() takes it
 };
-/// The toolbar, in the order a level is usually made: ground first, then structures.
+/// The toolbar, in the order a level is usually made: ground first, then buildings.
 constexpr ToolInfo tools[] = {
     {"Select", "V",
-     "Select a deck, mount, reservation edge or room. Drag a deck vertex or room edge to reshape it. "
-     "Alt+click a segment to insert a vertex. Ctrl+click groups authored owners for a single drag. "
-     "Drag empty space to pan. V",
+     "Select a room, a tunnel, a platform or an opening. Drag a room to move it, its edges and corners to "
+     "resize it. Ctrl+click groups elements for a single drag. Drag empty space to pan. V",
      0, SDLK_V},
     {"Terrain", "T",
      "Draw and shape the rock. Drag a point to move it; Shift+drag (or Draw mode, D) draws a new level from "
      "left to right; click a line to select it; double-click empty space adds a point to it; double-click "
      "or right-click a point deletes it; Delete removes the selected line. T",
-     5, SDLK_T},
-    {"Surface", "P",
-     "Drag once for a straight surface, or click successive vertices in either horizontal direction. Enter "
-     "commits. "
-     "Escape cancels. P",
-     1, SDLK_P},
-    {"Mount", "A", "Click a physical bearing below a deck. Only reachable mounts can support construction. A",
-     2, SDLK_A},
-    {"Reserve", "R", "Drag two opposite corners to protect a rectangular metric area from construction. R", 3,
-     SDLK_R},
+     1, SDLK_T},
     {"Building", "B",
      "Drag opposite corners to draw a room; rooms that share part of an edge are cast as one building. "
      "Drag a room to move it, its edges and corners to resize it. Snaps to the room grid and to the edges "
      "and floors nearby; hold Alt to place freely. B",
-     6, SDLK_B}};
+     2, SDLK_B}};
 } // namespace
 // Verification can request visible item rectangles using F12 while pointer input remains ordinary SDL
 // input. This reads no authored data and performs no editor command.
@@ -105,11 +94,6 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
     const double reach = std::min(.75, 12 * scale / camera.pixelsPerMeter(canvasView));
     const double tolerance = 9 * scale / camera.pixelsPerMeter(canvasView); // how near a click picks
     // Pick against the visible geometry. Snap only placement and displacement after the hit.
-    const bool roomGesture =
-        (tool == Tool::Region && drawRoomEnvelope) ||
-        (tool == Tool::Select && dragging && !shapeHandle && kind == Kind::Region && group.size() <= 1 &&
-         std::ranges::any_of(session.document().regions,
-                             [&](const auto& r) { return r.id == selected && r.envelope; }));
     if (buildingGesture()) {
         // Over the panels the pointer drives nothing that is not being dragged.
         if (hovered || dragging) {
@@ -119,142 +103,45 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
             draftCast.clear();
             dirtyCanvas = true;
         }
-    } else if (roomGesture) {
-        adjustRoomPointer(point, reach, io.KeyAlt);
-    } else if (snapGrid && (tool != Tool::Select || dragging) && !shapeHandle) {
+    } else if (snapGrid && dragging) {
         constexpr double stepM = .25;
-        const auto base = tool == Tool::Select ? origin : prkos::WorldPoint{};
-        point = {base.x + stepM * std::round((point.x - base.x) / stepM),
-                 base.y + stepM * std::round((point.y - base.y) / stepM)};
+        point = {origin.x + stepM * std::round((point.x - origin.x) / stepM),
+                 origin.y + stepM * std::round((point.y - origin.y) / stepM)};
     }
-    if (dragging || (hovered && !draft.empty() && tool == Tool::Surface)) {
+    if (dragging) {
         dirtyCanvas |= pointer.x != point.x || pointer.y != point.y;
     }
     if (hovered || dragging) {
         pointer = point;
-        if (shapeHandle && dragging && shapePreview) {
-            // The point follows the pointer, relative to the space; the feet stay on the floor.
-            const auto room =
-                std::ranges::find(session.document().regions, shapeOwner, &prkos::architecture::Region::id);
-            auto& points = shapePreview->points;
-            if (room != session.document().regions.end() && *shapeHandle < points.size()) {
-                const auto b = room->bounds;
-                auto& moved = points[*shapeHandle];
-                moved.u = std::clamp((point.x - b.left) / (b.right - b.left), -4., 4.);
-                const bool foot = *shapeHandle == 0 || *shapeHandle + 1 == points.size();
-                moved.v = foot ? 1. : std::clamp((point.y - b.top) / (b.bottom - b.top), -4., 1.);
-                dirtyCanvas = true;
-            }
-        }
-        if (roomGesture && dragging &&
-            (tool != Tool::Select || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 1.f))) {
-            if (tool == Tool::Region) {
-                previewRoom({std::min(origin.x, point.x), std::max(origin.x, point.x),
-                             std::min(origin.y, point.y), std::max(origin.y, point.y)});
-            } else {
-                for (const auto& room : session.document().regions) {
-                    if (room.id == selected) {
-                        previewRoom(regionPreview(room.bounds));
-                        break;
-                    }
-                }
-            }
-        }
     }
     if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        placementBounds.reset();
-        placementOpenings.clear();
         editStart = SDL_GetTicksNS();
-        if (tool == Tool::Select && inspector && surveyVisible && surveyLayer == 0) {
-            refreshSurvey();
-            for (const auto& region : survey.spaces) {
-                for (const auto& cell : region.cells) {
-                    if (prkos::insidePolygon(point, cell)) {
-                        measuredKey = region.key;
-                        dirtyCanvas = true;
-                        return;
-                    }
-                }
-            }
-        }
         switch (tool) {
         case Tool::Select:
-            if (!io.KeyCtrl && !io.KeyShift && !io.KeyAlt &&
-                grabShapeHandle(point, 7 * scale / camera.pixelsPerMeter(canvasView))) {
-                break;
-            }
             cancelGesture();
             {
-                const auto previous = fieldSelection.empty() ? selected : prkos::organic::Id{};
-                selectAt(point, 9 * scale / camera.pixelsPerMeter(canvasView),
-                         why && !io.KeyCtrl && group.empty());
-                selectedVertex = vertex;
-                if (io.KeyAlt && kind == Kind::Surface && !vertex) {
-                    // Insert on the control polygon at the picked X. Splitting a rounded chord
-                    // would otherwise turn its generated sample into a permanent authored kink.
-                    auto right = std::upper_bound(draft.begin(), draft.end(), point.x,
-                                                  [](double x, auto p) { return x < p.x; });
-                    if (right != draft.begin() && right != draft.end()) {
-                        const auto index = size_t(right - draft.begin());
-                        if (auto y = prkos::sampleSurface(draft, point.x)) {
-                            session.editVertex(selected, index, prkos::WorldPoint{point.x, *y});
-                            selectedVertex = index;
-                            dragging = false;
-                            focusSelection = true;
-                            message = "Inserted authored vertex.";
-                            return;
-                        }
-                    }
-                }
-                if (io.KeyCtrl && !selected.empty() && fieldSelection.empty()) {
+                const auto previous = selected;
+                selectAt(point, tolerance);
+                if (io.KeyCtrl && !selected.empty()) {
                     if (group.empty() && !previous.empty() && previous != selected) {
                         group.insert(previous);
                     }
                     if (!group.erase(selected)) {
                         group.insert(selected);
                     } else {
-                        selected = group.empty() ? prkos::organic::Id{} : *group.begin();
+                        selected = group.empty() ? prkos::Id{} : *group.begin();
                     }
                     dragging = false;
-                } else if (!group.contains(selected) || !fieldSelection.empty()) {
+                } else if (!group.contains(selected)) {
                     group.clear();
                 }
                 if (group.size() > 1) {
                     resizeEdges = 0;
-                    vertex.reset();
-                    selectedVertex.reset();
                 }
                 if (selected.empty() && group.empty() && !dragging && !io.KeyCtrl && !io.KeyShift) {
                     panFromClick(point); // nothing under the pointer: dragging pans, as in the terrain editor
                 }
             }
-            break;
-        case Tool::Surface:
-            if (draft.empty() ||
-                ((draft.size() == 1 || ((point.x > draft.back().x) == (draft[1].x > draft[0].x))) &&
-                 std::abs(point.x - draft.back().x) >= prkos::minimumPointSpacingM)) {
-                firstStroke = draft.empty();
-                draft.push_back(point);
-                dirtyCanvas = true;
-                message = "Enter finishes the surface.";
-            } else {
-                message = "The tread needs 0.025 m of horizontal advance in the chosen direction. Its height "
-                          "is unrestricted by this tool.";
-            }
-            break;
-        case Tool::Anchor:
-            session.addAnchor(point, pinMount && kind == Kind::Surface ? selected : prkos::organic::Id{});
-            pinMount = false;
-            selected = session.document().authored.anchors.back().id;
-            kind = Kind::Anchor;
-            editName = "anchor";
-            message = "Structural mount placed.";
-            break;
-        case Tool::Region:
-        case Tool::Reserve:
-            origin = point;
-            dragging = true;
-            dirtyCanvas = true;
             break;
         case Tool::Building: {
             if (buildingMode == BuildingMode::Tunnel) {
@@ -286,8 +173,6 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
             kind = Kind::None;
             resizeEdges = 0;
             group.clear();
-            fieldSelection.clear();
-            selectedVertex.reset();
             // A double click opens the structure under it.
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && addBuildingOpening(raw, tolerance)) {
                 dirtyCanvas = true;
@@ -306,15 +191,6 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
             break;
         }
     }
-    if (firstStroke && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
-        firstStroke = false;
-        if (hovered && tool == Tool::Surface && draft.size() == 1 &&
-            ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).x != 0 &&
-            std::abs(point.x - draft.front().x) >= prkos::minimumPointSpacingM) {
-            draft.push_back(point);
-            action(SDLK_RETURN, camera);
-        }
-    }
     if (dragging && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
         // A gesture released over a panel never commits an edit behind the interface.
         const bool building = buildingGesture();
@@ -322,71 +198,17 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
         dirtyCanvas = true;
         if (hovered) {
             editStart = SDL_GetTicksNS();
-            if (shapeHandle && shapePreview) {
-                auto room = std::ranges::find(session.document().regions, shapeOwner,
-                                              &prkos::architecture::Region::id);
-                if (room != session.document().regions.end() && room->envelope->shape != *shapePreview &&
-                    std::hypot(pointer.x - origin.x, pointer.y - origin.y) > 1e-8) {
-                    auto region = *room;
-                    region.envelope->shape = *shapePreview;
-                    session.updateRegion(std::move(region));
-                    editName = "room-shape";
-                    message = "Room shape updated.";
-                }
-            } else if (building) {
+            if (building) {
                 finishBuildingGesture(point);
             } else if (tool == Tool::Select &&
                        std::hypot(pointer.x - origin.x, pointer.y - origin.y) > 1e-8) {
                 if (group.size() > 1) {
                     session.translateMany(group, {pointer.x - origin.x, pointer.y - origin.y});
-                } else if (kind == Kind::Surface) {
-                    session.reshape(selected, preview());
-                } else if (kind == Kind::Region) {
-                    for (auto region : session.document().regions) {
-                        if (region.id == selected) {
-                            const auto proposed = regionPreview(region.bounds);
-                            if (proposed == region.bounds) {
-                                return;
-                            }
-                            region.bounds = proposed;
-                            session.updateRegion(std::move(region));
-                            break;
-                        }
-                    }
                 } else {
                     session.translate(selected, {pointer.x - origin.x, pointer.y - origin.y});
                 }
-                editName = "reshape";
-                message = "Element updated.";
-                if (kind == Kind::Region) {
-                    const auto issue = roomClearanceIssue(session.document(), session.islands(), selected);
-                    if (!issue.empty()) {
-                        message = issue;
-                    }
-                }
-            } else if (tool == Tool::Region) {
-                // A room drawn over part of another is fitted beside it, so that the two share a wall.
-                const prkos::organic::Bounds drawn{std::min(origin.x, point.x), std::max(origin.x, point.x),
-                                                   std::min(origin.y, point.y), std::max(origin.y, point.y)};
-                const auto fitted = drawRoomEnvelope ? fitBeside(drawn, session.document()) : drawn;
-                selected = session.addRegion(fitted, newPurpose, drawRoomEnvelope);
-                kind = Kind::Region;
-                fieldSelection.clear();
-                focusSelection = true;
-                inspector = true;
-                editName = "region";
-                message = fitted == drawn ? "Functional region created."
-                                          : "Room fitted beside its neighbour: the two share a wall.";
-                if (const auto* issue = session.roomPlacementIssue(selected)) {
-                    message = prkos::architecture::explanation(issue->reason);
-                }
-            } else if (tool == Tool::Reserve) {
-                session.reserve({std::min(origin.x, point.x), std::max(origin.x, point.x),
-                                 std::min(origin.y, point.y), std::max(origin.y, point.y)});
-                selected = session.document().authored.reservations.back().id;
-                kind = Kind::Reservation;
-                editName = "reserve";
-                message = "Reservation added.";
+                editName = "move";
+                message = "Element moved.";
             }
         }
         cancelGesture();
@@ -407,29 +229,13 @@ void LevelEditor::shortcuts(prkos::Camera& camera, bool hovered) {
         action(SDLK_Y, camera);
         return;
     }
-    const std::pair<ImGuiKey, SDL_Keycode> keys[] = {{ImGuiKey_V, SDLK_V},
-                                                     {ImGuiKey_P, SDLK_P},
-                                                     {ImGuiKey_A, SDLK_A},
-                                                     {ImGuiKey_B, SDLK_B},
-                                                     {ImGuiKey_R, SDLK_R},
-                                                     {ImGuiKey_W, SDLK_W},
-                                                     {ImGuiKey_F1, SDLK_F1},
-                                                     {ImGuiKey_N, SDLK_N},
-                                                     {ImGuiKey_O, SDLK_O},
-                                                     {ImGuiKey_F2, SDLK_F2},
-                                                     {ImGuiKey_S, SDLK_S},
-                                                     {ImGuiKey_Z, SDLK_Z},
-                                                     {ImGuiKey_Y, SDLK_Y},
-                                                     {ImGuiKey_M, SDLK_M},
-                                                     {ImGuiKey_G, SDLK_G},
-                                                     {ImGuiKey_H, SDLK_H},
-                                                     {ImGuiKey_K, SDLK_K},
-                                                     {ImGuiKey_Home, SDLK_HOME},
-                                                     {ImGuiKey_Delete, SDLK_DELETE},
-                                                     {ImGuiKey_Escape, SDLK_ESCAPE},
-                                                     {ImGuiKey_T, SDLK_T},
-                                                     {ImGuiKey_F, SDLK_F},
-                                                     {ImGuiKey_D, SDLK_D}};
+    const std::pair<ImGuiKey, SDL_Keycode> keys[] = {
+        {ImGuiKey_V, SDLK_V},       {ImGuiKey_B, SDLK_B},           {ImGuiKey_F1, SDLK_F1},
+        {ImGuiKey_N, SDLK_N},       {ImGuiKey_O, SDLK_O},           {ImGuiKey_F2, SDLK_F2},
+        {ImGuiKey_Z, SDLK_Z},       {ImGuiKey_Y, SDLK_Y},           {ImGuiKey_M, SDLK_M},
+        {ImGuiKey_G, SDLK_G},       {ImGuiKey_H, SDLK_H},           {ImGuiKey_K, SDLK_K},
+        {ImGuiKey_Home, SDLK_HOME}, {ImGuiKey_Delete, SDLK_DELETE}, {ImGuiKey_Escape, SDLK_ESCAPE},
+        {ImGuiKey_T, SDLK_T},       {ImGuiKey_F, SDLK_F},           {ImGuiKey_D, SDLK_D}};
     for (const auto& [key, command] : keys) {
         if (ImGui::IsKeyPressed(key, false)) {
             ImGui::SetNavCursorVisible(false);
@@ -437,7 +243,7 @@ void LevelEditor::shortcuts(prkos::Camera& camera, bool hovered) {
             return;
         }
     }
-    if (hovered && !io.NavVisible && (tool == Tool::Surface || tunnelDraft || platformDraft) &&
+    if (hovered && !io.NavVisible && (tunnelDraft || platformDraft) &&
         ImGui::IsKeyPressed(ImGuiKey_Enter, false)) {
         action(SDLK_RETURN, camera);
     }
@@ -488,11 +294,9 @@ void LevelEditor::dialogs(prkos::Camera& camera, Graphics& graphics) {
         }
         ImGui::EndPopup();
     }
-    const char* dialogTitle = prompt == Prompt::Report  ? "Export survey JSON###Document input"
-                              : prompt == Prompt::Image ? "Export canvas PNG###Document input"
-                              : prompt == Prompt::Open  ? "Open level###Document input"
-                              : prompt == Prompt::Seed  ? "Procedural seed###Document input"
-                                                        : "Save level as###Document input";
+    const char* dialogTitle = prompt == Prompt::Image  ? "Export canvas PNG###Document input"
+                              : prompt == Prompt::Open ? "Open level###Document input"
+                                                       : "Save level as###Document input";
     if (showPrompt) {
         ImGui::OpenPopup(dialogTitle);
         showPrompt = false;
@@ -500,21 +304,15 @@ void LevelEditor::dialogs(prkos::Camera& camera, Graphics& graphics) {
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, {.5f, .5f});
     ImGui::SetNextWindowSize({std::min(470.f * ui.scale(), ImGui::GetIO().DisplaySize.x - 20.f), 0});
     if (ImGui::BeginPopupModal(dialogTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        const bool seed = prompt == Prompt::Seed;
-        ImGui::TextUnformatted(seed ? "Unsigned 32-bit seed" : "File path");
+        ImGui::TextUnformatted("File path");
         if (ImGui::IsWindowAppearing()) {
             ImGui::SetKeyboardFocusHere();
         }
         ImGui::SetNextItemWidth(-1);
-        const bool enter =
-            ImGui::InputText(seed ? "##seed" : "##path", &input,
-                             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
-        tip(seed ? "Enter a whole number from 0 to 4294967295. Enter applies it."
-                 : "Enter the full or relative path for this operation. Enter confirms.");
-        if (button(seed                     ? "Apply"
-                   : prompt == Prompt::Open ? "Open"
-                                            : "Save",
-                   seed ? "Apply this generation seed." : "Confirm the current file path.", !input.empty(),
+        const bool enter = ImGui::InputText(
+            "##path", &input, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+        tip("Enter the full or relative path for this operation. Enter confirms.");
+        if (button(prompt == Prompt::Open ? "Open" : "Save", "Confirm the current file path.", !input.empty(),
                    "Enter a value first.") ||
             (enter && !input.empty())) {
             try {
@@ -554,9 +352,8 @@ void LevelEditor::dialogs(prkos::Camera& camera, Graphics& graphics) {
             "the "
             "level, 1:1 shows the rock at its painted resolution. Click or drag in the minimap to move the "
             "view. Tab moves focus between controls and shows help; Space activates them.");
-        ImGui::TextWrapped("Undo requires an earlier edit. Redo requires an undone edit. Finish requires two "
-                           "surface vertices. Material and light options require supported GPU paint. A file "
-                           "path or unsigned seed is required to confirm its dialog.");
+        ImGui::TextWrapped("Undo requires an earlier edit. Redo requires an undone edit. Material and light "
+                           "options require a GPU. A file path is required to confirm its dialog.");
         ImGui::PopTextWrapPos();
         if (button("Close help", "Return to the workspace. F1 or Escape") ||
             ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
@@ -689,13 +486,6 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
             input = "foundry-canvas.png";
             showPrompt = true;
         }
-        if (option(
-                "Export spatial survey...",
-                "Write measured regions, mounting faces, growth space and unresolved overrides as JSON.")) {
-            prompt = Prompt::Report;
-            input = "foundry-survey.json";
-            showPrompt = true;
-        }
         if (ImGui::BeginMenu("Examples")) {
             struct Example {
                 const char* file;
@@ -713,13 +503,11 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
                    "Shape a generated rock terrain: drag the points of its walk lines (Terrain tool)."}}) {
                 if (option(item.label, item.hint)) {
                     try {
-                        session.useExample(
-                            readLevel(std::filesystem::path(SDL_GetBasePath()) / "assets/levels/examples" /
-                                      (std::string(item.file) + ".json")));
+                        session.useExample(prkos::LevelDocument::load(
+                            std::filesystem::path(SDL_GetBasePath()) / "assets/levels/examples" /
+                            (std::string(item.file) + ".json")));
                         selected.clear();
                         group.clear();
-                        fieldSelection.clear();
-                        selectedVertex.reset();
                         kind = Kind::None;
                         tool = Tool::Select;
                         cancelGesture();
@@ -806,33 +594,11 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
     if (ImGui::GetContentRegionAvail().x > 0 && io.DisplaySize.x >= 485 * u) {
         ImGui::SameLine();
     }
-    if (tool == Tool::Region) {
-        ImGui::SetNextItemWidth(100 * u);
-        choosePurpose(newPurpose, drawRoomEnvelope);
-        ImGui::SameLine();
-        if (button(drawRoomEnvelope ? "Room envelope" : "Framed infill",
-                   "Switch the next region between a space-first gameplay room and the historical framed "
-                   "facade generator. A frame-only purpose becomes Hall when switching to rooms.")) {
-            drawRoomEnvelope = !drawRoomEnvelope;
-            if (drawRoomEnvelope &&
-                (newPurpose == "tower" || newPurpose == "atrium" || newPurpose == "inherit")) {
-                newPurpose = "hall";
-            }
-        }
-        ImGui::SameLine();
-    }
     if (tool == Tool::Terrain) {
         if (toggled(drawMode, "Draw",
                     "Draw mode: dragging on empty space draws a new level of rock from left to right. Off: "
                     "Shift+drag draws and a plain drag pans. D")) {
             action(SDLK_D, camera);
-        }
-        ImGui::SameLine();
-    }
-    if (tool == Tool::Surface) {
-        if (button("Finish", "Commit the drafted surface. Enter", draft.size() >= 2,
-                   "Place at least two vertices advancing in either horizontal direction.")) {
-            action(SDLK_RETURN, camera);
         }
         ImGui::SameLine();
     }
@@ -878,13 +644,11 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
             ImGui::SameLine();
         }
     }
-    if (tool == Tool::Region || tool == Tool::Building ||
-        (tool == Tool::Select && (kind == Kind::Region || kind == Kind::BuildingRoom ||
-                                  kind == Kind::BuildingTunnel || kind == Kind::BuildingPlatform))) {
+    if (tool == Tool::Building || (tool == Tool::Select && kind != Kind::None)) {
         ImGui::Checkbox("Snap", &roomSnap);
         traceItem("Snap");
-        tip("Snap rooms to structural seams and floor levels, then to the grid interval set in Display. Hold "
-            "Alt to bypass.");
+        tip("Snap to the edges and floors of the buildings nearby, then to the grid interval set in Display. "
+            "Hold Alt to bypass.");
         ImGui::SameLine();
     }
     if (button("-", "Zoom out. -")) {
@@ -903,7 +667,7 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
         action(SDLK_HOME, camera);
     }
     ImGui::SameLine();
-    if (button("Inspector", "Show or hide authored properties, Why? decisions and display options.")) {
+    if (button("Inspector", "Show or hide authored properties and display options.")) {
         inspector = !inspector;
     }
     ImGui::TextDisabled("%s", toolHint());
@@ -934,9 +698,6 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
                            ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle |
                                ImGuiButtonFlags_MouseButtonRight);
     if (ImGui::IsKeyDown(ImGuiKey_F12)) {
-        if (dragging && placementBounds) {
-            SDL_Log("room-preview %s", message.c_str());
-        }
         SDL_Log("canvas %.3f %.3f %.8f %.8f %.8f", pos.x + width * .5f, pos.y + height * .5f, camera.center.x,
                 camera.center.y, camera.pixelsPerMeter(canvasView) * width / next.pixelWidth);
     }
@@ -954,10 +715,9 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
     }
     clampCamera(camera, canvasView);
     const auto& doc = session.document();
-    if (!doc.terrain && doc.authored.paths.empty() && doc.buildingRooms.empty() &&
-        doc.buildingTunnels.empty() && doc.buildingPlatforms.empty() && draft.empty() &&
-        tool == Tool::Select) {
-        const char* hint = "Press T and Shift+drag to draw rock, P to draw a deck or B to draw a building";
+    if (!doc.terrain && doc.buildingRooms.empty() && doc.buildingTunnels.empty() &&
+        doc.buildingPlatforms.empty() && tool == Tool::Select) {
+        const char* hint = "Press T and Shift+drag to draw rock or B to draw a building";
         const auto size = ImGui::CalcTextSize(hint);
         ImGui::GetWindowDrawList()->AddText({pos.x + (width - size.x) * .5f, pos.y + height * .44f},
                                             IM_COL32(174, 195, 190, 255), hint);
@@ -979,14 +739,9 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
     dialogs(camera, graphics);
     paintCanvas(graphics, camera, scale);
     // ImGui composites text at the current font density. Cache only visible label positions
-    // with the canvas so a tooltip refresh never revisits the procedural structures.
+    // with the canvas so a tooltip refresh never revisits the buildings.
     auto* drawList = ImGui::GetWindowDrawList();
     drawList->PushClipRect(pos, {pos.x + width, pos.y + height}, true);
-    for (const auto& [pixel, reason] : rejectionLabels) {
-        const ImVec2 labelPosition{pos.x + float(pixel.x) * width / canvasView.pixelWidth,
-                                   pos.y + float(pixel.y) * height / canvasView.pixelHeight + 5 * u};
-        drawList->AddText(labelPosition, IM_COL32(255, 164, 138, 255), reason.c_str());
-    }
     for (const auto& note : canvasNotes) {
         const ImVec2 at{pos.x + float(note.at.x) * width / canvasView.pixelWidth,
                         pos.y + float(note.at.y) * height / canvasView.pixelHeight};
