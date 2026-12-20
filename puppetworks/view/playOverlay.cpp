@@ -306,15 +306,19 @@ void PlayOverlay::measuredWays(const std::vector<seedAndSprocket::puppetMaster::
         const ImU32 colour = (colours[i % colours.size()] & ~IM_COL32_A_MASK) | alpha;
         std::vector<ImVec2> line;
         line.reserve(way.points.size());
-        Vec2 top{};
+        double along = 0;
         for (const Vec2 p : way.points) {
             line.push_back(at({from.x + to * p.x * sp::unitsPerMetre, from.y - p.y * sp::unitsPerMetre}));
-            top = p.y > top.y ? p : top;
+            along = std::max(along, p.x);
         }
         list_->AddPolyline(line.data(), int(line.size()), colour, ImDrawFlags_None, 1.6f * u_);
-        const ImVec2 label =
-            at({from.x + to * top.x * sp::unitsPerMetre, from.y - top.y * sp::unitsPerMetre});
-        list_->AddText({label.x + 4 * u_, label.y - ImGui::GetFontSize()}, colour, way.name.data(),
+        // A jump straight up is named at its top; the others, whose tops are close, each at another place.
+        const auto top =
+            std::max_element(way.points.begin(), way.points.end(), [](Vec2 a, Vec2 b) { return a.y < b.y; });
+        const std::size_t named = along < 1 ? std::size_t(top - way.points.begin())
+                                            : (way.points.size() - 1) * (8 + 2 * (i % 5)) / 20;
+        const ImVec2 label = line[named];
+        list_->AddText({label.x + 6 * u_, label.y - ImGui::GetFontSize()}, colour, way.name.data(),
                        way.name.data() + way.name.size());
     }
 }
