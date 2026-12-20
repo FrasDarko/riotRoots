@@ -24,7 +24,7 @@ otherwise. Numbers are medians of three runs. What is estimated is called an est
 | 11 | identity and lasting state | done and checked for what exists; nothing is saved or destroyed yet |
 | 12 | vegetation, animation, effects, sound | done and checked for the characters; the rest written down for when it exists |
 | 13 | quality that follows the load | done and checked; not tried on a GPU that cannot hold 60 |
-| 14 | scenarios and hand-over | open |
+| 14 | scenarios and hand-over | done and checked; no weaker GPU and no Windows machine were tried |
 
 Decisions of the project's owner: work stays on the branch `sokrat`, which is pushed phase by phase and not
 merged into `main` unasked; on a change of character no character takes commands until the new one is
@@ -171,7 +171,7 @@ Checks: `engine.render.texture-store` (a GPU that refuses, textures given back a
 ways there and back leave the memory as it was; a GPU without room; 40 changes of the level while tiles are
 painted), `engine.render.terrain-demand`. They fail without the reservation, without making room, and when the
 tiles ahead forget the coarser level. 14 reference pictures unchanged bit for bit on both GPUs; 268 tests;
-Windows builds. Without a limit: `--rock-memory 65536`.
+Windows builds. Without a limit: `--rock-memory 65536`; at most 256 MiB of it are made ahead.
 
 Risk: the limit is for the rock alone. The shadows' lattice and the materials' textures are bounded by the
 window's size and by the level's content, not by a limit of their own; phase 13 has to weigh them together.
@@ -204,8 +204,8 @@ reaches its finest, so all of it is cast again; that is what is left of the 780M
 Checks: `engine.render.terrain-shading` draws ten frames in which the light turns, the view moves and comes
 closer and a building comes and goes, and compares each with one cast anew; it fails when the strips a move
 uncovers are left out or the rays are kept though the light turned. Depth kept is exactly the depth cast anew
-on the same lattice; a lattice that begins elsewhere rounds some texels another way (in that test 55 of 262144
-channels, by up to 5 of 255). Of the 14 reference pictures 10 are identical, 4 differ in 3 to 11 pixels by 1 of
+on the same lattice; a lattice of another place or size rounds some texels another way (in that test 55 of 262144
+channels, by up to 5 of 255; in the game more on the RTX 5050, see phase 14). Of the 14 reference pictures 10 are identical, 4 differ in 3 to 11 pixels by 1 of
 255. 266 tests; Windows builds. Leave out with `--without shadow-depth`.
 
 ## 06 — One direction for the sun's shadows, in steps
@@ -698,6 +698,103 @@ tried again at once, when a setting is raised without counting what it saved or 
 when pauses or the camera's way are not heeded, and when shadows are lowered for a slow picture. 281 tests; 14
 reference pictures unchanged; Windows builds.
 
+## 14 — The scenarios and the hand-over
+
+What shows each scenario of the specification. Tests run with every `ctest`; "by hand" was looked at or measured
+once.
+
+| | Scenario | What shows it |
+| --- | --- | --- |
+| S01 | a tile that is late | `engine.sokrat.coverage`, `engine.render.terrain-layer`: painters held back; a hole, a stand-in, an empty tile and an outdated one are counted apart |
+| S02 | falling at 44 m/s | `seed-and-sprocket.route.fall44` fails at the first hole; table below |
+| S03 | 20 m/s and back | `route.turn20`; the report's `seen_again`: what comes back is taken from what is kept, not painted again |
+| S04 | zoom to the edge of the level and back | `route.zoom`, `route.overview`; by hand: the picture before and after the view was elsewhere is the same, bit for bit, on both GPUs |
+| S05 | a view at rest, the sun still and moving | `engine.render.terrain-shading`, `engine.sokrat.lightSteps` |
+| S06 | a whole day, low light, night, lamps | `seed-and-sprocket.shadows-through-a-day` (new, below) |
+| S07 | characters far apart, a change of mind on the way | `game.play.handover`, `game.camera.travel`, `route.switch` |
+| S08 | little memory, another level amid the work | `engine.render.texture-store`, `engine.render.terrain-layer` (40 changes of the level while tiles are painted) |
+| S09 | the same play drawn in two ways | `seed-and-sprocket.play-apart-from-drawing` (eight ways) |
+| S10 | windows, buildings, the rock's edge | the 14 reference pictures, `engine.render.triangle-runs`, `game.arena.*`: what stops a character is untouched by this branch |
+| S11 | a change of shape across blocks | `engine.runtime.identity-*` |
+| S12 | change of character, sun and lamps at once | by hand: `--route switch --day 20 --target-fps 130`, no change of quality in three runs; there are no other effects yet |
+
+S06: `tools/compareDay.py` plays the demo to the low sun of the morning and of the evening, to the moon with the
+lamps and to the time before sunrise, and compares shadows that were kept with shadows cast anew in every frame.
+They differ in single pixels along shadows' edges, by up to 7 of 255 on the 780M and, 36 pixels of 640 x 360, by up
+to 36 on the RTX 5050. The cause is the rounding of a lattice of another size: on the very same lattice both
+pictures are the same, bit for bit, on both GPUs. The test allows 0.05 % of the pixels to be more than 8 apart. It
+fails when the rays are kept though the light turned (3 to 7 %) and when what changed is not cast anew (up to 0.5
+%); its camera hardly moves, so strips a move uncovers are left to `engine.render.terrain-shading`.
+
+A reader who had not written it went through the whole change (`git diff main...HEAD`) and found nine mistakes in rare
+states, none of which had shown in a picture or a measurement. All are corrected, and each has a test that fails without
+its correction, but for the two marked, which are a line each in the game:
+
+- A limit of many GiB (`--rock-memory 65536`) was taken as an order to fill the GPU with textures made ahead. At most
+  256 MiB are made ahead now (no test), and a GPU that refuses one gets half of them back.
+- With very little room for the rock, a view that suddenly got much wider could search for a coarser level for ever.
+- Where the coarse rock is missing (a level of more than 32 tiles of 85 m) and the limit is reached, a wider view with
+  the old one in it was never finished.
+- In such a level the textures were not made ahead.
+- The frames of the camera's way counted for the quality decided right after it. They no longer count at all.
+- V after F went back to the character but showed the whole level's width; it shows what play had shown. F held down
+  began its way again and again (no test).
+- The speed of a place elsewhere was taken from its position in a list that a change of character reorders.
+- A coarse tile that the view needs as its own could be painted twice.
+
+The test for V found that the one for F, from phase 08, had framed a view of 2 m and not the level; it frames the
+level now and holds.
+
+The whole branch at 1920 x 1080: every part left out → every part in, medians of three runs. Time between frames in
+ms, with the limit of 120 frames a second; "hole" and "late" are how long, of a route of 3 to 8 s, rock was missing
+from the view and was not there in full detail (a stand-in counts as late):
+
+| | p95 | p99 | longest | over 16.67 ms | hole, ms | late, ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| **780M** fall44 | 12.6 → 9.7 | 19.8 → 10.8 | 66 → 40 | 1.7 → 0.2 % | 1559 → 0 | 1559 → 10 |
+| turn20 | 24.0 → 10.3 | 57.3 → 12.0 | 141 → 46 | 25.9 → 0.1 % | 2244 → 0 | 2244 → 164 |
+| zoom | 30.6 → 10.8 | 50.2 → 12.8 | 82 → 40 | 23.0 → 0.3 % | 1542 → 0 | 2472 → 2072 |
+| switch | 21.4 → 10.4 | 46.2 → 12.4 | 184 → 52 | 10.5 → 0.2 % | 2519 → 0 | 2519 → 2205 |
+| overview | 15.3 → 9.6 | 27.4 → 11.0 | 94 → 36 | 4.0 → 0.2 % | 1732 → 0 | 2816 → 648 |
+| **RTX 5050** fall44 | 9.6 → 9.9 | 11.1 → 11.5 | 17 → 19 | 0.2 → 0.2 % | 1462 → 0 | 1462 → 0 |
+| turn20 | 9.8 → 10.3 | 11.1 → 11.7 | 17 → 18 | 0.1 → 0.1 % | 435 → 0 | 435 → 131 |
+| zoom | 10.6 → 10.1 | 12.8 → 11.6 | 23 → 20 | 0.2 → 0.2 % | 1287 → 0 | 2152 → 579 |
+| switch | 9.8 → 10.0 | 12.2 → 12.2 | 20 → 18 | 0.2 → 0.1 % | 2224 → 0 | 2224 → 1880 |
+| overview | 9.8 → 9.7 | 11.7 → 11.0 | 31 → 26 | 0.4 → 0.1 % | 562 → 0 | 1812 → 599 |
+| **780M, 4 threads** fall44 | 9.6 → 11.4 | 11.7 → 12.9 | 39 → 41 | 0.2 → 0.2 % | 1710 → 0 | 1710 → 1393 |
+| turn20 | 22.8 → 10.1 | 46.0 → 12.2 | 117 → 44 | 12.8 → 0.1 % | 3980 → 0 | 3980 → 1506 |
+
+- The median is the limit of 8.3 ms everywhere after; before, up to 9.0 on the 780M. `switch` moves the camera in
+  another way before and after (phase 08), so its rows compare what a player gets, not the same views.
+- **What it costs**: the RTX 5050, which held 60 before, has 0.3 to 0.5 ms more at p95 in the two fast routes. With
+  4 threads, falling takes 1.8 ms more at p95: there is now something to draw where there was a hole. The rock's
+  textures are 274 MiB from the start instead of growing to 96 to 169; the process takes 40 to 350 MiB more.
+- The quality was not changed in any of the runs.
+- Measured before the corrections above. After them `turn20`, `zoom` and `switch` on the 780M and `switch` on the
+  RTX 5050 are the same within their scatter (p99 11.5, 12.9, 12.9 and 11.8 ms, no holes).
+
+What a player notices: never a hole in the rock; soft rock for a moment at the end of a zoom, a change of character
+or on four cores; one movement of the camera to the other character instead of a cut, who answers when seen well; no
+stutter while the sun turns on the weaker GPU. What was not tried is written in each phase; the main ones:
+
+- **No weaker GPU and no Windows machine.** Four threads are not a weaker GPU. Windows builds in every phase and has
+  not been run.
+- 3840 x 2160, a screen of more than 120 Hz and a compositor that makes the game wait.
+- Plants, particles, sound, saved games and destruction do not exist; phases 11 and 12 say what they will have to
+  keep.
+
+For the project's owner to decide, none of it needed for what is here:
+
+- A hit depends on the frame rate, as before this branch (phase 10).
+- The shape of the rock depends on the order in which a group's curves were drawn (phase 11).
+- Whether the rock may be drawn softer when a machine cannot hold 60 (`--least-detail`, phase 13: no).
+- When the next character takes commands (`--hand-over`, 2.5 widths) and how fast the camera travels (phase 08).
+
+Leaving parts out: `--without` with `resident`, `foresight`, `interim`, `elsewhere`, `kept-textures` (the rock),
+`shadow-depth`, `shadow-steps`, `shadow-scale` (shadows), `near-buildings`, `transition`, `way` (the camera),
+`quality`. Foundry uses none of the game's choices and looks as it did.
+
 ## Going on
 
-Next: phase 14, the scenarios and the hand-over.
+All phases of the specification are done. Next, asked for by the owner: find out by measuring which optimisation would
+help most now, and make it.
