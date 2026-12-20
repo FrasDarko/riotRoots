@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -2129,8 +2130,11 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
     // they keep free (their insides and open openings), the rock.
     std::vector<detail::Region> sections(built.size());
     std::vector<Bounds> sectionBoxes(built.size());
+    std::vector<geometry::RegionIndex> sectionIndex; ///< For the many points supports ask about.
+    sectionIndex.reserve(built.size());
     std::vector<double> shallowest(built.size(), 0.), deepest(built.size(), 0.);
-    std::vector<std::vector<Ring>> insides(built.size());
+    std::vector<geometry::RegionIndex> insideIndex; ///< Their insides' rings that have an area.
+    insideIndex.reserve(built.size());
     std::vector<std::vector<Bounds>> openBoxes(built.size());
     for (size_t o = 0; o < built.size(); ++o) {
         shallowest[o] = std::numeric_limits<double>::infinity();
@@ -2142,9 +2146,13 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
             }
         }
         sectionBoxes[o] = detail::boundsOf(sections[o]);
+        sectionIndex.emplace_back(sections[o]);
+        std::vector<Ring> areas;
         for (const auto& inside : built[o].interior) {
-            insides[o].insert(insides[o].end(), inside.rings.begin(), inside.rings.end());
+            std::ranges::copy_if(inside.rings, std::back_inserter(areas),
+                                 [](const Ring& r) { return r.size() >= 3; });
         }
+        insideIndex.emplace_back(std::span<const Ring>(areas));
         for (const auto& c : built[o].openings) {
             if (!c.opening.closed) {
                 openBoxes[o].push_back(c.box);
@@ -2182,7 +2190,7 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
     const auto holderFor = [&](double back) {
         return [&, back](WorldPoint q) -> std::optional<size_t> {
             for (size_t o = 0; o < built.size(); ++o) {
-                if (contains(sectionBoxes[o], q) && geometry::covers(sections[o], q) && reaches(o, q, back)) {
+                if (contains(sectionBoxes[o], q) && sectionIndex[o].covers(q) && reaches(o, q, back)) {
                     return o;
                 }
             }
@@ -2201,10 +2209,7 @@ std::vector<Building> generate(std::span<const Room> drawn, const Style& style,
                 }
                 const bool open =
                     std::ranges::any_of(openBoxes[o], [&](const Bounds& box) { return contains(box, q); });
-                bool inside = open;
-                for (const auto& ring : insides[o]) {
-                    inside = inside != (ring.size() >= 3 && insidePolygon(q, ring));
-                }
+                const bool inside = open != insideIndex[o].evenOdd(q);
                 if (inside && !open && indoors == o && inRoom(o, q)) {
                     return detail::Mass::Air;
                 }

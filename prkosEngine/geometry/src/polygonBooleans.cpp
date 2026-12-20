@@ -422,19 +422,27 @@ std::vector<LabelledRing> combine(std::span<const LabelledRing> a, std::span<con
     return result;
 }
 
+namespace {
+/// How much of the winding of `ring` round `p` the edges crossing the line to its right add (non-zero rule).
+int windingOf(const Ring& r, WorldPoint p) {
+    int winding = 0;
+    for (size_t k = 0; k < r.size(); ++k) {
+        const auto a = r[k], b = r[(k + 1) % r.size()];
+        if ((a.y > p.y) == (b.y > p.y)) {
+            continue;
+        }
+        if (a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y) > p.x) {
+            winding += b.y > a.y ? 1 : -1;
+        }
+    }
+    return winding;
+}
+} // namespace
+
 bool covers(std::span<const LabelledRing> region, WorldPoint p) {
     int winding = 0;
     for (const auto& ring : region) {
-        const auto& r = ring.ring;
-        for (size_t k = 0; k < r.size(); ++k) {
-            const auto a = r[k], b = r[(k + 1) % r.size()];
-            if ((a.y > p.y) == (b.y > p.y)) {
-                continue;
-            }
-            if (a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y) > p.x) {
-                winding += b.y > a.y ? 1 : -1;
-            }
-        }
+        winding += windingOf(ring.ring, p);
     }
     return winding != 0;
 }
@@ -447,6 +455,52 @@ double area(std::span<const LabelledRing> region) {
     return sum;
 }
 
+namespace {
+/// Adds to `found` where the segment from `a` to `b` (`r` = b - a, `lr` its length, above touchM) crosses the
+/// edges of a ring, as shares of its length, inside it.
+void crossingsWith(WorldPoint a, WorldPoint r, double lr, const Ring& points, std::vector<double>& found) {
+    const auto add = [&](double t) {
+        if (t * lr > touchM && (1 - t) * lr > touchM) {
+            found.push_back(t);
+        }
+    };
+    for (size_t k = 0; k < points.size(); ++k) {
+        const auto c = points[k], d = points[(k + 1) % points.size()];
+        const auto s = minus(d, c), q = minus(c, a);
+        const double ls = std::hypot(s.x, s.y);
+        if (ls <= touchM) {
+            continue;
+        }
+        const double den = cross(r, s);
+        if (std::abs(den) <= 1e-12 * lr * ls) {
+            if (std::abs(cross(r, q)) / lr <= touchM) {
+                add(dot(minus(c, a), r) / (lr * lr));
+                add(dot(minus(d, a), r) / (lr * lr));
+            }
+            continue;
+        }
+        const double t = cross(q, s) / den, u = cross(q, r) / den;
+        if (u >= -touchM / ls && u <= 1 + touchM / ls) {
+            add(t);
+        }
+    }
+}
+/// Sorts the shares and keeps one of those closer than touchM along a segment `lr` long.
+void ordered(std::vector<double>& found, double lr) {
+    std::sort(found.begin(), found.end());
+    found.erase(
+        std::unique(found.begin(), found.end(), [&](double p, double q) { return (q - p) * lr <= touchM; }),
+        found.end());
+}
+/// What the boxes of SegmentCutter are grown by. Everything crossingsWith() finds lies within touchM of both
+/// the segment and the ring's edges, and the winding of a ring round a point this far outside its box adds up
+/// to nothing even with its last bits rounded: the margin only has to be far larger than touchM.
+constexpr double boxMarginM = 1e-4;
+bool overlaps(const Bounds& a, const Bounds& b) {
+    return a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom;
+}
+} // namespace
+
 std::vector<double> crossingsAlong(WorldPoint a, WorldPoint b, std::span<const LabelledRing> region) {
     std::vector<double> found;
     const auto r = minus(b, a);
@@ -454,38 +508,140 @@ std::vector<double> crossingsAlong(WorldPoint a, WorldPoint b, std::span<const L
     if (lr <= touchM) {
         return found;
     }
-    const auto add = [&](double t) {
-        if (t * lr > touchM && (1 - t) * lr > touchM) {
-            found.push_back(t);
-        }
-    };
     for (const auto& ring : region) {
-        const auto& points = ring.ring;
-        for (size_t k = 0; k < points.size(); ++k) {
-            const auto c = points[k], d = points[(k + 1) % points.size()];
-            const auto s = minus(d, c), q = minus(c, a);
-            const double ls = std::hypot(s.x, s.y);
-            if (ls <= touchM) {
-                continue;
-            }
-            const double den = cross(r, s);
-            if (std::abs(den) <= 1e-12 * lr * ls) {
-                if (std::abs(cross(r, q)) / lr <= touchM) {
-                    add(dot(minus(c, a), r) / (lr * lr));
-                    add(dot(minus(d, a), r) / (lr * lr));
-                }
-                continue;
-            }
-            const double t = cross(q, s) / den, u = cross(q, r) / den;
-            if (u >= -touchM / ls && u <= 1 + touchM / ls) {
-                add(t);
-            }
+        crossingsWith(a, r, lr, ring.ring, found);
+    }
+    ordered(found, lr);
+    return found;
+}
+
+SegmentCutter::SegmentCutter(std::span<const LabelledRing> rings) : region(rings) {
+    boxes.reserve(region.size());
+    for (const auto& ring : region) {
+        Bounds box{std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
+                   std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()};
+        for (const auto p : ring.ring) {
+            box = {std::min(box.left, p.x), std::max(box.right, p.x), std::min(box.top, p.y),
+                   std::max(box.bottom, p.y)};
+        }
+        boxes.push_back(
+            {box.left - boxMarginM, box.right + boxMarginM, box.top - boxMarginM, box.bottom + boxMarginM});
+    }
+}
+
+const std::vector<double>& SegmentCutter::cut(WorldPoint a, WorldPoint b) {
+    const Bounds segment{std::min(a.x, b.x), std::max(a.x, b.x), std::min(a.y, b.y), std::max(a.y, b.y)};
+    near.clear();
+    for (size_t k = 0; k < boxes.size(); ++k) {
+        if (overlaps(boxes[k], segment)) {
+            near.push_back(k);
         }
     }
-    std::ranges::sort(found);
-    found.erase(
-        std::unique(found.begin(), found.end(), [&](double p, double q) { return (q - p) * lr <= touchM; }),
-        found.end());
-    return found;
+    shares.clear();
+    const auto r = minus(b, a);
+    const double lr = std::hypot(r.x, r.y);
+    if (lr > touchM) {
+        for (const auto k : near) {
+            crossingsWith(a, r, lr, region[k].ring, shares);
+        }
+        ordered(shares, lr);
+    }
+    shares.insert(shares.begin(), 0.);
+    shares.push_back(1.);
+    return shares;
+}
+
+RegionIndex::RegionIndex(std::span<const LabelledRing> region, double row) {
+    for (const auto& ring : region) {
+        add(ring.ring);
+    }
+    sort(row);
+}
+
+RegionIndex::RegionIndex(std::span<const Ring> rings, double row) {
+    for (const auto& ring : rings) {
+        add(ring);
+    }
+    sort(row);
+}
+
+void RegionIndex::add(const Ring& r) {
+    for (size_t k = 0; k < r.size(); ++k) {
+        edges.push_back({r[k], r[(k + 1) % r.size()]});
+    }
+}
+
+void RegionIndex::sort(double row) {
+    if (edges.empty()) {
+        return;
+    }
+    top = std::numeric_limits<double>::infinity();
+    bottom = -top;
+    for (const auto& e : edges) {
+        top = std::min(top, e.a.y);
+        bottom = std::max(bottom, e.a.y);
+    }
+    // A very tall region gets taller rows rather than a huge table.
+    constexpr double mostRows = 1 << 16;
+    rowM = std::max(row, (bottom - top) / mostRows);
+    rows.resize(size_t((bottom - top) / rowM) + 1);
+    const auto rowOf = [&](double y) {
+        return std::min(size_t(std::max(0., (y - top) / rowM)), rows.size() - 1);
+    };
+    for (size_t e = 0; e < edges.size(); ++e) {
+        const auto [low, high] = std::minmax(edges[e].a.y, edges[e].b.y);
+        for (auto r = rowOf(low); r <= rowOf(high); ++r) {
+            rows[r].push_back(std::uint32_t(e));
+        }
+    }
+}
+
+const std::vector<std::uint32_t>* RegionIndex::rowAt(double y) const {
+    // Both rules count an edge only where it spans the point's height, low <= y < high: it is in that row,
+    // and no edge spans a height outside the rings' own.
+    if (rows.empty() || !(y >= top && y <= bottom)) {
+        return nullptr;
+    }
+    return &rows[std::min(size_t(std::max(0., (y - top) / rowM)), rows.size() - 1)];
+}
+
+bool RegionIndex::covers(WorldPoint p) const {
+    const auto* row = rowAt(p.y);
+    int winding = 0;
+    for (size_t i = 0; row && i < row->size(); ++i) {
+        const auto [a, b] = edges[(*row)[i]];
+        if ((a.y > p.y) == (b.y > p.y)) {
+            continue;
+        }
+        // The test of windingOf(), operation for operation.
+        if (a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y) > p.x) {
+            winding += b.y > a.y ? 1 : -1;
+        }
+    }
+    return winding != 0;
+}
+
+bool RegionIndex::evenOdd(WorldPoint p) const {
+    const auto* row = rowAt(p.y);
+    bool hit = false;
+    for (size_t i = 0; row && i < row->size(); ++i) {
+        const auto [a, b] = edges[(*row)[i]];
+        // The test of prkos::insidePolygon(), operation for operation.
+        if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) {
+            hit = !hit;
+        }
+    }
+    return hit;
+}
+
+bool SegmentCutter::covers(WorldPoint p) const {
+    int winding = 0;
+    for (const auto k : near) {
+        const auto& box = boxes[k];
+        if (p.x >= box.left && p.x <= box.right && p.y >= box.top && p.y <= box.bottom) {
+            winding += windingOf(region[k].ring, p);
+        }
+    }
+    return winding != 0;
 }
 } // namespace prkos::geometry
