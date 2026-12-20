@@ -1,5 +1,7 @@
-// Outlines of joined boxes and rounded corners (prkos/geometry/contours.hpp).
+// Outlines of joined boxes and rounded corners (prkos/geometry/contours.hpp), and shapes with many holes cut
+// into trapezoids (prkos/geometry/polygonSlabs.hpp).
 #include "prkos/geometry/contours.hpp"
+#include "prkos/geometry/polygonSlabs.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -29,6 +31,43 @@ bool near(prkos::WorldPoint p, prkos::WorldPoint q) {
 int main() {
     using prkos::Bounds;
     using prkos::geometry::boxOutlines;
+    {
+        // A wall with a row of round holes: the pieces cover the wall without them, none lies in a hole, and
+        // there are about as many as points, not as many as points times holes.
+        std::vector<prkos::Ring> rings{{{0, 0}, {20, 0}, {20, 3}, {0, 3}}};
+        double wanted = area(rings[0]);
+        size_t points = 4;
+        for (int hole = 0; hole < 9; ++hole) {
+            prkos::Ring round;
+            for (int k = 0; k < 24; ++k) {
+                const double angle = -k * 3.14159265358979 / 12;
+                round.push_back(
+                    {2 + 2 * hole + .8 * std::cos(angle), 1.5 + .05 * hole + .8 * std::sin(angle)});
+            }
+            wanted += area(round); // negative: it runs the other way
+            points += round.size();
+            rings.push_back(round);
+        }
+        std::vector<const prkos::Ring*> boundaries;
+        for (const auto& ring : rings) {
+            boundaries.push_back(&ring);
+        }
+        double covered = 0;
+        size_t pieces = 0;
+        bool clear = true;
+        prkos::geometry::ringTrapezoids(boundaries, [&](const prkos::Ring& piece) {
+            covered += area(piece);
+            ++pieces;
+            const prkos::WorldPoint middle{(piece[0].x + piece[1].x) / 2,
+                                           (piece[0].y + piece[1].y + piece[2].y + piece[3].y) / 4};
+            for (int hole = 0; hole < 9; ++hole) {
+                clear = clear && std::hypot(middle.x - 2 - 2 * hole, middle.y - 1.5 - .05 * hole) > .75;
+            }
+        });
+        expect(std::abs(covered - wanted) < 1e-9 && clear,
+               "trapezoids cover a wall and leave its holes free");
+        expect(pieces < 1.5 * double(points), "their number grows with the points, not with their square");
+    }
     {
         const Bounds one[] = {{0, 4, 0, 3}};
         const auto rings = boxOutlines(one);
