@@ -10,6 +10,9 @@
 ///   terrain.setDetail(prkos::paint::Detail::Half);   // prkos::paint::TerrainLayer (Full by default)
 /// @endcode
 #pragma once
+#include <cmath>
+#include <cstddef>
+#include <optional>
 
 namespace prkos::paint {
 enum class Detail { Quarter, Half, Full, Count };
@@ -36,6 +39,25 @@ constexpr int terrainTileLevel(double screen, Detail detail) {
         level--;
     }
     return level;
+}
+/// A terrain tile: so many pixels square, and so many bytes of textures (a surface's three maps, no mips).
+inline constexpr int terrainTilePixels = 256;
+inline constexpr std::size_t terrainTileBytes = std::size_t{terrainTilePixels} * terrainTilePixels * 16;
+/// The finest level a whole terrain is kept painted at (TerrainPolicy::resident): 6 pixels per metre, 43 m to
+/// a tile. Coarser than that only where it does not fit.
+inline constexpr int finestResidentLevel = -2;
+/// @return The level at which all tiles of a terrain of so many units fit into `budget` bytes of textures, as
+/// fine as finestResidentLevel allows; none when even the coarsest level does not fit.
+inline std::optional<int> residentTileLevel(double widthUnits, double heightUnits, std::size_t budget) {
+    for (int level = finestResidentLevel; level >= coarsestTileLevel; level--) {
+        const double size = terrainTilePixels / tilePixelsPerUnit(level);
+        // (counted as doubles: no terrain is too large to be refused)
+        const double tiles = std::ceil(widthUnits / size) * std::ceil(heightUnits / size);
+        if (tiles * double(terrainTileBytes) <= double(budget)) {
+            return level;
+        }
+    }
+    return std::nullopt;
 }
 /// @return "quarter", "half" or "full", as the game's `--detail` option spells it.
 constexpr const char* detailName(Detail detail) {

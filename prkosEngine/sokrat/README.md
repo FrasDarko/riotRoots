@@ -1,0 +1,36 @@
+# sokrat
+
+Decides what of a large scene is prepared, when, and what is shown while it is not ready yet. It only
+decides: workers, textures and caches belong to the modules that ask it (`prkos::render`), and nothing here
+knows a clock, a GPU or the level format, so that every decision can be tested without a window.
+
+| Header | Gives you |
+| --- | --- |
+| `prkos/sokrat/coverage.hpp` | `coverFrom`: which parts of a place each of several sources shows, without an overlap, and what is left uncovered |
+| `prkos/sokrat/samples.hpp` | `Samples`: a bounded store of measurements and their percentiles |
+
+Depends on: `prkos::geometry`. No SDL. Target: `prkos::sokrat`.
+
+## Example
+
+A tile is late; a coarse one that holds its place stands in, cut to exactly that place:
+
+```cpp
+#include "prkos/sokrat/coverage.hpp"
+
+using namespace prkos::sokrat;
+
+const Source sources[]{{{0, 0, 8, 8}, 1}};   // the coarse tile 1 is 8 x 8 cells large
+Cover cover;
+coverFrom({2, 2, 4, 4}, sources, cover);     // the late tile's cells
+for (const Piece& piece : cover.pieces) { /* draw piece.cells from source piece.id */ }
+bool hole = !cover.rest.empty();
+```
+
+## Rules
+
+- **Places are whole cells.** Tiles of all resolutions share one grid whose cell is the finest tile, so
+  cutting one tile to another's place is exact: no seam, no overlap, no tolerance.
+- **What is not known is not empty.** A place counts as empty only once its content was made and found
+  empty; a late, cancelled or failed one is uncovered.
+- **Play never depends on it.** Physics, rules and the world's state do not ask what is prepared or shown.

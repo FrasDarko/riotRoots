@@ -33,6 +33,7 @@ endfunction()
 
 prkos_engine_test_program(metric_tests metricTests.cpp LIBS prkos::geometry)
 prkos_engine_test_program(daylight_tests daylightTests.cpp LIBS prkos::geometry)
+prkos_engine_test_program(sokrat_tests sokratTests.cpp LIBS prkos::sokrat)
 prkos_engine_test_program(input_tests inputTests.cpp LIBS prkos::input)
 prkos_engine_test_program(strike_tests strikeTests.cpp LIBS prkos::strike nlohmann_json::nlohmann_json)
 prkos_engine_test_program(model_tests modelTests.cpp LIBS prkos::model nlohmann_json::nlohmann_json)
@@ -57,6 +58,9 @@ prkos_engine_test_program(building_scene_tests buildingSceneTests.cpp LIBS prkos
 
 add_test(NAME engine.geometry.metric-and-camera COMMAND metric_tests)
 add_test(NAME engine.geometry.daylight COMMAND daylight_tests)
+foreach(rule coverage samples)
+    add_test(NAME engine.sokrat.${rule} COMMAND sokrat_tests ${rule})
+endforeach()
 add_test(NAME engine.input.controls COMMAND input_tests)
 # The swept hits recorded from the animation prototype are in the ballistics fixture.
 add_test(NAME engine.strike.reference COMMAND strike_tests "${fixtures}/motion/ballistics-reference.json")
@@ -99,6 +103,14 @@ add_dependencies(terrain_shading_tests prkos_assets)
 add_test(NAME engine.render.terrain-shading COMMAND terrain_shading_tests
     "${fixtures}/terrain" "${assets}/materials/terrain/gen" "${PRKOS_STAGED_ASSETS}")
 set_tests_properties(engine.render.terrain-shading PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
+# What the terrain layer lists and reports while tiles are late. Needs an SDL GPU device (no window); skipped
+# (exit code 77) without one.
+prkos_engine_test_program(terrain_layer_tests terrainLayerTests.cpp LIBS prkos::render)
+add_dependencies(terrain_layer_tests prkos_assets)
+add_test(NAME engine.render.terrain-layer COMMAND terrain_layer_tests "${PRKOS_STAGED_ASSETS}")
+set_tests_properties(engine.render.terrain-layer PROPERTIES SKIP_RETURN_CODE 77 LABELS gui TIMEOUT 120
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
 # The batter standing in a level, drawn by the renderer's model pass: by hand as PNG pictures and what the pass

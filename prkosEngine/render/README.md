@@ -11,7 +11,7 @@ and a camera, and a different game can feed it its own data.
 | `prkos/render/terrainLayer.hpp` | `prkos::paint::TerrainLayer`: paints a terrain scene (`prkos::terrainPaint`) in tiles on worker threads as its surface, and lists them for `PainterlyRenderer` to light and draw (`Backdrop`) |
 | `prkos/render/detail.hpp` | `prkos::paint::Detail`: how many pixels terrain tiles and shadows are made with (Full, Half, Quarter), and the resolution of the terrain tiles for a camera |
 
-Depends on: `prkos::buildings`, `prkos::terrainContact`, `prkos::terrainPaint`, `prkos::model`, SDL3. Target:
+Depends on: `prkos::sokrat`, `prkos::buildings`, `prkos::terrainContact`, `prkos::terrainPaint`, `prkos::model`, SDL3. Target:
 `prkos::render`. Every class belongs to the thread that owns the SDL renderer. Background work
 (terrain tiles) runs on threads the objects own and join.
 
@@ -54,6 +54,14 @@ painted (`engine.render.terrain-shading` compares the two: 99.9 % of the pixels 
 OchreV1 look (`Shading::ochre`, `misc.z` 2) carries its albedo in the terms instead, which the shader lights
 once in linear light (the same test compares that picture too). `TerrainLayer::setMask` paints one of the
 masks of that look instead, for inspection, which the shader shows as it is (`misc.z` 3).
+
+A tile that is not ready when the view needs it is late, and `TerrainLayer::quads` lists for its place what
+there is: tiles of another resolution held from before, tiles of the terrain before its last change (an
+editor's default, `TerrainPolicy::showEarlier`) and, with `TerrainPolicy::resident`, the whole terrain painted
+at one coarse level and never released. They are cut to whole cells of the grid all resolutions share
+(`TerrainQuad::part`), so no place is drawn twice, and cast no shadow (`casts`); the last complete view's tiles
+go on casting theirs without being drawn (`drawn`). `TerrainLayerStats::coverage` says what the view is made
+of, and `TerrainLayer::pace` how long tiles wait and take.
 
 A tile's resolution follows from the camera's pixels per metre (`terrainTileLevel` in `detail.hpp`): at Full
 detail each of its pixels covers 0.7 to 1.43 of the screen's, and the painter fades the rock's details by it.

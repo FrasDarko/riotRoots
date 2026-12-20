@@ -11,8 +11,14 @@
 /// side it moves to, so that they are ready when they come into it. They paint at
 /// low priority, so that they never hold up the frames. PainterlyRenderer::draw
 /// lights the tiles (terrain.frag) with the level's sun and lamps, in the shadows
-/// rock and buildings cast. Until a tile is ready the previous tiles stay listed:
-/// zooming, panning and replacing the terrain never show a hole.
+/// rock and buildings cast.
+///
+/// Where a tile in view is not ready something else stands in, cut to the tile's place so that no place is
+/// painted twice (prkos::sokrat::coverFrom): the finest of the last complete picture's tiles, of coarser
+/// tiles held from before, and of the resident tiles (TerrainPolicy::resident), the whole terrain kept
+/// painted at about 6 pixels per metre. With those, once covered() says they are ready, no view of the
+/// terrain has a hole, however fast it moves; TerrainLayerStats::coverage says what every frame was made of.
+/// What stands in casts no shadow.
 ///
 /// What buildings set into the rock leave on it (prkos::terrain::contact::Layer) is painted with it. Showing
 /// the same scene with another contact layer paints only the tiles again in which a block of it changed.
@@ -39,10 +45,12 @@
 #include "prkos/geometry/camera.hpp"
 #include "prkos/procgen/terrain/scene.hpp"
 #include "prkos/render/detail.hpp"
+#include "prkos/sokrat/samples.hpp"
 
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -51,6 +59,9 @@ struct SDL_GPUDevice;
 struct SDL_GPUTexture;
 namespace prkos::terrain::paint {
 class PreparedScene;
+struct TileRequest;
+class PaintContext;
+struct Surface;
 enum class MaskView : std::uint8_t;
 } // namespace prkos::terrain::paint
 namespace prkos::terrain::contact {
@@ -70,16 +81,75 @@ struct TerrainPlacement {
     bool operator==(const TerrainPlacement&) const = default;
 };
 
+/// @brief What a layer keeps and shows besides the tiles a view asks for. The default is an editor's; a game
+/// sets its own once.
+struct TerrainPolicy {
+    /// Keep the whole terrain painted at one coarse level (residentTileLevel()), to stand in for any tile
+    /// that is late. Its tiles are painted before any other and never released while the terrain is shown.
+    bool resident = false;
+    size_t residentBytes = size_t{32} << 20; ///< The most textures they may take, besides the other tiles'.
+    /// The most textures of all other tiles. Above it the longest unseen are released, never one that is
+    /// listed or asked for, so that a view which needs more takes more.
+    size_t textureBytes = size_t{96} << 20;
+    /// Tiles painted before the terrain was changed stand in until the new ones are ready: an edit does not
+    /// blank the picture. Off: what stands in is always this terrain as it is now.
+    bool showEarlier = true;
+    /// Record the life of every tile (TerrainLayer::pace).
+    bool trace = false;
+    bool operator==(const TerrainPolicy&) const = default;
+};
+
+/// @brief What the rock's part of the last view was made of, in square pixels of the screen. The parts do not
+/// overlap and add up to `wanted`.
+struct TerrainCoverage {
+    double wanted{};    ///< The view within the terrain's world: where there may be rock.
+    double detail{};    ///< Tiles of the view's own resolution, ready.
+    double empty{};     ///< Such tiles known to hold no rock: painted at that resolution and found empty.
+    double earlier{};   ///< Tiles of another resolution held from before stand in.
+    double outdated{};  ///< Tiles of the terrain before its last change stand in (showEarlier).
+    double resident{};  ///< Resident tiles stand in.
+    double uncovered{}; ///< Nothing is there: a hole, as far as anyone knows.
+    size_t late{};      ///< Tiles in view that are not ready.
+};
+
+/// @brief The terrain kept painted as a whole (TerrainPolicy::resident).
+struct TerrainResident {
+    int level{};       ///< Their level (tilePixelsPerUnit).
+    size_t tiles{};    ///< How many there are; 0: none are kept.
+    size_t ready{};    ///< Of those, usable.
+    size_t failed{};   ///< Could not be painted or uploaded, and are not tried again.
+    bool doesNotFit{}; ///< They were asked for, but no level fits into residentBytes.
+};
+
+/// @brief The life of the tiles since the policy's trace was switched on: when they were asked for, painted
+/// and usable, in milliseconds. The GPU's end of an upload is not observed: usable means handed to the GPU
+/// before the commands that read it.
+struct TilePace {
+    sokrat::Samples queue;  ///< From the first request to the start of the painting.
+    sokrat::Samples paint;  ///< The painting.
+    sokrat::Samples upload; ///< From painted to handed to the GPU.
+    sokrat::Samples ready;  ///< From the first request to usable.
+    sokrat::Samples spare;  ///< From usable to first seen: negative where a tile was late.
+    size_t finished{};      ///< Attempts that became usable.
+    size_t cancelled{};     ///< Requests dropped before their painting began: the view no longer needed them.
+    size_t outdated{};      ///< Painted, but of a terrain changed meanwhile: not used.
+    size_t failed{};        ///< Could not be painted or uploaded.
+    size_t seenAgain{};     ///< Tiles that came back into view and were still held.
+    size_t neverSeen{};     ///< Released without ever having been in view.
+    size_t open{};          ///< Not finished yet: asked for or being painted.
+};
+
 /// @brief What the last prepare() did.
 struct TerrainLayerStats {
-    size_t visible{};       ///< Tiles that cover the view at the chosen resolution.
-    size_t missing{};       ///< Of those, still being painted (the previous tiles are
-                            ///< listed instead).
-    size_t uploaded{};      ///< Tiles that became textures in this frame.
-    size_t textures{};      ///< Tiles held as textures.
-    size_t textureBytes{};  ///< Their memory.
-    double pixelsPerUnit{}; ///< The chosen tile resolution.
-    double prepareMs{};     ///< Time spent in prepare(), including the uploads.
+    size_t visible{};           ///< Tiles that cover the view at the chosen resolution, with those that cast
+                                ///< shadows into it.
+    size_t missing{};           ///< Of those, still being painted (others stand in for those in view).
+    TerrainCoverage coverage{}; ///< What the view was made of.
+    size_t uploaded{};          ///< Tiles that became textures in this frame.
+    size_t textures{};          ///< Tiles held as textures.
+    size_t textureBytes{};      ///< Their memory.
+    double pixelsPerUnit{};     ///< The chosen tile resolution.
+    double prepareMs{};         ///< Time spent in prepare(), including the uploads.
 };
 
 /// @brief The constants that light a terrain's tiles (prkos::terrain::paint::Shading), laid out as the
@@ -122,7 +192,16 @@ struct TerrainQuad {
     WorldPoint topLeft{}, bottomRight{}; ///< Where it lies in the level, metres.
     double unitsPerMetre{24};            ///< The terrain's generator units per metre (TerrainPlacement).
     double frontZ{};                     ///< The depth of the buildings' fronts (TerrainPlacement).
+    /// The part of its textures that lies there: from u, v to u, v. A tile that stands in for another is cut
+    /// to that one's place.
+    std::array<float, 4> part{0, 0, 1, 1};
+    bool drawn = true; ///< Part of the picture. False: only its shadow is wanted.
+    bool casts = true; ///< Casts shadows. False: it only stands in for a tile that will.
 };
+/// Paints one tile's surface (prkos::terrain::paint::paintSurface); called on the layer's worker threads.
+using TilePainter =
+    std::function<void(const terrain::paint::PreparedScene&, const terrain::paint::TileRequest&,
+                       terrain::paint::PaintContext&, terrain::paint::Surface&)>;
 /// @brief Paints a terrain scene in tiles on worker threads, as its surface on a GPU device.
 class TerrainLayer {
 public:
@@ -131,8 +210,11 @@ public:
     /// `materials/terrain/gen`.
     /// @param workers Painting threads; 0 = one less than the hardware threads
     /// (at least one).
+    /// @param painter Paints the tiles; empty: the terrain painter. A tile whose painter throws is tried a
+    /// few times and then given up: it counts as not ready, never as empty.
     /// @throws std::runtime_error when the device is null or the material cannot be read.
-    TerrainLayer(SDL_GPUDevice* device, const std::filesystem::path& assets, unsigned workers = 0);
+    TerrainLayer(SDL_GPUDevice* device, const std::filesystem::path& assets, unsigned workers = 0,
+                 TilePainter painter = {});
     ~TerrainLayer();
     TerrainLayer(const TerrainLayer&) = delete;
     TerrainLayer& operator=(const TerrainLayer&) = delete;
@@ -144,6 +226,9 @@ public:
     /// @param contact What buildings leave on this scene, or null: nothing.
     void show(std::shared_ptr<const terrain::scene::Scene> scene, TerrainPlacement placement,
               std::shared_ptr<const terrain::contact::Layer> contact = nullptr);
+    /// @brief Keep and show tiles by this policy from the next prepare() on. Switching its trace on starts a
+    /// new one.
+    void setPolicy(const TerrainPolicy& policy);
     /// @brief Paint tiles at this detail from the next prepare() on. Tiles already
     /// painted at another resolution stay listed until their replacements are.
     void setDetail(Detail detail);
@@ -156,15 +241,24 @@ public:
     /// as the longest shadow on the side of the light, so that the rock there casts
     /// its shadows into the view; the uploads of finished tiles are submitted together.
     TerrainLayerStats prepare(const Camera& camera, const Viewport& viewport);
-    /// @return The tiles the last prepare() chose, to be drawn in this order (the
-    /// last complete set underneath while tiles are missing), and those painted ahead
+    /// @return The tiles the last prepare() chose: those that cover the view, what stands in
+    /// for those that are late (TerrainQuad::part), each place once, and those painted ahead
     /// of the view, so that the shadows the renderer keeps have their depth before
-    /// they come into view.
+    /// they come into view. While tiles are late the last complete picture's tiles are listed
+    /// for their shadows too (TerrainQuad::drawn).
     std::span<const TerrainQuad> quads() const;
     /// @return Whether the last prepare() listed what the last show() asked for: every tile of that
     /// terrain at full resolution, or nothing after show(nullptr) (also before the first show).
     /// For screenshots and editors that must keep drawing until the picture is finished.
     bool complete() const;
+    /// @return Whether from now on something stands in for every tile of the terrain shown last that is late:
+    /// its resident tiles are ready. False for good where they do not fit, were not asked for or failed
+    /// (resident() says which).
+    bool covered() const;
+    /// @return The terrain kept painted as a whole, as of the last prepare().
+    TerrainResident resident() const;
+    /// @return The life of the tiles so far (TerrainPolicy::trace).
+    const TilePace& pace() const;
 
 private:
     struct Impl;

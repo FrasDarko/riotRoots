@@ -1,0 +1,357 @@
+// What TerrainLayer lists and reports while tiles are late: a painter that holds chosen tiles back until it
+// is told, or fails them, stands for a slow or broken one, so that nothing here depends on how fast the
+// machine is. A late tile in view with nothing in its place is reported as a hole, of exactly its part of the
+// view; with the resident tiles it is a late tile and no hole, its place is listed once, cut from the
+// resident tile that holds it. A tile without rock is empty only once it is painted; one that only casts
+// shadows into the view is neither late nor a hole; tiles of an earlier terrain never stand in where the
+// policy says so; a tile that fails is given up after a few tries and never counts as empty; what stands in
+// is not released by the same update that lists it, however little room there is.
+//
+//     terrain_layer_tests <staged assets>
+//
+// It needs an SDL GPU device (no window) and exits with 77, skipped, without one.
+#include "prkos/procgen/terrain/description.hpp"
+#include "prkos/procgen/terrain/scene.hpp"
+#include "prkos/procgen/terrainPaint/painter.hpp"
+#include "prkos/render/terrainLayer.hpp"
+
+#include <SDL3/SDL.h>
+
+#include <atomic>
+#include <cmath>
+#include <condition_variable>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <thread>
+
+using namespace prkos;
+using namespace prkos::paint;
+namespace tp = prkos::terrain::paint;
+
+namespace {
+void require(bool condition, const std::string& message) {
+    if (!condition) {
+        throw std::runtime_error(message);
+    }
+}
+
+/// A painter whose tiles at one resolution can be held back or made to fail. It paints no rock but a plain
+/// surface: full everywhere, or without any right of `rockUntil` (units).
+class Painter {
+public:
+    void hold(double pixelsPerUnit) {
+        std::lock_guard lock(mutex);
+        held = pixelsPerUnit;
+    }
+    void release() {
+        {
+            std::lock_guard lock(mutex);
+            held = 0;
+        }
+        wake.notify_all();
+    }
+    void fail(double pixelsPerUnit) {
+        std::lock_guard lock(mutex);
+        failing = pixelsPerUnit;
+    }
+    double rockUntil = 1e9;
+    std::atomic<int> tries{0}; ///< How many failing tiles were tried.
+
+    TilePainter painter() {
+        return [this](const tp::PreparedScene&, const tp::TileRequest& request, tp::PaintContext&,
+                      tp::Surface& out) {
+            {
+                std::unique_lock lock(mutex);
+                if (request.pixelsPerUnit == failing) {
+                    ++tries;
+                    throw std::runtime_error("this tile fails, as the test asked");
+                }
+                wake.wait(lock, [&] { return request.pixelsPerUnit != held; });
+            }
+            const int n = terrainTilePixels;
+            out.width = out.height = n;
+            const size_t pixels = size_t(n) * n;
+            out.geometry.assign(pixels * 4, 32768);
+            out.light.assign(pixels * 4, request.worldX < rockUntil ? 255 : 0);
+            out.material.assign(pixels * 4, 128);
+        };
+    }
+
+private:
+    std::mutex mutex;
+    std::condition_variable wake;
+    double held = 0, failing = 0;
+};
+/// Lets a painter go when a check fails: the layer waits for its workers as it is destroyed. Declared after
+/// the layer, so that it goes first.
+struct Released {
+    Painter& painter;
+    ~Released() {
+        painter.release();
+    }
+};
+
+/// A view of `widthM` metres across and as many down, 512 pixels square, centred on `centre`.
+struct View {
+    Viewport viewport{512, 512, 512, 512};
+    Camera camera;
+    View(WorldPoint centre, double widthM) : camera{centre, 1} {
+        camera.zoom = 512 / widthM / camera.pixelsPerMeter(viewport);
+    }
+};
+/// Prepare the view until `done` (or fail after 20 s).
+template <class Done>
+TerrainLayerStats until(TerrainLayer& layer, const View& view, const std::string& what, Done done) {
+    const auto start = SDL_GetTicks();
+    while (true) {
+        const auto stats = layer.prepare(view.camera, view.viewport);
+        if (done(stats)) {
+            return stats;
+        }
+        require(SDL_GetTicks() - start < 20000, "Waited too long for " + what);
+        SDL_Delay(2);
+    }
+}
+constexpr double viewPixels = 512. * 512.;
+bool near(double a, double b) {
+    return std::abs(a - b) < 1; // square pixels
+}
+/// What a view was made of, for the message of a check that fails.
+std::string told(const TerrainCoverage& c) {
+    const auto part = [](const char* name, double v) {
+        return std::string(name) + std::to_string(std::lround(v));
+    };
+    return part(" [wanted ", c.wanted) + part(", detail ", c.detail) + part(", empty ", c.empty) +
+           part(", earlier ", c.earlier) + part(", outdated ", c.outdated) + part(", resident ", c.resident) +
+           part(", uncovered ", c.uncovered) + part(", late ", double(c.late)) + "]";
+}
+void addsUp(const TerrainCoverage& c) {
+    require(near(c.detail + c.empty + c.earlier + c.outdated + c.resident + c.uncovered, c.wanted),
+            "The parts of the coverage do not add up to what was wanted" + told(c));
+}
+/// The square pixels of the view the drawn tiles cover, none of them overlapping another.
+double drawnPixels(const TerrainLayer& layer, const View& view) {
+    struct Box {
+        double x0, y0, x1, y1;
+    };
+    std::vector<Box> boxes;
+    double sum = 0;
+    for (const TerrainQuad& quad : layer.quads()) {
+        if (!quad.drawn) {
+            continue;
+        }
+        const auto a = view.camera.project(quad.topLeft, view.viewport),
+                   b = view.camera.project(quad.bottomRight, view.viewport);
+        const Box box{std::max(a.x, 0.), std::max(a.y, 0.), std::min(b.x, 512.), std::min(b.y, 512.)};
+        if (box.x1 <= box.x0 || box.y1 <= box.y0) {
+            continue;
+        }
+        for (const Box& other : boxes) {
+            const double w = std::min(box.x1, other.x1) - std::max(box.x0, other.x0),
+                         h = std::min(box.y1, other.y1) - std::max(box.y0, other.y0);
+            require(w < 1e-6 || h < 1e-6, "Two drawn tiles overlap");
+        }
+        boxes.push_back(box);
+        sum += (box.x1 - box.x0) * (box.y1 - box.y0);
+    }
+    return sum;
+}
+
+void run(SDL_GPUDevice* device, const std::string& assets) {
+    // 96 x 64 m of rock, 24 units to a metre (what the painter above makes of it needs no more)
+    const double upm = 24;
+    const auto scene = [&] {
+        terrain::Description empty; // only the world counts: the painter above paints the rock
+        empty.world = {.width = 96 * upm, .height = 64 * upm, .ground = 64 * upm};
+        return std::make_shared<const terrain::scene::Scene>(terrain::scene::build(empty));
+    };
+    const TerrainPlacement placement{.origin = {-10, -20}, .unitsPerMetre = upm};
+    const double widthM = 5;
+    const View close({20, 10}, widthM);
+    // the resolution of the tiles such a view takes: those that are held back
+    const double fine =
+        tilePixelsPerUnit(terrainTileLevel(close.camera.pixelsPerMeter(close.viewport) / upm, Detail::Full));
+
+    { // a hole, and what stands in for it
+        Painter painter;
+        painter.hold(fine);
+        TerrainLayer layer(device, assets, 2, painter.painter());
+        const Released released{painter};
+        layer.show(scene(), placement);
+        auto stats = until(layer, close, "the tiles to be asked for",
+                           [](const auto& s) { return s.coverage.late > 0; });
+        addsUp(stats.coverage);
+        require(near(stats.coverage.wanted, viewPixels) && near(stats.coverage.uncovered, viewPixels),
+                "With nothing painted the whole view is a hole");
+        require(layer.quads().empty() && !layer.covered() && !layer.complete(), "Nothing is listed yet");
+
+        layer.setPolicy({.resident = true, .trace = true});
+        // both workers hold a fine tile: the resident ones wait for them
+        painter.release();
+        until(layer, close, "the resident tiles", [&](const auto&) { return layer.covered(); });
+        const auto resident = layer.resident();
+        require(resident.level == -2 && resident.tiles == 6 && resident.ready == 6 && !resident.doesNotFit,
+                "96 x 64 m take 3 x 2 resident tiles of 42.7 m");
+        stats = until(layer, close, "the view", [&](const auto&) { return layer.complete(); });
+        addsUp(stats.coverage);
+        require(near(stats.coverage.detail, viewPixels) && stats.coverage.late == 0, "The view is complete");
+        require(near(drawnPixels(layer, close), viewPixels), "The tiles cover the view");
+
+        // somewhere else, with the fine tiles held back: late, and no hole
+        painter.hold(fine);
+        const View away({60, 20}, widthM);
+        stats = layer.prepare(away.camera, away.viewport);
+        addsUp(stats.coverage);
+        require(stats.coverage.late > 0 && near(stats.coverage.resident, viewPixels) &&
+                    stats.coverage.uncovered == 0,
+                "The resident tiles stand in for all of a view whose tiles are late" + told(stats.coverage));
+        require(near(drawnPixels(layer, away), viewPixels), "What stands in covers the view once");
+        for (const TerrainQuad& quad : layer.quads()) {
+            const bool whole = quad.part == std::array<float, 4>{0, 0, 1, 1};
+            require(whole != !quad.casts, "What stands in is cut to its place and casts no shadow");
+            // the part of the texture is where the place lies in the resident tile, 256 / 6 m wide
+            if (!whole) {
+                const double size = terrainTilePixels / (tilePixelsPerUnit(-2) * upm);
+                const double tile = std::floor((quad.topLeft.x - placement.origin.x) / size + 1e-9);
+                require(std::abs(quad.part[0] - ((quad.topLeft.x - placement.origin.x) / size - tile)) < 1e-6,
+                        "The part of the texture is not where the tile lies");
+            }
+        }
+        // part of the way: one column of the view is still held, the others are there
+        // (how far the first view painted ahead depends on where the light comes from: on until one is late)
+        double x = 20;
+        do {
+            x += 256 / fine / upm;
+            stats = layer.prepare(View({x, 10}, widthM).camera, close.viewport);
+        } while (stats.coverage.late == 0 && x < 60);
+        const View between({x, 10}, widthM);
+        addsUp(stats.coverage);
+        require(stats.coverage.detail > 0 && stats.coverage.resident > 0 && stats.coverage.uncovered == 0 &&
+                    near(drawnPixels(layer, between), viewPixels),
+                "Ready tiles stay, and only the late ones are stood in for" + told(stats.coverage));
+        painter.release();
+        until(layer, between, "the view", [&](const auto&) { return layer.complete(); });
+        const auto& pace = layer.pace();
+        require(pace.finished > 0 && pace.ready.count() == pace.finished && pace.spare.percentile(0) < 0,
+                "The trace has the tiles, and those that were late");
+        std::cout << "trace: " << pace.finished << " finished, " << pace.cancelled << " cancelled, "
+                  << pace.seenAgain << " seen again\n";
+        // another terrain: nothing of the first one stands in, whatever was held from it
+        painter.hold(fine);
+        layer.setPolicy({.resident = true, .showEarlier = false});
+        layer.show(scene(), placement);
+        stats = until(layer, between, "the new terrain", [&](const auto&) { return layer.covered(); });
+        stats = layer.prepare(between.camera, between.viewport);
+        addsUp(stats.coverage);
+        require(stats.coverage.outdated == 0 && stats.coverage.earlier == 0 &&
+                    near(stats.coverage.resident, viewPixels),
+                "Tiles of another terrain stand in" + told(stats.coverage));
+        painter.release();
+    }
+    { // the same without resident tiles: what an editor shows while it paints again
+        Painter painter;
+        TerrainLayer layer(device, assets, 2, painter.painter());
+        const Released released{painter};
+        layer.show(scene(), placement);
+        until(layer, close, "the view", [&](const auto&) { return layer.complete(); });
+        painter.hold(fine);
+        layer.show(scene(), placement);
+        auto stats =
+            until(layer, close, "the new terrain", [](const auto& s) { return s.coverage.late > 0; });
+        addsUp(stats.coverage);
+        require(near(stats.coverage.outdated, viewPixels), "An editor keeps showing the terrain as it was");
+        layer.setPolicy({.showEarlier = false});
+        stats = layer.prepare(close.camera, close.viewport);
+        require(near(stats.coverage.uncovered, viewPixels), "A revision that is not asked for is a hole");
+        painter.release();
+    }
+    { // what stands in from an earlier view is kept while it does, whatever the budget
+        Painter painter;
+        TerrainLayer layer(device, assets, 2, painter.painter());
+        const Released released{painter};
+        layer.show(scene(), placement);
+        const View here({10, 0}, 20), there({70, 25}, 20), closer({10, 0}, widthM);
+        until(layer, here, "a wide view", [&](const auto&) { return layer.complete(); });
+        until(layer, there, "another one", [&](const auto&) { return layer.complete(); });
+        painter.hold(fine);
+        layer.setPolicy({.textureBytes = terrainTileBytes});
+        const auto stats = layer.prepare(closer.camera, closer.viewport);
+        addsUp(stats.coverage);
+        require(near(stats.coverage.earlier, viewPixels) && near(drawnPixels(layer, closer), viewPixels),
+                "The wide view's tiles stand in for the close one" + told(stats.coverage));
+        painter.release();
+    }
+    { // empty is what was painted and found empty; the world ends where it ends
+        Painter painter;
+        painter.rockUntil = 30 * upm; // 20 m in the level
+        TerrainLayer layer(device, assets, 2, painter.painter());
+        const Released released{painter};
+        layer.show(scene(), placement);
+        auto stats = until(layer, close, "the view", [&](const auto&) { return layer.complete(); });
+        addsUp(stats.coverage);
+        require(stats.coverage.empty > 0 && stats.coverage.detail > 0 && stats.coverage.uncovered == 0,
+                "Tiles without rock are known to be empty");
+        const View edge({-10, 10}, widthM); // the left half lies beyond the world
+        stats = until(layer, edge, "the edge", [&](const auto&) { return layer.complete(); });
+        require(near(stats.coverage.wanted, viewPixels / 2), "Beyond the world nothing is wanted");
+    }
+    { // tiles that fail are given up, stay late, and are not empty
+        Painter painter;
+        painter.fail(fine);
+        TerrainLayer layer(device, assets, 2, painter.painter());
+        const Released released{painter};
+        layer.setPolicy({.resident = true, .trace = true});
+        layer.show(scene(), placement);
+        auto stats = until(layer, close, "the failing tiles", [&](const auto& s) {
+            return layer.covered() && s.missing > 0 && layer.pace().failed >= 3 * s.missing;
+        });
+        const int tried = painter.tries;
+        for (int i = 0; i < 20; i++) {
+            stats = layer.prepare(close.camera, close.viewport);
+            SDL_Delay(2);
+        }
+        require(stats.coverage.empty == 0 && near(stats.coverage.resident, viewPixels) && !layer.complete(),
+                "A tile that failed counts as ready or empty");
+        require(painter.tries <= tried + 3 * 40, "A failing tile is tried again and again");
+    }
+    { // no room for the whole terrain
+        Painter painter;
+        TerrainLayer layer(device, assets, 2, painter.painter());
+        const Released released{painter};
+        layer.setPolicy({.resident = true, .residentBytes = terrainTileBytes});
+        layer.show(scene(), placement);
+        until(layer, close, "the view", [&](const auto&) { return layer.complete(); });
+        require(layer.resident().doesNotFit && layer.resident().tiles == 0 && !layer.covered(),
+                "A terrain that does not fit is said not to be covered");
+        layer.setPolicy({.resident = true, .residentBytes = 2 * terrainTileBytes});
+        until(layer, close, "the coarser tiles", [&](const auto&) { return layer.covered(); });
+        require(layer.resident().level == -3, "A coarser level is taken where the finer does not fit");
+    }
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 2 || !SDL_Init(SDL_INIT_VIDEO)) {
+        std::cerr << (argc < 2 ? "usage: terrain_layer_tests <staged assets>" : SDL_GetError()) << '\n';
+        return argc < 2 ? 1 : 77;
+    }
+    int result = 0;
+    if (SDL_GPUDevice* device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, nullptr)) {
+        try {
+            run(device, argv[1]);
+        } catch (const std::exception& error) {
+            std::cerr << error.what() << '\n';
+            result = 1;
+        }
+        SDL_DestroyGPUDevice(device);
+    } else {
+        std::cerr << "skipped, no GPU device: " << SDL_GetError() << '\n';
+        result = 77;
+    }
+    SDL_Quit();
+    return result;
+}

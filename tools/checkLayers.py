@@ -37,14 +37,15 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "character": {"math", "collision", "model", "motion/rig", "motion/biped", "motion/crawler",
                   "procgen/figures"},
     "geometry": {"core"},
+    "sokrat": {"core", "geometry"},
     "procgen/terrain": set(),                     # standard library only: a faithful port
     "procgen/terrainPaint": {"procgen/terrain"},
     "procgen/buildings": {"core", "geometry"},
     "procgen/terrainContact": {"core", "geometry", "procgen/terrain", "procgen/buildings"},
     "level": {"core", "geometry", "procgen/terrain", "procgen/buildings"},
-    "render": {"core", "math", "model", "geometry", "procgen/terrain", "procgen/terrainPaint",
+    "render": {"core", "math", "model", "geometry", "sokrat", "procgen/terrain", "procgen/terrainPaint",
                "procgen/buildings", "procgen/terrainContact"},
-    "runtime": {"core", "geometry", "procgen/terrain", "procgen/terrainPaint", "procgen/buildings",
+    "runtime": {"core", "geometry", "sokrat", "procgen/terrain", "procgen/terrainPaint", "procgen/buildings",
                 "procgen/terrainContact", "level", "render"},
     "platform": {"core", "geometry", "input"},
 }

@@ -888,14 +888,10 @@ struct PainterlyRenderer::Impl {
         const auto cuts = cutBlock();
         SDL_PushGPUFragmentUniformData(cmd, 1, cuts.data(), sizeof(cuts));
         for (const auto& tile : tiles) {
-            const std::array<float, 8> place{frame[0],
-                                             frame[1],
-                                             frame[2],
-                                             frame[3],
-                                             float(tile.topLeft.x),
-                                             float(tile.topLeft.y),
-                                             float(tile.bottomRight.x),
-                                             float(tile.bottomRight.y)};
+            if (!tile.drawn) {
+                continue;
+            }
+            const auto place = tileBlock(tile, frame);
             SDL_PushGPUVertexUniformData(cmd, 0, place.data(), sizeof(place));
             const std::array<float, 4> zero{tile.shading->shadowLimits()[1], float(zLo),
                                             float(1 / Lattice::span), 0};
@@ -1170,6 +1166,9 @@ struct PainterlyRenderer::Impl {
     std::vector<Caster> castersOf(const Backdrop& level) const {
         std::vector<Caster> casters;
         for (const auto& tile : level.rock) {
+            if (!tile.casts) {
+                continue;
+            }
             casters.push_back({{std::uintptr_t(tile.geometry), std::uintptr_t(tile.light)},
                                0,
                                Caster::Kind::Rock,
@@ -1320,17 +1319,12 @@ struct PainterlyRenderer::Impl {
             const Area here = a.shifted(l.ox, l.oy);
             SDL_BindGPUGraphicsPipeline(pass, rockDepth.get());
             for (const auto& tile : level.rock) {
-                if (texelsOf(tile).meet(here).empty()) {
+                if (!tile.casts || texelsOf(tile).meet(here).empty()) {
                     continue;
                 }
-                const std::array<float, 8> place{float(centre.x),
-                                                 float(centre.y),
-                                                 float(2 * l.perMetre / l.w),
-                                                 float(-2 * l.perMetre / l.h),
-                                                 float(tile.topLeft.x),
-                                                 float(tile.topLeft.y),
-                                                 float(tile.bottomRight.x),
-                                                 float(tile.bottomRight.y)};
+                const auto place =
+                    tileBlock(tile, {float(centre.x), float(centre.y), float(2 * l.perMetre / l.w),
+                                     float(-2 * l.perMetre / l.h)});
                 SDL_PushGPUVertexUniformData(cmd, 0, place.data(), sizeof(place));
                 const std::array<float, 4> zero{tile.shading->shadowLimits()[1], float(zLo),
                                                 float(1 / Lattice::span), 0};
@@ -1594,6 +1588,21 @@ struct PainterlyRenderer::Impl {
         const auto& l = lattice;
         return !l.lampsCast ? noTexture.get() : (l.modelsCast ? l.lampShaded : l.lampSoft).get();
     }
+    /// A rock tile as terrain.vert takes it, in a target whose centre and scale `frame` holds.
+    static std::array<float, 12> tileBlock(const TerrainQuad& tile, const std::array<float, 4>& frame) {
+        return {frame[0],
+                frame[1],
+                frame[2],
+                frame[3],
+                float(tile.topLeft.x),
+                float(tile.topLeft.y),
+                float(tile.bottomRight.x),
+                float(tile.bottomRight.y),
+                tile.part[0],
+                tile.part[1],
+                tile.part[2],
+                tile.part[3]};
+    }
     /// Draw rock tiles into the active pass, lit by the level's sun in the shadows castShadows cast, and by
     /// the lamps in theirs, as the buildings are.
     void drawRock(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, std::span<const TerrainQuad> tiles,
@@ -1610,7 +1619,12 @@ struct PainterlyRenderer::Impl {
         const TerrainShading* pushed = nullptr;
         TerrainShading lit; // a tile's shading towards the sky's light, when it is not the level's own
         const double ppm = camera.pixelsPerMeter(viewport);
+        const std::array<float, 4> frame{float(camera.center.x), float(camera.center.y),
+                                         float(2 * ppm / width), float(-2 * ppm / height)};
         for (const auto& tile : tiles) {
+            if (!tile.drawn) {
+                continue;
+            }
             if (tile.shading != pushed) {
                 const float* block = tile.shading->block.data();
                 if (!ownSky) {
@@ -1624,10 +1638,7 @@ struct PainterlyRenderer::Impl {
                 SDL_PushGPUFragmentUniformData(cmd, 1, block, sizeof(tile.shading->block));
                 pushed = tile.shading;
             }
-            const std::array<float, 8> place{float(camera.center.x),    float(camera.center.y),
-                                             float(2 * ppm / width),    float(-2 * ppm / height),
-                                             float(tile.topLeft.x),     float(tile.topLeft.y),
-                                             float(tile.bottomRight.x), float(tile.bottomRight.y)};
+            const auto place = tileBlock(tile, frame);
             SDL_PushGPUVertexUniformData(cmd, 0, place.data(), sizeof(place));
             const auto bound = [this](SDL_GPUTexture* texture) {
                 return SDL_GPUTextureSamplerBinding{texture, rockSampler.get()};

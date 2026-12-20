@@ -2,6 +2,7 @@
 
 #include "gpuResources.hpp"
 #include "prkos/procgen/terrainPaint/painter.hpp"
+#include "prkos/sokrat/coverage.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -18,6 +19,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 namespace prkos::paint {
@@ -25,8 +27,8 @@ namespace {
 namespace tp = terrain::paint;
 using Clock = std::chrono::steady_clock;
 
-constexpr int tilePixels = 256;
-constexpr size_t textureBudgetBytes = size_t{96} << 20;
+constexpr int tilePixels = terrainTilePixels;
+constexpr int triesPerTile = 3;      ///< A tile that could not be painted or uploaded so often is given up.
 constexpr double uploadBudgetMs = 2; ///< Texture uploads per frame stop after this much time.
 /// Tiles are painted ahead of a moving view as far as it moves in so many seconds (at most its own size),
 /// so that they are ready when they come into it.
@@ -89,6 +91,12 @@ struct TileKey {
 };
 double tileUnits(int level) {
     return tilePixels / tilePixelsPerUnit(level);
+}
+/// The places of tiles of every level in one grid of whole cells: the tiles of the finest level.
+constexpr double cellUnits = tilePixels / tilePixelsPerUnit(finestTileLevel);
+sokrat::Cells cellsOf(const TileKey& key) {
+    const int n = 1 << (finestTileLevel - key.level);
+    return {key.ix * n, key.iy * n, (key.ix + 1) * n, (key.iy + 1) * n};
 }
 
 /// One terrain as the workers paint it. Immutable once published.
@@ -156,6 +164,8 @@ struct Painted {
     TileKey key;
     tp::Surface surface; ///< With the constants that light it.
     std::shared_ptr<const TerrainShading> shading;
+    Clock::time_point started, done; ///< The painting.
+    std::string problem{};           ///< Why there is no surface: the painter threw.
 };
 
 struct Tile {
@@ -163,13 +173,40 @@ struct Tile {
     Texture geometry, light, material;
     std::shared_ptr<const TerrainShading> shading;
     std::uint64_t lastDrawn{};
+    std::uint64_t lastSeen{}; ///< The last update that had it in view; 0: none yet.
     size_t bytes{};
 };
+
+/// A tile as an update chose it, for prepare() to list (TerrainQuad).
+struct Listed {
+    TileKey key;
+    sokrat::Cells part{}; ///< What of it is drawn; empty: all of it.
+    bool drawn = true, casts = true;
+};
+/// A tile that may stand in for others.
+struct Stand {
+    TileKey key;
+    enum class Kind {
+        Resident,
+        Earlier,
+        Outdated
+    } kind{}; ///< Resident first: what it is wherever it was found.
+};
+/// The life of a tile that is not usable or not seen yet (TilePace).
+struct Life {
+    Clock::time_point asked{}, usable{};
+    std::optional<Clock::time_point> seen{};
+    bool ready{};
+};
+double milliseconds(Clock::time_point from, Clock::time_point to) {
+    return std::chrono::duration<double, std::milli>(to - from).count();
+}
 } // namespace
 
 struct TerrainLayer::Impl {
     SDL_GPUDevice* device{};
     std::filesystem::path materialFolder;
+    TilePainter painter; ///< Set before the workers start.
 
     // ---- shared with the workers (guarded by mutex)
     std::mutex mutex;
@@ -195,9 +232,25 @@ struct TerrainLayer::Impl {
     int shownId = 0;        ///< The id of the last show(); 0 before the first.
     bool shownEmpty = true; ///< The last show() asked for nothing.
     std::map<TileKey, Tile> tiles;
+    TerrainPolicy policy;
     std::vector<TileKey> lastComplete; ///< The tiles of the last frame that had all of them.
-    std::vector<TileKey> shown;        ///< What the last update chose to show, bottom first.
+    std::vector<Listed> shown;         ///< What the last update chose to show.
     std::vector<TerrainQuad> quads;    ///< The same, as prepare() lists them.
+    /// The terrain kept as a whole (TerrainPolicy::resident): its tiles, of which generation and mask, and
+    /// how it stands.
+    std::vector<TileKey> residentKeys;
+    int residentFor = 0, residentMask = noMask;
+    size_t residentBudget = 0;
+    TerrainResident resident;
+    size_t residentTextureBytes = 0;
+    std::map<TileKey, int> failures; ///< How often a tile could not be made.
+    // what stands in for late tiles, rebuilt by every update that has some
+    std::vector<Stand> stands;
+    std::vector<sokrat::Source> sources;
+    sokrat::Cover covering;
+    // the life of the tiles (TerrainPolicy::trace)
+    TilePace pace;
+    std::map<TileKey, Life> lives;
     std::uint64_t frame = 0;
     size_t textureBytes = 0;
     bool wasComplete = true; // nothing has been asked for yet
@@ -290,10 +343,19 @@ struct TerrainLayer::Impl {
                 request.mask = static_cast<tp::MaskView>(key.mask);
             }
             request.contact = generation->contact.get();
-            tp::paintSurface(generation->prepared, request, context, surface);
+            const auto started = Clock::now();
+            std::string problem;
+            try {
+                painter(generation->prepared, request, context, surface);
+            } catch (const std::exception& failure) {
+                problem = *failure.what() ? failure.what() : "unknown";
+                surface = {};
+            }
+            const auto done = Clock::now();
             lock.lock();
-            finished.push_back(
-                {key, surface, key.mask == noMask ? generation->shading : generation->maskShading});
+            finished.push_back({key, surface,
+                                key.mask == noMask ? generation->shading : generation->maskShading, started,
+                                done, std::move(problem)});
         }
     }
 
@@ -305,9 +367,11 @@ struct TerrainLayer::Impl {
     /// Turn painted surfaces into textures, for at most uploadBudgetMs.
     size_t upload() {
         std::vector<Painted> ready;
+        std::shared_ptr<const Generation> now;
         {
             std::lock_guard lock(mutex);
             ready.swap(finished);
+            now = current;
         }
         const auto start = Clock::now();
         size_t count = 0;
@@ -324,45 +388,128 @@ struct TerrainLayer::Impl {
                 std::lock_guard lock(mutex);
                 painting.erase(p.key);
             }
+            if (!now || !now->has(p.key)) { // of a terrain replaced while it was painted
+                pace.outdated += policy.trace;
+                lives.erase(p.key);
+                continue;
+            }
             Tile tile;
-            tile.lastDrawn = frame;
-            const auto& alphas = p.surface.light;
-            bool empty = true; // no rock in the tile: nothing to upload or draw
-            for (size_t alpha = 3; alpha < alphas.size() && empty; alpha += 4) {
-                empty = alphas[alpha] == 0;
-            }
-            if (!empty) {
-                // On the device, submitted now: a pass recorded later this frame samples it.
-                const auto w = static_cast<Uint32>(p.surface.width),
-                           h = static_cast<Uint32>(p.surface.height);
-                try {
-                    tile.geometry = uploads.add(p.surface.geometry.data(), w, h,
-                                                SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM, 8, tile.bytes);
-                    tile.light = uploads.add(p.surface.light.data(), w, h,
-                                             SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, tile.bytes);
-                    tile.material = uploads.add(p.surface.material.data(), w, h,
-                                                SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, tile.bytes);
-                } catch (const std::exception& failure) {
-                    SDL_Log("Terrain tile texture: %s", failure.what());
-                    continue;
+            if (!p.problem.empty() || !makeTile(p, uploads, tile)) {
+                if (failures.empty()) { // the first says why; there may be hundreds
+                    SDL_Log("A tile of the terrain could not be made: %s",
+                            p.problem.empty() ? SDL_GetError() : p.problem.c_str());
                 }
-                tile.shading = std::move(p.shading);
+                failures[p.key]++;
+                pace.failed += policy.trace;
+                lives.erase(p.key);
+                continue;
             }
+            tile.lastDrawn = frame;
             textureBytes += tile.bytes;
             if (auto old = tiles.find(p.key); old != tiles.end()) {
                 textureBytes -= old->second.bytes;
             }
             tiles[p.key] = std::move(tile);
             count++;
+            if (policy.trace) {
+                noteUsable(p);
+            }
         }
         uploads.submit();
         return count;
+    }
+    /// The textures of a painted tile, on the device, submitted with `uploads`: a pass recorded later this
+    /// frame samples them. @return False when they could not be made.
+    static bool makeTile(Painted& p, TextureUploads& uploads, Tile& tile) {
+        const auto& alphas = p.surface.light;
+        bool empty = true; // no rock in the tile: nothing to upload or draw
+        for (size_t alpha = 3; alpha < alphas.size() && empty; alpha += 4) {
+            empty = alphas[alpha] == 0;
+        }
+        if (empty) {
+            return true;
+        }
+        const auto w = static_cast<Uint32>(p.surface.width), h = static_cast<Uint32>(p.surface.height);
+        try {
+            tile.geometry = uploads.add(p.surface.geometry.data(), w, h,
+                                        SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM, 8, tile.bytes);
+            tile.light = uploads.add(p.surface.light.data(), w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4,
+                                     tile.bytes);
+            tile.material = uploads.add(p.surface.material.data(), w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                        4, tile.bytes);
+        } catch (const std::exception&) {
+            tile = {};
+            return false;
+        }
+        tile.shading = std::move(p.shading);
+        return true;
+    }
+
+    // ---- the life of the tiles (TilePace)
+    void noteUsable(const Painted& p) {
+        const auto now = Clock::now();
+        const auto found = lives.find(p.key);
+        if (found == lives.end()) {
+            return; // asked for before the trace began
+        }
+        Life& life = found->second;
+        life.usable = now;
+        life.ready = true;
+        pace.finished++;
+        pace.queue.add(milliseconds(life.asked, p.started));
+        pace.paint.add(milliseconds(p.started, p.done));
+        pace.upload.add(milliseconds(p.done, now));
+        pace.ready.add(milliseconds(life.asked, now));
+        if (life.seen) { // it was needed before it was there
+            pace.spare.add(milliseconds(now, *life.seen));
+            lives.erase(found);
+        }
+    }
+    /// The tile `key` is in view.
+    void noteSeen(const TileKey& key, Clock::time_point now) {
+        if (const auto held = tiles.find(key); held != tiles.end()) {
+            Tile& tile = held->second;
+            pace.seenAgain += tile.lastSeen != 0 && tile.lastSeen + 1 < frame;
+            tile.lastSeen = frame;
+        }
+        if (const auto found = lives.find(key); found != lives.end() && !found->second.seen) {
+            found->second.seen = now;
+            if (found->second.ready) {
+                pace.spare.add(milliseconds(found->second.usable, now));
+                lives.erase(found);
+            }
+        }
+    }
+    void noteReleased(const TileKey& key, const Tile& tile) {
+        if (policy.trace) {
+            pace.neverSeen += tile.lastSeen == 0;
+            lives.erase(key);
+        }
+    }
+    /// The requests of this update (`wanted`, with the mutex held): a life begins with the first one, and is
+    /// cancelled when the view no longer asks before the painting began.
+    void noteRequests(Clock::time_point now) {
+        std::set<TileKey> asked(wanted.begin(), wanted.end());
+        for (const TileKey& key : wanted) {
+            lives.try_emplace(key, Life{.asked = now});
+        }
+        pace.open = 0;
+        std::erase_if(lives, [&](const auto& entry) {
+            if (entry.second.ready) {
+                return false;
+            }
+            const bool gone = !asked.contains(entry.first) && !painting.contains(entry.first);
+            pace.cancelled += gone;
+            pace.open += !gone;
+            return gone;
+        });
     }
 
     /// Release the least recently listed textures above the budget, never those on
     /// screen.
     void evict(const std::set<TileKey>& keep) {
-        if (textureBytes <= textureBudgetBytes) {
+        const size_t budget = policy.textureBytes + residentTextureBytes;
+        if (textureBytes <= budget) {
             return;
         }
         std::vector<std::pair<std::uint64_t, TileKey>> byAge;
@@ -373,11 +520,13 @@ struct TerrainLayer::Impl {
         }
         std::ranges::sort(byAge);
         for (const auto& [age, key] : byAge) {
-            if (textureBytes <= textureBudgetBytes * 3 / 4) {
+            if (textureBytes <= budget - policy.textureBytes / 4) {
                 break;
             }
-            textureBytes -= tiles.at(key).bytes;
-            tiles.erase(key);
+            const auto tile = tiles.find(key);
+            noteReleased(key, tile->second);
+            textureBytes -= tile->second.bytes;
+            tiles.erase(tile);
         }
     }
 
@@ -388,17 +537,37 @@ struct TerrainLayer::Impl {
                            g.placement.origin.y + key.iy * size / upm};
         return {a, {a.x + size / upm, a.y + size / upm}};
     }
-    /// The tile `key` as prepare() lists it; none when it is empty.
-    std::optional<TerrainQuad> quad(const TileKey& key, const Generation& g) const {
-        const Tile& tile = tiles.at(key);
+    /// The tile an update chose as prepare() lists it; none when it is empty.
+    std::optional<TerrainQuad> quad(const Listed& listed, const Generation& g) const {
+        const Tile& tile = tiles.at(listed.key);
         if (!tile.geometry) {
             return std::nullopt;
         }
-        const auto [a, b] = corners(key, g);
-        return TerrainQuad{
+        const auto [a, b] = corners(listed.key, g);
+        TerrainQuad quad{
             tile.geometry.get(),       tile.light.get(),  tile.material.get(), tile.shading.get(), a, b,
             g.placement.unitsPerMetre, g.placement.frontZ};
+        quad.drawn = listed.drawn;
+        quad.casts = listed.casts;
+        if (!listed.part.empty()) {
+            // Cut to whole cells, whose corners are those of the tiles beside it (corners()), and the same
+            // part of its textures: both are exact, a tile being a power of two of cells.
+            const sokrat::Cells all = cellsOf(listed.key);
+            const double size = all.x1 - all.x0, upm = g.placement.unitsPerMetre;
+            const auto share = [size](int cell, int from) { return float((cell - from) / size); };
+            quad.part = {share(listed.part.x0, all.x0), share(listed.part.y0, all.y0),
+                         share(listed.part.x1, all.x0), share(listed.part.y1, all.y0)};
+            quad.topLeft = {g.placement.origin.x + listed.part.x0 * cellUnits / upm,
+                            g.placement.origin.y + listed.part.y0 * cellUnits / upm};
+            quad.bottomRight = {g.placement.origin.x + listed.part.x1 * cellUnits / upm,
+                                g.placement.origin.y + listed.part.y1 * cellUnits / upm};
+        }
+        return quad;
     }
+    void keepResident(const Generation& g);
+    void standIn(const Generation& g, std::span<const TileKey> late);
+    TerrainCoverage cover(const Generation& g, std::span<const TileKey> inView,
+                          const std::array<double, 4>& seen, double cellPixels);
     TerrainLayerStats update(const Camera& camera, const Viewport& viewport);
     std::shared_ptr<const Generation> drawn; ///< The terrain the last update showed.
 };
@@ -492,12 +661,14 @@ TerrainShading terrainShading(const terrain::paint::PreparedScene& prepared, boo
     return shading;
 }
 
-TerrainLayer::TerrainLayer(SDL_GPUDevice* device, const std::filesystem::path& assets, unsigned workers)
+TerrainLayer::TerrainLayer(SDL_GPUDevice* device, const std::filesystem::path& assets, unsigned workers,
+                           TilePainter painter)
     : impl(std::make_unique<Impl>()) {
     if (!device) {
         throw std::runtime_error("TerrainLayer needs an SDL GPU device");
     }
     impl->device = device;
+    impl->painter = painter ? std::move(painter) : TilePainter(tp::paintSurface);
     impl->materialFolder = assets / "materials" / "terrain" / "gen";
     if (!std::filesystem::exists(impl->materialFolder / "material.jsonc")) {
         throw std::runtime_error("terrain material missing: " +
@@ -537,6 +708,14 @@ void TerrainLayer::show(std::shared_ptr<const terrain::scene::Scene> scene, Terr
     impl->wake.notify_all();
 }
 
+void TerrainLayer::setPolicy(const TerrainPolicy& policy) {
+    if (policy.trace && !impl->policy.trace) {
+        impl->pace = TilePace();
+        impl->lives.clear();
+    }
+    impl->policy = policy;
+}
+
 void TerrainLayer::setDetail(Detail detail) {
     impl->detail = detail;
 }
@@ -547,8 +726,8 @@ void TerrainLayer::setMask(std::optional<terrain::paint::MaskView> mask) {
 
 TerrainLayerStats TerrainLayer::prepare(const Camera& camera, const Viewport& viewport) {
     auto stats = impl->update(camera, viewport);
-    for (const auto& key : impl->shown) {
-        if (auto tile = impl->quad(key, *impl->drawn)) {
+    for (const auto& listed : impl->shown) {
+        if (auto tile = impl->quad(listed, *impl->drawn)) {
             impl->quads.push_back(*tile);
         }
     }
@@ -557,6 +736,131 @@ TerrainLayerStats TerrainLayer::prepare(const Camera& camera, const Viewport& vi
 
 std::span<const TerrainQuad> TerrainLayer::quads() const {
     return impl->quads;
+}
+
+// The tiles of the whole terrain at one coarse level (TerrainPolicy::resident): which they are, and how many
+// are usable.
+void TerrainLayer::Impl::keepResident(const Generation& g) {
+    const size_t budget = policy.resident ? policy.residentBytes : 0;
+    if (residentFor != g.id || residentMask != mask || residentBudget != budget) {
+        residentFor = g.id;
+        residentMask = mask;
+        residentBudget = budget;
+        residentKeys.clear();
+        resident = {};
+        const auto level = residentTileLevel(g.width, g.height, budget);
+        resident.doesNotFit = policy.resident && !level;
+        if (resident.doesNotFit) {
+            SDL_Log("The whole terrain (%.0f x %.0f m) does not fit into %.0f MiB: places may stay empty "
+                    "while the view moves fast",
+                    g.width / g.placement.unitsPerMetre, g.height / g.placement.unitsPerMetre,
+                    double(budget) / (1 << 20));
+        } else if (policy.resident) {
+            resident.level = *level;
+            const double size = tileUnits(*level);
+            const int columns = int(std::ceil(g.width / size)), rows = int(std::ceil(g.height / size));
+            for (int iy = 0; iy < rows; iy++) {
+                for (int ix = 0; ix < columns; ix++) {
+                    residentKeys.push_back({g.contents(*level, ix, iy), mask, *level, ix, iy});
+                }
+            }
+        }
+    }
+    resident.tiles = residentKeys.size();
+    resident.ready = resident.failed = 0;
+    residentTextureBytes = 0;
+    for (const TileKey& key : residentKeys) {
+        if (const auto found = tiles.find(key); found != tiles.end()) {
+            resident.ready++;
+            residentTextureBytes += found->second.bytes;
+        } else if (const auto tries = failures.find(key);
+                   tries != failures.end() && tries->second >= triesPerTile) {
+            resident.failed++;
+        }
+    }
+}
+
+// What may stand in for the tiles `late` of a view, the best first: what shows the terrain as it is before
+// what shows it as it was, the finer before the coarser.
+void TerrainLayer::Impl::standIn(const Generation& g, std::span<const TileKey> late) {
+    stands.clear();
+    const auto offer = [&](const TileKey& key, Stand::Kind kind) {
+        if (tiles.contains(key) && (kind != Stand::Kind::Outdated || policy.showEarlier)) {
+            stands.push_back({key, kind});
+        }
+    };
+    for (const TileKey& key : lastComplete) {
+        offer(key, g.has(key) && key.mask == mask ? Stand::Kind::Earlier : Stand::Kind::Outdated);
+    }
+    for (const TileKey& key : residentKeys) {
+        offer(key, Stand::Kind::Resident);
+    }
+    // the coarser tiles they lie in, held from before
+    for (const TileKey& key : late) {
+        for (int level = key.level - 1, n = 1; level >= coarsestTileLevel; level--, n++) {
+            const int ix = key.ix >> n, iy = key.iy >> n;
+            offer({g.contents(level, ix, iy), mask, level, ix, iy}, Stand::Kind::Earlier);
+        }
+    }
+    const auto order = [](const Stand& s) {
+        return std::tuple(s.kind == Stand::Kind::Outdated, -s.key.level, s.key, s.kind);
+    };
+    std::ranges::sort(stands, {}, order);
+    const auto same = std::ranges::unique(stands, {}, &Stand::key);
+    stands.erase(same.begin(), same.end());
+    sources.clear();
+    for (size_t i = 0; i < stands.size(); i++) {
+        sources.push_back({cellsOf(stands[i].key), std::uint32_t(i)});
+    }
+}
+
+// List what stands in for the tiles in view that are not ready, and measure what the view is made of.
+// `seen` is the view in cells, `cellPixels` how wide a cell is on the screen.
+TerrainCoverage TerrainLayer::Impl::cover(const Generation& g, std::span<const TileKey> inView,
+                                          const std::array<double, 4>& seen, double cellPixels) {
+    TerrainCoverage made;
+    // the part of some cells in view and within the world, in square pixels
+    const double worldRight = g.width / cellUnits, worldBottom = g.height / cellUnits;
+    const auto pixels = [&](const sokrat::Cells& c) {
+        const double w = std::min({double(c.x1), seen[2], worldRight}) -
+                         std::max({double(c.x0), seen[0], 0.}),
+                     h = std::min({double(c.y1), seen[3], worldBottom}) -
+                         std::max({double(c.y0), seen[1], 0.});
+        return w > 0 && h > 0 ? w * h * cellPixels * cellPixels : 0;
+    };
+    std::vector<TileKey> late;
+    for (const TileKey& key : inView) {
+        const double area = pixels(cellsOf(key));
+        made.wanted += area;
+        if (const auto found = tiles.find(key); found != tiles.end()) {
+            (found->second.geometry ? made.detail : made.empty) += area;
+        } else {
+            late.push_back(key);
+        }
+    }
+    made.late = late.size();
+    if (late.empty()) {
+        return made;
+    }
+    standIn(g, late);
+    for (const TileKey& key : late) {
+        sokrat::coverFrom(cellsOf(key), sources, covering);
+        for (const sokrat::Piece& piece : covering.pieces) {
+            const Stand& stand = stands[piece.id];
+            const double area = pixels(piece.cells);
+            (stand.kind == Stand::Kind::Earlier    ? made.earlier
+             : stand.kind == Stand::Kind::Resident ? made.resident
+                                                   : made.outdated) += area;
+            tiles.at(stand.key).lastDrawn = frame;
+            if (area > 0) {
+                shown.push_back({.key = stand.key, .part = piece.cells, .drawn = true, .casts = false});
+            }
+        }
+        for (const sokrat::Cells& rest : covering.rest) {
+            made.uncovered += pixels(rest);
+        }
+    }
+    return made;
 }
 
 // Paint and upload what the view needs, and choose the tiles to show.
@@ -575,7 +879,11 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
         g = m.current;
     }
     std::vector<TileKey> visible, ahead;
+    std::vector<TileKey> inView;       // those of `visible` on the screen itself
+    std::array<double, 4> seenCells{}; // the view in cells (cellsOf): left, top, right, bottom
+    double cellPixels = 0;             // how wide a cell is on the screen
     if (g) {
+        m.keepResident(*g);
         const double upm = g->placement.unitsPerMetre;
         const int level = terrainTileLevel(camera.pixelsPerMeter(viewport) / upm, m.detail);
         stats.pixelsPerUnit = tilePixelsPerUnit(level);
@@ -600,6 +908,11 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
         const auto cell = [&](double metres, double origin) { return (metres - origin) * upm / size; };
         const double cx = (cell(a.x, g->placement.origin.x) + cell(b.x, g->placement.origin.x)) / 2;
         const double cy = (cell(a.y, g->placement.origin.y) + cell(b.y, g->placement.origin.y)) / 2;
+        const auto cellAt = [&](double metres, double origin) { return (metres - origin) * upm / cellUnits; };
+        seenCells = {cellAt(a.x, g->placement.origin.x), cellAt(a.y, g->placement.origin.y),
+                     cellAt(b.x, g->placement.origin.x), cellAt(b.y, g->placement.origin.y)};
+        cellPixels = cellUnits / upm * camera.pixelsPerMeter(viewport);
+        const WorldPoint viewFrom = a, viewTo = b;
         // the rock that casts shadows into the view: as far towards the light as the rays go (as the painter)
         const auto ray = g->shading->shadowRay();
         const double reach = g->shading->shadowLimits()[2] / upm;
@@ -617,9 +930,13 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
                 std::min(rows - 1, static_cast<int>(std::floor(cell(to.y, g->placement.origin.y))))};
         };
         const auto [ix0, iy0, ix1, iy1] = cells(a, b);
+        const auto [sx0, sy0, sx1, sy1] = cells(viewFrom, viewTo);
         for (int iy = iy0; iy <= iy1; iy++) {
             for (int ix = ix0; ix <= ix1; ix++) {
                 visible.push_back({g->contents(level, ix, iy), m.mask, level, ix, iy});
+                if (ix >= sx0 && ix <= sx1 && iy >= sy0 && iy <= sy1) {
+                    inView.push_back(visible.back());
+                }
             }
         }
         // Painted ahead, not shown yet: a tile's width all round, and as far as the view moves in leadSeconds
@@ -654,41 +971,60 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
         }
     }
     bool asked = false;
+    if (m.policy.trace) {
+        for (const TileKey& key : inView) {
+            m.noteSeen(key, start);
+        }
+    }
     {
         std::lock_guard lock(m.mutex);
         m.wanted.clear();
-        for (const TileKey& key : missing) {
-            if (!m.painting.contains(key)) {
-                m.wanted.push_back(key);
+        const auto ask = [&](const TileKey& key) {
+            if (m.tiles.contains(key) || m.painting.contains(key)) {
+                return;
             }
-        }
-        for (const TileKey& key : ahead) {
-            if (!m.tiles.contains(key) && !m.painting.contains(key)) {
-                m.wanted.push_back(key);
+            if (const auto tries = m.failures.find(key);
+                tries != m.failures.end() && tries->second >= triesPerTile) {
+                return;
             }
+            m.wanted.push_back(key);
+        };
+        if (g) {
+            std::ranges::for_each(m.residentKeys, ask); // first what stands in for all others
         }
+        std::ranges::for_each(missing, ask);
+        std::ranges::for_each(ahead, ask);
         asked = !m.wanted.empty();
+        if (m.policy.trace) {
+            m.noteRequests(start);
+        }
     }
     if (asked) {
         m.wake.notify_all();
     }
 
-    // While tiles are missing, the last complete set stays underneath (also
-    // one of a replaced terrain: it is drawn where that terrain was, with the
-    // current placement).
     m.drawn = g;
     const auto show = [&](const TileKey& key) {
         if (const auto found = m.tiles.find(key); found != m.tiles.end()) {
             found->second.lastDrawn = m.frame;
-            m.shown.push_back(key);
+            m.shown.push_back({key});
         }
     };
-    if (!missing.empty() && g) {
-        std::ranges::for_each(m.lastComplete, show);
-    }
     if (g) {
         std::ranges::for_each(visible, show);
         std::ranges::for_each(ahead, show); // out of view: for the depth of the shadows cast into it
+        stats.coverage = m.cover(*g, inView, seenCells, cellPixels);
+    }
+    if (!missing.empty() && g) {
+        // the last complete picture's tiles keep casting their shadows until the new ones do
+        const std::set<TileKey> listed(visible.begin(), visible.end());
+        for (const TileKey& key : m.lastComplete) {
+            if (const auto found = m.tiles.find(key);
+                found != m.tiles.end() && !listed.contains(key) && (m.policy.showEarlier || g->has(key))) {
+                found->second.lastDrawn = m.frame;
+                m.shown.push_back({.key = key, .part = {}, .drawn = false});
+            }
+        }
     }
     std::set<TileKey> keep(visible.begin(), visible.end());
     keep.insert(ahead.begin(), ahead.end());
@@ -696,11 +1032,21 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
         m.lastComplete = visible;
         std::erase_if(m.tiles, [&](const auto& entry) { // what was replaced is no longer needed
             const bool stale = !g->has(entry.first);
-            m.textureBytes -= stale ? entry.second.bytes : 0;
+            if (stale) {
+                m.noteReleased(entry.first, entry.second);
+                m.textureBytes -= entry.second.bytes;
+            }
             return stale;
         });
+        std::erase_if(m.failures, [&](const auto& entry) { return !g->has(entry.first); });
     }
     keep.insert(m.lastComplete.begin(), m.lastComplete.end());
+    if (g) {
+        keep.insert(m.residentKeys.begin(), m.residentKeys.end());
+    }
+    for (const Listed& listed : m.shown) {
+        keep.insert(listed.key); // also what stands in, whatever view it was painted for
+    }
     m.evict(keep);
     // Complete once the terrain of the last show() is prepared and fully painted, or, after show(null),
     // once the previous terrain is gone.
@@ -717,5 +1063,19 @@ TerrainLayerStats TerrainLayer::Impl::update(const Camera& camera, const Viewpor
 
 bool TerrainLayer::complete() const {
     return impl->wasComplete;
+}
+
+bool TerrainLayer::covered() const {
+    const auto& m = *impl;
+    return m.drawn && m.drawn->id == m.shownId && m.resident.tiles > 0 &&
+           m.resident.ready == m.resident.tiles;
+}
+
+TerrainResident TerrainLayer::resident() const {
+    return impl->resident;
+}
+
+const TilePace& TerrainLayer::pace() const {
+    return impl->pace;
 }
 } // namespace prkos::paint
