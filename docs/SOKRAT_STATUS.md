@@ -20,7 +20,7 @@ otherwise. Numbers are medians of three runs. What is estimated is called an est
 | 07 | several areas of interest | done and checked |
 | 08 | camera transition between characters, overview | done and checked |
 | 09 | visibility, levels of detail, the windows' triangles | done and checked; no levels of detail, the generator unchanged |
-| 10 | play does not depend on drawing | open |
+| 10 | play does not depend on drawing | done and checked; a hit depends on the frame rate, as before |
 | 11 | identity and lasting state | open |
 | 12 | vegetation, animation, effects, sound | open |
 | 13 | quality that follows the load | open |
@@ -472,6 +472,51 @@ when a chunk, a corner or an edge of the view is left out, when runs are not joi
 shadows or the skin ask for another place, and when an empty view keeps the old picture. 14 reference pictures unchanged
 bit for bit on both GPUs; 275 tests; Windows builds. Leave out with `--without near-buildings`.
 
+## 10 — Play and its clocks
+
+`Session::step` and `LevelArena` stay the only owners of play and collision. What was missing was the proof that
+nothing of the drawing gets into them.
+
+- **Play is the same however it is drawn.** `--play-log F` writes the fixed steps and a digest of the state of play
+  (`play/playState.hpp`: every batter's body, swing and aim, every Crawler, every seed) after each frame.
+  `tools/comparePlay.py` runs the demo, which has a clock of its own, as usual and in six other ways: half and a
+  quarter of the detail, without lamps, with short days, without any of SOKRAT's parts, with 16 MiB for the rock,
+  with the camera elsewhere. All 329 frames and 659 fixed steps are the same bit for bit. This is one program on
+  one machine; nothing is claimed across processors or compilers.
+- **Bodies go the same way at any frame rate**: the same commands on the same fixed steps at 30, 60 and 120
+  frames a second give the same places and speeds of the batter and the Crawler, bit for bit.
+- **A hit does not.** The bat and what it meets are worked out once a frame, as in the prototype, so a batted seed
+  comes to rest 0.4 m elsewhere at 60 frames a second than at 120, and 2.9 m at 30. That is a rule of play and was
+  left alone; working the strike out in the fixed steps would end it, and is the owner's decision.
+- All characters and seeds are simulated once a frame whatever the view shows. One who is not driven goes on with the
+  momentum it has (`game.play.players`, `game.play.handover`). There are no ropes, machines or bodies that rest, so
+  nothing is simulated at another rate or worked out analytically.
+- The collision of the whole level (9.06 MiB for set-in-rock-2, 45 ms) is there before play begins and knows
+  nothing of the rock's tiles: late detail is never a missing floor. Loading it in parts is not needed at this
+  size.
+
+The clocks, which go apart in a long frame:
+
+| Clock | Follows | In a frame at most |
+| --- | --- | --- |
+| play (characters, seeds) | the time between frames, in steps of 1/120 s; what is left over carries on | 0.05 s (`Session::longestFrame`), the rest is lost |
+| camera, its way, the hand-over | the same time, in steps of 1/120 s | 0.25 s, the rest is lost |
+| the day | the same time, evenly | 0.25 s |
+| a bounded run (`--frames`, `--demo`) | 1/60 s a frame | |
+
+That play stands during a stall rather than have a character move unseen comes from the prototype and is kept. After a
+long frame the camera and the day are therefore up to 0.2 s further than play; nobody loses a command by it, as the
+hand-over waits for the camera. A pause plays nothing, and play goes on from it as if there had been none. The run
+report now prints the three clocks and the frames too long for play: in `switch` 8.9 s of wall clock, 9.0 of the
+camera and 8.9 of play, with one such frame.
+
+Nothing changed in what a frame does, so nothing was measured again.
+
+Checks: `game.play.pace` (three frame rates, a frame of half a second, a pause, the digest),
+`seed-and-sprocket.play-apart-from-drawing`. They fail when a long frame is made up for, when a pause plays, when a body
+depends on the frame by a ten-millionth, and when the lamps or the free camera change the time that is played by as
+little. 277 tests; 14 reference pictures unchanged; Windows builds.
+
 ## Going on
 
-Next: phase 10, play and its clocks do not depend on drawing.
+Next: phase 11, identities and lasting state.

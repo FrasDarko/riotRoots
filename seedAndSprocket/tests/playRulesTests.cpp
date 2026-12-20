@@ -3,6 +3,7 @@
 //   players      1, 2 and 3 players (and one added during play): each source moves its own characters and
 //                no other; Tab-like switching between its batter and its Crawler
 //   replay       the same inputs give the same session, bit for bit, twice and through replay()
+//   pace         the same commands on the same steps at 30, 60 and 120 frames a second; a long frame; a pause
 //   kinds        a second seed kind defined only by data flies, lands and is thrown differently
 //   strikeables  a thing that is not a seed is struck by the bat and reported, once a strike; the seeds are
 //                not touched
@@ -11,6 +12,7 @@
 //   controls     the bindings, the up-jumps rule, the switching and the handing over of characters
 //   sliders      every tuning's slider table: keys, captions, ranges that hold the defaults, steps
 // Usage: play_rules_tests <rule> <assets folder>
+#include "play/playState.hpp"
 #include "play/session.hpp"
 #include "prkos/input/controls.hpp"
 
@@ -104,30 +106,6 @@ private:
 
 double& value(std::array<double, input::maxActions>& v, input::ActionId a) {
     return v[static_cast<std::size_t>(a.index)];
-}
-
-// What is compared between two sessions: every character's and every seed's state.
-std::vector<double> snapshot(Session& s) {
-    std::vector<double> out;
-    for (int i = 0; i < s.batterCount(); ++i) {
-        const Batter& b = s.batter(i);
-        out.insert(out.end(),
-                   {b.body.position.x, b.body.position.y, b.body.velocity.x, b.body.velocity.y,
-                    static_cast<double>(b.body.facing), b.body.onGround ? 1.0 : 0.0, b.drawnPosition.x,
-                    b.drawnPosition.y, static_cast<double>(b.strikes), b.meet.aimDeg, b.meet.k,
-                    static_cast<double>(b.animator().swingState().phase), b.animator().swingState().t});
-    }
-    for (int i = 0; i < s.crawlerCount(); ++i) {
-        const auto& p = s.crawler(i).pose();
-        out.insert(out.end(), {p.position.x, p.position.y, p.position.z, p.pitchRad});
-    }
-    for (const Seed& d : s.seeds().all()) {
-        out.insert(out.end(), {static_cast<double>(d.id), static_cast<double>(d.kind), d.ball.position.x,
-                               d.ball.position.y, d.ball.velocity.x, d.ball.velocity.y, d.ball.rotationRad,
-                               d.drawnPosition.x, d.drawnPosition.y, d.restSeconds,
-                               static_cast<double>(d.ball.bounces), d.hit ? d.hit->speed : -1.0});
-    }
-    return out;
 }
 
 bool sameBits(const std::vector<double>& a, const std::vector<double>& b) {
@@ -316,7 +294,7 @@ int replayRule() {
         const double dt = i % 3 == 0 ? 1.0 / 144 : i % 3 == 1 ? 1.0 / 60 : 0.021;
         a.step(dt, ia.frame(i, script));
         b.step(dt, ib.frame(i, script));
-        same = same && sameBits(snapshot(a), snapshot(b));
+        same = same && sameBits(playState(a), playState(b));
         sameEvents = sameEvents && eventKinds(a) == eventKinds(b);
         for (const PlayEvent& e : a.events()) {
             struck += e.kind == PlayEvent::Kind::Struck ? 1 : 0;
@@ -328,7 +306,7 @@ int replayRule() {
     r.require(recorded.size() == 200, "every frame recorded");
     Session c(arena, tuning, k.kinds, k.behaviours);
     replay(c, recorded);
-    r.require(sameBits(snapshot(a), snapshot(c)), "the recording replayed: the same state");
+    r.require(sameBits(playState(a), playState(c)), "the recording replayed: the same state");
     r.require(c.fixedSteps() == a.fixedSteps() && c.simulatedSeconds() == a.simulatedSeconds(),
               "the same clock");
     // Slow motion is a time scale: at 1/4 the same inputs take four times the frames.
@@ -751,6 +729,111 @@ int slidersRule() {
 
 } // namespace
 
+// ---------------------------------------------------------------------------------------------- pace
+// Play against the clock of the pictures: the same commands on the same fixed steps at different frame rates,
+// a frame that took far too long, and a pause.
+int paceRule() {
+    Rules r;
+    Course course = flatCourse();
+    course.spawns.batters = {{400, 559}};
+    const CourseMap map(course);
+    const Arena arena = map.arena();
+    const SessionTuning tuning;
+    const Kinds k;
+    constexpr double STEP = 1.0 / 120;
+    struct Run {
+        std::vector<std::vector<double>>
+            bodies;      ///< Every 4 steps: the batter's body and the Crawler's place.
+        double seedAt{}; ///< Where the seed lies in the end.
+        int struck{};
+    };
+    // Frames of `steps` fixed steps. The commands change only where every pace has a frame.
+    const auto play = [&](int steps) {
+        Run run;
+        Session s(arena, tuning, k.kinds, k.behaviours);
+        Inputs in(s.actions(), 1);
+        const PlayActions& A = s.actions();
+        const auto script = [&A](int step, int, auto& v) {
+            value(v, A.throwSeed) = step == 20 ? 1 : 0;
+            value(v, A.swing) = step >= 64 && step < 92 ? 1 : 0;
+            value(v, A.right) = step >= 200 && step < 360 ? 1 : 0;
+            value(v, A.jump) = step >= 260 && step < 300 ? 1 : 0;
+            value(v, A.left) = step >= 400 && step < 520 ? 1 : 0;
+        };
+        for (int step = 0; step < 640; step += steps) {
+            s.step(steps * STEP, in.frame(step, script));
+            for (const PlayEvent& e : s.events()) {
+                run.struck += e.kind == PlayEvent::Kind::Struck ? 1 : 0;
+            }
+            if ((step + steps) % 4 == 0) {
+                const auto& b = s.batter(0).body;
+                const auto& c = s.crawler(0).pose().position;
+                run.bodies.push_back(
+                    {b.position.x, b.position.y, b.velocity.x, b.velocity.y, b.onGround ? 1. : 0., c.x, c.y});
+            }
+        }
+        for (const Seed& seed : s.seeds().all()) {
+            run.seedAt = seed.ball.position.x;
+        }
+        return run;
+    };
+    const Run at120 = play(1);
+    r.require(at120.struck == 1, "the script hits the pitch");
+    for (const int steps : {2, 4}) {
+        const Run other = play(steps);
+        const std::string pace = "at " + std::to_string(120 / steps) + " frames a second ";
+        bool same = other.bodies.size() == at120.bodies.size();
+        for (std::size_t i = 0; same && i < other.bodies.size(); ++i) {
+            same = sameBits(at120.bodies[i], other.bodies[i]);
+        }
+        r.require(same, pace + "the characters go another way than at 120");
+        r.require(other.struck == 1, pace + "the pitch is not hit");
+        // The bat and what it meets are worked out once a frame (Session::step), so the hit differs a little.
+        std::printf("%sthe seed lies %.2f m from where it does at 120\n", pace.c_str(),
+                    std::abs(other.seedAt - at120.seedAt) / 25);
+    }
+
+    // A frame that took half a second plays a twentieth of one, and nothing of it is made up for later; a
+    // pause plays nothing, and play goes on from where it was as if there had been none.
+    Session late(arena, tuning, k.kinds, k.behaviours), paused(arena, tuning, k.kinds, k.behaviours),
+        plain(arena, tuning, k.kinds, k.behaviours);
+    Inputs il(late.actions(), 1), ip(paused.actions(), 1), in(plain.actions(), 1);
+    const auto run = [&](Inputs& inputs, int i) {
+        const PlayActions& A = plain.actions();
+        return inputs.frame(i, [&A](int, int, auto& v) { value(v, A.right) = 1; });
+    };
+    for (int i = 0; i < 30; ++i) {
+        late.step(STEP, run(il, i));
+        paused.step(STEP, run(ip, i));
+        plain.step(STEP, run(in, i));
+    }
+    const auto steps = late.fixedSteps();
+    late.step(.5, run(il, 30));
+    r.require(late.fixedSteps() - steps == 6, "a frame of half a second plays a twentieth of one");
+    late.step(STEP, run(il, 31));
+    r.require(late.fixedSteps() - steps == 7, "the time a long frame lost is made up for later");
+    const auto before = playState(paused);
+    paused.paused = true;
+    for (int i = 30; i < 60; ++i) {
+        paused.step(STEP, run(ip, i));
+    }
+    r.require(paused.fixedSteps() == steps && sameBits(before, playState(paused)), "a pause plays on");
+    paused.paused = false;
+    for (int i = 30; i < 90; ++i) {
+        paused.step(STEP, run(ip, i));
+        plain.step(STEP, run(in, i));
+    }
+    r.require(sameBits(playState(paused), playState(plain)), "play goes on another way after a pause");
+
+    // The digest tells every difference apart, however small, and when it came.
+    auto state = playState(plain);
+    const auto digest = digestOf(state);
+    r.require(digestOf(state) == digest && digestOf(state, digest) != digest, "a digest of the same state");
+    state[0] = std::nextafter(state[0], 1e9);
+    r.require(digestOf(state) != digest, "a digest of a state a last digit apart");
+    return r.finish("pace");
+}
+
 // ------------------------------------------------------------------------------------------ handover
 // A source that changes to another character drives nobody until it is handed over, and no press counts
 // twice.
@@ -807,7 +890,7 @@ int handoverRule() {
             r.require(a.batter(0).body.position.x > flewOn, "the former character flies on");
         }
         if (i >= tab && i < again) {
-            r.require(sameBits(snapshot(a), snapshot(b)),
+            r.require(sameBits(playState(a), playState(b)),
                       "keys held since before the change do nothing, frame " + std::to_string(i));
         }
         if (i >= handover) {
@@ -817,7 +900,7 @@ int handoverRule() {
     r.require(a.crawler(0).pose().position.x > crawlerAt + 5, "pressed again, the key drives the new one");
     Session c(arena, tuning, k.kinds, k.behaviours, waits);
     replay(c, recorded);
-    r.require(sameBits(snapshot(a), snapshot(c)), "a recording with a hand-over replays the same");
+    r.require(sameBits(playState(a), playState(c)), "a recording with a hand-over replays the same");
 
     // Pressed while it waits: a direction counts from the hand-over on, a jump or a respawn never.
     Session d(arena, tuning, k.kinds, k.behaviours, waits);
@@ -879,6 +962,9 @@ int main(int argc, char** argv) {
         const std::filesystem::path assets = argv[2];
         if (rule == "players") {
             return playersRule();
+        }
+        if (rule == "pace") {
+            return paceRule();
         }
         if (rule == "replay") {
             return replayRule();

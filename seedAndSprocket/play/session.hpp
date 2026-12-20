@@ -95,6 +95,12 @@ public:
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
 
+    /// A frame plays at most so many seconds, and the rest of a longer one is lost: play slows down on a
+    /// machine that shows fewer than 20 frames a second and stands during a stall, rather than have a
+    /// character move for long without the player seeing it. (The camera and the day follow the wall clock
+    /// further, up to what the game allows a frame.)
+    static constexpr double longestFrame = .05;
+
     /// @brief One drawn frame. `sources[n]` is control source n's actions this frame (fewer: the rest
     /// do nothing).
     void step(double frameSeconds, std::span<const prkos::input::ActionFrame> sources);

@@ -258,7 +258,7 @@ void Session::step(double frameSeconds, std::span<const prkos::input::ActionFram
     handedOver_ = false;
     events_.clear();
     const SessionTuning& T = *tuning_;
-    const double real = std::clamp(frameSeconds, 0.0, 0.05);
+    const double real = std::clamp(frameSeconds, 0.0, longestFrame);
     const double dt = paused ? 0 : real * timeScale;
     realMs_ += real * 1000;
     // (a change of the timing: every seed's levels planned again)

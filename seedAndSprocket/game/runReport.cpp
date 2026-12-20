@@ -1,5 +1,7 @@
 #include "game/runReport.hpp"
 
+#include "play/session.hpp"
+
 #include "prkos/sokrat/samples.hpp"
 
 #include <SDL3/SDL.h>
@@ -95,6 +97,13 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
         longestMs = std::max(longestMs, runMs);
     }
     const auto ms = [](const prkos::sokrat::Samples& s, double share) { return s.percentile(share); };
+    const double wall = (records.back().atMs - records.front().atMs) / 1000;
+    const double played = records.back().playSeconds - records.front().playSeconds;
+    SDL_Log("run: clocks, s: wall=%.2f camera=%.2f play=%.2f; frames too long for play to keep up with: %zu",
+            wall, records.back().simSeconds - records.front().simSeconds, played,
+            static_cast<std::size_t>(std::ranges::count_if(records, [](const FrameRecord& f) {
+                return f.intervalMs > 1000 * play::Session::longestFrame;
+            })));
     SDL_Log("run: frames=%zu kept=%zu wall_s=%.2f sim_s=%.2f", frames(), records.size(),
             (records.back().atMs - records.front().atMs) / 1000, records.back().simSeconds);
     SDL_Log("run: interval_ms p50=%.2f p95=%.2f p99=%.2f max=%.2f over_target=%.2f%% (%.2f ms)",
@@ -158,7 +167,7 @@ void RunReport::log(const prkos::paint::TilePace& pace) const {
 
 void RunReport::save(const std::filesystem::path& file) const {
     std::ofstream out(file);
-    constexpr std::array<const char*, 29> columns{"at_ms",          "sim_s",
+    constexpr std::array<const char*, 30> columns{"at_ms",          "sim_s",
                                                   "interval_ms",    "work_ms",
                                                   "prepare_ms",     "uploaded",
                                                   "texture_mib",    "wanted",
@@ -172,7 +181,7 @@ void RunReport::save(const std::filesystem::path& file) const {
                                                   "elsewhere_mib",  "switched",
                                                   "textures_made",  "building_picture",
                                                   "building_depth", "building_skin",
-                                                  "draws"};
+                                                  "draws",          "play_s"};
     for (std::size_t i = 0; i < columns.size(); ++i) {
         out << (i ? "," : "") << columns[i];
     }
@@ -180,7 +189,7 @@ void RunReport::save(const std::filesystem::path& file) const {
     for (const FrameRecord& f : records) {
         const auto& r = f.rock;
         const auto share = [&](double pixels) { return pixels / view; };
-        const std::array<double, 29> row{f.atMs,
+        const std::array<double, 30> row{f.atMs,
                                          f.simSeconds,
                                          f.intervalMs,
                                          f.workMs,
@@ -208,7 +217,8 @@ void RunReport::save(const std::filesystem::path& file) const {
                                          static_cast<double>(f.drawn.buildings.picture),
                                          static_cast<double>(f.drawn.buildings.depth),
                                          static_cast<double>(f.drawn.buildings.skin),
-                                         static_cast<double>(f.drawn.draws)};
+                                         static_cast<double>(f.drawn.draws),
+                                         f.playSeconds};
         static_assert(row.size() == columns.size());
         for (std::size_t i = 0; i < row.size(); ++i) {
             out << (i ? "," : "") << row[i];

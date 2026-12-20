@@ -21,6 +21,7 @@ Game units: 1 unit = 4 cm, x right, y down, 25 units a metre. The fixed step is 
 | `shot.hpp` | The shot: its levels, its way and speed off the bat, the timing's levels and their windows |
 | `battingHelp.hpp` | The look-ahead, the meet (where and when the swing meets a seed) and the prediction of a release now |
 | `controls.hpp` | The game's actions and bindings (prkos::input), who drives which character |
+| `playState.hpp` | The state of play as numbers and a digest of it, to compare two runs bit for bit |
 | `events.hpp` | What happened in a frame, for sound, effects and scores |
 | `sliders.hpp` | Slider and toggle metadata of the tunings, grouped like the prototype's panels |
 
@@ -50,7 +51,10 @@ for (const PlayEvent& e : session.events()) { /* sounds, effects, scores */ }
 A frame runs as the prototype's did: the sources' presses (switching characters, respawns, throws),
 the fixed steps the frame's time asks for (every batter's body, then the seeds), the drawing places
 between the last two steps, each batter's animation with its swing aimed and timed by the meet, each
-Crawler, the hits, the predictions. `timeScale` slows it down; `recording` and `replay` repeat it
+Crawler, the hits, the predictions. Bodies and seeds move in the fixed steps only, so they go the same way at any
+frame rate (`game.play.pace`). The bat and what it meets are worked out once a frame, so a hit differs a little
+with it: in that test a batted seed comes to rest 0.4 m elsewhere at 60 frames a second than at 120, and 2.9 m at
+30. A frame plays `Session::longestFrame` at most; what a longer one takes is lost, not made up for. `timeScale` slows it down; `recording` and `replay` repeat it
 exactly.
 
 ## Adding things

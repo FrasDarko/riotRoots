@@ -20,7 +20,8 @@ namespace seedAndSprocket {
 /// @brief One presented frame.
 struct FrameRecord {
     double atMs{};              ///< When it was presented, since the first.
-    double simSeconds{};        ///< How far the simulation had come.
+    double simSeconds{};        ///< How far the camera and the route had come, in steps of 1/120 s.
+    double playSeconds{};       ///< How far play had come (play::Session::simulatedSeconds).
     double intervalMs{};        ///< From the frame before to this one: as long as that one was seen.
     double workMs{};            ///< Making it, without the wait for the frame limit.
     double prepareMs{};         ///< Of that, the rock's tiles: planning and uploads (TerrainLayer::prepare).

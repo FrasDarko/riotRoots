@@ -1,8 +1,11 @@
 #include "game/game.hpp"
 
+#include "play/playState.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <stdexcept>
 
 namespace seedAndSprocket {
@@ -268,6 +271,7 @@ int Game::run() {
         if (route) {
             routeReport.add({.atMs = static_cast<double>(done - began) * 1e-6,
                              .simSeconds = simulatedSeconds,
+                             .playSeconds = session.simulatedSeconds(),
                              .intervalMs = static_cast<double>(done - presented) * 1e-6,
                              .workMs = static_cast<double>(done - now) * 1e-6,
                              .prepareMs = rock.prepareMs,
@@ -295,6 +299,9 @@ int Game::run() {
     if (options.frames > 0) {
         reportTimings();
     }
+    if (!options.playLog.empty()) {
+        savePlay();
+    }
     return route ? reportRoute() : 0;
 }
 
@@ -302,6 +309,18 @@ void Game::followRoute() {
     if (route) {
         const RouteView view = route->at(simulatedSeconds);
         camera.place(view.centre, view.widthM);
+    }
+}
+
+void Game::savePlay() const {
+    std::ofstream out(options.playLog);
+    out << "frame,fixed_steps,digest\n";
+    for (std::size_t i = 0; i < playMarks.size(); ++i) {
+        out << std::dec << i << ',' << playMarks[i].fixedSteps << ',' << std::hex << playMarks[i].digest
+            << '\n';
+    }
+    if (!out) {
+        SDL_Log("How play stood could not be written to %s", options.playLog.string().c_str());
     }
 }
 
@@ -401,6 +420,12 @@ void Game::runSession(double frameSeconds) {
     session.step(frameSeconds,
                  std::span<const prkos::input::ActionFrame>(actionFrames.data(), controls.size()));
     switched = session.controls().driven(0) != before;
+    if (!options.playLog.empty()) {
+        playMarks.push_back(
+            {session.fixedSteps(),
+             play::digestOf(play::playState(session),
+                            playMarks.empty() ? play::digestStart : playMarks.back().digest)});
+    }
     if (day) {
         day->advance(frameSeconds);
     }

@@ -103,6 +103,8 @@ private:
     bool draw(double alpha);
     /// @brief Follow the route, when there is one, to where it is after `simulatedSeconds`.
     void followRoute();
+    /// @brief Write how play stood after every frame (Options::playLog).
+    void savePlay() const;
     /// @return The exit code of a route that has ended, once its report is written.
     int reportRoute() const;
     /// @return The batter who carries the lantern: the one the keyboard drives, else the first; -1 for none.
@@ -159,6 +161,11 @@ private:
     std::optional<Route> route;                        ///< What leads the camera instead of the player.
     bool captured = false;                             ///< The route's picture is saved.
     RunReport routeReport{1280. * 720, targetFrameMs}; ///< The frames of the route.
+    /// How play stood after every frame it played (Options::playLog).
+    struct PlayMark {
+        std::uint64_t fixedSteps{}, digest{}; ///< play::digestOf, of this frame and all before it.
+    };
+    std::vector<PlayMark> playMarks;
     /// The frame rate shown in the corner while playing (F3 hides it): the frames since `since` and the work
     /// in them, the text of the last period.
     struct FrameRate {

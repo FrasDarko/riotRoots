@@ -88,5 +88,14 @@ if(BUILD_TESTING)
              COMMAND seed-and-sprocket "${PROJECT_SOURCE_DIR}/assets/levels/examples/set-in-rock-2.json"
                      --spawn 112 20 --crawler-spawn 290 20 --route switch --require-cover --hidden)
     set_tests_properties(seed-and-sprocket.route.switch PROPERTIES LABELS gui)
+    # Play is the same however it is drawn and wherever the camera looks.
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_FOUND)
+        add_test(NAME seed-and-sprocket.play-apart-from-drawing
+                 COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/comparePlay.py"
+                         "$<TARGET_FILE:seed-and-sprocket>"
+                         "${PROJECT_SOURCE_DIR}/assets/levels/examples/set-in-rock.json")
+        set_tests_properties(seed-and-sprocket.play-apart-from-drawing PROPERTIES LABELS gui)
+    endif()
     add_subdirectory(tests)
 endif()

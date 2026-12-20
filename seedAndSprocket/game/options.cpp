@@ -39,7 +39,8 @@ std::string usage() {
            "[--skin id] "
            "[--demo] [--day S] [--day-start F] [--no-lamps] [--sync] [--route name] [--report file.csv] "
            "[--require-cover] [--rock-memory M] "
-           "[--shadow-step P] [--hand-over W] [--without part,...] [--version] [--help]\n"
+           "[--shadow-step P] [--hand-over W] [--without part,...] [--play-log file.csv] [--version] "
+           "[--help]\n"
            "\n"
            "  level.json    a level saved from Foundry (default: the staged example level)\n"
            "  --frames N    stop after N frames and print frame timings (no frame limit; play is held\n"
@@ -78,6 +79,7 @@ std::string usage() {
            "  --hand-over W  a character that is changed to takes commands once the view is at most W times "
            "as\n"
            "                wide as it is going to be (default 2.5; for a trial)\n"
+           "  --play-log F  write how play stood after every frame it played to F, to compare two runs\n"
            "  --without P   leave out parts of SOKRAT, to compare: " +
            featureNames() +
            "\n"
@@ -236,6 +238,8 @@ Options parseOptions(int argc, char** argv) {
             }
         } else if (argument == "--report") {
             options.report = textAfter("--report", "a file name", argc, argv, i);
+        } else if (argument == "--play-log") {
+            options.playLog = textAfter("--play-log", "a file name", argc, argv, i);
         } else if (argument == "--require-cover") {
             options.requireCover = true;
         } else if (argument == "--hand-over") {

@@ -97,6 +97,9 @@ struct Options {
     double handOverWidths = 2.5;
     /// The most GPU memory for the rock's tiles besides the coarse rock, MiB (TerrainPolicy::mostBytes).
     int rockMemoryMiB = 256;
+    /// Write the state of play after every played frame here (play/playState.hpp): the fixed steps and a
+    /// digest.
+    std::filesystem::path playLog;
     bool requireCover = false; ///< With a route: exit with 3 when any frame had a hole in the rock.
     Features features;
     bool version = false; ///< Print the version and exit.
