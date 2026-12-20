@@ -11,11 +11,11 @@ otherwise. Numbers are medians of three runs. What is estimated is called an est
 | Phase | What | State |
 | --- | --- | --- |
 | 00 | remove the earlier rooms and structures | done and checked (ee48d3e, before this branch) |
-| 01 | tell a hole, a stand-in and late detail apart | done and checked; DIA-03 (shadow texels) comes with phase 05 |
+| 01 | tell a hole, a stand-in and late detail apart | done and checked; DIA-03 (shadow texels) came with phase 05 |
 | 02 | the whole rock kept coarsely, no holes | done and checked |
-| 03 | paint by the time of need | done and checked; on the 780M late detail waits for phases 05 and 06 |
+| 03 | paint by the time of need | done and checked; the 780M's frame times accepted with phase 05 |
 | 04 | memory limits and replacing resources | uploads done with 03; the rest next |
-| 05 | keep the shadows' depth when only the sun turns | open |
+| 05 | keep the shadows' depth when only the sun turns | done and checked |
 | 06 | one direction for shadows and their casters, in steps | open |
 | 07 | several areas of interest | open |
 | 08 | camera transition between characters, overview | open |
@@ -115,7 +115,7 @@ last changes gave 0, 92 and 257; four threads: two runs; 780M: three.)
   threads cannot give that, whatever the order.
 - On the 780M the frames that are late are those in which the GPU casts the whole shadow lattice again because
   the sun moved; every call that hands it work then waits 8 to 20 ms. Its p99 got worse on turn20 (29 → 52 ms)
-  and zoom (37 → 49 ms): **not accepted yet**, to be measured again after phases 05 and 06.
+  and zoom (37 → 49 ms) with this phase; phase 05 took it to 18 and 37 ms.
 - Memory: at most 201 MiB of tiles (turn20 178); the last complete view is kept only where the present one
   looks.
 
@@ -123,7 +123,39 @@ Checks: `engine.sokrat.foresight`, `engine.sokrat.workPlan`, `engine.render.terr
 over time and space), `engine.render.terrain-layer`; 14 reference pictures unchanged bit for bit on both GPUs;
 265 tests; Windows builds. Leave out with `--without foresight,interim`.
 
+## 05 — Keeping the shadows' depth
+
+- The lattice's depth and its minima over 4 × 4 and 16 × 16 texels do not depend on the light. When only the
+  light turns they stay, and only the rays and their softening are done again (`castShadows`). Before, every
+  frame of a passing day cast all of it.
+- While the light turns, the rays are cast over the view and not over the wider area kept for a light that
+  stands still, since the next turn would undo it.
+- The lattice stays where it lies while it holds what is needed and not over 1.6 times that; with a turning
+  light it gets 64 texels to spare, and it shrinks only within what is kept.
+- Cast in full as before: the first frame, textures made anew, another resolution, other depths.
+- DIA-03: `RenderStats::shadows` says how many texels of depth and of rays were cast, how many were copied and
+  why; the route report sums them up and lists them by frame.
+
+Millions of texels a frame (depth, rays), and the time between frames on the 780M, p95 and p99, ms:
+
+| Route | Depth | Rays | 780M, p95 | 780M, p99 | RTX 5050, p99 |
+| --- | --- | --- | --- | --- | --- |
+| fall44 | 5.08 → 0.08 | 1.89 → 0.94 | 12.2 → 10.0 | 31.4 → 14.5 | 11.8 → 10.8 |
+| turn20 | 4.95 → 0.08 | 1.85 → 0.94 | 22.5 → 12.3 | 51.1 → 17.9 | 12.4 → 11.3 |
+| zoom | 3.57 → 1.60 | 1.87 → 1.47 | 18.0 → 16.7 | 46.1 → 37.1 | 12.1 → 12.2 |
+
+(Before: `--without shadow-depth`, in turn with the runs after.) The texels are counted work, not GPU time: SDL
+gives no timestamps of passes. While zooming, the resolution of the lattice is another in every frame until it
+reaches its finest, so all of it is cast again; that is what is left of the 780M's slow frames there.
+
+Checks: `engine.render.terrain-shading` draws ten frames in which the light turns, the view moves and comes
+closer and a building comes and goes, and compares each with one cast anew; it fails when the strips a move
+uncovers are left out or the rays are kept though the light turned. Depth kept is exactly the depth cast anew
+on the same lattice; a lattice that begins elsewhere rounds some texels another way (in that test 55 of 262144
+channels, by up to 5 of 255). Of the 14 reference pictures 10 are identical, 4 differ in 3 to 11 pixels by 1 of
+255. 266 tests; Windows builds. Leave out with `--without shadow-depth`.
+
 ## Going on
 
-Next: the rest of phase 04 (a record of memory by kind, a hard limit, changing the level while tiles are
-painted, a failing allocation), then 05.
+Next: phase 06, then the rest of phase 04 (a record of memory by kind, a hard limit, changing the level while
+tiles are painted, a failing allocation), then 07.

@@ -934,6 +934,68 @@ int main(int argc, char** argv) {
             keeps("a cut changes", level, {{}, hole}, {{}, larger});
             keeps("a cut goes", level, {{}, larger}, {});
 
+            // -- and after the light turned, the view moved on, or both at once with a building that comes or
+            // goes: the depth kept is that cast anew
+            struct Step {
+                const char* what;
+                float turned;
+                Camera camera;
+                bool built;
+                bool keepsDepth; ///< Nothing but the light changes: no depth is cast.
+            };
+            constexpr Camera still{{8, 8}, 1}, aside{{13.3, 10.1}, 1}, closer{{9, 7}, 1.7};
+            constexpr std::array steps{Step{"the view stands", 0, still, true, false},
+                                       Step{"the light turns", .02f, still, true, true},
+                                       Step{"the light turns on", .04f, still, true, true},
+                                       Step{"it turns and the building goes", .06f, still, false, false},
+                                       Step{"it turns and the view moves", .08f, aside, false, false},
+                                       Step{"the light stands", .08f, aside, false, true},
+                                       Step{"the view moves back", .08f, still, false, false},
+                                       Step{"it turns to the other side", 1.1f, still, false, false},
+                                       Step{"the view comes closer", 1.1f, closer, true, false},
+                                       Step{"it turns closer", 1.12f, closer, true, true}};
+            ShadowWork work; // what the last of them took
+            const auto seenAt = [&](const Step& step, Detail fineness) {
+                Appearance look;
+                look.shadowDetail = fineness;
+                look.sky = SkyLight{.towards = {-.55f + step.turned, -.5f, .67f}};
+                requireGpu(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) && SDL_RenderClear(renderer),
+                           "Clear the target");
+                const Backdrop backdrop{.rock = ahead, .buildings = step.built ? concrete : Buildings{}};
+                work = painter.draw(step.camera, {SIZE, SIZE, SIZE, SIZE}, look, true, backdrop).shadows;
+                return readBack(renderer);
+            };
+            std::vector<std::vector<std::uint8_t>> kept;
+            for (const Step& step : steps) {
+                kept.push_back(seenAt(step, Detail::Full));
+                if (step.keepsDepth && work.depth != 0) {
+                    fail(std::string{"depth is cast though only "} + step.what);
+                }
+            }
+            for (size_t i = 0; i < steps.size(); ++i) {
+                seenAt(steps[i], Detail::Half);
+                const auto anew = seenAt(steps[i], Detail::Full);
+                // The lattice to compare with begins elsewhere, which rounds some texels' depths another way.
+                size_t apart = 0;
+                int most = 0;
+                for (size_t c = 0; c < anew.size(); ++c) {
+                    const int by = std::abs(int(anew[c]) - int(kept[i][c]));
+                    apart += by > 0;
+                    most = std::max(most, by);
+                }
+                if (apart > anew.size() / 2000 || most > 8) {
+                    std::cout << steps[i].what << ": " << apart << " channels apart, by up to " << most
+                              << "\n";
+                    fail(std::string{"the shadows are not those cast anew when "} + steps[i].what);
+                }
+                if (work.cause != ShadowWork::Cause::Scale) {
+                    fail("the shadows to compare with are not cast anew");
+                }
+                if (i > 0 && kept[i] == kept[i - 1] && steps[i].turned != steps[i - 1].turned) {
+                    fail(std::string{"nothing changes when "} + steps[i].what);
+                }
+            }
+
             // -- that building in the sky's light: the level's own, and a night without a moon
             Appearance same, night;
             same.sky = SkyLight{.towards = sunlight(Perspective{})};

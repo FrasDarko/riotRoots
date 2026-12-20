@@ -37,6 +37,8 @@ struct Features {
     bool foresight = true;
     /// Rock that will be late is painted two levels coarser first.
     bool interim = true;
+    /// While only the light turns, the depth its shadows are cast from is kept.
+    bool shadowDepth = true;
 };
 /// @brief What the player or a script asked for on the command line.
 struct Options {

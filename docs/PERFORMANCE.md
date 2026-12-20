@@ -151,9 +151,10 @@ level's own sun, 20 ms with the day passing, 15 ms with the lamps).
 What to do about it, the most for the least first; the gains marked measured come from the switches above,
 the others are estimates:
 
-1. **Keep the depth when only the light turns.** `castShadows` casts the lattice's depth again whenever the
-   ray changes, though the depth is the same for any light; only the rays need casting. −9 ms with the day
-   passing (measured: 45.6 → 36.9, both features 66.4 → 56.8). A few lines in `castShadows`.
+1. **Keep the depth when only the light turns.** Done (`Appearance::keepShadowDepth`,
+   [SOKRAT_STATUS.md](SOKRAT_STATUS.md), phase 05): the depth is the same for any light, only the rays are
+   cast again. On this GPU leaving the depth out had measured −9 ms with the day passing (45.6 → 36.9, both
+   features 66.4 → 56.8); the finished change has not been measured on it.
 2. **Move the sky's light in steps and cast the new shadows over several frames.** In a 60 s day the light
    turns 0.1° a frame. Turned in steps of about 1° (every ten frames), the rays of the next step could be
    cast a band of the core at a time into the lattice's second set, while the frame shows the first, and

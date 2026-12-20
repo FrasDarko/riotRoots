@@ -312,7 +312,8 @@ struct PainterlyRenderer::Impl {
     /// (`ox`, `oy` its corner in that grid) at the screen's resolution. It keeps the shadows the rock and the
     /// buildings cast from frame to frame (`kept` says what they were cast from) and casts them again only
     /// where those change, where the lattice comes to lie anew as the view moves (in steps of `step` texels),
-    /// or all over when the light, the resolution or the depths change. The lamps' shadows are cast every
+    /// or all over when the resolution or the depths change. When only the light turns the depth stays, and
+    /// the rays are cast again over the view alone. The lamps' shadows are cast every
     /// frame over the view. The models are not in it: each stands for a few capsules (ModelPass::capsules),
     /// whose shadows are found every frame where the view shows them and laid over those of the rest, into
     /// `shaded` and `lampShaded`; what that casts on the models is found at both ends of each capsule
@@ -338,6 +339,7 @@ struct PainterlyRenderer::Impl {
         double nearest{}, reach{};
         double unitsPerMetre{24}, frontZ{}; ///< The terrain's units, and the depth of the buildings' fronts.
         bool planned{};                     ///< planShadows() chose to cast them in this frame.
+        bool keepDepth{};                   ///< Appearance::keepShadowDepth.
         bool cast{};                        ///< Cast in this frame.
         bool lampsCast{};                   ///< The lamps' shadows too.
         bool modelsCast{};                  ///< And the models' laid over them (`shaded`, `lampShaded`).
@@ -1021,8 +1023,13 @@ struct PainterlyRenderer::Impl {
                         int(std::ceil(b.x * l.perMetre)), int(std::ceil(b.y * l.perMetre))};
         l.seen = seen;
         const auto& k = l.kept;
-        if (!k.valid || k.perMetre != l.perMetre || k.ray != l.ray ||
-            !l.core.contains(seen.grown(Lattice::soften + 2, Lattice::soften + 2))) {
+        l.keepDepth = look.keepShadowDepth;
+        const bool same = k.valid && k.perMetre == l.perMetre;
+        const bool turned = same && k.ray != l.ray;
+        const Area needed = seen.grown(Lattice::soften + 2, Lattice::soften + 2);
+        if (turned && l.keepDepth) {
+            l.core = needed; // a light that turned may turn again at once: no more than the view
+        } else if (!same || turned || !l.core.contains(needed)) {
             const Area around = seen.grown(Lattice::step, Lattice::step);
             constexpr int s = Lattice::step;
             l.core = {floorDiv(around.x0, s) * s, floorDiv(around.y0, s) * s, ceilDiv(around.x1, s) * s,
@@ -1036,6 +1043,17 @@ struct PainterlyRenderer::Impl {
         whole.x1 += l.ray[0] > 0 ? dx : 0;
         whole.y0 -= l.ray[1] < 0 ? dy : 0;
         whole.y1 += l.ray[1] > 0 ? dy : 0;
+        // It stays where it lies while it holds that and not much more, and shrinks within it; a turning
+        // light gets some to spare, so that the depth is not moved with every turn.
+        if (same && l.keepDepth) {
+            const bool holds = k.whole.contains(whole);
+            const Area spare = whole.grown(Lattice::step / 2, Lattice::step / 2);
+            if (holds) {
+                whole = double(k.whole.size()) < 1.6 * double(whole.size()) ? k.whole : spare.meet(k.whole);
+            } else if (turned) {
+                whole = spare;
+            }
+        }
         whole = whole.blocks(16);
         l.ox = whole.x0 * 16;
         l.oy = whole.y0 * 16;
@@ -1251,8 +1269,9 @@ struct PainterlyRenderer::Impl {
         return blocks;
     }
     /// Move the kept shadows from where the lattice lay (`before`, texels of the level) to where it lies
-    /// now: what both hold is copied into the other set, which takes over.
-    void moveKept(SDL_GPUCommandBuffer* cmd, const Area& before) {
+    /// now: what both hold is copied into the other set, which takes over; the shadows themselves only where
+    /// `shadows` says they still hold. @return How many texels both hold.
+    size_t moveKept(SDL_GPUCommandBuffer* cmd, const Area& before, bool shadows) {
         auto& l = lattice;
         const Area now{l.ox, l.oy, l.ox + l.w, l.oy + l.h};
         const auto& from = l.sets[l.current];
@@ -1260,17 +1279,20 @@ struct PainterlyRenderer::Impl {
         const auto& to = l.sets[l.current];
         const Area both = before.meet(now).shifted(-before.x0, -before.y0);
         if (both.empty()) {
-            return;
+            return 0;
         }
         // Both corners are multiples of 16: the blocks of the coarser levels line up.
         const int dx = before.x0 - now.x0, dy = before.y0 - now.y0;
         auto* copy = SDL_BeginGPUCopyPass(cmd);
         copyAreas(copy, from.depth.get(), to.depth.get(), std::span(&both, 1), dx, dy);
-        copyAreas(copy, from.soft.get(), to.soft.get(), std::span(&both, 1), dx, dy);
+        if (shadows) {
+            copyAreas(copy, from.soft.get(), to.soft.get(), std::span(&both, 1), dx, dy);
+        }
         const Area four = both.blocks(4), sixteen = both.blocks(16);
         copyAreas(copy, from.min4.get(), to.min4.get(), std::span(&four, 1), dx / 4, dy / 4);
         copyAreas(copy, from.min16.get(), to.min16.get(), std::span(&sixteen, 1), dx / 16, dy / 16);
         SDL_EndGPUCopyPass(copy);
+        return size_t(both.size());
     }
     /// A pass of `pipeline` over each of `areas` of `target` (its texels), w x h of them in use, keeping
     /// the rest of it.
@@ -1396,21 +1418,35 @@ struct PainterlyRenderer::Impl {
         // came to lie and where they changed
         const Area whole{l.ox, l.oy, l.ox + l.w, l.oy + l.h};
         auto casters = castersOf(level);
+        auto& work = stats.shadows;
+        using Cause = ShadowWork::Cause;
+        const bool scaled = k.perMetre != l.perMetre || k.nearest != l.nearest ||
+                            k.unitsPerMetre != l.unitsPerMetre || k.frontZ != l.frontZ;
+        const bool turned = k.ray != l.ray;
         std::vector<Area> depths, rays;
-        if (!k.valid || k.perMetre != l.perMetre || k.ray != l.ray || k.nearest != l.nearest ||
-            k.unitsPerMetre != l.unitsPerMetre || k.frontZ != l.frontZ) {
+        if (!k.valid || scaled || (turned && !l.keepDepth)) {
             depths = {whole};
             rays = {l.core};
+            work.cause = !k.valid ? Cause::First : scaled ? Cause::Scale : Cause::Light;
         } else {
             if (k.whole != whole) {
-                moveKept(cmd, k.whole);
+                work.moved = moveKept(cmd, k.whole, !turned);
                 depths = without(whole, k.whole);
+                work.cause = Cause::Moved;
             }
-            rays = without(l.core, k.core);
+            // the depth is the same in any light: only the rays go another way
+            rays = turned ? std::vector{l.core} : without(l.core, k.core);
             std::vector<Caster> changed;
             std::ranges::set_symmetric_difference(casters, k.casters, std::back_inserter(changed));
             for (const Caster& c : changed) {
                 depths.push_back(c.area);
+            }
+            if (turned) {
+                work.cause = Cause::Light;
+            } else if (work.cause == Cause::Nothing && !rays.empty()) {
+                work.cause = Cause::Moved;
+            } else if (work.cause == Cause::Nothing && !changed.empty()) {
+                work.cause = Cause::Casters;
             }
         }
         depths = tidy(std::move(depths), whole);
@@ -1423,6 +1459,16 @@ struct PainterlyRenderer::Impl {
                 a = inLattice(a);
             }
         }
+        const auto texels = [](std::span<const Area> areas) {
+            size_t sum = 0;
+            for (const Area& a : areas) {
+                sum += size_t(a.size());
+            }
+            return sum;
+        };
+        work.depth = texels(depths);
+        work.rays = texels(rays);
+        work.lattice = size_t(l.w) * size_t(l.h);
         if (!depths.empty()) {
             castDepth(cmd, level, depths, stats);
         }
@@ -1785,6 +1831,10 @@ const char* viewName(View view) {
     constexpr std::array names{"Lit", "Silhouette", "Albedo", "Metric UV", "World normals", "Grayscale"};
     static_assert(names.size() == size_t(View::Count));
     return names.at(static_cast<size_t>(view));
+}
+const char* causeName(ShadowWork::Cause cause) {
+    constexpr std::array names{"nothing", "casters", "moved", "light", "scale", "first"};
+    return names.at(static_cast<size_t>(cause));
 }
 std::array<float, 3> sunlight(const Perspective& view) {
     const auto light = terrain::scene::lightFromAngle(view.sunDeg);

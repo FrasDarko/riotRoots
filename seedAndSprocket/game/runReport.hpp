@@ -10,6 +10,7 @@
 ///   report.save("run.csv");
 /// @endcode
 #pragma once
+#include "prkos/render/painterlyRenderer.hpp"
 #include "prkos/render/terrainLayer.hpp"
 
 #include <filesystem>
@@ -26,6 +27,7 @@ struct FrameRecord {
     std::size_t uploaded{};     ///< Tiles uploaded for it.
     std::size_t textureBytes{}; ///< What the rock's tiles take on the GPU.
     prkos::paint::TerrainCoverage rock{};
+    prkos::paint::ShadowWork shadows{}; ///< What the sun's shadows took.
 };
 /// @brief The frames of a run.
 class RunReport {

@@ -93,6 +93,9 @@ struct Appearance {
     /// The resolution of the shadows: Full at about the screen's, Half at half that in each direction (a
     /// quarter of the texels to cast, softer edges), Quarter at a quarter.
     Detail shadowDetail = Detail::Full;
+    /// Keep the depth the shadows are cast from while only the light turns. The picture is the same without;
+    /// off, everything is cast anew whenever the light turns: to compare with.
+    bool keepShadowDepth = true;
     bool operator==(const Appearance&) const = default;
 };
 /// @brief The light of PainterlyRenderer::drawModels, for models drawn without a level (a tool's test
@@ -111,6 +114,25 @@ struct PlainLight {
 };
 /// @return The direction towards a level's sun as the terrain painter lights the rock with it.
 std::array<float, 3> sunlight(const Perspective& view);
+/// @brief What the sun's shadows of a frame took (Appearance::shadows), in texels of their lattice. Counts of
+/// work, not of time: how long the GPU takes for a texel of either kind depends on the scene.
+struct ShadowWork {
+    /// Why the most of it was done, the farthest-reaching reason there was.
+    enum class Cause {
+        Nothing, ///< All was kept.
+        Casters, ///< Rock or buildings came, went or changed.
+        Moved,   ///< The view moved on to where nothing was cast yet.
+        Light,   ///< The light turned.
+        Scale,   ///< The resolution, or the depths the lattice tells apart, changed.
+        First    ///< There was nothing to keep: the first frame, or the textures were made anew.
+    } cause = Cause::Nothing;
+    size_t depth{};   ///< Cast anew: the depth of rock and buildings.
+    size_t rays{};    ///< Cast anew: rays towards the light.
+    size_t moved{};   ///< Copied, as the lattice came to lie elsewhere.
+    size_t lattice{}; ///< All there are.
+};
+/// @return "nothing", "casters", ...
+const char* causeName(ShadowWork::Cause cause);
 /// @brief Last-frame CPU elapsed milliseconds. Byte counts are live allocation estimates without driver
 /// padding.
 struct RenderStats {
@@ -119,6 +141,7 @@ struct RenderStats {
     size_t textureBytes{}, meshBytes{}, targetBytes{}, draws{};
     size_t vertices{}; ///< Submitted triangle-list vertices.
     size_t models{};   ///< Model instances drawn in the view.
+    ShadowWork shadows{};
 };
 /// @brief A vertex of the buildings set into the rock (Backdrop::buildings), three to a triangle.
 struct BuildingVertex {

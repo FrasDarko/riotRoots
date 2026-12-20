@@ -108,6 +108,7 @@ Game::Game(const Options& requested)
         route = Route::named(options.route, {*options.focus, options.focusWidthM});
     }
     look.perspective = world.perspective();
+    look.keepShadowDepth = options.features.shadowDepth;
     if (options.daySeconds > 0) {
         day.emplace(options.daySeconds, options.dayStart);
     }
@@ -245,7 +246,8 @@ int Game::run() {
                              .prepareMs = rock.prepareMs,
                              .uploaded = rock.uploaded,
                              .textureBytes = rock.textureBytes,
-                             .rock = rock.coverage});
+                             .rock = rock.coverage,
+                             .shadows = shadows});
             presented = done;
             running = running && simulatedSeconds < route->seconds();
         }
@@ -417,7 +419,7 @@ bool Game::draw(double alpha) {
     }
     prkos::paint::Backdrop level{.rock = terrainLayer.quads(), .daylight = world.daylight()};
     world.buildings().show(level);
-    painter.draw(view, viewport, look, options.synchronize, level, cast.instances());
+    shadows = painter.draw(view, viewport, look, options.synchronize, level, cast.instances()).shadows;
     Lanterns::drawGlows(renderer, view, viewport, look.lamps);
     const bool finished = !world.terrain() || terrainLayer.complete();
     // a route's picture shows what was there at that moment, finished or not

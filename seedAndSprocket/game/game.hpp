@@ -127,6 +127,7 @@ private:
     double loadingSeconds{};   ///< Time spent showing incomplete frames, see loadingAllowanceSeconds.
     double simulatedSeconds{}; ///< What simulate() has stepped through so far.
     prkos::paint::TerrainLayerStats rock;              ///< Of the last drawn frame.
+    prkos::paint::ShadowWork shadows;                  ///< Of that frame's sun.
     std::optional<Route> route;                        ///< What leads the camera instead of the player.
     bool captured = false;                             ///< The route's picture is saved.
     RunReport routeReport{1280. * 720, targetFrameMs}; ///< The frames of the route.

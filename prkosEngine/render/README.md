@@ -76,8 +76,9 @@ lattice at the screen's resolution (at most eight texels per unit; `Appearance::
 a quarter of that), fixed in the level and reaching as far beyond the view as the rock painted for it. The
 lattice keeps what the rock and the buildings cast from frame to frame: it casts them again only where a tile
 comes or goes or the buildings or what they take of the rock are replaced, where it comes to lie anew as the
-view moves (in steps of 128 texels, with as many to spare around the view), or all over when the light, the
-resolution or the depths change. `shaders/rockDepth.frag` draws the rock's depth and `buildingDepth.frag` that
+view moves (in steps of 128 texels, with as many to spare around the view), or all over when the resolution or
+the depths change. When only the light turns, the depth stays and the rays are cast again, over the view alone
+(`Appearance::keepShadowDepth`); `RenderStats::shadows` says how much was cast and why. `shaders/rockDepth.frag` draws the rock's depth and `buildingDepth.frag` that
 of the buildings set into the rock, the nearest staying.
 `shadowMin.frag` keeps the nearest depth of its 4 x 4 and 16 x 16 blocks (`fullscreen.vert`), so that
 `shadowMarch.frag` skips what cannot shadow a ray (the march is `shaders/latticeMarch.glsl`, shared with the
@@ -110,8 +111,8 @@ shadows, and whose strengths and colours scale and tint the ambient light and th
 in `terrain.frag` and `surfaceLight.glsl`); the lamps' light stays as it is. The rock keeps the small
 shadows of its own detail as they were painted in the level's sun, and the daylight lets the sun into
 caves where it let the level's in. Without it the picture is the level's own to the pixel. A light that
-turns from frame to frame makes the lattice cast everything again in every frame: about 33 ms of a frame on
-a GeForce GT 710 (`docs/PERFORMANCE.md`).
+turns from frame to frame makes the lattice cast its rays again in every frame: about 24 ms of a frame on a
+GeForce GT 710 (`docs/PERFORMANCE.md`).
 
 Daylight (`Backdrop::daylight`, `prkos/geometry/daylight.hpp`; for a level `prkos::LevelDaylight`) says how
 much of the sky and the sun reaches each point: less than all of it in a dark cave. It is uploaded as an RG
