@@ -9,11 +9,11 @@
 /// Perspective::gameplayDepthM behind the front of what they walk on). Its palette takes it, as modelled, to
 /// metres from `ModelInstance::origin` in the level's axes: x right, y down, z away from the viewer (as
 /// prkos::character::SkinPose gives it). A point d metres behind the gameplay plane is drawn rise x d higher,
-/// as the rock and the rooms are, so a model stands in the same oblique view and lies in the same depths for
-/// the shadows.
+/// as the rock and the buildings are, so a model stands in the same oblique view and lies in the same depths
+/// for the shadows.
 ///
-/// **Light.** Models are lit as rooms and castings are, by the same shader code: the level's sun and ambient
-/// light, its daylight and lamps; they receive the shadows of rock, rooms and other models and cast their
+/// **Light.** Models are lit by the level's sun and ambient
+/// light, its daylight and lamps; they receive the shadows of rock, buildings and other models and cast their
 /// own on everything but themselves, from a few capsules that follow their joints (PainterlyRenderer::draw).
 /// Without a level, PainterlyRenderer::drawModels lights them with a plain light and no shadows.
 ///
@@ -29,7 +29,7 @@
 ///                                  .origin = {placed.originM.x, placed.originM.y},
 ///                                  .depthM = placed.originM.z,
 ///                                  .palette = placed.palette};
-///   painter.draw(scene, camera, viewport, look, false, rock, {&her, 1});
+///   painter.draw(camera, viewport, look, false, level, {&her, 1});
 ///
 ///   painter.releaseModel(handle);                                     // frees its GPU memory
 /// @endcode

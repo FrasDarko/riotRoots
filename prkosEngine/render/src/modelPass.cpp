@@ -26,7 +26,7 @@ const SDL_GPUVertexBufferDescription vertexBuffer{0, sizeof(model::Vertex), SDL_
 // right-handed as the model's are, and the target's y runs up, so a face turned to the viewer winds
 // counter-clockwise on the target too.
 Pipeline modelPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShader* fragment,
-                       const SDL_GPUColorTargetDescription& target, SDL_GPUTextureFormat depthStencil,
+                       const SDL_GPUColorTargetDescription& target, SDL_GPUTextureFormat depth,
                        SDL_GPUCullMode cull, SDL_GPUCompareOp compare, bool writeDepth) {
     SDL_GPUGraphicsPipelineCreateInfo info{};
     info.vertex_shader = vertex;
@@ -38,7 +38,7 @@ Pipeline modelPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShad
     info.target_info.color_target_descriptions = &target;
     info.target_info.num_color_targets = 1;
     info.target_info.has_depth_stencil_target = true;
-    info.target_info.depth_stencil_format = depthStencil;
+    info.target_info.depth_stencil_format = depth;
     info.depth_stencil_state.enable_depth_test = true;
     info.depth_stencil_state.enable_depth_write = writeDepth;
     info.depth_stencil_state.compare_op = compare;
@@ -48,7 +48,7 @@ Pipeline modelPipeline(SDL_GPUDevice* device, SDL_GPUShader* vertex, SDL_GPUShad
 }
 Texture texel(SDL_GPUDevice* device, std::vector<Uint8> rgba, bool srgb) {
     size_t bytes = 0;
-    return uploadTexture(device, rgba, 1, 1, srgb, bytes, 0, false);
+    return uploadTexture(device, rgba, 1, 1, srgb, bytes, false);
 }
 float length3(float x, float y, float z) {
     return std::sqrt(x * x + y * y + z * z);
@@ -106,15 +106,14 @@ Capsule fitCapsule(std::span<const Vec3> points) {
 }
 } // namespace
 
-ModelPass::ModelPass(SDL_GPUDevice* dev, const std::filesystem::path& shaders,
-                     SDL_GPUTextureFormat depthStencil)
+ModelPass::ModelPass(SDL_GPUDevice* dev, const std::filesystem::path& shaders, SDL_GPUTextureFormat depth)
     : device(dev) {
     const auto vertex = loadShader(dev, shaders / "model.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 1, 4);
-    const auto fragment = loadShader(dev, shaders / "model.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 9, 2);
+    const auto fragment = loadShader(dev, shaders / "model.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 6, 2);
     const auto paint = paintTarget(false);
     for (size_t k = 0; k < colour.size(); ++k) {
         const bool twoSided = k & 1, blended = k & 2;
-        colour[k] = modelPipeline(dev, vertex.get(), fragment.get(), paint, depthStencil,
+        colour[k] = modelPipeline(dev, vertex.get(), fragment.get(), paint, depth,
                                   twoSided ? SDL_GPU_CULLMODE_NONE : SDL_GPU_CULLMODE_BACK,
                                   SDL_GPU_COMPAREOP_LESS_OR_EQUAL, !blended);
     }
@@ -410,8 +409,8 @@ void ModelPass::drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
                 const auto& pipeline = colour[(s.twoSided ? 1 : 0) + (s.blended ? 2 : 0)];
                 if (pipeline.get() != bound) {
                     SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
-                    SDL_BindGPUFragmentSamplers(pass, 5, light.data(), 4);
-                    SDL_BindGPUVertexSamplers(pass, 0, &light[4], 1);
+                    SDL_BindGPUFragmentSamplers(pass, 5, &light.daylight, 1);
+                    SDL_BindGPUVertexSamplers(pass, 0, &light.capsuleEnds, 1);
                     bound = pipeline.get();
                 }
                 if (!placed) {

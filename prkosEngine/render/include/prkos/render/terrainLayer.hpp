@@ -1,6 +1,6 @@
 /// @file
 /// @brief Prepares generated rock terrain for the material renderer: painted in
-/// tiles on worker threads as its surface, lit on the GPU with the rooms.
+/// tiles on worker threads as its surface, lit on the GPU with the buildings.
 /// @details Terrain is far too expensive to paint per frame (prkos::terrainPaint
 /// takes tens of milliseconds per tile), so this layer paints each tile once,
 /// on background threads, as its surface (prkos::terrain::paint::Surface: what
@@ -11,7 +11,7 @@
 /// side it moves to, so that they are ready when they come into it. They paint at
 /// low priority, so that they never hold up the frames. PainterlyRenderer::draw
 /// lights the tiles (terrain.frag) with the level's sun and lamps, in the shadows
-/// rock and rooms cast. Until a tile is ready the previous tiles stay listed:
+/// rock and buildings cast. Until a tile is ready the previous tiles stay listed:
 /// zooming, panning and replacing the terrain never show a hole.
 ///
 /// What buildings set into the rock leave on it (prkos::terrain::contact::Layer) is painted with it. Showing
@@ -30,7 +30,7 @@
 ///
 ///   // every frame:
 ///   terrain.prepare(camera, viewport);
-///   painter.draw(scene, camera, viewport, appearance, false, {.behind = terrain.quads()});
+///   painter.draw(camera, viewport, appearance, false, {.rock = terrain.quads()});
 /// @endcode
 ///
 /// All member functions belong to the thread that owns the GPU device. The
@@ -63,8 +63,9 @@ namespace prkos::paint {
 struct TerrainPlacement {
     WorldPoint origin{};       ///< Level position of the generator's point (0, 0), metres.
     double unitsPerMetre = 24; ///< Generator units per metre.
-    /// The depth, in generator units, at which the fronts of the rooms stand (prkos::LevelTerrain::frontZ),
-    /// so that the renderer casts the shadows of rooms and rock on each other where they lie.
+    /// The depth, in generator units, at which the fronts of the buildings stand
+    /// (prkos::LevelTerrain::frontZ), so that the renderer casts the shadows of buildings and rock on each
+    /// other where they lie.
     double frontZ = 0;
     bool operator==(const TerrainPlacement&) const = default;
 };
@@ -97,7 +98,7 @@ struct TerrainShading {
     }
     /// The level's light as the rock takes it (Shading::ambient, diffuse and shadow): the ambient light, the
     /// sun's, how much of the sun's a shadow takes, and how much the material's ramp lifts a shadow
-    /// (rampLift). Rooms and castings are lit by it as well.
+    /// (rampLift). Buildings and models are lit by it as well.
     std::array<float, 4> light() const;
 };
 /// @return How much a ramp lifts a shadow: the shading value to add to that of a face turned to the viewer,
@@ -120,7 +121,7 @@ struct TerrainQuad {
     const TerrainShading* shading{};
     WorldPoint topLeft{}, bottomRight{}; ///< Where it lies in the level, metres.
     double unitsPerMetre{24};            ///< The terrain's generator units per metre (TerrainPlacement).
-    double frontZ{};                     ///< The depth of the rooms' fronts (TerrainPlacement).
+    double frontZ{};                     ///< The depth of the buildings' fronts (TerrainPlacement).
 };
 /// @brief Paints a terrain scene in tiles on worker threads, as its surface on a GPU device.
 class TerrainLayer {

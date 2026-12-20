@@ -14,7 +14,7 @@ All coordinates are `double` **metres**, `x` to the right, **`y` downwards**.
 | `prkos/geometry/contours.hpp` | the outline of joined boxes less boxes cut out of them (`boxOutlines`), rounded corners (`cornerCurve`, `roundCorners`) and the smooth curve of a control polygon (`smoothRing`), shared by the room and building generators; a ring with fewer points, within a tolerance of its own for every edge (`simplifyRing`) |
 | `prkos/geometry/polygonSlabs.hpp` | decomposition of polygons with holes into trapezoids |
 | `prkos/geometry/polygonBooleans.hpp` | union, difference and intersection of polygons of any angle with a label kept on every edge (`combine`), point-in-region (`covers`), and a polyline trimmed by a region (`trimPath`), for the tunnels of the building generator |
-| `prkos/geometry/daylight.hpp` | `daylight`: how much of the sky and the sun reaches the inside of rooms, tunnels and caves, through the gaps in what encloses them and their rear windows, on a lattice in the level's plane |
+| `prkos/geometry/daylight.hpp` | `sampleDaylight`: how much of the sky and the sun reaches each place, on a lattice over the dark ones, and `Daylight`, its result |
 
 Depends on: `core`. Target: `prkos::geometry`. No SDL: the camera is pure arithmetic.
 

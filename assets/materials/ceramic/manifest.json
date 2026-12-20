@@ -10,9 +10,6 @@
   "wear": {
     "sizeM": 2.56,
     "pixels": 256,
-    "maps": {
-      "chips": "../seed-and-sprocket-v3/breakup/breakup-chips-a.growth.png",
-      "scratches": "../seed-and-sprocket-v3/breakup/breakup-scratches-a.growth.png"
-    }
+    "maps": { "chips": "chips.png", "scratches": "scratches.png" }
   }
 }

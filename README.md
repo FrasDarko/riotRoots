@@ -6,11 +6,11 @@ characters are tuned in.
 | Folder | What it is |
 | --- | --- |
 | [prkosEngine/](prkosEngine/) | **Prkos Engine** — a reusable C++20 engine: geometry, procedural generation of terrain and buildings, the level format, rendering and platform access. It does not know this game. |
-| [foundry/](foundry/) | **Foundry** — the level editor. The designer paints walkable surfaces and rough building shapes; the engine generates rock, structures and detail around them. |
+| [foundry/](foundry/) | **Foundry** — the level editor. The designer draws the terrain's curves and rough building shapes; the engine generates rock, buildings and detail from them. |
 | [seedAndSprocket/](seedAndSprocket/) | **Seed & Sprocket** — the game, built on the engine, playing levels saved by Foundry. |
 | [puppetworks/](puppetworks/) | **Puppetworks** — the character workbench: every movement and animation on a test course that can be edited, graphs and sliders for every parameter, a rig viewer. |
 | [toolkit/](toolkit/) | What the two tools share: the Dear ImGui lifetime, a graph editor, parameter panels. |
-| [assets/](assets/) | All media: levels, materials, characters' skins, courses, seed kinds, sprites, licences. |
+| [assets/](assets/) | All media: levels, materials, characters' skins, courses, seed kinds, licences. |
 | [docs/](docs/) | Architecture, workflow, standards, performance. |
 | [tools/](tools/) | Developer scripts: layering and link checks. |
 

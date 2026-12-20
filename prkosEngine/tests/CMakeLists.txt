@@ -6,14 +6,14 @@
 #     cmake --build --preset release --target update-terrain-fixtures    the same for the terrain
 #
 # Test input comes from two places: small engine-only fixtures in tests/fixtures, and the shared
-# media folder (levels, material catalog) that the game and Foundry also use.
+# media folder (levels, materials, characters) that the game and Foundry also use.
 set(PRKOS_TEST_ASSETS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../assets" CACHE PATH
     "Folder with levels/ and materials/ used as engine test input")
 set(assets "${PRKOS_TEST_ASSETS_DIR}")
 set(fixtures "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 set(PRKOS_ENGINE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE INTERNAL "Engine root, for tests of private headers")
 
-if(NOT EXISTS "${assets}/materials/catalog.json")
+if(NOT EXISTS "${assets}/levels/examples")
     message(STATUS "Prkos Engine tests skipped: no media at ${assets}")
     return()
 endif()
@@ -56,7 +56,7 @@ prkos_engine_test_program(room_shape_tests roomShapeTests.cpp LIBS prkos::level)
 prkos_engine_test_program(level_terrain_tests levelTerrainTests.cpp LIBS prkos::level Threads::Threads)
 prkos_engine_test_program(level_daylight_tests levelDaylightTests.cpp LIBS prkos::level)
 prkos_engine_test_program(level_buildings_tests levelBuildingsTests.cpp LIBS prkos::level)
-prkos_engine_test_program(painter_tests painterTests.cpp LIBS prkos::runtime)
+prkos_engine_test_program(detail_tests detailTests.cpp LIBS prkos::render)
 prkos_engine_test_program(engine_snapshot engineSnapshot.cpp LIBS prkos::runtime)
 prkos_engine_test_program(building_scene_tests buildingSceneTests.cpp LIBS prkos::runtime)
 
@@ -93,16 +93,15 @@ add_test(NAME engine.level.terrain COMMAND level_terrain_tests)
 add_test(NAME engine.level.daylight COMMAND level_daylight_tests "${assets}/levels/examples/set-in-rock-2.json")
 add_test(NAME engine.level.buildings COMMAND level_buildings_tests)
 add_test(NAME engine.runtime.building-scene COMMAND building_scene_tests "${assets}/levels/examples/set-in-rock.json")
-add_test(NAME engine.render.paint-meshes COMMAND painter_tests
-    "${assets}/materials" "${CMAKE_CURRENT_BINARY_DIR}/painter-roundtrip.foundry.json")
+add_test(NAME engine.render.tile-levels COMMAND detail_tests)
 
 # The maps of the buildings' ceramic against the rules of their folder's README.
 prkos_engine_test_program(ceramic_tile_tests ceramicTileTests.cpp INTERNAL
     LIBS prkos::render nlohmann_json::nlohmann_json)
 add_test(NAME engine.render.ceramic-tile COMMAND ceramic_tile_tests "${assets}/materials")
 
-# The terrain's GPU shading against the painter's picture, and the sun's shadows of rock and rooms. Needs an SDL GPU device (no window); skipped
-# (exit code 77) without one.
+# The terrain's GPU shading against the painter's picture, and the sun's shadows of rock and buildings. Needs an
+# SDL GPU device (no window); skipped (exit code 77) without one.
 prkos_engine_test_program(terrain_shading_tests terrainShadingTests.cpp INTERNAL
     LIBS prkos::render nlohmann_json::nlohmann_json)
 add_dependencies(terrain_shading_tests prkos_assets)
@@ -150,8 +149,7 @@ foreach(file IN LISTS level_files)
     list(APPEND snapshot_inputs "level:${file}")
 endforeach()
 set(golden "${CMAKE_CURRENT_SOURCE_DIR}/golden")
-set(catalog "${assets}/materials/catalog.json")
-add_test(NAME engine.snapshot COMMAND engine_snapshot check "${golden}" "${catalog}" ${snapshot_inputs})
+add_test(NAME engine.snapshot COMMAND engine_snapshot check "${golden}" ${snapshot_inputs})
 add_custom_target(update-snapshots
-    COMMAND engine_snapshot write "${golden}" "${catalog}" ${snapshot_inputs}
+    COMMAND engine_snapshot write "${golden}" ${snapshot_inputs}
     COMMENT "Rewriting golden snapshots: review the diff before committing" VERBATIM)

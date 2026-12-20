@@ -45,9 +45,8 @@ Game::Game(const Options& requested)
     : options(requested),
       window({.title = "Seed & Sprocket", .width = 1280, .height = 720, .hidden = requested.hidden}),
       graphics(window.handle()),
-      painter(requireGpu(graphics), graphics.renderer(), prkos::platform::assetRoot(), true),
-      terrainLayer(requireGpu(graphics), prkos::platform::assetRoot()),
-      earthLayer(requireGpu(graphics), prkos::platform::assetRoot(), 2), world(levelToLoad(requested)),
+      painter(requireGpu(graphics), graphics.renderer(), prkos::platform::assetRoot()),
+      terrainLayer(requireGpu(graphics), prkos::platform::assetRoot()), world(levelToLoad(requested)),
       levelArena(world.ground(), world.bounds(), startOf(requested)),
       seedKinds(play::loadSeedKinds(prkos::platform::assetRoot() / "seeds" / "kinds.json", behaviours)),
       session(levelArena.arena(), tuning, seedKinds, behaviours, setupOf(requested)),
@@ -105,7 +104,6 @@ Game::Game(const Options& requested)
                                                           session.crawler(0).pose().position.y});
         camera.focus({start.x, start.y - lookAboveFeetM}, followWidthM);
     }
-    look.detail = options.detail;
     look.perspective = world.perspective();
     if (options.daySeconds > 0) {
         day.emplace(options.daySeconds, options.dayStart);
@@ -122,8 +120,6 @@ Game::Game(const Options& requested)
                                                        .unitsPerMetre = prkos::terrainUnitsPerMetre,
                                                        .frontZ = terrain->frontZ};
         terrainLayer.show({terrain, &terrain->scene}, placement, world.buildings().contact);
-        const auto& works = world.earthworks();
-        earthLayer.show({works, &works->scene}, placement);
         SDL_Log("Terrain generated in %.1f ms (%zu pieces %.1f, joined %.1f, ground %.1f)",
                 terrain->piecesMs + terrain->joinMs + terrain->surveyMs, terrain->pieces.size(),
                 terrain->piecesMs, terrain->joinMs, terrain->surveyMs);
@@ -141,7 +137,7 @@ Game::Game(const Options& requested)
     if (!SDL_SetRenderVSync(graphics.renderer(), 0)) {
         SDL_Log("Vertical sync could not be set: %s", SDL_GetError());
     }
-    SDL_Log("Level ready in %.1f ms: %zu structures to draw", world.loadMs(), world.scene().size());
+    SDL_Log("Level ready in %.1f ms", world.loadMs());
 }
 
 int Game::run() {
@@ -159,7 +155,7 @@ int Game::run() {
         // The scripted player runs on a clock of its own, 60 frames a second whatever the machine does, so
         // that its pictures are the same everywhere; so does the camera that follows it.
         // A bounded run (--frames) plays only on the frames it counts, so that the picture after N frames is
-        // the same whatever the background loading of materials did meanwhile.
+        // the same however long the rock took to paint meanwhile.
         const bool playing = options.frames == 0 || lastFrameComplete;
         const double playSeconds = options.demo ? demoFrameSeconds : elapsed;
         if (playing) {
@@ -176,8 +172,8 @@ int Game::run() {
             continue;
         }
         const bool complete = draw(accumulator / stepSeconds);
-        // A bounded run measures and captures the finished picture: frames shown while materials are
-        // still loading in the background do not count (for at most loadingAllowanceSeconds).
+        // A bounded run measures and captures the finished picture: frames shown while rock is
+        // still being painted in the background do not count (for at most loadingAllowanceSeconds).
         loadingSeconds += complete ? 0 : elapsed;
         lastFrameComplete = complete;
         if (complete || options.frames == 0 || loadingSeconds > loadingAllowanceSeconds) {
@@ -325,23 +321,18 @@ bool Game::draw(double alpha) {
     }
     const prkos::Camera view = shown = camera.interpolated(alpha);
     terrainLayer.setDetail(options.detail);
-    earthLayer.setDetail(options.detail);
-    // The rock behind the structures and in front of them where they are dug in, drawn and lit with them.
-    frameRate.rockMissing =
-        terrainLayer.prepare(view, viewport).missing + earthLayer.prepare(view, viewport).missing;
+    frameRate.rockMissing = terrainLayer.prepare(view, viewport).missing;
     cast.dress(session, levelArena.originM());
     look.sky = day ? std::optional(day->light()) : std::nullopt;
     if (lanterns) {
         lanterns->gather(session, lanternCarrier(), cast, levelArena.originM(), look.perspective.rise,
                          view.center, look.lamps);
     }
-    prkos::paint::Backdrop backdrop{terrainLayer.quads(), earthLayer.quads(), world.daylight()};
-    world.buildings().show(backdrop);
-    const auto stats =
-        painter.draw(world.scene(), view, viewport, look, options.synchronize, backdrop, cast.instances());
+    prkos::paint::Backdrop level{.rock = terrainLayer.quads(), .daylight = world.daylight()};
+    world.buildings().show(level);
+    painter.draw(view, viewport, look, options.synchronize, level, cast.instances());
     Lanterns::drawGlows(renderer, view, viewport, look.lamps);
-    const bool finished =
-        !stats.pending && (!world.terrain() || (terrainLayer.complete() && earthLayer.complete()));
+    const bool finished = !world.terrain() || terrainLayer.complete();
     const bool lastFrame = options.frames > 0 && static_cast<int>(frameMs.size()) + 1 >= options.frames;
     if (lastFrame && finished && !options.capture.empty()) {
         prkos::platform::SdlOwner<SDL_Surface, SDL_DestroySurface> pixels(

@@ -3,11 +3,11 @@
 # Source of truth is the repository's assets/ folder. The staged copy keeps the same relative
 # paths, so code written against <executable folder>/assets works unchanged in a packaged build:
 #
-#     assets/shaders/*.spv          compiled from prkosEngine/render/shaders (and foundry/shaders)
-#     assets/materials/...          material catalog, maps and skins
+#     assets/shaders/*.spv          compiled from prkosEngine/render/shaders
+#     assets/materials/...          the rock's tiles and the buildings' ceramic
 #     assets/levels/examples/...    levels offered in Foundry's File > Examples menu
 #     assets/characters/, items/, seeds/   the skins of characters and what they hold, the seed kinds
-#     assets/sprites/, licenses/    small fixed media
+#     assets/licenses/              licences of what is shipped
 #
 # assets/history and assets/reference are development media and are never staged.
 include_guard(GLOBAL)
@@ -31,7 +31,6 @@ endfunction()
 set(PRKOS_STAGE_STAMPS)
 prkos_stage_directory(materials materials)
 prkos_stage_directory(examples levels/examples)
-prkos_stage_directory(sprites sprites)
 prkos_stage_directory(licenses licenses)
 prkos_stage_directory(characters characters) # the batters' and Crawlers' skins (the game, Puppetworks)
 prkos_stage_directory(items items)

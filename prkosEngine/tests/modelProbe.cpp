@@ -83,24 +83,21 @@ struct Level {
     std::optional<BuiltGround> ground;
     paint::BuildingScene buildings;
     std::shared_ptr<const geometry::Daylight> daylight;
-    LevelDaylight daylightCache;
 
     explicit Level(const std::filesystem::path& file) : document(LevelDocument::load(file)) {
         if (document.terrain) {
             terrain = generateTerrain(*document.terrain, TerrainDetail::Full, nullptr, document.perspective,
                                       document.contentBounds());
         }
-        ConstructionIslands islands;
-        islands.update(document, terrain ? terrain->ground : GroundSurvey{});
         const auto built = castBuildings(document, terrain);
         ground.emplace(terrain ? terrain->ground : GroundSurvey{}, built);
         buildings = paint::prepareBuildingScene(document, built, terrain.get(), ground->walks);
-        daylight = daylightCache.update(islands, terrain.get(), document.perspective);
+        daylight = LevelDaylight().update(terrain);
     }
     /// What a frame draws of it, with the rock of `rock` as prepared.
     paint::Backdrop backdrop(const paint::TerrainLayer& rock) const {
         paint::Backdrop made;
-        made.behind = rock.quads();
+        made.rock = rock.quads();
         made.daylight = daylight;
         buildings.show(made);
         return made;
@@ -237,8 +234,8 @@ paint::RenderStats drawFinished(Studio& studio, paint::PainterlyRenderer& painte
         check(SDL_SetRenderDrawColor(studio.renderer, 18, 27, 33, 255) && SDL_RenderClear(studio.renderer),
               "Clear the target");
         rock.prepare(camera, studio.viewport());
-        stats = painter.draw({}, camera, studio.viewport(), look, true, level.backdrop(rock), models);
-        if (!stats.pending && rock.complete()) {
+        stats = painter.draw(camera, studio.viewport(), look, true, level.backdrop(rock), models);
+        if (rock.complete()) {
             break;
         }
         SDL_Delay(5);
@@ -505,7 +502,7 @@ int run(int argc, char** argv) {
                     check(SDL_RenderClear(studio.renderer), "Clear the target");
                     rock.prepare(camera, studio.viewport());
                     const auto stats =
-                        painter.draw({}, camera, studio.viewport(), look, true, level.backdrop(rock), drawn);
+                        painter.draw(camera, studio.viewport(), look, true, level.backdrop(rock), drawn);
                     gpu.push_back(stats.fenceMs + stats.submitMs);
                     cpu.push_back(stats.encodeMs);
                     SDL_RenderPresent(studio.renderer);

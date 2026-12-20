@@ -1,9 +1,9 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 // A model's surface (prkos::paint::ModelInstance, model.vert): its glTF material (base colour, normal map,
-// occlusion, roughness and metal, emission) lit by the level's light as rooms and castings are
+// occlusion, roughness and metal, emission) lit by the level's light
 // (surfaceLight.glsl): the sun and the ambient light, the daylight, the lamps, and the shadows the rock, the
-// rooms and the other models cast on it, which model.vert finds for each vertex.
+// buildings and the other models cast on it, which model.vert finds for each vertex.
 layout(location = 0) in vec3 normalM;
 layout(location = 1) in vec4 tangentM;
 layout(location = 2) in vec2 uv;
@@ -18,13 +18,8 @@ layout(set = 2, binding = 1) uniform sampler2D normalMap;     // Tangent space, 
 layout(set = 2, binding = 2) uniform sampler2D roughMetalMap; // Roughness in green, metal in blue.
 layout(set = 2, binding = 3) uniform sampler2D occlusionMap;  // Ambient occlusion in red.
 layout(set = 2, binding = 4) uniform sampler2D emissiveMap;   // sRGB.
-// The sun's shadow lattice (shadow.glsl), which surfaceLight.glsl declares its lookup with: the shadow the
-// rock and the rooms cast, softened, its depth (far where empty), the lamps' shadows.
-layout(set = 2, binding = 5) uniform sampler2D castShadow;
-layout(set = 2, binding = 6) uniform sampler2D latticeDepth;
-layout(set = 2, binding = 7) uniform sampler2D lampShadow;
 // How much of the sky and of the sun reaches each point of the level (prkos/geometry/daylight.hpp).
-layout(set = 2, binding = 8) uniform sampler2D daylightMap;
+layout(set = 2, binding = 5) uniform sampler2D daylightMap;
 layout(set = 3, binding = 0, std140) uniform Material {
     vec4 baseColour; // Linear, times the instance's tint; alpha.
     vec4 lightMode;  // Towards the sun (x right, y down, z towards the viewer); the view (unused).
@@ -34,7 +29,6 @@ layout(set = 3, binding = 0, std140) uniform Material {
 };
 #include "surfaceLight.glsl"
 #include "lamp.glsl"
-#include "shadow.glsl"
 void main() {
     vec4 base = baseColour * texture(baseColourMap, uv);
     base.a = coverage.x > 0. ? base.a : baseColour.a;
@@ -55,7 +49,7 @@ void main() {
     vec3 n = vec3(level.xy, -level.z);
 
     // The light that reaches it: the daylight where it lies in the plane of the level (as much lower as it
-    // is drawn higher for lying further back), and what the shadows of rock, rooms and models leave.
+    // is drawn higher for lying further back), and what the shadows of rock, buildings and models leave.
     vec2 day = daylightAt(positionM + vec2(0., lampFrame.x * depthMetres));
     float sunLit = receiveCast(positionM, z, day.y, sunShadow, lampShadows);
     vec4 roughMetal = texture(roughMetalMap, uv);

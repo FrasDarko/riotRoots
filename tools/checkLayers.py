@@ -45,9 +45,8 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "procgen/terrainContact": {"core", "geometry", "procgen/terrain", "procgen/buildings"},
     "level": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/architecture",
               "procgen/buildings"},
-    "render": {"core", "math", "model", "geometry", "procgen/structure", "procgen/terrain",
-               "procgen/terrainPaint", "procgen/architecture", "procgen/buildings",
-               "procgen/terrainContact"},
+    "render": {"core", "math", "model", "geometry", "procgen/terrain", "procgen/terrainPaint",
+               "procgen/buildings", "procgen/terrainContact"},
     "runtime": {"core", "geometry", "procgen/structure", "procgen/terrain", "procgen/terrainPaint",
                 "procgen/architecture", "procgen/buildings", "procgen/terrainContact", "level", "render"},
     "platform": {"core", "geometry", "input"},
@@ -64,9 +63,8 @@ FOUNDRY_FOLDERS: dict[str, set[str]] = {
     "ui": {"graphics"},
     "view": {"graphics", "editing"},
     "editor": {"editing", "graphics", "ui", "view"},
-    "labs": {"editing", "graphics", "ui", "view"},
-    "app": {"editing", "graphics", "ui", "view", "editor", "labs"},
-    "tests": {"editing", "graphics", "ui", "view", "editor", "labs"},
+    "app": {"editing", "graphics", "ui", "view", "editor"},
+    "tests": {"editing", "graphics", "ui", "view", "editor"},
 }
 
 # Seed & Sprocket folder -> game folders it may include. "play" is the headless, unit-tested rules; "arena"

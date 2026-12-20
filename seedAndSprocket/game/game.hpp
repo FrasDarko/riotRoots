@@ -52,7 +52,7 @@ private:
     static constexpr double stepSeconds = 1.0 / 120.0;
     /// A long stall (debugger, window drag) must not be simulated in one burst afterwards.
     static constexpr double longestFrameSeconds = 0.25;
-    /// A bounded run (`--frames`) waits this long for background loading before counting frames anyway.
+    /// A bounded run (`--frames`) waits this long for the rock to be painted before counting frames anyway.
     static constexpr double loadingAllowanceSeconds = 30;
     /// Play shows at most so many frames a second (there is no vertical sync); a bounded run is not limited.
     static constexpr double frameLimitHz = 120;
@@ -67,7 +67,7 @@ private:
     /// there; the camera follows it again. Nothing happens over the pit.
     void startAt(prkos::WorldPoint point);
     void simulate(double seconds);
-    /// @return False while the picture is incomplete because materials are still loading.
+    /// @return False while the picture is incomplete because rock is still being painted.
     bool draw(double alpha);
     /// @return The batter who carries the lantern: the one the keyboard drives, else the first; -1 for none.
     int lanternCarrier() const;
@@ -84,7 +84,6 @@ private:
     prkos::platform::GraphicsDevice graphics;
     prkos::paint::PainterlyRenderer painter;
     prkos::paint::TerrainLayer terrainLayer;
-    prkos::paint::TerrainLayer earthLayer; ///< The rock laid over the rooms, drawn after them.
     World world;
     prkos::platform::InputDevices inputDevices;
     arena::LevelArena levelArena; ///< The level's ground and where characters start.
@@ -105,7 +104,7 @@ private:
     std::optional<Lanterns> lanterns; ///< The lamps, when there are any.
     prkos::paint::Appearance look;    ///< How the level is drawn: its view, the sky's light and the lamps.
     bool freeCameraOn = false;        ///< The keyboard flies the camera; the characters stand.
-    bool lastFrameComplete = false;   ///< The last picture was complete (no material was still loading).
+    bool lastFrameComplete = false;   ///< The last picture was complete (no rock was still being painted).
     FreeCamera camera;
     prkos::Camera shown;                      ///< The view of the last picture: what a click points into.
     std::optional<prkos::WorldPoint> clicked; ///< Where the next frame of play puts the character.

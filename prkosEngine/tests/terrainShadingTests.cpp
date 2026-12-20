@@ -119,9 +119,8 @@ std::vector<std::uint8_t> draw(PainterlyRenderer& painter, SDL_Renderer* rendere
     const Viewport viewport{SIZE, SIZE, SIZE, SIZE};
     const Camera camera{{8, 8}, 1}; // 16 pixels per metre
     requireGpu(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) && SDL_RenderClear(renderer), "Clear the target");
-    painter.draw({}, camera, viewport, look, true,
-                 Backdrop{.behind = tiles,
-                          .front = {},
+    painter.draw(camera, viewport, look, true,
+                 Backdrop{.rock = tiles,
                           .daylight = std::move(daylight),
                           .cut = std::move(cut),
                           .buildings = std::move(buildings)},
@@ -394,8 +393,8 @@ struct SlantingSurface {
                                    const buildings::Material& made, const Camera& camera) const {
         requireGpu(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) && SDL_RenderClear(renderer),
                    "Clear the target");
-        painter.draw({}, camera, {SIZE, SIZE, SIZE, SIZE}, look, true,
-                     Backdrop{.behind = {}, .front = {}, .buildings = shown, .buildingMaterial = made});
+        painter.draw(camera, {SIZE, SIZE, SIZE, SIZE}, look, true,
+                     Backdrop{.rock = {}, .buildings = shown, .buildingMaterial = made});
         return readBack(renderer);
     }
 };
@@ -1075,13 +1074,11 @@ int main(int argc, char** argv) {
                         seen.center.x += movedM * frame;
                         buildings::Material made;
                         made.seed = anew ? std::uint32_t(frame) : 0;
-                        ms.push_back(painter
-                                         .draw({}, seen, hd, look, true,
-                                               Backdrop{.behind = view,
-                                                        .front = {},
-                                                        .buildings = built,
-                                                        .buildingMaterial = made})
-                                         .fenceMs);
+                        ms.push_back(
+                            painter
+                                .draw(seen, hd, look, true,
+                                      Backdrop{.rock = view, .buildings = built, .buildingMaterial = made})
+                                .fenceMs);
                         SDL_RenderPresent(renderer);
                     }
                     std::ranges::sort(ms);

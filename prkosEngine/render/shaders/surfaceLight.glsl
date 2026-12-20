@@ -1,13 +1,10 @@
-// The level's light on a surface, shared by every shader that lights one as the rooms are lit: rooms and
-// castings (casting.frag) and models (model.frag). One light model, so that whatever stands in the level
-// answers the sun, the ambient light, the daylight, the lamps and the shadows alike.
+// The level's light on a model's surface (model.frag): the sun, the ambient light, the daylight, the lamps and
+// the shadows, as they light the rock and the buildings.
 //
-// The including shader declares before it: the samplers castShadow, latticeDepth and lampShadow (shadow.glsl)
-// and daylightMap, and a uniform block at set 3, binding 0 with `lightMode`: the direction towards the sun in
-// xyz (x right, y down, z towards the viewer; the sky's under prkos::paint::SkyLight), the view
-// (prkos::paint::View) in w. It includes lamp.glsl and
-// shadow.glsl after this file, which uses them through the declarations below (includes stay one level deep).
-// A shader given the shadows on its surface (model.frag, from model.vert) takes the light through receiveCast.
+// The including shader declares before it: the sampler daylightMap, and a uniform block at set 3, binding 0
+// with `lightMode`: the direction towards the sun in xyz (x right, y down, z towards the viewer; the sky's
+// under prkos::paint::SkyLight). It includes lamp.glsl after this file, which uses it through the declarations
+// below (includes stay one level deep).
 layout(set = 3, binding = 1, std140) uniform Sun {
     // The sun's shadow lattice: its corner in the mesh's metres, texels per metre, 1 when cast.
     vec4 lattice;
@@ -18,8 +15,7 @@ layout(set = 3, binding = 1, std140) uniform Sun {
     vec4 lampFrame; // The lamps (lamp.glsl), in the mesh's metres.
     vec4 lamps[8];
     // The daylight's first node in the mesh's metres, its nodes per metre, 1 when there is one; its nodes
-    // across and down, how much lower than where it lies the mesh is drawn, and how far above itself a face
-    // running back from an upper edge looks up its light.
+    // across and down.
     vec4 daylight;
     vec4 daylightFrame;
     // The sky's light (prkos::paint::SkyLight; all ones in the level's own): of the ambient light and of the
@@ -28,8 +24,6 @@ layout(set = 3, binding = 1, std140) uniform Sun {
 };
 vec3 lampLight(int i, vec2 positionM, float z, out vec3 towards);
 vec3 compressed(vec3 c);
-void latticeShadows(sampler2D sunSoft, sampler2D lampSoft, sampler2D depth, vec4 lattice, vec2 size,
-                    vec2 position, float z, bool lamps, out float sun, out vec4 lamp);
 
 // How much of the sky (x) and of the sun (y) reaches the point `at` of the plane of the level, in the mesh's
 // metres (prkos/geometry/daylight.hpp): all of it without a daylight field and outside it.
@@ -48,7 +42,7 @@ vec3 displayColor(vec3 linearColor) {
                greaterThan(linearColor, vec3(.0031308)));
 }
 // What the lamps send to this surface (lamp.glsl), the directions towards them, and how much of it their
-// shadows leave (receiveLight).
+// shadows leave (receiveCast).
 vec3 lampReceived[4], lampTowards[4];
 vec4 lampLit;
 // The light that reaches a surface drawn at `positionM` (the mesh's metres), `z` deep (the terrain's units),
@@ -62,17 +56,9 @@ float receiveCast(vec2 positionM, float z, float daySun, float sunCast, vec4 lam
     }
     return (1. - light.z * sunCast) * daySun;
 }
-// receiveCast in the shadows rock, rooms and models cast there, as the lattice holds them.
-float receiveLight(vec2 positionM, float z, float daySun) {
-    float sunCast;
-    vec4 lampCast;
-    latticeShadows(castShadow, lampShadow, latticeDepth, lattice, latticeSize.xy, positionM, z,
-                   latticeSize.z != 0., sunCast, lampCast);
-    return receiveCast(positionM, z, daySun, sunCast, lampCast);
-}
 // The level's light on a surface of normal `n` reached by `visibility` of the ambient light and `sunLit` of
-// the sun's, and the lamps' light (receiveLight): the rock's shading value, lifted as the rock's ramp lifts it
-// (light.w), in linear light (the rock is shaded in the display's values, a room in linear light), so that a
+// the sun's, and the lamps' light (receiveCast): the rock's shading value, lifted as the rock's ramp lifts it
+// (light.w), in linear light (the rock is shaded in the display's values, a model in linear light), so that a
 // face turned to the viewer in full sun shows its material's own colour, and a shadow on it is as deep as on
 // the rock.
 vec3 levelLight(vec3 n, float visibility, float sunLit) {

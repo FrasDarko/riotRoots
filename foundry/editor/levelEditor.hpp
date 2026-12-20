@@ -30,14 +30,16 @@ public:
     /// @brief Render a clean gallery frame using the same canvas, culling and published meshes as editing.
     /// @param widthM Horizontal world extent around the camera centre, in metres.
     /// @param look Capture lighting and material inspection channel, applied before drawing.
+    /// @param fineness How finely the rock is painted.
     void captureCanvas(Graphics& graphics, prkos::Camera& camera, const prkos::Viewport& view, double widthM,
-                       bool trace, const prkos::paint::Appearance& look, bool diagnostics);
+                       bool trace, const prkos::paint::Appearance& look, prkos::paint::Detail fineness,
+                       bool diagnostics);
     /// @return True after the user confirms a pending window close.
     bool closing() const {
         return closeApproved;
     }
-    /// @return Whether background work (materials, terrain tiles, a terrain preview) will still change
-    /// the picture: the caller keeps drawing instead of waiting for input.
+    /// @return Whether background work (terrain tiles, a terrain preview, the traces of buildings) will still
+    /// change the picture: the caller keeps drawing instead of waiting for input.
     bool busy() const;
     /// @brief Record edit-to-presentation latency from monotonic SDL ticks.
     void presented(double frameMs, bool trace);
@@ -94,6 +96,7 @@ private:
     bool snapGrid{}, showGrid = true;
     bool overlays = true, materialAvailable{};
     prkos::paint::Appearance appearance;
+    prkos::paint::Detail detail = prkos::paint::Detail::Full; ///< How finely the rock is painted.
     prkos::paint::RenderStats renderStats;
     /// The metric grid of the last drawn canvas, in its drawable pixels, for the scale that workspace()
     /// writes along the axes. `step` is 0 while the grid is hidden.
@@ -102,8 +105,6 @@ private:
         prkos::PixelPoint origin{};                           ///< Where the axes cross; may lie outside.
         std::vector<std::pair<double, double>> columns, rows; ///< Every line: (metres, pixel x or y).
     } gridScale;
-    Uint64 deferredStart{};
-    const char* deferredEdit = nullptr;
     SdlOwner<SDL_Texture, SDL_DestroyTexture> canvas;
     prkos::Viewport canvasView{1, 1, 1, 1};
     prkos::Camera lastCamera{};

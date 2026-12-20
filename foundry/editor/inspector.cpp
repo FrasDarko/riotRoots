@@ -4,19 +4,17 @@
 #include <algorithm>
 #include <cmath>
 #include <imgui.h>
+#include <iterator>
 
 namespace foundry {
 namespace {
-constexpr const char* viewHints[] = {"Paint with the registered textures and directional preview light.",
-                                     "Inspect the exact filled structure and its openings.",
-                                     "Identify the material covering each visible pixel.",
-                                     "Inspect pigmentation without directional lighting.",
-                                     "Inspect material registration using 0.1 metre cells.",
-                                     "Inspect the surface normal in world coordinates.",
-                                     "Inspect registered material height.",
-                                     "Inspect the roughness driving specular highlights.",
-                                     "Inspect the exposed brass material mask.",
-                                     "Inspect tonal contrast in the lit painterly image without hue."};
+constexpr const char* viewHints[] = {"The level as it is lit.",
+                                     "The buildings in one flat grey: their exact shape and openings.",
+                                     "The buildings' material without light.",
+                                     "Bands half a metre wide: where the material lies in space.",
+                                     "The buildings' normals, with the relief of their material.",
+                                     "The lit level without colour, to judge its contrast."};
+static_assert(std::size(viewHints) == size_t(prkos::paint::View::Count));
 // By prkos::paint::Detail.
 constexpr const char* detailNames[] = {"Quarter", "Half", "Full"};
 constexpr const char* detailHints[] = {
@@ -200,10 +198,9 @@ void LevelEditor::inspect(prkos::Camera& camera) {
             tip("Show the outlines, openings and points of the buildings. G");
             section("DETAIL");
             for (int i = int(prkos::paint::Detail::Count) - 1; i >= 0; --i) {
-                const auto detail = prkos::paint::Detail(i);
-                if (ImGui::RadioButton(detailNames[i], appearance.detail == detail) &&
-                    appearance.detail != detail) {
-                    appearance.detail = detail;
+                const auto choice = prkos::paint::Detail(i);
+                if (ImGui::RadioButton(detailNames[i], detail == choice) && detail != choice) {
+                    detail = choice;
                     dirtyCanvas = true;
                 }
                 tip(detailHints[i]);

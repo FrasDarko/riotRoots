@@ -366,8 +366,7 @@ void LevelEditor::dialogs(prkos::Camera& camera, Graphics& graphics) {
 }
 void LevelEditor::paintCanvas(Graphics& graphics, const prkos::Camera& camera, float scale) {
     const auto revision = session.currentRevision();
-    const bool mapsReady = renderStats.pending && graphics.materialRenderer()->hasReadyMaps();
-    repainted = dirtyCanvas || mapsReady || paintedRevision != revision || lastScale != scale ||
+    repainted = dirtyCanvas || paintedRevision != revision || lastScale != scale ||
                 lastCamera.zoom != camera.zoom || lastCamera.center.x != camera.center.x ||
                 lastCamera.center.y != camera.center.y;
     sceneMs = 0;

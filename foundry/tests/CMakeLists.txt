@@ -39,7 +39,7 @@ add_test(NAME foundry.editing.buildings COMMAND building_editing_tests)
 # (exit code 77) where there is no desktop session or GPU.
 add_executable(terrain_tool_tests terrainToolTests.cpp)
 target_link_libraries(terrain_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
-add_dependencies(terrain_tool_tests foundry_assets)
+add_dependencies(terrain_tool_tests prkos_assets prkos_toolkit_assets)
 prkos_warnings(terrain_tool_tests)
 prkos_windows_runtime(terrain_tool_tests)
 add_test(NAME foundry.editor.terrain-tool COMMAND terrain_tool_tests
@@ -53,7 +53,7 @@ set_tests_properties(foundry.editor.terrain-tool PROPERTIES SKIP_RETURN_CODE 77 
 # The Rock look section of the Terrain tab and its mask views, the same way.
 add_executable(rock_look_tool_tests rockLookToolTests.cpp)
 target_link_libraries(rock_look_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
-add_dependencies(rock_look_tool_tests foundry_assets)
+add_dependencies(rock_look_tool_tests prkos_assets prkos_toolkit_assets)
 prkos_warnings(rock_look_tool_tests)
 prkos_windows_runtime(rock_look_tool_tests)
 add_test(NAME foundry.editor.rock-look COMMAND rock_look_tool_tests
@@ -64,7 +64,7 @@ set_tests_properties(foundry.editor.rock-look PROPERTIES SKIP_RETURN_CODE 77 LAB
 # The Building tool and the Buildings tab: rooms drawn, moved, resized and deleted, and the casting style.
 add_executable(building_tool_tests buildingToolTests.cpp)
 target_link_libraries(building_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
-add_dependencies(building_tool_tests foundry_assets)
+add_dependencies(building_tool_tests prkos_assets prkos_toolkit_assets)
 prkos_warnings(building_tool_tests)
 prkos_windows_runtime(building_tool_tests)
 add_test(NAME foundry.editor.building COMMAND building_tool_tests
@@ -75,7 +75,7 @@ set_tests_properties(foundry.editor.building PROPERTIES SKIP_RETURN_CODE 77 LABE
 # The traces where buildings meet the rock: shown, hidden, following a moved building, idle otherwise.
 add_executable(building_contact_tests buildingContactTests.cpp)
 target_link_libraries(building_contact_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
-add_dependencies(building_contact_tests foundry_assets)
+add_dependencies(building_contact_tests prkos_assets prkos_toolkit_assets)
 prkos_warnings(building_contact_tests)
 prkos_windows_runtime(building_contact_tests)
 add_test(NAME foundry.editor.building-contacts COMMAND building_contact_tests
@@ -86,7 +86,7 @@ set_tests_properties(foundry.editor.building-contacts PROPERTIES SKIP_RETURN_COD
 # The Building tool's Tunnel mode: tunnels drawn, branched, edited, deleted and their settings changed.
 add_executable(building_tunnel_tool_tests buildingTunnelToolTests.cpp)
 target_link_libraries(building_tunnel_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
-add_dependencies(building_tunnel_tool_tests foundry_assets)
+add_dependencies(building_tunnel_tool_tests prkos_assets prkos_toolkit_assets)
 prkos_warnings(building_tunnel_tool_tests)
 prkos_windows_runtime(building_tunnel_tool_tests)
 add_test(NAME foundry.editor.building-tunnel COMMAND building_tunnel_tool_tests
@@ -97,7 +97,7 @@ set_tests_properties(foundry.editor.building-tunnel PROPERTIES SKIP_RETURN_CODE 
 # The Building tool's Platform mode: platforms drawn, snapped, edited, deleted and their supports switched.
 add_executable(building_platform_tool_tests buildingPlatformToolTests.cpp)
 target_link_libraries(building_platform_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
-add_dependencies(building_platform_tool_tests foundry_assets)
+add_dependencies(building_platform_tool_tests prkos_assets prkos_toolkit_assets)
 prkos_warnings(building_platform_tool_tests)
 prkos_windows_runtime(building_platform_tool_tests)
 add_test(NAME foundry.editor.building-platform COMMAND building_platform_tool_tests

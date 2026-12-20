@@ -1,6 +1,6 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-// The shadow the rock, the rooms, the castings and the buildings cast on a texel of the shadow lattice: 1
+// The shadow the rock and the buildings cast on a texel of the shadow lattice: 1
 // where a ray towards the light meets any of them in front of it. Step 4 of the terrain painter
 // (prkos::terrain::paint), the same march (latticeMarch.glsl): one texel per step, skipping 16 x 16 and
 // 4 x 4 blocks whose nearest depth lies behind the ray.

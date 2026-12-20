@@ -7,8 +7,8 @@
 ///
 /// Usage:
 /// @code
-///   engine_snapshot write <goldenDir> <catalog.json> level:windows.json level:rock-gallery.json ...
-///   engine_snapshot check <goldenDir> <catalog.json> level:windows.json level:rock-gallery.json ...
+///   engine_snapshot write <goldenDir> level:windows.json level:rock-gallery.json ...
+///   engine_snapshot check <goldenDir> level:windows.json level:rock-gallery.json ...
 /// @endcode
 /// The only input kind is `level` (Foundry level document).
 #include "prkos/level/builtGround.hpp"
@@ -16,7 +16,6 @@
 #include "prkos/level/spatialSurvey.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
 #include "prkos/runtime/buildingScene.hpp"
-#include "prkos/runtime/levelScene.hpp"
 
 #include <cinttypes>
 #include <cmath>
@@ -453,27 +452,6 @@ public:
         }
     }
 
-    void add(const paint::Mesh& m) {
-        add(m.origin);
-        add(m.bounds);
-        add(m.maskCount);
-        add(m.vertices.size());
-        for (const auto& v : m.vertices) {
-            for (float f :
-                 {v.x, v.y, v.u, v.v, v.tx, v.ty, v.slope, v.weight, v.capShift, v.capBlend, v.depth}) {
-                add(f);
-            }
-        }
-        add(m.batches.size());
-        for (const auto& b : m.batches) {
-            add(b.material);
-            add(b.first);
-            add(b.count);
-            add(b.element);
-            add(b.role);
-        }
-    }
-
     std::uint64_t value() const {
         return state;
     }
@@ -547,9 +525,9 @@ void snapshotBuildings(const LevelDocument& doc, const std::shared_ptr<const Lev
     });
 }
 
-/// @brief Snapshot a Foundry level: document round trip, terrain, islands, architecture, buildings, survey
-/// and paint.
-void snapshotLevel(const std::filesystem::path& file, const paint::Catalog& catalog, std::ostream& out) {
+/// @brief Snapshot a Foundry level: document round trip, terrain, islands, architecture, buildings and
+/// survey.
+void snapshotLevel(const std::filesystem::path& file, std::ostream& out) {
     const auto doc = LevelDocument::load(file);
     line(out, "document", doc.authored.paths.size(), [&](Digest& d) { d.add(doc.serialize()); });
 
@@ -622,32 +600,6 @@ void snapshotLevel(const std::filesystem::path& file, const paint::Catalog& cata
 
     const auto survey = SpatialSurvey::measure(doc, islands);
     line(out, "survey-spaces", survey.spaces.size(), [&](Digest& d) { d.add(survey.report()); });
-
-    std::vector<paint::Instance> scene;
-    paint::prepareLevelScene(scene, doc, islands);
-    size_t vertices = 0;
-    Digest paintDigest;
-    for (const auto& instance : scene) {
-        paint::Mesh mesh;
-        if (instance.facade) {
-            mesh = paint::prepareFacade(*instance.facade, catalog, instance.rearEnvelope);
-        } else if (instance.world) {
-            std::span<const architecture::Entrance> landings;
-            if (instance.landingFinishes) {
-                landings = *instance.landingFinishes;
-            }
-            mesh = paint::prepareMesh(*instance.world, catalog, std::nullopt, landings);
-        }
-        vertices += mesh.vertices.size();
-        paintDigest.add(mesh);
-        paintDigest.add(instance.rear);
-        paintDigest.add(instance.skinNames);
-        paintDigest.add(instance.variation);
-    }
-    char text[32];
-    std::snprintf(text, sizeof text, "%016" PRIx64, paintDigest.value());
-    out << "paint-instances count=" << scene.size() << " hash=" << text << '\n';
-    out << "paint-vertices count=" << vertices << " hash=" << text << '\n';
 }
 
 std::string readFile(const std::filesystem::path& file) {
@@ -659,16 +611,15 @@ std::string readFile(const std::filesystem::path& file) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 5) {
-        std::cerr << "Usage: engine_snapshot write|check <goldenDir> <catalog.json> <kind>:<file>...\n";
+    if (argc < 4) {
+        std::cerr << "Usage: engine_snapshot write|check <goldenDir> <kind>:<file>...\n";
         return 2;
     }
     const std::string_view mode = argv[1];
     const std::filesystem::path golden = argv[2];
     int failures = 0;
     try {
-        const auto catalog = paint::loadCatalog(argv[3]);
-        for (int i = 4; i < argc; ++i) {
+        for (int i = 3; i < argc; ++i) {
             const std::string_view spec = argv[i];
             const auto colon = spec.find(':');
             if (colon == std::string_view::npos) {
@@ -681,7 +632,7 @@ int main(int argc, char** argv) {
                 if (kind != "level") {
                     throw std::invalid_argument("Unknown snapshot kind " + kind);
                 }
-                snapshotLevel(file, catalog, text);
+                snapshotLevel(file, text);
             } catch (const std::exception& error) {
                 // A rejected input is itself a stable, comparable outcome.
                 text.str({});

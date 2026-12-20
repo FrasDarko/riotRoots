@@ -96,7 +96,6 @@ void LevelEditor::selectAt(WorldPoint point, double tolerance) {
 void LevelEditor::accept(prkos::Camera& camera, Graphics& graphics) {
     if (prompt == Prompt::Open) {
         session.replace(prkos::LevelDocument::load(input));
-        deferredEdit = nullptr;
         file = input;
         selected.clear();
         fit(camera, canvasView);
@@ -291,7 +290,6 @@ void LevelEditor::action(SDL_Keycode key, prkos::Camera& camera, bool saveAs) tr
     case SDLK_N:
         if (confirm("New")) {
             session.replace({});
-            deferredEdit = nullptr;
             selected.clear();
             file.clear();
             fit(camera, canvasView);
@@ -344,29 +342,9 @@ bool LevelEditor::event(const SDL_Event& event) {
     return true;
 }
 void LevelEditor::presented(double frameMs, bool trace) {
-    if (editName) {
-        deferredEdit = renderStats.pending ? editName : nullptr;
-        deferredStart = editStart;
-    }
-    if (deferredEdit && !renderStats.pending && renderStats.visible &&
-        appearance.view == prkos::paint::View::Lit) {
-        if (trace) {
-            SDL_Log("full_edit=%s total_ms=%.4f", deferredEdit,
-                    double(SDL_GetTicksNS() - deferredStart) / 1e6);
-        }
-        deferredEdit = nullptr;
-    }
     if (editName && trace) {
-        SDL_Log("edit=%s document_ms=%.4f visualization_ms=%.4f total_ms=%.4f paint_ready=%d", editName,
-                session.documentMs(), frameMs, double(SDL_GetTicksNS() - editStart) / 1e6,
-                !renderStats.pending);
-    }
-    if (trace && repainted && (editName || dragging || renderStats.mapUploads)) {
-        SDL_Log("material=%s mask_ms=%.4f uv_ms=%.4f decode_ms=%.4f upload_ms=%.4f submit_ms=%.4f "
-                "display_ms=%.4f builds=%zu reuse=%zu visible=%zu draws=%zu texture_uploads=%zu",
-                editName ? editName : (dragging ? "drag" : "maps"), renderStats.maskMs, renderStats.uvMs,
-                renderStats.decodeMs, renderStats.uploadMs, renderStats.frameMs, frameMs, renderStats.builds,
-                renderStats.reused, renderStats.visible, renderStats.draws, renderStats.mapUploads);
+        SDL_Log("edit=%s document_ms=%.4f visualization_ms=%.4f total_ms=%.4f", editName,
+                session.documentMs(), frameMs, double(SDL_GetTicksNS() - editStart) / 1e6);
     }
     if (trace) {
         SDL_Log("workspace scene_repaint=%d scene_ms=%.4f ui_ms=%.4f revision=%llu prompt=%d tool=%d "
@@ -378,8 +356,9 @@ void LevelEditor::presented(double frameMs, bool trace) {
 }
 void LevelEditor::captureCanvas(Graphics& graphics, prkos::Camera& camera, const prkos::Viewport& view,
                                 double widthM, bool trace, const prkos::paint::Appearance& look,
-                                bool diagnostics) {
+                                prkos::paint::Detail fineness, bool diagnostics) {
     appearance = look;
+    detail = fineness;
     camera.zoom = 1.;
     camera.zoom = view.pixelWidth / (widthM * camera.pixelsPerMeter(view));
     overlays = diagnostics;
@@ -387,13 +366,9 @@ void LevelEditor::captureCanvas(Graphics& graphics, prkos::Camera& camera, const
     updateTerrain(graphics);
     drawCanvas(graphics, camera, view, 1.f);
     if (trace) {
-        SDL_Log("capture visible=%zu builds=%zu reused=%zu draws=%zu vertices=%zu mesh_bytes=%zu "
-                "texture_bytes=%zu mask_ms=%.4f uv_ms=%.4f decode_ms=%.4f upload_ms=%.4f frame_ms=%.4f "
-                "pending=%d",
-                renderStats.visible, renderStats.builds, renderStats.reused, renderStats.draws,
-                renderStats.vertices, renderStats.meshBytes, renderStats.textureBytes, renderStats.maskMs,
-                renderStats.uvMs, renderStats.decodeMs, renderStats.uploadMs, renderStats.frameMs,
-                renderStats.pending);
+        SDL_Log("capture draws=%zu vertices=%zu mesh_bytes=%zu texture_bytes=%zu frame_ms=%.4f",
+                renderStats.draws, renderStats.vertices, renderStats.meshBytes, renderStats.textureBytes,
+                renderStats.frameMs);
     }
 }
 void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, const prkos::Viewport& view,
@@ -444,34 +419,30 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
     if (lit) {
         // Buildings follow the level's view and are lit by its sun as the rock is.
         appearance.perspective = visibleView();
-        light = daylight.update(session.terrain().get(), appearance.perspective);
+        light = daylight.update(session.terrain());
         const auto rock = backdrop();
         const PaintedBuildings shown{rock.buildings, rock.buildingsBehind, rock.buildingMaterial,
                                      rock.settling};
         const bool reuse = paintedRevision == session.currentRevision() && paintedAppearance == appearance &&
                            paintedLight == light && lastCamera.center == camera.center &&
                            lastCamera.zoom == camera.zoom && paintedWidth == view.pixelWidth &&
-                           paintedHeight == view.pixelHeight && !painter->hasReadyMaps() &&
-                           rockUploads == 0 && paintedRock && paintedBuildings == shown;
+                           paintedHeight == view.pixelHeight && rockUploads == 0 && paintedRock &&
+                           paintedBuildings == shown;
         if (reuse) {
             // Overlay selection, handles and drag previews only need the previously shaded scene.
-            if (renderStats.visible || paintedRockTiles || paintedBuildings.front ||
-                paintedBuildings.behind) {
+            if (paintedRockTiles || paintedBuildings.front || paintedBuildings.behind) {
                 painter->compositeCached();
             }
             // Counters describe this overlay frame; do not attribute previous uploads or waits to it.
             const auto previous = renderStats;
             renderStats = {};
-            renderStats.visible = previous.visible;
-            renderStats.pending = previous.pending;
             renderStats.meshBytes = previous.meshBytes;
             renderStats.textureBytes = previous.textureBytes;
             renderStats.targetBytes = previous.targetBytes;
-            renderStats.indexBytes = previous.indexBytes;
         } else {
-            renderStats = painter->draw({}, camera, view, appearance, false, rock);
+            renderStats = painter->draw(camera, view, appearance, false, rock);
             paintedRock = !terrainPrepared || terrainLayer->complete();
-            paintedRockTiles = !rock.behind.empty();
+            paintedRockTiles = !rock.rock.empty();
             paintedBuildings = shown;
             paintedAppearance = appearance;
             paintedLight = light;

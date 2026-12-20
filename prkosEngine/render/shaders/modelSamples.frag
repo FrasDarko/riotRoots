@@ -1,16 +1,16 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-// The shadows the rock and the rooms cast on the models, found at both ends of each of their capsules
+// The shadows the rock and the buildings cast on the models, found at both ends of each of their capsules
 // (prkos::paint::ModelPass::capsules), which model.vert spreads over each model: texel x for end x of the
 // capsules in turn, in row 0 the sun's shadow, in row 1 each lamp's (a channel each). The lattice holds no
-// model: an end takes what the rock and the rooms cast where its ray, followed on away from the light, comes
+// model: an end takes what the rock and the buildings cast where its ray, followed on away from the light, comes
 // to lie behind them (the same ray), softened as the lattice is; where that leaves the lattice first, the
 // ray towards the light looks for them itself (latticeMarch.glsl).
 layout(location = 0) out vec4 shadow;
 layout(set = 2, binding = 0) uniform sampler2D depth;
 layout(set = 2, binding = 1) uniform sampler2D min4;
 layout(set = 2, binding = 2) uniform sampler2D min16;
-layout(set = 2, binding = 3) uniform sampler2D sunSoft;  // What the rock and the rooms cast, softened:
+layout(set = 2, binding = 3) uniform sampler2D sunSoft;  // What the rock and the buildings cast, softened:
 layout(set = 2, binding = 4) uniform sampler2D lampSoft; // in the sun, and in the lamps' light.
 layout(set = 3, binding = 0, std140) uniform Ends {
     vec4 ray;    // The screen direction towards the sun (unit), how much nearer it comes per texel, the bias.

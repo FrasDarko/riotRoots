@@ -4,7 +4,7 @@
 // the level's oblique view for its colour (model.frag), with the shadows on each vertex.
 // The palette takes the model to metres from the instance's origin in the level's axes: x right, y down, z
 // away from the viewer. A point dz metres behind the gameplay plane is drawn rise x dz higher and lies
-// dz x units per metre deeper than the plane, as the rock and the rooms do (prkos::Perspective). A model that
+// dz x units per metre deeper than the plane, as the rock and the buildings do (prkos::Perspective). A model that
 // is not skinned has one joint, so rigid models take the same path.
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
@@ -46,7 +46,7 @@ layout(set = 1, binding = 3, std140) uniform Shadows {
     vec4 casters[32];
     vec4 capsules[192];
 };
-// The shadows the rock and the rooms cast at each end of each capsule (modelSamples.frag).
+// The shadows the rock and the buildings cast at each end of each capsule (modelSamples.frag).
 layout(set = 0, binding = 0) uniform sampler2D capsuleShadows;
 layout(location = 0) out vec3 normalM;      // In the level's axes.
 layout(location = 1) out vec4 tangentM;     // xyz in the level's axes; w the bitangent's sign.
@@ -59,7 +59,7 @@ layout(location = 7) out vec4 lampShadows; // and each lamp's.
 #include "capsules.glsl"
 
 // The shadows on the point `p` (as the capsules lie) of the model `self` (an index into `casters`, or -1),
-// drawn `z` deep: of the sun (`sun`) and of each lamp (`lamp`), from 0 to 1. Those the rock and the rooms
+// drawn `z` deep: of the sun (`sun`) and of each lamp (`lamp`), from 0 to 1. Those the rock and the buildings
 // cast, spread from the ends of its own capsules: along each, mixed by how near it lies (a point within one
 // takes most of it). Those of the other models, from their capsules.
 void castOn(vec3 p, float z, int self, out float sun, out vec4 lamp) {

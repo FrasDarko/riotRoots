@@ -1,24 +1,22 @@
-# render: CPU paint-mesh preparation, the SDL GPU renderer, the terrain tile layer and the model pass.
+# render: the SDL GPU renderer, the terrain tile layer and the model pass.
 prkos_engine_module(render
-    DEPENDS prkos::architecture prkos::buildings prkos::terrainContact prkos::terrainPaint prkos::model SDL3::SDL3
+    DEPENDS prkos::buildings prkos::terrainContact prkos::terrainPaint prkos::model SDL3::SDL3
     PRIVATE_DEPENDS nlohmann_json::nlohmann_json Threads::Threads)
 
 # prkos_compile_shaders(<target> <output directory>)
 #
 #   Create a build target that compiles the engine's GLSL into SPIR-V files in the given folder.
 #   The renderer loads them from <asset root>/shaders at start-up, so pass <staged assets>/shaders.
-#   One fragment source is compiled twice: plain castings and rooms (transmission and skins). Every
-#   source may include the shared lamp.glsl, shadow.glsl and surfaceLight.glsl (the light model of rooms,
-#   castings and models), latticeMarch.glsl (the rays through the shadow lattice), capsules.glsl (the
-#   models' shadows) and terrainCut.glsl (the rock buildings set into the terrain take). The sun's shadows
-#   take a few small passes: the depth of rock, rooms and buildings (rockDepth, castingDepth,
-#   buildingDepth; castingCut takes the rock out of rooms dug into it), then fullscreen.vert with
-#   shadowMin, shadowMarch and shadowSoften, lampMarch for the lamps, modelShadow (and
-#   lampModelShadow) laying the models' shadows over theirs, and modelSamples finding theirs on the
-#   models. model.vert skins a model and places it in the level's oblique view for model.frag.
-#   building.vert and building.frag draw the buildings set into the terrain against the depth rockCut
-#   leaves of the rock, in the material of buildingMaterial.glsl, and buildingSkin the relief of its skin
-#   into the texels building.frag looks it up in (both with the noises of spaceNoise.glsl).
+#   Every source may include the shared lamp.glsl, shadow.glsl and surfaceLight.glsl (the light model of
+#   models), latticeMarch.glsl (the rays through the shadow lattice), capsules.glsl (the models' shadows)
+#   and terrainCut.glsl (the rock buildings set into the terrain take). The sun's shadows take a few small
+#   passes: the depth of rock and buildings (rockDepth, buildingDepth), then fullscreen.vert with shadowMin,
+#   shadowMarch and shadowSoften, lampMarch for the lamps, modelShadow (and lampModelShadow) laying the
+#   models' shadows over theirs, and modelSamples finding theirs on the models. model.vert skins a model and
+#   places it in the level's oblique view for model.frag. building.vert and building.frag draw the buildings
+#   set into the terrain against the depth rockCut leaves of the rock, in the material of
+#   buildingMaterial.glsl, and buildingSkin the relief of its skin into the texels building.frag looks it up
+#   in (both with the noises of spaceNoise.glsl).
 #
 #   Example:
 #       prkos_compile_shaders(game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")
@@ -29,10 +27,6 @@ function(prkos_compile_shaders target output_dir)
     set(outputs)
     # output name | source file | extra preprocessor definition
     set(variants
-        "casting.vert|casting.vert|"
-        "casting.frag|casting.frag|"
-        "parity.frag|parity.frag|"
-        "room.frag|casting.frag|-DROOM_MATERIAL=1"
         "terrain.vert|terrain.vert|"
         "terrain.frag|terrain.frag|"
         "fullscreen.vert|fullscreen.vert|"
@@ -42,9 +36,7 @@ function(prkos_compile_shaders target output_dir)
         "building.frag|building.frag|"
         "buildingSkin.frag|buildingSkin.frag|"
         "buildingSkinNone.frag|buildingSkin.frag|-DNONE=1"
-        "castingDepth.frag|castingDepth.frag|"
-        "castingCut.frag|castingDepth.frag|-DCUT=1"
-        "buildingDepth.frag|castingDepth.frag|-DBUILDINGS=1"
+        "buildingDepth.frag|buildingDepth.frag|"
         "shadowMin.frag|shadowMin.frag|"
         "shadowMarch.frag|shadowMarch.frag|"
         "shadowSoften.frag|shadowSoften.frag|"

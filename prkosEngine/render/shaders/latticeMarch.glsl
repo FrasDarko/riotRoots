@@ -1,6 +1,6 @@
 // Rays through the shadow lattice (prkos::paint::PainterlyRenderer): `depth` holds the nearest depth of each
 // texel in the terrain's units (EMPTY or more where nothing is), `min4` and `min16` the nearest of each 4 x 4
-// and 16 x 16 block. Rock, rooms, castings and buildings are solid behind their
+// and 16 x 16 block. Rock and buildings are solid behind their
 // nearest depth. Shared by the passes that
 // cast shadows on the lattice (shadowMarch.frag, lampMarch.frag) and on the models, which look through it from
 // the ends of their capsules (modelSamples.frag). A ray takes a texel per step from `f` at depth `z`, moving `step` texels (at

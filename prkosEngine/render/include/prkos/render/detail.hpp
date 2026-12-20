@@ -1,15 +1,13 @@
 /// @file
 /// @brief Level of detail: how many pixels the images of a view are made with.
-/// @details Terrain tiles are painted and room surfaces are decoded and uploaded, and both cost time
-/// and memory in proportion to their pixels. Full paints terrain tiles about as fine as the screen
-/// shows them and loads room surfaces at up to 256 texels per metre; Half makes both at half that
-/// resolution in each direction (a quarter of the pixels), Quarter at a quarter. Coarser detail
-/// paints and loads faster and holds less memory, and the picture is softer. Changing it keeps the
-/// current picture until the images at the new detail are ready.
+/// @details Terrain tiles are painted, which costs time and memory in proportion to their pixels. Full
+/// paints them about as fine as the screen shows them; Half at half that resolution in each direction (a
+/// quarter of the pixels), Quarter at a quarter. Coarser detail paints faster and holds less memory, and the
+/// picture is softer. Changing it keeps the current picture until the images at the new detail are ready.
+/// The shadows take the same steps (Appearance::shadowDetail).
 ///
 /// @code
 ///   terrain.setDetail(prkos::paint::Detail::Half);   // prkos::paint::TerrainLayer (Full by default)
-///   appearance.detail = prkos::paint::Detail::Half;  // room surfaces, at the next PainterlyRenderer::draw
 /// @endcode
 #pragma once
 

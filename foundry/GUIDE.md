@@ -414,12 +414,13 @@ Saving keeps their original records.
 | Option | Effect |
 | --- | --- |
 | `--open level.json` | open a level |
-| `--capture image.png` | save the first finished frame and exit (waits for materials and terrain tiles) |
+| `--capture image.png` | save the first finished frame and exit (waits for the terrain tiles) |
 | `--hidden` | do not show the window; use with `--capture` |
 | `--focus x y width` | capture a clean canvas centred at (x, y), `width` metres wide |
-| `--view clean\|diagnostic`, `--channel …` | what a capture shows: `diagnostic` adds the guides |
+| `--view clean\|diagnostic` | what a capture shows: `diagnostic` adds the guides |
+| `--channel lit\|silhouette\|albedo\|uv\|normal\|grayscale` | the inspection channel a capture shows |
 | `--contacts off\|on\|joints` | the traces where buildings meet the rock: hidden, shown (the default), or with the joints by kind, how far the rock is broken (amber) and gone (white), and what is kept clear |
-| `--trace` | log timings of edits, frames and material uploads |
+| `--trace` | log timings of edits and frames |
 | `--version` | print the version and exit |
 
 For example, to capture an image of a level without a window:

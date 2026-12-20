@@ -38,16 +38,8 @@ target_link_libraries(foundry PRIVATE foundry_editor)
 prkos_warnings(foundry)
 prkos_windows_runtime(foundry)
 
-# ---- Foundry-only staged media ----------------------------------------------------------------
-set(sprite_shader "${PRKOS_STAGED_ASSETS}/shaders/sprite.spv")
-add_custom_command(OUTPUT "${sprite_shader}"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${PRKOS_STAGED_ASSETS}/shaders"
-    COMMAND "${GLSLANG_VALIDATOR}" --quiet -V "${FOUNDRY_SOURCE_DIR}/shaders/sprite.frag" -o "${sprite_shader}"
-    DEPENDS shaders/sprite.frag VERBATIM)
 # The interface font and Dear ImGui's licence are staged by the toolkit (prkos_toolkit_assets).
-add_custom_target(foundry_assets ALL DEPENDS "${sprite_shader}")
-add_dependencies(foundry_assets prkos_assets prkos_toolkit_assets)
-add_dependencies(foundry foundry_assets)
+add_dependencies(foundry prkos_assets prkos_toolkit_assets)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

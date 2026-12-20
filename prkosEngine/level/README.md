@@ -14,7 +14,7 @@ The results are immutable and cached, so an edit regenerates only what it touche
 | `prkos/level/excavation.hpp` | `prkos::Excavator`: digs the rooms drawn into rock out of the ground, so they stand on the rock under their floor, and digs tunnels so that rooms in rock can be reached |
 | `prkos/level/earthworks.hpp` | `prkos::buildEarthworks`: rock laid over the rooms where they meet the terrain (lips over their edges, earth and stones at their feet), as terrain plates drawn after the rooms and standing a little in front of them |
 | `prkos/level/constructionIslands.hpp` | `prkos::ConstructionIslands`: the cache of generated structures and rooms, updated per edit |
-| `prkos/level/levelDaylight.hpp` | `prkos::LevelDaylight`: the daylight of a level (`prkos/geometry/daylight.hpp`): its rooms (their physical pieces, their rear windows) on the dug ground and its dark caves, worked out again only when they change |
+| `prkos/level/levelDaylight.hpp` | `prkos::LevelDaylight`: the daylight of a level (`prkos/geometry/daylight.hpp`): how much of the sky and the sun reaches its dark caves, worked out again only when the terrain changes |
 | `prkos/level/spatialSurvey.hpp` | `prkos::SpatialSurvey`: the measured free space, openings and attachment faces of a generated level |
 
 Depends on: `prkos::architecture`, `prkos::terrain` (and through them `structure`, `geometry`,

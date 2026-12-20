@@ -3,7 +3,7 @@
 // A terrain tile painted as its surface (prkos::terrain::paint::Surface), lit here: the shading of paintTile()
 // (with the material's colour rule, or for the OchreV1 look the albedo of the surface in linear light)
 // under the level's sun, the same picture to within the rounding of the surface (the terrain tests light it
-// again the same way) and the shadows rock and rooms cast on the GPU, with the lamps' light added to the
+// again the same way) and the shadows rock and buildings cast on the GPU, with the lamps' light added to the
 // shading value as the sun's is, in their shadows. Under the sky's light (prkos::paint::SkyLight) the sun's
 // direction is the sky's and its light and the ambient light take the sky's strengths and colours. What
 // buildings set into the terrain take of the rock (terrainCut.glsl) is not drawn. A tile painted as a mask of

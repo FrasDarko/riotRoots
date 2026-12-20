@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 // The depth of a terrain tile painted as its surface (prkos::terrain::paint::Surface), in the scene's units,
 // where the rock covers the texel and no building set into the terrain takes it (terrainCut.glsl): into the
-// sun's shadow lattice (PainterlyRenderer), whose depth test keeps the nearest of rock, rooms and buildings.
+// sun's shadow lattice (PainterlyRenderer), whose depth test keeps the nearest of rock and buildings.
 // Drawn with terrain.vert over the lattice; where nothing covers a texel it keeps the clear value, far away.
 // Compiled with BUILDINGS (rockCut.frag) it writes the depth alone, of the screen, for the buildings drawn
 // against the rock. In the contact band the rock is tested as if it lay in front of the building, so that it

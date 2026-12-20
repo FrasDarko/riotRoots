@@ -25,10 +25,11 @@ struct ModelFrame {
 /// @brief The floats of the level's light as the shaders that light a surface take it (surfaceLight.glsl's
 /// Sun block): the shadow lattice, the level's light, the lamps, the daylight and the sky's light.
 inline constexpr std::size_t sunFloats = 64;
-/// @brief The shadow lattice and the daylight a colour pass lights models with: the softened shadow the rock
-/// and the rooms cast in the sun, the lattice's depth, the lamps' shadows, the daylight (model.frag, bindings
-/// 5 to 8), and the shadows the rock and the rooms cast at the ends of the models' capsules (model.vert).
-using ModelLightMaps = std::array<SDL_GPUTextureSamplerBinding, 5>;
+/// @brief What the level casts on models, as a colour pass looks it up: the daylight (model.frag, binding 5),
+/// and the shadows the rock and the buildings cast at the ends of the models' capsules (model.vert).
+struct ModelLightMaps {
+    SDL_GPUTextureSamplerBinding daylight, capsuleEnds;
+};
 /// @brief A part of a model's shadow (ModelPass::capsules): the points within `radius` of the segment from
 /// `a` to `b`, in level metres as the model lies, not as it is drawn: x right, y down, z behind the gameplay
 /// plane.
@@ -41,9 +42,9 @@ struct Capsule {
 class ModelPass {
 public:
     /// @param shaders The folder with model.vert.spv and model.frag.spv.
-    /// @param depthStencil The format of the depth and stencil targets it draws with.
+    /// @param depth The format of the depth targets it draws with.
     /// @throws std::runtime_error when the shaders cannot be read or the pipelines not created.
-    ModelPass(SDL_GPUDevice* device, const std::filesystem::path& shaders, SDL_GPUTextureFormat depthStencil);
+    ModelPass(SDL_GPUDevice* device, const std::filesystem::path& shaders, SDL_GPUTextureFormat depth);
     /// @brief Upload a model (PainterlyRenderer::uploadModel). @throws std::runtime_error naming the model.
     ModelHandle upload(const model::Model& model);
     void release(ModelHandle handle);
@@ -62,7 +63,7 @@ public:
     /// masked surfaces first, blended ones after them without writing depth.
     /// @param casters For each of `instances` its index among the models whose capsules `shadows` holds (it
     /// casts no shadow on itself), or -1.
-    /// @param sun The level's light in the frame centred on `frame.centre` (casting.frag's Sun block).
+    /// @param sun The level's light in the frame centred on `frame.centre` (surfaceLight.glsl's Sun block).
     /// @param shadows The shadows' block in the same frame (model.vert's Shadows).
     /// @param lightMode Towards the sun (x right, y down, z towards the viewer) and the view.
     void drawColour(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,

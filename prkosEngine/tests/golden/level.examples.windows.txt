@@ -14,5 +14,3 @@ architecture-buildings count=0 hash=cbf29ce484222325
 architecture-pieces count=0 hash=cbf29ce484222325
 architecture-decisions count=0 hash=07fbc907b4bc9bf0
 survey-spaces count=11 hash=339137acf4a1d2f5
-paint-instances count=0 hash=cbf29ce484222325
-paint-vertices count=0 hash=cbf29ce484222325

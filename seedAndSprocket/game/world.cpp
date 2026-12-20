@@ -13,16 +13,11 @@ World::World(const std::filesystem::path& levelFile) {
         generatedTerrain = prkos::generateTerrain(*document.terrain, prkos::TerrainDetail::Full, nullptr,
                                                   document.perspective, document.contentBounds());
     }
-    islands.update(document, generatedTerrain ? generatedTerrain->ground : prkos::GroundSurvey{});
     const auto built = prkos::castBuildings(document, generatedTerrain);
-    builtGround.emplace(islands.ground(), built, document.authored.paths);
+    builtGround.emplace(generatedTerrain ? generatedTerrain->ground : prkos::GroundSurvey{}, built);
     buildingScene =
         prkos::paint::prepareBuildingScene(document, built, generatedTerrain.get(), builtGround->walks);
-    if (generatedTerrain) {
-        generatedEarthworks = prkos::buildEarthworks(*generatedTerrain, islands);
-    }
-    daylightMap = daylightCache.update(islands, generatedTerrain.get(), document.perspective);
-    prkos::paint::prepareLevelScene(instances, document, islands);
+    daylightMap = prkos::LevelDaylight().update(generatedTerrain);
     extent = arena::levelExtent(document, built);
     loadMilliseconds =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();

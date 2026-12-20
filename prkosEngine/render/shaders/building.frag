@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 // A triangle of the buildings set into the terrain (building.vert) in their material (buildingMaterial.glsl),
 // lit by the level's light: an ambient part and the sun's on the normal the material's relief gives, less what
-// the sun's shadows take, and the lamps' light (lamp.glsl), in their shadows: those rock, rooms, models and the
+// the sun's shadows take, and the lamps' light (lamp.glsl), in their shadows: those rock, models and the
 // buildings themselves cast on the shadow lattice (shadow.glsl). A shadow takes as much of a light as on the
 // rock (Light::light) and leaves the ambient. Inside a hollow there is less of the level's light, not of the
 // lamps'. Under the sky's light (prkos::paint::SkyLight) the ambient and the direct light are the sky's.
@@ -56,13 +56,13 @@ void main() {
         }
         colour = compressed(colour + own * light.y * lamped);
     }
-    // Inspection channels, as a room's (casting.frag).
+    // Inspection channels (prkos::paint::View).
     int view = int(pigments[3].w);
     if (view == 1) {
         colour = vec3(.65);
-    } else if (view == 3) {
+    } else if (view == 2) {
         colour = own;
-    } else if (view == 4) {
+    } else if (view == 3) {
         // slanting bands, half a metre wide square to their planes, one in four marked: where they break, the
         // surface's place in space does
         float band = dot(materialAt, vec3(.57735));
@@ -70,9 +70,9 @@ void main() {
         float dark = clamp((.25 - abs(fract(band) - .5)) / width + .5, 0., 1.);
         colour = mix(vec3(.86, .70, .36), vec3(.20, .41, .44), dark);
         colour = mix(colour, vec3(.75, .25, .2), dark * step(.75, fract(floor(band) / 4.)));
-    } else if (view == 5) {
+    } else if (view == 4) {
         colour = vec3(n.x, -n.y, n.z) * .5 + .5;
-    } else if (view == 9) {
+    } else if (view == 5) {
         colour = vec3(dot(colour, vec3(.2126, .7152, .0722)));
     }
     pixel = vec4(colour, 1);

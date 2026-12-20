@@ -324,7 +324,7 @@ void LevelEditor::updateTerrain(Graphics& graphics) {
 }
 
 bool LevelEditor::busy() const {
-    return renderStats.pending || (terrainLayer && !terrainLayer->complete()) || terrainPreview.busy() ||
+    return (terrainLayer && !terrainLayer->complete()) || terrainPreview.busy() ||
            (contactRevision && contacts.busy());
 }
 
@@ -460,7 +460,7 @@ void LevelEditor::drawTerrain(SDL_Renderer* renderer, const prkos::Camera& camer
     }
     if (lit && terrainLayer) {
         maskRock();
-        terrainLayer->setDetail(appearance.detail);
+        terrainLayer->setDetail(detail);
         // also without terrain, so that it reports itself complete
         rockUploads += terrainLayer->prepare(camera, view).uploaded;
         terrainPrepared = true;
@@ -473,7 +473,7 @@ void LevelEditor::drawTerrain(SDL_Renderer* renderer, const prkos::Camera& camer
 prkos::paint::Backdrop LevelEditor::backdrop() const {
     prkos::paint::Backdrop rock;
     if (terrainPrepared) {
-        rock.behind = terrainLayer->quads();
+        rock.rock = terrainLayer->quads();
     }
     rock.daylight = light;
     rock.cut = buildingCut;

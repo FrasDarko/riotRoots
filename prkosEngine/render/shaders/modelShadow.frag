@@ -1,6 +1,6 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-// The models' shadows on a texel of the shadow lattice, over those the rock and the rooms cast there
+// The models' shadows on a texel of the shadow lattice, over those the rock and the buildings cast there
 // (`under`, softened): in the sun (one channel), or built with LAMPS (lampModelShadow.frag) in each lamp's
 // light (a channel each). Found from the models' capsules (capsules.glsl) for the point the texel shows at
 // its depth, the most of the two.

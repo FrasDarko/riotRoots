@@ -56,12 +56,15 @@ Every folder has the same shape:
 ## A complete program
 
 ```cpp
-#include "prkos/level/constructionIslands.hpp"
+#include "prkos/level/builtGround.hpp"
+#include "prkos/level/levelBuildings.hpp"
 #include "prkos/level/levelDocument.hpp"
+#include "prkos/level/levelTerrain.hpp"
 #include "prkos/platform/graphicsDevice.hpp"
 #include "prkos/platform/window.hpp"
 #include "prkos/render/painterlyRenderer.hpp"
-#include "prkos/runtime/levelScene.hpp"
+#include "prkos/render/terrainLayer.hpp"
+#include "prkos/runtime/buildingScene.hpp"
 
 int main() {
     prkos::platform::VideoSession video;
@@ -70,18 +73,26 @@ int main() {
     prkos::paint::PainterlyRenderer renderer(graphics.gpu(), graphics.renderer(),
                                             prkos::platform::assetRoot());
 
-    // Authored data in, generated world out. No window is needed for these three lines.
-    prkos::LevelDocument level = prkos::LevelDocument::load("assets/levels/examples/set-in-rock.json");
-    prkos::ConstructionIslands islands;
-    islands.update(level);
+    // Authored data in, generated world out. No window is needed for these lines.
+    const auto level = prkos::LevelDocument::load("assets/levels/examples/set-in-rock.json");
+    const auto terrain = prkos::generateTerrain(*level.terrain, prkos::TerrainDetail::Full, nullptr,
+                                                level.perspective, level.contentBounds());
+    const auto built = prkos::castBuildings(level, terrain);
+    const prkos::BuiltGround ground(terrain->ground, built);       // what characters meet
 
-    std::vector<prkos::paint::Instance> scene;
-    prkos::paint::prepareLevelScene(scene, level, islands);      // once per level change
+    // What is drawn is prepared once per level change.
+    const auto buildings = prkos::paint::prepareBuildingScene(level, built, terrain.get(), ground.walks);
+    prkos::paint::TerrainLayer rock(graphics.gpu(), prkos::platform::assetRoot());
+    rock.show({terrain, &terrain->scene}, {.origin = {terrain->extent.left, terrain->extent.top}},
+              buildings.contact);
 
     prkos::Camera camera;
     for (bool running = true; running;) {
         // ... handle SDL events, move the camera ...
-        renderer.draw(scene, camera, window.viewport(), {});    // every frame
+        rock.prepare(camera, window.viewport());
+        prkos::paint::Backdrop backdrop{.rock = rock.quads()};
+        buildings.show(backdrop);
+        renderer.draw(camera, window.viewport(), {}, false, backdrop); // every frame
         SDL_RenderPresent(graphics.renderer());
     }
 }

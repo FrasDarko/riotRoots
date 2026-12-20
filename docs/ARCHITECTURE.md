@@ -46,7 +46,7 @@ Consequences:
 ```
  authored                    derived (never saved)
 ┌───────────────┐  generate  ┌────────────────────┐  prepare  ┌───────────────┐  draw
-│ LevelDocument │ ─────────▶ │ islands, terrain   │ ────────▶ │ scene: meshes │ ─────▶ GPU
+│ LevelDocument │ ─────────▶ │ buildings, terrain │ ────────▶ │ scene: meshes │ ─────▶ GPU
 │ (level/)      │  procgen/  │ description,       │ runtime/  │ and baked     │ render/
 │               │            │ collision, walks   │           │ tiles         │
 └───────────────┘            └────────────────────┘           └───────────────┘
@@ -139,7 +139,6 @@ foundry/
   graphics/   Foundry's own 2D drawing helpers
   editing/    edit session: document + undo history + commands      ← head-less, unit-tested
               rules of the Terrain and Building tools and their background workers
-  shaders/    editor-only shaders
   tests/      head-less tests, and one interface test that drives the real window
 ```
 
@@ -198,12 +197,11 @@ All media lives in `assets/`; code never embeds it.
 ```
 assets/
   levels/       level documents (examples/ is what the programs offer by default)
-  materials/    material catalog, texture maps, terrain material packs
+  materials/    the buildings' ceramic and the terrain material packs
   characters/   characters' skins: <character>/skins/<skin>/ with a model or a generator's name
   items/        skins of things characters hold (the bat)
   seeds/        seed kinds (data)
   courses/      Puppetworks' test courses
-  sprites/      small fixed images
   licenses/     licence texts of bundled third-party material
   history/      screenshots and studies of earlier phases          (not shipped)
 ```

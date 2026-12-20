@@ -24,6 +24,7 @@ prkos::Viewport measure(SDL_Window* window) {
 /// @brief Command-line settings of a clean editor capture.
 struct CaptureView {
     prkos::paint::Appearance appearance;
+    prkos::paint::Detail detail = prkos::paint::Detail::Full;
     prkos::WorldPoint center{};
     double widthM{};    ///< Positive after `--focus`; zero captures the interactive frame.
     bool diagnostics{}; ///< With the editor's guides.
@@ -52,7 +53,7 @@ int run(const char* capturePath, bool trace, const char* filename, const Capture
             if (capturePath && captureView.widthM > 0) {
                 camera.center = captureView.center;
                 editor.captureCanvas(graphics, camera, view, captureView.widthM, trace,
-                                     captureView.appearance, captureView.diagnostics);
+                                     captureView.appearance, captureView.detail, captureView.diagnostics);
             } else {
                 editor.draw(graphics, camera, view, hudScale);
             }
@@ -122,8 +123,9 @@ int main(int argc, char** argv) {
         } else if (option == "--open" && i + 1 < argc) {
             filename = argv[++i];
         } else if (option == "--channel" && i + 1 < argc) {
-            const std::array<std::string_view, 8> names{"lit", "silhouette", "coverage", "albedo",
-                                                        "uv",  "normal",     "height",   "roughness"};
+            const std::array<std::string_view, 6> names{"lit", "silhouette", "albedo",
+                                                        "uv",  "normal",     "grayscale"};
+            static_assert(names.size() == size_t(prkos::paint::View::Count));
             const auto it = std::find(names.begin(), names.end(), argv[++i]);
             if (it == names.end()) {
                 return 2;
@@ -139,7 +141,7 @@ int main(int argc, char** argv) {
             if (d == int(prkos::paint::Detail::Count)) {
                 return 2;
             }
-            captureView.appearance.detail = prkos::paint::Detail(d);
+            captureView.detail = prkos::paint::Detail(d);
         } else if (option == "--view" && i + 1 < argc) {
             const std::string_view view = argv[++i];
             captureView.diagnostics = view == "diagnostic";
@@ -183,7 +185,7 @@ int main(int argc, char** argv) {
         } else {
             std::fputs("Usage: foundry [--open level.json] [--focus x y widthM] "
                        "[--view clean|diagnostic] "
-                       "[--channel lit|silhouette|coverage|albedo|uv|normal|height|roughness] "
+                       "[--channel lit|silhouette|albedo|uv|normal|grayscale] "
                        "[--lamp x y] [--detail quarter|half|full] "
                        "[--trace] [--contacts off|on|joints] "
                        "[--capture image.png] [--hidden]\n",

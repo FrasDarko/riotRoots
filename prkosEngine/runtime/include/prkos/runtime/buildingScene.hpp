@@ -9,14 +9,14 @@
 ///
 /// @code
 ///   const auto built = prkos::castBuildings(document, terrain);
-///   const prkos::BuiltGround ground(islands.ground(), built, document.authored.paths);
+///   const prkos::BuiltGround ground(terrain->ground, built);
 ///   const auto buildings = prkos::paint::prepareBuildingScene(document, built, terrain.get(), ground.walks);
 ///   terrainLayer.show({terrain, &terrain->scene}, placement, buildings.contact);   // traces on the rock
 ///
 ///   // every frame:
-///   prkos::paint::Backdrop backdrop{terrainLayer.quads()};
-///   buildings.show(backdrop);
-///   painter.draw(scene, camera, viewport, look, false, backdrop);
+///   prkos::paint::Backdrop level{.rock = terrainLayer.quads()};
+///   buildings.show(level);
+///   painter.draw(camera, viewport, look, false, level);
 /// @endcode
 #pragma once
 #include "prkos/level/levelDocument.hpp"
