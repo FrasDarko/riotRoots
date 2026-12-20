@@ -562,6 +562,16 @@ void movementAnalysis() {
     require(machine.size() == 1 && machine[0].text.find("no jump") != std::string::npos, "the Crawler's");
 }
 
+/// The file a designer gets from the Course page, for Foundry's and the game's tests.
+std::filesystem::path exportTo;
+void movementExport() {
+    const SharedTuning tuning;
+    MovementAnalysis analysis;
+    analysis.run(tuning);
+    analysis.finish();
+    analysis.save(tuning, exportTo);
+}
+
 struct Case {
     const char* name;
     std::function<void()> run;
@@ -579,12 +589,15 @@ const Case cases[] = {
     {"shared-tuning", sharedTuning},
     {"swing-marks", swingMarks},
     {"movement-analysis", movementAnalysis},
+    {"movement-export", movementExport},
 };
 
 } // namespace
 
 int main(int argc, char** argv) {
     const std::string_view only = argc > 1 ? argv[1] : "";
+    exportTo = argc > 2 ? std::filesystem::path(argv[2])
+                        : std::filesystem::temp_directory_path() / "puppetworks-movement-export.json";
     int failed = 0;
     int ran = 0;
     for (const Case& c : cases) {

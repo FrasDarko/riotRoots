@@ -84,7 +84,8 @@ the table below on every test run.
 | terrainPaint | `procgen/terrainPaint/` | turns a terrain into painted image tiles on the CPU | terrain | no |
 | buildings | `procgen/buildings/` | buildings cast in one piece from drawn rectangles, and drawn in depth | core, geometry | no |
 | terrainContact | `procgen/terrainContact/` | what buildings set into the rock leave on it and on themselves: traces, broken rock, heaps, stones | core, geometry, terrain, buildings | no |
-| level | `level/` | the level document (load, save, validate) and what is generated from it | core, geometry, terrain, buildings | no |
+| playground | `procgen/playground/` | test levels laid out in shares of what a character was measured to do | core, geometry, profile, buildings | no |
+| level | `level/` | the level document (load, save, validate) and what is generated from it | core, geometry, terrain, buildings, profile, playground | no |
 | sokrat | `sokrat/` | decides what of a large scene is prepared when, and what stands in while it is late | core, geometry | no |
 | render | `render/` | GPU renderer: terrain tiles, buildings, 3D models | sokrat, terrain, terrainPaint, buildings, terrainContact, model (and math), geometry, core | yes |
 | runtime | `runtime/` | glue: from a generated level to a drawable scene | level, render and what they use | no |

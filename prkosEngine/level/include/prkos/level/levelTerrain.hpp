@@ -77,6 +77,9 @@ inline constexpr double terrainMarginM = 5, terrainHeadroomM = 6, terrainDepthM 
 /// @}
 /// The highest a curve may rise above the ground line, metres.
 inline constexpr double terrainMaximumRiseM = 120;
+/// The widest extent the generator is given, metres: one generation stays within a second or two and the
+/// tracing grid within memory on a weak machine.
+inline constexpr double terrainMaximumWidthM = 600;
 
 /// @brief One adjustable generator parameter: its name in files, its label and
 /// range in an editor.

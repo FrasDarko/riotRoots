@@ -38,17 +38,6 @@ std::pair<float, float> find(EditorDriver& d, const std::string& control) {
     }
     throw std::runtime_error("no control '" + control + "' in the inspector");
 }
-void choose(EditorDriver& d, const std::string& combo, const std::string& entry) {
-    const auto [x, y] = find(d, combo);
-    d.click(x, y);
-    d.frame();
-    d.measure();
-    requireThat(d.controls.contains(entry), ("the list of '" + combo + "' holds '" + entry + "'").c_str());
-    const auto [ex, ey] = d.controls[entry];
-    d.click(ex, ey);
-    d.settle();
-}
-
 /// The middle of the canvas, 560 x 400 points around its centre, as the window shows it: rgb, row by row.
 std::vector<std::uint8_t> canvas(EditorDriver& d) {
     d.measure();

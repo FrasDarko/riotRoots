@@ -12,8 +12,9 @@ The results are immutable and take over what an edit did not touch from the ones
 | `prkos/level/levelBuildings.hpp` | `prkos::castBuildings`: a level's buildings cast in its rock, with the ground lines they meet (`prkos::buildingGround`: the terrain's walking lines as generated), as Foundry and the game both cast them |
 | `prkos/level/builtGround.hpp` | `prkos::BuiltGround`: what characters meet where buildings are set into the rock: the terrain's walk lines and solid less what the buildings take (`Building::taken`), and the buildings' own floors and solid |
 | `prkos/level/levelDaylight.hpp` | `prkos::LevelDaylight`: the daylight of a level (`prkos/geometry/daylight.hpp`): how much of the sky and the sun reaches its dark caves, worked out again only when the terrain changes |
+| `prkos/level/playgroundLevel.hpp` | `prkos::playgroundLevel`: a playground (`prkos/procgen/playground`) as an ordinary level, which keeps nothing of the movement profile it was laid out to |
 
-Depends on: `prkos::buildings`, `prkos::terrain` (and through them `geometry`, `core`). No SDL. Target: `prkos::level`. All coordinates are metres, +X right, +Y down.
+Depends on: `prkos::buildings`, `prkos::playground`, `prkos::terrain` (and through them `geometry`, `core`). No SDL. Target: `prkos::level`. All coordinates are metres, +X right, +Y down.
 
 ## Example
 

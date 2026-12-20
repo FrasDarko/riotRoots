@@ -37,6 +37,7 @@ Lowest first. A layer may include only layers above it in this list (the exact t
 | `prkos::terrainPaint` | [procgen/terrainPaint/](procgen/terrainPaint/) | terrain painted into image tiles on the CPU |
 | `prkos::buildings` | [procgen/buildings/](procgen/buildings/) | buildings cast in one piece from drawn rectangles |
 | `prkos::terrainContact` | [procgen/terrainContact/](procgen/terrainContact/) | what buildings set into the rock leave where they meet it |
+| `prkos::playground` | [procgen/playground/](procgen/playground/) | test levels laid out in shares of what a character was measured to do |
 | `prkos::level` | [level/](level/) | level document and what is generated from it |
 | `prkos::render` | [render/](render/) | GPU renderer |
 | `prkos::runtime` | [runtime/](runtime/) | from a generated level to a drawable scene |

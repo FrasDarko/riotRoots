@@ -31,7 +31,7 @@ platform cast in one piece and set into a terrain.
 
 | Part | What it shows |
 | --- | --- |
-| Toolbar | file menu, undo and redo, the tools, zoom (**-**, **+**, **1:1**, **Fit**) and the inspector toggle |
+| Toolbar | file and tools menus, undo and redo, the tools, zoom (**-**, **+**, **1:1**, **Fit**) and the inspector toggle |
 | Hint line | how the current tool is used, under the toolbar |
 | Canvas | the level as the game draws it, plus the guides of the current tool and the [rulers](#rulers-and-grid) along both axes |
 | Minimap | the whole level in the lower-right corner: rock, buildings, lines and the visible area (white). Click or drag in it to move there. |
@@ -417,6 +417,42 @@ Rooms, openings, windows, tunnels and platforms snap while **Snap** on the toolb
 held; edges and ends near by come before the grid. The Terrain tool has a **Snap** of its own, off at first:
 the points of lines then land on the grid when you add or drag them. The rock's surface is drawn around a line
 and is not the line itself.
+
+### Generate a playground
+
+**Tools → Generate Playground...** makes a whole new level for trying a character: gaps, steps, slopes, tunnels and
+buildings whose sizes are shares of what that character was measured to do.
+
+1. Load the character's movement profile (as for [the rulers](#rulers-and-grid)); its height, running jump, jump
+   height and double jump are shown.
+2. Choose the zones, one or several:
+
+| Zone | What it tries |
+| --- | --- |
+| **Terrain** | a run to full speed, waves, steps of 0.25, 0.5 and 0.75 JH, slopes of 30°, 15° and 5°, bare rock |
+| **Canyons** | single gaps over a pit: level, half a jump up, half a jump down, and one for the double jump |
+| **Caves** | an uneven floor under a ceiling that leaves room for a full jump from its terraces |
+| **Tunnels** | 2, 1.5 and 1.25 times her height, up and down, out into a jump; aside, a blind one too low for her |
+| **Single Building** | a hall with a broken floor, ledges and doors on both sides |
+| **Two Buildings** | roof to roof, a shaft for wall jumps, platforms out of two facades in turn |
+| **Bridges** | whole, with even gaps in the rhythm of running on, with growing gaps |
+| **Platforms** | one series changes only the gap, one only the landing (8, 4, 2 and 1 widths), one only the height |
+
+3. **Range** is how far the growing gaps go, in per cent of the measure and in steps of so many points. It is a
+   length, not the odds of success: a gap of 100 % asks for a perfect jump. **Seed** varies the rock, the buildings'
+   widths and the colours. Without **Generate visuals** there are no supports, windows or colours; what is walked
+   on is the same.
+4. The line above the buttons says what would come of it, or what is still missing, and which tests the profile
+   leaves out. **Generate** makes the level. Unsaved work is asked about first, and if anything fails the level
+   you had stays.
+
+The new level lies in no file until you save it, and is a level like any other: edit it, open it without the
+profile. A later change of the character changes no level that exists; generate another one. Under every gap
+is a floor she can climb out of, on both sides. Try it with
+`build/release/bin/seed-and-sprocket level.json --spawn 1 -1`, or click where you want to start.
+
+All zones together are about 550 m long for the game's batter. Rock can be 600 m wide, so a character that jumps
+farther needs fewer zones at once or a shorter range.
 
 ## Keyboard
 

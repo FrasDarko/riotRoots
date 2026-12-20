@@ -12,7 +12,8 @@ foundry/
               (rules of every rectangle tool), tunnelEditing and platformEditing (rules of drawing
               and editing building tunnels and platforms), contactWorker (background traces where
               buildings meet the rock), gridSettings (units, rulers and what a drag snaps to),
-              loadedProfile (the movement profile in force)
+              loadedProfile (the movement profile in force), playgroundDraft (what the Generate
+              Playground dialog has chosen and what would come of it)
   editor/     LevelEditor, the workspace: one file per concern
                 workspace.cpp     layout, toolbar, canvas input, shortcuts, dialogs
                 navigation.cpp    camera controls, fitting, the minimap
@@ -26,6 +27,7 @@ foundry/
                 levelEditor.cpp   commands (action), selection, canvas drawing
                 inspector.cpp     the inspector's tabs
                 gridPanel.cpp     the Display tab's rulers, grid and movement profile
+                playgroundDialog.cpp  Tools, Generate Playground
                 roomGesture.cpp   snapping of room rectangles
   ui/         Foundry's shared widgets (tooltips, buttons, the system's file dialog); the Dear ImGui lifetime and the numeric
               field come from ../toolkit
@@ -62,6 +64,14 @@ so a length of a profile is used as it is. `GridSettings` holds the units, the d
 origin of this session, and `metresOf` is the one conversion the rulers, the grid lines, the readout and the
 snapping go through. Every gesture takes its steps from `LevelEditor::canvasGrid()`: rectangles, tunnels and
 platforms first join edges and ends near by and only then take the grid, a group takes one common displacement.
+
+### A generated playground
+
+Tools, Generate Playground replaces the document as File, New does: after the question about unsaved work, with
+no file and no history. The layout is the engine's (`prkos::playground`), and the grid has no part in it. The
+level is complete before the session takes it, so a failure leaves the document and its history as they were;
+`EditSession::replace(level, false)` then counts it as unsaved work. The dialog's preview is the layout without
+rock, made again only when a choice or the profile changes.
 
 ## Adding a tool
 

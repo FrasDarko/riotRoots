@@ -30,7 +30,10 @@ namespace foundry {
 class EditSession {
 public:
     /// @brief Open a validated document, clear history and establish a clean save point.
-    void replace(prkos::LevelDocument document);
+    /// @param saved False for a level that lies in no file yet: it counts as unsaved work (dirty()).
+    /// @throws std::invalid_argument for a document that is not valid, or whose rock is too large: the
+    /// published one stays.
+    void replace(prkos::LevelDocument document, bool saved = true);
     /// @brief Load a sample as a single undoable authored edit. The caller retains its current file
     /// association.
     void useExample(prkos::LevelDocument sample);
@@ -219,7 +222,7 @@ private:
     std::vector<prkos::Path> castGround;
     std::optional<prkos::BuiltGround> built; ///< Of `cast` and the rock it was made with.
     std::vector<Snapshot> past, future;
-    std::uint64_t revision{}, savedRevision{}, sequence{};
+    std::uint64_t revision{}, savedRevision{}, sequence{}; ///< The first document has revision 1.
     double modificationMs{};
 };
 } // namespace foundry

@@ -16,6 +16,10 @@ foreach(case course-editing freehand course-view triangles reaction-test play-in
         shared-tuning swing-marks movement-analysis)
     add_test(NAME puppetworks.workbench.${case} COMMAND puppetworks_play_tests ${case})
 endforeach()
+# What Puppetworks exports of the real batter: Foundry's and the game's playground tests read this file.
+add_test(NAME puppetworks.workbench.movement-export
+    COMMAND puppetworks_play_tests movement-export "${CMAKE_BINARY_DIR}/movement-profile.json")
+set_tests_properties(puppetworks.workbench.movement-export PROPERTIES FIXTURES_SETUP movement-profile)
 foreach(case movement-tuning speed-chart jump-chart climb-chart rig-bench rig-checks viewing playground)
     add_test(NAME puppetworks.workbench.${case} COMMAND puppetworks_workbench_tests ${case})
 endforeach()

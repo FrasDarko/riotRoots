@@ -45,36 +45,6 @@ bool onGrid(const Box& b, double x = 0, double y = 0) {
            onGrid(b[3], upM, y);
 }
 
-/// Scroll the inspector until the middle of `label` lies inside it, down or up, and return where.
-std::pair<float, float> reveal(EditorDriver& d, const std::string& label) {
-    const float x = 1050, y = 400; // in the inspector of the test's window, between its controls
-    const auto inside = [&] {
-        const auto at = d.controls.find(label);
-        return at != d.controls.end() && at->second.second > 110 && at->second.second < 670;
-    };
-    d.measure();
-    for (const float notches : {-1.f, 1.f}) {
-        for (int i = 0; i < 30 && !inside(); ++i) {
-            d.wheel(x, y, notches);
-            d.measure();
-        }
-    }
-    requireThat(inside(), ("the inspector has " + label).c_str());
-    return d.controls[label];
-}
-void pressControl(EditorDriver& d, const std::string& label) {
-    const auto [x, y] = reveal(d, label);
-    d.click(x, y);
-    d.frame();
-}
-void choose(EditorDriver& d, const std::string& combo, const std::string& choice) {
-    pressControl(d, combo);
-    d.measure();
-    requireThat(d.controls.contains(choice), ("the menu offers " + choice).c_str());
-    const auto [x, y] = d.controls[choice];
-    d.click(x, y);
-    d.frame();
-}
 void holdControl(EditorDriver& d, bool down) {
     d.key(SDLK_LCTRL, SDL_SCANCODE_LCTRL, down, down ? SDL_KMOD_LCTRL : SDL_KMOD_NONE);
 }

@@ -289,6 +289,8 @@ void LevelEditor::dialogs(prkos::Camera& camera, Graphics& graphics) {
             if (request == "Close") {
                 closeApproved = true;
                 confirmation.clear();
+            } else if (request == "Playground") {
+                generatePlayground(camera);
             } else {
                 action(request == "New" ? SDLK_N : SDLK_O, camera);
             }
@@ -333,6 +335,7 @@ void LevelEditor::dialogs(prkos::Camera& camera, Graphics& graphics) {
         ImGui::TextWrapped("%s", message.c_str());
         ImGui::EndPopup();
     }
+    playgroundDialog(camera);
     if (help && !ImGui::IsPopupOpen("Foundry help")) {
         ImGui::OpenPopup("Foundry help");
     }
@@ -575,6 +578,19 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
                        "There is no undone edit to restore.")) {
                 action(SDLK_Y, camera);
             }
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Tools")) {
+        ImGui::OpenPopup("Tools menu");
+    }
+    traceItem("Tools");
+    tip("Make a whole level at once.");
+    if (ImGui::BeginPopup("Tools menu")) {
+        if (option("Generate Playground...",
+                   "A new level of test gaps, slopes, tunnels and buildings, to a character's measures.")) {
+            showPlayground = true;
         }
         ImGui::EndPopup();
     }

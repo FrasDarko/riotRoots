@@ -17,11 +17,9 @@ namespace prkos {
 namespace {
 using terrain::layout::PARAM_FIELDS;
 
-/// The largest extent the generator is given, metres: one generation stays
-/// within a second or two and the tracing grid within memory on a weak machine.
-/// The height holds a rock of terrainMaximumRiseM with its headroom, depth and
-/// rounding.
-constexpr double maximumWidthM = 600, maximumHeightM = 150;
+/// The highest extent the generator is given, metres: it holds a rock of
+/// terrainMaximumRiseM with its headroom, depth and rounding.
+constexpr double maximumHeightM = 150;
 
 const TerrainControl& control(std::string_view name) {
     for (const TerrainControl& c : terrainControls) {
@@ -467,10 +465,10 @@ std::shared_ptr<const LevelTerrain> generateTerrain(const TerrainBrief& brief, T
     brief.validate();
     const Bounds extent = terrainExtent(brief, content);
     const auto metres = [](double v) { return std::to_string(int(std::lround(v))); };
-    if (!(extent.right - extent.left <= maximumWidthM)) {
+    if (!(extent.right - extent.left <= terrainMaximumWidthM)) {
         throw std::invalid_argument("terrain: the rock and the level around it would be " +
-                                    metres(extent.right - extent.left) +
-                                    " metres wide; at most 600 are possible");
+                                    metres(extent.right - extent.left) + " metres wide; at most " +
+                                    metres(terrainMaximumWidthM) + " are possible");
     }
     if (!(extent.bottom - extent.top <= maximumHeightM)) {
         throw std::invalid_argument("terrain: the rock and the level below it would be " +

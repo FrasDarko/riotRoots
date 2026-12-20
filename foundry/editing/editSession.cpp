@@ -177,7 +177,7 @@ std::shared_ptr<const prkos::LevelTerrain> EditSession::terrainOf(const prkos::L
     return prkos::generateTerrain(*doc.terrain, prkos::TerrainDetail::Full, rock.get(), doc.perspective,
                                   content);
 }
-void EditSession::replace(prkos::LevelDocument document) {
+void EditSession::replace(prkos::LevelDocument document, bool saved) {
     document.validate();
     rock = terrainOf(document);
     modificationMs = 0;
@@ -186,7 +186,7 @@ void EditSession::replace(prkos::LevelDocument document) {
     future.clear();
     revision = ++sequence;
     refreshBuildings();
-    markSaved();
+    savedRevision = saved ? revision : 0;
 }
 void EditSession::useExample(prkos::LevelDocument sample) {
     edit([&](auto& doc) { doc = std::move(sample); });

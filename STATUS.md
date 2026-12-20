@@ -109,12 +109,16 @@ One page: what works, what is in progress, what is missing. Update it when that 
   it. Walkable plates, platforms and anchors only take the colours. Not done: roughness (the rock's
   shader has none to change).
 - Interface tests (label `gui`) drive the real editor window with synthetic input: the Terrain tool,
-  the Rock look section, the Building tool and its Tunnel and Platform modes, and the rulers and the grid.
+  the Rock look section, the Building tool and its Tunnel and Platform modes, the rulers and the grid, and the
+  Generate Playground dialog.
 - What the batter can do is measured by running her real controller (`seedAndSprocket/puppetMaster`, the
   Movement Analysis of Puppetworks' Course page): heights, distances and times of her run and jumps and how
   far a running jump reaches at every height, saved as a movement profile (`prkosEngine/motion/profile`).
   Foundry's rulers, grid and snapping count in metres, centimetres or those lengths, each axis on its own, from
-  the world's origin or a vertex.
+  the world's origin or a vertex. Its Tools, Generate Playground lays out a new level to such a profile
+  (`prkosEngine/procgen/playground`): gaps, steps, slopes, caves, tunnels, buildings, bridges and platforms in
+  shares of her measures, one zone or several; the level is an ordinary one and needs no profile. A test has
+  the batter play all of it.
 - Characters move and are animated by the engine's motion modules, ported from the `playerMagic`
   JavaScript prototype and checked against recordings of it (most values to 1e-9): body physics from
   editable speed, jump and climb curves (`motion/platformer`); a biped's generators — idle, gait,

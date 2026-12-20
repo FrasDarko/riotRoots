@@ -6,6 +6,7 @@
 #include "editing/gridSettings.hpp"
 #include "editing/loadedProfile.hpp"
 #include "editing/platformEditing.hpp"
+#include "editing/playgroundDraft.hpp"
 #include "editing/terrainCurves.hpp"
 #include "editing/terrainPreview.hpp"
 #include "editing/tunnelEditing.hpp"
@@ -122,6 +123,13 @@ private:
     bool inspectProfile();
     /// @brief Read the profile at `profileInput`; the last valid one stays where it is not valid.
     bool loadProfile();
+    // ---- Tools, Generate Playground (playgroundDialog.cpp)
+    PlaygroundDraft playground; ///< The dialog's choice, kept for the next time.
+    bool showPlayground{};      ///< Open the dialog in the next frame.
+    void playgroundDialog(prkos::Camera& camera);
+    /// @brief Put the playground in place of the document, after asking about unsaved work. Whatever fails
+    /// leaves the document as it is.
+    void generatePlayground(prkos::Camera& camera);
     /// The grid of the last drawn canvas, in its drawable pixels, for the values that workspace() writes
     /// along the axes.
     struct GridScale {

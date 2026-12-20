@@ -57,3 +57,17 @@ if(PRKOS_BUILD_GAME)
              rock-gallery set-in-rock set-in-rock-2 windows)
     add_test(NAME game.arena.session COMMAND arena_tests session "${PROJECT_SOURCE_DIR}/assets" rock-gallery)
 endif()
+
+# game.playground.*: the real batter, by the profile Puppetworks exports of her, on a level made to it.
+if(PRKOS_BUILD_GAME AND PRKOS_BUILD_PUPPETWORKS)
+    add_executable(playground_play_tests playgroundTests.cpp)
+    target_link_libraries(playground_play_tests PRIVATE seedAndSprocket::arena)
+    prkos_warnings(playground_play_tests)
+    prkos_deterministic_math(playground_play_tests)
+    prkos_windows_runtime(playground_play_tests)
+    foreach(rule tests pits way)
+        add_test(NAME game.playground.${rule} COMMAND playground_play_tests ${rule}
+                 "${CMAKE_BINARY_DIR}/movement-profile.json" "${PROJECT_SOURCE_DIR}/assets")
+        set_tests_properties(game.playground.${rule} PROPERTIES FIXTURES_REQUIRED movement-profile)
+    endforeach()
+endif()

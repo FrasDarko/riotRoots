@@ -1,9 +1,9 @@
 # Foundry tests.
 #
 # Headless (run by ctest): editing sessions, undo history, building rooms, windows, tunnels and platforms,
-# terrain editing, the look of the rock, the grid, save and reload. Interface (run by ctest, skipped without a
+# terrain editing, the look of the rock, the grid, a playground, save and reload. Interface (run by ctest, skipped without a
 # desktop): the Terrain tool, the Rock look section and the camera, the Building tool and its Tunnel and
-# Platform modes, the rulers and the grid.
+# Platform modes, the rulers and the grid, the Generate Playground dialog.
 set(assets "${PRKOS_ASSETS_SOURCE}")
 set(level_fixtures "${PRKOS_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
 
@@ -42,6 +42,17 @@ target_link_libraries(grid_tests PRIVATE foundry_editing)
 prkos_warnings(grid_tests)
 prkos_windows_runtime(grid_tests)
 add_test(NAME foundry.editing.grid COMMAND grid_tests "${sample_profile}" "${CMAKE_CURRENT_BINARY_DIR}/grid.json")
+
+# A playground made to the profile Puppetworks exports of the real batter (puppetworks/tests).
+if(PRKOS_BUILD_PUPPETWORKS)
+    add_executable(playground_draft_tests playgroundTests.cpp)
+    target_link_libraries(playground_draft_tests PRIVATE foundry_editing)
+    prkos_warnings(playground_draft_tests)
+    prkos_windows_runtime(playground_draft_tests)
+    add_test(NAME foundry.editing.playground COMMAND playground_draft_tests
+        "${CMAKE_BINARY_DIR}/movement-profile.json" "${CMAKE_CURRENT_BINARY_DIR}/playground")
+    set_tests_properties(foundry.editing.playground PROPERTIES FIXTURES_REQUIRED movement-profile)
+endif()
 
 # The Terrain tool and the camera, driven through a hidden window with synthetic input. Skipped
 # (exit code 77) where there is no desktop session or GPU.
@@ -123,4 +134,15 @@ prkos_windows_runtime(grid_tool_tests)
 add_test(NAME foundry.editor.grid COMMAND grid_tool_tests
     "${level_fixtures}/empty.json" "${CMAKE_CURRENT_BINARY_DIR}/grid-tool" "${sample_profile}")
 set_tests_properties(foundry.editor.grid PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
+# Tools, Generate Playground: the dialog, unsaved work, one zone, the level saved and opened again.
+add_executable(playground_tool_tests playgroundToolTests.cpp)
+target_link_libraries(playground_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
+add_dependencies(playground_tool_tests prkos_assets prkos_toolkit_assets)
+prkos_warnings(playground_tool_tests)
+prkos_windows_runtime(playground_tool_tests)
+add_test(NAME foundry.editor.playground COMMAND playground_tool_tests
+    "${level_fixtures}/empty.json" "${CMAKE_CURRENT_BINARY_DIR}/playground-tool" "${sample_profile}")
+set_tests_properties(foundry.editor.playground PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
