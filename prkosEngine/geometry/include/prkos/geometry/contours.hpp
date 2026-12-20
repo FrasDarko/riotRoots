@@ -68,4 +68,18 @@ std::vector<Ring> boxOutlines(std::span<const Bounds> boxes, std::span<const Bou
 /// @return The curve as a closed polyline, without repeated points; the polygon itself when it has
 /// fewer than three points.
 Ring smoothRing(std::span<const WorldPoint> controls, double stepM, std::vector<size_t>* stretches = nullptr);
+/// @brief A closed ring with fewer points: those left out lie no further from the new outline than their
+/// own tolerance (Douglas and Peucker's method with a tolerance for every point).
+/// @details For an outline that is rougher than its reader needs: give the points that matter a small
+/// tolerance and the rest a large one.
+/// @code
+///   // the floor within 4 cm, the walls within 20
+///   std::vector<double> tolerances(ring.size(), .2);
+///   for (size_t i : floorPoints) { tolerances[i] = .04; }
+///   prkos::Ring plain = prkos::geometry::simplifyRing(ring, tolerances);
+/// @endcode
+/// @param tolerancesM One for every point of `ring`, metres; a point with zero or less stays.
+/// @return Points of `ring`, in their order; `ring` itself when fewer than three would be left or the
+/// tolerances are not one a point. Narrow necks thinner than the tolerances may cross over themselves.
+Ring simplifyRing(const Ring& ring, std::span<const double> tolerancesM);
 } // namespace prkos::geometry

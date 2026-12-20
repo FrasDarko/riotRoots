@@ -30,7 +30,7 @@ if(PRKOS_BUILD_GAME)
     prkos_warnings(arena_tests)
     prkos_deterministic_math(arena_tests)
     prkos_windows_runtime(arena_tests)
-    foreach(rule holes edges spawns built buildings)
+    foreach(rule holes edges outline spawns built buildings)
         add_test(NAME game.arena.${rule} COMMAND arena_tests ${rule} "${PROJECT_SOURCE_DIR}/assets")
     endforeach()
     add_test(NAME game.arena.levels COMMAND arena_tests level "${PROJECT_SOURCE_DIR}/assets"

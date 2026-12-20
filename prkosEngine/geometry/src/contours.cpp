@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <utility>
 
 namespace prkos::geometry {
 Ring cornerCurve(WorldPoint before, WorldPoint at, WorldPoint after, double radiusM,
@@ -202,5 +203,55 @@ Ring smoothRing(std::span<const WorldPoint> controls, double stepM, std::vector<
         }
     }
     return out;
+}
+Ring simplifyRing(const Ring& ring, std::span<const double> tolerancesM) {
+    const size_t n = ring.size();
+    if (n < 4 || tolerancesM.size() != n) {
+        return ring;
+    }
+    // Two points every outline keeps: the leftmost and the rightmost. Each half is then an open line.
+    size_t left = 0, right = 0;
+    for (size_t i = 1; i < n; ++i) {
+        left = ring[i].x < ring[left].x ? i : left;
+        right = ring[i].x > ring[right].x ? i : right;
+    }
+    if (left == right) {
+        return ring;
+    }
+    std::vector<char> kept(n, 0);
+    kept[left] = kept[right] = 1;
+    // Stretches still to look at, from the first point to the second going on round the ring.
+    std::vector<std::pair<size_t, size_t>> open{{left, right}, {right, left}};
+    while (!open.empty()) {
+        const auto [from, to] = open.back();
+        open.pop_back();
+        const WorldPoint a = ring[from], b = ring[to];
+        const double dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy;
+        size_t worst = n;
+        double most = 1; // the square of a point's distance over its tolerance
+        for (size_t i = (from + 1) % n; i != to; i = (i + 1) % n) {
+            const double px = ring[i].x - a.x, py = ring[i].y - a.y;
+            const double t = length2 > 0 ? std::clamp((px * dx + py * dy) / length2, 0., 1.) : 0.;
+            const double ex = px - t * dx, ey = py - t * dy, e2 = ex * ex + ey * ey;
+            const double tolerance = tolerancesM[i];
+            const double share = tolerance > 0 ? e2 / (tolerance * tolerance) : INFINITY;
+            if (share > most) {
+                most = share;
+                worst = i;
+            }
+        }
+        if (worst != n) {
+            kept[worst] = 1;
+            open.push_back({from, worst});
+            open.push_back({worst, to});
+        }
+    }
+    Ring out;
+    for (size_t i = 0; i < n; ++i) {
+        if (kept[i]) {
+            out.push_back(ring[i]);
+        }
+    }
+    return out.size() >= 3 ? out : ring;
 }
 } // namespace prkos::geometry

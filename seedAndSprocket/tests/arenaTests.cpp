@@ -2,10 +2,13 @@
 //   holes      a region with a hole is empty in the hole and solid round it, whichever way the hole winds;
 //              regions overlapping a hole fill it
 //   edges      walls left and right of the arena, open sky above, an open pit below
+//   outline    the rock's outline as played: a wall's chips and small ledges are gone, a floor keeps its
+//              steps, a cave's floor counts as one, whichever way the ring winds
 //   spawns     the start rules: a given point dropped onto the ground, the start of the first walkable line,
 //              the centre of the top edge; the Crawler on the same ground beside the batter
 //   level      <level.json>...: on a level's real ground the bitmap agrees with `BuiltGround::solid` at
-//              sample points not within a cell of an edge; prints the time and the memory it took
+//              sample points further from an edge than the outline is made plain by, and along the
+//              terrain's walk lines within 8 cm; prints the time and the memory it took
 //   session    <level.json>: a batter dropped on the level stands on it, and runs right when asked
 //   built      set-in-rock: the rock a building set into it takes is open, its walls are solid; a batter
 //              in the room dug into the cliff stands on its floor and runs through the tunnel into the hall
@@ -13,6 +16,7 @@
 //              with no other ground starts on one of them
 // Usage: arena_tests <case> <assets folder> [level names in levels/examples]
 #include "arena/levelArena.hpp"
+#include "arena/outline.hpp"
 #include "play/session.hpp"
 #include "prkos/input/controls.hpp"
 #include "prkos/level/constructionIslands.hpp"
@@ -27,6 +31,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -116,6 +121,34 @@ void edges() {
     std::puts("  edges: ok");
 }
 
+void outline() {
+    // A floor with a step of 10 cm, then a wall down with a chip of 12 cm every half metre and a ledge of 40
+    // cm halfway.
+    prkos::Ring rock{{0, 2}, {3, 2}, {3, 2.1}, {6, 2.1}};
+    for (int i = 1; i < 10; ++i) {
+        rock.push_back({6 + (i % 2 ? .12 : 0), 2.1 + i * .5});
+    }
+    rock.insert(rock.end(), {{6, 7.1}, {6.15, 7.1}, {6.15, 12}, {0, 12}});
+    for (const bool reversed : {false, true}) {
+        prkos::Ring ring = rock;
+        if (reversed) {
+            std::reverse(ring.begin(), ring.end());
+        }
+        const prkos::Ring plain = arena::playOutline(ring, arena::Encloses::Rock);
+        const auto has = [&](prkos::WorldPoint p) {
+            return std::find(plain.begin(), plain.end(), p) != plain.end();
+        };
+        require(plain.size() <= 7,
+                "the wall's chips are gone, " + std::to_string(plain.size()) + " points left");
+        require(has({3, 2}) && has({3, 2.1}) && has({6, 2.1}), "the floor keeps its step and its edge");
+        // The same ring round air is a cave: what faced up is its ceiling, and its floor is flat.
+        const prkos::Ring cave = arena::playOutline(ring, arena::Encloses::Air);
+        require(std::find(cave.begin(), cave.end(), prkos::WorldPoint{3, 2.1}) == cave.end(),
+                "a step in a ceiling is none");
+    }
+    std::puts("  outline: ok");
+}
+
 void spawns() {
     // A flat floor at y = 6 m (150 units), with a walkable line on top from x = 2 m to x = 18 m.
     prkos::GroundSurvey ground = block({{0, 6}, {20, 6}, {20, 10}, {0, 10}});
@@ -190,9 +223,9 @@ void level(const fs::path& assets, const std::vector<std::string>& names) {
         const LoadedLevel loaded(assets / "levels/examples" / (name + ".json"));
         const prkos::BuiltGround& ground = *loaded.ground;
         const arena::LevelArena arena(ground, loaded.bounds);
-        // Sample points on a lattice no regular with the cells; skip those within 1.5 cm of an edge, where
-        // the answer may fall either way (a cell is judged by its centre).
-        constexpr double near = 0.015;
+        // Sample points at random; skip those so near an edge that the plain outline may lie on their other
+        // side (and a cell is judged by its centre).
+        constexpr double near = arena::outlineToleranceM + 0.015;
         std::size_t checked = 0, solid = 0;
         const double width = loaded.bounds.right - loaded.bounds.left,
                      height = loaded.bounds.bottom - loaded.bounds.top;
@@ -206,8 +239,12 @@ void level(const fs::path& assets, const std::vector<std::string>& names) {
                                       loaded.bounds.top + random() * height};
             const auto inside = [&](prkos::WorldPoint q) { return ground.solid(q); };
             const bool here = inside(p);
-            const bool steady = inside({p.x + near, p.y}) == here && inside({p.x - near, p.y}) == here &&
-                                inside({p.x, p.y + near}) == here && inside({p.x, p.y - near}) == here;
+            bool steady = true;
+            for (int k = 0; k < 32 && steady; ++k) {
+                // (all round it at two distances: a corner points in any direction)
+                const double angle = k * std::numbers::pi / 8, r = k < 16 ? near : near / 2;
+                steady = inside({p.x + r * std::cos(angle), p.y + r * std::sin(angle)}) == here;
+            }
             if (!steady) {
                 continue;
             }
@@ -219,8 +256,28 @@ void level(const fs::path& assets, const std::vector<std::string>& names) {
             solid += here ? 1 : 0;
         }
         require(checked > 20000, name + ": enough sample points were away from an edge");
-        std::printf("  %s: %zu points agree (%zu solid); %d x %d cells, %.2f MiB, %.1f ms\n", name.c_str(),
-                    checked, solid, arena.columns(), arena.rows(),
+        // The floors stay where they are drawn.
+        std::size_t stations = 0;
+        for (const prkos::Path& walk : ground.walks) {
+            for (std::size_t i = 0; i + 1 < walk.points.size(); ++i) {
+                const prkos::WorldPoint a = walk.points[i], b = walk.points[i + 1];
+                if (b.x - a.x < 0.3 || std::abs(b.y - a.y) > 0.5 * (b.x - a.x)) {
+                    continue; // a riser, a steep bit
+                }
+                const prkos::WorldPoint middle{(a.x + b.x) / 2, (a.y + b.y) / 2};
+                if (!ground.solid({middle.x, middle.y + 0.1}) || ground.solid({middle.x, middle.y - 0.1})) {
+                    continue; // a drawn line off the ground
+                }
+                const prkos::math::Vec2 below = arena.toUnits({middle.x, middle.y + 0.08}),
+                                        above = arena.toUnits({middle.x, middle.y - 0.08});
+                require(arena.solid(below.x, below.y) && !arena.solid(above.x, above.y),
+                        name + ": the floor at (" + std::to_string(middle.x) + ", " +
+                            std::to_string(middle.y) + ") m is where it is drawn");
+                ++stations;
+            }
+        }
+        std::printf("  %s: %zu points agree (%zu solid), %zu on floors; %d x %d cells, %.2f MiB, %.1f ms\n",
+                    name.c_str(), checked, solid, stations, arena.columns(), arena.rows(),
                     static_cast<double>(arena.bytes()) / 1048576.0, arena.buildMs());
     }
 }
@@ -346,6 +403,8 @@ int main(int argc, char** argv) try {
         holes();
     } else if (which == "edges") {
         edges();
+    } else if (which == "outline") {
+        outline();
     } else if (which == "spawns") {
         spawns();
     } else if (which == "level") {
@@ -357,9 +416,10 @@ int main(int argc, char** argv) try {
     } else if (which == "buildings") {
         buildingsAlone(assets);
     } else {
-        std::fprintf(stderr,
-                     "usage: arena_tests holes|edges|spawns|level|session|built|buildings <assets folder> "
-                     "[levels]\n");
+        std::fprintf(
+            stderr,
+            "usage: arena_tests holes|edges|outline|spawns|level|session|built|buildings <assets folder> "
+            "[levels]\n");
         return 2;
     }
     std::printf("game.arena.%s: passed\n", which.c_str());

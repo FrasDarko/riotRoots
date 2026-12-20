@@ -129,6 +129,40 @@ int main() {
         expect(std::ranges::count(prkos::geometry::smoothRing(controls, .1), prkos::WorldPoint{10, 0}) == 1,
                "a point given three times is a sharp corner");
     }
+    {
+        // A wall with a chip every 0.5 m beside a floor with bumps of 3 cm and a step of 10.
+        prkos::Ring rough{{0, 0}, {1, .03}, {2, 0}, {3, .1}, {4, .1}};
+        for (int i = 1; i < 20; ++i) {
+            rough.push_back({4 + (i % 2 ? .12 : 0), .1 + i * .5});
+        }
+        rough.push_back({4, 10.1});
+        rough.push_back({0, 10.1});
+        std::vector<double> tolerances(rough.size(), .2);
+        std::fill_n(tolerances.begin(), 5, .04);
+        const auto plain = prkos::geometry::simplifyRing(rough, tolerances);
+        expect(plain.size() <= 7, "the chips and the bump are gone");
+        const auto has = [&](prkos::WorldPoint p) { return std::ranges::count(plain, p) == 1; };
+        expect(has({0, 0}) && has({2, 0}) && has({3, .1}) && has({4, 10.1}) && has({0, 10.1}),
+               "the step and the corners stay");
+        // every point left out lies within its tolerance of the new outline
+        bool within = true;
+        for (size_t i = 0; i < rough.size(); ++i) {
+            double nearest = INFINITY;
+            for (size_t k = 0; k < plain.size(); ++k) {
+                const auto a = plain[k], b = plain[(k + 1) % plain.size()];
+                const double dx = b.x - a.x, dy = b.y - a.y;
+                const double t = std::clamp(
+                    ((rough[i].x - a.x) * dx + (rough[i].y - a.y) * dy) / (dx * dx + dy * dy), 0., 1.);
+                nearest = std::min(nearest, std::hypot(rough[i].x - a.x - t * dx, rough[i].y - a.y - t * dy));
+            }
+            within &= nearest <= tolerances[i] + 1e-12;
+        }
+        expect(within, "no point is further off than its tolerance");
+        expect(prkos::geometry::simplifyRing(rough, std::vector<double>(rough.size(), 0.)) == rough,
+               "without a tolerance nothing changes");
+        expect(prkos::geometry::simplifyRing(rough, std::vector<double>(3, 1.)) == rough,
+               "nor with tolerances that are not one a point");
+    }
     if (failures == 0) {
         std::puts("contours: all checks passed");
     }

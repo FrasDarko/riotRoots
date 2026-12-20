@@ -8,11 +8,18 @@ set into the rock take, the buildings' own solid, and walkable lines), into a `p
 | Header | What it is |
 | --- | --- |
 | `levelArena.hpp` | `LevelArena`: the ground rasterised once into a bitmap of 2 cm cells (two to a game unit, as a course's), its `play::Arena`, the conversion between level metres and game units, and the spawns (`StartOptions`); `levelExtent`: the rectangle a level plays in, its buildings as cast included |
+| `outline.hpp` | `playOutline`: the rock's outline made plain for characters, floors kept within 4 cm, walls and ceilings drawn with long lines within 20 cm |
 
 The exact ground is too slow to ask thousands of times a step, so it is filled once by scanlines (a cell is
 solid when its centre is inside a region and outside its holes, overlapping regions united; then the cells
-the buildings take are cleared and their solid filled, non-zero winding) and probed from the bitmap. Cost: about 3 ms and 0.8 MiB for a 90 x 30 m level (`rock-gallery`); one bit a cell, so a
-level of 500 x 100 m would take about 20 MiB.
+the buildings take are cleared and their solid filled, non-zero winding) and probed from the bitmap. Cost:
+about 4 ms and 0.8 MiB for a 90 x 30 m level (`rock-gallery`); one bit a cell, so a level of 500 x 100 m
+would take about 20 MiB.
+
+A level's lines therefore cost something when it loads, not while it is played: a frame asks the bitmap the
+same number of questions however many lines filled it. The rock's outline is made plain before it is filled
+(`playOutline`) for another reason: its chips and notches, a few centimetres deep, are ledges a body catches
+on as it goes down a wall. What is drawn stays as generated; the buildings' solid is filled as it is cast.
 
 Start rules, until a level document has spawn points: the given point dropped onto the ground, else the
 start of the first walkable line, else the centre of the top edge dropped onto the ground; the Crawler three
@@ -25,6 +32,7 @@ play::Session session(level.arena(), tuning, kinds, behaviours, {.batters = 1, .
 prkos::WorldPoint feet = level.toMetres(session.batter(0).drawnPosition);
 ```
 
-Tests: `ctest -R game.arena` (holes, edges, spawns, the bitmap against `BuiltGround::solid` on the example
-levels, a session standing and running on one, and on `set-in-rock` a batter running from the room dug
-into the cliff through the tunnel into the hall, and the same buildings without the cliff).
+Tests: `ctest -R game.arena` (holes, edges, spawns, the plain outline's tolerances, the bitmap against
+`BuiltGround::solid` on the example levels within them, a session standing and running on one, and on
+`set-in-rock` a batter running from the room dug into the cliff through the tunnel into the hall, and the same
+buildings without the cliff).

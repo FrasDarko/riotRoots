@@ -7,8 +7,9 @@
 /// `LevelArena` therefore fills a bitmap of 2 cm cells (two to a game unit of 4 cm, as the play library's
 /// courses are) once, by scanlines, and answers `play::Arena`'s solid query from it: a cell is solid when its
 /// centre is inside a region and outside that region's holes and what the buildings take, or inside a
-/// building's solid. Beyond the left and right edges are walls, above is open sky and below an open pit, as
-/// on a course.
+/// building's solid. The rock's rings are made plain first (`playOutline`, outline.hpp): floors stay within
+/// 4 cm of the drawn rock, walls and ceilings within 20 cm. Beyond the left and right edges are walls, above
+/// is open sky and below an open pit, as on a course.
 ///
 /// Units. The level is in metres, y down, from anywhere; the arena is in game units (25 to a metre), x to the
 /// right, y down, from the top left of the rectangle it was made for. `originM` is where unit (0, 0) lies in

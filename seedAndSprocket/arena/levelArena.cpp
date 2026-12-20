@@ -1,5 +1,7 @@
 #include "arena/levelArena.hpp"
 
+#include "arena/outline.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -68,15 +70,21 @@ LevelArena::LevelArena(const prkos::BuiltGround& ground, const prkos::Bounds& bo
 }
 
 void LevelArena::fill(const prkos::BuiltGround& ground) {
-    // The rock: each region with its holes, even-odd, so that a hole is empty whichever way it winds.
+    // The rock, its outline made plain: each region with its holes, even-odd, so that a hole is empty
+    // whichever way it winds.
     std::vector<const prkos::Ring*> rings;
+    std::vector<prkos::Ring> plain;
     for (const auto& region : ground.rock) {
         if (!region || region->exterior.size() < 3) {
             continue;
         }
-        rings.assign({&region->exterior});
+        plain.assign({playOutline(region->exterior, Encloses::Rock)});
         for (const prkos::Ring& hole : region->holes) {
-            rings.push_back(&hole);
+            plain.push_back(playOutline(hole, Encloses::Air));
+        }
+        rings.clear();
+        for (const prkos::Ring& ring : plain) {
+            rings.push_back(&ring);
         }
         paint(rings, Rule::EvenOdd, true);
     }
@@ -159,13 +167,11 @@ void LevelArena::paint(std::span<const prkos::Ring* const> rings, Rule rule, boo
 }
 
 bool LevelArena::solid(double x, double y) const {
-    if (x < 0) {
-        return true; // a wall left of the arena
+    // (written so that a coordinate that is not a number falls outside as well)
+    if (!(x >= 0 && x < arena_.width)) {
+        return true; // a wall left and right of the arena
     }
-    if (x >= arena_.width) {
-        return true;
-    }
-    if (y < 0 || y >= arena_.height) {
+    if (!(y >= 0 && y < arena_.height)) {
         return false; // open sky above, an open pit below
     }
     const int row = std::min(rows_ - 1, static_cast<int>(std::floor(y * cellsPerUnit)));
