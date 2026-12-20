@@ -21,7 +21,7 @@ otherwise. Numbers are medians of three runs. What is estimated is called an est
 | 08 | camera transition between characters, overview | done and checked |
 | 09 | visibility, levels of detail, the windows' triangles | done and checked; no levels of detail, the generator unchanged |
 | 10 | play does not depend on drawing | done and checked; a hit depends on the frame rate, as before |
-| 11 | identity and lasting state | open |
+| 11 | identity and lasting state | done and checked for what exists; nothing is saved or destroyed yet |
 | 12 | vegetation, animation, effects, sound | open |
 | 13 | quality that follows the load | open |
 | 14 | scenarios and hand-over | open |
@@ -517,6 +517,82 @@ Checks: `game.play.pace` (three frame rates, a frame of half a second, a pause, 
 depends on the frame by a ten-millionth, and when the lamps or the free camera change the time that is played by as
 little. 277 tests; 14 reference pictures unchanged; Windows builds.
 
+## 11 — Identity and lasting state
+
+The game changes nothing of a level while it runs: there is no destruction, growth or saving. So nothing was built
+for them; what exists was tested, and what they will need is written down below.
+
+Three kinds of data, kept apart since before this branch:
+
+| What | Owner | Where it lives |
+| --- | --- | --- |
+| the authored level | `LevelDocument` | the file; decisions only |
+| the state of play | `play::Session` | memory, gone when the game ends |
+| all that is shown or collided with | terrain, buildings, traces, tiles, shadows | derived, may be dropped at any time |
+
+- **Where a thing stands in the file says nothing about it.** Rooms, tunnels, platforms and openings listed the
+  other way round give the same buildings, windows, supports, ways to walk, traces on the rock and the same drawn
+  triangles, in another order.
+- **A room moved about quickly** (within a block of the traces, over its border, into its neighbour so that the two
+  buildings become one, taken out, put back), each time with what there was before, gives exactly what a level made
+  afresh gives, and at the end exactly the first one. The rock is not generated again, and no block of traces is
+  made again that is further than 6.8 m from every building that changed. Of a room that was taken out nothing
+  stays: no rock taken, no way to walk, and its name is never given to another, also after saving.
+- **Found and corrected:** the traces kept from an earlier result carried the number their building had in the list
+  then. When buildings join or part, the numbers move, and a kept block held another number than one made afresh.
+  Nothing read it, so no picture was wrong, but "the same bytes with any earlier result" was not true. The number is
+  gone.
+- **A picture of a place is the same before and after the view was elsewhere**: the 8 m at (290, 10) at the
+  beginning of the route `overview` and after the whole level had been in view, on both GPUs, with 64 and with 274
+  MiB for the rock: the same file in all four.
+
+**The limit: the order of the curves in the file.** Curves whose rock may touch are generated together, and the
+layout of the rock draws its random numbers by a curve's number in that group. Listing them the other way round
+changes 0.2 to 1.3 % of the solid rock of the example levels. The layers and colours follow the curve's own
+identifier; its shape does not. Nothing at runtime changes that order, so it is no danger to play; a level that is
+edited by a tool must keep it. Drawing by identifier would change the rock of every existing level and is the
+owner's decision.
+
+What a change costs today, in milliseconds (one room moved by a metre; medians of three):
+
+| | rock | buildings | traces | triangles for the GPU |
+| --- | --- | --- | --- | --- |
+| set-in-rock-2, the whole level | 1412 | 398 | 751 | 698 |
+| after the change | 6, taken over | 352 | 265 | 701 |
+| windows, the whole level | 91 | 307 | 512 | 696 |
+| after the change | 0, taken over | 66 | 242 | 681 |
+
+Local today: the rock by groups of curves, windows and the surfaces of supports by building, traces by blocks of 4
+m. **Not local:** the triangles and what the buildings take of the rock (one list for the level, up to 35 MiB,
+uploaded whole); the collision (45 ms, 9 MiB); the coarse rock (0.7 to 0.9 s, painted in the background); and any
+point of a curve makes its whole group again, which in set-in-rock-2 is the whole level (1.4 s). Those are no more
+than full rebuilds and are not called anything else. Something that breaks during play would need at least the
+triangles and the collision in pieces; until a rule of play asks for it, nothing is done.
+
+The order a change has to take, and what stands for each step today:
+
+1. the bounds before and a revision: `Building::bounds`, `TerrainLayer`'s revision; at the end of a fixed step, in
+   `Session`;
+2. who belongs to whom: `prkos::castBuildings` from the changed document. SOKRAT does not decide when an island
+   breaks;
+3. the union of the bounds before and after: what the test compares; shadows need it swept along the sun;
+4. the collision and the ways to walk first (`BuiltGround`, `LevelArena`), and what is drawn in the same frame;
+5. then only what depends on it, with the earlier result as `previous`; a tile painted for an earlier revision is
+   never shown (`engine.render.terrain-layer`, "terrains changed while tiles are painted");
+6. saving, loading, out of view and back: what the tests of this phase do.
+
+**Where saving would come in.** A save should hold differences from the level it came from, never anything derived:
+the level (its path and a digest of the file), the file's version, and for each changed thing its identifier (`Id`;
+a window by its room's identifier and its place there), the changed fields, and a mark for what was removed.
+`Session` would be the owner, applied to a copy of `LevelDocument` before the game's `World` is made. Identifiers
+are never given twice (`nextObjectId`), so a mark for something removed cannot meet something new. No format was
+made for it.
+
+Checks: `engine.runtime.identity-set-in-rock`, `engine.runtime.identity-windows`. They fail when a trace carries its
+building's number, when a block looks only at itself and not around it, when kept blocks are made again, when a
+wall's shape is drawn by the room's place in the list, and when a name is given again. 279 tests; 14 reference
+pictures unchanged; Windows builds. Nothing changed in what a frame does, so frames were not measured again.
+
 ## Going on
 
-Next: phase 11, identities and lasting state.
+Next: phase 12, what vegetation, animation, effects and sound will need.

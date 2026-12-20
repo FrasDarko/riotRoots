@@ -298,7 +298,6 @@ void addShellStrips(const Model& m, const Bounds& area, Fractures& fractures, st
                 first = m.columns[size_t(from)].outward.y > .5 ? from : c;
             }
             Strip strip;
-            strip.owner = m.columns[size_t(c)].building;
             const Shell& shell = m.shells[size_t(m.columns[size_t(c)].shell)];
             std::vector<std::vector<Covered>> covered;
             bool joint = false;

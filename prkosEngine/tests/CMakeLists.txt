@@ -55,6 +55,7 @@ prkos_engine_test_program(level_buildings_tests levelBuildingsTests.cpp LIBS prk
 prkos_engine_test_program(detail_tests detailTests.cpp LIBS prkos::render)
 prkos_engine_test_program(engine_snapshot engineSnapshot.cpp LIBS prkos::runtime)
 prkos_engine_test_program(building_scene_tests buildingSceneTests.cpp LIBS prkos::runtime)
+prkos_engine_test_program(identity_tests identityTests.cpp LIBS prkos::runtime)
 
 add_test(NAME engine.geometry.metric-and-camera COMMAND metric_tests)
 add_test(NAME engine.geometry.daylight COMMAND daylight_tests)
@@ -88,6 +89,12 @@ add_test(NAME engine.level.terrain COMMAND level_terrain_tests)
 add_test(NAME engine.level.daylight COMMAND level_daylight_tests "${assets}/levels/examples/set-in-rock-2.json")
 add_test(NAME engine.level.buildings COMMAND level_buildings_tests)
 add_test(NAME engine.runtime.building-scene COMMAND building_scene_tests "${assets}/levels/examples/set-in-rock.json")
+foreach(place "set-in-rock:vault" "windows:half-buried")
+    string(REPLACE ":" ";" place "${place}")
+    list(GET place 0 level)
+    list(GET place 1 room)
+    add_test(NAME engine.runtime.identity-${level} COMMAND identity_tests "${assets}/levels/examples/${level}.json" ${room})
+endforeach()
 add_test(NAME engine.render.tile-levels COMMAND detail_tests)
 
 # The maps of the buildings' ceramic against the rules of their folder's README.

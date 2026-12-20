@@ -71,7 +71,8 @@ struct Column {
 /// @brief The map of a side face: an edge followed in the picture plane, run back in depth. Row j lies
 /// (firstRow + j + .5) * texelM behind the buildings' front; texel (column i, row j) at j * columns + i.
 struct StripMap {
-    int owner{}; ///< scene::Prism::id for the rock; which shell for a building.
+    int owner{}; ///< scene::Prism::id for the rock; 0 on a building, whose number in the level's list may
+                 ///< change.
     std::vector<Column> columns;
     int firstRow{}, rows{};
     std::vector<Masks> masks;
