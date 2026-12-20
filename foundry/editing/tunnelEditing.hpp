@@ -4,7 +4,7 @@
 /// handles and inserting a point. The Building tool's Tunnel mode and the Select tool apply them.
 /// @code
 ///   const auto& doc = session.document();
-///   const auto snap = foundry::snapTunnelPoint(pointer, .4, .5, doc.buildingTunnels, doc.buildingRooms,
+///   const auto snap = foundry::snapTunnelPoint(pointer, .4, grid, doc.buildingTunnels, doc.buildingRooms,
 ///                                              session.buildings());
 ///   if (snap.target == foundry::TunnelTarget::Tunnel) {
 ///       // a click here starts a branch of snap.owner
@@ -17,6 +17,7 @@
 ///   }
 /// @endcode
 #pragma once
+#include "editing/gridSettings.hpp"
 #include "prkos/procgen/buildings/buildings.hpp"
 #include <optional>
 #include <span>
@@ -44,19 +45,19 @@ struct TunnelSnap {
 /// tunnel, the foot of an open opening of `cast` (the middle of its floor edge in a side wall, of its
 /// outer face in a roof or a floor), the nearest tunnel's line (where the grid's nearest point falls on
 /// it, if that is in reach too), a room's floor (at the grid's nearest x); else the grid.
-/// @param gridM The grid's step; 0 snaps nothing but the targets.
+/// @param grid The grid; without a step on an axis the point keeps its place there.
 /// @param skip A tunnel the point belongs to (being edited): not a target.
-TunnelSnap snapTunnelPoint(prkos::WorldPoint point, double reach, double gridM,
+TunnelSnap snapTunnelPoint(prkos::WorldPoint point, double reach, const SnapGrid& grid,
                            std::span<const prkos::buildings::Tunnel> tunnels,
                            std::span<const prkos::buildings::Room> rooms,
                            std::span<const prkos::buildings::Building> cast, const prkos::Id& skip = {});
-/// @return The point of the segment from `a` to `b` nearest `point`; with `gridM` above 0 the one nearest
+/// @return The point of the segment from `a` to `b` nearest `point`; with a step in `grid` the one nearest
 /// the grid's point nearest `point`, where that is within `reach` of `point`.
 prkos::WorldPoint pointOnSegment(prkos::WorldPoint point, prkos::WorldPoint a, prkos::WorldPoint b,
-                                 double gridM, double reach);
+                                 const SnapGrid& grid, double reach);
 /// @return `point` at its distance from `from` along the nearest whole multiple of 15° (Shift), the
-/// distance a whole number of `gridM` steps when that is above 0.
-prkos::WorldPoint constrainDirection(prkos::WorldPoint from, prkos::WorldPoint point, double gridM);
+/// distance a whole number of steps of the axis the direction follows more closely, where it has one.
+prkos::WorldPoint constrainDirection(prkos::WorldPoint from, prkos::WorldPoint point, const SnapGrid& grid);
 
 /// @return The unit vector square to the segment from `a` to `b` on its upper side: where the space of a
 /// tunnel drawn along its floor lies.

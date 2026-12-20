@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
+#include <tuple>
 
 namespace foundry {
 namespace {
@@ -29,7 +30,7 @@ constexpr ToolInfo tools[] = {
      1, SDLK_T},
     {"Building", "B",
      "Drag opposite corners to draw a room; rooms that share part of an edge are cast as one building. "
-     "Drag a room to move it, its edges and corners to resize it. Snaps to the room grid and to the edges "
+     "Drag a room to move it, its edges and corners to resize it. Snaps to the grid and to the edges "
      "and floors nearby; hold Alt to place freely. B",
      2, SDLK_B}};
 } // namespace
@@ -103,10 +104,10 @@ void LevelEditor::canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, f
             draftCast.clear();
             dirtyCanvas = true;
         }
-    } else if (snapGrid && dragging) {
-        constexpr double stepM = .25;
-        point = {origin.x + stepM * std::round((point.x - origin.x) / stepM),
-                 origin.y + stepM * std::round((point.y - origin.y) / stepM)};
+    } else if (dragging && roomSnap && !io.KeyAlt) {
+        // A group goes by whole steps together: what is in it keeps its distances.
+        const auto by = canvasGrid().by({point.x - origin.x, point.y - origin.y});
+        point = {origin.x + by.x, origin.y + by.y};
     }
     if (dragging) {
         dirtyCanvas |= pointer.x != point.x || pointer.y != point.y;
@@ -385,59 +386,97 @@ void LevelEditor::paintCanvas(Graphics& graphics, const prkos::Camera& camera, f
     sceneMs = double(SDL_GetTicksNS() - start) / 1e6;
 }
 void LevelEditor::gridLabels(ImVec2 pos, float width, float height) const {
-    const GridScale& g = gridScale;
-    if (g.step <= 0 || g.columns.empty() || g.rows.empty()) {
+    if (!gridScale.shown) {
         return;
     }
     const float u = ui.scale(), sx = width / float(canvasView.pixelWidth),
                 sy = height / float(canvasView.pixelHeight);
-    const int decimals = std::max(0, -int(std::lround(std::log10(g.step))));
-    char text[32];
-    const auto format = [&](double metres) {
-        // -0.0 would print as "-0"
-        std::snprintf(text, sizeof text, "%.*f m", decimals, metres == 0 ? 0. : metres);
-        return text;
+    const float textHeight = ImGui::GetTextLineHeight(), pad = 4 * u;
+    using Lines = std::vector<std::pair<double, double>>;
+    const auto relative = [](const GridAxis& axis, double units) {
+        return plain(units) + " " + std::string(symbolOf(axis.unit));
     };
-    // Every line gets a value unless the values would touch: then every 2nd, 5th, 10th ... line.
-    const auto stride = [&](const std::vector<std::pair<double, double>>& lines, float apartScale,
-                            float room) {
-        const double apart = lines.size() > 1 ? (lines[1].second - lines[0].second) * apartScale : 1e9;
-        for (const long long s : {1, 2, 5, 10, 20, 50, 100}) {
-            if (apart * double(s) >= room) {
-                return s;
+    const auto metric = [](const GridAxis& axis) { return axis.unit.kind == GridUnit::Kind::Metre; };
+    const auto metres = [](const GridScale::Axis& scale, double units) {
+        return plain(units * scale.lines.unitM, 2) + " m";
+    };
+    // Every line gets a value unless the values would touch: then every 2nd, 5th, 10th ... strong line.
+    const auto chosen = [](const GridScale::Axis& scale, float pixels, float room) {
+        const double fine = scale.lines.minor * scale.lines.unitM;
+        const double strong = scale.lines.major * scale.lines.unitM;
+        const auto apart = [&](const Lines& lines, double stepM) {
+            return lines.size() > 1 ? std::abs(lines[1].second - lines[0].second) * pixels
+                   : stepM > 0      ? 1e9
+                                    : 0;
+        };
+        if (fine > 0 && apart(scale.minor, fine) >= room) {
+            return std::tuple{&scale.minor, scale.lines.minor, 1LL};
+        }
+        for (const long long every : {1, 2, 5, 10, 20, 50, 100}) {
+            if (apart(scale.major, strong) * double(every) >= room) {
+                return std::tuple{&scale.major, scale.lines.major, every};
             }
         }
-        return 200LL;
+        return std::tuple{&scale.major, scale.lines.major, 200LL};
     };
-    const auto widest = [&](const std::vector<std::pair<double, double>>& lines) {
-        return std::max(ImGui::CalcTextSize(format(lines.front().first)).x,
-                        ImGui::CalcTextSize(format(lines.back().first)).x);
-    };
-    const float textHeight = ImGui::GetTextLineHeight(), pad = 4 * u;
     auto* drawList = ImGui::GetWindowDrawList();
-    const auto write = [&](ImVec2 at, const char* label) {
+    const auto write = [&](ImVec2 at, const std::string& label, ImU32 colour) {
         drawList->AddText({at.x + u, at.y + u}, IM_COL32(10, 14, 16, 200),
-                          label); // a shadow over bright rock
-        drawList->AddText(at, IM_COL32(176, 198, 206, 235), label);
+                          label.c_str()); // a shadow over bright rock
+        drawList->AddText(at, colour, label.c_str());
     };
-    // Along the x axis, below it; an axis outside the canvas keeps its values at the nearest edge.
-    const float axisY =
-        std::clamp(pos.y + float(g.origin.y) * sy + pad, pos.y + pad, pos.y + height - textHeight - pad);
-    const long long xStride = stride(g.columns, sx, widest(g.columns) + 3 * pad);
-    for (const auto& [metres, pixel] : g.columns) {
-        if (std::llround(metres / g.step) % xStride == 0) {
-            write({pos.x + float(pixel) * sx + pad, axisY}, format(metres));
+    constexpr ImU32 bright = IM_COL32(176, 198, 206, 235), dim = IM_COL32(140, 160, 168, 220);
+    const auto widest = [&](const GridAxis& axis, const GridScale::Axis& scale) {
+        float out = 0;
+        for (const Lines* lines : {&scale.major, &scale.minor}) {
+            if (!lines->empty()) {
+                for (const double at : {lines->front().first, lines->back().first}) {
+                    out = std::max(out, ImGui::CalcTextSize(relative(axis, at).c_str()).x);
+                    if (!metric(axis)) {
+                        out = std::max(out, ImGui::CalcTextSize(metres(scale, at).c_str()).x);
+                    }
+                }
+            }
+        }
+        return out;
+    };
+    // Along the x axis, below it, metres under another unit; an axis outside the canvas keeps its values at
+    // the nearest edge.
+    bool zeroWritten = false;
+    if (grid.x.labels) {
+        const bool both = !metric(grid.x);
+        const float rows = both ? 2 * textHeight : textHeight;
+        const float axisY =
+            std::clamp(pos.y + float(gridScale.y.zero) * sy + pad, pos.y + pad, pos.y + height - rows - pad);
+        const auto [lines, step, every] = chosen(gridScale.x, sx, widest(grid.x, gridScale.x) + 3 * pad);
+        for (const auto& [units, pixel] : *lines) {
+            if (std::llround(units / step) % every == 0) {
+                const float at = pos.x + float(pixel) * sx + pad;
+                write({at, axisY}, relative(grid.x, units), bright);
+                if (both) {
+                    write({at, axisY + textHeight}, metres(gridScale.x, units), dim);
+                }
+                zeroWritten |= units == 0;
+            }
         }
     }
     // Along the y axis, to its right; its 0 is not repeated where the x axis has written it.
-    const bool zeroWritten = std::ranges::any_of(g.columns, [&](const auto& c) { return c.first == 0; });
-    const float axisX =
-        std::clamp(pos.x + float(g.origin.x) * sx + pad, pos.x + pad, pos.x + width - widest(g.rows) - pad);
-    const long long yStride = stride(g.rows, sy, textHeight + 2 * pad);
-    for (const auto& [metres, pixel] : g.rows) {
-        const long long k = std::llround(metres / g.step);
-        if (k % yStride == 0 && (k != 0 || !zeroWritten)) {
-            write({axisX, pos.y + float(pixel) * sy + u}, format(metres));
+    if (grid.y.labels) {
+        const bool both = !metric(grid.y);
+        const float wide = widest(grid.y, gridScale.y);
+        const float axisX = std::clamp(pos.x + float(gridScale.x.zero) * sx + pad, pos.x + pad,
+                                       pos.x + width - wide * (both ? 2.f : 1.f) - 3 * pad);
+        const auto [lines, step, every] = chosen(gridScale.y, sy, textHeight + 2 * pad);
+        for (const auto& [units, pixel] : *lines) {
+            if (std::llround(units / step) % every == 0 && (units != 0 || !zeroWritten)) {
+                const float at = pos.y + float(pixel) * sy + u;
+                const std::string label = relative(grid.y, units);
+                write({axisX, at}, label, bright);
+                if (both) {
+                    write({axisX + ImGui::CalcTextSize(label.c_str()).x + 2 * pad, at},
+                          metres(gridScale.y, units), dim);
+                }
+            }
         }
     }
 }
@@ -646,8 +685,16 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
     if (tool == Tool::Building || (tool == Tool::Select && kind != Kind::None)) {
         ImGui::Checkbox("Snap", &roomSnap);
         traceItem("Snap");
-        tip("Snap to the edges and floors of the buildings nearby, then to the grid interval set in Display. "
-            "Hold Alt to bypass.");
+        tip("Snap to the edges and floors of the buildings nearby, then to the grid set in Display. A group "
+            "moves by whole steps. Hold Alt to bypass.");
+        ImGui::SameLine();
+    }
+    if (tool == Tool::Terrain) {
+        ImGui::Checkbox("Snap###Snap terrain", &terrainSnap);
+        traceItem("Snap terrain");
+        tip("Snap the points of terrain lines to the grid set in Display while they are dragged or added. "
+            "Hold "
+            "Alt to bypass. The rock's edge is generated round the line and does not follow the grid.");
         ImGui::SameLine();
     }
     if (button("-", "Zoom out. -")) {
@@ -734,6 +781,15 @@ void LevelEditor::workspace(Graphics& graphics, prkos::Camera& camera, const prk
     ImGui::SameLine();
     ImGui::TextDisabled("|  %.1f px/m", camera.pixelsPerMeter(canvasView));
     ImGui::SameLine();
+    if (hovered && !overMinimap) {
+        // Where the pointer is; in a gesture, where it snapped to.
+        const auto at = dragging || buildingGesture() ? pointer : camera.unproject(cursor, canvasView);
+        const std::string x = readout(grid.x, profile.get(), grid.origin.x, at.x),
+                          y = readout(grid.y, profile.get(), grid.origin.y, at.y);
+        ImGui::TextDisabled("|  x %s   y %s%s", x.c_str(), y.c_str(),
+                            grid.local() ? "   from the local origin" : "");
+        ImGui::SameLine();
+    }
     ImGui::TextUnformatted(message.c_str());
     dialogs(camera, graphics);
     paintCanvas(graphics, camera, scale);

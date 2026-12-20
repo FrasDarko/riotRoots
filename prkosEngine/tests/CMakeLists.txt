@@ -66,7 +66,8 @@ endforeach()
 add_test(NAME engine.input.controls COMMAND input_tests)
 # The swept hits recorded from the animation prototype are in the ballistics fixture.
 add_test(NAME engine.strike.reference COMMAND strike_tests "${fixtures}/motion/ballistics-reference.json")
-add_test(NAME engine.profile.file COMMAND movement_profile_tests "${CMAKE_CURRENT_BINARY_DIR}/profile.json")
+add_test(NAME engine.profile.file COMMAND movement_profile_tests "${fixtures}/profile/sample.json"
+    "${CMAKE_CURRENT_BINARY_DIR}/profile.json")
 add_test(NAME engine.model.gltf COMMAND model_tests "${assets}/characters/batter/skins/design-b/model.glb")
 add_test(NAME engine.character.skins COMMAND character_tests "${assets}")
 foreach(figure batter bat crawler seed)

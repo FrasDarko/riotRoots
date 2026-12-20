@@ -80,8 +80,8 @@ const char* targetName(TunnelTarget target) {
     return "";
 }
 
-TunnelSnap snapTunnelPoint(WorldPoint point, double reach, double gridM, std::span<const Tunnel> tunnels,
-                           std::span<const prkos::buildings::Room> rooms,
+TunnelSnap snapTunnelPoint(WorldPoint point, double reach, const SnapGrid& grid,
+                           std::span<const Tunnel> tunnels, std::span<const prkos::buildings::Room> rooms,
                            std::span<const prkos::buildings::Building> cast, const prkos::Id& skip) {
     TunnelSnap found{point, TunnelTarget::Free, {}};
     double best = reach;
@@ -118,7 +118,7 @@ TunnelSnap snapTunnelPoint(WorldPoint point, double reach, double gridM, std::sp
         for (size_t s = 0; s + 1 < tunnel.points.size(); ++s) {
             const auto a = tunnel.points[s].at, b = tunnel.points[s + 1].at;
             const double distance = length(minus(point, lerp(a, b, along(point, a, b))));
-            take(pointOnSegment(point, a, b, gridM, reach), distance, TunnelTarget::Tunnel, tunnel.id);
+            take(pointOnSegment(point, a, b, grid, reach), distance, TunnelTarget::Tunnel, tunnel.id);
         }
     }
     if (found.target != TunnelTarget::Free) {
@@ -127,26 +127,26 @@ TunnelSnap snapTunnelPoint(WorldPoint point, double reach, double gridM, std::sp
     for (const auto& room : rooms) {
         const auto& b = room.bounds;
         if (point.x >= b.left - reach && point.x <= b.right + reach) {
-            take({std::clamp(rounded(point.x, gridM), b.left, b.right), b.bottom},
-                 std::abs(point.y - b.bottom), TunnelTarget::RoomFloor, room.id);
+            take({std::clamp(grid.x.at(point.x), b.left, b.right), b.bottom}, std::abs(point.y - b.bottom),
+                 TunnelTarget::RoomFloor, room.id);
         }
     }
-    if (found.target == TunnelTarget::Free && gridM > 0) {
-        found = {{rounded(point.x, gridM), rounded(point.y, gridM)}, TunnelTarget::Grid, {}};
+    if (found.target == TunnelTarget::Free && grid.any()) {
+        found = {grid.at(point), TunnelTarget::Grid, {}};
     }
     return found;
 }
 
-WorldPoint pointOnSegment(WorldPoint point, WorldPoint a, WorldPoint b, double gridM, double reach) {
+WorldPoint pointOnSegment(WorldPoint point, WorldPoint a, WorldPoint b, const SnapGrid& grid, double reach) {
     const auto nearest = lerp(a, b, along(point, a, b));
-    if (gridM <= 0) {
+    if (!grid.any()) {
         return nearest;
     }
-    const auto gridded = lerp(a, b, along({rounded(point.x, gridM), rounded(point.y, gridM)}, a, b));
+    const auto gridded = lerp(a, b, along(grid.at(point), a, b));
     return length(minus(point, gridded)) <= reach ? gridded : nearest;
 }
 
-WorldPoint constrainDirection(WorldPoint from, WorldPoint point, double gridM) {
+WorldPoint constrainDirection(WorldPoint from, WorldPoint point, const SnapGrid& grid) {
     const auto d = minus(point, from);
     const double distance = length(d);
     if (distance <= 0) {
@@ -162,7 +162,8 @@ WorldPoint constrainDirection(WorldPoint from, WorldPoint point, double gridM) {
                             : turn == 12 ? WorldPoint{-1, 0}
                             : turn == 18 ? WorldPoint{0, -1}
                                          : WorldPoint{std::cos(angle), std::sin(angle)};
-    const double reach = gridM > 0 ? std::max(gridM, rounded(distance, gridM)) : distance;
+    const AxisGrid& along = std::abs(unit.x) >= std::abs(unit.y) ? grid.x : grid.y;
+    const double reach = along.step > 0 ? std::max(along.step, along.by(distance)) : distance;
     return {from.x + unit.x * reach, from.y + unit.y * reach};
 }
 

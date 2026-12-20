@@ -30,9 +30,6 @@ double along(WorldPoint p, WorldPoint a, WorldPoint b) {
 WorldPoint lerp(WorldPoint a, WorldPoint b, double t) {
     return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
 }
-double rounded(double value, double step) {
-    return step > 0 ? step * std::round(value / step) : value;
-}
 // The floor at a tunnel's end point `k`: where a platform meets its mouth.
 WorldPoint floorAt(const Tunnel& tunnel, size_t k) {
     const auto at = tunnel.points[k].at;
@@ -77,7 +74,7 @@ const char* targetName(PlatformTarget target) {
     return "";
 }
 
-PlatformSnap snapPlatformPoint(WorldPoint point, double reach, double gridM,
+PlatformSnap snapPlatformPoint(WorldPoint point, double reach, const SnapGrid& grid,
                                std::span<const Platform> platforms, std::span<const Tunnel> tunnels,
                                std::span<const prkos::buildings::Room> rooms,
                                std::span<const prkos::Path> ground, const prkos::Id& skip) {
@@ -116,7 +113,7 @@ PlatformSnap snapPlatformPoint(WorldPoint point, double reach, double gridM,
         for (size_t s = 0; s + 1 < points.size(); ++s) {
             const WorldPoint a = points[s], b = points[s + 1];
             const double distance = length(minus(point, lerp(a, b, along(point, a, b))));
-            take(pointOnSegment(point, a, b, gridM, reach), distance, target, owner);
+            take(pointOnSegment(point, a, b, grid, reach), distance, target, owner);
         }
     };
     for (const auto& platform : platforms) {
@@ -130,8 +127,8 @@ PlatformSnap snapPlatformPoint(WorldPoint point, double reach, double gridM,
     for (const auto& room : rooms) {
         const auto& b = room.bounds;
         if (point.x >= b.left - reach && point.x <= b.right + reach) {
-            take({std::clamp(rounded(point.x, gridM), b.left, b.right), b.bottom},
-                 std::abs(point.y - b.bottom), PlatformTarget::RoomFloor, room.id);
+            take({std::clamp(grid.x.at(point.x), b.left, b.right), b.bottom}, std::abs(point.y - b.bottom),
+                 PlatformTarget::RoomFloor, room.id);
         }
     }
     if (found.target != PlatformTarget::Free) {
@@ -140,8 +137,8 @@ PlatformSnap snapPlatformPoint(WorldPoint point, double reach, double gridM,
     for (const auto& path : ground) {
         lines(path.points, PlatformTarget::Ground, path.id);
     }
-    if (found.target == PlatformTarget::Free && gridM > 0) {
-        found = {{rounded(point.x, gridM), rounded(point.y, gridM)}, PlatformTarget::Grid, {}};
+    if (found.target == PlatformTarget::Free && grid.any()) {
+        found = {grid.at(point), PlatformTarget::Grid, {}};
     }
     return found;
 }

@@ -3,6 +3,8 @@
 #pragma once
 #include "editing/contactWorker.hpp"
 #include "editing/editSession.hpp"
+#include "editing/gridSettings.hpp"
+#include "editing/loadedProfile.hpp"
 #include "editing/platformEditing.hpp"
 #include "editing/terrainCurves.hpp"
 #include "editing/terrainPreview.hpp"
@@ -12,6 +14,7 @@
 #include "prkos/procgen/buildings/extrusion.hpp"
 #include "prkos/render/terrainLayer.hpp"
 #include "toolkit/uiContext.hpp"
+#include "ui/fileDialog.hpp"
 #include "view/canvasDrawing.hpp"
 #include <imgui.h>
 #include <span>
@@ -59,6 +62,7 @@ private:
     /// platforms.
     enum class BuildingMode { Room, Opening, Tunnel, Platform };
     enum class Prompt { None, Open, Save, Image };
+    SDL_Window* osWindow; ///< Borrowed.
     toolkit::UiContext ui;
     EditSession session;
     Tool tool = Tool::Select;
@@ -69,7 +73,6 @@ private:
     std::set<prkos::Id> group;
     unsigned resizeEdges{}; ///< Left, right, top and bottom handle bits for the current metric drag.
     bool roomSnap = true;
-    double roomGridM = .5; ///< Session grid for room creation, moves and resizes, in metres.
     std::optional<double> snapX, snapY;
     /// @brief Snap the pointer of a rectangle gesture to the grid, to the edges of `peers`, and
     /// set snapX and snapY to the lines it snapped to.
@@ -93,17 +96,41 @@ private:
     prkos::paint::Lamp lamp{.strength = 1.5f}; ///< The lamp at the pointer, kept while it is off.
     /// Light the view with the lamp while it is on (Appearance::lamps), and draw the canvas again.
     void placeLamp();
-    bool snapGrid{}, showGrid = true;
+    bool showGrid = true;
     bool overlays = true, materialAvailable{};
     prkos::paint::Appearance appearance;
     prkos::paint::Detail detail = prkos::paint::Detail::Full; ///< How finely the rock is painted.
     prkos::paint::RenderStats renderStats;
-    /// The metric grid of the last drawn canvas, in its drawable pixels, for the scale that workspace()
-    /// writes along the axes. `step` is 0 while the grid is hidden.
+    // ---- the rulers and the grid (gridPanel.cpp), for this session: no level keeps them
+    GridSettings grid;
+    LoadedProfile profile; ///< What the rulers' character units and the playground are made to.
+    std::string profileInput = "movement-profile.json"; ///< As Puppetworks proposes it.
+    PathPicker profilePicker;
+    bool terrainSnap{};                     ///< The points of terrain lines snap to the grid too.
+    std::optional<CurvePoint> pressedPoint; ///< The last point of a terrain line pressed or added.
+    prkos::WorldPoint roomPressed{};        ///< Where a room was pressed: its nearest corner is meant.
+    /// @return What a drag snaps to now.
+    SnapGrid canvasGrid() const {
+        return snapGrid(grid, profile.get());
+    }
+    /// @return The vertex a local origin may be put at: the chosen point of a tunnel, a platform or a terrain
+    /// line, or the corner of the selected room nearest to where it was pressed.
+    std::optional<prkos::WorldPoint> selectedVertex() const;
+    /// @brief The Display tab's section for the rulers and the grid.
+    void inspectGrid();
+    /// @brief The path of a movement profile, Load and Browse. @return Whether one was read in this frame.
+    bool inspectProfile();
+    /// @brief Read the profile at `profileInput`; the last valid one stays where it is not valid.
+    bool loadProfile();
+    /// The grid of the last drawn canvas, in its drawable pixels, for the values that workspace() writes
+    /// along the axes.
     struct GridScale {
-        double step{};                                        ///< Metres between two lines.
-        prkos::PixelPoint origin{};                           ///< Where the axes cross; may lie outside.
-        std::vector<std::pair<double, double>> columns, rows; ///< Every line: (metres, pixel x or y).
+        struct Axis {
+            RulerLines lines;
+            double zero{};                                       ///< Pixel of the origin; may lie outside.
+            std::vector<std::pair<double, double>> major, minor; ///< Every line: (units, pixel).
+        } x, y;
+        bool shown{};
     } gridScale;
     SdlOwner<SDL_Texture, SDL_DestroyTexture> canvas;
     prkos::Viewport canvasView{1, 1, 1, 1};
@@ -126,7 +153,7 @@ private:
     void drawCanvas(Graphics& graphics, const prkos::Camera& camera, const prkos::Viewport& view,
                     float scale);
     void workspace(Graphics& graphics, prkos::Camera& camera, const prkos::Viewport& view, float scale);
-    /// @brief Write the grid's values in metres along the axes of the canvas shown at `pos`.
+    /// @brief Write the grid's values, with metres beside other units, along the axes of the canvas at `pos`.
     void gridLabels(ImVec2 pos, float width, float height) const;
     void canvasInput(prkos::Camera& camera, prkos::PixelPoint cursor, float scale, bool hovered);
     void inspect(prkos::Camera& camera);

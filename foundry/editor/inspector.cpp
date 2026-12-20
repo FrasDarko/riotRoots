@@ -1,5 +1,4 @@
 #include "levelEditor.hpp"
-#include "toolkit/numericInput.hpp"
 #include "ui/workspaceControls.hpp"
 #include <algorithm>
 #include <cmath>
@@ -173,25 +172,10 @@ void LevelEditor::inspect(prkos::Camera& camera) {
             ImGui::Checkbox("Minimap", &showMinimap);
             tip("Show the whole level in a corner of the canvas. Click or drag in it to move the view "
                 "there.");
-            if (ImGui::Checkbox("Metric grid", &showGrid)) {
+            if (ImGui::Checkbox("Grid", &showGrid)) {
                 dirtyCanvas = true;
             }
-            tip("Show a metric reference grid at the current zoom.");
-            ImGui::Checkbox("Snap to 0.25 m", &snapGrid);
-            tip("Use a quarter-metre grid for group drags. Other drags use the toolbar's Snap control. "
-                "Numeric "
-                "edits retain full precision.");
-            auto interval = roomGridM;
-            if (toolkit::inputNumber("Room grid (m)", interval)) {
-                if (std::isfinite(interval) && interval >= .025 && interval <= 100.) {
-                    roomGridM = interval;
-                } else {
-                    message = "Enter a room grid interval between 0.025 and 100 metres.";
-                }
-            }
-            traceItem("Room grid (m)");
-            tip("Set the room grid interval in metres for this session. The edges of rooms nearby "
-                "take priority.");
+            tip("Show the grid and the values along the axes, in the units of Rulers and grid below.");
             if (ImGui::Checkbox("Guides", &overlays)) {
                 dirtyCanvas = true;
             }
@@ -208,6 +192,7 @@ void LevelEditor::inspect(prkos::Camera& camera) {
                     ImGui::SameLine();
                 }
             }
+            inspectGrid();
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

@@ -33,10 +33,10 @@ platform cast in one piece and set into a terrain.
 | --- | --- |
 | Toolbar | file menu, undo and redo, the tools, zoom (**-**, **+**, **1:1**, **Fit**) and the inspector toggle |
 | Hint line | how the current tool is used, under the toolbar |
-| Canvas | the level as the game draws it, plus the guides of the current tool |
+| Canvas | the level as the game draws it, plus the guides of the current tool and the [rulers](#rulers-and-grid) along both axes |
 | Minimap | the whole level in the lower-right corner: rock, buildings, lines and the visible area (white). Click or drag in it to move there. |
 | Inspector | **Selection**, **Terrain**, **Buildings** and **Display** tabs on the right |
-| Status line | saved or modified, the scale in pixels per metre and the last message |
+| Status line | saved or modified, the scale in pixels per metre, where the pointer is and the last message |
 
 Hover over any button or field to see what it does. When a control is greyed out, its tooltip
 explains what it needs.
@@ -94,7 +94,7 @@ the mass. Behind a passage or a hatch the rear wall runs on; an entrance opens t
 building.
 
 With the **Building** tool, drag across empty space to draw a room. Drag a room to move it, an edge or
-corner to resize it; the **Select** tool does the same. Corners snap to the room grid (Display) and to
+corner to resize it; the **Select** tool does the same. Corners snap to the [grid](#rulers-and-grid) and to
 the edges of the rooms and the floors nearby; **Snap** on the toolbar turns that off, and **Alt** places
 freely while it is held. **Delete** removes the selected room.
 
@@ -220,7 +220,7 @@ space, a centre line dashed, a shaft's axis dash-dotted. The clear width is meas
 line, without the walls.
 
 Points snap, in this order, to the ends of tunnels, the foot of an opening, the line of a tunnel, the
-floors of rooms and the room grid; the target is marked and named before you click. A tunnel that ends
+floors of rooms and the grid; the target is marked and named before you click. A tunnel that ends
 in a room enters it through an opening it already has, or gets one where it passes through the wall,
 the roof or the floor slab, with no threshold where the floors meet. A click on a tunnel starts a
 **branch** with that tunnel's settings. Tunnels that cross join their spaces, and the walls inside the
@@ -248,7 +248,7 @@ stays at the steepest it may. Every point stays where it is placed, the ends too
 
 Points snap, in this order, to the ends of platforms, the floor at the end of a tunnel (its mouth, with
 no threshold), the top of a platform, the floors of rooms, the walking lines of the terrain and the
-room grid; the target is marked and named before you click. While you draw or drag, the slab
+grid; the target is marked and named before you click. While you draw or drag, the slab
 is shown as it would be cast with its supports in outline; on release they are placed in depth. A slab
 that reaches a room, a tunnel or another platform, or lies on one, is cast with it in one piece: it
 blends into the wall under the slab and above it, where the wall rises from its top in a cove, the tops
@@ -384,6 +384,39 @@ them as well, because their shadows fall into view.
 **Detail**, at the bottom of the tab, sets how finely the rock is painted: **Full** (the default) about as finely as the screen shows them, **Half** at half that
 resolution, **Quarter** at a quarter. Coarser detail paints faster and takes less memory;
 the picture stays until the new one is ready. The game takes the same choice as `--detail`.
+
+### Rulers and grid
+
+**Rulers and grid**, at the end of the **Display** tab, sets what the values along the axes, the grid, the
+readout of the pointer in the status line and snapping count in. Each axis has its own settings:
+
+| Setting | What it does |
+| --- | --- |
+| **Unit** | metres (the world's own unit), centimetres, or a length your character was measured to have, such as JD, how far a running jump carries |
+| **Snap step** | how far apart the places a drag lands on are, in that unit |
+| **Major**, **Minor** | every so many units a strong and a faint line |
+| **Snap**, **Values** | whether the grid catches anything along this axis, and whether its values are written |
+
+Beside a value in another unit stands its length in metres. **Preset** sets both axes at once: World (metres),
+Architecture (heights of the character), Character, Platforming (running jumps across, jump heights up),
+Double Jump, Wall Jump and Precision; any other choice is Custom. Zooming out leaves lines and values out; it
+never changes the step.
+
+The character's lengths come from a file that Puppetworks writes: **Movement Analysis** on its Course page
+measures them and saves them. Enter its path and press **Load**, or pick it with **Browse**; press Load again
+after measuring anew. A file that is damaged is refused, by the name of what is wrong in it, and the last good
+one stays in force. Units the character has no measure for are greyed out. Metres and centimetres work without
+any file, and a level never needs one.
+
+**Origin at vertex** counts everything from a point you pressed last: a point of a tunnel, a platform or a
+terrain line, or the corner of the selected room nearest to where you pressed it. The axes turn brass
+meanwhile. **Global origin** counts from the world's origin again. All of this is for the session and moves
+nothing that is already in the level.
+
+Rooms, openings, windows, tunnels and platforms snap while **Snap** on the toolbar is on and **Alt** is not
+held; edges and ends near by come before the grid. The Terrain tool has a **Snap** of its own, off at first:
+the points of lines then land on the grid when you add or drag them. The rock's surface is drawn around a line
+and is not the line itself.
 
 ## Keyboard
 

@@ -6,7 +6,7 @@
 /// apply them.
 /// @code
 ///   const auto& doc = session.document();
-///   auto snap = foundry::snapPlatformPoint(pointer, .4, .5, doc.buildingPlatforms, doc.buildingTunnels,
+///   auto snap = foundry::snapPlatformPoint(pointer, .4, grid, doc.buildingPlatforms, doc.buildingTunnels,
 ///                                          doc.buildingRooms, session.buildingGround());
 ///   auto platform = doc.buildingPlatforms[0];
 ///   platform.points.back() = foundry::keepPlatformPoint(platform, platform.points.size() - 1, snap.at);
@@ -17,6 +17,7 @@
 ///   }
 /// @endcode
 #pragma once
+#include "editing/gridSettings.hpp"
 #include "prkos/procgen/buildings/buildings.hpp"
 #include <optional>
 #include <span>
@@ -46,9 +47,9 @@ struct PlatformSnap {
 /// centre line), the nearest platform's top, a room's floor (at the grid's nearest x), the nearest
 /// walking line of `ground` (where the grid's nearest point falls on it, if that is in reach too); else
 /// the grid.
-/// @param gridM The grid's step; 0 snaps nothing but the targets.
+/// @param grid The grid; without a step on an axis the point keeps its place there.
 /// @param skip A platform the point belongs to (being edited): not a target.
-PlatformSnap snapPlatformPoint(prkos::WorldPoint point, double reach, double gridM,
+PlatformSnap snapPlatformPoint(prkos::WorldPoint point, double reach, const SnapGrid& grid,
                                std::span<const prkos::buildings::Platform> platforms,
                                std::span<const prkos::buildings::Tunnel> tunnels,
                                std::span<const prkos::buildings::Room> rooms,

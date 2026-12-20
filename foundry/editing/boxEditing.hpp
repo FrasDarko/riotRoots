@@ -10,9 +10,10 @@
 ///   auto dragged = foundry::dragBox(room, edges, {pointer.x - pressedAt.x, pointer.y - pressedAt.y});
 ///   std::vector<foundry::SnapLine> lines;
 ///   foundry::peerLines(dragged, neighbours, true, reach, lines);
-///   auto snap = foundry::snapAxis(dragged.left, dragged.right, false, true, lines, .5, reach);
+///   auto snap = foundry::snapAxis(dragged.left, dragged.right, false, true, lines, grid.x, reach);
 ///   pointer.x += snap.correction;                                            // then drag again
 /// @endcode
+#include "editing/gridSettings.hpp"
 #include "prkos/geometry/shapes.hpp"
 #include <optional>
 #include <span>
@@ -41,9 +42,10 @@ struct AxisSnap {
 /// moving edge wins, otherwise the moving edge goes to the grid (the lower one when both move).
 /// @param low,high The box's extent on the axis as dragged; for a corner being drawn, both are its
 /// coordinate.
+/// @param grid The axis's grid; without a step only the lines are snapped to.
 /// @param lowMoves,highMoves Which of the two edges follow the pointer; neither returns no correction.
 AxisSnap snapAxis(double low, double high, bool lowMoves, bool highMoves, std::span<const SnapLine> lines,
-                  double gridM, double reachM);
+                  const AxisGrid& grid, double reachM);
 /// @brief Append the edges of `peers` on one axis (left and right for `horizontal`, else top and
 /// bottom) that `box` may snap to: those of peers that come within `reachM` of it across the axis.
 void peerLines(prkos::Bounds box, std::span<const prkos::Bounds> peers, bool horizontal, double reachM,

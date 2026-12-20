@@ -11,7 +11,8 @@ foundry/
               rock's look and what they cost), terrainPreview (background generation), boxEditing
               (rules of every rectangle tool), tunnelEditing and platformEditing (rules of drawing
               and editing building tunnels and platforms), contactWorker (background traces where
-              buildings meet the rock)
+              buildings meet the rock), gridSettings (units, rulers and what a drag snaps to),
+              loadedProfile (the movement profile in force)
   editor/     LevelEditor, the workspace: one file per concern
                 workspace.cpp     layout, toolbar, canvas input, shortcuts, dialogs
                 navigation.cpp    camera controls, fitting, the minimap
@@ -24,8 +25,9 @@ foundry/
                 buildingPlatforms.cpp  the Building tool's Platform mode and platform editing
                 levelEditor.cpp   commands (action), selection, canvas drawing
                 inspector.cpp     the inspector's tabs
+                gridPanel.cpp     the Display tab's rulers, grid and movement profile
                 roomGesture.cpp   snapping of room rectangles
-  ui/         Foundry's shared widgets (tooltips, buttons); the Dear ImGui lifetime and the numeric
+  ui/         Foundry's shared widgets (tooltips, buttons, the system's file dialog); the Dear ImGui lifetime and the numeric
               field come from ../toolkit
   view/       drawing helpers of the canvas and the minimap
   graphics/   window, GPU device and the material renderer
@@ -52,6 +54,14 @@ An edit of the rock's look that only paints it (palette, colours, the parameters
 piece with the one before (`LevelTerrain::piecesBuilt` is 0), and only its tiles are painted anew.
 `foundry.editing.terrain-look` checks that for every control. A mask view (`rockMask`) is the editor's own
 state and goes to the terrain layers only (`TerrainLayer::setMask`).
+
+### Units, rulers and snapping
+
+A level is in metres, its y axis pointing down, and nothing here changes that: the world's unit is the metre,
+so a length of a profile is used as it is. `GridSettings` holds the units, the divisions, the steps and the
+origin of this session, and `metresOf` is the one conversion the rulers, the grid lines, the readout and the
+snapping go through. Every gesture takes its steps from `LevelEditor::canvasGrid()`: rectangles, tunnels and
+platforms first join edges and ends near by and only then take the grid, a group takes one common displacement.
 
 ## Adding a tool
 

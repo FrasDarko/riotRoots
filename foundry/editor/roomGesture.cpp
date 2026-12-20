@@ -26,6 +26,7 @@ void LevelEditor::snapBoxPointer(prkos::WorldPoint& point, double reach, bool by
         across = {std::min(point.x, origin.x), std::max(point.x, origin.x), std::min(point.y, origin.y),
                   std::max(point.y, origin.y)};
     }
+    const SnapGrid steps = canvasGrid();
     auto axis = [&](bool horizontal, double& cursor, std::optional<double>& target) {
         const unsigned lower = horizontal ? leftEdge : topEdge, upper = horizontal ? rightEdge : bottomEdge;
         // A corner being drawn is both edges at once.
@@ -33,9 +34,8 @@ void LevelEditor::snapBoxPointer(prkos::WorldPoint& point, double reach, bool by
         const bool highMoves = !moving || !resizeEdges || (resizeEdges & upper);
         std::vector<SnapLine> lines;
         peerLines(across, peers, horizontal, reach, lines);
-        const auto snap = horizontal
-                              ? snapAxis(b.left, b.right, lowMoves, highMoves, lines, roomGridM, reach)
-                              : snapAxis(b.top, b.bottom, lowMoves, highMoves, lines, roomGridM, reach);
+        const auto snap = horizontal ? snapAxis(b.left, b.right, lowMoves, highMoves, lines, steps.x, reach)
+                                     : snapAxis(b.top, b.bottom, lowMoves, highMoves, lines, steps.y, reach);
         cursor += snap.correction;
         target = snap.line;
     };

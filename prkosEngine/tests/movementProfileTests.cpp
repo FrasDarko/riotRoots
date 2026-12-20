@@ -1,12 +1,13 @@
 // A character's measured abilities as a file (prkos/motion/profile/movementProfile.hpp): what is written is
 // read back, what is missing or wrong is named, what is optional may be missing, and the reach by height is
-// read only between its samples. Usage: movement_profile_tests <file to write>
+// read only between its samples. Usage: movement_profile_tests <sample.json> <file to write>
 #include "prkos/motion/profile/movementProfile.hpp"
 
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -20,17 +21,7 @@ void require(bool condition, const std::string& message) {
     }
 }
 
-const std::string sample = R"({
-  "characterHeight": 1.75, "characterWidth": 0.55, "walkSpeed": 2.0, "runSpeed": 6.0,
-  "accelerationDistance": 0.65, "brakingDistance": 0.45, "jumpHeight": 1.4, "minimumJumpHeight": 0.6,
-  "jumpDistance": 4.2, "jumpDuration": 0.7, "standingJumpDistance": 2.8, "doubleJumpHeight": 2.6,
-  "doubleJumpDistance": 7.5, "wallJumpHeight": 1.6, "wallJumpDistance": 3.2, "grabReachX": 0.3,
-  "grabReachY": 0.4,
-  "jumpReachByHeight": [
-    {"dy": -0.7, "dx": 4.67}, {"dy": 0.0, "dx": 4.2}, {"dy": 0.35, "dx": 3.92},
-    {"dy": 0.7, "dx": 3.58}, {"dy": 1.05, "dx": 3.15}, {"dy": 1.26, "dx": 2.76}
-  ]
-})";
+std::string sample; ///< fixtures/profile/sample.json, as text.
 
 /// The sample with one piece of its text replaced.
 std::string with(const std::string& what, const std::string& by) {
@@ -126,11 +117,13 @@ void checkFile(const std::filesystem::path& path) {
 
 int main(int argc, char** argv) {
     try {
-        require(argc == 2, "usage: movement_profile_tests <file to write>");
+        require(argc == 3, "usage: movement_profile_tests <sample.json> <file to write>");
+        std::ifstream in(argv[1]);
+        sample.assign(std::istreambuf_iterator<char>(in), {});
         checkSample();
         checkRefusals();
         checkOptional();
-        checkFile(argv[1]);
+        checkFile(argv[2]);
         std::puts("profile: all checks passed");
         return 0;
     } catch (const std::exception& error) {

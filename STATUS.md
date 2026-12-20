@@ -109,7 +109,12 @@ One page: what works, what is in progress, what is missing. Update it when that 
   it. Walkable plates, platforms and anchors only take the colours. Not done: roughness (the rock's
   shader has none to change).
 - Interface tests (label `gui`) drive the real editor window with synthetic input: the Terrain tool,
-  the Rock look section, and the Building tool and its Tunnel and Platform modes.
+  the Rock look section, the Building tool and its Tunnel and Platform modes, and the rulers and the grid.
+- What the batter can do is measured by running her real controller (`seedAndSprocket/puppetMaster`, the
+  Movement Analysis of Puppetworks' Course page): heights, distances and times of her run and jumps and how
+  far a running jump reaches at every height, saved as a movement profile (`prkosEngine/motion/profile`).
+  Foundry's rulers, grid and snapping count in metres, centimetres or those lengths, each axis on its own, from
+  the world's origin or a vertex.
 - Characters move and are animated by the engine's motion modules, ported from the `playerMagic`
   JavaScript prototype and checked against recordings of it (most values to 1e-9): body physics from
   editable speed, jump and climb curves (`motion/platformer`); a biped's generators — idle, gait,

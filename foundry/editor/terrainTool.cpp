@@ -332,6 +332,7 @@ void LevelEditor::terrainInput(prkos::Camera& camera, WorldPoint point, float sc
     const auto& io = ImGui::GetIO();
     const double metresPerPixel = 1 / camera.pixelsPerMeter(canvasView);
     const double reach = pointReach * scale * metresPerPixel;
+    const auto placed = [&](WorldPoint at) { return terrainSnap && !io.KeyAlt ? canvasGrid().at(at) : at; };
     const prkos::TerrainBrief* brief = visibleTerrain();
     const auto hit =
         brief && hovered ? hitCurvePoint(*brief, point, reach, activeIndex(*brief)) : std::nullopt;
@@ -368,7 +369,7 @@ void LevelEditor::terrainInput(prkos::Camera& camera, WorldPoint point, float sc
                 curveHover.reset();
                 message = "Point deleted.";
             } else if (const auto line = activeIndex(*brief)) {
-                if (addCurvePoint(draftTerrain(), *line, point)) {
+                if (addCurvePoint(draftTerrain(), *line, placed(point))) {
                     commitTerrain("terrain point");
                     message = "Point added.";
                 } else {
@@ -382,7 +383,7 @@ void LevelEditor::terrainInput(prkos::Camera& camera, WorldPoint point, float sc
             return;
         }
         if (hit) {
-            curveDrag = hit;
+            curveDrag = pressedPoint = hit;
             activeCurve = brief->curves[hit->curve].id;
             draftTerrain();
             dirtyCanvas = true;
@@ -401,7 +402,10 @@ void LevelEditor::terrainInput(prkos::Camera& camera, WorldPoint point, float sc
         if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             auto& edited = draftTerrain();
             const WorldPoint before = edited.curves.at(curveDrag->curve).points.at(curveDrag->index);
-            moveCurvePoint(edited, *curveDrag, point);
+            // (a press alone moves nothing: the grid takes a point only once it is dragged)
+            if (!terrainSnap || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 1.f)) {
+                moveCurvePoint(edited, *curveDrag, placed(point));
+            }
             const WorldPoint after = edited.curves[curveDrag->curve].points[curveDrag->index];
             if (before.x != after.x || before.y != after.y) {
                 terrainPreview.request(edited, prkos::TerrainDetail::Preview, nullptr, visibleView(),

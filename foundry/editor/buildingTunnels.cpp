@@ -163,12 +163,12 @@ void LevelEditor::followTunnelGesture(WorldPoint& point, double reach, bool bypa
     auto snapAt = [&](WorldPoint at, const prkos::Id& skip, std::optional<WorldPoint> from) {
         if (steps && from) {
             return TunnelSnap{
-                constrainDirection(*from, at, snapping ? roomGridM : 0), TunnelTarget::Step, {}};
+                constrainDirection(*from, at, snapping ? canvasGrid() : SnapGrid{}), TunnelTarget::Step, {}};
         }
         if (!snapping) {
             return TunnelSnap{at, TunnelTarget::Free, {}};
         }
-        return snapTunnelPoint(at, reach, roomGridM, doc.buildingTunnels, doc.buildingRooms,
+        return snapTunnelPoint(at, reach, canvasGrid(), doc.buildingTunnels, doc.buildingRooms,
                                session.buildings(), skip);
     };
     auto show = [&](const TunnelSnap& snap) {
@@ -200,8 +200,7 @@ void LevelEditor::followTunnelGesture(WorldPoint& point, double reach, bool bypa
         } else if (tunnelGrab->kind == TunnelPart::Segment) {
             WorldPoint delta{point.x - origin.x, point.y - origin.y};
             if (snapping) {
-                delta = {roomGridM * std::round(delta.x / roomGridM),
-                         roomGridM * std::round(delta.y / roomGridM)};
+                delta = canvasGrid().by(delta);
             }
             for (const auto end : {k, k + 1}) {
                 next.points[end].at = {tunnel->points[end].at.x + delta.x,
@@ -330,7 +329,7 @@ bool LevelEditor::pickBuildingTunnel(WorldPoint point, double tolerance, const p
         // On the line, at a step of the grid along it while snapping.
         const bool snapping = roomSnap && !ImGui::GetIO().KeyAlt;
         const auto a = hit->points[part->index].at, b = hit->points[part->index + 1].at;
-        const auto at = pointOnSegment(point, a, b, snapping ? roomGridM : 0, tolerance);
+        const auto at = pointOnSegment(point, a, b, snapping ? canvasGrid() : SnapGrid{}, tolerance);
         const auto inserted = withPoint(*hit, part->index, at);
         session.setBuildingTunnel(inserted);
         tunnelPoint = part->index + 1;

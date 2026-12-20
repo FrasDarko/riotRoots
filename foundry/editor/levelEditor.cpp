@@ -16,7 +16,7 @@ std::string LevelEditor::openedMessage() const {
     return text;
 }
 LevelEditor::LevelEditor(const char* filename, SDL_Window* window, Graphics& graphics)
-    : ui(window, graphics.drawTarget()) {
+    : osWindow(window), ui(window, graphics.drawTarget()) {
     if (filename) {
         file = filename;
         session.replace(prkos::LevelDocument::load(file));
@@ -377,36 +377,48 @@ void LevelEditor::drawCanvas(Graphics& graphics, const prkos::Camera& camera, co
     color(renderer, {18, 27, 33, 255});
     checkSdl(SDL_RenderClear(renderer), "Clear canvas");
     canvasNotes.clear();
-    auto line = [&](WorldPoint a, WorldPoint b) {
-        const auto p = camera.project(a, view), q = camera.project(b, view);
-        checkSdl(SDL_RenderLine(renderer, p.x, p.y, q.x, q.y), "Draw metric line");
-    };
     const auto lo = camera.unproject({0, 0}, view),
                hi = camera.unproject({double(view.pixelWidth), double(view.pixelHeight)}, view);
-    // Choose a metric grid decade that stays legible at any fit or zoom, including imported levels.
-    const auto grid = std::pow(10., std::ceil(std::log10(36 * scale / camera.pixelsPerMeter(view))));
-    color(renderer, {37, 49, 55, 255});
     gridScale = {};
     if (showGrid) {
-        // Lines at whole multiples of the step, so that their values print exactly.
-        for (auto k = std::ceil(lo.x / grid); k * grid <= hi.x; ++k) {
-            line({k * grid, lo.y}, {k * grid, hi.y});
-            gridScale.columns.emplace_back(k * grid, camera.project({k * grid, 0}, view).x);
+        // Lines at whole multiples of each axis's divisions from the origin, so that their values print
+        // exactly. Zoom leaves lines out; it never moves one.
+        const double px = camera.pixelsPerMeter(view);
+        const auto zero = camera.project(grid.origin, view);
+        const auto lay = [&](const GridAxis& axis, double from, double low, double high, double zeroPixel) {
+            GridScale::Axis out;
+            out.lines = rulerLines(axis, profile.get(), px, 36 * scale, 9 * scale);
+            out.zero = zeroPixel;
+            for (auto* lines : {&out.minor, &out.major}) {
+                const double units = lines == &out.minor ? out.lines.minor : out.lines.major;
+                const double step = units * out.lines.unitM;
+                for (auto k = std::ceil((low - from) / step); units > 0 && from + k * step <= high; ++k) {
+                    lines->emplace_back(k * units, zeroPixel + k * step * px);
+                }
+            }
+            return out;
+        };
+        gridScale.x = lay(grid.x, grid.origin.x, lo.x, hi.x, zero.x);
+        gridScale.y = lay(grid.y, grid.origin.y, lo.y, hi.y, zero.y);
+        gridScale.shown = true;
+        const float wide = float(view.pixelWidth), high = float(view.pixelHeight);
+        for (const bool strong : {false, true}) {
+            color(renderer, strong ? SDL_Color{37, 49, 55, 255} : SDL_Color{27, 37, 43, 255});
+            for (const auto& [units, x] : strong ? gridScale.x.major : gridScale.x.minor) {
+                checkSdl(SDL_RenderLine(renderer, float(x), 0, float(x), high), "Draw a grid line");
+            }
+            for (const auto& [units, y] : strong ? gridScale.y.major : gridScale.y.minor) {
+                checkSdl(SDL_RenderLine(renderer, 0, float(y), wide, float(y)), "Draw a grid line");
+            }
         }
-        for (auto k = std::ceil(lo.y / grid); k * grid <= hi.y; ++k) {
-            line({lo.x, k * grid}, {hi.x, k * grid});
-            gridScale.rows.emplace_back(k * grid, camera.project({0, k * grid}, view).y);
-        }
-        // The axes through the origin, three pixels wide and brighter, so that the origin stands out.
-        const auto zero = camera.project({0, 0}, view);
+        // The axes through the origin, three pixels wide and brighter, so that the origin stands out; a local
+        // one in another colour.
         const float half = 1.5f * scale;
-        const SDL_FRect xAxis{0, float(zero.y) - half, float(view.pixelWidth), 2 * half},
-            yAxis{float(zero.x) - half, 0, 2 * half, float(view.pixelHeight)};
-        color(renderer, {88, 118, 130, 255});
+        const SDL_FRect xAxis{0, float(zero.y) - half, wide, 2 * half},
+            yAxis{float(zero.x) - half, 0, 2 * half, high};
+        color(renderer, grid.local() ? SDL_Color{160, 124, 68, 255} : SDL_Color{88, 118, 130, 255});
         checkSdl(SDL_RenderFillRect(renderer, &xAxis), "Draw the x axis");
         checkSdl(SDL_RenderFillRect(renderer, &yAxis), "Draw the y axis");
-        gridScale.step = grid;
-        gridScale.origin = zero;
     }
     auto* painter = graphics.materialRenderer();
     // With the material renderer the rock is drawn in its pass, so that the sun and the lamps light it too.

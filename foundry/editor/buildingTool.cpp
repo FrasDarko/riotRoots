@@ -347,7 +347,7 @@ bool LevelEditor::pickBuildingRoom(WorldPoint point, double tolerance, const prk
     selected = best->id;
     kind = Kind::BuildingRoom;
     resizeEdges = edges;
-    origin = pointer = point;
+    origin = pointer = roomPressed = point;
     dragging = true;
     // The Building tool keeps its own tab in front: it shows the room too.
     (tool == Tool::Building ? focusBuildings : focusSelection) = true;

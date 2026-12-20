@@ -219,11 +219,11 @@ void LevelEditor::followWindowGesture(WorldPoint point, double reach, bool bypas
         std::vector<SnapLine> lines;
         peerLines(b, peers, true, reach, lines);
         const auto x = snapAxis(b.left, b.right, !edges || (edges & leftEdge), !edges || (edges & rightEdge),
-                                lines, roomGridM, reach);
+                                lines, canvasGrid().x, reach);
         lines.clear();
         peerLines(b, peers, false, reach, lines);
         const auto y = snapAxis(b.top, b.bottom, !edges || (edges & topEdge), !edges || (edges & bottomEdge),
-                                lines, roomGridM, reach);
+                                lines, canvasGrid().y, reach);
         snapX = x.line;
         snapY = y.line;
         return WorldPoint{x.correction, y.correction};

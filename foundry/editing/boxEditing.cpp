@@ -26,12 +26,12 @@ prkos::Bounds dragBox(prkos::Bounds b, unsigned edges, prkos::WorldPoint delta) 
             std::max(b.top, b.bottom)};
 }
 AxisSnap snapAxis(double low, double high, bool lowMoves, bool highMoves, std::span<const SnapLine> lines,
-                  double gridM, double reachM) {
+                  const AxisGrid& grid, double reachM) {
     if (!lowMoves && !highMoves) {
         return {};
     }
     const double reference = lowMoves ? low : high;
-    AxisSnap snap{std::round(reference / gridM) * gridM - reference};
+    AxisSnap snap{grid.at(reference) - reference};
     double best = reachM;
     auto consider = [&](double edge, double line) {
         const double delta = line - edge;

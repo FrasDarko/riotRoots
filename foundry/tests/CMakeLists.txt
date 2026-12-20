@@ -1,9 +1,9 @@
 # Foundry tests.
 #
 # Headless (run by ctest): editing sessions, undo history, building rooms, windows, tunnels and platforms,
-# terrain editing, the look of the rock, save and reload. Interface (run by ctest, skipped without a
+# terrain editing, the look of the rock, the grid, save and reload. Interface (run by ctest, skipped without a
 # desktop): the Terrain tool, the Rock look section and the camera, the Building tool and its Tunnel and
-# Platform modes.
+# Platform modes, the rulers and the grid.
 set(assets "${PRKOS_ASSETS_SOURCE}")
 set(level_fixtures "${PRKOS_ENGINE_SOURCE_DIR}/tests/fixtures/levels")
 
@@ -34,6 +34,14 @@ target_link_libraries(building_editing_tests PRIVATE foundry_editing)
 prkos_warnings(building_editing_tests)
 prkos_windows_runtime(building_editing_tests)
 add_test(NAME foundry.editing.buildings COMMAND building_editing_tests)
+
+# The rulers and the grid, in metres and in what a movement profile measured.
+set(sample_profile "${PRKOS_ENGINE_SOURCE_DIR}/tests/fixtures/profile/sample.json")
+add_executable(grid_tests gridTests.cpp)
+target_link_libraries(grid_tests PRIVATE foundry_editing)
+prkos_warnings(grid_tests)
+prkos_windows_runtime(grid_tests)
+add_test(NAME foundry.editing.grid COMMAND grid_tests "${sample_profile}" "${CMAKE_CURRENT_BINARY_DIR}/grid.json")
 
 # The Terrain tool and the camera, driven through a hidden window with synthetic input. Skipped
 # (exit code 77) where there is no desktop session or GPU.
@@ -103,4 +111,16 @@ prkos_windows_runtime(building_platform_tool_tests)
 add_test(NAME foundry.editor.building-platform COMMAND building_platform_tool_tests
     "${level_fixtures}/empty.json" "${CMAKE_CURRENT_BINARY_DIR}/building-platform-tool")
 set_tests_properties(foundry.editor.building-platform PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
+# The Display tab's rulers and grid: a profile loaded, units and presets chosen, a local origin, and what
+# rooms, groups and terrain points then snap to.
+add_executable(grid_tool_tests gridToolTests.cpp)
+target_link_libraries(grid_tool_tests PRIVATE foundry_editor nlohmann_json::nlohmann_json)
+add_dependencies(grid_tool_tests prkos_assets prkos_toolkit_assets)
+prkos_warnings(grid_tool_tests)
+prkos_windows_runtime(grid_tool_tests)
+add_test(NAME foundry.editor.grid COMMAND grid_tool_tests
+    "${level_fixtures}/empty.json" "${CMAKE_CURRENT_BINARY_DIR}/grid-tool" "${sample_profile}")
+set_tests_properties(foundry.editor.grid PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")

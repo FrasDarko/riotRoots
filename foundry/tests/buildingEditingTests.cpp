@@ -48,15 +48,15 @@ void boxRules() {
 
     // The nearest line within reach wins; otherwise the moving edge goes to the grid.
     const std::vector<foundry::SnapLine> lines{{4.2}, {4.6}, {10, false, true}};
-    auto snap = foundry::snapAxis(0, 4.3, false, true, lines, .5, .25);
+    auto snap = foundry::snapAxis(0, 4.3, false, true, lines, foundry::AxisGrid{0, .5}, .25);
     require(snap.line == 4.2 && near(snap.correction, -.1), "the nearest line wins");
-    snap = foundry::snapAxis(0, 7.3, false, true, lines, .5, .25);
+    snap = foundry::snapAxis(0, 7.3, false, true, lines, foundry::AxisGrid{0, .5}, .25);
     require(!snap.line && near(snap.correction, .2), "no line in reach snaps to the grid");
-    snap = foundry::snapAxis(9.9, 12, true, false, lines, .5, .25);
+    snap = foundry::snapAxis(9.9, 12, true, false, lines, foundry::AxisGrid{0, .5}, .25);
     require(!snap.line && near(snap.correction, .1), "a line the lower edge may not take is skipped");
-    snap = foundry::snapAxis(1.2, 5.2, true, true, lines, .5, .25);
+    snap = foundry::snapAxis(1.2, 5.2, true, true, lines, foundry::AxisGrid{0, .5}, .25);
     require(near(snap.correction, -.2) || near(snap.correction, -.6), "a moved box snaps either edge");
-    require(foundry::snapAxis(1.3, 5.3, false, false, lines, .5, .25).correction == 0,
+    require(foundry::snapAxis(1.3, 5.3, false, false, lines, foundry::AxisGrid{0, .5}, .25).correction == 0,
             "a box with no moving edge on the axis stays");
 
     // Peers contribute edges only when they come near across the axis.
@@ -74,11 +74,13 @@ void tunnelRules() {
     using foundry::TunnelPart;
     using foundry::TunnelTarget;
     // Shift: the nearest 15 degree step, the distance on the grid; level and upright exactly.
-    require(foundry::constrainDirection({0, 0}, {10, 1.2}, .5) == prkos::WorldPoint{10, 0},
+    require(foundry::constrainDirection({0, 0}, {10, 1.2}, foundry::SnapGrid::square(.5)) ==
+                prkos::WorldPoint{10, 0},
             "a nearly level segment becomes level");
-    require(foundry::constrainDirection({2, 1}, {2.3, -4}, .5) == prkos::WorldPoint{2, -4},
+    require(foundry::constrainDirection({2, 1}, {2.3, -4}, foundry::SnapGrid::square(.5)) ==
+                prkos::WorldPoint{2, -4},
             "a nearly upright segment becomes upright");
-    const auto slope = foundry::constrainDirection({0, 0}, {3, -3.2}, 0);
+    const auto slope = foundry::constrainDirection({0, 0}, {3, -3.2}, {});
     require(near(slope.x, -slope.y) && near(std::hypot(slope.x, slope.y), std::hypot(3, 3.2)),
             "a steep one takes 45 degrees and keeps its length");
     require(near(foundry::slopeDeg({0, 0}, {-4, -4}), 45) && near(foundry::slopeDeg({0, 0}, {4, 0}), 0),
@@ -131,8 +133,8 @@ void tunnelRules() {
     const auto id = session.addBuildingTunnel(tunnel);
     const auto& doc = session.document();
     auto snap = [&](prkos::WorldPoint at, const prkos::Id& skip = {}) {
-        return foundry::snapTunnelPoint(at, .4, .5, doc.buildingTunnels, doc.buildingRooms,
-                                        session.buildings(), skip);
+        return foundry::snapTunnelPoint(at, .4, foundry::SnapGrid::square(.5), doc.buildingTunnels,
+                                        doc.buildingRooms, session.buildings(), skip);
     };
     auto snapped = snap({9.8, .1});
     require(snapped.target == TunnelTarget::TunnelEnd && snapped.at == prkos::WorldPoint{10, 0} &&
@@ -141,7 +143,8 @@ void tunnelRules() {
     snapped = snap({4.3, .2});
     require(snapped.target == TunnelTarget::Tunnel && near(snapped.at, {4.5, 0}),
             "a tunnel's line is a target, at the grid's nearest point on it");
-    require(near(foundry::pointOnSegment({4.3, .2}, {0, 0}, {10, 0}, .5, .1), {4.3, 0}),
+    require(near(foundry::pointOnSegment({4.3, .2}, {0, 0}, {10, 0}, foundry::SnapGrid::square(.5), .1),
+                 {4.3, 0}),
             "or the nearest point, where the grid's is out of reach");
     require(snap({4.3, .2}, id).target == TunnelTarget::Grid, "the tunnel being edited is not");
     snapped = snap({23.2, 3.8});
@@ -151,7 +154,7 @@ void tunnelRules() {
     snapped = snap({15.2, 7.4});
     require(snapped.target == TunnelTarget::Grid && snapped.at == prkos::WorldPoint{15, 7.5},
             "else the grid");
-    require(foundry::snapTunnelPoint({15.2, 7.4}, .4, 0, doc.buildingTunnels, doc.buildingRooms,
+    require(foundry::snapTunnelPoint({15.2, 7.4}, .4, {}, doc.buildingTunnels, doc.buildingRooms,
                                      session.buildings())
                     .target == TunnelTarget::Free,
             "without a grid nothing else snaps");
@@ -348,7 +351,8 @@ void platformRules() {
     const std::vector<prkos::buildings::Room> rooms{{u"room-1", {0, 8, 0, 4}}};
     const std::vector<prkos::Path> ground{{u"rock", {{-20, 10}, {20, 10}}}};
     auto snap = [&](WorldPoint p, const prkos::Id& skip = {}) {
-        return foundry::snapPlatformPoint(p, .4, .5, platforms, tunnels, rooms, ground, skip);
+        return foundry::snapPlatformPoint(p, .4, foundry::SnapGrid::square(.5), platforms, tunnels, rooms,
+                                          ground, skip);
     };
     auto found = snap({16.1, -1.8});
     require(found.target == PlatformTarget::PlatformEnd && found.at == WorldPoint{16, -2} &&

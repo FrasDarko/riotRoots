@@ -117,13 +117,14 @@ void LevelEditor::followPlatformGesture(WorldPoint& point, double reach, bool by
     const bool steps = ImGui::GetIO().KeyShift;
     auto snapAt = [&](WorldPoint at, const prkos::Id& skip, std::optional<WorldPoint> from) {
         if (steps && from) {
-            return PlatformSnap{
-                constrainDirection(*from, at, snapping ? roomGridM : 0), PlatformTarget::Step, {}};
+            return PlatformSnap{constrainDirection(*from, at, snapping ? canvasGrid() : SnapGrid{}),
+                                PlatformTarget::Step,
+                                {}};
         }
         if (!snapping) {
             return PlatformSnap{at, PlatformTarget::Free, {}};
         }
-        return snapPlatformPoint(at, reach, roomGridM, doc.buildingPlatforms, doc.buildingTunnels,
+        return snapPlatformPoint(at, reach, canvasGrid(), doc.buildingPlatforms, doc.buildingTunnels,
                                  doc.buildingRooms, session.buildingGround(), skip);
     };
     auto show = [&](const PlatformSnap& snap) {
@@ -160,8 +161,7 @@ void LevelEditor::followPlatformGesture(WorldPoint& point, double reach, bool by
         } else {
             WorldPoint delta{point.x - origin.x, point.y - origin.y};
             if (snapping) {
-                delta = {roomGridM * std::round(delta.x / roomGridM),
-                         roomGridM * std::round(delta.y / roomGridM)};
+                delta = canvasGrid().by(delta);
             }
             for (const auto end : {k, k + 1}) {
                 next.points[end] = {platform->points[end].x + delta.x, platform->points[end].y + delta.y};
@@ -293,7 +293,7 @@ bool LevelEditor::pickBuildingPlatform(WorldPoint point, double tolerance, const
         // On the top, at a step of the grid along it while snapping.
         const bool snapping = roomSnap && !ImGui::GetIO().KeyAlt;
         const auto a = hit->points[part->index], b = hit->points[part->index + 1];
-        const auto at = pointOnSegment(point, a, b, snapping ? roomGridM : 0, tolerance);
+        const auto at = pointOnSegment(point, a, b, snapping ? canvasGrid() : SnapGrid{}, tolerance);
         const auto inserted = withPlatformPoint(*hit, part->index, at);
         if (inserted.valid()) {
             session.setBuildingPlatform(inserted);
