@@ -1,6 +1,7 @@
-# render: the SDL GPU renderer, the terrain tile layer and the model pass.
+# render: the SDL GPU renderer, the terrain tile layer, the model pass and Aether's passes (aetherGpu.hpp).
 prkos_engine_module(render
-    DEPENDS prkos::sokrat prkos::buildings prkos::terrainContact prkos::terrainPaint prkos::model SDL3::SDL3
+    DEPENDS prkos::sokrat prkos::buildings prkos::terrainContact prkos::terrainPaint prkos::model prkos::aether
+        SDL3::SDL3
     PRIVATE_DEPENDS nlohmann_json::nlohmann_json Threads::Threads)
 
 # prkos_compile_shaders(<target> <output directory>)

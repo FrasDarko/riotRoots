@@ -91,7 +91,7 @@ the table below on every test run.
 | level | `level/` | the level document (load, save, validate) and what is generated from it | core, geometry, terrain, buildings, profile, playground | no |
 | sokrat | `sokrat/` | decides what of a large scene is prepared when, and what stands in while it is late | core, geometry | no |
 | aether | `aether/` | particles, fog and light through the medium (R-HRC): effect files, the simulation, the GPU plan and its CPU reference | core, math, geometry | no |
-| render | `render/` | GPU renderer: terrain tiles, buildings, 3D models | sokrat, terrain, terrainPaint, buildings, terrainContact, model (and math), geometry, core | yes |
+| render | `render/` | GPU renderer: terrain tiles, buildings, 3D models, Aether's passes | sokrat, aether, terrain, terrainPaint, buildings, terrainContact, model (and math), geometry, core | yes |
 | runtime | `runtime/` | glue: from a generated level to a drawable scene | level, render and what they use | no |
 | platform | `platform/` | window, GPU device, input devices, asset folder (thin SDL wrappers) | core, geometry, input | yes |
 

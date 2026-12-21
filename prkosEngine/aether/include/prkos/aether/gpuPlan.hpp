@@ -1,9 +1,8 @@
 /// @file
 /// @brief Aether's GPU work as data: passes, resources, formats, dispatch sizes, lifetimes and memory.
-/// @details The engine's renderer (`prkos::render`, SDL3 GPU) does not yet run compute passes and does not
-/// draw in HDR; Aether may not change it (AETHER_01). So the GPU side is planned here, as data the
-/// renderer's future Aether runner executes pass by pass, with the GLSL in `aether/shaders/`. Nothing in
-/// this file talks to a GPU, and none of the shaders is compiled or called yet.
+/// @details Aether stays head-less, so the GPU side is planned here, as data: `prkos::render::AetherGpu`
+/// (`prkos/render/aetherGpu.hpp`) makes the resources and runs the passes in this order with the GLSL in
+/// `aether/shaders/`. Nothing in this file talks to a GPU.
 ///
 /// A frame's passes, in order (`planGpu` lists only those the plan needs):
 ///
@@ -38,7 +37,7 @@
 /// @code
 ///   using namespace prkos::aether;
 ///   GpuPlan gpu = planGpu(plan, 65536);
-///   for (const GpuPass& pass : gpu.passes) { runner.run(pass); }     // the renderer's side, not written yet
+///   for (const GpuPass& pass : gpu.passes) { runner.run(pass); }     // the renderer's side: AetherGpu
 ///   std::uint64_t bytes = gpu.bytes;                                 // after aliasing
 /// @endcode
 #pragma once

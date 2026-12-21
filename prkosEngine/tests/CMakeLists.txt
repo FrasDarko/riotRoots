@@ -135,6 +135,13 @@ add_dependencies(terrain_layer_tests prkos_assets)
 add_test(NAME engine.render.terrain-layer COMMAND terrain_layer_tests "${PRKOS_STAGED_ASSETS}")
 set_tests_properties(engine.render.terrain-layer PROPERTIES SKIP_RETURN_CODE 77 LABELS gui TIMEOUT 120
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+# Aether's passes on the GPU against the CPU reference (aetherGpu.hpp); skipped without a GPU device. A
+# software Vulkan driver is accepted: VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json runs it on lavapipe.
+prkos_engine_test_program(aether_gpu_tests aetherGpuTests.cpp LIBS prkos::render)
+add_dependencies(aether_gpu_tests prkos_shaders)
+add_test(NAME engine.render.aether-gpu COMMAND aether_gpu_tests "${PRKOS_STAGED_ASSETS}"
+    "${PRKOS_ENGINE_SOURCE_DIR}/aether/tests/fixtures")
+set_tests_properties(engine.render.aether-gpu PROPERTIES SKIP_RETURN_CODE 77 LABELS gui TIMEOUT 300)
 
 # The textures filled again and again. Needs an SDL GPU device (no window); skipped (exit code 77) without one.
 prkos_engine_test_program(texture_store_tests textureStoreTests.cpp INTERNAL LIBS prkos::render)

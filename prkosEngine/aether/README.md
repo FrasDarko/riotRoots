@@ -73,16 +73,19 @@ Missing inputs are safe: no sources, no extra light; no obstacles, open space; n
 
 The module is part of `prkos_engine` (`prkos::aether`, below `core`, `math` and `geometry` in
 `tools/checkLayers.py`). Its shaders are compiled with the renderer's (`prkos_compile_shaders`, into
-`shaders/aether/`); MichelsonMorley is the one program that runs it so far. The game does not use it yet.
+`shaders/aether/`) and run by `prkos::render::AetherGpu` (`prkos/render/aetherGpu.hpp`): the passes of
+`planGpu` on SDL3 GPU, from the same inputs as `renderReference`, read back into the same types. Its test
+(`engine.render.aether-gpu`) holds every stage to the CPU reference. MichelsonMorley is the one program
+that runs it so far; the game does not use Aether yet.
 
-To draw it in the game, the renderer needs a runner for `planGpu`'s passes (compute pipelines, which it does not use yet), an
-HDR target to put Aether's output on, one owner of bloom, and the game's masks as textures. SDL3 GPU has no
-timer queries: Aether reports GPU times as not measured, never as zero.
+To draw it in the game, the game's renderer needs an HDR target to put Aether's output on, one owner of
+bloom, and the game's masks as textures. SDL3 GPU has no timer queries: `AetherGpu` measures a pass from
+its submission until its fence signals, an upper bound of its GPU time, and says so.
 
 ## Not yet
 
-- The GPU passes compile to SPIR-V with `glslangValidator -V` but have never run; only the CPU reference is
-  covered by tests.
+- The medium's own GPU step (`mediumStep.comp`) does not run: `AetherGpu` renders frames of the CPU
+  simulation and uploads its density.
 - GPU particles are planned (`gpuEligible`, `GpuBirthBatch`, `particleStep.comp`) but not drawn: their
   curves over life are not on the GPU. All particles run on the CPU.
 - The textures' maps (emission, density, occlusion) are validated but the CPU reference uses a soft disc

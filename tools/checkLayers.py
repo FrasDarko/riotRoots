@@ -47,7 +47,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
     "procgen/playground": {"core", "geometry", "motion/profile", "procgen/buildings"},
     "level": {"core", "geometry", "motion/profile", "procgen/terrain", "procgen/buildings",
               "procgen/playground"},
-    "render": {"core", "math", "model", "geometry", "sokrat", "procgen/terrain", "procgen/terrainPaint",
+    "render": {"core", "math", "model", "geometry", "sokrat", "aether", "procgen/terrain", "procgen/terrainPaint",
                "procgen/buildings", "procgen/terrainContact"},
     "runtime": {"core", "geometry", "sokrat", "procgen/terrain", "procgen/terrainPaint", "procgen/buildings",
                 "procgen/terrainContact", "level", "render"},

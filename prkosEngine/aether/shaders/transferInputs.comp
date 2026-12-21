@@ -19,6 +19,7 @@ struct Housing {
     vec4 place; // centre x, y (metres); inner, outer radius
     vec4 shape; // direction (radians), half aperture, core radius, number of core cells
     vec4 power; // rgb: power of the source
+    ivec4 cell; // with no cell centre in the core: the cell that takes the power (i, j), else -1
 };
 layout(set = 2, binding = 0, std140) uniform Inputs {
     vec4 grid;        // left, top (metres), cell metres, thinKeep
@@ -77,8 +78,9 @@ void main() {
             if (abs(a) > h.shape.y) {
                 c = 1.0;
             }
-        } else if (d <= h.shape.z && h.shape.w > 0.0) {
-            added += h.power.rgb / h.shape.w;
+        }
+        if (h.shape.w > 0.0 ? d <= h.shape.z : all(equal(texel, h.cell.xy))) {
+            added += h.power.rgb / max(h.shape.w, 1.0);
         }
     }
 
