@@ -15,13 +15,22 @@ build/release/bin/michelson-morley                               # the session's
 build/release/bin/michelson-morley --open effects/furnace-burst.json --step 9
 build/release/bin/michelson-morley --workspace lighting --open michelsonMorley/scenes/fog-chamber.scene.json
 build/release/bin/michelson-morley --no-session --demo slit-wall --frames 240 --capture slit.png
+build/release/bin/michelson-morley --gpu-report ~/aether-report    # performance page: CPU against GPU
 ```
 
 Options: `--content <folder>` (the content root), `--open <file>` (relative to the content root,
 repeatable), `--workspace effect|scene|lighting|performance`, `--step <k>` (pause at step k),
-`--channel <name>`, `--frames <n>` (that many frames, then quit), `--hidden`, `--capture <png>` (the window
-after the last frame), `--clean-capture <png>` (the preview alone, without handles), `--demo <name>` (a
-scripted flow for pictures, listed in [app/README.md](app/README.md)), `--no-session`, `--version`.
+`--channel <name>`, `--frames <n>` (that many frames, then quit), `--hidden`, `--capture <png>` (the
+window after the last frame), `--clean-capture <png>` (the preview alone, without handles), `--demo <name>`
+(a scripted flow for pictures, listed in [app/README.md](app/README.md)), `--no-session`,
+`--gpu-report <folder>` and `--quick` (below), `--version`.
+
+`--gpu-report <folder>` opens no window: it plays every scene of `michelsonMorley/scenes` at its busiest
+moment at Low, Medium, High and Ultra, and an instance series, draws each state on the CPU reference and
+on the GPU passes, and writes `index.html` (tables, charts, the GPU's picture, the CPU's and their
+difference), `report.json` and `img/` into the folder. GPU times are fence times (see below). `--quick`
+measures Low and Medium only, fewer frames, at 640 x 360: for a software driver such as lavapipe. The page
+names the adapter and the checkout's commit, so reports of two computers can be put side by side.
 
 The content root is `--content` when given, else the one the session remembers, else this checkout's
 `assets/` (compiled in). It edits the sources, never the copy staged beside the executable.

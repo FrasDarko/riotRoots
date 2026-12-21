@@ -6,6 +6,7 @@
 ///     effect|scene|lighting|performance]
 ///                      [--step <k>] [--channel <name>] [--frames N] [--hidden] [--capture <file.png>]
 ///                      [--clean-capture <file.png>] [--demo <name>] [--no-session]
+///     michelson-morley --gpu-report <folder> [--quick] [--content <folder>]
 ///     michelson-morley --version
 ///
 /// - `--content`: the content root (the folder holding `effects/`); else the session's, else this
@@ -22,6 +23,9 @@
 /// - `--demo <name>`: a scripted run for pictures (see app/demo.hpp for the names).
 /// - `--no-session`: neither read nor write the session; drafts and exports then go to a temporary folder
 ///   removed at exit, so automated runs leave the user's folder alone.
+/// - `--gpu-report <folder>`: no window; measure the content's scenes on the CPU reference and on Aether's
+///   GPU passes and write `index.html`, `report.json` and the pictures into the folder (app/gpuReport.hpp);
+///   `--quick` measures fewer profiles, frames and a smaller picture (a software driver, a first look).
 ///
 /// Exit codes: 0, 2 for a bad command line (with the usage), 77 without a desktop session.
 ///
@@ -49,6 +53,8 @@ struct Options {
     std::string capture{};      ///< The window's picture after the last frame.
     std::string cleanCapture{}; ///< The preview's picture alone after the last frame.
     std::string demo{};         ///< A scripted run.
+    std::string gpuReport{};    ///< The performance report's folder; empty: the workbench runs.
+    bool quick = false;         ///< A smaller report.
     bool noSession = false;
     bool version = false;
 

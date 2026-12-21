@@ -212,7 +212,8 @@ It edits `assets/effects/*.json` as text, so a change keeps every other byte of 
 on `prkos::aether` (its library, simulation, planner and CPU reference of the light transport) in
 preview scenes of its own (`assets/michelsonMorley/`). The preview is drawn by the CPU reference or by
 Aether's GPU passes (`prkos::render::AetherGpu`, on a device of its own, with fence times); 3D shadows and
-the game's renderer are not connected, and the window says so where they would be.
+the game's renderer are not connected, and the window says so where they would be. `michelson-morley
+--gpu-report <folder>` writes a performance page of both renderers over the preview scenes.
 `michelsonMorley/README.md` lists what it reads and what it does not show.
 
 ## Assets

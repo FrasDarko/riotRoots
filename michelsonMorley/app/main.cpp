@@ -1,4 +1,5 @@
 // MichelsonMorley: the workbench of Aether effects (see README.md of this folder).
+#include "app/gpuReport.hpp"
 #include "app/options.hpp"
 #include "app/shell.hpp"
 
@@ -19,6 +20,9 @@ int main(int argc, char** argv) {
         return prkos::printBuildInfo("michelson-morley");
     }
     try {
+        if (!options.gpuReport.empty()) {
+            return michelsonMorley::runGpuReport(options);
+        }
         return michelsonMorley::runShell(options);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "michelson-morley: %s\n", error.what());
