@@ -79,18 +79,59 @@ Sample Layer::sampleFace(int prism, int slot, double x, double y) const {
     return s;
 }
 
+namespace {
+/// The edge between columns i and i + 1 if it is nearer than `best` (squared), as nearestOnEdge() takes it.
+void nearer(const StripMap& strip, int i, double x, double y, double& best, double& column) {
+    const Column &a = strip.columns[size_t(i)], &b = strip.columns[size_t(i) + 1];
+    const double ex = double(b.x) - a.x, ey = double(b.y) - a.y, px = x - a.x, py = y - a.y;
+    const double square = ex * ex + ey * ey;
+    const double t = square > 0 ? std::clamp((px * ex + py * ey) / square, 0., 1.) : 0.;
+    const double dx = px - t * ex, dy = py - t * ey, d = dx * dx + dy * dy;
+    if (d < best) {
+        best = d;
+        column = i + t;
+    }
+}
+} // namespace
+
+EdgeIndex::EdgeIndex(const StripMap& s) : strip(&s) {
+    const int edges = int(s.columns.size()) - 1;
+    for (int from = 0; from < edges; from += run) {
+        std::array<double, 4> box{s.columns[size_t(from)].x, s.columns[size_t(from)].y,
+                                  s.columns[size_t(from)].x, s.columns[size_t(from)].y};
+        for (int i = from; i <= std::min(from + run, edges); ++i) {
+            const auto& c = s.columns[size_t(i)];
+            box = {std::min(box[0], double(c.x)), std::min(box[1], double(c.y)),
+                   std::max(box[2], double(c.x)), std::max(box[3], double(c.y))};
+        }
+        boxes.push_back(box);
+    }
+}
+
+std::optional<OnEdge> EdgeIndex::nearest(double x, double y, double nearM) const {
+    double best = nearM * nearM, column = -1;
+    const int edges = int(strip->columns.size()) - 1;
+    for (size_t r = 0; r < boxes.size(); ++r) {
+        // Each edge of the run lies in the box: none is nearer than it. The box is taken a micrometre larger,
+        // so that rounding never leaves out one nearestOnEdge() takes.
+        const auto& b = boxes[r];
+        const double dx = std::max({b[0] - 1e-6 - x, 0., x - b[2] - 1e-6});
+        const double dy = std::max({b[1] - 1e-6 - y, 0., y - b[3] - 1e-6});
+        if (dx * dx + dy * dy >= best) {
+            continue;
+        }
+        const int from = int(r) * run;
+        for (int i = from; i < std::min(from + run, edges); ++i) {
+            nearer(*strip, i, x, y, best, column);
+        }
+    }
+    return column < 0 ? std::nullopt : std::optional(OnEdge{column, std::sqrt(best)});
+}
+
 std::optional<OnEdge> nearestOnEdge(const StripMap& strip, double x, double y, double nearM) {
     double best = nearM * nearM, column = -1;
     for (int i = 0; i + 1 < int(strip.columns.size()); i++) {
-        const Column &a = strip.columns[size_t(i)], &b = strip.columns[size_t(i) + 1];
-        const double ex = double(b.x) - a.x, ey = double(b.y) - a.y, px = x - a.x, py = y - a.y;
-        const double square = ex * ex + ey * ey;
-        const double t = square > 0 ? std::clamp((px * ex + py * ey) / square, 0., 1.) : 0.;
-        const double dx = px - t * ex, dy = py - t * ey, d = dx * dx + dy * dy;
-        if (d < best) {
-            best = d;
-            column = i + t;
-        }
+        nearer(strip, i, x, y, best, column);
     }
     return column < 0 ? std::nullopt : std::optional(OnEdge{column, std::sqrt(best)});
 }

@@ -173,6 +173,22 @@ struct OnEdge {
 };
 /// @return That place, or nothing where the edge is further than `nearM`.
 std::optional<OnEdge> nearestOnEdge(const StripMap& strip, double x, double y, double nearM);
+/// @brief nearestOnEdge() for many points of one strip: the same place, bit for bit, looking only at the runs
+/// of columns whose box can hold one nearer than what was found.
+/// @code
+///   const EdgeIndex edge(strip);                        // the strip must outlive it
+///   const auto at = edge.nearest(x, y, nearM);          // == nearestOnEdge(strip, x, y, nearM)
+/// @endcode
+class EdgeIndex {
+public:
+    explicit EdgeIndex(const StripMap& strip);
+    std::optional<OnEdge> nearest(double x, double y, double nearM) const;
+
+private:
+    static constexpr int run = 16; ///< Columns' edges a box holds.
+    const StripMap* strip;
+    std::vector<std::array<double, 4>> boxes; ///< Per run: left, top, right, bottom of its columns.
+};
 /// @return The channels of a strip at a place along its edge and a depth, zero outside its rows.
 Sample sampleStrip(const StripMap& strip, double column, double depthM);
 /// @return The index of the block a coordinate lies in.

@@ -179,7 +179,38 @@ double mostSediment(const TerrainContact& c, const Bounds& in) {
 }
 
 // ---- rules: the numbers of section 10.1 that need no scene ------------------------------------------
+// The index of a strip's edge finds the place nearestOnEdge() finds, bit for bit, for a winding edge and
+// points near it, far off it and on its columns.
+void edgeIndex() {
+    namespace contact = prkos::terrain::contact;
+    contact::StripMap strip;
+    for (int i = 0; i < 203; ++i) {
+        const float x = float(i) * .07f, y = float(std::sin(i * .11) * 2 + std::cos(i * .37) * .3);
+        strip.columns.push_back({x, y, 0, 1});
+    }
+    const contact::EdgeIndex edge(strip);
+    int apart = 0, found = 0;
+    for (int k = 0; k < 4000; ++k) {
+        const double x = -1 + (k % 80) * .2, y = -3 + (k / 80) * .12, near = k % 3 == 0 ? 5. : .3;
+        const auto a = edge.nearest(x, y, near), b = contact::nearestOnEdge(strip, x, y, near);
+        apart +=
+            a.has_value() != b.has_value() || (a && (a->column != b->column || a->distanceM != b->distanceM));
+        found += a.has_value();
+    }
+    for (const auto& c : strip.columns) {
+        const auto a = edge.nearest(c.x, c.y, .1), b = contact::nearestOnEdge(strip, c.x, c.y, .1);
+        apart += !a || !b || a->column != b->column || a->distanceM != b->distanceM;
+    }
+    expect(apart == 0 && found > 1000, "the edge's index finds the place the whole edge does");
+    contact::StripMap single;
+    single.columns.push_back({1, 1, 0, 1});
+    expect(!contact::EdgeIndex(single).nearest(1, 1, 1) &&
+               !contact::EdgeIndex(contact::StripMap{}).nearest(0, 0, 1),
+           "and none on an edge of less than two columns");
+}
+
 void rules() {
+    edgeIndex();
     expect(upOf(-1) == 1 && upOf(0) == 0 && upOf(1) == 0, "only what looks up carries sediment");
     expect(upOf(-.45) == 0 && upOf(-.92) == 1, "nothing at 63 degrees and steeper");
     expect(band(0, .5) == 1 && band(.5, .5) == 0 && band(.8, .5) == 0, "a band ends at its width");

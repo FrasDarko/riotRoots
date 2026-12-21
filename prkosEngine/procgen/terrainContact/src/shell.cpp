@@ -74,6 +74,7 @@ public:
             for (const auto& strip : block->strips) {
                 const auto id = std::uint32_t(strips.size());
                 strips.push_back(&strip);
+                edges.emplace_back(strip);
                 std::int64_t last = -1; // texels side by side mostly lie in the same half cell
                 for (size_t k = 0; k < strip.masks.size(); ++k) {
                     if (strip.masks[k].minerals < leastMinerals && strip.masks[k].sediment < leastSediment) {
@@ -205,7 +206,7 @@ private:
         double nearest = face == Face::Side ? 2 * terrain::contact::texelM : shellFrontM;
         for (const auto id : near) {
             const StripMap& strip = *strips[id];
-            const auto at = terrain::contact::nearestOnEdge(strip, x, y, nearest);
+            const auto at = edges[id].nearest(x, y, nearest);
             if (!at) {
                 continue;
             }
@@ -225,6 +226,7 @@ private:
     const buildings::Mesh& mesh;
     const TerrainContact& traces;
     std::vector<const StripMap*> strips;
+    std::vector<terrain::contact::EdgeIndex> edges; ///< Of each strip.
     Cells settled{cellM}, halves{cellM / 2}, rims{cellM}, anchors{cellM};
     std::uint32_t triangle{};
     std::vector<ShellVertex> out;
