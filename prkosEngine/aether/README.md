@@ -48,7 +48,7 @@ effects.release(boom);                                         // ends by itself
 TargetPlan plan = planTargets({.profile = Profile::Medium}, {1920, 1080}, visibleRect(view), 2.0);
 effects.setQuality(plan.simulation);
 const FrameProducts& shown = effects.beginFrame(frame, inputs);
-// On the CPU, for tests and previews; the game's renderer runs the GPU passes of planGpu(plan, ...).
+// CPU reference for tests and previews. The GPU runner uses planGpu(plan, ...).
 ReferenceFrame picture = renderReference(plan, shown, inputs.obstacles, &effects.medium(), {});
 ```
 
@@ -68,6 +68,20 @@ ReferenceFrame picture = renderReference(plan, shown, inputs.obstacles, &effects
 Obstacles come in three masks, because they mean three things: what blocks light (`light`), what particles
 and the medium cannot enter (`collision`), and what stands in front of the medium for the camera (`front`).
 Missing inputs are safe: no sources, no extra light; no obstacles, open space; no medium, no fog.
+
+## Playback controls
+
+- `Budget::transferLimit` caps the extended light grid, including its margin and two slack cells.
+  The profile still controls density, velocity, particles and output. Zero leaves the profile unchanged.
+- `AetherGpuOptions::reuseLighting` keeps the light, coverage and instant density for matching inputs.
+  A changed grid, light mask, source, optical parameter or splat triggers a new transfer. Dynamic smoke
+  also requires a fresh solve. The film and the ordered layers are always drawn with the current front mask.
+- `AetherGpuOptions::localLights` allows direct, harder shadows for up to four discs with centres on the
+  grid. A ray samples transmittance once per cell along its dominant axis. Segments, boxes, emissive
+  particles and larger sets of lights use R-HRC. Diagnostics and individual pass timings always run the
+  full solver. The GPU frame reports the solver and whether it reused its lighting.
+- With no emission the GPU can draw ambient fog and the effect layers alone. The CPU medium keeps
+  updating velocity for particles even when its dynamic density is empty.
 
 ## Connecting it
 

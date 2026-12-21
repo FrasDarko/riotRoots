@@ -9,6 +9,7 @@
 ///   non-directional sources;
 /// - inputs (transferInputs.comp): masks reduced to the transfer's cells, housings of directional sources;
 /// - leaves, up, down, resolve, for x and y (rhrc*.comp): the light transfer (R-HRC) in both orientations;
+/// - optionally, localLight.comp in place of R-HRC for at most four disc sources (harder shadows);
 /// - film (aetherFullscreen.vert, fogFilm.frag): the lit fog of every output pixel;
 /// - layers (sprite.vert, sprite.frag, composite.frag): elements by layer and order, the film's halves.
 ///
@@ -26,7 +27,7 @@
 /// whole frame is also submitted once as one command buffer and timed the same way. Without
 /// `timePasses` the frame is one submission and only its total is measured.
 ///
-/// Differences from the CPU reference, all small and covered by the tolerance of its tests: images are half
+/// Differences of the default R-HRC path from the CPU reference, covered by its tests: images are half
 /// floats; masks and coverage are 8-bit; atlases are sampled by the GPU's bilinear filter (the CPU clamps to
 /// the cell's inset rectangle); the segments of a ribbon meet with flat ends where the CPU takes the
 /// strongest of them; at most 16 directional sources get a housing (more are noted).
@@ -69,9 +70,11 @@ struct AetherPicture {
 using AetherPictures = std::function<AetherPicture(const aether::EffectDefinition& effect, int texture)>;
 
 struct AetherGpuOptions {
-    bool timePasses = false; ///< Submit and time every pass on its own (see the file comment).
-    bool readBack = true;    ///< Copy the output into `reference.output`.
-    bool keepViews = false;  ///< Also read the transfer's images, the light and the film (as keepViews).
+    bool timePasses = false;    ///< Submit and time every pass on its own (see the file comment).
+    bool readBack = true;       ///< Copy the output into `reference.output`.
+    bool keepViews = false;     ///< Also read the transfer's images, the light and the film (as keepViews).
+    bool reuseLighting = false; ///< Live view only. Diagnostics and pass timing always recompute.
+    bool localLights = false;   ///< Trace up to four discs directly. Other emitters need R-HRC.
     AetherPictures pictures{};
 };
 
@@ -94,6 +97,8 @@ struct AetherGpuFrame {
     std::uint64_t residentBytes = 0;      ///< Textures and buffers the runner holds for this plan.
     std::vector<std::string> notes{};     ///< What this frame left out, and why.
     bool ok = false;
+    bool lightingReused = false; ///< The previous frame supplied the identical light and coverage.
+    bool localLights = false;    ///< Direct shadows actually drawn, including reuse of their result.
     std::string error{};
 };
 

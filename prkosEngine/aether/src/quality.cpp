@@ -151,8 +151,25 @@ TargetPlan planTargets(const Budget& budget, GridSize output, const PlaneRect& v
 
     // The transfer's cells: as many per square metre as the profile's size gives a 16:9 view, whatever the
     // view's aspect, so a wide or tall window neither stretches nor coarsens them.
-    const double baseCell =
-        cellLadder(std::sqrt(visible.width() * visible.height() / double(spec.transfer.cells())));
+    double baseCell =
+        cellLadder(std::sqrt(visible.width() * visible.height() / double(spec.transfer.cells()))) *
+        std::pow(sqrt2, transferRungs);
+    if (budget.transferLimit.cells() > 0) {
+        const auto limit = budget.transferLimit;
+        if (std::min(limit.width, limit.height) < minTransferCells) {
+            plan.transferOn = false;
+            plan.transferOff = "light grid limit below minimum";
+            plan.limitedBy = plan.transferOff;
+            return plan;
+        }
+        // The extra two cells in onLattice must fit too. Round up by one ULP so ceil() cannot
+        // push a 128-cell grid to 129 and double the length of a whole cascade.
+        const double cell =
+            std::max(plan.extended.width() / (limit.width - 2), plan.extended.height() / (limit.height - 2));
+        if (cell > baseCell) {
+            baseCell = std::nextafter(cell, 2 * cell);
+        }
+    }
     const std::uint64_t perTransferCell = 8 + 2 + 8; // emission, transmittance, received light
     std::optional<std::uint64_t> room;
     if (budget.memoryBytes) {
@@ -163,7 +180,7 @@ TargetPlan planTargets(const Budget& budget, GridSize output, const PlaneRect& v
         }
     }
     for (int rung = transferRungs;; ++rung) {
-        const double cellM = baseCell * std::pow(sqrt2, rung);
+        const double cellM = baseCell * std::pow(sqrt2, rung - transferRungs);
         const GridMap map = onLattice(plan.extended, cellM);
         const std::uint64_t images = map.size.cells() * perTransferCell;
         const std::uint64_t levels = transferBytes(map.size);

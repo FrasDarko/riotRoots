@@ -157,6 +157,77 @@ void transfer(Bench& bench) {
               << percent(film) << ", output " << percent(output) << '\n';
 }
 
+/// Playback can reuse the transfer across draws, including a direct shadow, only while its inputs match.
+void playback(Bench& bench) {
+    const PlaneRect area{0, 0, 16, 9};
+    Budget budget{.profile = Profile::Low};
+    budget.transferLimit = {96, 63};
+    const TargetPlan plan = planTargets(budget, {160, 90}, area, .5);
+    Medium fog({.wind = {0, 0}, .swirl = 0, .atmosphere = .6});
+    fog.place(area, {64, 36}, {32, 18}, false);
+    FrameProducts products;
+    LightSource lamp;
+    lamp.position = {12, 4.5};
+    lamp.intensity = 30;
+    products.sources.push_back(lamp);
+    Wall wall({-1, -1, 17, 10}, false);
+    Obstacles obstacles;
+    obstacles.light = wall.mask;
+    render::AetherGpuOptions options{.reuseLighting = true, .localLights = true};
+    const auto draw = [&] {
+        auto f = bench.gpu->render(plan, products, obstacles, &fog, {}, options);
+        require(f.ok, "playback failed: " + f.error);
+        return f;
+    };
+    const auto blocked = draw();
+    const auto same = draw();
+    require(blocked.localLights && !blocked.lightingReused && same.lightingReused &&
+                relativeL1(same.reference.output, blocked.reference.output, paintDiff) == 0,
+            "an unchanged shadow must survive the next frame exactly");
+    std::fill(wall.values.begin(), wall.values.end(), 0.f);
+    const auto open = draw();
+    const auto red = [](const auto& f) { return f.reference.output.at(65, 45).colour.r; };
+    std::cout << "playback at receiver: blocked " << red(blocked) << ", open " << red(open)
+              << ", reused after removing wall " << open.lightingReused << ", at source "
+              << open.reference.output.at(120, 45).colour.r << '\n';
+    require(!open.lightingReused && red(open) > red(blocked) + .001f,
+            "opening the same wall mask in place must remove its shadow");
+    products.sources.front().directional = true;
+    products.sources.front().apertureRad = .8;
+    const auto beam = draw();
+    require(!beam.lightingReused && red(beam) < red(open), "the cone points away from the receiver");
+    products.sources.front().directionRad = 3.141592653589793;
+    const auto rotated = draw();
+    require(!rotated.lightingReused && red(rotated) > red(beam), "turning the lamp must move the beam");
+    products.sources.front().directional = false;
+    FieldSplat spark;
+    spark.centre = {6.5, 4.5};
+    spark.emission = {1, .5f, .25f};
+    products.splats.push_back(spark);
+    require(!draw().localLights, "a luminous particle needs the full transfer");
+    products.splats.clear();
+    products.sources.resize(5, lamp);
+    require(!draw().localLights, "the fifth lamp must not be dropped");
+    products.sources.resize(1);
+    products.sources.front().shape = SourceShape::Segment;
+    products.sources.front().to = {13, 4.5};
+    const auto full = draw();
+    const auto reused = draw();
+    require(!full.localLights && !full.lightingReused && reused.lightingReused &&
+                relativeL1(reused.reference.output, full.reference.output, paintDiff) == 0,
+            "a segment must use the full transfer and still allow reuse");
+    options.keepViews = true;
+    require(!draw().lightingReused, "diagnostics need a fresh transfer");
+    options.keepViews = false;
+    const DensitySplat puff{{6.5, 4.5}, 1, 1};
+    fog.step(.1, .1, {}, {&puff, 1}, {});
+    require(fog.hasSmoke() && !draw().lightingReused && !draw().lightingReused,
+            "dynamic smoke needs a fresh transfer");
+    products.sources.clear();
+    const auto ambient = draw();
+    require(!ambient.reference.transferRan && red(ambient) > 0, "source-free fog still needs its film");
+}
+
 /// A directional source in its housing, its own body drawn over it: light leaves through the aperture only.
 void housing(Bench& bench) {
     const TargetPlan plan = planTargets({.profile = Profile::Low}, {160, 90}, {0, 0, 16, 9}, .5);
@@ -380,6 +451,7 @@ int main(int argc, char** argv) {
         try {
             require(gpu.ready(), "Aether's pipelines: " + gpu.error());
             transfer(bench);
+            playback(bench);
             housing(bench);
             frame(bench, argv[2]);
             without(bench);

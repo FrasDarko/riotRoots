@@ -34,13 +34,15 @@ math::Vec2 lerpVec(math::Vec2 a, math::Vec2 b, double t) {
 }
 } // namespace
 
-Medium::Medium(const MediumSettings& settings) : config(settings) {}
+Medium::Medium(const MediumSettings& settings) : config(settings), cachedWaves(swirlWaves()) {}
 
 void Medium::configure(const MediumSettings& settings) {
     config = settings;
+    cachedWaves = swirlWaves();
 }
 
 void Medium::clear() {
+    smoke = false;
     dynamic.fill(0);
     dynamicNext.fill(0);
     push.fill({});
@@ -55,6 +57,9 @@ std::size_t Medium::bytes() const {
 }
 
 void Medium::shift(Grid<float>& field, Grid<float>& spare, CellShift by) {
+    if (by.dx == 0 && by.dy == 0) {
+        return;
+    }
     spare.reset(field.size, 0.f);
     for (int j = 0; j < field.size.height; j++) {
         for (int i = 0; i < field.size.width; i++) {
@@ -68,6 +73,9 @@ void Medium::shift(Grid<float>& field, Grid<float>& spare, CellShift by) {
 }
 
 void Medium::shift(Grid<math::Vec2>& field, Grid<math::Vec2>& spare, CellShift by) {
+    if (by.dx == 0 && by.dy == 0) {
+        return;
+    }
     spare.reset(field.size, {});
     for (int j = 0; j < field.size.height; j++) {
         for (int i = 0; i < field.size.width; i++) {
@@ -89,6 +97,7 @@ void Medium::place(const PlaneRect& wanted, GridSize densitySize, GridSize veloc
     const bool resized = densitySize != densityLattice.map.size || velocitySize != velocityLattice.map.size;
     const bool rescaled = std::abs(nextDensity.map.cellWidth() - densityLattice.map.cellWidth()) > 1e-12;
     if (!placed || cut) {
+        smoke = false;
         dynamic.reset(densitySize, 0.f);
         dynamicNext.reset(densitySize, 0.f);
         push.reset(velocitySize, {});
@@ -159,7 +168,7 @@ std::array<Medium::SwirlWave, 4> Medium::swirlWaves() const {
 WorldPoint Medium::freeVelocity(WorldPoint p, double time) const {
     double vx = config.wind.x, vy = config.wind.y;
     if (config.swirl > 0 && config.swirlSizeM > 0) {
-        for (const SwirlWave& w : swirlWaves()) {
+        for (const SwirlWave& w : cachedWaves) {
             const double c = std::cos(w.kx * p.x + w.ky * p.y + w.omega * time + w.phase);
             vx += w.amplitude * w.ky * c;
             vy -= w.amplitude * w.kx * c;
@@ -215,12 +224,20 @@ void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
     for (math::Vec2& v : push.cells) {
         v = v * keep;
     }
-    for (int j = 0; j < vmap.size.height; j++) {
+    for (int j = 0; !pushes.empty() && j < vmap.size.height; j++) {
         for (int i = 0; i < vmap.size.width; i++) {
             const WorldPoint c = vmap.cellCentre(i, j);
             math::Vec2 add{};
             for (const MediumPush& m : pushes) {
+                if (m.kind == MediumKind::Puff || m.kind == MediumKind::Source ||
+                    m.kind == MediumKind::Hollow) {
+                    continue;
+                }
                 const double dx = c.x - m.centre.x, dy = c.y - m.centre.y;
+                const double reach = m.kind == MediumKind::Shockwave ? m.ringRadius + m.width : m.radius;
+                if (std::abs(dx) > reach || std::abs(dy) > reach) {
+                    continue;
+                }
                 const double rho = std::sqrt(dx * dx + dy * dy);
                 // At the centre itself the outward direction is undefined: no push there.
                 const math::Vec2 out = rho > 1e-9 ? math::Vec2{dx / rho, dy / rho} : math::Vec2{};
@@ -286,6 +303,12 @@ void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
         }
     }
 
+    // Particles can still follow the velocity above when the only fog is the analytic atmosphere.
+    if (!smoke && sources.empty() && std::none_of(pushes.begin(), pushes.end(), [](const MediumPush& p) {
+            return p.kind == MediumKind::Puff || p.kind == MediumKind::Source;
+        })) {
+        return;
+    }
     // 3. Carry the density backwards along the flow (midpoint), never through a wall.
     for (int j = 0; j < dmap.size.height; j++) {
         for (int i = 0; i < dmap.size.width; i++) {
@@ -299,7 +322,7 @@ void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
         return wallFine.inside(x, y) && wallFine.at(x, y) >= .5f;
     };
     const float fade = float(std::exp(-config.decay * dt));
-    for (int j = 0; j < dmap.size.height; j++) {
+    for (int j = 0; smoke && j < dmap.size.height; j++) {
         for (int i = 0; i < dmap.size.width; i++) {
             if (wallFine.at(i, j) >= .5f) {
                 dynamicNext.at(i, j) = 0;
@@ -323,29 +346,58 @@ void Medium::step(double dt, double time, std::span<const MediumPush> pushes,
             dynamicNext.at(i, j) = sampleDensity(dynamic, q) * fade;
         }
     }
-    std::swap(dynamic, dynamicNext);
+    if (smoke) {
+        std::swap(dynamic, dynamicNext);
+    }
 
-    // 4. What effects and particles add or take away, then keep the field finite and in range.
+    // 4. Work on one strip at a time. Only visit a source's footprint, still accumulating in
+    // double in the authored order (in particular, a hollow after a puff must affect that puff).
+    constexpr int strip = 256;
+    std::array<double, strip> row;
+    smoke = false;
     for (int j = 0; j < dmap.size.height; j++) {
-        for (int i = 0; i < dmap.size.width; i++) {
-            const WorldPoint c = dmap.cellCentre(i, j);
-            double d = dynamic.at(i, j);
+        const double y = dmap.cellCentre(0, j).y;
+        for (int start = 0; start < dmap.size.width; start += strip) {
+            const int end = std::min(start + strip, dmap.size.width);
+            for (int i = start; i < end; i++) {
+                row[std::size_t(i - start)] = dynamic.at(i, j);
+            }
+            const auto disc = [&](WorldPoint centre, double radius, auto apply) {
+                const double dy = y - centre.y;
+                if (std::abs(dy) >= radius) {
+                    return;
+                }
+                const auto edge = [&](double x) {
+                    return std::clamp((x - dmap.area.left) / cell, double(start), double(end));
+                };
+                const int lo = int(std::floor(edge(centre.x - radius)));
+                const int hi = int(std::ceil(edge(centre.x + radius)));
+                for (int i = lo; i < hi; i++) {
+                    const double dx = dmap.cellCentre(i, j).x - centre.x;
+                    apply(row[std::size_t(i - start)], falloff(std::sqrt(dx * dx + dy * dy) / radius));
+                }
+            };
             for (const MediumPush& m : pushes) {
-                const double dx = c.x - m.centre.x, dy = c.y - m.centre.y;
-                const double g = falloff(std::sqrt(dx * dx + dy * dy) / m.radius);
                 if (m.kind == MediumKind::Puff) {
-                    d += m.amount * g;
+                    disc(m.centre, m.radius, [&](double& d, double g) { d += m.amount * g; });
                 } else if (m.kind == MediumKind::Source) {
-                    d += m.amount * g * dt;
+                    disc(m.centre, m.radius, [&](double& d, double g) { d += m.amount * g * dt; });
                 } else if (m.kind == MediumKind::Hollow) {
-                    d *= 1 - clampFinite(m.amount, 0.0, 1.0) * g;
+                    disc(m.centre, m.radius,
+                         [&](double& d, double g) { d *= 1 - clampFinite(m.amount, 0., 1.) * g; });
                 }
             }
             for (const DensitySplat& s : sources) {
-                const double dx = c.x - s.centre.x, dy = c.y - s.centre.y;
-                d += s.perSecond * dt * falloff(std::sqrt(dx * dx + dy * dy) / std::max(s.radius, .5 * cell));
+                disc(s.centre, std::max(s.radius, .5 * cell),
+                     [&](double& d, double g) { d += s.perSecond * dt * g; });
             }
-            dynamic.at(i, j) = wallFine.at(i, j) >= .5f ? 0.f : float(clampFinite(d, 0.0, config.maxDensity));
+            for (int i = start; i < end; i++) {
+                const double d = row[std::size_t(i - start)];
+                const float value =
+                    wallFine.at(i, j) >= .5f ? 0.f : float(clampFinite(d, 0., config.maxDensity));
+                dynamic.at(i, j) = value;
+                smoke = smoke || value > 0;
+            }
         }
     }
 }

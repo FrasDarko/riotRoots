@@ -28,8 +28,11 @@ layout(set = 3, binding = 0, std140) uniform Look {
 };
 
 float sampleOr0(sampler2D image, vec4 area, vec2 p) {
+    if (area.z <= 0.0) {
+        return 0.0;
+    }
     const vec2 q = (p - area.xy) / area.zw;
-    if (area.z <= 0.0 || any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(1)))) {
+    if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(1)))) {
         return 0.0;
     }
     return textureLod(image, q, 0.0).r;

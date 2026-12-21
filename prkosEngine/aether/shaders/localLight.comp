@@ -1,0 +1,55 @@
+#version 450
+// Direct, hard shadows for a few disc lights. The same cells as R-HRC carry the mask, density,
+// housings and atmospheric extinction. One ray per receiving cell and source, in grid coordinates.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D through;
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image2D light;
+struct Disc {
+    vec4 place; // centre, minimum falloff radius, radius of the source's own opaque cells
+    vec4 power; // RGB power divided by 2 pi times the cell size
+    vec4 cone;  // direction, cosine of half aperture, core radius (zero for omnidirectional)
+};
+layout(set = 2, binding = 0, std140) uniform Lights {
+    ivec4 size; // grid width, height, number of sources
+    Disc discs[4];
+};
+
+void main() {
+    const ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(at, size.xy))) {
+        return;
+    }
+    const vec2 p = vec2(at) + 0.5;
+    vec3 sum = vec3(0);
+    for (int k = 0; k < size.z; ++k) {
+        const Disc s = discs[k];
+        const vec2 delta = p - s.place.xy;
+        const float d = length(delta);
+        // A hard cone cut on the coarse grid gives a moving lamp a staircase edge. Fade towards
+        // the aperture boundary, leaving occlusion by walls and the source core untouched.
+        float beam = 1.0;
+        if (s.cone.w > 0.0 && d > s.cone.w && s.cone.z > -1.0) {
+            const float cosine = dot(delta, s.cone.xy) / d;
+            if (cosine <= s.cone.z) {
+                continue;
+            }
+            const float shoulder = clamp(1.0 - s.cone.z, 0.00001, 0.15);
+            beam = smoothstep(s.cone.z, s.cone.z + shoulder, cosine);
+        }
+        // Step along the dominant axis so a one-cell wall cannot fall between samples.
+        const float n = max(max(abs(delta.x), abs(delta.y)), 1.0);
+        const vec2 stepToLight = delta / n;
+        const float end = n * (1.0 - s.place.w / max(d, 0.001));
+        float visibility = 1.0;
+        const int steps = int(ceil(end));
+        for (int j = 1; j < steps && visibility > 0.001; ++j) {
+            const ivec2 q = ivec2(p - float(j) * stepToLight);
+            visibility *= texelFetch(through, q, 0).r;
+        }
+        // The extinction in each cell is for one axis-aligned step.
+        if (visibility > 0.001) {
+            sum += s.power.rgb * (beam * pow(visibility, max(1.0, d / n)) / max(s.place.z, d));
+        }
+    }
+    imageStore(light, at, vec4(sum, 1.0));
+}
