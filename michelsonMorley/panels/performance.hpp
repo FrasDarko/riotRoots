@@ -107,6 +107,19 @@ public:
     /// @brief A short series for the demos: these counts, few frames, Low at a small output.
     bool startShort(Workbench& bench, const ProfilePanel& profile, const std::string& effect,
                     std::vector<int> counts, int frames);
+    /// @brief Cancel the series being measured (as the Cancel button does).
+    void cancel() {
+        runner.cancel();
+    }
+    /// @brief Continue the cancelled series (as the Continue button does). @return Whether it started.
+    bool resume(Workbench& bench);
+    /// @return The current or last run's progress, and its report once it ended (demos and tests).
+    LabProgress progress() const {
+        return runner.progress();
+    }
+    std::shared_ptr<const LabReport> report() const {
+        return runner.report();
+    }
 
 private:
     std::shared_ptr<const SeriesDescription> describe(Workbench& bench, const ProfilePanel& profile,
@@ -115,6 +128,8 @@ private:
     const EffectText* effectText(Workbench& bench, std::string* missing);
     std::vector<int> chosenCounts() const;
     bool start(Workbench& bench, const ProfilePanel& profile);
+    /// @brief What Start and Continue do before the run: write the session and pause the preview.
+    void pausePreview(Workbench& bench);
     void exportReport(Workbench& bench);
     void graphs(Workbench& bench, float width, float height);
     void table(Workbench& bench);

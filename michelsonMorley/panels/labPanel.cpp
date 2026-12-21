@@ -171,6 +171,19 @@ bool LabPanel::start(Workbench& bench, const ProfilePanel& profile) {
         bench.note("Performance Lab: " + missing, Message::Level::Warning);
         return false;
     }
+    pausePreview(bench);
+    Preview& preview = bench.preview();
+    if (!runner.start(series, preview.setup().callbacks,
+                      {.app = bench.setup().appVersion, .engine = bench.setup().runtimeVersion})) {
+        restore.pending = false;
+        return false;
+    }
+    bench.note("Performance Lab: measuring '" + series->label +
+               "' on its own thread (the preview is paused)");
+    return true;
+}
+
+void LabPanel::pausePreview(Workbench& bench) {
     // 12.2.1: the session as it is before the measurement is kept, and the preview pauses so that it does
     // not share the machine with the series.
     bench.writeSession();
@@ -179,13 +192,21 @@ bool LabPanel::start(Workbench& bench, const ProfilePanel& profile) {
     playedDuring = false;
     preview.clock().pause();
     exported.clear();
-    if (!runner.start(series, preview.setup().callbacks,
-                      {.app = bench.setup().appVersion, .engine = bench.setup().runtimeVersion})) {
+}
+
+bool LabPanel::resume(Workbench& bench) {
+    if (!runner.resumable()) {
+        return false;
+    }
+    const std::string stoppedAt = runner.report()->cancelled;
+    pausePreview(bench);
+    if (!runner.resume(bench.preview().setup().callbacks,
+                       {.app = bench.setup().appVersion, .engine = bench.setup().runtimeVersion})) {
         restore.pending = false;
         return false;
     }
-    bench.note("Performance Lab: measuring '" + series->label +
-               "' on its own thread (the preview is paused)");
+    bench.note("Performance Lab: continuing '" + runner.series()->label + "' (it was " + stoppedAt +
+               "; that count is measured again from its first repetition)");
     return true;
 }
 
@@ -451,6 +472,15 @@ void LabPanel::commands(Workbench& bench, const ProfilePanel& profile, bool comp
         style::tip(
             "Measure the series on the lab's own thread (never the UI's or the preview's): the session "
             "is written and the preview paused first, and carries on afterwards");
+        if (runner.resumable()) {
+            ImGui::SameLine();
+            if (ImGui::Button("Continue")) {
+                resume(bench);
+            }
+            style::tip("Measure what the cancelled series left: the count it was stopped in, again from its "
+                       "first repetition, and the counts after it, with the same description; one report of "
+                       "both");
+        }
         ImGui::SameLine();
         if (style::buttonOr("Export CSV + JSON", runner.report() != nullptr, "Nothing measured yet")) {
             exportReport(bench);

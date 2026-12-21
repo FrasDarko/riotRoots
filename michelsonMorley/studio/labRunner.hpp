@@ -56,6 +56,13 @@ public:
     /// @brief Run a series on the runner's thread. @return False, and nothing starts, while one runs.
     bool start(std::shared_ptr<const SeriesDescription> series, RunCallbacks callbacks = {},
                LabVersions versions = {});
+    /// @brief Continue the last series after it was cancelled: its `remainingSeries` on the runner's thread,
+    /// then one report of both (`joinReports`). The samples kept from before come first, so the graphs go on
+    /// where they were. `series()` stays the whole description. @return False, and nothing starts, while one
+    /// runs or when the last report is not partial.
+    bool resume(RunCallbacks callbacks = {}, LabVersions versions = {});
+    /// @return Whether the last run ended cancelled and can be continued.
+    bool resumable() const;
     /// @brief Stop before the next measured frame (the report is marked partial).
     void cancel();
     /// @return Whether a series is being measured.
@@ -78,6 +85,9 @@ public:
     }
 
 private:
+    bool launch(std::shared_ptr<const SeriesDescription> run, std::shared_ptr<const LabReport> earlier,
+                RunCallbacks callbacks, LabVersions versions);
+
     struct State {
         std::mutex lock;
         LabProgress progress{};

@@ -208,6 +208,55 @@ MM_TEST(labRunnerMeasuresOnItsOwnThread) {
     require(lab.report()->samples.size() < 9, "and stops the measurement");
 }
 
+MM_TEST(cancelledSeriesContinuesWhereItStopped) {
+    // 14.2 P11: a series stopped inside one configuration, then continued: the stopped count is measured
+    // again from its first repetition, and the joined report is the same series as one run without a stop.
+    const SeriesDescription series = tinySeries();
+    int calls = 0;
+    const LabReport stopped = runSeries(series, [&](const LabProgress&) { return ++calls <= 5; });
+    require(stopped.partial && stopped.stoppedCount == 1, "stopped inside the 1-instance count");
+    require(stopped.samples.size() == 5, "3 control frames and 2 of the 1-instance count kept");
+    const std::optional<SeriesDescription> rest = remainingSeries(series, stopped);
+    require(rest && !rest->control && rest->counts == std::vector<int>({1, 2}),
+            "what is left: the stopped count again and the one after it, without the control");
+    require(!remainingSeries(series, runSeries(series)), "a whole series leaves nothing");
+
+    const LabReport joined = joinReports(stopped, runSeries(*rest));
+    const LabReport whole = runSeries(series);
+    require(!joined.partial && !joined.stoppedCount, "continued to the end: not partial");
+    require(joined.samples.size() == whole.samples.size(), "as many frames as one whole run");
+    for (std::size_t i = 0; i < whole.samples.size(); ++i) {
+        const LabSample &a = joined.samples[i], &b = whole.samples[i];
+        require(a.count == b.count && a.repetition == b.repetition && a.frame == b.frame && a.step == b.step &&
+                    a.instances == b.instances && a.particles == b.particles && a.born == b.born,
+                "frame " + std::to_string(i) + " is the uninterrupted run's");
+    }
+    require(joined.summaries.size() == 3 &&
+                std::none_of(joined.summaries.begin(), joined.summaries.end(),
+                             [](const SeriesSummary& s) { return s.partial; }),
+            "three summaries, none partial");
+    require(std::any_of(joined.notes.begin(), joined.notes.end(),
+                        [](const std::string& n) { return n.starts_with("continued after"); }) &&
+                std::none_of(joined.notes.begin(), joined.notes.end(),
+                             [](const std::string& n) { return n.starts_with("not measured"); }),
+            "the notes say where it was continued and list nothing as missing");
+
+    // The same through the runner: stopped before its first frame, then continued on its thread.
+    LabRunner lab;
+    require(!lab.resume(), "nothing to continue before a run");
+    require(lab.start(std::make_shared<const SeriesDescription>(series)), "a series starts");
+    lab.cancel();
+    waitUntilEnded(lab);
+    require(lab.resumable(), "a cancelled run can be continued");
+    require(lab.resume(), "and continues");
+    waitUntilEnded(lab);
+    require(lab.report() && !lab.report()->partial && lab.report()->samples.size() == 3 * 3,
+            "one whole report: control, 1 and 2 instances, 3 frames each");
+    require(lab.series() && lab.series()->control && lab.series()->counts == series.counts,
+            "the runner still holds the whole description");
+    require(!lab.resumable(), "a whole report is not continued again");
+}
+
 MM_TEST(labReportFilesStayInTheLocalFolder) {
     using namespace std::chrono;
     const system_clock::time_point at =

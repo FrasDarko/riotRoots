@@ -143,7 +143,8 @@ struct LabReport {
     std::vector<SeriesSummary> summaries{};
     PlannedCounts planned{};
     bool partial = false;
-    std::string cancelled{}; ///< Where it was stopped, when it was.
+    std::string cancelled{};           ///< Where it was stopped, when it was.
+    std::optional<int> stoppedCount{}; ///< The instance count it was stopped in, when it was.
     std::vector<std::string> notes{};
     FogTransferTarget target{};
     std::string device = "CPU reference (renderReference) on this machine; GPU: N/A";
@@ -161,6 +162,15 @@ using LabSampleCallback = std::function<void(const LabSample&)>;
 /// stops the next activation, keeps the samples and marks the report partial.
 LabReport runSeries(const SeriesDescription& series, const LabCallback& progress = {},
                     const RunCallbacks& callbacks = {}, const LabSampleCallback& sampled = {});
+
+/// @brief What a cancelled series has left to measure: the count it was stopped in, again from its first
+/// repetition (every repetition is a run of its own from step 0, so nothing of the stopped one is reused),
+/// and the counts after it. @return Empty when `report` is not partial.
+std::optional<SeriesDescription> remainingSeries(const SeriesDescription& series, const LabReport& report);
+/// @brief A cancelled report and the report of its `remainingSeries`, as one: the earlier samples of the
+/// stopped count are dropped (the rest measured that count again), the summaries are made again, and the
+/// marks are the rest's. The notes say that it was continued and where it had been stopped.
+LabReport joinReports(const LabReport& earlier, const LabReport& rest);
 
 /// @return The samples as CSV, one row per measured frame; "N/A" where a reading is missing.
 std::string labCsv(const LabReport& report);

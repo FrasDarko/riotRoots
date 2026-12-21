@@ -23,16 +23,47 @@ bool LabRunner::start(std::shared_ptr<const SeriesDescription> series, RunCallba
     if (!series || state->running) {
         return false;
     }
+    current = series;
+    return launch(std::move(series), nullptr, std::move(callbacks), std::move(versions));
+}
+
+bool LabRunner::resumable() const {
+    const std::shared_ptr<const LabReport> last = report();
+    return !state->running && current && last && last->partial && last->stoppedCount.has_value();
+}
+
+bool LabRunner::resume(RunCallbacks callbacks, LabVersions versions) {
+    if (!resumable()) {
+        return false;
+    }
+    const std::shared_ptr<const LabReport> earlier = report();
+    std::optional<SeriesDescription> rest = remainingSeries(*current, *earlier);
+    if (!rest) {
+        return false;
+    }
+    return launch(std::make_shared<const SeriesDescription>(std::move(*rest)), earlier, std::move(callbacks),
+                  std::move(versions));
+}
+
+bool LabRunner::launch(std::shared_ptr<const SeriesDescription> series, std::shared_ptr<const LabReport> earlier,
+                       RunCallbacks callbacks, LabVersions versions) {
     if (thread.joinable()) {
         thread.join(); // the last run has ended: its thread only returns
     }
     // A fresh state: a late write of the last run can never reach the new one.
     state = std::make_shared<State>();
     state->running = true;
-    current = series;
+    if (earlier) {
+        for (const LabSample& s : earlier->samples) {
+            if (s.count != *earlier->stoppedCount) {
+                state->samples.push_back(s);
+            }
+        }
+    }
     ++serial;
     std::shared_ptr<State> shared = state;
-    thread = std::thread([shared, series, callbacks = std::move(callbacks), versions = std::move(versions)] {
+    thread = std::thread([shared, series, earlier, callbacks = std::move(callbacks),
+                          versions = std::move(versions)] {
         auto report = std::make_shared<LabReport>(runSeries(
             *series,
             [&](const LabProgress& p) {
@@ -52,6 +83,9 @@ bool LabRunner::start(std::shared_ptr<const SeriesDescription> series, RunCallba
         report->engineVersion = versions.engine;
         report->notes.push_back("measured on a thread of its own while the editor's window ran (its UI and "
                                 "the paused preview share the machine)");
+        if (earlier) {
+            report = std::make_shared<LabReport>(joinReports(*earlier, *report));
+        }
         {
             const std::lock_guard<std::mutex> hold(shared->lock);
             shared->report = std::move(report);

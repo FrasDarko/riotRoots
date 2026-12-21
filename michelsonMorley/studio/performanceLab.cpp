@@ -281,6 +281,7 @@ LabReport runSeries(const SeriesDescription& series, const LabCallback& progress
                                            .done = done,
                                            .total = total})) {
                     stoppedAt = count;
+                    report.stoppedCount = count;
                     report.cancelled = "cancelled at " + std::to_string(count) + " instances, repetition " +
                                        std::to_string(repetition + 1) + ", frame " + std::to_string(f + 1);
                     break;
@@ -353,6 +354,60 @@ LabReport runSeries(const SeriesDescription& series, const LabCallback& progress
         }
     }
     return report;
+}
+
+std::optional<SeriesDescription> remainingSeries(const SeriesDescription& series, const LabReport& report) {
+    if (!report.partial || !report.stoppedCount) {
+        return std::nullopt;
+    }
+    const int stopped = *report.stoppedCount;
+    SeriesDescription rest = series;
+    rest.control = stopped == 0;
+    rest.counts.clear();
+    bool reached = false;
+    for (const int count : report.planned.counts) {
+        reached = reached || count == stopped;
+        if (reached && count > 0) {
+            rest.counts.push_back(count);
+        }
+    }
+    return rest;
+}
+
+LabReport joinReports(const LabReport& earlier, const LabReport& rest) {
+    LabReport joined = rest;
+    joined.samples.clear();
+    for (const LabSample& s : earlier.samples) {
+        if (!earlier.stoppedCount || s.count != *earlier.stoppedCount) {
+            joined.samples.push_back(s);
+        }
+    }
+    joined.samples.insert(joined.samples.end(), rest.samples.begin(), rest.samples.end());
+    joined.summaries = summarize(joined.samples);
+    for (SeriesSummary& s : joined.summaries) {
+        s.partial = rest.stoppedCount && s.count == *rest.stoppedCount;
+    }
+    joined.planned = earlier.planned;
+    joined.notes.clear();
+    const auto add = [&](const std::string& note) {
+        if (note.rfind("not measured:", 0) != 0 &&
+            std::find(joined.notes.begin(), joined.notes.end(), note) == joined.notes.end()) {
+            joined.notes.push_back(note);
+        }
+    };
+    for (const std::string& note : earlier.notes) {
+        add(note);
+    }
+    joined.notes.push_back("continued after it was " + earlier.cancelled + ": that count was measured again " +
+                           "from its first repetition");
+    for (const std::string& note : rest.notes) {
+        if (note.rfind("not measured:", 0) == 0) {
+            joined.notes.push_back(note);
+        } else {
+            add(note);
+        }
+    }
+    return joined;
 }
 
 std::string labCsv(const LabReport& report) {
