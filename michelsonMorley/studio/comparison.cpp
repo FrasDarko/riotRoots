@@ -1,5 +1,6 @@
 #include "studio/comparison.hpp"
 
+#include "studio/jsonText.hpp"
 #include "studio/readFields.hpp"
 
 #include "prkos/aether/quality.hpp"
@@ -71,12 +72,12 @@ std::uint64_t cameraPathKey(const PreviewScene& scene) {
     const Json j = sceneJson(scene);
     Json path = Json::array();
     for (const Json& t : j["tracks"]) {
-        if (t.value("target", "") == "camera") {
+        if (valueOr(t, "target", "") == "camera") {
             path.push_back(t);
         }
     }
     for (const Json& e : j["events"]) {
-        if (e.value("kind", "") == "cameraCut") {
+        if (valueOr(e, "kind", "") == "cameraCut") {
             path.push_back(e);
         }
     }

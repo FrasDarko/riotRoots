@@ -63,7 +63,7 @@ void rewriteSelfReferences(DocumentKind kind, JsonEditor& editor, const std::str
         }
         for (std::size_t k = 0; k < emitter["events"].size(); ++k) {
             const Json& event = emitter["events"][k];
-            if (event.is_object() && event.value("effect", std::string()) == oldId) {
+            if (event.is_object() && valueOr(event, "effect", std::string()) == oldId) {
                 editor.replace("/emitters/" + std::to_string(e) + "/events/" + std::to_string(k) + "/effect",
                                newId);
             }
@@ -279,11 +279,11 @@ DocumentId DocumentStore::create(DocumentKind kind, std::optional<std::string> t
     JsonEditor editor(text);
     std::string wanted = id;
     if (wanted.empty() && editor.document()) {
-        wanted = editor.document()->value().value("id", std::string("new-") + std::string(kindName(kind)));
+        wanted = valueOr(editor.document()->value(), "id", std::string("new-") + std::string(kindName(kind)));
     }
     const std::string unique = uniqueId(kind, wanted.empty() ? "new-" + std::string(kindName(kind)) : wanted);
     if (editor.ok()) {
-        const std::string oldId = editor.document()->value().value("id", std::string());
+        const std::string oldId = valueOr(editor.document()->value(), "id", std::string());
         editor.set("/id", unique);
         rewriteSelfReferences(kind, editor, oldId, unique);
         if (editor.ok()) {
@@ -527,6 +527,7 @@ void DocumentStore::writeDraft(const Document& doc, const std::string& reason,
     draft.reason = reason;
     draft.base = doc.baseRevision;
     draft.text = doc.working;
+    draft.recoveredCopy = doc.fromDraft;
     if (written) {
         *written = setup.recovery->draftPath(draft);
     }
@@ -573,6 +574,14 @@ SaveReport DocumentStore::save(DocumentId id, SaveOptions options) {
         return refuse("the text is not JSON (" + doc->jsonError()->text() + ")" +
                       (doc->documentKind == DocumentKind::Effect ? "; Save Draft keeps it locally." : "."));
     }
+    if (!doc->savesInFlight.empty()) {
+        // The save being written changes the disk this one would check against: it runs after that one.
+        queuedSaves[id] = options;
+        SaveReport r{SaveReport::Status::Started, id, doc->relative,
+                     doc->relative + " is saved again when the save in progress ends."};
+        doc->lastSaveReport = r;
+        return r;
+    }
     std::optional<ContentHash> expected =
         doc->onDisk ? std::optional<ContentHash>(doc->baseRevision.hash) : std::nullopt;
     SaveSnapshot snapshot{doc->working, doc->workingHash, doc->edits.state(), doc->file, doc->relative, false,
@@ -618,6 +627,9 @@ SaveReport DocumentStore::saveAs(DocumentId id, const std::filesystem::path& fil
     }
     if (Document* other = findByPath(target); other && other != doc) {
         return refuse("that file is open in another tab.");
+    }
+    if (!doc->savesInFlight.empty()) {
+        return refuse("a save of it is still being written; try again when it ends.");
     }
     if (doc->edits.live()) {
         doc->commitLive();
@@ -694,9 +706,30 @@ void DocumentStore::saved(DocumentId id, const SaveSnapshot& snapshot, const Sav
     report(r);
     Document* doc = find(id);
     if (!doc) {
+        queuedSaves.erase(id);
         return; // closed while saving: the file was written (or not); nothing of the document is left to
                 // update
     }
+    struct RunQueued { // after this save is taken in, the one that waited for it starts (or is dropped)
+        DocumentStore& store;
+        DocumentId id;
+        bool go;
+        ~RunQueued() {
+            const auto found = store.queuedSaves.find(id);
+            if (found == store.queuedSaves.end()) {
+                return;
+            }
+            const SaveOptions options = found->second;
+            store.queuedSaves.erase(found);
+            const Document* d = store.find(id);
+            if (go && d && d->modified() && d->savesInFlight.empty()) {
+                const SaveReport next = store.save(id, options);
+                if (next.status != SaveReport::Status::Started) {
+                    store.report(next);
+                }
+            }
+        }
+    } runQueued{*this, id, outcome.status == SaveReport::Status::Saved};
     doc->savesInFlight.erase(snapshot.hash);
     doc->lastSaveReport = r;
     if (outcome.status == SaveReport::Status::Saved) {
@@ -715,14 +748,28 @@ void DocumentStore::saved(DocumentId id, const SaveSnapshot& snapshot, const Sav
         } else if (setup.watcher) {
             setup.watcher->acknowledge(doc->file, true, snapshot.hash);
         }
-        if (setup.recovery) {
+        // Another tab on the same file (a recovered copy beside its original) hears of the write as an
+        // external change: the watcher was told it is ours and reports nothing.
+        for (DocumentId otherId : order) {
+            Document* other = find(otherId);
+            if (otherId != id && other && other->file == doc->file) {
+                external(*other, Revision{snapshot.text, snapshot.hash, true});
+            }
+        }
+        // The periodic draft goes only when the text saved is still the working text: a draft of edits made
+        // while the file was written is the only copy of them.
+        if (setup.recovery && doc->workingHash == snapshot.hash) {
             const Recovery* recovery = setup.recovery;
             setup.jobs->submit("remove stale draft",
-                               [recovery, relative = snapshot.relative]() -> JobQueue::Completion {
-                                   recovery->removeStale(relative);
+                               [recovery, relative = snapshot.relative,
+                                recovered = doc->fromDraft]() -> JobQueue::Completion {
+                                   recovery->removeStale(relative, recovered);
                                    return {};
                                });
         }
+    } else if (outcome.status == SaveReport::Status::Conflict && snapshot.moving) {
+        // Save As found the target changed or created since it was chosen: that file is not this document's
+        // revision, so nothing of the document changes; the report says what happened.
     } else if (outcome.status == SaveReport::Status::Conflict) {
         external(*doc, outcome.disk);
         if (!doc->currentConflict && outcome.disk.exists) {

@@ -54,7 +54,7 @@ EditorSession sessionFromJson(const Json& j, std::vector<std::string>* problems)
         }
         return s;
     }
-    if (j.value("format", std::string()) != sessionFormat && problems) {
+    if (valueOr(j, "format", std::string()) != sessionFormat && problems) {
         problems->push_back("the session has another format; what can be read is used");
     }
     read(j, "contentRoot", s.contentRoot, problems);

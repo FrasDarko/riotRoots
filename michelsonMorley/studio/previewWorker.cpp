@@ -165,6 +165,9 @@ void PreviewWorker::process(const PreviewRequest& first, std::uint64_t firstGene
         if (current.scenario && current.scenario != run.scenario()) {
             run.setScenario(current.scenario); // same history: only its optical parts are new
         }
+        if (run.step() >= target) {
+            break; // redirected to the step it stands on
+        }
         run.seek(run.step() + 1);
     }
 

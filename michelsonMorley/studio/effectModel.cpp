@@ -498,7 +498,7 @@ FieldDescriptor describeField(NodeKind kind, const std::string& key, const Json&
                               const Json& owner) {
     FieldDescriptor d;
     d.key = key;
-    d.description = property.value("description", std::string());
+    d.description = valueOr(property, "description", std::string());
     if (owner.contains("required")) {
         for (const Json& r : owner["required"]) {
             d.required = d.required || r == key;
@@ -564,7 +564,7 @@ FieldDescriptor describeField(NodeKind kind, const std::string& key, const Json&
             d.choices.push_back(v.get<std::string>());
         }
     } else {
-        const std::string type = property.value("type", std::string("string"));
+        const std::string type = valueOr(property, "type", std::string("string"));
         d.schemaType = type;
         d.type = type == "number"    ? FieldType::Number
                  : type == "integer" ? FieldType::Integer
@@ -938,12 +938,12 @@ std::vector<ArtistParameter> artistParameters(const Json& effect) {
         ArtistParameter a;
         a.name = text(p, "name");
         a.unit = text(p, "unit");
-        a.minimum = p.value("min", defaults.minimum);
-        a.maximum = p.value("max", defaults.maximum);
-        a.defaultValue = p.value("default", a.minimum);
+        a.minimum = valueOr(p, "min", defaults.minimum);
+        a.maximum = valueOr(p, "max", defaults.maximum);
+        a.defaultValue = valueOr(p, "default", a.minimum);
         a.interpolation = text(p, "interpolation", interpolationNames[std::size_t(defaults.interpolation)]);
-        a.easeSeconds = p.value("easeSeconds", defaults.easeSeconds);
-        a.tunable = p.value("tunable", defaults.tunable);
+        a.easeSeconds = valueOr(p, "easeSeconds", defaults.easeSeconds);
+        a.tunable = valueOr(p, "tunable", defaults.tunable);
         a.pointer = pointerAppend("/parameters", k);
         std::vector<std::pair<std::string, const Json*>> found;
         findBindings(effect, "", a.name, found);
@@ -1001,7 +1001,7 @@ ValueChain parameterValueChain(const Json& effect, std::string_view parameter, s
         if (const Json* d = member(p, "default")) {
             chain.definition = *d;
         } else {
-            chain.schemaDefault = p.value("min", defaults.minimum);
+            chain.schemaDefault = valueOr(p, "min", defaults.minimum);
         }
     }
     if (instance) {
@@ -1157,7 +1157,7 @@ ModelEdit duplicateEmitter(const JsonText& effect, std::string_view id, bool wit
             const std::optional<std::size_t> t = itemIndex(root, ItemKind::Emitter, target);
             const bool known =
                 std::any_of(copies.begin(), copies.end(), [&](const auto& c) { return c.first == target; });
-            if (t && !known && root["emitters"][*t].value("spawnedOnly", false)) {
+            if (t && !known && valueOr(root["emitters"][*t], "spawnedOnly", false)) {
                 copyName(target);
             }
         }
@@ -1277,8 +1277,8 @@ ModelEdit deleteItem(const JsonText& effect, ItemKind kind, std::string_view id,
             const std::string binding = pointerParent(r.pointer);
             const Json& b = root.at(Json::json_pointer(binding));
             const Json& p = root["parameters"][*index];
-            const double value =
-                b.value("offset", 0.0) + b.value("scale", 1.0) * p.value("default", p.value("min", 0.0));
+            const double value = valueOr(b, "offset", 0.0) +
+                                 valueOr(b, "scale", 1.0) * valueOr(p, "default", valueOr(p, "min", 0.0));
             steps.push_back({binding, Json(value)}); // frozen at the value it has by default
         } else {
             steps.push_back({r.pointer, std::nullopt}); // followEmitter, texture

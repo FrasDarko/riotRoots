@@ -28,7 +28,7 @@ std::vector<std::string> derivedTags(const Json& root) {
     medium = list("medium") && !list("medium")->empty();
     if (const Json* textures = list("textures")) {
         for (const Json& t : *textures) {
-            if (t.is_object() && t.value("columns", 1) * t.value("rows", 1) > 1) {
+            if (t.is_object() && valueOr(t, "columns", 1) * valueOr(t, "rows", 1) > 1) {
                 flipbook = true;
             }
         }
@@ -38,12 +38,12 @@ std::vector<std::string> derivedTags(const Json& root) {
             if (!e.is_object()) {
                 continue;
             }
-            loop = loop || e.value("loop", false);
+            loop = loop || valueOr(e, "loop", false);
             events = events || (e.contains("events") && e["events"].is_array() && !e["events"].empty());
-            const Json particle = e.value("particle", Json::object());
-            const Json render = e.value("render", Json::object());
+            const Json particle = valueOr(e, "particle", Json::object());
+            const Json render = valueOr(e, "render", Json::object());
             const std::string kind =
-                render.is_object() ? render.value("kind", std::string("sprite")) : "sprite";
+                render.is_object() ? valueOr(render, "kind", std::string("sprite")) : "sprite";
             trail = trail || kind == "trail";
             beam = beam || kind == "beam";
             light = light || present(particle, "emissionOverLife") || present(render, "emission");
@@ -209,8 +209,8 @@ CatalogEntry Catalog::indexFile(const std::filesystem::path& file, const std::st
         return e;
     }
     const Json& root = doc->value();
-    e.id = root.value("id", std::string());
-    e.name = root.value("name", e.id);
+    e.id = valueOr(root, "id", std::string());
+    e.name = valueOr(root, "name", e.id);
     e.readOnlyReason = schemaRefusal(kind, root);
     if (!e.readOnlyReason.empty()) {
         return e;

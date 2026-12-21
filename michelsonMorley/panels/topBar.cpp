@@ -27,7 +27,8 @@ void takeFileAnswers(Workbench& bench) {
                                ")",
                            Message::Level::Error);
             } else {
-                bench.saveAs(id, a.file);
+                // The system's save dialog asked before it returned a file that exists.
+                bench.saveAs(id, a.file, {.replaceExisting = true});
             }
         }
     }

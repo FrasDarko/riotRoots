@@ -41,11 +41,44 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace michelsonMorley {
 /// The JSON value type of every document: keys keep the order of the file.
 using Json = nlohmann::ordered_json;
+
+/// @brief `object[key]` when `object` is an object whose member `key` has T's JSON type, else `fallback`.
+/// nlohmann's `value()` throws when the member has another type, and a file written by hand may hold
+/// anything (`"loop": 1`), so everything that reads documents, drafts or the session reads through this.
+/// Integral types take only JSON integers, floating types any number, `bool` only booleans, strings only
+/// strings; `Json` takes any value.
+template <class T> T valueOr(const Json& object, const std::string& key, T fallback) {
+    if (!object.is_object()) {
+        return fallback;
+    }
+    const auto found = object.find(key);
+    if (found == object.end()) {
+        return fallback;
+    }
+    const Json& v = *found;
+    if constexpr (std::is_same_v<T, bool>) {
+        return v.is_boolean() ? v.get<bool>() : fallback;
+    } else if constexpr (std::is_integral_v<T>) {
+        return v.is_number_integer() ? v.get<T>() : fallback;
+    } else if constexpr (std::is_floating_point_v<T>) {
+        return v.is_number() ? v.get<T>() : fallback;
+    } else if constexpr (std::is_same_v<T, std::string>) {
+        return v.is_string() ? v.get<std::string>() : fallback;
+    } else {
+        static_assert(std::is_same_v<T, Json>, "valueOr reads booleans, numbers, strings and Json");
+        return v;
+    }
+}
+/// @brief The same for a string member with a literal fallback.
+inline std::string valueOr(const Json& object, const std::string& key, const char* fallback) {
+    return valueOr(object, key, std::string(fallback));
+}
 
 /// @brief Bytes [begin, end) of a text.
 struct TextSpan {

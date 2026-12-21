@@ -572,7 +572,18 @@ JsonEdit JsonText::splice(TextSpan where, std::string_view replacement) const {
     edit.ok = true;
     edit.text.reserve(source.size() - where.size() + replacement.size());
     edit.text.append(source, 0, where.begin);
-    edit.text.append(replacement);
+    if (source.find("\r\n") == std::string::npos) {
+        edit.text.append(replacement);
+    } else {
+        // A file with CRLF line ends keeps them: the new text's line breaks (raw ones are only ever line
+        // breaks; JSON strings escape theirs) follow the file's.
+        for (std::size_t k = 0; k < replacement.size(); ++k) {
+            if (replacement[k] == '\n' && (k == 0 || replacement[k - 1] != '\r')) {
+                edit.text += '\r';
+            }
+            edit.text += replacement[k];
+        }
+    }
     edit.text.append(source, where.end, std::string::npos);
     return edit;
 }
@@ -610,6 +621,15 @@ JsonEdit JsonText::set(std::string_view pointer, const Json& value) const {
     if (!ancestor || !ancestor->is_object()) {
         return refused("no object at " + (at.empty() ? std::string("the root") : at) + " to hold " +
                        std::string(pointer));
+    }
+    // A token inside a parent that does not exist yet names a member of a new object; an index there
+    // ("/textures/0/path" without textures) means an array element that is missing, which is an error.
+    for (std::size_t k = 0; k + 1 < missing.size(); ++k) {
+        const std::string& token = missing[k];
+        if (token == "-" || (!token.empty() && std::all_of(token.begin(), token.end(),
+                                                           [](char c) { return c >= '0' && c <= '9'; }))) {
+            return refused("an array element that is missing is not created (" + std::string(pointer) + ")");
+        }
     }
     Json nested = value;
     for (std::size_t k = 0; k + 1 < missing.size(); ++k) {

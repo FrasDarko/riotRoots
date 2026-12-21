@@ -100,6 +100,10 @@ Workbench::Workbench(WorkbenchSetup setup, EditorSession session)
 Workbench::~Workbench() {
     *alive = false;
     writeSession();
+    // Drafts, copies and saves still queued run to their end while every member they use is alive (the
+    // jobs hold the recovery folder and the store by pointer); their completions never run.
+    jobQueue.waitIdle();
+    jobQueue.shutdown();
     previewPicture.reset(); // textures before the compositor goes
 }
 
@@ -269,6 +273,11 @@ void Workbench::save(DocumentId id, SaveOptions options) {
     if (!d) {
         return;
     }
+    if (d->conflict() && d->conflict()->keptLocal && !options.overwriteExternal) {
+        requests.overwrite =
+            id; // the user kept their text over an external revision: ask before replacing it
+        return;
+    }
     const SaveReport r = documents.save(id, options);
     if (r.status == SaveReport::Status::Started) {
         note("Saving " + d->relativePath());
@@ -282,12 +291,16 @@ void Workbench::saveAll() {
     for (const SaveReport& r : documents.saveAll()) {
         if (r.status == SaveReport::Status::Refused || r.status == SaveReport::Status::Failed) {
             note(r.message, Message::Level::Error);
+            const Document* d = documents.find(r.document);
+            if (d && d->conflict() && d->conflict()->keptLocal) {
+                requests.overwrite = r.document;
+            }
         }
     }
 }
 
-void Workbench::saveAs(DocumentId id, const std::filesystem::path& file) {
-    const SaveReport r = documents.saveAs(id, file);
+void Workbench::saveAs(DocumentId id, const std::filesystem::path& file, SaveOptions options) {
+    const SaveReport r = documents.saveAs(id, file, options);
     if (r.status == SaveReport::Status::Refused || r.status == SaveReport::Status::Failed) {
         note(r.message, Message::Level::Error);
         requests.error = r.message;
@@ -436,9 +449,16 @@ void Workbench::watcherEvents() {
 void Workbench::collectReports() {
     for (const SaveReport& r : documents.takeReports()) {
         switch (r.status) {
-        case SaveReport::Status::Saved:
+        case SaveReport::Status::Saved: {
             note(r.message);
+            // The store tells the watcher about its own write so that it is not reported back as an
+            // external change; the library shares that watch, so it hears of the new revision here.
+            FileEvent event;
+            event.path = normalPath(config.contentRoot / r.relativePath);
+            event.exists = true;
+            library.fileEvents({&event, 1});
             break;
+        }
         case SaveReport::Status::Conflict:
             note(r.message, Message::Level::Warning);
             requests.conflict = r.document;

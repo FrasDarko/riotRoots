@@ -106,6 +106,7 @@ struct Message {
 /// @brief Popups the workbench wants open; the dialogs panel (panels/dialogs.cpp) draws them.
 struct DialogRequests {
     std::optional<DocumentId> conflict{};    ///< The conflict dialog of this document.
+    std::optional<DocumentId> overwrite{};   ///< Confirm saving over the external revision kept (Keep Local).
     std::optional<DocumentId> diagnostics{}; ///< The diagnostics of this document.
     bool recoveryDrafts = false;             ///< The drafts found at start.
     bool unsaved = false;                    ///< Unsaved documents before quitting.
@@ -220,11 +221,14 @@ public:
     DocumentId activeDocument(DocumentKind kind) const;
     /// @return The document the Save button of the shown workspace saves, or 0.
     DocumentId saveTarget() const;
-    /// @brief Save (reports arrive as messages; refusals open the error popup).
+    /// @brief Save (reports arrive as messages; refusals open the error popup). A document whose text the
+    /// user kept over an external revision (Keep Local) opens the overwrite question instead, unless
+    /// `options.overwriteExternal` says the user confirmed.
     void save(DocumentId id, SaveOptions options = {});
     void saveAll();
-    /// @brief Save As onto a file below the content root.
-    void saveAs(DocumentId id, const std::filesystem::path& file);
+    /// @brief Save As onto a file below the content root (`options.replaceExisting`: the user confirmed
+    /// replacing a file that exists).
+    void saveAs(DocumentId id, const std::filesystem::path& file, SaveOptions options = {});
     /// @brief A new effect from the built-in template; becomes active.
     DocumentId newEffect();
     /// @brief Duplicate a document (new id, references rewired); the copy becomes active.

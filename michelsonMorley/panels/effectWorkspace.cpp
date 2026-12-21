@@ -944,7 +944,7 @@ void EffectWorkspace::field(Workbench& bench, Document& doc, const JsonText& jso
             if (shown.is_object() && shown.contains("param")) {
                 ImGui::TextDisabled("= %s + %s x %s", formatNumber(memberNumber(shown, "offset", 0)).c_str(),
                                     formatNumber(memberNumber(shown, "scale", 1)).c_str(),
-                                    shown.value("param", std::string("?")).c_str());
+                                    valueOr(shown, "param", std::string("?")).c_str());
                 style::tip("Bound to a parameter (Artist tunes it); edit the binding as JSON below");
             }
             jsonEditor(bench, doc, "##json", pointers, value, what);
@@ -1325,7 +1325,7 @@ void EffectWorkspace::timeline(Workbench& bench, Document& doc, const JsonText& 
             b.lengthPointer = at + "/duration";
             b.start = memberNumber(e, "start", 0);
             b.length = memberNumber(e, "duration", 0);
-            b.spawned = e.value("spawnedOnly", false);
+            b.spawned = valueOr(e, "spawnedOnly", false);
             const bool rate = e.contains("rate");
             b.endless = rate && b.length <= 0;
             const Json* particle = e.contains("particle") ? &e["particle"] : nullptr;
@@ -1369,7 +1369,7 @@ void EffectWorkspace::timeline(Workbench& bench, Document& doc, const JsonText& 
             const Json& m = (*medium)[i];
             Bar b;
             const std::string at = pointerAppend("/medium", i);
-            b.label = "medium " + m.value("kind", std::string("?"));
+            b.label = "medium " + valueOr(m, "kind", std::string("?"));
             b.identity = stablePathOf(root, at);
             b.startPointer = at + "/at";
             b.lengthPointer = at + "/duration";

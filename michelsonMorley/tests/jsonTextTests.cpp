@@ -184,3 +184,20 @@ MM_TEST(fieldDiffThreeWay) {
     require(describe(*both).find("(conflict)") != std::string::npos, "described for people");
     require(twoWayDiff(base, base).empty(), "equal documents have no differences");
 }
+
+MM_TEST(jsonKeepsCrlfAndRefusesMissingElements) {
+    const std::string text = "{\r\n  \"a\": 1\r\n}\r\n";
+    const std::string one = edited(parsed(text).set("/b", Json{{"c", 1}}));
+    const std::string many = edited(
+        parsed(text).set("/d", Json{{"long", std::string(100, 'x')}, {"other", std::string(20, 'y')}}));
+    for (const std::string& out : {one, many}) {
+        for (std::size_t k = 0; k < out.size(); ++k) {
+            require(out[k] != '\n' || (k > 0 && out[k - 1] == '\r'), "every line break stays CRLF: " + out);
+        }
+    }
+    const JsonEdit missing = parsed("{}").set("/textures/0/path", "x.png");
+    require(!missing.ok, "a missing array element is an error, not an object named \"0\"");
+    require(edited(parsed("{}").set("/emitter/particle/size", 1)) ==
+                R"({"emitter": {"particle": {"size": 1}}})",
+            "missing objects are still created");
+}

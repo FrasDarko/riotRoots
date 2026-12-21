@@ -559,3 +559,70 @@ MM_TEST(sessionRoundTrip) {
     require(partial.timelineStep == 0 && partial.workspace == "Lighting" && problems.size() == 1,
             "a member of the wrong type keeps its default and is listed; unknown members are ignored");
 }
+
+MM_TEST(saveWhileSavingRunsAfterIt) {
+    Bench b;
+    Document& doc = b.open("effects/sparks.json");
+    doc.setValue("/emitters/0/rate", 131);
+    b.store.save(doc.id());
+    doc.setValue("/emitters/0/rate", 132);
+    const SaveReport second = b.store.save(doc.id()); // the first is still waiting for the job thread
+    require(second.status == SaveReport::Status::Started, "the second save waits: " + second.message);
+    b.store.settle();
+    require(doc.lastSave()->status == SaveReport::Status::Saved && !doc.flags().conflict,
+            "no false conflict: " + doc.lastSave()->message);
+    require(b.disk("effects/sparks.json") == doc.text() && !doc.flags().modified,
+            "the later text is on disk");
+}
+
+MM_TEST(saveAsOntoAnExistingFile) {
+    Bench b;
+    Document& doc = b.open("effects/sparks.json");
+    const std::string ours = doc.text(), theirs = b.disk("effects/lamp.json");
+    b.store.saveAs(doc.id(), b.root / "effects/lamp.json");
+    b.store.settle();
+    require(doc.lastSave()->status == SaveReport::Status::Conflict && b.disk("effects/lamp.json") == theirs,
+            "without the user's word the existing file stays");
+    require(doc.text() == ours && doc.base().text == ours && !doc.flags().conflict &&
+                doc.relativePath() == "effects/sparks.json",
+            "and the document is untouched (the other file is not its revision)");
+    b.store.saveAs(doc.id(), b.root / "effects/lamp.json", {.replaceExisting = true});
+    b.store.settle();
+    require(doc.lastSave()->status == SaveReport::Status::Saved && b.disk("effects/lamp.json") == ours &&
+                doc.relativePath() == "effects/lamp.json",
+            "confirmed, it is replaced: " + doc.lastSave()->message);
+}
+
+MM_TEST(periodicDraftOfLaterEditsSurvivesTheSave) {
+    Bench b;
+    Document& doc = b.open("effects/sparks.json");
+    doc.setValue("/emitters/0/rate", 141);
+    const auto start = DocumentStore::Clock::now();
+    b.store.tick(start);
+    b.store.save(doc.id());
+    doc.setValue("/emitters/0/rate", 142);          // typed while the file is written
+    b.store.tick(start + std::chrono::seconds(31)); // its periodic draft is queued behind the save
+    b.store.settle();
+    const std::vector<Draft> drafts = b.recovery.list();
+    require(drafts.size() == 1 && drafts[0].reason == "periodic" && drafts[0].text == doc.text(),
+            "the draft of the later edit is kept");
+
+    Draft original;
+    original.relativePath = "effects/sparks.json";
+    Draft copy = original;
+    copy.recoveredCopy = true;
+    require(b.recovery.draftPath(copy) != b.recovery.draftPath(original),
+            "a recovered copy's periodic draft is its own");
+}
+
+MM_TEST(createReadsMembersOfAnyType) {
+    Bench b;
+    const DocumentId id = b.store.create(
+        DocumentKind::Effect,
+        std::string(
+            R"({"schema": "prkos.aether.effect/1", "id": 3, "emitters": [{"events": [{"effect": 3}]}]})"));
+    b.store.settle();
+    const Document* doc = b.store.find(id);
+    require(doc && doc->json() && doc->json()->value()["id"].is_string(),
+            "a template whose id is a number gets a new id instead of ending the program");
+}

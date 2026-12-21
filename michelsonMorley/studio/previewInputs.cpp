@@ -186,7 +186,7 @@ std::string mutedVariant(const std::string& text, const std::set<std::string>& m
             continue;
         }
         const std::string base = pointerAppend("/emitters", i);
-        if (mutedEmitters.count(e.value("id", std::string())) != 0) {
+        if (mutedEmitters.count(valueOr(e, "id", std::string())) != 0) {
             edit.set(base + "/rate", 0);
             if (e.contains("bursts")) {
                 edit.set(base + "/bursts", Json::array());
@@ -196,7 +196,7 @@ std::string mutedVariant(const std::string& text, const std::set<std::string>& m
         if (const auto events = e.find("events"); events != e.end() && events->is_array()) {
             for (std::size_t k = 0; k < events->size(); ++k) {
                 const Json& ev = (*events)[k];
-                if (ev.is_object() && mutedEmitters.count(ev.value("emitter", std::string())) != 0) {
+                if (ev.is_object() && mutedEmitters.count(valueOr(ev, "emitter", std::string())) != 0) {
                     edit.set(base + "/events/" + std::to_string(k) + "/probability", 0);
                 }
             }
@@ -215,7 +215,7 @@ std::set<std::string> soloMutes(const Json& effect, const std::set<std::string>&
     for (bool grew = true; grew;) {
         grew = false;
         for (const Json& e : *emitters) {
-            if (!e.is_object() || keep.count(e.value("id", std::string())) == 0 || !e.contains("events") ||
+            if (!e.is_object() || keep.count(valueOr(e, "id", std::string())) == 0 || !e.contains("events") ||
                 !e["events"].is_array()) {
                 continue;
             }
@@ -228,7 +228,7 @@ std::set<std::string> soloMutes(const Json& effect, const std::set<std::string>&
     }
     std::set<std::string> muted;
     for (const Json& e : *emitters) {
-        const std::string id = e.is_object() ? e.value("id", std::string()) : std::string();
+        const std::string id = e.is_object() ? valueOr(e, "id", std::string()) : std::string();
         if (!id.empty() && keep.count(id) == 0) {
             muted.insert(id);
         }

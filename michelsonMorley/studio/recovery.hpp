@@ -43,6 +43,9 @@ struct Draft {
     Revision base;                   ///< The base revision the working text was made from.
     std::string text;                ///< The working text.
     std::int64_t savedAtSeconds = 0; ///< When it was written: seconds since 1970-01-01 UTC.
+    /// A periodic draft of a recovered copy: kept apart from the periodic draft of its original, which has
+    /// the same relative path (set by the store; not stored in the file, whose name says it).
+    bool recoveredCopy = false;
 };
 
 class Recovery {
@@ -60,8 +63,9 @@ public:
     /// @return Every draft in the folder, by relative path, newest first within one path. Unreadable files
     /// are skipped.
     std::vector<Draft> list() const;
-    /// @brief After a successful save: remove that document's periodic draft (and nothing else).
-    void removeStale(std::string_view relativePath) const;
+    /// @brief After a successful save: remove that document's periodic draft (and nothing else); the
+    /// recovered copy's own when `recoveredCopy`.
+    void removeStale(std::string_view relativePath, bool recoveredCopy = false) const;
     /// @brief Remove one draft. @return Whether it was there.
     bool discard(const Draft& draft) const;
     /// @return Where Save Local Copy puts a text: below folder()/copies/, named after the document and the

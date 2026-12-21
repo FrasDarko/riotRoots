@@ -46,7 +46,7 @@ std::optional<ContentHash> hashFrom(const Json& value) {
 std::filesystem::path Recovery::draftPath(const Draft& draft) const {
     const std::string base = flattened(draft.relativePath);
     if (draft.reason == "periodic") {
-        return root / (base + draftExtension);
+        return root / (base + (draft.recoveredCopy ? ".recovered" : "") + draftExtension);
     }
     return root / (base + "." + draft.reason + "-" + hashText(contentHash(draft.text)) + draftExtension);
 }
@@ -85,9 +85,10 @@ std::vector<Draft> Recovery::list() const {
     return drafts;
 }
 
-void Recovery::removeStale(std::string_view relativePath) const {
+void Recovery::removeStale(std::string_view relativePath, bool recoveredCopy) const {
     Draft periodic;
     periodic.relativePath = std::string(relativePath);
+    periodic.recoveredCopy = recoveredCopy;
     std::error_code error;
     std::filesystem::remove(draftPath(periodic), error);
 }
@@ -144,23 +145,23 @@ std::optional<Draft> Recovery::decode(std::string_view text, std::string* error)
         return fail("not a JSON object");
     }
     const Json& j = doc->value();
-    if (j.value("format", std::string()) != draftFormat) {
+    if (valueOr(j, "format", std::string()) != draftFormat) {
         return fail("not a draft of this format (expected \"" + std::string(draftFormat) + "\")");
     }
     Draft draft;
-    const std::optional<DocumentKind> kind = kindNamed(j.value("kind", std::string()));
+    const std::optional<DocumentKind> kind = kindNamed(valueOr(j, "kind", std::string()));
     if (!kind || !j.contains("text") || !j["text"].is_string() || !j.contains("base") ||
         !j["base"].is_object()) {
         return fail("a draft needs kind, text and base");
     }
     draft.kind = *kind;
-    draft.relativePath = j.value("relativePath", std::string());
-    draft.reason = j.value("reason", std::string("periodic"));
-    draft.savedAtSeconds = j.value("savedAt", std::int64_t(0));
+    draft.relativePath = valueOr(j, "relativePath", std::string());
+    draft.reason = valueOr(j, "reason", std::string("periodic"));
+    draft.savedAtSeconds = valueOr(j, "savedAt", std::int64_t(0));
     draft.text = j["text"].get<std::string>();
     const Json& base = j["base"];
-    draft.base.exists = base.value("exists", false);
-    draft.base.text = base.value("text", std::string());
+    draft.base.exists = valueOr(base, "exists", false);
+    draft.base.text = valueOr(base, "text", std::string());
     const std::optional<ContentHash> hash = base.contains("hash") ? hashFrom(base["hash"]) : std::nullopt;
     draft.base.hash = hash ? *hash : contentHash(draft.base.text);
     return draft;

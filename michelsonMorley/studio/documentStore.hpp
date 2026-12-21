@@ -212,6 +212,7 @@ private:
     DocumentId nextId = 1;
     std::map<DocumentKind, ExtraValidator> validators;
     std::vector<SaveReport> reports;
+    std::map<DocumentId, SaveOptions> queuedSaves; ///< Saves asked for while another of the same was written.
     std::uint64_t activeChanges = 0;
     bool locked = false;
     std::optional<Clock::time_point> lastAutosave;

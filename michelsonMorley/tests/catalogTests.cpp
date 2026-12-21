@@ -206,3 +206,15 @@ MM_TEST(catalogFollowsFilesAndPictures) {
     require(!lib.catalog.find("effects/alpha-again.json") && lib.entry("effects/alpha.json").valid(),
             "a removed duplicate leaves the other valid");
 }
+
+MM_TEST(catalogReadsMembersOfAnyType) {
+    Library lib;
+    writeText(lib.root / "effects/odd.json", R"({"schema": "prkos.aether.effect/1", "id": 7, "name": ["x"],
+ "textures": [{"columns": "4", "rows": 2.5}],
+ "emitters": [{"id": "a", "loop": 1, "particle": 3, "render": {"kind": 2}}]}
+)");
+    lib.catalog.rescan();
+    lib.settle();
+    require(lib.catalog.find("effects/sparks.json") != nullptr, "one odd file does not drop the scan");
+    require(!lib.entry("effects/odd.json").valid(), "the odd file is listed with its problems");
+}

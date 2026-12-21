@@ -162,6 +162,45 @@ void conflictDialog(Workbench& bench) {
     ImGui::EndPopup();
 }
 
+void overwriteDialog(Workbench& bench) {
+    static DocumentId shown = 0;
+    DialogRequests& r = bench.dialogs();
+    if (r.overwrite) {
+        shown = *r.overwrite;
+        r.overwrite.reset();
+        ImGui::OpenPopup("Overwrite the file on disk?###overwrite");
+    }
+    ImGui::SetNextWindowSize(ImVec2(620, 0), ImGuiCond_Appearing);
+    if (!ImGui::BeginPopupModal("Overwrite the file on disk?###overwrite", nullptr,
+                                ImGuiWindowFlags_NoSavedSettings)) {
+        return;
+    }
+    const Document* d = bench.store().find(shown);
+    if (!d || !d->conflict() || !d->conflict()->keptLocal) {
+        ImGui::TextUnformatted("Nothing to confirm any more: the conflict is resolved.");
+        if (ImGui::Button("Close")) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+        return;
+    }
+    ImGui::TextWrapped("%s was changed on disk, and you chose Keep Local. Saving replaces that external "
+                       "revision with your text.",
+                       d->relativePath().c_str());
+    if (!d->conflict()->external.exists) {
+        style::faintText("The file was deleted on disk: saving writes it again.");
+    }
+    if (ImGui::Button("Overwrite")) {
+        bench.save(shown, {.overwriteExternal = true});
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 void unsavedDialog(Workbench& bench) {
     DialogRequests& r = bench.dialogs();
     if (r.unsaved && !ImGui::IsPopupOpen("Unsaved documents###unsaved")) {
@@ -196,7 +235,15 @@ void unsavedDialog(Workbench& bench) {
                 r.discarded.erase(id);
             }
         } else {
-            if (ImGui::Button("Save")) {
+            // Another modal cannot open over this one, so a kept external revision is confirmed here.
+            const std::optional<Conflict>& c = d->conflict();
+            if (c && c->keptLocal) {
+                if (ImGui::Button("Overwrite")) {
+                    bench.save(id, {.overwriteExternal = true});
+                }
+                style::tip("You kept your text over a revision changed on disk: this replaces that revision");
+            } else if (style::buttonOr("Save", !c.has_value(),
+                                       "It changed on disk: Cancel, then resolve it from its tab")) {
                 bench.save(id);
             }
             ImGui::SameLine();
@@ -380,6 +427,7 @@ void errorDialog(Workbench& bench) {
 
 void drawDialogs(Workbench& bench) {
     conflictDialog(bench);
+    overwriteDialog(bench);
     unsavedDialog(bench);
     diagnosticsDialog(bench);
     recoveryDialog(bench);
