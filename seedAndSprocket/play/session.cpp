@@ -270,7 +270,8 @@ void Session::animateBatter(int index, double dt, double a) {
         }
     }
     const prkos::animator::Input in{
-        b.body, b.blend, T.batter.model, arena_->solid, dt, b.intent.move, arena_->solidCellsPerUnit, ov};
+        b.body, b.blend,      T.batter.model, arena_->solid, dt, b.intent.move, arena_->solidCellsPerUnit,
+        ov,     b.intent.walk};
     b.frame = &b.animator().update(in);
     bool struckNow = false;
     for (const biped::SwingEvent& e : b.frame->swingEvents) {

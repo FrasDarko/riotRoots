@@ -1,0 +1,307 @@
+// The action style is measured on the solved character, in world space and in the game's camera.
+#include "prkos/motion/animator/fixedStep.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <numbers>
+#include <stdexcept>
+#include <string>
+
+namespace {
+using namespace prkos;
+using animator::Move;
+
+void require(bool ok, const std::string& what) {
+    if (!ok) {
+        throw std::runtime_error(what);
+    }
+}
+
+struct Terrain {
+    bool hill = false;
+    bool operator()(double x, double y) const {
+        const double rise = hill ? std::clamp((x - 400) * 150 / 105, 0.0, 150.0) : 0;
+        return y >= 560 - rise;
+    }
+};
+
+struct Scene {
+    Terrain terrain;
+    platformer::Level level{terrain, {0, 0, 2400, 700}};
+    platformer::Model model;
+    platformer::Body player;
+    biped::Body body{biped::defaultBodySpec()};
+    biped::Tuning motion;
+    biped::SwingTuning swing;
+    biped::StyleTuning style;
+    biped::LookTuning look;
+    animator::BipedAnimator actor{body, {motion, swing, style, look}};
+    animator::FixedStepLoop loop;
+    animator::Overlay overlay;
+
+    Scene(double amount, double x, bool hill = false) : terrain{hill} {
+        platformer::place(player, model.params, level, {x, 559});
+        loop.reset(player);
+        overlay.styleLevel = amount;
+        overlay.swing.aim = -15;
+    }
+
+    const animator::Frame& step(int hz, int move = 0, bool walk = false, bool held = false) {
+        platformer::Intent intent;
+        intent.move = move;
+        intent.walk = walk;
+        overlay.swing.held = held;
+        const auto& frame = loop.advance(player, actor, level, model, 1.0 / hz, intent, overlay);
+        require(!frame.restarted, "motion restarted");
+        return frame;
+    }
+};
+
+void changePace(double style, int direction) {
+    Scene scene(style, 900);
+    double before = 0;
+    double previous = 0;
+    for (int i = 0; i < 220; ++i) {
+        const auto& f = scene.step(144, i < 20 ? 0 : direction, i < 80 || i >= 160);
+        const double h = (560 - f.pose.root.y) / scene.body.unitsPerCm();
+        if ((i >= 80 && i < 91) || (i >= 160 && i < 175)) {
+            require(f.move == Move::Gait && std::abs(previous - h) < 2, "hip jump at a change of pace");
+        }
+        if (i == 162) {
+            before = h;
+        }
+        if (i == 167) {
+            require(before - h < 6, "braking to a walk dropped like a hard stop");
+        }
+        previous = h;
+    }
+}
+
+void summit(double style, bool walk) {
+    Scene scene(style, walk ? 370 : 300, true);
+    int exit = 0;
+    double toe = 0;
+    for (int i = 0; i < 340; ++i) {
+        const Move previous = scene.actor.move();
+        const auto& f = scene.step(60, i < 20 ? 0 : 1, walk && (i < 220 || i >= 300));
+        const double x = f.solved.points[biped::TipR].x;
+        if (previous == Move::Climb && f.move == Move::Gait) {
+            exit = i;
+        }
+        if (exit == 0) {
+            toe = x;
+        } else if (i < exit + 5) {
+            require(std::abs(x - toe) < scene.body.unitsPerCm(), "support toe slipped over the summit");
+        }
+    }
+    require(exit == (walk ? 321 : 309), "climb rhythm changed");
+}
+
+void runIntoClimb(double style, int hz) {
+    Scene scene(style, 370, true);
+    math::Vec3 toe;
+    math::Vec3 knee;
+    int climbing = 0;
+    for (int i = 0; i < 20 + hz; ++i) {
+        const auto& f = scene.step(hz, i < 20 ? 0 : 1);
+        const auto tip = f.solved.points[biped::TipL];
+        const auto joint = f.solved.bones[biped::ShankL].start;
+        if (f.move == Move::Climb && climbing++ < hz / 4) {
+            // The first step can have to wait for the hip. Do not send the knee
+            // through its limit and onto the opposite bend while waiting.
+            const double limit = 1200 * scene.body.unitsPerCm() / hz;
+            require(math::length(tip - toe) < limit && math::length(joint - knee) < limit,
+                    "incoming leg snapped on the slope at " + std::to_string(hz) + " Hz");
+        }
+        toe = tip;
+        knee = joint;
+    }
+    require(climbing > hz / 4, "no climbing step");
+}
+
+void turnDownhill(int hz) {
+    Scene scene(0.5, 370, true);
+    math::Vec3 left;
+    math::Vec3 right;
+    int sliding = 0;
+    const int turn = 20 + 5 * hz / 6;
+    for (int i = 0; i < turn + hz / 5; ++i) {
+        const auto& f = scene.step(hz, i < 20 ? 0 : i < turn ? 1 : -1);
+        const auto tipL = f.solved.points[biped::TipL];
+        const auto tipR = f.solved.points[biped::TipR];
+        if (f.move == Move::Slide) {
+            const double move = std::max(math::length(tipL - left), math::length(tipR - right));
+            require(move * hz < 2200 * scene.body.unitsPerCm(), "foot jumped during the downhill turn");
+            for (const auto id : {biped::TipL, biped::TipR, biped::HeelL, biped::HeelR}) {
+                const auto foot = f.solved.points[id];
+                require(!scene.terrain(foot.x, foot.y - 2 * scene.body.unitsPerCm()),
+                        "shoe cut through the slope during the turn");
+            }
+            ++sliding;
+        }
+        left = tipL;
+        right = tipR;
+    }
+    require(sliding >= hz / 8, "did not turn downhill");
+}
+
+void aimedStrike(double style, double aim) {
+    Scene scene(style, 300);
+    math::Quat last;
+    int active = 0;
+    for (int i = 0; i < 150; ++i) {
+        const bool held = i >= 40 && i < 65;
+        scene.overlay.swing.aim = held ? aim : -15;
+        const auto& f = scene.step(120, i < 30 || (held && aim == 40) ? 1 : 0, false, held);
+        const auto& st = scene.actor.swingState();
+        if (st.active) {
+            ++active;
+            const auto plan = biped::swingPlanBat(scene.body, scene.swing, st.strike, st.t, *st.bodyFrame);
+            const auto& drawn = *st.drawn;
+            const auto cop = drawn.G + drawn.d * (scene.swing.cop * scene.body.unitsPerCm());
+            require(math::length(cop - plan.cop) < 1e-8, "style leaked into the active arc");
+        }
+        const auto q = f.solved.bones[biped::HandL].rotation;
+        if (i >= 40) {
+            const double cosine = std::abs((math::conjugate(last) * q).w);
+            require(cosine > std::cos(20 * std::numbers::pi / 180), "free wrist turned over 40 degrees");
+        }
+        last = q;
+    }
+    require(active > 0, "missing active arc");
+}
+
+struct Stroke {
+    double width = 0;
+    double barrel = 100;
+    double hip = 0;
+    int contact = 0;
+    math::Vec3 planned{};
+};
+
+Stroke strike(double style, int hz, bool tap) {
+    Scene scene(style, 300);
+    const double scale = scene.body.unitsPerCm();
+    const int press = hz / 2;
+    const int release = press + (tap ? static_cast<int>(std::round(0.05 * hz)) : hz * 5 / 6);
+    const std::string run =
+        std::to_string(hz) + " Hz, style " + std::to_string(style) + (tap ? " tap" : " full");
+    double approach = 0;
+    double hit = 0;
+    math::Vec3 last;
+    Stroke result;
+    for (int i = 0; i < release + hz; ++i) {
+        const auto& f = scene.step(hz, 0, false, i >= press && i < release);
+        const auto& st = scene.actor.swingState();
+        const auto bat = *biped::swingBat(scene.body, scene.swing, f.solved);
+        const double speed = math::length(bat.tip - last) * hz / (100 * scale);
+        last = bat.tip;
+        if (i == release) {
+            result.width = (f.solved.points[biped::TipL].x - f.solved.points[biped::TipR].x) / scale;
+            result.hip = f.pose.root.y / scale;
+        }
+        if (i >= release && !result.contact) {
+            const auto v = bat.tip - bat.knob;
+            result.barrel = std::min(result.barrel, std::hypot(v.x, v.y - 0.4 * v.z) / scale);
+            if (st.active) {
+                hit = std::max(hit, speed);
+                const auto plan =
+                    biped::swingPlanBat(scene.body, scene.swing, st.strike, st.t, *st.bodyFrame);
+                result.planned = plan.cop * (1 / scale);
+                const double error = math::length(plan.cop - bat.cop) / scale;
+                // The wrist has four degrees of angular tolerance at contact
+                // (engine.biped.swing.rules). Also compare the plan across styles.
+                const double reach = scene.swing.cop * std::sin(4 * std::numbers::pi / 180);
+                require(error < reach,
+                        run + " off active arc by " + std::to_string(error) + " cm at " + std::to_string(i));
+            } else {
+                approach = std::max(approach, speed);
+            }
+        }
+        if (st.tw >= 1 && st.w >= 1) {
+            const auto& hand = f.solved.bones[biped::HandL];
+            const auto local = biped::mirrored(scene.body.held(biped::Side::Right)->grip, biped::Side::Left);
+            const auto grip = hand.start + math::rotate(hand.rotation, local) * scale;
+            const double gap = math::length(grip - (bat.grip - bat.dir * (scene.swing.gap * scale))) / scale;
+            require(gap < 1.5, run + " second hand left the handle by " + std::to_string(gap) + " cm");
+        }
+        if (f.swingContact) {
+            require(result.contact == 0 && f.swingContact->twoHanded != tap, "unexpected contact");
+            result.contact = i;
+        }
+    }
+    require(result.contact > release && scene.actor.swingState().w == 0, "unfinished swing");
+    require(hit > approach, run + " barrel speed peaked before the strike");
+    return result;
+}
+
+void returnToSprint() {
+    Scene scene(1, 200);
+    math::Quat last;
+    for (int i = 0; i < 215; ++i) {
+        const auto& f = scene.step(60, 1, false, i >= 100 && i < 130);
+        const auto hand = f.solved.bones[biped::HandL].rotation;
+        if (i >= 130) {
+            const double cosine = std::abs((math::conjugate(last) * hand).w);
+            require(cosine > std::cos(30 * std::numbers::pi / 180), "elbow flipped on return to sprint");
+        }
+        last = hand;
+    }
+}
+
+void interrupted() {
+    Scene scene(1, 300, true);
+    bool cut = false;
+    for (int i = 0; i < 90; ++i) {
+        const auto& f = scene.step(60, i >= 20 ? 1 : 0, false, i >= 15 && i < 45);
+        for (const auto& event : f.swingEvents) {
+            cut = cut || event.cut;
+        }
+        if (f.move == Move::Climb) {
+            require(!f.sweep.active && !f.swingContact, "a cut swing stayed live on a climb");
+        }
+    }
+    require(cut && scene.actor.swingState().w == 0, "climb did not take over a strike");
+}
+} // namespace
+
+int main() {
+    try {
+        for (const double style : {0.0, 0.5, 1.0}) {
+            changePace(style, -1);
+            changePace(style, 1);
+            summit(style, false);
+            summit(style, true);
+            runIntoClimb(style, 60);
+            runIntoClimb(style, 120);
+            aimedStrike(style, 85);
+            aimedStrike(style, 40);
+            aimedStrike(style, -65);
+        }
+        interrupted();
+        returnToSprint();
+        for (const int hz : {30, 60, 120, 144}) {
+            turnDownhill(hz);
+            const Stroke measured = strike(0, hz, false);
+            const Stroke action = strike(0.5, hz, false);
+            const Stroke cartoon = strike(1, hz, false);
+            require(measured.contact == action.contact && action.contact == cartoon.contact,
+                    "style changed contact time");
+            require(math::length(measured.planned - action.planned) < 1 &&
+                        math::length(measured.planned - cartoon.planned) < 1,
+                    "style moved the planned strike over a centimetre");
+            require(measured.hip < action.hip && action.hip < cartoon.hip && measured.width < action.width &&
+                        action.width < cartoon.width,
+                    "style did not deepen and widen the load");
+            if (hz == 60) {
+                require(cartoon.barrel > measured.barrel + 10, "bat disappeared into the silhouette");
+            }
+            require(strike(0, hz, true).contact == strike(1, hz, true).contact, "tap timing changed");
+        }
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "action motion failed: %s\n", e.what());
+        return 1;
+    }
+    return 0;
+}

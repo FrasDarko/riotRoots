@@ -270,7 +270,14 @@ void yawAndSpeed(Context& c) {
     // again during it.
     const double vPrev = S.vRecent;
     S.vRecent = std::max(c.sp, vPrev * std::exp(-dt / 0.15));
-    if (!S.brake && S.mode == Move::Gait && p.onGround && c.sp < vPrev - 30 &&
+    const bool continuing = c.in.move * c.vx > 0 && p.onGround && !p.climb && !p.slide;
+    if (S.mode != Move::Gait || !continuing || p.crouching) {
+        S.pace.reset();
+    } else if (S.walking != c.in.walk) {
+        S.pace = PaceChange{S.gait.params.runK, 0};
+    }
+    S.walking = c.in.walk;
+    if (!S.brake && !(continuing && c.in.walk) && S.mode == Move::Gait && p.onGround && c.sp < vPrev - 30 &&
         biped::brakeAt(c.tu(), 0.01, vPrev * 0.04)) {
         S.brake = StopAbsorb{0, vPrev * 0.04, std::nullopt};
     }
@@ -339,6 +346,7 @@ const Frame& BipedAnimator::update(const Input& in) {
     g.stepDown = c.PL.stepUp + 1;
     g.gripK = S.gripK;
     g.crouch = S.crouchK;
+    g.styleLevel = tunings_.style.actionLevel(in.overlay.styleLevel);
 
     S.climbPhaseNow.reset();
     handOvers(c);

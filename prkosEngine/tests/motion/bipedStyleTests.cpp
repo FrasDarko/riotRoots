@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -70,8 +71,18 @@ int main(int argc, char** argv) {
             const biped::Pose out =
                 biped::applyStyle(body, tuning, style, state, pose, number(f["dt"]), options);
             for (std::size_t k = 0; k < recorded.size(); ++k) {
-                check.near(out.joints[static_cast<std::size_t>(recorded[k])], f["out"][k],
-                           at + " " + body.bone(recorded[k]).id);
+                const auto i = static_cast<std::size_t>(recorded[k]);
+                const auto& bone = body.bone(recorded[k]);
+                const auto expected = vec3(f["out"][k]);
+                if (std::hypot(expected.x, expected.y) >= 180 || std::abs(expected.z) >= 180) {
+                    // Keep the entire spring overshoot, but the drawn arm must
+                    // stop on this side of the joint instead of wrapping around.
+                    check.near(*state.position[i], f["out"][k], at + " spring " + bone.id);
+                    check.require(math::length(out.joints[i] - rig::clampParams(bone, expected)) < 1e-11,
+                                  at + " displayed limit " + bone.id);
+                } else {
+                    check.near(out.joints[i], f["out"][k], at + " " + bone.id);
+                }
             }
             check.near(out.hairBend, f["hairBend"], at + " hair bend");
             const Json& st = f["state"];

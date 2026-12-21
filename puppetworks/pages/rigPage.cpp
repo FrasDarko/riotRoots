@@ -185,7 +185,7 @@ bool RigPage::facingAndStyle() {
         edited = true;
     }
     edited |= slider(styleSpec, c.style, 0.5);
-    hint("Style: follow-through, succession and exaggeration of the upper body; the feet stay exact.");
+    hint("Style shapes arm swing, knee lift and follow-through while preserving foot contact.");
     return edited;
 }
 

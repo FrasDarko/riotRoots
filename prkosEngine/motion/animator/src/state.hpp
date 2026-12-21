@@ -40,6 +40,11 @@ struct Carry { // the pelvis the last generator left, fading out (`carry`)
     double t = 0;
     std::optional<double> T{};
 };
+struct PaceChange {
+    double runFrom = 0;
+    double seconds = 0;
+    double support = 0;
+};
 enum class Handover { None, Yes, Up };
 struct Live { // the idle going on beside the walk (`live`)
     biped::IdleState idle{};
@@ -92,6 +97,8 @@ struct State {
     std::optional<double> lastBoxX{};
     double exertion = 0;
     double vRecent = 0;
+    bool walking = false;
+    std::optional<PaceChange> pace{};
     std::optional<StopAbsorb> brake{};
     std::optional<LandAbsorb> absorb{};
     double crouchK = 0;

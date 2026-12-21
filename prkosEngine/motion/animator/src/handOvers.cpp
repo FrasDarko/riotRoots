@@ -423,10 +423,24 @@ void handOverClimb(Context& c) {
         } else {
             start = tplFeet(c);
         }
+        // The last climbing shoe often has its heel up. Anchor the flat footprint
+        // under its toe, instead of treating the rolled ankle as a flat one.
+        if (S.lastPose && (byPhase || planted)) {
+            const auto solved = biped::solve(c.body, *S.lastPose, c.opts);
+            for (const Side s : biped::sides) {
+                if (cs[biped::index(s)].stance) {
+                    const auto tip = solved.points[biped::sided(biped::TipR, s)];
+                    start[biped::index(s)].x = tip.x - dirF * c.tu().tipF.x * c.unit;
+                }
+            }
+        }
         const biped::Pose g0 = biped::gaitStart(c.body, c.tu(), S.gait, c.gin, start, land);
         S.carry = carryOf(c, g0, true);
         S.mode = Move::Gait;
-        S.ubBlend->ids = pelvisBone | upperBones | legBones;
+        // gaitStart already takes the hips, the support footprint and the free leg's
+        // angles from the climb. Blending the legs a second time drags the shoe along
+        // with the box on the first step over the edge.
+        S.ubBlend->T = c.in.walk ? 0.20 : 0.13;
     } else {
         const Feet tf = tplFeet(c);
         for (const Side s : biped::sides) {
@@ -452,6 +466,11 @@ void handOverSlide(Context& c) {
         biped::slideStart(c.body, c.tu(), S.slide, in);
         S.mode = Move::Slide;
         S.ubBlend.reset();
+        if (c.fromClimb) {
+            // Turning downhill reverses the knee pole. Carry the local joint angles
+            // through the turn while the slide takes over the shoe targets.
+            S.ubBlend = upperBlend(S, legBones, Move::Slide, 0.14);
+        }
         clearFeet(S);
         clearTransients(S);
     } else if (S.mode == Move::Slide && p.onGround && !p.slide && S.slide.feet) {

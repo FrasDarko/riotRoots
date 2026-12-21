@@ -125,6 +125,7 @@ struct Input {
     /// the prototype's 2 cm cells).
     int solidCellsPerUnit = 2;
     Overlay overlay{};
+    bool walk = false; ///< A change of pace while still moving, distinct from braking to a stop.
 };
 
 /// @brief What the strike's centre of percussion did at a contact.

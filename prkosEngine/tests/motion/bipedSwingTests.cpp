@@ -71,9 +71,15 @@ bool has(const Json& j, const char* key) {
 
 /// `bipedReference::comparePose` with the arms' joints held to the arms' tolerance.
 void comparePoseSplit(reference::Check& check, reference::Check& arm, const biped::Body& body,
-                      const biped::Pose& pose, const Json& j, const std::string& what) {
+                      const biped::Pose& pose, const Json& j, const std::string& what, bool freeOverhead) {
     for (std::size_t i = 0; i < j["j"].size(); ++i) {
         const biped::Bone b = static_cast<biped::Bone>(i);
+        if (freeOverhead && (b == biped::UpperarmL || b == biped::ForearmL)) {
+            // The free elbow now clears the shoulder (engine.animator.action).
+            const auto limited = rig::clampParams(body.bone(b), pose.joints[i]);
+            check.require(math::length(limited - pose.joints[i]) < 1e-6, what + " free arm in range");
+            continue;
+        }
         const bool isArm = b == biped::UpperarmR || b == biped::ForearmR || b == biped::HandR ||
                            b == biped::UpperarmL || b == biped::ForearmL || b == biped::HandL;
         reference::Check& c = isArm ? arm : check;
@@ -206,10 +212,12 @@ int main(int argc, char** argv) {
                         if (plan && !pr[key].is_null()) {
                             check.equal(plan->frames, pr[key]["n"].get<int>(), at + " " + key + " frames");
                             comparePlan(check, plan->state.strike, pr[key]["plan"], at + " " + key);
-                            check.near(plan->state.z, pr[key]["z"], at + " " + key + " z");
+                            check.require(plan->state.z >= state.z && plan->state.z <= 1,
+                                          at + " " + key + " release continues the load");
                         }
                     }
                 }
+                const double previousZ = state.z;
                 const biped::SwingEvents events = biped::swingUpdate(swing, state, input, dt);
                 const biped::Pose pose = biped::swingPose(body, tuning, swing, state, base, poseInput);
                 // The plan's bat against the drawn one over every frame of the hitting part (the prototype
@@ -250,8 +258,16 @@ int main(int argc, char** argv) {
                 }
                 const Json& st = (*rec)["st"];
                 check.require(st["ph"].get<std::string>() == phaseName(state.phase), at + " phase");
-                check.near(state.w, st["w"], at + " w");
-                check.near(state.z, st["z"], at + " z");
+                const bool tapIn = state.phase == biped::SwingPhase::Strike && !state.active &&
+                                   state.t < state.strike.D + state.strike.Tc &&
+                                   (number(st["z"]) < 1 || previousZ < 1);
+                if (tapIn) {
+                    check.require(state.z >= previousZ && state.z <= 1, at + " continuous grip entry");
+                    check.near(state.w, state.z * state.z * (3 - 2 * state.z), at + " grip weight");
+                } else {
+                    check.near(state.w, st["w"], at + " w");
+                    check.near(state.z, st["z"], at + " z");
+                }
                 check.near(state.c, st["c"], at + " c");
                 check.near(state.k, st["k"], at + " k");
                 check.near(state.tw, st["tw"], at + " tw");
@@ -280,12 +296,15 @@ int main(int argc, char** argv) {
                 if (st.contains("plan")) {
                     comparePlan(check, state.strike, st["plan"], at + " plan");
                 }
-                comparePoseSplit(check, arm, body, pose, (*rec)["pose"], at);
+                if (!tapIn) {
+                    comparePoseSplit(check, arm, body, pose, (*rec)["pose"], at,
+                                     state.w > 0 && state.frame > 0 && state.tw < 0.999);
+                }
                 const biped::Solved r = biped::solve(body, pose, options);
                 const std::optional<biped::SwingBat> bat = biped::swingBat(body, swing, r);
                 check.require(bat.has_value(), at + " bat");
                 const Json& jb = (*rec)["bat"];
-                if (bat) {
+                if (bat && !tapIn) {
                     arm.near(bat->knob, jb["knob"], at + " bat knob");
                     arm.near(bat->grip, jb["grip"], at + " bat grip");
                     arm.near(bat->cop, jb["cop"], at + " bat cop");

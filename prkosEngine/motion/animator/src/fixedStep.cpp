@@ -32,7 +32,8 @@ const Frame& FixedStepLoop::advance(platformer::Body& body, BipedAnimator& anima
         accumulator_ -= step;
     }
     blend_.alpha = accumulator_ / step;
-    Input input{body, blend_, model, level.solid, frameSeconds, move, solidCellsPerUnit, overlay};
+    Input input{body,    blend_,     model, level.solid, frameSeconds, move, solidCellsPerUnit,
+                overlay, intent.walk};
     return animator.update(input);
 }
 

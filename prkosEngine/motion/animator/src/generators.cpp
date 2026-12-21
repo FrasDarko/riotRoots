@@ -1,5 +1,6 @@
 // Runs the generator the hand-overs chose and keeps what the next hand-over needs from it (its feet, the
 // climb's reports to the body).
+#include "prkos/math/easing.hpp"
 #include "prkos/motion/platformer/jumpCurve.hpp"
 #include "prkos/motion/platformer/step.hpp"
 #include "state.hpp"
@@ -74,6 +75,7 @@ biped::Pose climbPose(Context& c) {
     in.base = c.stand;
     in.projection = c.in.overlay.projection;
     in.cycle = slopeCycle;
+    in.styleLevel = c.gin.styleLevel;
     const biped::SlopeResult r = biped::slope(c.body, c.tu(), S.climb, in);
     S.lastFeet = S.climb.feet;
     // The report back to the body: the leg's room for the step length, and while climbing the walk's
@@ -192,6 +194,32 @@ biped::Pose gaitPose(Context& c) {
     }
     biped::GaitInput gc = c.gin;
     gc.brake = withCarry(S, c.brake);
+    // Keep the stride clock running. The weight transfer has its own duration, so a
+    // deceleration cannot leave a sprinter's pose waiting for a full walking step.
+    if (S.pace) {
+        PaceChange& change = *S.pace;
+        change.seconds += c.dt;
+        const double target = S.walking ? 0 : 1;
+        const double u = std::min(1.0, change.seconds / (S.walking ? 0.16 : 0.19));
+        S.gait.runK = change.runFrom + (target - change.runFrom) * math::smoothstep(u);
+        S.gait.runTarget = target;
+        gc.changingPace = true;
+        // The push and the catch belong to the supporting leg. Carry the upper body
+        // through the transfer even if the change started in flight.
+        const double k = math::bell(u) * std::abs(target - change.runFrom);
+        const double push = k * (0.5 + gc.styleLevel);
+        if (!gc.brake) {
+            gc.brake = biped::Absorption{};
+        }
+        gc.brake->leanDeg += (S.walking ? -5 : 8) * push;
+        const double support = S.gait.feet[0].stance || S.gait.feet[1].stance ? 1 : 0;
+        change.support += (support - change.support) * (1 - std::exp(-c.dt / 0.035));
+        gc.brake->dropCm += (S.walking ? 3 : 2) * change.support * push;
+        // Keep the hip rate limit through the first new contact after a flight.
+        if (change.seconds >= 0.27) {
+            S.pace.reset();
+        }
+    }
     // A moment in the air (a bump, the first 0.06 s off a ledge): the gait goes on with the box.
     gc.air = !c.p.onGround;
     const biped::Pose pose = biped::gait(c.body, c.tu(), S.gait, gc);
