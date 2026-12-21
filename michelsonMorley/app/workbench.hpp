@@ -21,8 +21,8 @@
 ///    `toolbar`, `viewportBar`, `dialogs`, `shortcuts` and `inspectorLabel` as needed, and `saves()` for
 ///    the document kind its Save button writes. Panels are free functions taking `Workbench&` (declare them
 ///    in panels/panels.hpp); they read state and call studio commands, nothing more.
-/// 2. Replace its placeholder in `makeWorkspaces()` (panels/workspaces.cpp); the order there is the
-///    switch's order and the session stores the name.
+/// 2. Add it to `makeWorkspaces()` (panels/workspaces.cpp); the order there is the switch's order and the
+///    session stores the name.
 /// 3. Viewport tools: subclass `ViewportTool` (app/viewportTool.hpp) and push them into the workspace's
 ///    `tools` in its constructor; the toolbar lists them, the viewport gives the active one the pointer in
 ///    plane coordinates (`ViewportPointer::world`), its overlay layer after the picture and Esc. The

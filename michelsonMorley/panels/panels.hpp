@@ -4,8 +4,9 @@
 /// @details Shared by every workspace: the top bar (menus, document tabs, the Save button naming the kind it
 /// saves, Aether's status, the workspace switch), the toolbar, the viewport (picture, its header, the tools),
 /// the transport bar, the status bar, the dialogs and the global shortcuts; the library (also usable by other
-/// workspaces) and the workspaces themselves (`makeEffectWorkspace`, `makeSceneWorkspace`, the placeholders
-/// of the others in panels/workspaces.cpp). A panel's own state is only how it looks (scroll, open nodes, a
+/// workspaces) and the workspaces themselves (`makeEffectWorkspace`, `makeSceneWorkspace`,
+/// `makeLightingWorkspace`; `makePerformanceWorkspace` in panels/performance.hpp), listed in order by
+/// panels/workspaces.cpp. A panel's own state is only how it looks (scroll, open nodes, a
 /// search text).
 ///
 /// @code
