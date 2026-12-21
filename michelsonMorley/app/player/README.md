@@ -13,6 +13,7 @@ The window opens at 960 × 622, with a 16:9 picture and a control strip. All cha
 | Hold and drag the left mouse button | Move an extra light in the scene, including while paused |
 | W | In Fog Chamber, switch between the full wall and three slits |
 | F, L, S, B | Toggle fog, lights, shadow casting by obstacles and bloom |
+| H | Toggle higher detail for grid lighting and effect layers, including during pause |
 | Q or minus, E or plus | Lower or raise the render resolution by one step, also available at the bottom right |
 | T | Change the frame rate cap from 30 to 60 or back |
 | Tab, F11, Esc | Hide or show controls, toggle fullscreen, quit |
@@ -28,7 +29,11 @@ the current render. The simulation keeps its history across all presets.
 On the GPU, Fog Chamber and Moving Gate use the exact positions of opaque rectangular walls
 to shade every output pixel. The light radius controls how quickly the shadow edge softens with
 distance. Press W in Fog Chamber to open the slits. Directional housings, smoke, luminous
-particles and more complex geometry use the transfer grid. Its limits include the view margin.
+particles and more complex geometry use the transfer grid. Its default limits include the view margin.
+
+Press H or start with `--detail` to use the Medium picture profile with a 512 × 336 transfer
+limit at any resolution. This can lower the frame rate considerably on older GPUs. The simulation
+stays at Low. In Fog Chamber and Moving Gate the per-pixel shadows are already on by default.
 
 | Render resolution | Maximum light grid |
 | --- | --- |

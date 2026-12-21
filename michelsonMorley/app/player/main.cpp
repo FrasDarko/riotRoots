@@ -50,7 +50,7 @@ constexpr int lastResolution = int(resolutions.size()) - 1;
 struct Options {
     int scene = 0, frames = 0, step = 1;
     int resolution = 1; // Start at 480 x 270 on shared hardware.
-    bool hidden = false, tour = true, slits = false;
+    bool hidden = false, tour = true, slits = false, detail = false;
     fs::path capture, cleanCapture;
 };
 
@@ -64,6 +64,10 @@ Options parse(int count, char** args) {
         }
         if (flag == "--slits") {
             out.slits = true;
+            continue;
+        }
+        if (flag == "--detail") {
+            out.detail = true;
             continue;
         }
         if (++i == count) {
@@ -161,6 +165,9 @@ struct Player {
         request.view.gpuDisplay = std::make_shared<const DisplaySettings>(display);
         setResolution(options.resolution);
         select(options.scene, options.step);
+        if (options.detail) {
+            key(SDLK_H);
+        }
         if (options.slits) {
             key(SDLK_W);
         }
@@ -170,7 +177,9 @@ struct Player {
         resolution = std::clamp(next, 0, lastResolution);
         const auto& preset = resolutions[std::size_t(resolution)];
         request.view.output = preset.output;
-        request.view.transferLimit = preset.lightLimit;
+        // A denser transfer for smoke, housings and complex masks, independent of output size.
+        // The simulation stays at Low. The Medium picture also sharpens the effect layers.
+        request.view.transferLimit = request.view.picture ? aether::GridSize{512, 336} : preset.lightLimit;
         dirty = true;
     }
 
@@ -258,6 +267,14 @@ struct Player {
         case SDLK_KP_PLUS:
             setResolution(resolution + 1);
             return;
+        case SDLK_H:
+            if (optical.picture) {
+                optical.picture.reset();
+            } else {
+                optical.picture = QualityChoice{.profile = aether::Profile::Medium};
+            }
+            setResolution(resolution);
+            return;
         case SDLK_W:
             if (chamber()) {
                 slits = !slits;
@@ -292,7 +309,7 @@ void draw(Player& player, const view::ScreenTexture& screen, bool gpu, int fps, 
     auto* canvas = ImGui::GetBackgroundDrawList();
     const auto size = ImGui::GetIO().DisplaySize;
     const auto mouse = ImGui::GetIO().MousePos;
-    const float s = std::min({scale, size.x / 800.f, size.y / 300.f});
+    const float s = std::min({scale, size.x / 880.f, size.y / 300.f});
     const float bottom = size.y - (player.controls ? 82 * s : 0);
     const float w = std::min(size.x, bottom * 16 / 9);
     const float h = w * 9 / 16;
@@ -387,6 +404,7 @@ void draw(Player& player, const view::ScreenTexture& screen, bool gpu, int fps, 
     toggle("Shadows", 77, optical.rhrcOcclusion, SDLK_S);
     toggle("Bloom", 62, player.display.bloom, SDLK_B);
     toggle("Tour", 49, player.tour, SDLK_A);
+    toggle("H  Detail", 74, optical.picture.has_value(), SDLK_H);
     if (player.chamber()) {
         toggle("Slits", 48, player.slits, SDLK_W);
     }

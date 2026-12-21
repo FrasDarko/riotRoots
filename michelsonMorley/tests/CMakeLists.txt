@@ -38,13 +38,17 @@ add_test(NAME michelsonMorley.gui.aether-player
     COMMAND aether-player --hidden --scene night-sequence --step 36 --frames 3)
 add_test(NAME michelsonMorley.gui.aether-player-hd
     COMMAND aether-player --hidden --scene fog-chamber --slits --resolution 1920x1080 --frames 1)
+add_test(NAME michelsonMorley.gui.aether-player-detail
+    COMMAND aether-player --hidden --scene crawler-beam --detail --resolution 960x540 --frames 1)
 set_tests_properties(michelsonMorley.gui.aether-player michelsonMorley.gui.aether-player-hd
-    PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+    michelsonMorley.gui.aether-player-detail PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
     RUN_SERIAL TRUE TIMEOUT 60 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 set_tests_properties(michelsonMorley.gui.aether-player PROPERTIES
     PASS_REGULAR_EXPRESSION "Aether Player: (GPU|CPU) 480x270,")
 set_tests_properties(michelsonMorley.gui.aether-player-hd PROPERTIES
     PASS_REGULAR_EXPRESSION "Aether Player: (GPU 1920x1080, per-pixel shadows|CPU 1920x1080,)")
+set_tests_properties(michelsonMorley.gui.aether-player-detail PROPERTIES
+    PASS_REGULAR_EXPRESSION "Aether Player: (GPU|CPU) 960x540, light grid 512x")
 add_test(NAME michelsonMorley.aether-player-invalid-resolution
     COMMAND aether-player --hidden --resolution 0x0 --frames 1)
 set_tests_properties(michelsonMorley.aether-player-invalid-resolution PROPERTIES WILL_FAIL TRUE)
