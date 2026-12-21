@@ -256,7 +256,7 @@ std::string targetStatus(const FogTransferTarget& target, const Percentiles& gpu
 }
 
 LabReport runSeries(const SeriesDescription& series, const LabCallback& progress,
-                    const RunCallbacks& callbacks) {
+                    const RunCallbacks& callbacks, const LabSampleCallback& sampled) {
     LabReport report;
     report.series = series.label;
     report.planned = plannedCounts(series);
@@ -310,6 +310,9 @@ LabReport runSeries(const SeriesDescription& series, const LabCallback& progress
                 s.profile = aether::profileName(frame->plan.profile);
                 s.limitedBy = frame->plan.limitedBy;
                 s.transfer = frame->plan.transferOn ? frame->plan.light.map.size : aether::GridSize{};
+                if (sampled) {
+                    sampled(s);
+                }
                 report.samples.push_back(std::move(s));
                 ++done;
             }

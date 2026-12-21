@@ -73,6 +73,11 @@ public:
     virtual void shortcuts(Workbench& bench) {
         (void)bench;
     }
+    /// @brief Once per frame for every workspace, shown or not, before the window is drawn: work that goes
+    /// on whichever workspace is shown (a measurement that ends, a document it follows). Draws nothing.
+    virtual void background(Workbench& bench) {
+        (void)bench;
+    }
 
     /// The viewport tools, in toolbar order; the first is active at the start.
     std::vector<std::unique_ptr<ViewportTool>> tools;

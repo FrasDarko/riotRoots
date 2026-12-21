@@ -41,6 +41,9 @@ void collapseButton(const char* id, ImVec2 at, ImGuiDir arrow, bool& collapsed, 
 
 void drawWindow(Workbench& bench, toolkit::UiContext& ui) {
     (void)ui;
+    for (const std::unique_ptr<Workspace>& w : bench.workspaces()) {
+        w->background(bench);
+    }
     const ImGuiIO& io = ImGui::GetIO();
     Layout& layout = bench.layout();
     Workspace& space = bench.workspace();

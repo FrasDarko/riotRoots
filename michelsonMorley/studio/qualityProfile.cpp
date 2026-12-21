@@ -169,7 +169,7 @@ PlanComparison comparePlan(const QualityChoice& choice, aether::GridSize output,
                 why.push_back(c.accepted.limitedBy);
             }
             if (!row.acceptedUsed && !c.accepted.transferOff.empty() &&
-                (why.empty() || why.back() != c.accepted.transferOff)) {
+                (why.empty() || why.back().find(c.accepted.transferOff) == std::string::npos)) {
                 why.push_back(c.accepted.transferOff);
             }
             for (const std::string& w : why) {

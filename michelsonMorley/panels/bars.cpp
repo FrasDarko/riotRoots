@@ -1,8 +1,10 @@
 // The toolbar (the workspace's viewport tools, the grid, then its commands) and the status bar (only real
-// readings: validation, particles, CPU times of the reference, GPU N/A, planned memory, UI FPS, warnings).
+// readings: validation, particles, CPU times of the reference, GPU N/A, memory as planned beside what is
+// measured, UI FPS, warnings).
 #include "app/workbench.hpp"
 #include "panels/panels.hpp"
 #include "panels/style.hpp"
+#include "studio/labRunner.hpp"
 
 #include <imgui.h>
 
@@ -15,6 +17,18 @@ std::string megabytes(std::uint64_t bytes) {
     char text[32];
     std::snprintf(text, sizeof text, "%.1f MiB", double(bytes) / (1024.0 * 1024.0));
     return text;
+}
+
+/// The process's resident memory, read at most once a second (a real reading; empty where unknown).
+std::optional<std::uint64_t> residentNow() {
+    static std::optional<std::uint64_t> last;
+    static double readAt = -1;
+    const double now = ImGui::GetTime();
+    if (readAt < 0 || now - readAt >= 1) {
+        readAt = now;
+        last = processResidentBytes();
+    }
+    return last;
 }
 
 void separatorGap() {
@@ -99,11 +113,22 @@ void drawStatusBar(Workbench& bench) {
         ImGui::TextUnformatted("GPU N/A");
         style::tip("SDL GPU has no timer queries: Aether's GPU times are not measured (never shown as 0)");
         separatorGap();
-        ImGui::Text("planned %s", megabytes(f.plan.imageBytes + f.plan.transferBytes).c_str());
-        style::tip("Memory the plan reserves for Aether's images (" + megabytes(f.plan.imageBytes) +
-                   ") and the "
-                   "transfer (" +
-                   megabytes(f.plan.transferBytes) + "), as planned, not measured");
+        ImGui::Text("memory planned %s (estimate)",
+                    megabytes(f.plan.imageBytes + f.plan.transferBytes).c_str());
+        style::tip("Aether's plan for this picture: its images (" + megabytes(f.plan.imageBytes) +
+                   ") and the transfer's levels (" + megabytes(f.plan.transferBytes) +
+                   "). An estimate, not a measurement");
+        ImGui::SameLine(0, 8);
+        ImGui::TextUnformatted("measured: Aether N/A");
+        style::tip("Aether's memory is not measured: the preview has no GPU path and Aether's telemetry only "
+                   "repeats its plan");
+        if (const std::optional<std::uint64_t> resident = residentNow()) {
+            ImGui::SameLine(0, 8);
+            ImGui::Text("process %s", megabytes(*resident).c_str());
+            style::tip(
+                "Measured: the resident memory of the whole MichelsonMorley process (the CPU reference's "
+                "images, the documents, the window), read once a second");
+        }
         separatorGap();
     } else {
         ImGui::TextUnformatted("no preview frame yet");

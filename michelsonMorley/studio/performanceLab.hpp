@@ -155,10 +155,12 @@ struct LabProgress {
     std::size_t done = 0, total = 0; ///< Measured frames.
 };
 using LabCallback = std::function<bool(const LabProgress&)>;
-/// @brief Run a series on this thread (the app runs it on a worker). Cancelling stops the next activation,
-/// keeps the samples and marks the report partial.
+/// @brief Each measured frame as soon as it is taken (live graphs); called on the run's thread.
+using LabSampleCallback = std::function<void(const LabSample&)>;
+/// @brief Run a series on this thread (the app runs it on a thread of its own, labRunner.hpp). Cancelling
+/// stops the next activation, keeps the samples and marks the report partial.
 LabReport runSeries(const SeriesDescription& series, const LabCallback& progress = {},
-                    const RunCallbacks& callbacks = {});
+                    const RunCallbacks& callbacks = {}, const LabSampleCallback& sampled = {});
 
 /// @return The samples as CSV, one row per measured frame; "N/A" where a reading is missing.
 std::string labCsv(const LabReport& report);
