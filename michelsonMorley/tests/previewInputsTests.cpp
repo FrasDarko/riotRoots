@@ -72,6 +72,31 @@ MM_TEST(sourcesPreferOpenDocumentsThenReadFiles) {
     require(textOf(third, "sparks") != nullptr && third.reading.empty(), "transitively, once read");
 }
 
+MM_TEST(recoveredTabPreviewsItsOwnRevision) {
+    const auto root = contentWithFixtures();
+    JobQueue jobs{JobQueue::Mode::Manual};
+    Catalog catalog{CatalogRoots{root}, jobs};
+    DocumentStore store{StoreSetup{root, &jobs, nullptr, &catalog, nullptr, {}}};
+    EffectSources sources(jobs);
+    const DocumentId source = store.open(root / "effects/sparks.json");
+    store.settle();
+    const Document& original = *store.find(source);
+    Draft draft;
+    draft.relativePath = original.relativePath();
+    draft.base = original.base();
+    draft.text = replaced(original.text(), "\"rate\": 120", "\"rate\": 0");
+    const DocumentId restored = store.openDraft(draft);
+    store.settle();
+    const std::vector<std::string> wanted{"sparks"};
+    const auto first = sources.collect(wanted, store, catalog, source);
+    const auto second = sources.collect(wanted, store, catalog, restored);
+    require(first.effects.size() == 1 && first.effects.front().text == original.text(), "original tab");
+    require(second.effects.size() == 1 && second.effects.front().text == draft.text, "recovered tab");
+    const auto serial = store.activeSerial();
+    store.close(source);
+    require(store.activeSerial() != serial, "closing a source invalidates the preview");
+}
+
 MM_TEST(editsWhilePlayingAreLiveRevisionsAndPausedEditsReplay) {
     PreviewEffects effects;
     const EffectText a1 = effectText("a", "{\"v\": 1}"), a2 = effectText("a", "{\"v\": 2}"),

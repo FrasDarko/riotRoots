@@ -101,7 +101,11 @@ private:
     struct Stat {
         bool exists = false;
         std::uintmax_t size = 0;
+#ifdef _WIN32
+        std::uint64_t time = 0;
+#else
         std::filesystem::file_time_type time{};
+#endif
         bool operator==(const Stat&) const = default;
     };
     struct Entry {

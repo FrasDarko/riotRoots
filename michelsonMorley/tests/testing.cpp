@@ -71,6 +71,13 @@ std::string readText(const std::filesystem::path& file) {
     text << in.rdbuf();
     return text.str();
 }
+std::string readCanonicalText(const std::filesystem::path& file) {
+    std::string text = readText(file);
+    for (std::size_t at = 0; (at = text.find("\r\n", at)) != std::string::npos; ++at) {
+        text.erase(at, 1);
+    }
+    return text;
+}
 } // namespace michelsonMorley::testing
 
 int main(int argc, char** argv) {

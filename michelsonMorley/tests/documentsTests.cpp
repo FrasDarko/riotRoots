@@ -148,12 +148,17 @@ MM_TEST(saveFailureKeepsBothTexts) {
     Document& doc = b.open("effects/sparks.json");
     const std::string original = doc.text();
     doc.setValue("/emitters/0/rate", 175);
-    const auto folder = b.root / "effects";
-    std::filesystem::permissions(folder,
+#ifdef _WIN32
+    // Directory permissions do not prevent replacement on Windows. A read-only target does.
+    const auto protectedPath = doc.path();
+#else
+    const auto protectedPath = b.root / "effects";
+#endif
+    std::filesystem::permissions(protectedPath,
                                  std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
     b.store.save(doc.id());
     b.store.settle();
-    std::filesystem::permissions(folder, std::filesystem::perms::owner_all);
+    std::filesystem::permissions(protectedPath, std::filesystem::perms::owner_all);
     require(doc.lastSave()->status == SaveReport::Status::Failed,
             "writing into a read-only folder fails: " + doc.lastSave()->message);
     require(b.disk("effects/sparks.json") == original, "the file on disk is the original");
@@ -533,6 +538,9 @@ MM_TEST(sessionRoundTrip) {
     s.panels = {{"library", 0.18f, false}, {"timeline", 0.2f, true}};
     s.selection = {{"effect", "emitters[fire]/render"}, {"scene", "obstacles[wall]"}};
     s.timelineStep = 25;
+    s.activeDocuments = {"effects/sparks.json", "michelsonMorley/scenes/neutral.scene.json"};
+    s.previewMode = "solo";
+    s.soloEffect = "sparks";
     s.viewCentreX = 1.25;
     s.viewCentreY = -0.5;
     s.viewZoom = 2.5;
@@ -588,9 +596,29 @@ MM_TEST(saveAsOntoAnExistingFile) {
             "and the document is untouched (the other file is not its revision)");
     b.store.saveAs(doc.id(), b.root / "effects/lamp.json", {.replaceExisting = true});
     b.store.settle();
-    require(doc.lastSave()->status == SaveReport::Status::Saved && b.disk("effects/lamp.json") == ours &&
+    Json expected = Json::parse(ours);
+    expected["id"] = doc.stableId();
+    require(doc.lastSave()->status == SaveReport::Status::Saved &&
+                Json::parse(b.disk("effects/lamp.json")) == expected && doc.stableId() != "sparks" &&
+                doc.text() == b.disk("effects/lamp.json") && b.disk("effects/sparks.json") == ours &&
                 doc.relativePath() == "effects/lamp.json",
             "confirmed, it is replaced: " + doc.lastSave()->message);
+}
+
+MM_TEST(saveAsKeepsBothEffectsEditable) {
+    Bench b;
+    Document& doc = b.open("effects/sparks.json");
+    const std::string original = doc.text();
+    b.store.saveAs(doc.id(), b.root / "effects/variant.json");
+    doc.setValue("/emitters/0/rate", 95);
+    b.store.settle();
+    Document& source = b.open("effects/sparks.json");
+    require(source.text() == original && doc.stableId() == "variant" && !source.readOnly() && !doc.readOnly(),
+            "the two files have separate ids");
+    require(doc.modified() && rateOf(doc) == 95, "a later edit survives the move");
+    b.store.save(doc.id());
+    b.store.settle();
+    require(!doc.modified() && b.disk("effects/variant.json") == doc.text(), "save again");
 }
 
 MM_TEST(periodicDraftOfLaterEditsSurvivesTheSave) {

@@ -11,7 +11,10 @@ const char* builtInEffect = R"({
   "name": "New effect",
   "origin": "michelson-morley",
   "emitters": [
-    {"id": "main", "rate": 20}
+    {"id": "main", "rate": 100,
+     "particle": {"lifetime": 0.8, "speed": [6, 14], "directionDeg": -90, "spreadDeg": 75,
+                  "acceleration": [0, 9.8], "size": 0.16,
+                  "colourOverLife": [[0, [8, 4, 1]], [1, [1, 0.2, 0.05]]]}}
   ]
 }
 )";
@@ -365,6 +368,9 @@ bool DocumentStore::close(DocumentId id) {
     }
     unwatch(*found->second);
     found->second->validationGeneration->advance(); // a validation still out returns early
+    if (found->second->active()) {
+        ++activeChanges;
+    }
     opened.erase(found);
     order.erase(std::remove(order.begin(), order.end(), id), order.end());
     return true;
@@ -625,6 +631,9 @@ SaveReport DocumentStore::saveAs(DocumentId id, const std::filesystem::path& fil
         return refuse(
             "documents are saved below the content root, so that the paths inside them stay relative.");
     }
+    if (target == doc->file) {
+        return save(id, options);
+    }
     if (Document* other = findByPath(target); other && other != doc) {
         return refuse("that file is open in another tab.");
     }
@@ -638,6 +647,22 @@ SaveReport DocumentStore::saveAs(DocumentId id, const std::filesystem::path& fil
         return refuse("the text is not JSON (" + doc->jsonError()->text() + ").");
     }
     SaveSnapshot snapshot{doc->working, doc->workingHash, doc->edits.state(), target, relative, true, true};
+    // The original stays in the catalog. Only change the tab's identity after a successful write.
+    if (doc->onDisk && doc->documentKind == DocumentKind::Effect && !doc->documentStableId.empty()) {
+        const Json base = Json::parse(doc->baseRevision.text, nullptr, false);
+        if (base.is_object() && valueOr(base, "id", std::string()) == doc->documentStableId) {
+            snapshot.sourceId = doc->documentStableId;
+            snapshot.copyId = uniqueId(doc->documentKind, target.stem().string());
+            JsonEditor copy(snapshot.text);
+            copy.set("/id", snapshot.copyId);
+            rewriteSelfReferences(doc->documentKind, copy, snapshot.sourceId, snapshot.copyId);
+            if (!copy.ok()) {
+                return refuse(copy.error());
+            }
+            snapshot.text = copy.text();
+            snapshot.hash = contentHash(snapshot.text);
+        }
+    }
     return startSave(*doc, std::move(snapshot), std::nullopt, options.replaceExisting);
 }
 
@@ -741,7 +766,19 @@ void DocumentStore::saved(DocumentId id, const SaveSnapshot& snapshot, const Sav
         doc->baseRevision = Revision{snapshot.text, snapshot.hash, true};
         doc->onDisk = true;
         doc->deletedOnDisk = false;
-        doc->edits.setSavePoint(snapshot.state); // edits made while it was written stay modified
+        if (snapshot.copyId.empty()) {
+            doc->edits.setSavePoint(snapshot.state);
+        } else {
+            // Apply the rename to the latest working text, preserving edits made during the write.
+            if (doc->documentStableId == snapshot.sourceId) {
+                changeId(id, snapshot.copyId);
+            }
+            if (doc->workingHash == snapshot.hash) {
+                doc->edits.setSavePoint();
+            } else {
+                doc->edits.clearSavePoint();
+            }
+        }
         doc->currentConflict.reset();
         if (snapshot.moving) {
             watch(*doc);

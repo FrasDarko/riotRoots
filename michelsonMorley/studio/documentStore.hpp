@@ -134,7 +134,7 @@ public:
     bool close(DocumentId id);
 
     SaveReport save(DocumentId id, SaveOptions options = {});
-    /// @brief Save under another file below the content root; the document moves there.
+    /// @brief Move the tab to another file on success. A saved effect gets a distinct id for its copy.
     SaveReport saveAs(DocumentId id, const std::filesystem::path& file, SaveOptions options = {});
     /// @brief Save the working text as a local draft (an effect with errors cannot be saved for real).
     SaveReport saveDraft(DocumentId id);
@@ -184,6 +184,7 @@ private:
         std::string relative;
         bool moving = false; ///< Save As: the document moves to `file` on success.
         bool clearsConflict = false;
+        std::string sourceId{}, copyId{};
     };
     struct SaveOutcome {
         SaveReport::Status status = SaveReport::Status::Failed;

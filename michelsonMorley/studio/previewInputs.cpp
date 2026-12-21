@@ -29,7 +29,7 @@ const std::vector<std::string>& EffectSources::startsOf(ContentHash revision, co
 }
 
 CollectedEffects EffectSources::collect(std::span<const std::string> wanted, const DocumentStore& store,
-                                        const Catalog& catalog) {
+                                        const Catalog& catalog, DocumentId preferred) {
     CollectedEffects out;
     std::set<std::string> seen;
     std::deque<std::string> queue(wanted.begin(), wanted.end());
@@ -45,8 +45,12 @@ CollectedEffects EffectSources::collect(std::span<const std::string> wanted, con
             const Document* doc = store.find(d);
             if (doc && doc->kind() == DocumentKind::Effect && doc->active() && doc->active()->definition &&
                 doc->active()->definition->id == id) {
-                open = doc;
-                break;
+                if (!open || d == preferred) {
+                    open = doc;
+                }
+                if (!preferred || d == preferred) {
+                    break;
+                }
             }
         }
         if (open) {

@@ -602,7 +602,7 @@ MM_TEST(startingScenesReadAndKeepTheirText) {
     const std::vector<std::string> names = {"neutral",      "fog-chamber",    "moving-gate",
                                             "crawler-beam", "night-sequence", "camera-edge"};
     for (const std::string& name : names) {
-        const std::string text = readText(folder / (name + ".scene.json"));
+        const std::string text = readCanonicalText(folder / (name + ".scene.json"));
         const SceneReadResult read = readScene(text);
         require(read.ok(), name + " reads: " + (read.problems.empty() ? "" : read.problems[0].text()));
         require(read.unknownFields.empty(), name + " has no unknown field");
