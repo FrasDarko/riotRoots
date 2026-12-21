@@ -10,6 +10,7 @@ cmake --workflow --preset check      # configure + build + run every test (optim
 build/release/bin/foundry            # the level editor
 build/release/bin/seed-and-sprocket  # the game
 build/release/bin/puppetworks        # the character workbench
+build/release/bin/michelson-morley   # the workbench of Aether effects
 ```
 
 If that command is green, the change is good to commit. Everything else on this page is detail.
@@ -126,11 +127,12 @@ diff does not.
 | how the game's characters and things are shown (skins, models) | `seedAndSprocket/stage/` |
 | the game program itself (loop, camera, options) | `seedAndSprocket/game/` |
 | a tuning panel, graph or view for characters | `puppetworks/` (logic in `workbench/`) |
-| a widget both tools need | `toolkit/` |
+| an Aether effect, or a panel of its workbench | `assets/effects/`; `michelsonMorley/` (logic in `studio/`) |
+| a widget the tools need | `toolkit/` |
 | a character's or an item's look | a skin folder under `assets/characters/` or `assets/items/` |
 | an image, level, font, material, licence text | `assets/` |
 | a script for developers | `tools/` |
-| a test | next to the module: `prkosEngine/tests/`, `foundry/tests/`, `seedAndSprocket/tests/`, `puppetworks/tests/` |
+| a test | next to the module: `prkosEngine/tests/`, `foundry/tests/`, `seedAndSprocket/tests/`, `puppetworks/tests/`, `michelsonMorley/tests/` |
 
 ### Adding an engine module
 

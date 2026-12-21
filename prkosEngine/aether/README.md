@@ -71,15 +71,11 @@ Missing inputs are safe: no sources, no extra light; no obstacles, open space; n
 
 ## Connecting it
 
-The module is not registered in the build yet. To register it:
+The module is part of `prkos_engine` (`prkos::aether`, below `core`, `math` and `geometry` in
+`tools/checkLayers.py`). Its shaders are compiled with the renderer's (`prkos_compile_shaders`, into
+`shaders/aether/`); MichelsonMorley is the one program that runs it so far. The game does not use it yet.
 
-- `prkosEngine/CMakeLists.txt`: `add_subdirectory(aether)` after `sokrat`, and `prkos::aether` in the
-  `prkos_engine` interface library.
-- `tools/checkLayers.py`: `"aether": {"core", "math", "geometry"}` in `ENGINE_MODULES`.
-- `prkosEngine/render/CMakeLists.txt`: the shaders of `aether/shaders` in `prkos_compile_shaders`, with
-  the include directory for `aetherRandom.glsl` and `rhrc.glsl`.
-
-The renderer then needs a runner for `planGpu`'s passes (compute pipelines, which it does not use yet), an
+To draw it in the game, the renderer needs a runner for `planGpu`'s passes (compute pipelines, which it does not use yet), an
 HDR target to put Aether's output on, one owner of bloom, and the game's masks as textures. SDL3 GPU has no
 timer queries: Aether reports GPU times as not measured, never as zero.
 

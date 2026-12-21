@@ -18,6 +18,9 @@ prkos_engine_module(render
 #   buildingMaterial.glsl, and buildingSkin the relief of its skin into the texels building.frag looks it up
 #   in (both with the noises of spaceNoise.glsl).
 #
+#   Aether's passes (prkosEngine/aether/shaders, with aetherRandom.glsl and rhrc.glsl) go to <output>/aether/
+#   when the aether module is in the build; nothing runs them yet (see prkosEngine/aether/README.md).
+#
 #   Example:
 #       prkos_compile_shaders(game_shaders "${CMAKE_BINARY_DIR}/bin/assets/shaders")
 #       add_dependencies(myGame game_shaders)
@@ -61,5 +64,18 @@ function(prkos_compile_shaders target output_dir)
                 "${source_dir}/buildingMaterial.glsl" "${source_dir}/spaceNoise.glsl" VERBATIM)
         list(APPEND outputs "${output_dir}/${name}.spv")
     endforeach()
+    if(PRKOS_AETHER_SHADER_DIR)
+        file(GLOB aether_sources CONFIGURE_DEPENDS "${PRKOS_AETHER_SHADER_DIR}/*.vert"
+            "${PRKOS_AETHER_SHADER_DIR}/*.frag" "${PRKOS_AETHER_SHADER_DIR}/*.comp")
+        foreach(source IN LISTS aether_sources)
+            get_filename_component(name "${source}" NAME)
+            add_custom_command(OUTPUT "${output_dir}/aether/${name}.spv"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}/aether"
+                COMMAND "${GLSLANG_VALIDATOR}" --quiet -V "${source}" -o "${output_dir}/aether/${name}.spv"
+                DEPENDS "${source}" "${PRKOS_AETHER_SHADER_DIR}/aetherRandom.glsl"
+                    "${PRKOS_AETHER_SHADER_DIR}/rhrc.glsl" VERBATIM)
+            list(APPEND outputs "${output_dir}/aether/${name}.spv")
+        endforeach()
+    endif()
     add_custom_target(${target} ALL DEPENDS ${outputs})
 endfunction()

@@ -17,7 +17,7 @@ Dear ImGui, the frame loop, captures) and the one object that wires the studio's
 | `demo.hpp` | scripted flows for pictures (`--demo effect`, `effect-fields`, `effect-texture`, `effect-play`; the Scene workspace's `scene`, `slit-wall`, `slit-wall-place`; the Lighting workspace's `lighting`, `compare`, `experiment`; the Performance workspace's `profile` and `lab`, in `performanceDemo.cpp`; the graphics device's `device-reset` and `device-lost`, in `deviceDemo.cpp`) |
 
 ```sh
-build/release/bin/michelson-morley                              # once registered: see ../README.md
+build/release/bin/michelson-morley                              # the session's documents and workspace
 build/release/bin/michelson-morley --open effects/furnace-burst.json --step 9
 build/release/bin/michelson-morley --no-session --demo effect --frames 90 --capture effect.png
 ```

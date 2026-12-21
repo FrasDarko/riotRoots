@@ -6,9 +6,8 @@ measure what a profile costs. It edits the same JSON the runtime loads (`prkos.a
 the effects on Aether itself (`prkos::aether`): the library, the simulation, the planner and the CPU
 reference of the light transport. It holds no second copy of Aether's rules.
 
-**Not registered yet.** No preset of the workspace builds MichelsonMorley or Aether: see "Building and
-connecting it" below for the exact place. Once registered, it runs from the release build like the other
-tools:
+It is built by every preset of the workspace (option `PRKOS_BUILD_MICHELSON_MORLEY`, on by default) and
+runs from the release build like the other tools:
 
 ```sh
 build/release/bin/michelson-morley                               # the session's documents and workspace
@@ -123,19 +122,16 @@ frame time.
 
 ## Building and connecting it
 
-MichelsonMorley and Aether are not registered in the workspace build yet. Until they are, build them with a
-wrapper that adds `prkosEngine`, `prkosEngine/aether`, the toolkit and this folder. To register them:
+Where the workspace connects it:
 
-- `prkosEngine/CMakeLists.txt`: Aether's registration, as [aether/README.md](../prkosEngine/aether/README.md)
-  says (`add_subdirectory(aether)`, `prkos::aether` in `prkos_engine`).
-- `CMakeLists.txt`: `option(PRKOS_BUILD_MICHELSON_MORLEY "Build the MichelsonMorley effect workbench" ON)`,
-  the toolkit added when it is on, and `add_subdirectory(michelsonMorley)` after the toolkit.
-- `tools/checkLayers.py`: `"aether": {"core", "math", "geometry"}` in `ENGINE_MODULES`; a
-  `MICHELSON_MORLEY_FOLDERS` table checked with `check_application`: `studio` none, `view` studio,
-  `panels` and `app` studio, view and each other (the panels draw the workbench of `app/`, and the demos
-  and the layout use the panels), `tests` studio; `studio` kept head-less (no SDL, no ImGui, only the
-  toolkit's head-less headers).
-- `docs/ARCHITECTURE.md` and `STATUS.md`: the new product.
+- `CMakeLists.txt`: the option `PRKOS_BUILD_MICHELSON_MORLEY`, the toolkit added when it is on, and
+  `add_subdirectory(michelsonMorley)` after Puppetworks.
+- `prkosEngine/CMakeLists.txt`: Aether (`prkos::aether`, part of `prkos_engine`); its shaders are compiled
+  with the renderer's (`prkos_compile_shaders`, into `shaders/aether/`).
+- `tools/checkLayers.py`: `MICHELSON_MORLEY_FOLDERS`: `studio` none, `view` studio, `panels` and `app`
+  studio, view and each other (the panels draw the workbench of `app/`, and the demos and the layout use
+  the panels), `tests` studio; `studio` is head-less (no SDL, no ImGui, only the toolkit's head-less
+  headers), and nothing here includes Foundry, the game or Puppetworks.
 
 The tests are named `michelsonMorley.studio.<case>`, one per `MM_TEST` in `tests/*Tests.cpp`; the window's
 smoke tests carry the label `gui`, skip without a desktop (exit 77) and run one at a time.

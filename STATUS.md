@@ -4,8 +4,8 @@ One page: what works, what is in progress, what is missing. Update it when that 
 
 ## Works
 
-- The workspace builds as four products — Prkos Engine, Foundry, Seed & Sprocket, Puppetworks — on
-  Linux and cross-compiles for Windows x64.
+- The workspace builds as five products — Prkos Engine, Foundry, Seed & Sprocket, Puppetworks,
+  MichelsonMorley — on Linux and cross-compiles for Windows x64.
 - `cmake --workflow --preset check` configures, builds and runs every test.
 - Rock terrain comes from the generator in `prkosEngine/procgen/terrain`, painted by
   `prkosEngine/procgen/terrainPaint`. It began as a port of the `terrainGen` JavaScript prototype and

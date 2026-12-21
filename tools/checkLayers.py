@@ -39,6 +39,7 @@ ENGINE_MODULES: dict[str, set[str]] = {
                   "procgen/figures"},
     "geometry": {"core"},
     "sokrat": {"core", "geometry"},
+    "aether": {"core", "math", "geometry"},
     "procgen/terrain": set(),                     # standard library only: a faithful port
     "procgen/terrainPaint": {"procgen/terrain"},
     "procgen/buildings": {"core", "geometry"},
@@ -90,6 +91,17 @@ PUPPETWORKS_FOLDERS: dict[str, set[str]] = {
     "pages": {"workbench", "view"},
     "app": {"workbench", "view", "pages"},
     "tests": {"workbench", "view", "pages", "app"},
+}
+
+# MichelsonMorley folder -> its folders it may include. "studio" is the headless, unit-tested core; the panels draw
+# the workbench of "app", and the app's demos and layout use the panels. Besides its own folders and the engine,
+# it includes only the toolkit ("toolkit/...").
+MICHELSON_MORLEY_FOLDERS: dict[str, set[str]] = {
+    "studio": set(),
+    "view": {"studio"},
+    "panels": {"studio", "view", "app"},
+    "app": {"studio", "view", "panels"},
+    "tests": {"studio"},
 }
 
 # The toolkit (toolkit/) is shared by the desktop tools: it includes the engine, Dear ImGui and SDL only.
@@ -185,6 +197,14 @@ def check_application(root: Path, name: str, folders: dict[str, set[str]] | None
                     and not include.startswith(("toolkit/", "play/", "puppetMaster/", "stage/")):
                 problems.append(f"{where}:{number}: puppetworks includes only its folders, the toolkit, the play, "
                                 "PuppetMaster and stage libraries and the engine")
+            if name == "michelsonMorley" and own == "studio" and (
+                    include.startswith("SDL3/") or include.startswith("imgui") or target in ("render", "platform")
+                    or (include.startswith("toolkit/") and include not in TOOLKIT_HEADLESS)):
+                problems.append(f"{where}:{number}: michelsonMorley/studio must stay headless (no SDL, no ImGui)")
+            if name == "michelsonMorley" and not system and target is None and folders \
+                    and include.split("/")[0] not in folders and not include.startswith("toolkit/"):
+                problems.append(f"{where}:{number}: michelsonMorley includes only its folders, the toolkit and the "
+                                "engine")
             if name == "foundry" and own == "editing" and (
                     include.startswith("SDL3/") or include.startswith("imgui")):
                 problems.append(f"{where}:{number}: foundry/editing must stay headless (no SDL, no ImGui)")
@@ -225,13 +245,14 @@ def main() -> int:
     check_application(root, "seedAndSprocket", GAME_FOLDERS, problems)
     check_toolkit(root, problems)
     check_application(root, "puppetworks", PUPPETWORKS_FOLDERS, problems)
+    check_application(root, "michelsonMorley", MICHELSON_MORLEY_FOLDERS, problems)
     for problem in problems:
         print(problem)
     if problems:
         print(f"\n{len(problems)} layering violation(s). The rules are at the top of tools/checkLayers.py.")
         return 1
-    print(f"Layering holds: {len(ENGINE_MODULES)} engine modules, foundry, seedAndSprocket, toolkit and "
-          "puppetworks.")
+    print(f"Layering holds: {len(ENGINE_MODULES)} engine modules, foundry, seedAndSprocket, toolkit, puppetworks "
+          "and michelsonMorley.")
     return 0
 
 
