@@ -50,7 +50,7 @@ constexpr int lastResolution = int(resolutions.size()) - 1;
 struct Options {
     int scene = 0, frames = 0, step = 1;
     int resolution = 1; // Start at 480 x 270 on shared hardware.
-    bool hidden = false, tour = true;
+    bool hidden = false, tour = true, slits = false;
     fs::path capture, cleanCapture;
 };
 
@@ -60,6 +60,10 @@ Options parse(int count, char** args) {
         std::string_view flag(args[i]);
         if (flag == "--hidden") {
             out.hidden = true;
+            continue;
+        }
+        if (flag == "--slits") {
+            out.slits = true;
             continue;
         }
         if (++i == count) {
@@ -101,6 +105,9 @@ Options parse(int count, char** args) {
     }
     if ((out.hidden || !out.capture.empty() || !out.cleanCapture.empty()) && !out.frames) {
         throw std::runtime_error("Hidden playback and capture require --frames.");
+    }
+    if (out.slits && std::string_view(scenes[std::size_t(out.scene)]) != "fog-chamber") {
+        throw std::runtime_error("Use --slits with --scene fog-chamber.");
     }
     return out;
 }
@@ -154,6 +161,9 @@ struct Player {
         request.view.gpuDisplay = std::make_shared<const DisplaySettings>(display);
         setResolution(options.resolution);
         select(options.scene, options.step);
+        if (options.slits) {
+            key(SDLK_W);
+        }
     }
 
     void setResolution(int next) {
@@ -559,9 +569,14 @@ int play(const Options& options) {
                 throw std::runtime_error(captureError);
             }
             if (options.hidden && frames + 1 == options.frames) {
-                const auto light = frame.plan.light.map.size;
-                std::fprintf(stderr, "Aether Player: %s %dx%d, light grid %dx%d\n", onGpu ? "GPU" : "CPU",
-                             screen.width(), screen.height(), light.width, light.height);
+                std::fprintf(stderr, "Aether Player: %s %dx%d, ", onGpu ? "GPU" : "CPU", screen.width(),
+                             screen.height());
+                if (frame.gpu && frame.gpu->pixelShadows) {
+                    std::fprintf(stderr, "per-pixel shadows\n");
+                } else {
+                    const auto light = frame.plan.light.map.size;
+                    std::fprintf(stderr, "light grid %dx%d\n", light.width, light.height);
+                }
             }
             player.map = frame.reference.map;
             player.lastStep = result->step;

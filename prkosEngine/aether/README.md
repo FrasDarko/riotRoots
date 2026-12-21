@@ -80,6 +80,11 @@ Missing inputs are safe: no sources, no extra light; no obstacles, open space; n
   grid. A ray samples transmittance once per cell along its dominant axis. Segments, boxes, emissive
   particles and larger sets of lights use R-HRC. Diagnostics and individual pass timings always run the
   full solver. The GPU frame reports the solver and whether it reused its lighting.
+- With local lights, `AetherGpuOptions::shadowBoxes` can describe the complete opaque light mask as
+  up to eight oriented rectangles. For non-opaque omnidirectional discs in uniform fog without field
+  splats, `fogFilm.frag` evaluates visibility at each output pixel. It filters the silhouette using the
+  source radius and the pixel footprint. The frame reports `pixelShadows` and skips the grid solve.
+  Leave the span unset for any incomplete geometry or partially transmitting wall.
 - With no emission the GPU can draw ambient fog and the effect layers alone. The CPU medium keeps
   updating velocity for particles even when its dynamic density is empty.
 

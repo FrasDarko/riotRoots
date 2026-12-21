@@ -10,7 +10,7 @@
 /// - inputs (transferInputs.comp): masks reduced to the transfer's cells, housings of directional sources;
 /// - leaves, up, down, resolve, for x and y (rhrc*.comp): the light transfer (R-HRC) in both orientations;
 /// - optionally, localLight.comp in place of R-HRC for at most four disc sources (harder shadows);
-/// - film (aetherFullscreen.vert, fogFilm.frag): the lit fog of every output pixel;
+/// - film (aetherFullscreen.vert, fogFilm.frag): lit fog and optional box shadows at output resolution;
 /// - layers (sprite.vert, sprite.frag, composite.frag) combine elements by layer and order with the film.
 /// - optional display (bloomBox.comp, display.comp) writes a supplied RGBA8 texture for presentation.
 ///
@@ -55,6 +55,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -86,12 +87,21 @@ struct AetherGpuDisplay {
     bool deferWait = false;
 };
 
+/// @brief Opaque rectangle in plane metres. The local positive x axis is a unit vector.
+struct AetherShadowBox {
+    WorldPoint centre{}, halfSize{}, axis{1, 0};
+};
+inline constexpr std::size_t maxShadowBoxes = 8;
+
 struct AetherGpuOptions {
     bool timePasses = false;    ///< Submit and time every pass on its own (see the file comment).
     bool readBack = true;       ///< Copy the output into `reference.output`.
     bool keepViews = false;     ///< Also read the transfer's images, the light and the film (as keepViews).
     bool reuseLighting = false; ///< Live view only. Diagnostics and pass timing always recompute.
     bool localLights = false;   ///< Trace up to four discs directly. Other emitters need R-HRC.
+    /// Optional complete geometry of the light mask, borrowed for this call. With local lights in
+    /// uniform fog the film can resolve these shadows per output pixel. Null uses the usual grid.
+    std::optional<std::span<const AetherShadowBox>> shadowBoxes{};
     AetherPictures pictures{};
     AetherGpuDisplay display{};
 };
@@ -117,6 +127,7 @@ struct AetherGpuFrame {
     bool ok = false;
     bool lightingReused = false; ///< The previous frame supplied the identical light and coverage.
     bool localLights = false;    ///< Direct shadows actually drawn, including reuse of their result.
+    bool pixelShadows = false;   ///< Visibility evaluated at the output resolution in the film.
     std::string error{};
 };
 

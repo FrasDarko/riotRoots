@@ -716,7 +716,8 @@ std::shared_ptr<const PreviewFrame> PreviewRun::render(const RenderRequest& requ
                                           ? nullptr
                                           : request.gpuDisplay.get(),
                            .silhouettes = frame->silhouettes,
-                           .background = frame->background});
+                           .background = frame->background,
+                           .maskSources = sources});
             if (gpu.ok) {
                 frame->gpuPicture = std::move(gpu.gpuPicture);
                 frame->reference = std::move(gpu.reference);

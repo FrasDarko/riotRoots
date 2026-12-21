@@ -17,6 +17,37 @@ namespace michelsonMorley {
 namespace aether = prkos::aether;
 
 namespace {
+// A partial list would open holes in the shadow. Use the existing mask if any light blocker
+// cannot be represented, even if it is hidden in the backdrop.
+using ShadowBoxes = std::array<prkos::render::AetherShadowBox, prkos::render::maxShadowBoxes>;
+std::optional<std::span<const prkos::render::AetherShadowBox>> shadowBoxes(const GpuFrameJob& job,
+                                                                           ShadowBoxes& boxes) {
+    std::size_t count = 0;
+    for (const auto& source : job.maskSources) {
+        if (!source.light) {
+            continue;
+        }
+        for (const auto& part : source.parts) {
+            if (source.transmission != 0 || part.kind != PartKind::Quad || part.points.size() != 4 ||
+                count == boxes.size()) {
+                return std::nullopt;
+            }
+            const auto& p = part.points;
+            const double dx = p[1].x - p[0].x, dy = p[1].y - p[0].y;
+            const double w = std::hypot(dx, dy), h = std::hypot(p[3].x - p[0].x, p[3].y - p[0].y);
+            if (!(w > 0 && h > 0)) {
+                return std::nullopt;
+            }
+            boxes[count++] = {
+                {(p[0].x + p[2].x) / 2, (p[0].y + p[2].y) / 2}, {w / 2, h / 2}, {dx / w, dy / w}};
+        }
+    }
+    if (!count && !job.obstacles.light.empty()) {
+        return std::nullopt;
+    }
+    return std::span(boxes).first(count);
+}
+
 ContentHash backdropKey(const GpuFrameJob& job) {
     const auto& map = job.plan.composite.map;
     Hasher h;
@@ -181,6 +212,10 @@ struct GpuPreview::State {
         options.keepViews = job.settings.keepViews;
         options.reuseLighting = job.reuseLighting;
         options.localLights = job.localLights;
+        ShadowBoxes boxes;
+        if (job.localLights) {
+            options.shadowBoxes = shadowBoxes(job, boxes);
+        }
         options.pictures = atlases();
         if (job.display && displayFailure.empty()) {
             if (auto slot = displayTarget(job.plan.composite.map.size)) {
@@ -220,6 +255,7 @@ struct GpuPreview::State {
         t.residentBytes = frame.residentBytes;
         t.lightingReused = frame.lightingReused;
         t.localLights = frame.localLights;
+        t.pixelShadows = frame.pixelShadows;
         for (const prkos::render::AetherPassTime& p : frame.passes) {
             t.passes.push_back({p.name, p.ms, p.dispatches});
         }

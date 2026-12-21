@@ -23,8 +23,12 @@ the controls responsive. Minimizing the window suspends playback.
 
 The picture starts at 480 × 270. Switch resolution even while paused to compare the same frame.
 F11 and Tab together fill a 16:9 screen with the picture. Resizing the window scales the view of
-the current render. The simulation keeps its history across all presets and the light grid has
-its own limit, including the margin around the view.
+the current render. The simulation keeps its history across all presets.
+
+On the GPU, Fog Chamber and Moving Gate use the exact positions of opaque rectangular walls
+to shade every output pixel. The light radius controls how quickly the shadow edge softens with
+distance. Press W in Fog Chamber to open the slits. Directional housings, smoke, luminous
+particles and more complex geometry use the transfer grid. Its limits include the view margin.
 
 | Render resolution | Maximum light grid |
 | --- | --- |
@@ -40,6 +44,7 @@ Build and run from the checkout with the MichelsonMorley build option enabled.
 ```sh
 cmake --build --preset release --target aether-player
 build/release/bin/aether-player --scene night-sequence --resolution 1280x720
+build/release/bin/aether-player --scene fog-chamber --slits --resolution 960x540
 build/release/bin/aether-player --hidden --scene moving-gate --step 60 --frames 3 --resolution 1920x1080 --clean-capture gate.png
 ```
 

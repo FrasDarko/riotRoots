@@ -169,10 +169,19 @@ struct RhrcBlock {
     IVec4 shape, place;
     Vec4 scale;
 };
+struct FilmDisc {
+    Vec4 place, power;
+};
+struct FilmBox {
+    Vec4 bounds, axis;
+};
 struct LookBlock {
     Vec4 visible, densityArea, transferArea, lightMaskArea, frontMaskArea, view, ambient, scatter, atmosphere;
     IVec4 grids;
+    std::array<FilmDisc, 4> discs{};
+    std::array<FilmBox, maxShadowBoxes> boxes{};
 };
+static_assert(sizeof(LookBlock) == 16 * (10 + 2 * 4 + 2 * 8));
 struct LayerBlock {
     IVec4 mode;
     Vec4 look, groupMap;
@@ -224,6 +233,38 @@ bool directLights(const aether::GridMap& map, const aether::FrameProducts& produ
         }
     }
     return true;
+}
+
+// In homogeneous fog the optical depth is proportional to distance. The film can light each
+// pixel directly, without tracing a long ray through an enlarged transfer texture.
+bool canShadeFilm(const AetherGpuOptions& options, const aether::FrameProducts& products,
+                  const aether::Obstacles& obstacles, const aether::Medium* medium) {
+    if (!options.shadowBoxes || options.shadowBoxes->size() > maxShadowBoxes ||
+        (!obstacles.light.empty() && options.shadowBoxes->empty()) || !obstacles.shapes.empty() ||
+        (medium && (medium->hasSmoke() || medium->settings().atmosphereGradient != 0)) ||
+        !products.splats.empty()) {
+        return false;
+    }
+    return std::ranges::none_of(products.sources, [](const auto& s) { return s.opaque || s.directional; });
+}
+
+void filmShadows(LookBlock& u, const aether::FrameProducts& products, std::span<const AetherShadowBox> boxes,
+                 float pixel, float extinction) {
+    u.grids.z = int(products.sources.size());
+    u.grids.w = int(boxes.size());
+    u.ambient.w = pixel;
+    u.scatter.w = extinction;
+    for (std::size_t k = 0; k < products.sources.size(); ++k) {
+        const auto& src = products.sources[k];
+        const auto power = src.colour * float(std::max(src.intensity, 0.) / (2 * pi));
+        u.discs[k] = {{float(src.position.x), float(src.position.y), float(std::max(0., src.radius)), 0},
+                      {power.r, power.g, power.b, 0}};
+    }
+    for (std::size_t k = 0; k < boxes.size(); ++k) {
+        const auto& b = boxes[k];
+        u.boxes[k] = {{float(b.centre.x), float(b.centre.y), float(b.halfSize.x), float(b.halfSize.y)},
+                      {float(b.axis.x), float(b.axis.y), 0, 0}};
+    }
 }
 
 /// The number of points pointsOver (reference.cpp) spreads a source's light over, and the box's lattice.
@@ -822,21 +863,25 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                                  std::ranges::any_of(products.splats, [](const aether::FieldSplat& f) {
                                      return f.emission.peak() > 0;
                                  });
-        const bool runTransfer =
-            settings.fog == aether::FogMode::Transfer && transferPlanned && (diagnostics || hasEmission);
+        out.pixelShadows =
+            out.localLights && transferPlanned && canShadeFilm(options, products, obstacles, medium);
+        const bool runTransfer = !out.pixelShadows && settings.fog == aether::FogMode::Transfer &&
+                                 transferPlanned && (diagnostics || hasEmission);
         const bool reuse = options.reuseLighting && !diagnostics;
         const bool oldLight = reuse && s.lightingValid;
         const bool oldMasks = reuse && s.masksValid;
         // Any partial or failed upload invalidates the previous contents.
         s.masksValid = s.lightingValid = false;
         const bool fog = settings.fog != aether::FogMode::None;
-        out.reference.transferRan = runTransfer;
-        if (out.localLights) {
+        out.reference.transferRan = runTransfer || out.pixelShadows;
+        if (out.pixelShadows) {
+            out.notes.push_back("local lighting: per-pixel box shadows in uniform fog");
+        } else if (out.localLights) {
             out.notes.push_back("local lighting: direct disc shadows during playback");
         }
 
         // The grid the splats are drawn on: the transfer's, or (no transfer planned) the density's.
-        aether::GridMap splatMap = plan.light.map;
+        aether::GridMap splatMap = out.pixelShadows ? aether::GridMap{} : plan.light.map;
         SDL_GPUTexture *emission = s.texture("emission"), *instant = s.texture("instant density"),
                        *occlusion = s.texture("occlusion");
         if (fog && !transferPlanned) {
@@ -859,10 +904,11 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
         // ---- What is uploaded: masks, the medium's density, the splats, the sprites, new atlases.
         std::vector<std::uint8_t> staging;
         std::vector<std::pair<SDL_GPUTexture*, std::pair<std::uint32_t, aether::GridSize>>> textureUploads;
+        const auto lightMask = out.pixelShadows ? aether::CoverageMask{} : obstacles.light;
         const bool maskChanged =
-            s.uploadMask(obstacles.light, s.lightMask, staging, textureUploads, oldMasks, reuse);
+            s.uploadMask(lightMask, s.lightMask, staging, textureUploads, oldMasks, reuse);
         s.uploadMask(obstacles.front, s.frontMask, staging, textureUploads, oldMasks, reuse);
-        const bool hasLightMask = !obstacles.light.empty(), hasFrontMask = !obstacles.front.empty();
+        const bool hasLightMask = !lightMask.empty(), hasFrontMask = !obstacles.front.empty();
         const aether::PlaneRect lightMaskArea =
             hasLightMask ? paddedArea(obstacles.light) : aether::PlaneRect{};
         const aether::PlaneRect frontMaskArea =
@@ -1514,6 +1560,10 @@ AetherGpuFrame AetherGpu::render(const aether::TargetPlan& plan, const aether::F
                      u.atmosphere = {atmosphere, gradient, referenceY, lightTex ? 1.f : 0.f};
                      const aether::GridSize ts = splatMap.valid() ? splatMap.size : aether::GridSize{1, 1};
                      u.grids = {ts.width, ts.height, 0, 0};
+                     if (out.pixelShadows) {
+                         filmShadows(u, products, *options.shadowBoxes, float(outMap.cellWidth()),
+                                     look.sigmaPlane * std::max(atmosphere, 0.f));
+                     }
                      SDL_GPUColorTargetInfo target{};
                      target.texture = filmTex;
                      target.load_op = SDL_GPU_LOADOP_CLEAR;

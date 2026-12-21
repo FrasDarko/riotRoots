@@ -203,6 +203,7 @@ struct GpuTimes {
     std::uint64_t residentBytes = 0;         ///< What the GPU path holds for this plan.
     bool lightingReused = false;
     bool localLights = false;
+    bool pixelShadows = false;
     static constexpr const char* method =
         "fence time: submission until the fence signalled, steady_clock; an upper bound of the GPU's work "
         "(SDL GPU has no timer queries)";
@@ -222,6 +223,7 @@ struct GpuFrameJob {
     const DisplaySettings* display = nullptr;
     std::span<const Silhouette> silhouettes{};
     prkos::aether::Rgb background{};
+    std::span<const MaskSource> maskSources{}; ///< Optical geometry, including invisible blockers.
 };
 /// @brief A GPU renderer's answer: the picture as `renderReference` gives it and the fence times.
 struct GpuFrameResult {

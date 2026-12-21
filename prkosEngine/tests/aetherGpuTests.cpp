@@ -14,6 +14,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -226,6 +227,59 @@ void playback(Bench& bench) {
     products.sources.clear();
     const auto ambient = draw();
     require(!ambient.reference.transferRan && red(ambient) > 0, "source-free fog still needs its film");
+}
+
+// A 10 cm opening is smaller than one transfer cell. Its projected width is still visible
+// at the output, including through a rotated box, and is independent of the transfer limit.
+void pixelShadows(Bench& bench) {
+    const PlaneRect area{0, 0, 16, 9};
+    Medium fog({.wind = {0, 0}, .swirl = 0, .atmosphere = .3});
+    fog.place(area, {64, 36}, {32, 18}, false);
+    FrameProducts products;
+    products.sources.push_back({.position = {3, 4.5}, .radius = .02, .intensity = 20});
+    std::array boxes{render::AetherShadowBox{{8, 2.2}, {.2, 2.25}},
+                     render::AetherShadowBox{{8, 6.8}, {2.25, .2}, {0, 1}}};
+    render::AetherGpuOptions options{
+        .reuseLighting = true, .localLights = true, .shadowBoxes = std::span(boxes)};
+    ReferenceSettings settings;
+    settings.look.ambient = {};
+    settings.look.sigmaPlane = 0;
+    const auto draw = [&](GridSize limit) {
+        const auto plan =
+            planTargets({.profile = Profile::Low, .transferLimit = limit}, {640, 360}, area, .5);
+        auto f = bench.gpu->render(plan, products, {}, &fog, settings, options);
+        require(f.ok, "film lighting failed: " + f.error);
+        return f;
+    };
+    const auto coarse = draw({96, 63});
+    const auto fine = draw({256, 168});
+    require(coarse.pixelShadows && fine.pixelShadows &&
+                relativeL1(coarse.reference.output, fine.reference.output, paintDiff) == 0,
+            "a transfer cell changed the shape of the slit");
+    const auto& picture = coarse.reference.output;
+    const auto width = [&](int x) {
+        const float peak = picture.at(x, 180).colour.r;
+        require(peak > .01f, "the opening was lost");
+        int lit = 0;
+        for (int y = 0; y < picture.size.height; ++y) {
+            lit += picture.at(x, y).colour.r > .5f * peak;
+        }
+        return lit;
+    };
+    // At x=8.5 and x=15 the expected widths are 4.2 and 9.2 pixels (far edge x=8.2).
+    require(std::abs(width(340) - 4) <= 1 && std::abs(width(600) - 9) <= 1,
+            "the projected slit did not widen with distance");
+    require(picture.at(240, 150).colour.r > .01f && picture.at(600, 150).colour.r == 0,
+            "the wall should block only the far side");
+    boxes[0].halfSize.y += .2;
+    require(draw({96, 63}).reference.output.at(600, 180).colour.r == 0,
+            "the shadow did not follow the moving wall");
+    products.sources.front().directional = true;
+    require(!draw({96, 63}).pixelShadows, "a directional housing needs the grid");
+    products.sources.front().directional = false;
+    const DensitySplat puff{{6.5, 4.5}, 1, 1};
+    fog.step(.1, .1, {}, {&puff, 1}, {});
+    require(!draw({96, 63}).pixelShadows, "dynamic smoke needs spatially varying extinction");
 }
 
 /// A directional source in its housing, its own body drawn over it: light leaves through the aperture only.
@@ -452,6 +506,7 @@ int main(int argc, char** argv) {
             require(gpu.ready(), "Aether's pipelines: " + gpu.error());
             transfer(bench);
             playback(bench);
+            pixelShadows(bench);
             housing(bench);
             frame(bench, argv[2]);
             without(bench);
