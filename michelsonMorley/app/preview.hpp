@@ -25,6 +25,16 @@
 /// (the Scene workspace sets it from its document). Before either, the base scene plays with no instance,
 /// so Aether's library and system exist from the start ("Aether connected").
 ///
+/// **Edits while paused** (05.4 point 5). `editBaseScene` is the same scene edited (the workbench calls it
+/// when the scene document's text changes). What the edit reaches (`editReach`) decides, by
+/// `pausedEditAction`: a geometry edit while paused turns on Inspect Lighting by default (the kept state
+/// is drawn with the edited scene's lights, optical masks and fog look: no births, no replay; collisions
+/// and flow keep the history's geometry), a history edit replays, an optical edit only renders (or updates
+/// an inspection that is on). Inspect Lighting needs the shown state at the clock's step; it ends when the
+/// clock moves or plays, on Replay Scene, and as soon as anything else that decides the history changes
+/// (seed, effects, quality, mutes, preview events, the Obstacles switch): the scenario's history key with
+/// the inspected scene's history put back must stay the one the inspection began on.
+///
 /// @code
 ///   Preview preview({.callbacks = {.images = probe, .sampler = sampler, .contentRoot = root}});
 ///   preview.setBaseScene(neutral, "michelsonMorley/scenes/neutral.scene.json");
@@ -39,6 +49,7 @@
 #include "studio/display.hpp"
 #include "studio/previewInputs.hpp"
 #include "studio/previewWorker.hpp"
+#include "studio/sceneEdit.hpp"
 
 #include <cstdint>
 #include <map>
@@ -68,6 +79,12 @@ struct PreviewView {
     bool operator==(const PreviewView&) const = default;
 };
 
+/// @brief What a paused edit of the scene's geometry does (05.4 point 5).
+enum class PausedEdits {
+    InspectLighting, ///< The new optical result over the kept state (no births, no replay): the default.
+    ReplayScene      ///< The history is recomputed with the new geometry at once.
+};
+
 struct PreviewSetup {
     RunCallbacks callbacks{};
     prkos::aether::GridSize pausedOutput{640, 360};
@@ -89,6 +106,12 @@ public:
     /// @return Where the base scene came from ("michelsonMorley/scenes/neutral.scene.json", "built-in").
     const std::string& baseSource() const {
         return baseFrom;
+    }
+    /// @brief The same scene edited (see the file comment): Inspect Lighting, a replay or a render.
+    void editBaseScene(PreviewScene scene, std::string source);
+    /// @return What the last `editBaseScene` reached.
+    EditReach lastEditReach() const {
+        return lastReach;
     }
     /// @brief Preview Solo of an effect.
     void solo(std::string effectId);
@@ -163,9 +186,32 @@ public:
         return !effects.live.empty();
     }
     /// @brief Inspect Lighting: render the kept state with the optical inputs of `edited` (null: off).
+    /// `edited` is a scene as played (in Solo mode the solo scene). Usually `editBaseScene` decides.
     void inspect(std::shared_ptr<const PreviewScene> edited);
     const std::shared_ptr<const PreviewScene>& inspected() const {
         return inspectScene;
+    }
+    bool inspecting() const {
+        return inspectScene != nullptr;
+    }
+    /// @return The step Inspect Lighting shows (meaningful while `inspecting()`).
+    std::int64_t inspectedStep() const {
+        return inspectStep;
+    }
+    /// @brief Replay Scene: end Inspect Lighting, so the history is recomputed with the scene as it is.
+    void replayScene() {
+        inspect(nullptr);
+    }
+    /// @brief What a paused geometry edit does from now on (a preview control, never saved).
+    void setPausedEdits(PausedEdits choice);
+    PausedEdits pausedEdits() const {
+        return pausedChoice;
+    }
+    /// @brief The Obstacles master switch (05.1 point 6; a preview control, never saved): off, no obstacle
+    /// enters any mask (light, collision, front), whatever its own roles say. It changes the history.
+    void setObstacles(bool on);
+    bool obstacles() const {
+        return obstaclesOn;
     }
 
     // ---- Each frame -------------------------------------------------------------------------------------
@@ -220,6 +266,8 @@ public:
 
 private:
     void rebuildScenario(const DocumentStore& store, const Catalog& catalog, EffectSources& sources);
+    /// @return The scene a base scene is played as in the current mode (Solo, Scene, Empty).
+    PreviewScene playedFrom(const PreviewScene& scene) const;
     std::uint64_t scenarioInputs(const DocumentStore& store, const Catalog& catalog,
                                  const EffectSources& sources) const;
     void makePicture();
@@ -242,6 +290,12 @@ private:
     std::vector<PreviewEvent> previewEvents{};
     std::shared_ptr<const PreviewScene> inspectScene{};
     std::uint64_t inspectSerial = 0;
+    std::shared_ptr<const PreviewScene> inspectFrom{}; ///< The played scene whose history it keeps.
+    std::uint64_t inspectKey = 0; ///< The scenario's history key when the inspection began.
+    std::int64_t inspectStep = 0; ///< The step it began at.
+    PausedEdits pausedChoice = PausedEdits::InspectLighting;
+    EditReach lastReach = EditReach::None;
+    bool obstaclesOn = true;
 
     std::uint64_t serial = 1;       ///< Grows with every change of the inputs owned here.
     std::uint64_t builtFrom = 0;    ///< scenarioInputs() of the scenario made last.

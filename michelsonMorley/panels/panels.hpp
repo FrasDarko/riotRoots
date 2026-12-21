@@ -4,8 +4,9 @@
 /// @details Shared by every workspace: the top bar (menus, document tabs, the Save button naming the kind it
 /// saves, Aether's status, the workspace switch), the toolbar, the viewport (picture, its header, the tools),
 /// the transport bar, the status bar, the dialogs and the global shortcuts; the library (also usable by other
-/// workspaces) and the workspaces themselves (`makeEffectWorkspace`, the placeholders of the others in
-/// panels/workspaces.cpp). A panel's own state is only how it looks (scroll, open nodes, a search text).
+/// workspaces) and the workspaces themselves (`makeEffectWorkspace`, `makeSceneWorkspace`, the placeholders
+/// of the others in panels/workspaces.cpp). A panel's own state is only how it looks (scroll, open nodes, a
+/// search text).
 ///
 /// @code
 ///   drawTopBar(bench);                 // inside the main window's menu bar
@@ -19,6 +20,7 @@
 #pragma once
 #include "app/viewportTool.hpp"
 #include "studio/document.hpp"
+#include "studio/obstacles.hpp"
 
 #include <memory>
 #include <string>
@@ -45,6 +47,11 @@ std::unique_ptr<Workspace> makeEffectWorkspace();
 void showEffectTab(Workspace& workspace, int tab);
 /// @brief Edit this curve (a JSON pointer of the active effect) in the Effect workspace's Curves tab.
 void focusEffectCurve(Workspace& workspace, std::string pointer);
+/// @brief The Scene workspace (panels/sceneWorkspace.cpp): scene commands, tree, Inspector, scene timeline
+/// and the viewport tools (select, move, rotate, scale, add obstacle).
+std::unique_ptr<Workspace> makeSceneWorkspace();
+/// @brief Choose the Scene workspace's Add Obstacle tool with this shape (the demos); others ignore it.
+void chooseSceneAddTool(Workspace& workspace, ShapeKind kind);
 /// @brief A placeholder region that says what is not built in this version yet, and why.
 void drawNotBuilt(const char* what, const char* why);
 /// @return "Effect", "Scene" or "Profile".

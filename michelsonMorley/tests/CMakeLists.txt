@@ -3,7 +3,7 @@
 # Head-less (run by ctest): every MM_TEST case of the files below becomes its own test,
 # michelsonMorley.studio.<case>, found by reading the sources at configure time, so adding a case needs no
 # edit here. Interface (run by ctest, skipped without a desktop): the window for some frames in each
-# workspace and in the scripted first flow, the version, an unknown option or demo refused.
+# workspace and in the scripted first and second flows, the version, an unknown option or demo refused.
 set(michelson_morley_test_files)
 file(GLOB michelson_morley_test_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*Tests.cpp")
 add_executable(michelson_morley_tests testing.cpp ${michelson_morley_test_files})
@@ -41,5 +41,13 @@ add_test(NAME michelsonMorley.gui.effect-demo
     COMMAND michelson-morley --no-session --hidden --frames 60 --demo effect)
 set_tests_properties(michelsonMorley.gui.effect-demo PROPERTIES SKIP_RETURN_CODE 77 LABELS gui RUN_SERIAL TRUE
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+# The second flow scripted (Scene workspace): the Fog Chamber at the flash, a Slit Wall added and moved while
+# paused (Inspect Lighting); and the scene tree with an obstacle selected.
+foreach(demo slit-wall scene)
+    add_test(NAME michelsonMorley.gui.${demo}-demo
+        COMMAND michelson-morley --no-session --hidden --frames 120 --demo ${demo})
+    set_tests_properties(michelsonMorley.gui.${demo}-demo PROPERTIES SKIP_RETURN_CODE 77 LABELS gui
+        RUN_SERIAL TRUE ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+endforeach()
 add_test(NAME michelsonMorley.unknown-demo COMMAND michelson-morley --no-session --demo no-such-demo)
 set_tests_properties(michelsonMorley.unknown-demo PROPERTIES WILL_FAIL TRUE)

@@ -20,8 +20,50 @@ Preview::Preview(PreviewSetup setup)
 void Preview::setBaseScene(PreviewScene scene, std::string source) {
     base = std::move(scene);
     baseFrom = std::move(source);
-    time.setStepSeconds(base.stepSeconds);
+    if (time.stepSeconds() != base.stepSeconds) {
+        time.setStepSeconds(base.stepSeconds);
+    }
+    inspect(nullptr); // another scene: nothing of an inspection carries over
+    lastReach = EditReach::None;
     changed();
+}
+
+void Preview::editBaseScene(PreviewScene scene, std::string source) {
+    const PreviewScene before = playedFrom(base);
+    const PreviewScene after = playedFrom(scene);
+    lastReach = editReach(before, after, obstaclesOn);
+    // Inspect Lighting draws the state the worker keeps: it has to be the one shown at the clock's step.
+    const bool kept = shown && shown->frame && shown->reachedTarget && shown->step == time.step();
+    PausedEditAction action = pausedEditAction(lastReach, !time.playing(), inspecting(),
+                                               pausedChoice == PausedEdits::InspectLighting);
+    if (action == PausedEditAction::Inspect && !inspecting() && !kept) {
+        action = PausedEditAction::Replay;
+    }
+    if (action == PausedEditAction::Inspect) {
+        inspect(std::make_shared<const PreviewScene>(after));
+    } else if (action == PausedEditAction::Replay) {
+        inspect(nullptr);
+    }
+    base = std::move(scene);
+    baseFrom = std::move(source);
+    if (time.stepSeconds() != base.stepSeconds) {
+        time.setStepSeconds(base.stepSeconds);
+    }
+    changed();
+}
+
+void Preview::setPausedEdits(PausedEdits choice) {
+    pausedChoice = choice;
+    if (choice == PausedEdits::ReplayScene) {
+        inspect(nullptr);
+    }
+}
+
+void Preview::setObstacles(bool on) {
+    if (obstaclesOn != on) {
+        obstaclesOn = on;
+        changed(); // the history key changes: an inspection ends by the rule of rebuildScenario
+    }
 }
 
 void Preview::solo(std::string effectId) {
@@ -30,12 +72,14 @@ void Preview::solo(std::string effectId) {
     }
     playing = PreviewMode::Solo;
     soloId = std::move(effectId);
+    inspect(nullptr);
     changed();
 }
 
 void Preview::playScene() {
     if (playing != PreviewMode::Scene) {
         playing = PreviewMode::Scene;
+        inspect(nullptr);
         changed();
     }
 }
@@ -134,10 +178,35 @@ void Preview::replayToCurrentTime() {
 }
 
 void Preview::inspect(std::shared_ptr<const PreviewScene> edited) {
-    if (inspectScene != edited) {
-        inspectScene = std::move(edited);
-        ++inspectSerial;
+    if (inspectScene == edited) {
+        return;
     }
+    if (edited && !inspectScene) {
+        // The history the worker keeps: the scene played until now, under the scenario's key.
+        inspectFrom = std::make_shared<const PreviewScene>(played);
+        inspectKey = made ? made->historyKey() : 0;
+        inspectStep = time.step();
+    }
+    inspectScene = std::move(edited);
+    ++inspectSerial;
+}
+
+PreviewScene Preview::playedFrom(const PreviewScene& scene) const {
+    PreviewScene out;
+    switch (playing) {
+    case PreviewMode::Empty:
+        out = soloScene(scene, "");
+        out.instances.clear();
+        break;
+    case PreviewMode::Solo:
+        out = soloScene(scene, soloId);
+        break;
+    case PreviewMode::Scene:
+        out = scene;
+        break;
+    }
+    out.seed = seedControl.seed;
+    return out;
 }
 
 std::uint64_t Preview::scenarioInputs(const DocumentStore& store, const Catalog& catalog,
@@ -146,20 +215,7 @@ std::uint64_t Preview::scenarioInputs(const DocumentStore& store, const Catalog&
 }
 
 void Preview::rebuildScenario(const DocumentStore& store, const Catalog& catalog, EffectSources& sources) {
-    PreviewScene scene;
-    switch (playing) {
-    case PreviewMode::Empty:
-        scene = soloScene(base, "");
-        scene.instances.clear();
-        break;
-    case PreviewMode::Solo:
-        scene = soloScene(base, soloId);
-        break;
-    case PreviewMode::Scene:
-        scene = base;
-        break;
-    }
-    scene.seed = seedControl.seed;
+    PreviewScene scene = playedFrom(base);
 
     std::vector<std::string> wanted;
     for (const SceneInstance& in : scene.instances) {
@@ -190,6 +246,16 @@ void Preview::rebuildScenario(const DocumentStore& store, const Catalog& catalog
     scenario->liveRevisions = effects.live;
     scenario->previewEvents = previewEvents;
     scenario->overrides = overrides;
+    scenario->obstacles = obstaclesOn;
+    if (inspectScene) {
+        // The inspection keeps its history only while nothing but the edited scene's geometry changed.
+        RunScenario kept = *scenario;
+        kept.scene = inspectFrom ? *inspectFrom : played;
+        kept.scene.seed = scenario->scene.seed;
+        if (kept.historyKey() != inspectKey) {
+            inspect(nullptr);
+        }
+    }
     played = scenario->scene;
     if (time.stepSeconds() != played.stepSeconds) {
         time.setStepSeconds(played.stepSeconds);
@@ -206,8 +272,12 @@ void Preview::update(double frameSeconds, const DocumentStore& store, const Cata
         builtFrom = scenarioInputs(store, catalog, sources);
     }
 
-    // 2. The clock: one accumulator, held near what the worker has reached.
+    // 2. The clock: one accumulator, held near what the worker has reached. Inspect Lighting belongs to
+    // the step it began at: moving or playing replays with the edited scene.
     tick = time.advance(frameSeconds, worker.reachedStep());
+    if (inspectScene && (time.playing() || time.step() != inspectStep)) {
+        inspect(nullptr);
+    }
     if (tick.wrapped && foldLiveRevisions(effects)) {
         changed(); // the next pass starts with the newest texts
         rebuildScenario(store, catalog, sources);

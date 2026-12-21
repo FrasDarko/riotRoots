@@ -13,7 +13,7 @@ Dear ImGui, the frame loop, captures) and the one object that wires the studio's
 | `workspace.hpp` | what a workspace is: its left, right and bottom regions, toolbar, viewport bar, dialogs, shortcuts, the document kind it saves and its viewport tools |
 | `viewportTool.hpp` | a viewport tool: pointer events in plane coordinates, an overlay drawn after the picture, Esc |
 | `layout.hpp` | the regions of the window, their splitters and collapse buttons |
-| `demo.hpp` | scripted flows for pictures (`--demo effect`, `effect-fields`, `effect-texture`, `effect-play`) |
+| `demo.hpp` | scripted flows for pictures (`--demo effect`, `effect-fields`, `effect-texture`, `effect-play`; the Scene workspace's `scene`, `slit-wall`, `slit-wall-place`) |
 
 ```sh
 build/mm/bin/michelson-morley                                   # the session's documents and workspace

@@ -29,6 +29,7 @@ Every header opens with what it is for and a usage example.
 | --- | --- |
 | `previewScene.hpp`, `readFields.hpp` | the preview scene document (`michelson-morley.scene/1`): instances, obstacles and their roles, lights, fog, tracks, events |
 | `obstacles.hpp` | block, disc, segment, polygon, grating and slit wall; one geometry for outlines, fills and masks; handles |
+| `sceneEdit.hpp` | the Scene workspace's commands on a scene: item paths, add obstacles by click or drag, group move, rotate, scale, duplicate, delete, lock, picking; what an edit reaches (optical, geometry, history) and what a paused edit does (Inspect Lighting or a replay) |
 | `masks.hpp` | the light, collision and front masks Aether takes (light: `1 - prod(1 - c (1 - t))`) |
 | `clock.hpp` | one step clock: `t = k dt`, play, speed, loop `[in, out)`, never far ahead of the preview |
 | `previewInputs.hpp` | what a scenario is made of between the documents and the run: the effect texts (open documents' active revisions first, then the library's files), how a new revision enters a playing history, temporary mutes |

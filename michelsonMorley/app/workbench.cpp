@@ -475,10 +475,17 @@ void Workbench::followSceneDocument() {
     if (!d || d->flags().loading || d->textHash() == sceneRead) {
         return;
     }
+    // The same document's text changed (an edit, Undo, a reload): the preview decides between Inspect
+    // Lighting and a replay; a newly followed document is another scene.
+    const bool edited = sceneRead != 0;
     sceneRead = d->textHash();
     SceneReadResult read = readScene(d->text());
     if (read.ok()) {
-        previewRun.setBaseScene(std::move(read.scene), d->relativePath());
+        if (edited) {
+            previewRun.editBaseScene(std::move(read.scene), d->relativePath());
+        } else {
+            previewRun.setBaseScene(std::move(read.scene), d->relativePath());
+        }
     }
 }
 

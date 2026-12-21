@@ -14,6 +14,11 @@
 /// (step 9, or `--step`), raises the `power` parameter in the Artist inspector and waits for the new picture
 /// | | `effect-fields` | the same flash; widens the sparks' `speed` in the Advanced inspector and shows their
 /// colour curve in the Curves tab |
+/// | `scene` | opens `michelsonMorley/scenes/fog-chamber.scene.json` in the Scene workspace, starts the burst
+/// at 0 s, switches the full wall off and the three-slit variant on, pauses at the flash and selects it (tree
+/// and Obstacle Inspector) | | `slit-wall` | the same flash with no wall; the Add Obstacle tool drags a Slit
+/// Wall between the explosion and the right side (Inspect Lighting), the Select tool drags it in three steps,
+/// each shown before the next | | `slit-wall-place` | `slit-wall` up to placing the wall |
 ///
 /// @code
 ///   std::unique_ptr<Demo> demo = makeDemo("effect", options);   // null for an unknown name

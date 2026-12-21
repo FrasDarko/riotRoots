@@ -1,6 +1,6 @@
-// The workspaces in the switch's order. Effect is built; Scene, Lighting and Performance share the viewport,
-// the transport and the preview already and say what their own panels will hold (the next work adds them:
-// see app/workbench.hpp, "Adding a workspace's panels and viewport tools").
+// The workspaces in the switch's order. Effect and Scene are built; Lighting and Performance share the
+// viewport, the transport and the preview already and say what their own panels will hold (the next work adds
+// them: see app/workbench.hpp, "Adding a workspace's panels and viewport tools").
 #include "app/workbench.hpp"
 #include "panels/panels.hpp"
 #include "panels/style.hpp"
@@ -50,13 +50,7 @@ private:
 std::vector<std::unique_ptr<Workspace>> makeWorkspaces() {
     std::vector<std::unique_ptr<Workspace>> spaces;
     spaces.push_back(makeEffectWorkspace());
-    spaces.push_back(std::make_unique<PlannedWorkspace>(
-        "Scene", DocumentKind::Scene,
-        "The studio's scene model, obstacles and masks are done; their panels and viewport tools come next. "
-        "The viewport, transport and preview here are the shared ones.",
-        "The scene tree: instances, lights, fog and obstacles",
-        "The Scene, Instance, Obstacle and Light inspectors",
-        "The scene-level timeline: instance starts, tracks"));
+    spaces.push_back(makeSceneWorkspace());
     spaces.push_back(std::make_unique<PlannedWorkspace>(
         "Lighting", DocumentKind::Scene,
         "The channel selector above the viewport works already; the switches, the probe and A/B come next.",
