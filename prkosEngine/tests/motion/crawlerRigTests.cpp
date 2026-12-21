@@ -46,6 +46,8 @@ const char* kindName(GaitKind kind) {
         return "walk";
     case GaitKind::Trot:
         return "trot";
+    case GaitKind::Gallop:
+        return "gallop";
     }
     return "";
 }

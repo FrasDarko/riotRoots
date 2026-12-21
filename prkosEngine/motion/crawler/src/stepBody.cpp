@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 
 namespace prkos::crawler::detail {
 
@@ -28,16 +29,22 @@ void Stepper::holdOn() {
     if (letGo && !st_.air && std::cos(st_.roll.x) < 0.8) {
         st_.air = true;
         st_.noGripSeconds = drive_.noGripSeconds;
+        st_.striding = false;
         st_.fallVelocity = {st_.driveVelocity.x + up0_.x * drive_.letGoSpeed,
                             st_.driveVelocity.y + up0_.y * drive_.letGoSpeed};
     }
     // Lying on the level, its case on a floor, it stands up from there: its feet step to footholds.
     const bool rest = st_.resting;
     st_.resting = false;
-    const auto held = [&] { return static_cast<int>(standing()) >= drive_.keep || rest; };
+    const auto held = [&] {
+        return rest || (st_.striding ? standing() > 0 : static_cast<int>(standing()) >= drive_.keep);
+    };
     st_.offSupportSeconds = held() ? 0 : st_.offSupportSeconds + dt_;
-    if (!st_.air && st_.offSupportSeconds > 0.05) {
+    // A verified running strip permits a short suspension during a lead change.
+    const double suspension = st_.striding ? 0.10 : 0.05;
+    if (!st_.air && st_.offSupportSeconds > suspension) {
         st_.air = true;
+        st_.striding = false;
         st_.fallVelocity = st_.driveVelocity;
     }
     impact_ = 0;
@@ -78,13 +85,14 @@ Vec3 Stepper::legPosition(Vec2 centre, double roll) const {
 // The share of a move the body makes before fewer than `keep` legs reach their footholds - a little
 // short of where a leg lets go: the body stops first.
 double Stepper::reachShare(Vec2 move) const {
+    const bool transfer = drive_.adaptiveGait && swinging() == 2;
     const double dd = math::dot(move, move);
     if (dd <= 1e-12) {
         return 1;
     }
     const Vec3 pos0 = legPosition(st_.centre, st_.roll.x);
     const Quat R0 = bodyRotation(st_.roll.x);
-    const double Rm = 0.92 * legLength(rig_);
+    const double Rm = (transfer ? 0.95 : 0.92) * legLength(rig_);
     std::array<double, legCount> shares{};
     std::size_t count = 0;
     for (std::size_t i = 0; i < legCount; ++i) {
@@ -116,6 +124,8 @@ double Stepper::reachShare(Vec2 move) const {
 void Stepper::moveBody() {
     if (st_.air) {
         fall();
+    } else if (st_.striding) {
+        runOnGround();
     } else {
         walk();
     }
@@ -149,14 +159,29 @@ void Stepper::fall() {
 // (an edge, the air) the body stops over its last support, the feet ahead reaching for some.
 void Stepper::walk() {
     const Vec2 before = st_.centre;
+    double horizon = 1;
+    // While two claws bridge a gap, share the remaining reach over the time
+    // to the next touchdown. This avoids hitting full extension and stopping
+    // abruptly for the last few frames before the new support arrives.
+    const bool transfer = drive_.adaptiveGait && swinging() == 2;
+    if (transfer && dt_ > 0) {
+        double remaining = gp_.swingSeconds;
+        for (const auto& foot : st_.feet) {
+            if (foot.mode == FootMode::Swing) {
+                remaining = std::min(remaining, (1 - foot.swingProgress) * foot.swingSeconds);
+            }
+        }
+        horizon = 1 + remaining / dt_;
+    }
     Vec2 d{st_.driveVelocity.x * dt_, st_.driveVelocity.y * dt_};
     {
-        const double s = reachShare(d);
+        const double s = reachShare(d * horizon);
         d = {d.x * s, d.y * s};
         if (dt_ > 0 && s < 1) {
             st_.driveVelocity.x *= std::max(s, 0.9);
             st_.driveVelocity.y *= std::max(s, 0.9);
-            st_.clipped = s < 0.5;
+            // Slowing for a future transfer is not a blocked step.
+            st_.clipped = s * horizon < 0.5;
         }
     }
     st_.centre.x += d.x;
@@ -244,12 +269,26 @@ void Stepper::walk() {
         const Vec2 nf = bodyFrame(st_.rollTarget).up;
         st_.raiseSpeed = st_.raiseSpeed + (drive_.raiseRate * eR - st_.raiseSpeed) *
                                               (1 - std::exp(-dt_ / drive_.raiseTauSeconds));
-        const double sr = reachShare({nf.x * st_.raiseSpeed * dt_, nf.y * st_.raiseSpeed * dt_});
+        const double sr = reachShare(nf * (st_.raiseSpeed * dt_ * horizon));
         st_.raiseSpeed *= sr;
         st_.centre.x += nf.x * st_.raiseSpeed * dt_;
         st_.centre.y += nf.y * st_.raiseSpeed * dt_;
     } else {
         st_.raiseSpeed = 0;
+    }
+    // The correction from the contacts steers the drive around a corner.
+    // Count that rise as part of the travel for this tick, otherwise the
+    // case speeds up as the feet pull it over a lip.
+    if (drive_.adaptiveGait && moving_ && steerLength_ > 0) {
+        const Vec2 travel = st_.centre - before;
+        const double step = math::length(travel);
+        const double budget = groundSpeed_ * dt_;
+        if (step > budget) {
+            st_.centre = before + travel * (budget / step);
+        } else if (math::dot(d, travel) > 0) {
+            const Vec2 extra = travel * ((budget - step) / step);
+            st_.centre = st_.centre + extra * reachShare(extra * horizon);
+        }
     }
     pushCaseOut(rig_, solid_, st_.centre, st_.roll.x,
                 {{&st_.driveVelocity, &st_.fallVelocity, &st_.fitVelocity}, &st_.contacts, &st_.resting});
@@ -310,6 +349,16 @@ void Stepper::settleBody() {
     st_.bobRollRad =
         wG * body_.bobRollDegPerMps * body_.bobMaxMps * std::tanh(dipRoll / body_.bobMaxMps) * degToRad;
 
+    // The hind push rocks the nose up, the fore pair catches the body and compresses.
+    // Carry the case up through suspension instead of adding four overlapping dips.
+    if (gp_.gallopBlend > 0) {
+        const double angle = 2 * std::numbers::pi * (st_.phase - 0.12);
+        const double rise = 0.055 * rig_.rideHeightCm * unitsPerCm;
+        st_.bob = math::lerp(st_.bob, rise * std::cos(angle), gp_.gallopBlend);
+        const double rock = -st_.direction * body_.leanDeg * degToRad * std::sin(angle);
+        st_.bobRollRad = math::lerp(st_.bobRollRad, rock, gp_.gallopBlend);
+    }
+
     // Lower and leaning into its way at speed, where the way goes on straight; crouched before the way
     // rises ahead (anticipation).
     const double kA = 1 - std::exp(-dt_ / body_.anticipationTauSeconds);
@@ -366,7 +415,15 @@ void Stepper::runClock() {
         neutralDrawn_[i] = inp_.projection.project(toWorld(position_, rotation_, rig_.legs[i].neutral));
         // Each leg's lift-off in the cycle; "leading" are the legs at the end it goes toward.
         const LegRig& leg = rig_.legs[i];
-        offsets_[i] = (leg.side < 0 ? 0 : 0.5) + (leg.forward * st_.direction > 0 ? gp_.lag : 0);
+        const bool leading = leg.forward * st_.direction > 0;
+        const double walk = (leg.side < 0 ? 0 : 0.5) + (leading ? gp_.lag : 0);
+        // Keep the diagonal at phase 1 (= 0) on its own side of the wrap as it separates.
+        // On walls and ceilings space the four exchanges evenly so the
+        // next claw touches before the previous one releases.
+        const bool cling = track_.axis.x != 1;
+        const double gallop =
+            (leg.side < 0 ? 0 : (cling ? 0.25 : 0.13)) + (leading ? (cling ? 0.5 : 0.43) : 0);
+        offsets_[i] = math::lerp(walk, gallop, gp_.gallopBlend);
     }
     tolerance_ = gait_.tolerance * rig_.reachCm * unitsPerCm;
     bool need = false;
@@ -386,7 +443,8 @@ void Stepper::runClock() {
     // Starting from a stop: the clock is set just before the lift-off of the foot furthest behind where
     // it goes - from standing, a trailing hind foot, as the sequence starts. (Waiting for the offsets,
     // the first foot lifted late, far behind, its leg folded to its limit.)
-    if (rate > 0 && !st_.running) {
+    const bool pushingOff = st_.striding && moving_ && st_.pose.speed < 0.03 * unitsPerMetre;
+    if (rate > 0 && (!st_.running || pushingOff)) {
         const Vec2 u = groundSpeed_ > 1
                            ? Vec2{st_.driveVelocity.x / groundSpeed_, st_.driveVelocity.y / groundSpeed_}
                            : forward_;

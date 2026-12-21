@@ -153,7 +153,10 @@ struct DriveTuning {
     double catchSpeed = 25; ///< Holding on again, it keeps at most this speed along the surface, u/s [D].
     double hangFrom = 0.2;  ///< The down component of the body's up where hanging starts to slow it [D].
     double hangTo = 0.7;    ///< And where it is fully slowed [D].
-    double hangSpeed = 30;  ///< The fastest it goes hanging, u/s at size 1: three feet always hold [D].
+    /// Run on connected surfaces, transferring weight at corners and gaps.
+    /// The original crawl keeps at least two feet down and walks under overhangs.
+    bool adaptiveGait = false;
+    double hangSpeed = 30; ///< The fastest it goes hanging, u/s at size 1: three feet always hold [D].
 };
 
 /// @brief The way ahead: a ghost of the body walked on over the level by the same rules.
